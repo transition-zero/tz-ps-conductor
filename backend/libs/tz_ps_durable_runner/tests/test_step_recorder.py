@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -72,6 +73,9 @@ class _RecordingWorkflowRuns:
 
     def find_missing_step_package(self, run_id: str) -> str | None:
         return None
+
+    def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
+        return []
 
 
 @pytest.fixture

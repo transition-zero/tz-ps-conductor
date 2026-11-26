@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Final
 
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import WorkflowRunRecord, WorkflowRunStatus
+from tz_ps_models import ObjectKey, RecordResult, WorkflowRunRecord, WorkflowRunStatus
 from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
 
 from tz_ps_workflow._engine import EngineModule, EngineRun, run_to_end
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._step_objects import build_run_prefix
 from tz_ps_workflow._stored_runs import StoredRun, load_stored_run
 from tz_ps_workflow.errors import (
     NotGeneratedCodeError,
@@ -48,6 +50,52 @@ class WorkflowEngine:
         except Exception as fault:
             # An escape would leave the run queued or running for good.
             _record_fault(store, record, fault)
+
+    def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
+        """Each run this sweep marked deleted, one whose objects it could not list or
+        discard in full included: the mark is what stops a later read."""
+        unused = self._store.list_runs_with_unused_outputs(unused_since)
+        return [run.run_id for run in unused if self._discard_outputs_of(run)]
+
+    def _discard_outputs_of(self, run: WorkflowRunRecord) -> bool:
+        """Marks the run first, so a read that moved the last use keeps every object."""
+        if self._store.mark_outputs_deleted(run.run_id, run.outputs_used_at) is not (
+            RecordResult.APPLIED
+        ):
+            return False
+        prefix = ObjectKey(build_run_prefix(run.run_id))
+        kept = self._discard_each_key_under(prefix)
+        if kept:
+            logger.error(
+                "the sweep could not discard %d object(s) of the workflow run %s, and the "
+                "listing of a later sweep leaves out a run that is marked deleted, so they "
+                "stay until someone removes them",
+                kept,
+                run.run_id,
+            )
+        return True
+
+    def _discard_each_key_under(self, prefix: ObjectKey) -> int:
+        """Answers how many objects it could not discard. One key that raises must not stop
+        the keys after it, nor the runs after this one."""
+        kept = 0
+        for key in self._list_keys_under(prefix):
+            try:
+                self._object_store.discard(key)
+            except Exception:
+                logger.exception("the sweep could not discard the object %s", key)
+                kept += 1
+        return kept
+
+    def _list_keys_under(self, prefix: ObjectKey) -> list[ObjectKey]:
+        """Empty when the listing raises, so a store that cannot list one run leaves the
+        runs after it to the same sweep. The run stays marked deleted, so a read of it
+        raises rather than finding its objects half gone."""
+        try:
+            return list(self._object_store.iterate_keys_under(prefix))
+        except Exception:
+            logger.exception("the sweep could not list the objects of the run under %s", prefix)
+            return []
 
     def find_missing_step_package(self, run_id: str) -> str | None:
         registry = discover_steps()

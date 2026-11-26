@@ -5,6 +5,10 @@ import {
 	getListAllNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import {
+	getGetFrameworkResponseMock,
+	getListFrameworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -940,16 +944,21 @@ test("the Copy a network picker still opens after a bulk delete", async () => {
 			networks = networks.filter((n) => n.name !== params.name);
 		}),
 	);
+	server.use(
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
+	);
 	await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByText("1–50 of 120");
 	const openPicker = async () => {
 		await userEvent.click(
-			screen.getByRole("button", { name: "More ways to make a network" }),
+			screen.getByRole("button", { name: "More ways to create a network" }),
 		);
 		await userEvent.click(
 			await screen.findByRole("menuitem", { name: "Copy a network…" }),
 		);
-		return screen.findByRole("dialog", { name: "Copy a network" });
+		return screen.findByRole("dialog", { name: "New network" });
 	};
 	const picker = await openPicker();
 	await within(picker).findByText("n001");
