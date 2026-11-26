@@ -437,6 +437,18 @@ section keeps only what none of them states.
   `location`,** because a component name may hold a `.`. `validate_values` sorts the
   problems by those three fields with a stable sort, so a network gives the same list in
   memory and after a load.
+- **A write validates every component of the network, never only the components it
+  writes** (owner, 2026-11-26). A write to one component is refused while another holds a
+  required reference that names nothing. Do not scope `Network.validate` or
+  `NetworkModel.validate_values` to the written components. The whole-network pass costs
+  0.100s of a 1.3s save at 20,001 components, and the owner accepts that cost. Three
+  scenarios pin the behaviour on purpose:
+  - `tests/features/component_references.feature`: "A write unrelated to a required
+    reference that names nothing is refused at that reference".
+  - `tests/features/component_references.feature`: "A delete in a network holding a
+    required reference that names nothing is refused".
+  - `tests/features/component_batches.feature`: "A value problem of a component the batch
+    did not write keeps its own location".
 - **A new Python write path that builds a component from a caller's values wraps the
   build in `validate_numeric_attributes`** (`numeric_attributes.py`), and builds before
   it writes, so a refused call changes nothing.
@@ -517,6 +529,16 @@ section keeps only what none of them states.
   disagree.
 - **`GIT` keeps the current version of every record in the layout `NON_VERSIONED`
   reads,** so switching back is a setting, not a conversion.
+- **Do not change the git backend's stored document format to make a save faster**
+  (owner, 2026-11-26). The format is not the cost: at 20,001 components the document is
+  2.1 MB, and a save spends 2 ms to compress it as a git object and 1 ms to write it,
+  against 38 ms to rebuild it from the parent version. A change also costs more than the
+  speed it buys:
+  - `NON_VERSIONED` reads the same layout, so a new format breaks switching between the
+    two backends.
+  - The desktop app ships the backend, so an older app version must still read the data a
+    newer one wrote.
+  - No change reaches the git history, so both layouts must be read for ever.
 
 ### Runs & durability
 
