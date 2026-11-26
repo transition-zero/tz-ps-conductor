@@ -39,9 +39,11 @@ const WIND: Constraint = {
 	expression: 'sum(Generator[carrier="wind"].p) >= 0.4 * sum(Load.p_set)',
 	description: "At least 40% of demand from wind",
 };
+// The API answers a constraint with no description with an empty one.
 const GAS: Constraint = {
 	name: "gas_cap",
 	expression: "sum(Generator.p_nom) <= 2000",
+	description: "",
 };
 const COAL: Constraint = {
 	name: "coal_cap",
@@ -234,7 +236,11 @@ test("a draft of constraint changes alone saves as a JSON batch with no operatio
 	expect(batches[0]?.operations).toEqual([]);
 	expect(batches[0]?.constraints).toEqual([
 		WIND,
-		{ name: "gas_cap", expression: "sum(Generator.p_nom) <= 2500" },
+		{
+			name: "gas_cap",
+			expression: "sum(Generator.p_nom) <= 2500",
+			description: "",
+		},
 	]);
 });
 
@@ -308,7 +314,7 @@ test("a refused constraint is listed in the Save dialog, and Go to cell opens it
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	const refused = await screen.findByTestId(
-		gridTestId.cell("coal_out", "expression"),
+		gridTestId.cell("c1", "expression"),
 	);
 	await waitFor(() => expect(refused).toHaveFocus());
 	expect(within(refused).getByTitle("Expected an expression.")).toBeVisible();
@@ -352,4 +358,18 @@ test("Re-apply lists an edit of a constraint the new version deleted, and an add
 			constraints: [DROP_WIND],
 		}),
 	);
+});
+
+test("the stale band names the version a draft of constraint changes alone sits on", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([], [EDIT_GAS]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "Stale draft" }),
+	).toHaveTextContent("Your 1 change sits on v3.");
 });

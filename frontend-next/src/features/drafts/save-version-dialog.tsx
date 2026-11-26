@@ -43,10 +43,7 @@ import {
 	requiredEmpty,
 	requiredMessage,
 } from "@/features/components/utils";
-import {
-	constraintRows,
-	constraintsAfter,
-} from "@/features/constraints/constraint-draft";
+import { constraintsAfter } from "@/features/constraints/constraint-draft";
 import {
 	type CreateEntry,
 	type Draft,
@@ -789,9 +786,7 @@ function SaveVersionDialogBody({
 			if (latest.version_id !== settled.baseVersion) return refusedStale();
 			const held = latest.constraints ?? [];
 			batch.constraints = constraintsAfter(parts.constraints, held);
-			sentConstraints = constraintRows(parts.constraints, held)
-				.filter((row) => row.status !== "deleted")
-				.map((row) => row.key);
+			sentConstraints = batch.constraints.map((each) => each.name);
 		}
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
