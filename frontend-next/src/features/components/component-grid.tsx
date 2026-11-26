@@ -729,7 +729,7 @@ export function ComponentGrid({
 		[rows, nameNote],
 	);
 	// Each field's series on a live row whose chip opens, as the header counts them.
-	const seriesCounts = useMemo(() => {
+	const countedNow = useMemo(() => {
 		const counts = new Map<string, number>();
 		for (const field of fields) {
 			let count = 0;
@@ -745,6 +745,14 @@ export function ComponentGrid({
 		}
 		return counts;
 	}, [fields, rows, series, chipOpens]);
+	// Kept while the counts are the same, so a new rows array does not rebuild the columns.
+	const [seriesCounts, setSeriesCounts] = useState(countedNow);
+	if (
+		countedNow !== seriesCounts &&
+		(countedNow.size !== seriesCounts.size ||
+			[...countedNow].some(([name, count]) => seriesCounts.get(name) !== count))
+	)
+		setSeriesCounts(countedNow);
 	const columns = useMemo(() => {
 		const words: Words = {
 			series: seriesLabel,
