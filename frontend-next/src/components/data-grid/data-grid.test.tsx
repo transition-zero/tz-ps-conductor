@@ -213,6 +213,33 @@ test("a column's own opener takes a double-click and Enter on its cells, and a c
 	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
+test("a click on a cell whose column id holds an apostrophe leaves the row to the column's opener", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					colId: "A'Chruach",
+					headerName: "A'Chruach",
+					valueGetter: ({ data }) => data?.name,
+					onOpen: vi.fn(),
+				},
+			]}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+		/>,
+	);
+
+	// Act
+	await userEvent.click(await screen.findByText("Tarifa"));
+
+	// Assert
+	expect(onRowOpen).not.toHaveBeenCalled();
+});
+
 test("Enter on a cell holding a link follows the link, not the row", async () => {
 	// Arrange
 	const onRowOpen = vi.fn();

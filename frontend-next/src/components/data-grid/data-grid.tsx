@@ -25,6 +25,7 @@ import {
 	useRef,
 } from "react";
 import {
+	colIdOf,
 	onCellItself,
 	TICKED_CELL_CLASS,
 } from "@/components/data-grid/cell-range";
@@ -718,7 +719,7 @@ export function DataGrid<TRow>({
 						const target = event?.target;
 						const colId =
 							target instanceof Element
-								? target.closest("[col-id]")?.getAttribute("col-id")
+								? colIdOf(target.closest("[col-id]"))
 								: undefined;
 						if (
 							data !== undefined &&
