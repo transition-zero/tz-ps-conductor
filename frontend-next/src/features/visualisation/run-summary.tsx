@@ -76,6 +76,11 @@ export function RunSummary({
 					<>
 						<Badge
 							variant={run.status === "succeeded" ? "secondary" : "outline"}
+							className={
+								run.status === "succeeded"
+									? "bg-success/12 text-success"
+									: undefined
+							}
 						>
 							{statuses[run.status]}
 						</Badge>

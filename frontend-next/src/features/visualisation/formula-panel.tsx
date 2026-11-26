@@ -171,6 +171,7 @@ function FormulaPanelForm({
 						{(field) => (
 							<FloatingField
 								label={t`Name`}
+								end={<FormulaPanelKey attribute="name" />}
 								htmlFor={`${id}-name`}
 								required={!readOnly}
 								invalid={false}
@@ -214,6 +215,7 @@ function FormulaPanelForm({
 							{(field) => (
 								<FloatingField
 									label={t`Unit`}
+									end={<FormulaPanelKey attribute="unit" />}
 									htmlFor={`${id}-unit`}
 									invalid={false}
 								>
@@ -235,6 +237,7 @@ function FormulaPanelForm({
 							{(field) => (
 								<FloatingField
 									label={t`Over time`}
+									end={<FormulaPanelKey attribute="over_time" />}
 									labelId={`${id}-over-time`}
 									plain
 									invalid={false}
@@ -304,6 +307,7 @@ function FormulaPanelExpression({
 	return (
 		<FloatingField
 			label={t`Expression`}
+			end={<FormulaPanelKey attribute="expression" />}
 			htmlFor={id}
 			required={!readOnly}
 			invalid={invalid}
@@ -335,7 +339,14 @@ function FormulaPanelExpression({
 							{position !== null && (
 								<p className="whitespace-pre-wrap break-all font-mono text-foreground-secondary">
 									{points.slice(0, position).join("")}
-									<mark className="rounded-xs bg-destructive/15 text-inherit">
+									<mark
+										className={cn(
+											"rounded-xs text-inherit",
+											severity === "error"
+												? "bg-destructive/15"
+												: "bg-warning/20",
+										)}
+									>
 										{points
 											.slice(position, Math.max(end ?? position, position + 1))
 											.join("") || " "}
@@ -366,5 +377,14 @@ function FormulaPanelExpression({
 				/>
 			</InputGroup>
 		</FloatingField>
+	);
+}
+
+// The field's key, as the component panel prints an attribute's beside its label.
+function FormulaPanelKey({ attribute }: { attribute: string }) {
+	return (
+		<span className="truncate font-mono text-foreground-faint text-xs">
+			{attribute}
+		</span>
 	);
 }

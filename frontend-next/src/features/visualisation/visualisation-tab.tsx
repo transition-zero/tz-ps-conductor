@@ -52,7 +52,7 @@ import {
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import { GripVerticalIcon, PlusIcon } from "@/ui/icons";
+import { GripVerticalIcon, InfoIcon, PlusIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 export function VisualisationTab({
@@ -82,7 +82,8 @@ export function VisualisationTab({
 				<RunSummary network={network} runId={network.results_run_id} />
 			)}
 			{unsaved && (
-				<p className="rounded-lg border bg-card px-4 py-2.5 text-foreground-secondary text-sm">
+				<p className="flex items-center gap-2.5 rounded-lg border bg-brand-soft px-4 py-2 text-sm">
+					<InfoIcon className="size-4 shrink-0 text-brand" />
 					{t`Charts show the saved version, not your unsaved changes.`}
 				</p>
 			)}

@@ -140,6 +140,8 @@ export function Customise(props: CustomiseProps) {
 	const solved = network.results_run_id != null;
 	// Undefined while the formula panel is closed; `formula` undefined writes a new one.
 	const [writing, setWriting] = useState<{ formula?: Formula }>();
+	// Closed while the formula panel is open, which a modal drawer does not do itself.
+	const [open, setOpen] = useState(props.defaultOpen ?? false);
 	const onApply = (written: Omit<Formula, "id">) => {
 		const formula = { ...written, id: `formula:${written.name}` };
 		const choice = formulaChoice(
@@ -195,18 +197,37 @@ export function Customise(props: CustomiseProps) {
 			/>
 			<CustomisePopover
 				{...props}
-				onWriteFormula={readOnly ? undefined : () => setWriting({})}
-				onEditFormula={(formula) => setWriting({ formula })}
+				open={open}
+				onOpenChange={setOpen}
+				onWriteFormula={
+					readOnly
+						? undefined
+						: () => {
+								setOpen(false);
+								setWriting({});
+							}
+				}
+				onEditFormula={(formula) => {
+					setOpen(false);
+					setWriting({ formula });
+				}}
 			/>
 		</>
 	);
 }
 
-function CustomisePopover(props: CustomiseOptionsProps) {
+function CustomisePopover({
+	open,
+	onOpenChange,
+	...props
+}: CustomiseOptionsProps & {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
 	const { t } = useLingui();
 	const customised = isCustomised(props.settings);
 	return (
-		<Popover defaultOpen={props.defaultOpen}>
+		<Popover open={open} onOpenChange={onOpenChange}>
 			<PopoverTrigger
 				ref={props.triggerRef}
 				render={

@@ -1719,3 +1719,17 @@ test("a formula over several lines keeps its line breaks through Edit formula an
 			?.value?.expression,
 	).toBe(multiline);
 });
+
+test("opening the formula panel closes Customise", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await writeFormula("Installed capacity by carrier");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Customise" })).toBeNull(),
+	);
+	expect(screen.queryByRole("listbox")).toBeNull();
+});
