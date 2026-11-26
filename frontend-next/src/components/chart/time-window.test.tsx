@@ -194,6 +194,28 @@ test("a press outside the popover applies a draft before it closes", async () =>
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 12 });
 });
 
+test("From and To keep the seconds of snapshots seconds apart", async () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	const snapshots = Array.from({ length: 12 }, (_, index) => ({
+		index,
+		label: `2011-01-01 00:${String(Math.floor(index / 2)).padStart(2, "0")}:${index % 2 ? "30" : "00"}`,
+	}));
+	renderChart({ positions: { kind: "time", snapshots }, onWindowChange });
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+	const to = screen.getByLabelText("To");
+
+	// Assert
+	expect(to).toHaveProperty("value", "2011-01-01T00:05:30");
+	expect(to.getAttribute("step")).toBe("1");
+
+	// Act
+	setDate("To", "2011-01-01T00:04:30");
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 10 });
+});
+
 test("a zoomed chart with its popover open has no accessibility violations", async () => {
 	// Arrange
 	const { container } = renderChart();
