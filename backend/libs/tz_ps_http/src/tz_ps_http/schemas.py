@@ -1478,8 +1478,8 @@ class PreviewedComponent(BaseModel):
 
 class ExpressionPreview(BaseModel):
     version_id: str
-    """The version read: in the derived mode, the one holding the latest results where
-    there is one."""
+    """The version read: with a draft, the version it names; otherwise, in the derived
+    mode, the one holding the latest results where there is one."""
     timesteps: list[str]
     matched: int
     components: list[PreviewedComponent]

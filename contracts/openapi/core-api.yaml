@@ -1369,8 +1369,9 @@ components:
         version_id:
           type: string
           description: >-
-            The version read: in the derived mode, the one holding the latest
-            results where there is one, and the current version otherwise.
+            The version read: with a `draft`, the version the draft names;
+            without one, in the derived mode, the one holding the latest results
+            where there is one, and the current version otherwise.
         timesteps:
           type: array
           items: {type: string}

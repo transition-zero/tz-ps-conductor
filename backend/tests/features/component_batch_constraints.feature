@@ -247,6 +247,19 @@ Feature: Custom constraints in a component batch
     And the problem is a "invalid-network-values"
     And the refusal locates "operations[0].bus"
 
+  Scenario Outline: A form with constraints and an unreadable series loses to a delete that lands after its base is checked, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When generator "gas" of "acme"/"baseline" is deleted after the next form checks its base, before it reads its upload
+    And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": "unreadable"}}}
+    Then the API answers 409
+    And the problem is a "version-conflict"
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
   Scenario: A form that changes nothing reports the version it read, though its If-Match was stale before the read
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps

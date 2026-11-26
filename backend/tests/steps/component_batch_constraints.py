@@ -66,6 +66,27 @@ def _(monkeypatch: pytest.MonkeyPatch, generator: str, project: str, network: st
 
 @when(
     parsers.parse(
+        'generator "{generator}" of "{project}"/"{network}" is deleted after the next form '
+        "checks its base, before it reads its upload"
+    )
+)
+def _(monkeypatch: pytest.MonkeyPatch, generator: str, project: str, network: str) -> None:
+    original = Project._build_staging
+    pending = [True]
+
+    def build_staging(self: Project, *args: Any, **kwargs: Any) -> Any:
+        if pending:
+            pending.clear()
+            held = Project.get(project).get_network_without_series_values(network)
+            held.remove_component("Generator", generator)
+            held.save(title="theirs")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(Project, "_build_staging", build_staging)
+
+
+@when(
+    parsers.parse(
         'the next batch reads version "{label}" of "{project}"/"{network}" as the current one'
     )
 )

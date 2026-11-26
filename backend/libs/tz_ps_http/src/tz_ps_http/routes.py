@@ -163,7 +163,7 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_workflow_run_store,
 )
-from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.errors import MalformedSeriesChangeError, NetworkNotSolvedError
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_map import get_map_description
@@ -2393,7 +2393,12 @@ def _list_form_write_guards(
                 ConstraintsNotSupportedError,
             ),
         ),
-        _validate_base_version_after_a_write_refusal(holder, network.name, read),
+        _validate_base_version_after_a_write_refusal(
+            holder,
+            network.name,
+            read,
+            (ComponentsChangeRefusedError, SeriesChangeRefusedError, MalformedSeriesChangeError),
+        ),
     ]
 
 
@@ -2718,14 +2723,20 @@ def _refuse_a_stale_read_before_a_refusal(
 
 @contextmanager
 def _validate_base_version_after_a_write_refusal(
-    holder: Project, name: str, base: VersionId | None
+    holder: Project,
+    name: str,
+    base: VersionId | None,
+    refusals: tuple[type[Exception], ...] = (
+        ComponentsChangeRefusedError,
+        SeriesChangeRefusedError,
+    ),
 ) -> Iterator[None]:
     """``write_series`` checks its change against the current version before
     ``expected_version_id``, so a change that lost a race to another writer arrives as a
     refusal, not as a VersionConflictError."""
     try:
         yield
-    except (ComponentsChangeRefusedError, SeriesChangeRefusedError) as refusal:
+    except refusals as refusal:
         if base is None:
             raise
         current = VersionId(holder.get_network_record(name).version.version_id)
