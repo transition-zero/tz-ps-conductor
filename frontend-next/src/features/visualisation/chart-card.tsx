@@ -259,6 +259,8 @@ export function ChartCard({
 		updateChart(network, id, {
 			xLimit: settings.xLimit === choice ? "largest" : choice,
 		});
+	// The x axis's own limit line, which the design ends with its controls.
+	const cut = along !== undefined && along.values.length < along.total;
 	// A failed Show all keeps its way back to the largest groups.
 	const limits = settings.x !== "time" &&
 		settings.x !== "" &&
@@ -355,10 +357,13 @@ export function ChartCard({
 				{chart && state}
 				{chart ? (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
-						{limitTexts(i18n, chart.keys).map((line) => (
-							<span key={line}>{line}</span>
+						{limitTexts(i18n, chart.keys).map((line, index) => (
+							<div key={line} className="flex flex-wrap items-center gap-x-2">
+								<span>{line}</span>
+								{index === 0 && cut && limits}
+							</div>
 						))}
-						{limits}
+						{!cut && limits}
 						<p className="truncate" title={caption ?? undefined}>
 							{caption}
 						</p>
