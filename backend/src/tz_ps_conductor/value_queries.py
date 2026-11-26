@@ -4,7 +4,7 @@ key values of their rows, and the plain-measure path that leaves the grouping to
 from __future__ import annotations
 
 from collections.abc import Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 
 import numpy as np
 from tz_ps_expressions import (
@@ -56,6 +56,7 @@ from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
 from tz_ps_conductor.derived_value_results import VersionValues
 from tz_ps_conductor.errors import (
+    ConductorError,
     InvalidFormulaError,
     InvalidValueQueryError,
     NetworkNotSolvedError,
@@ -103,15 +104,24 @@ def read_grouped_values(
         values = values.build_without_results()
     selection = _find_selection(expression)
     measure = _find_plain_measure(expression, query, selection, record, shape)
-    if measure is not None:
-        groups, component_types = _read_measure_groups(measure, selection, values, query, record)
-        varies_over_time = measure.is_over_time
-    else:
+    if measure is None:
         validate_cell_count(_calculate_cell_count(expression, values, record))
-        with evaluation_lock:
-            groups, component_types, varies_over_time = _calculate_groups(
-                expression, values, query, framework
-            )
+    # A read by time step builds a component × time grid wherever it is grouped.
+    is_gridded = measure is None or _is_read_by_step(measure, query)
+    with evaluation_lock if is_gridded else nullcontext():
+        try:
+            if measure is not None:
+                groups, component_types = _read_measure_groups(
+                    measure, selection, values, query, record
+                )
+                varies_over_time = measure.is_over_time
+            else:
+                groups, component_types, varies_over_time = _calculate_groups(
+                    expression, values, query, framework
+                )
+        except ConductorError as refusal:
+            # Its traceback's frames hold the grid, which must go before the lock does.
+            raise refusal.with_traceback(None)  # noqa: B904
     run_id = record.metadata.get(RESULTS_RUN_ID)
     return GroupedValues(
         version_id=record.version.version_id,

@@ -18,7 +18,7 @@ from tz_ps_models.expressions import Cells, Weighting
 
 from tz_ps_conductor import grouped_values
 from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
-from tz_ps_conductor.grouped_values import build_grouped_values
+from tz_ps_conductor.grouped_values import build_grouped_values, validate_value_query
 
 _NAMES = ("a", "b", "c")
 
@@ -264,3 +264,20 @@ def test_a_negative_window_offset_is_refused() -> None:
     with pytest.raises(InvalidValueQueryError) as refused:
         build_grouped_values(cells, {}, ValueQuery("x", time=TimeWindow(offset=-1)))
     assert refused.value.field == "time.offset"
+
+
+@pytest.mark.parametrize(
+    ("window", "field"),
+    [
+        pytest.param(TimeWindow(bucket_starts=()), "time.bucket_starts", id="no-buckets"),
+        pytest.param(TimeWindow(limit=0), "time.limit", id="empty-window"),
+        pytest.param(TimeWindow(limit=-1), "time.limit", id="negative-limit"),
+    ],
+)
+def test_a_window_the_schema_would_refuse_is_refused_to_a_python_caller(
+    window: TimeWindow, field: str
+) -> None:
+    # Act / Assert
+    with pytest.raises(InvalidValueQueryError) as refused:
+        validate_value_query(ValueQuery("x", group_by=("time",), time=window))
+    assert refused.value.field == field

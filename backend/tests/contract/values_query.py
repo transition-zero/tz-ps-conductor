@@ -37,6 +37,7 @@ from tests.steps.api_client import (
 )
 from tz_ps_conductor import Network, Project, grouped_values, value_queries
 from tz_ps_conductor.dependencies import get_evaluation_lock, get_warehouse
+from tz_ps_conductor.derived_value_results import VersionValues
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
@@ -469,23 +470,27 @@ def test_a_built_in_is_counted_by_the_grids_it_reads(
     _assert_problem(response, 422, "query-too-large")
 
 
-def test_a_measure_read_per_component_over_time_is_worked_out_under_the_lock(
-    client: TestClient, solved: str
+@pytest.mark.parametrize(
+    ("body", "entered"),
+    [
+        pytest.param({"group_by": ["carrier"]}, 0, id="summed-in-storage"),
+        pytest.param({"group_by": ["carrier"], "over_time": "mean"}, 1, id="by-step-in-storage"),
+        pytest.param({"group_by": ["component"], "over_time": "mean"}, 1, id="by-step-in-engine"),
+    ],
+)
+def test_a_measure_read_over_time_is_worked_out_under_the_lock(
+    client: TestClient, solved: str, body: dict[str, Any], entered: int
 ) -> None:
     # Arrange
     lock = _CountedLock()
     client.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
-    body = {"expression": "supply(Generator)", "over_time": "mean"}
 
     # Act
-    per_carrier = _query(client, {**body, "group_by": ["carrier"]})
-    entered_by_carrier = lock.entered
-    per_component = _query(client, {**body, "group_by": ["component"]})
+    response = _query(client, {"expression": "supply(Generator)", **body})
 
     # Assert
-    assert per_carrier.status_code == 200, per_carrier.text
-    assert per_component.status_code == 200, per_component.text
-    assert (entered_by_carrier, lock.entered) == (0, 1)
+    assert response.status_code == 200, response.text
+    assert lock.entered == entered
 
 
 def test_a_measure_read_from_storage_over_time_is_counted_before_it_is_read(
@@ -494,6 +499,11 @@ def test_a_measure_read_from_storage_over_time_is_counted_before_it_is_read(
     # Arrange
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", generators * snapshots - 1)
+
+    def read_nothing(*_: object) -> None:
+        raise AssertionError("the run values were read")
+
+    monkeypatch.setattr(VersionValues, "read_run_values", read_nothing)
 
     # Act
     response = _query(
@@ -846,8 +856,19 @@ def test_a_derived_values_save_keeps_the_run_whose_results_the_formula_reads(
     assert answer["results_run_id"] == solved
 
 
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        pytest.param({}, 200, id="answered"),
+        pytest.param({"time": {"offset": 0, "limit": 10_000}}, 422, id="refused-after-the-grid"),
+    ],
+)
 def test_the_grid_is_released_before_the_evaluation_lock(
-    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+    client: TestClient,
+    solved: str,
+    monkeypatch: pytest.MonkeyPatch,
+    body: dict[str, Any],
+    status: int,
 ) -> None:
     # Arrange
     held: list[weakref.ref[Cells]] = []
@@ -863,8 +884,8 @@ def test_the_grid_is_released_before_the_evaluation_lock(
     client.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
 
     # Act
-    response = _query(client, {"expression": "Generator.p", "group_by": ["carrier"]})
+    response = _query(client, {"expression": "Generator.p", "group_by": ["carrier"], **body})
 
     # Assert
-    assert response.status_code == 200, response.text
+    assert response.status_code == status, response.text
     assert released == [True]

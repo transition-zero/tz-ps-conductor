@@ -57,6 +57,10 @@ def validate_value_query(query: ValueQuery) -> None:
             raise InvalidValueQueryError(
                 "limits", f"{key!r} is not a key of group_by other than {TIME_KEY!r}"
             )
+    if query.time.limit is not None and query.time.limit < 1:
+        raise InvalidValueQueryError("time.limit", "a window holds at least one snapshot")
+    if query.time.bucket_starts == ():
+        raise InvalidValueQueryError("time.bucket_starts", "a window holds at least one bucket")
     if query.time.bucket_starts is not None and TIME_KEY not in keys:
         raise InvalidValueQueryError(
             "time.bucket_starts", f"buckets need {TIME_KEY!r} as the first key of group_by"
