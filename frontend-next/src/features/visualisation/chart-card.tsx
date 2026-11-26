@@ -276,10 +276,11 @@ export function ChartCard({
 		ranked.length > 1 && ranked[1] === ranked[1]?.toLocaleUpperCase()
 			? ranked
 			: ranked.charAt(0).toLocaleLowerCase() + ranked.slice(1);
+	// An answer tells whether the axis is long; without one, only a choice to undo shows.
 	const limited =
 		settings.x !== "time" &&
 		settings.x !== "" &&
-		((along?.total ?? 0) > X_LIMIT || settings.xLimit !== "largest");
+		(along ? along.total > X_LIMIT : settings.xLimit !== "largest");
 	const total = along && i18n.number(along.total);
 	const top = i18n.number(X_LIMIT);
 	// A failed Show all keeps its way back to the largest groups.

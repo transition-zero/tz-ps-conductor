@@ -1,7 +1,9 @@
+import { t } from "@lingui/core/macro";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
 import type { ChartSettings } from "@/features/visualisation/utils";
+import { toast } from "@/ui/toast";
 
 type Lists = Record<string, Record<string, ChartSettings[]>>;
 
@@ -11,6 +13,12 @@ export const useChartLists = create<{ lists: Lists }>()(
 		version: 1,
 	}),
 );
+
+// Another tab's save lands here before this tab writes over it.
+window.addEventListener("storage", (event) => {
+	if (event.key === useChartLists.persist.getOptions().name)
+		void useChartLists.persist.rehydrate();
+});
 
 const NO_CHARTS: readonly ChartSettings[] = [];
 
@@ -41,18 +49,26 @@ function write(
 	{ project, name, framework }: Owner,
 	change: (charts: readonly ChartSettings[]) => ChartSettings[],
 ) {
-	useChartLists.setState(({ lists }) => {
-		const networks = own(lists, project);
-		return {
-			lists: {
-				...lists,
-				[project]: {
-					...networks,
-					[name]: change(own(networks, name) ?? defaultsFor(framework)),
+	try {
+		useChartLists.setState(({ lists }) => {
+			const networks = own(lists, project);
+			return {
+				lists: {
+					...lists,
+					[project]: {
+						...networks,
+						[name]: change(own(networks, name) ?? defaultsFor(framework)),
+					},
 				},
-			},
-		};
-	});
+			};
+		});
+	} catch {
+		// The edit stands for this visit; a reload would lose it.
+		toast.add({
+			title: t`This browser did not save the change to the chart.`,
+			type: "warning",
+		});
+	}
 }
 
 export function updateChart(
@@ -81,9 +97,12 @@ export function moveChartList(project: string, from: string, to: string) {
 	useChartLists.setState(({ lists }) => {
 		const networks = own(lists, project);
 		const list = own(networks, from);
-		if (!networks || !list) return { lists };
-		const { [from]: _, ...rest } = networks;
-		return { lists: { ...lists, [project]: { ...rest, [to]: list } } };
+		if (!networks) return { lists };
+		const { [from]: _, [to]: __, ...rest } = networks;
+		// A list left at the new name belongs to a network that held it before.
+		return {
+			lists: { ...lists, [project]: list ? { ...rest, [to]: list } : rest },
+		};
 	});
 }
 
