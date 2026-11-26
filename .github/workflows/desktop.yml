@@ -395,10 +395,20 @@ jobs:
         if: failure() && runner.os == 'Windows'
         shell: pwsh
         run: |
+          $since = (Get-Date).AddMinutes(-60)
           Get-CimInstance Win32_Process |
-            Where-Object { $_.Name -match 'Conductor|python|tz-ps|installer|Un_A|nsis' -or $_.CommandLine -match 'tz-ps-composer|tz-ps-conductor' } |
+            Where-Object { $_.CreationDate -gt $since } |
+            Sort-Object CreationDate |
             Format-List ProcessId, ParentProcessId, Name, CreationDate, CommandLine |
             Out-String -Width 400
+          Get-CimInstance Win32_Process |
+            Where-Object { $_.Name -like 'tz-ps-conductor-*' } |
+            ForEach-Object {
+              "Threads of $($_.ProcessId):"
+              (Get-Process -Id $_.ProcessId).Threads |
+                Format-Table Id, ThreadState, WaitReason, TotalProcessorTime |
+                Out-String -Width 200
+            }
 
       # The AppImage carries its blockmap inside it, so it has no .blockmap of its own.
       # Named, not *.yml, which would take builder-debug.yml too.
