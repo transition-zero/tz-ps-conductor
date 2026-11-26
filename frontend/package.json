@@ -26,7 +26,6 @@
     "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
     "typecheck": "tsc --noEmit",
-    "a11y-audit": "node scripts/a11y-audit.ts",
     "format": "biome format",
     "lint": "biome lint",
     "check": "biome check"
@@ -77,9 +76,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "^5.1.0",
     "jsdom": "^31.0.0",
-    "lighthouse": "13.6.0",
     "msw": "^3.0.3",
-    "puppeteer-core": "25.16.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",
     "vitest": "^5.0.5"
