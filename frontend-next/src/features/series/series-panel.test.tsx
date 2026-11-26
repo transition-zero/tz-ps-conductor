@@ -1,3 +1,4 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
@@ -8,7 +9,9 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkOutputSeriesMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSeriesMockHandler,
+	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
 import { HttpResponse } from "msw";
@@ -633,7 +636,7 @@ test("a year of hourly values reaches its last step and downloads every one", as
 	expect(lines.at(-1)).toBe(`"2019-12-31 23:00","${8759 / 8760}"`);
 });
 
-test("a time window on the chart scrolls the values to its first step, keeping every row", async () => {
+test("a time window on the chart scrolls the values to its first step, and the whole period back to the top, keeping every row", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const days = Array.from({ length: 48 }, (_, index) =>
@@ -669,9 +672,13 @@ test("a time window on the chart scrolls the values to its first step, keeping e
 	// Act
 	setDate("To", "2019-01-08T23:00");
 	setDate("From", "2019-01-08T00:00");
+	await waitFor(() => expect(scrolled.at(-1) ?? 0).toBeGreaterThan(0));
+	const windowed = scrolled.length;
+	await user.click(screen.getByRole("button", { name: "Whole period" }));
 
 	// Assert
-	await waitFor(() => expect(scrolled.at(-1) ?? 0).toBeGreaterThan(0));
+	await waitFor(() => expect(scrolled.length).toBeGreaterThan(windowed));
+	expect(scrolled.at(-1)).toBe(0);
 	expect(
 		within(values).getByTestId(gridTestId.cell("0", "value")),
 	).toBeInTheDocument();
@@ -873,3 +880,133 @@ test("the panel closes when the draft removes its series", async () => {
 		expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull(),
 	);
 });
+
+test("a series the draft removes keeps its chip as text, which opens nothing", async () => {
+	// Arrange
+	countReads();
+	storeDraft({
+		seriesRemoved: { generators: { p_max_pu: { "Z2 wind": true } } },
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	const held = screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"));
+	expect(held).toHaveTextContent("Series · 3 steps");
+	expect(within(held).queryByRole("button")).toBeNull();
+});
+
+test("Close leaves focus in the grid, and filters as they are, when the chip's row is filtered out", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(chip("Z2 wind"));
+	await panel();
+	await user.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"gas",
+	);
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z2 wind", "name"))).toBeNull(),
+	);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Close" }));
+	await user.clear(screen.getByRole("searchbox", { name: "Filter rows" }));
+	await screen.findByTestId(gridTestId.cell("Z2 wind", "name"));
+
+	// Assert
+	expect(
+		screen
+			.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"))
+			.contains(document.activeElement),
+	).toBe(false);
+});
+
+test("a series only the draft holds stays open while Save writes it into a new version", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	let current = "v7";
+	const network = () =>
+		getGetNetworkResponseMock({
+			project: "gb",
+			name: "zonal",
+			framework: "pypsa",
+			version_id: current,
+			status: "not_run",
+			timesteps: LABELS,
+			component_counts: COUNTS,
+			derived_values: [],
+			results_run_id: null,
+			constraints: [],
+		});
+	server.use(
+		getGetNetworkMockHandler(() => network()),
+		getListComponentsMockHandler(() => ({
+			version_id: current,
+			items: GENERATORS,
+			total: GENERATORS.length,
+			limit: null,
+			offset: 0,
+			outputs: { status: "not_run", values: {}, series: {} },
+		})),
+		getGetNetworkSeriesIndexMockHandler(() => ({
+			version_id: current,
+			series: {
+				generators: {
+					p_max_pu: {
+						"Z2 wind": 3,
+						...(current === "v7" ? {} : { "Z1 gas": 3 }),
+					},
+				},
+			},
+		})),
+		getGetNetworkSeriesMockHandler(() => ({
+			version_id: current,
+			timesteps: LABELS,
+			series: { generators: { p_max_pu: { "Z1 gas": [0.5, 0.25, 0.75] } } },
+		})),
+		getUpdateNetworkSeriesMockHandler(() => {
+			current = "v8";
+			return {
+				version_id: "v8",
+				version_number: 4,
+				title: "A version",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	storeDraft(DRAFT_ONLY);
+	await open();
+	await user.click(chip("Z1 gas"));
+	await within(
+		await screen.findByRole("region", { name: "Z1 gas" }),
+	).findByRole("grid");
+
+	// Act
+	await user.click(await screen.findByRole("button", { name: "Save version" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await user.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	await waitFor(() =>
+		expect(
+			within(
+				screen.getByTestId(gridTestId.cell("Z1 gas", "p_max_pu")),
+			).queryByText("Edited in your draft"),
+		).toBeNull(),
+	);
+	expect(screen.getByRole("region", { name: "Z1 gas" })).toBeInTheDocument();
+}, 15_000);

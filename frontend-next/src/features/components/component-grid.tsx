@@ -116,6 +116,8 @@ export interface ComponentGridProps
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// Whether a series cell's chip opens it; false keeps the chip as text.
+	opensSeries?: (row: DraftRow, field: FieldDescription) => boolean;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -230,6 +232,42 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 			<span className="text-foreground-faint">—</span>
 			<span className="sr-only">{message}</span>
 		</span>
+	);
+}
+
+// Read by each cell, as `DeletedReferenceContext` is, so a draft change reaches it.
+const SeriesOpensContext = createContext<
+	((row: DraftRow, field: FieldDescription) => boolean) | undefined
+>(undefined);
+
+function SeriesChip({
+	row,
+	field,
+	text,
+	onOpen,
+}: {
+	row: DraftRow;
+	field: FieldDescription;
+	text: string;
+	onOpen: () => void;
+}) {
+	const opens = use(SeriesOpensContext);
+	if (opens !== undefined && !opens(row, field))
+		return (
+			<span className="min-w-0 truncate text-foreground-secondary">{text}</span>
+		);
+	return (
+		<button
+			type="button"
+			onClick={(event) => {
+				event.stopPropagation();
+				onOpen();
+			}}
+			className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border border-border-strong bg-card px-2 text-foreground-secondary text-xs outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+		>
+			<ChartLineIcon className="size-3.5 shrink-0" />
+			<span className="truncate">{text}</span>
+		</button>
 	);
 }
 
@@ -472,6 +510,7 @@ export function ComponentGrid({
 	besideFields,
 	nameNote,
 	onOpenSeries,
+	opensSeries: chipOpens,
 	rowClasses,
 	ref,
 	...grid
@@ -714,17 +753,12 @@ export function ComponentGrid({
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
 						) : cell.kind === "series" && opensSeries ? (
-							<button
-								type="button"
-								onClick={(event) => {
-									event.stopPropagation();
-									openSeries.current?.(data, field);
-								}}
-								className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border border-border-strong bg-card px-2 text-foreground-secondary text-xs outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-							>
-								<ChartLineIcon className="size-3.5 shrink-0" />
-								<span className="truncate">{cell.text}</span>
-							</button>
+							<SeriesChip
+								row={data}
+								field={field}
+								text={cell.text}
+								onOpen={() => openSeries.current?.(data, field)}
+							/>
 						) : (
 							<span
 								className={cn(
@@ -884,39 +918,41 @@ export function ComponentGrid({
 
 	return (
 		<DeletedReferenceContext value={deletedReference}>
-			<EditScopeContext value={editorScope}>
-				<SetCellsContext value={writes?.set}>
-					<DataGrid<DraftRow>
-						{...grid}
-						ref={ref}
-						aria-label={label}
-						look="sheet"
-						fitContent
-						framed={false}
-						columns={columns}
-						rows={shownRows}
-						rowId={rowId}
-						rowClasses={shownClasses}
-						uncounted={isDeleted}
-						quickFilter={quickFilter}
-						rowFilter={rowFilter}
-						onShownChange={onShownChange}
-						noRows={noRows}
-						focusCell={focusCell}
-						onSelectionChange={onSelectionChange}
-						onShownSelectionChange={onShownSelectionChange}
-						selected={onSelectionChange && tickedKeys}
-						cellRange
-						onCellRangeClear={writes?.clear}
-						onCellRangeFillDown={writes?.fillDown}
-						onCellRangeSpace={writes?.space}
-						onPaste={writes?.paste}
-						menuItems={writes?.menuItems}
-						onFocusCellUsed={onFocusCellUsed}
-					/>
-				</SetCellsContext>
-				{writes?.dialog}
-			</EditScopeContext>
+			<SeriesOpensContext value={chipOpens}>
+				<EditScopeContext value={editorScope}>
+					<SetCellsContext value={writes?.set}>
+						<DataGrid<DraftRow>
+							{...grid}
+							ref={ref}
+							aria-label={label}
+							look="sheet"
+							fitContent
+							framed={false}
+							columns={columns}
+							rows={shownRows}
+							rowId={rowId}
+							rowClasses={shownClasses}
+							uncounted={isDeleted}
+							quickFilter={quickFilter}
+							rowFilter={rowFilter}
+							onShownChange={onShownChange}
+							noRows={noRows}
+							focusCell={focusCell}
+							onSelectionChange={onSelectionChange}
+							onShownSelectionChange={onShownSelectionChange}
+							selected={onSelectionChange && tickedKeys}
+							cellRange
+							onCellRangeClear={writes?.clear}
+							onCellRangeFillDown={writes?.fillDown}
+							onCellRangeSpace={writes?.space}
+							onPaste={writes?.paste}
+							menuItems={writes?.menuItems}
+							onFocusCellUsed={onFocusCellUsed}
+						/>
+					</SetCellsContext>
+					{writes?.dialog}
+				</EditScopeContext>
+			</SeriesOpensContext>
 		</DeletedReferenceContext>
 	);
 }

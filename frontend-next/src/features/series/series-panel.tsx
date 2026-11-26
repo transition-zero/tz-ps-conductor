@@ -331,10 +331,9 @@ function SeriesPanelBody({
 							labels={labels}
 							series={chartSeries}
 							height={200}
-							onWindowChange={(window) => {
-								if (window !== null)
-									grid.current?.scrollToRow(String(window.offset));
-							}}
+							onWindowChange={(window) =>
+								grid.current?.scrollToRow(String(window?.offset ?? 0))
+							}
 						/>
 					</div>
 					<div style={{ height: gridHeight }} className="flex flex-col">

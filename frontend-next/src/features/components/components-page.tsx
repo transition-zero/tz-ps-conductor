@@ -371,6 +371,7 @@ export function ComponentsPageCard({
 		(state) => state.refused[recordKey] ?? NO_REFUSALS,
 	);
 	const focus = useSaveVersion((state) => state.focus);
+	const saving = useSaveVersion((state) => state.saving === recordKey);
 	const target =
 		version === undefined &&
 		focus?.project === project &&
@@ -848,6 +849,20 @@ export function ComponentsPageCard({
 	useEffect(() => {
 		if (seriesOpened !== undefined) seriesCard.current?.focus();
 	}, [seriesOpened]);
+	const seriesRemoved = useCallback(
+		(row: DraftRow, field: FieldDescription) =>
+			!field.is_output &&
+			seriesAt(record?.seriesRemoved, {
+				type,
+				attribute: field.name,
+				component: row.key,
+			}) !== undefined,
+		[record, type],
+	);
+	const opensSeries = useCallback(
+		(row: DraftRow, field: FieldDescription) => !seriesRemoved(row, field),
+		[seriesRemoved],
+	);
 	const seriesRow = panel?.series?.row;
 	const liveSeriesRow =
 		seriesRow === undefined
@@ -920,32 +935,40 @@ export function ComponentsPageCard({
 		if (panel !== undefined && panelUnsaved.current) setAsking({ next });
 		else showPanel(next);
 	};
-	// Back to the chip that opened it, not wherever the grid's focus moved since.
+	// Back to the chip that opened it while its cell shows; a focus request on a hidden
+	// cell would clear filters to reveal it, or wait.
 	const closeSeries = () => {
 		const from = panel?.series;
 		requestPanel(undefined);
-		if (from !== undefined)
+		if (
+			from !== undefined &&
+			visible.has(from.field.name) &&
+			grid.current?.isShown(from.row.key) === true
+		)
 			setAddedFocus({ rowId: from.row.key, colId: from.field.name });
 	};
 	const seriesField = panel?.series?.field;
+	// A save clears the draft before the version holding its series is read, so from the
+	// save until a new index answers, a series missing from both is not yet gone.
+	const [landing, setLanding] = useState<{ index: unknown }>();
+	if (saving && landing === undefined) setLanding({ index: current?.held });
+	if (!saving && landing !== undefined && current?.held !== landing.index)
+		setLanding(undefined);
+	const settling = saving || landing !== undefined || behind;
 	const seriesGone =
 		seriesField !== undefined &&
 		seriesRow !== undefined &&
 		current !== undefined &&
-		(stepsOf(
-			seriesField.is_output ? outputSeries : series,
-			seriesField.name,
-			seriesRow.key,
-		) === undefined ||
-			(!seriesField.is_output &&
-				seriesAt(record?.seriesRemoved, {
-					type,
-					attribute: seriesField.name,
-					component: seriesRow.key,
-				}) !== undefined));
+		(seriesRemoved(seriesRow, seriesField) ||
+			(!settling &&
+				stepsOf(
+					seriesField.is_output ? outputSeries : series,
+					seriesField.name,
+					seriesRow.key,
+				) === undefined));
 	useEffect(() => {
-		if (seriesGone) showPanel(undefined);
-	});
+		if (seriesGone) setPanel(undefined);
+	}, [seriesGone]);
 	// The open panel's last scope, kept while a refresh takes `editing` away, so the
 	// panel stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
@@ -1195,6 +1218,7 @@ export function ComponentsPageCard({
 						onOpenSeries={(row, field) =>
 							requestPanel({ series: { row, field } })
 						}
+						opensSeries={opensSeries}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
 						outputs={shownOutputs}
