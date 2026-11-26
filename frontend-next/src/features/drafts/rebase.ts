@@ -1,4 +1,7 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import { nextFreeName as nextFreeBigName } from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
+import { sameDescription } from "@/features/constraints/constraint-draft";
 import {
 	type Attributes,
 	currentName,
@@ -214,7 +217,7 @@ function alreadySo(
 			field !== "name" &&
 			field in theirs &&
 			!unsettled.has(field) &&
-			sameValue(theirs[field], mine)
+			sameIn(entry, field)(theirs[field], mine)
 				? [field]
 				: [],
 		),
@@ -251,6 +254,20 @@ const renamedFromOf = (
 			: [];
 	});
 
+// One past the highest `<name> N` held, ignoring case as the API compares constraint
+// names.
+const freeIgnoringCase = (name: string, held: readonly string[]) =>
+	`${name}${nextFreeBigName(
+		name.toLowerCase(),
+		held.map((each) => each.toLowerCase()),
+	).slice(name.toLowerCase().length)}`;
+
+// A constraint's description is the same blank whether none or empty, as the API holds it.
+const sameIn = (entry: DraftEntry, field: string) =>
+	entry.type === CUSTOM_CONSTRAINTS && field === "description"
+		? sameDescription
+		: sameValue;
+
 // A field the target already holds at the draft's value clashes only while a rename's
 // choice may yet say that value names another component.
 function conflictsOf(
@@ -262,8 +279,9 @@ function conflictsOf(
 	return Object.keys(entry.patch).flatMap((field) =>
 		field === "name" ||
 		!(field in theirs) ||
-		sameValue(theirs[field], before[field]) ||
-		(sameValue(theirs[field], entry.patch[field]) && !pending.has(field))
+		sameIn(entry, field)(theirs[field], before[field]) ||
+		(sameIn(entry, field)(theirs[field], entry.patch[field]) &&
+			!pending.has(field))
 			? []
 			: [
 					{
@@ -333,10 +351,11 @@ function planUpdate(
 	renamedFrom: readonly Renamed[],
 	drafted: ComponentBody | undefined,
 	suggest: (name: string) => string,
+	holds: (name: string, self?: string) => boolean,
 ): RebaseItem {
 	const name = currentName(entry);
 	const taken =
-		name !== entry.name && saved.has(name)
+		name !== entry.name && holds(name, entry.name)
 			? { name, suggestion: suggest(name) }
 			: undefined;
 	const body = saved.get(entry.name);
@@ -842,14 +861,30 @@ export function planRebase(
 	const renamedFrom = renamedFromOf(record.entries, atVersion.componentTypes);
 	const landingById = new Map(landing.map((entry) => [entryId(entry), entry]));
 	const claimed = new Map<string, string[]>();
+	// Custom constraints clash ignoring case, as the API compares their names; a
+	// component's name is exact. `self` is the saved name a rename leaves, which a
+	// rename of its case alone may take.
+	const folded = (type: string) => type === CUSTOM_CONSTRAINTS;
+	const holdsFor =
+		(type: string) =>
+		(name: string, self?: string): boolean => {
+			if (!folded(type)) return savedOf(type).has(name);
+			const wanted = name.toLowerCase();
+			return [...savedOf(type).keys()].some(
+				(each) => each !== self && each.toLowerCase() === wanted,
+			);
+		};
 	const suggestFor = (type: string) => (name: string) => {
-		const free = nextFreeName(name, [
+		const held = [
 			...savedOf(type).keys(),
 			...record.entries
 				.filter((each) => each.type === type)
 				.flatMap((each) => [each.name, currentName(each)]),
 			...(claimed.get(type) ?? []),
-		]);
+		];
+		const free = folded(type)
+			? freeIgnoringCase(name, held)
+			: nextFreeName(name, held);
 		claimed.set(type, [...(claimed.get(type) ?? []), free]);
 		return free;
 	};
@@ -877,7 +912,7 @@ export function planRebase(
 		if (entry.op === "create") {
 			const scope = atVersion.scopes.get(entryId(entry));
 			return noted(
-				saved.has(entry.name)
+				holdsFor(entry.type)(entry.name)
 					? {
 							entry,
 							outcome: "flagged",
@@ -900,6 +935,7 @@ export function planRebase(
 			renamedFrom,
 			draftedOf(entry.type, entry.name),
 			suggestFor(entry.type),
+			holdsFor(entry.type),
 		);
 		const scope = atVersion.scopes.get(entryId(entry));
 		return noted(
@@ -1306,9 +1342,10 @@ export function applyRebase(
 	rebase: Rebase,
 	choices: Choices,
 ): DraftRecord | undefined {
-	const entries = [...landed(rebase, choices).values()].flatMap((entry) =>
+	const all = [...landed(rebase, choices).values()].flatMap((entry) =>
 		entry === undefined ? [] : [entry],
 	);
+	const entries = all.filter((entry) => entry.type !== CUSTOM_CONSTRAINTS);
 	const dropped = new Set(
 		seriesAfter(rebase, choices).flatMap((item) =>
 			item.dropped === undefined && seriesLeftOut(item, choices) === undefined
@@ -1336,7 +1373,7 @@ export function applyRebase(
 	};
 	const constraints = {
 		baseVersion: rebase.target,
-		entries: record.constraints ?? [],
+		entries: all.filter((entry) => entry.type === CUSTOM_CONSTRAINTS),
 	};
 	const next = followCreates(
 		record,

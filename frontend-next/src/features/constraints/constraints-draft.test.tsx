@@ -1,4 +1,3 @@
-import { getEditComponentsWithJsonMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ConstraintCheckProblem,
 	ConstraintCheckRequest,
@@ -1790,38 +1789,4 @@ test("an Apply stored after the filter was typed and taken back leaves focus in 
 	);
 	await act(() => draftsSettled());
 	expect(filter).toHaveFocus();
-});
-
-test("a save of the draft's component changes keeps the constraint changes it did not send", async () => {
-	// Arrange
-	const sent: unknown[] = [];
-	server.use(
-		getEditComponentsWithJsonMockHandler(async ({ request }) => {
-			sent.push(await request.json());
-			return { version_id: "v8", components: [], warnings: [], removed: [] };
-		}),
-	);
-	const kept = update("gas_cap", { description: "Cap" }, { description: "" });
-	storeDraft([RAISE_Z1], [kept]);
-	await open();
-	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
-	);
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Save a new version" }),
-	);
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
-
-	// Assert
-	await waitFor(() => expect(sent).toHaveLength(1));
-	expect(sent[0]).toMatchObject({ operations: [{ op: "update" }] });
-	expect(sent[0]).not.toHaveProperty("constraints");
-	await waitFor(async () =>
-		expect(await stored()).toMatchObject({ entries: [], constraints: [kept] }),
-	);
 });

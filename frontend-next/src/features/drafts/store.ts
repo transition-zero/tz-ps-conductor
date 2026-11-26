@@ -1120,16 +1120,20 @@ export function undoEdit(
 }
 
 // Takes out of the draft what the save of `saved` sent, keeping what another tab
-// added while it was in flight.
+// added while it was in flight. `life` is the draft's life when the save took it.
 export function clearSaved(
 	project: string,
 	network: string,
 	saved: DraftRecord,
+	life?: string,
 ): Promise<WriteOutcome> {
 	return new Promise((resolve) => {
 		change(
 			draftKey(project, network),
-			(current) => withoutSaved(current, saved),
+			// A draft of another life was begun after the one sent, by a Discard, and a
+			// change sent that it lacks was never taken back from it.
+			(current, held) =>
+				withoutSaved(current, saved, life === undefined || held === life),
 			resolve,
 			true,
 		);

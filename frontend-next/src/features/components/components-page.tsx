@@ -79,8 +79,12 @@ import {
 	withOutputs,
 	withStatistics,
 } from "@/features/components/utils";
-import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
+import {
+	CUSTOM_CONSTRAINTS,
+	GLOBAL_CONSTRAINTS,
+} from "@/features/constraints/constants";
 import { CustomConstraints } from "@/features/constraints/custom-constraints";
+import { useGlobalConstraintResults } from "@/features/constraints/use-global-constraint-results";
 import {
 	type DraftRow,
 	findEntry,
@@ -478,6 +482,14 @@ export function ComponentsPageCard({
 			? atRows.data
 			: undefined;
 	const [resultsShown, showResults] = useResultsShown(solved);
+	const globalResults = useGlobalConstraintResults({
+		project,
+		name,
+		versionId: current?.version,
+		solved,
+		shown: resultsShown && type === GLOBAL_CONSTRAINTS,
+	});
+	const globals = type === GLOBAL_CONSTRAINTS ? globalResults : undefined;
 	const {
 		fields: statisticFields,
 		measuresKnown,
@@ -586,6 +598,7 @@ export function ComponentsPageCard({
 	});
 	const statisticsWait =
 		statistics.loading ||
+		globals?.loading === true ||
 		waitingOnMeasures ||
 		(waitingOnNetwork && networkFailure === null);
 	const shownOutputs = useMemo(
@@ -926,9 +939,22 @@ export function ComponentsPageCard({
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
 	// The export writes `name` too, which `fields` never holds.
+	const besideCount = (shows: (field: string) => boolean) =>
+		Object.entries(globals?.beside ?? {}).reduce(
+			(count, [field, columns]) => count + (shows(field) ? columns.length : 0),
+			0,
+		);
 	const shownColumnCount =
-		1 + shownFields.filter((each) => visible.has(each.name)).length;
-	const allColumnCount = 1 + columnFields.length;
+		1 +
+		shownFields.filter((each) => visible.has(each.name)).length +
+		besideCount(
+			(field) =>
+				visible.has(field) && columnFields.some((each) => each.name === field),
+		);
+	const allColumnCount =
+		1 +
+		columnFields.length +
+		besideCount((field) => columnFields.some((each) => each.name === field));
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) =>
 		exportShown(grid.current, {
@@ -1024,7 +1050,7 @@ export function ComponentsPageCard({
 						/>
 					)}
 				</TypeCardHeader>
-				{version === undefined && loaded && (
+				{(version === undefined || type === GLOBAL_CONSTRAINTS) && loaded && (
 					<ResultsBanner
 						project={project}
 						name={name}
@@ -1032,6 +1058,16 @@ export function ComponentsPageCard({
 						current={current?.version}
 						status={current?.outputs?.status}
 					/>
+				)}
+				{resultsShown && globals?.failure !== undefined && (
+					<p
+						role="alert"
+						className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+					>
+						{globals.failure.detail === undefined
+							? t`Results could not be read.`
+							: t`Results could not be read. ${globals.failure.detail}`}
+					</p>
 				)}
 				{error ? (
 					<ReadFailed
@@ -1073,6 +1109,11 @@ export function ComponentsPageCard({
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
 						outputs={shownOutputs}
+						{...(globals && {
+							beside: globals.beside,
+							besideFields: globals.besideFields,
+							nameNote: globals.nameNote,
+						})}
 						quickFilter={quickFilter}
 						rowFilter={only.size > 0 ? rowFilter : undefined}
 						onShownChange={onShownChange}
