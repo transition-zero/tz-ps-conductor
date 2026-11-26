@@ -19,6 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 from tz_ps_models import (
     ComponentKey,
+    CustomConstraint,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -226,9 +227,14 @@ async def build_constraints_change(
     request: UpdateRequest,
     content: ConstraintsChange,
 ) -> tuple[Change, VersionFields]:
-    constraints = normalise_constraints(content.constraints)
     change, fields = await build_change_without_outputs(connection, parent, request)
-    return change, replace(fields, constraints=tuple(c.model_dump() for c in constraints))
+    return change, replace(fields, constraints=_serialize_constraints(content.constraints))
+
+
+def _serialize_constraints(
+    constraints: tuple[CustomConstraint, ...],
+) -> tuple[dict[str, Any], ...]:
+    return tuple(constraint.model_dump() for constraint in normalise_constraints(constraints))
 
 
 async def build_snapshot_weightings_change(
@@ -364,6 +370,8 @@ async def _read_applied_components_change(
     fields = _build_cleared_fields(parent, request)
     if content.network_description is not None:
         fields = replace(fields, network_description=content.network_description)
+    if content.constraints is not None:
+        fields = replace(fields, constraints=_serialize_constraints(content.constraints))
     kept = _list_kept_series(in_parent, content.put_components)
     return _ComponentsApplied(
         change,

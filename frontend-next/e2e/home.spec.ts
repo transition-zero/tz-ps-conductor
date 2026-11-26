@@ -216,3 +216,54 @@ test("a copy made from a network's row opens, and Home lists it beside the origi
 		networks.getByRole("link", { name: network, exact: true }),
 	).toBeVisible();
 });
+
+test("a 950 px window keeps the Name column wide enough to read a long name", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const project = `narrow-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	const network = `${project}-second-generation-decarbonisation-pathway`;
+	await request.post("/api/projects", { data: { name: project } });
+	const created = await request.post(`/api/projects/${project}/networks`, {
+		data: { name: network, framework: "PyPSA", timesteps: ["t0"] },
+	});
+	expect(created.status()).toBe(201);
+	await page.setViewportSize({ width: 950, height: 900 });
+
+	// Act
+	await page.goto("/");
+
+	// Assert
+	const header = page
+		.getByRole("grid", { name: "Networks" })
+		.getByRole("columnheader", { name: /^Name/ });
+	await expect(header).toBeVisible();
+	expect((await header.boundingBox())?.width).toBeGreaterThanOrEqual(180);
+
+	const handle = header.locator(".ag-header-cell-resize");
+	await expect(handle).toBeVisible();
+	const bar = () =>
+		handle.evaluate(
+			(grip) => getComputedStyle(grip, "::after").backgroundColor,
+		);
+	expect(await bar()).toBe("rgba(0, 0, 0, 0)");
+	await header.hover();
+	const drawn = await bar();
+	expect(drawn).not.toBe("rgba(0, 0, 0, 0)");
+	// The token reads as a hex string, so resolve it to the rgb() the bar reports.
+	expect(drawn).toBe(
+		await header.evaluate((cell) => {
+			const probe = document.createElement("span");
+			probe.style.color = "var(--border-strong)";
+			cell.append(probe);
+			const colour = getComputedStyle(probe).color;
+			probe.remove();
+			return colour;
+		}),
+	);
+
+	// The name's own tooltip then covers the header, so this hover comes last.
+	await page.getByRole("link", { name: network }).hover();
+	await expect(page.locator("[data-slot=tooltip-content]")).toHaveText(network);
+});

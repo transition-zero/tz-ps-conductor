@@ -7,9 +7,11 @@ import {
 	getGetNetworkVersionResponseMock,
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getCancelRunMockHandler,
 	getGetRunResponseMock,
+	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
@@ -25,6 +27,14 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+
+const onMac = vi.hoisted(() => ({ value: true }));
+
+vi.mock("@/features/drafts/constants", () => ({
+	get ON_MAC() {
+		return onMac.value;
+	},
+}));
 
 const NETWORK = "/projects/gb/networks/zonal";
 const NOW = new Date("2026-11-11T12:00:00Z");
@@ -51,6 +61,7 @@ beforeEach(() => {
 	runReads = 0;
 	networkReads = 0;
 	cancelled = [];
+	onMac.value = true;
 	server.use(
 		getGetNetworkMockHandler(({ params }) => {
 			networkReads += 1;
@@ -607,4 +618,98 @@ test("a draft of series alone takes the slot from Cancel solve, which moves to t
 	expect(
 		await screen.findByRole("menuitem", { name: "Cancel solve" }),
 	).toBeVisible();
+});
+
+function storeEdit() {
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+}
+
+test("with a draft, Save version shows and then Save and solve, with no menu of ways to save", async () => {
+	// Arrange
+	storeEdit();
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const save = await screen.findByRole("button", { name: "Save version" });
+	const saveAndSolve = screen.getByRole("button", { name: "Save and solve" });
+	expect(
+		save.compareDocumentPosition(saveAndSolve) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(save).not.toHaveAttribute("aria-haspopup");
+	expect(saveAndSolve).not.toHaveAttribute("aria-haspopup");
+	expect(screen.getAllByRole("button", { name: /^Save/ })).toEqual([
+		save,
+		saveAndSolve,
+	]);
+});
+
+test.each([
+	["⌘S on a Mac", true, "⌘S"],
+	["Ctrl+S elsewhere", false, "Ctrl+S"],
+])("hovering Save version shows its shortcut, %s", async (_, mac, keys) => {
+	// Arrange
+	vi.useRealTimers();
+	onMac.value = mac;
+	storeEdit();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.hover(
+		await screen.findByRole("button", { name: "Save version" }),
+	);
+
+	// Assert
+	expect((await screen.findByText(keys)).parentElement).toHaveTextContent(
+		`Save version${keys}`,
+	);
+});
+
+test("focusing Save version shows its shortcut", async () => {
+	// Arrange
+	vi.useRealTimers();
+	storeEdit();
+	await renderWithRouter({ initialLocation: NETWORK });
+	const save = await screen.findByRole("button", { name: "Save version" });
+
+	// Act
+	act(() => save.focus());
+
+	// Assert
+	expect((await screen.findByText("⌘S")).parentElement).toHaveTextContent(
+		"Save version⌘S",
+	);
+});
+
+test.each([
+	["Save version", "Save a new version"],
+	["Save and solve", "Save and solve"],
+])("%s opens the %s dialog", async (button, dialog) => {
+	// Arrange
+	server.use(
+		getListFrameworkMethodsMockHandler({ items: [] }),
+		getListNetworkMethodsMockHandler({ version_id: "id5", items: [] }),
+	);
+	storeEdit();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: button }));
+
+	// Assert
+	expect(await screen.findByRole("dialog", { name: dialog })).toBeVisible();
 });

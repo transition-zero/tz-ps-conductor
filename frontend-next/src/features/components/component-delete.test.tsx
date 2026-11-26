@@ -452,6 +452,22 @@ test("a row menu opened from the keyboard hands focus back to the name, where En
 	);
 });
 
+test("Duplicate… chosen from the keyboard leaves focus on the panel's name", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1_3", "name"));
+	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	await screen.findByRole("menu");
+
+	// Act
+	await userEvent.keyboard("{ArrowDown}{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("textbox", { name: /^Name/ })).toHaveFocus(),
+	);
+});
+
 test("a live row's menu deletes it", async () => {
 	// Arrange
 	await open();
@@ -1482,10 +1498,7 @@ test("a live row that points at a deleted component is marked, and Save waits fo
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -1532,10 +1545,7 @@ test("Save waits, with Try again, while the type list it checks references with 
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -1785,10 +1795,7 @@ test("a port of a live link that points at a deleted bus is marked, and Save wai
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -2349,10 +2356,7 @@ test("Save reads a typed reference an update repoints through the row's saved ty
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -2606,10 +2610,7 @@ test("Save checks a typed reference whose row the draft only retypes", async () 
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -2681,10 +2682,7 @@ test("Save waits, with Try again, when the rows the draft changes cannot be read
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -2728,10 +2726,7 @@ test("a create a cascade takes asks nothing of Save", async () => {
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -2792,10 +2787,7 @@ test("an edit to a type with no typed reference does not wait on its rows", asyn
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -2918,10 +2910,7 @@ test("a create a cascade takes does not make Save wait on its type", async () =>
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -4193,10 +4182,7 @@ test("Save says the components the draft changes could not be read when only an 
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert

@@ -18,20 +18,32 @@ from sqlalchemy import (
     case,
     delete,
     exists,
+    false,
     func,
+    literal,
     or_,
     select,
 )
 from sqlalchemy.dialects.postgresql import Insert as PostgresqlInsert
 from sqlalchemy.dialects.sqlite import Insert as SqliteInsert
-from tz_ps_models import StepRecord, StepStatus, WorkflowRunRecord, WorkflowRunStatus
+from tz_ps_models import (
+    SavedStepOutput,
+    StepRecord,
+    StepStatus,
+    WorkflowRunRecord,
+    WorkflowRunStatus,
+)
 
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     serialize_solve_params,
     serialize_steps,
     serialize_values,
 )
-from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter
+from tz_ps_datawarehouse.workflow_run_store import (
+    SavedProjectSpan,
+    SavedStepOutputFilter,
+    WorkflowRunFilter,
+)
 
 _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNING.value)
 
@@ -45,6 +57,7 @@ class WorkflowRunTables(NamedTuple):
     runs: Table
     steps: Table
     heartbeats: Table
+    saves: Table
 
 
 class WorkflowRunStatements:
@@ -60,6 +73,7 @@ class WorkflowRunStatements:
         self._runs = tables.runs
         self._steps = tables.steps
         self._heartbeats = tables.heartbeats
+        self._saves = tables.saves
         self._serialize_time = serialize_time
         self._build_upsert = build_upsert
 
@@ -196,6 +210,79 @@ class WorkflowRunStatements:
             set_={field: statement.excluded[field] for field in _REPLACED_STEP_FIELDS},
             where=self._steps.c.status == StepStatus.RUNNING.value,
         )
+
+    def build_save_upsert(self, saved: SavedStepOutput) -> Insert:
+        """The row is selected from the run it names, so a save of a run the store does not
+        hold writes nothing and the caller needs no read before the write. A replay of the
+        save writes the same row, which the ``where`` leaves as it is. The warehouse can
+        answer another version for one output and one name, after a save as a new network and
+        then as a new version of it, after a delete and a second save, and on a NON_VERSIONED
+        warehouse, so a row that names another version takes the new one."""
+        row = self._build_save_row(saved)
+        saves = self._saves
+        source = select(
+            *[literal(value, saves.c[name].type).label(name) for name, value in row.items()]
+        ).where(self._runs.c.run_id == saved.workflow_run_id)
+        statement = self._build_upsert(saves).from_select(list(row), source)
+        return statement.on_conflict_do_update(
+            index_elements=[
+                self._saves.c.run_id,
+                self._saves.c.step_key,
+                self._saves.c.network_project,
+                self._saves.c.network_name,
+            ],
+            set_={
+                "version_id": statement.excluded.version_id,
+                "saved_at": statement.excluded.saved_at,
+            },
+            where=self._saves.c.version_id != statement.excluded.version_id,
+        )
+
+    def build_saves_query(self, filter: SavedStepOutputFilter | None) -> Select[Any]:
+        saves = self._saves
+        return (
+            select(saves)
+            .where(*self._build_saves_naming(filter))
+            .order_by(saves.c.saved_at, saves.c.run_id, saves.c.step_key, saves.c.network_name)
+        )
+
+    def _build_saves_naming(
+        self, filter: SavedStepOutputFilter | None
+    ) -> list[ColumnElement[bool]]:
+        if filter is None:
+            return []
+        named = {
+            self._saves.c.run_id: filter.workflow_run_id,
+            self._saves.c.project: filter.project,
+            self._saves.c.workflow_name: filter.workflow_name,
+        }
+        # A field left None is skipped, not compared: `== None` renders as IS NULL.
+        columns = [column == value for column, value in named.items() if value is not None]
+        if filter.spans is not None:
+            inside = (self._build_columns_inside_span(span) for span in filter.spans)
+            columns.append(or_(false(), *inside))
+        return columns
+
+    def _build_columns_inside_span(self, span: SavedProjectSpan) -> ColumnElement[bool]:
+        saves = self._saves
+        columns = [saves.c.project == span.project]
+        if span.saved_from is not None:
+            columns.append(saves.c.saved_at >= self._serialize_time(span.saved_from))
+        if span.saved_before is not None:
+            columns.append(saves.c.saved_at < self._serialize_time(span.saved_before))
+        return and_(*columns)
+
+    def _build_save_row(self, saved: SavedStepOutput) -> dict[str, object]:
+        return {
+            "run_id": saved.workflow_run_id,
+            "step_key": saved.step_key,
+            "project": saved.project,
+            "workflow_name": saved.workflow_name,
+            "network_project": saved.network.project,
+            "network_name": saved.network.name,
+            "version_id": saved.network.version_id,
+            "saved_at": self._serialize_time(saved.saved_at),
+        }
 
     def build_beat_upsert(self, executor_id: str, beat_at: float) -> Insert:
         statement = self._build_upsert(self._heartbeats).values(

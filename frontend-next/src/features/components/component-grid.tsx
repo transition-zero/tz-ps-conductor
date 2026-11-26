@@ -107,6 +107,12 @@ export interface ComponentGridProps
 	onFocusCellUsed?: () => void;
 	// The Identity group's columns, in place of the locked name.
 	identity?: DataGridColumn<DraftRow>[];
+	// Columns that follow a field's column in its group, by the field's name, and show
+	// while it does.
+	beside?: Readonly<Record<string, DataGridColumn<DraftRow>[]>>;
+	// The `beside` columns as read-only outputs, which a write over a range skips.
+	besideFields?: readonly FieldDescription[];
+	nameNote?: (row: DraftRow) => ReactNode;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -225,6 +231,10 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 }
 
 const NO_OUTPUTS: OutputValues = {};
+
+// Room for a name of about 12 characters beside a note such as "Not applied" and the row
+// menu; at the usual 160 the note leaves the name a letter or two.
+const NOTED_NAME_WIDTH = 270;
 
 const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
@@ -449,6 +459,9 @@ export function ComponentGrid({
 	focusCell,
 	onFocusCellUsed,
 	identity,
+	beside,
+	besideFields,
+	nameNote,
 	rowClasses,
 	ref,
 	...grid
@@ -479,10 +492,14 @@ export function ComponentGrid({
 				: { ...rowClasses, ...ROW_CLASSES },
 		[rowClasses],
 	);
+	const rangeFields = useMemo(
+		() => (besideFields === undefined ? fields : [...fields, ...besideFields]),
+		[fields, besideFields],
+	);
 	const writes = useRangeWrites({
 		editing,
 		rows,
-		fields,
+		fields: rangeFields,
 		series,
 		ticked,
 		shownTicked,
@@ -502,6 +519,10 @@ export function ComponentGrid({
 	// have the grid apply them over a tick clicked since.
 	const lastKeys = useRef<readonly string[]>(NO_TICKS);
 	const tickedKeys = useMemo(() => {
+		// The page follows a created row's tick to its saved name an effect later; applying
+		// the keys before then unticks it.
+		const ids = new Set(rows.map(tickId));
+		if (ticked.some((id) => !ids.has(id))) return lastKeys.current;
 		const wanted = new Set(ticked);
 		const keys = rows.filter((row) => wanted.has(tickId(row))).map(rowId);
 		if (!sameKeys(keys, lastKeys.current)) lastKeys.current = keys;
@@ -568,6 +589,10 @@ export function ComponentGrid({
 					}
 				: undefined;
 	}, [onEditRow, onDuplicateRow, onDeleteRows, onRestoreRow]);
+	const noted = useMemo(
+		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
+		[rows, nameNote],
+	);
 	const columns = useMemo(() => {
 		const words: Words = {
 			series: (steps) =>
@@ -729,8 +754,15 @@ export function ComponentGrid({
 		for (const field of shownFields) {
 			const statistic = isStatisticName(field.name);
 			const key = statistic ? "statistics" : (field.group ?? "other");
+			const own = [
+				fieldColumn(field),
+				...(beside?.[field.name] ?? []).map((column) => ({
+					...column,
+					hide: !visible.has(field.name),
+				})),
+			];
 			const last = groups.at(-1);
-			if (last?.groupId === key) last.children.push(fieldColumn(field));
+			if (last?.groupId === key) last.children.push(...own);
 			else {
 				groups.push({
 					groupId: key,
@@ -738,7 +770,7 @@ export function ComponentGrid({
 						? t`Statistics`
 						: labels[field.group ?? "other"],
 					band: (field.group && GROUP_BANDS[field.group]) ?? GREY_BAND,
-					children: [fieldColumn(field)],
+					children: own,
 				});
 			}
 		}
@@ -761,6 +793,7 @@ export function ComponentGrid({
 									<span className="min-w-0 flex-1">
 										<NameCell data={data} refusals={refusals} />
 									</span>
+									{nameNote?.(data)}
 									{menu}
 								</span>
 							);
@@ -770,8 +803,8 @@ export function ComponentGrid({
 						equals: () => false,
 						pinned: "left",
 						filter: "text",
-						initialWidth: 170,
-						minWidth: 160,
+						initialWidth: noted ? NOTED_NAME_WIDTH : 170,
+						minWidth: noted ? NOTED_NAME_WIDTH : 160,
 						cellClass: "font-medium",
 						...(editable && {
 							editable: (row: DraftRow) =>
@@ -794,6 +827,9 @@ export function ComponentGrid({
 		editable,
 		rowMenu,
 		refusals,
+		beside,
+		nameNote,
+		noted,
 	]);
 
 	return (
