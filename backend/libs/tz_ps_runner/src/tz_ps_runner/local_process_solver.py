@@ -377,7 +377,7 @@ def _validate_response(
     if isinstance(response, SolvedResponse):
         return
     if isinstance(response, SolveErrorResponse):
-        raise SolveError(response.reason, response.detail)
+        raise SolveError(response.reason, response.detail, response.problems)
     if response is not None:
         raise TransientSolveError(response.detail)
     if limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
@@ -437,7 +437,9 @@ def _answer_one_solve(
     except TransientSolveError as failure:
         return TransientSolveErrorResponse(detail=failure.detail)
     except SolveError as failure:
-        return SolveErrorResponse(reason=failure.reason, detail=failure.detail)
+        return SolveErrorResponse(
+            reason=failure.reason, detail=failure.detail, problems=failure.problems
+        )
     except Exception as failure:
         logger.exception("the solve process failed for solve %r", request.solve_id)
         return SolveErrorResponse(

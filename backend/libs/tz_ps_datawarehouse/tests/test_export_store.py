@@ -9,6 +9,7 @@ from tz_ps_models import (
     ExportOutcome,
     ExportRequest,
     ExportStatus,
+    LocatedMessage,
     NulCharacterError,
     ObjectKey,
     RecordResult,
@@ -18,6 +19,22 @@ from tz_ps_models import (
 _SUCCEEDED = ExportOutcome.build_success(ObjectKey("exports/e1/file"))
 _UNWRITABLE = ExportOutcome.build_failure(
     ExportFailureReason.NETWORK_FILE_UNWRITABLE, "the writer refused the network"
+)
+
+_PROBLEMS = (
+    LocatedMessage(
+        type="constraint-unresolved",
+        component_type="constraints",
+        name="ghost",
+        attribute="expression",
+        message="The constraint holds no decision variable. Correct it, then export it again.",
+    ),
+    LocatedMessage(type="timesteps-undated", message="A timestep is not a date. Date them."),
+)
+_UNWRITABLE_WITH_PROBLEMS = ExportOutcome.build_failure(
+    ExportFailureReason.NETWORK_FILE_UNWRITABLE,
+    "this format cannot write part of this network",
+    problems=_PROBLEMS,
 )
 
 _REQUEST = ExportRequest(
@@ -70,7 +87,11 @@ def test_a_started_export_reads_running_from_when_it_first_started(
     assert exported.finished_at is None and exported.outcome is None
 
 
-@pytest.mark.parametrize("outcome", [_SUCCEEDED, _UNWRITABLE], ids=["succeeded", "failed"])
+@pytest.mark.parametrize(
+    "outcome",
+    [_SUCCEEDED, _UNWRITABLE, _UNWRITABLE_WITH_PROBLEMS],
+    ids=["succeeded", "failed", "failed-with-problems"],
+)
 def test_an_outcome_reads_back_as_recorded(
     export_store: ExportStore, outcome: ExportOutcome
 ) -> None:

@@ -14,6 +14,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
+import { showFailureDetail } from "./failure-opener";
 import type { FolderImportStatus } from "./folder-import";
 import {
 	countRows,
@@ -23,8 +24,8 @@ import {
 	stopFolderImport,
 	useFolderImport,
 } from "./folder-imports";
-import { showImportFailure } from "./import-failure-opener";
 import { closeImportNetworks } from "./import-networks-opener";
+import { buildImportFailureView } from "./network-import";
 
 const STATUS_WORDS: Record<FolderImportStatus["state"], string> = {
 	waiting: "Waiting",
@@ -217,7 +218,9 @@ function ProgressRow({
 							variant="outline"
 							size="xs"
 							aria-label={`Details of ${row.name}`}
-							onClick={() => showImportFailure(failedImport)}
+							onClick={() =>
+								showFailureDetail(buildImportFailureView(failedImport))
+							}
 						>
 							Details
 						</Button>

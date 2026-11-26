@@ -138,7 +138,7 @@ def build_message_text(diagnosis: str, remedy: str) -> str:
     return f"{said}{stop} {remedy}"
 
 
-def _build_sentence(diagnosis: str) -> str:
+def build_sentence(diagnosis: str) -> str:
     """One diagnosis as a sentence of its own. A diagnosis that opens with a value the
     file holds keeps that value as the file wrote it."""
     return diagnosis[:1].upper() + diagnosis[1:]
@@ -191,7 +191,7 @@ def _find_refused_attribute(location: tuple[int | str, ...]) -> str | None:
 def _build_refusal_message(reasons: Sequence[str]) -> str:
     # An attribute typed as a union answers one reason for each member, each naming a kind
     # the file never used, so no one of them states a fact about the file.
-    diagnosis = _build_sentence(build_diagnosis(reasons[0])) if len(reasons) == 1 else _NO_KIND_FITS
+    diagnosis = build_sentence(build_diagnosis(reasons[0])) if len(reasons) == 1 else _NO_KIND_FITS
     return build_message_text(diagnosis, _CORRECT_THE_VALUE)
 
 
@@ -236,7 +236,7 @@ def build_required_value_problems(
             name=problem.name,
             attribute=problem.attribute,
             message=build_message_text(
-                _build_sentence(problem.message), _CORRECT_THE_REQUIRED_VALUE
+                build_sentence(problem.message), _CORRECT_THE_REQUIRED_VALUE
             ),
         )
         for problem in refused
@@ -270,7 +270,7 @@ def build_structured_timesteps_problem(diagnosis: str) -> LocatedMessage:
     because the axis belongs to the whole network."""
     return LocatedMessage(
         type=_STRUCTURED_TIMESTEPS,
-        message=build_message_text(_build_sentence(diagnosis), _FLATTEN_THE_TIME_AXIS),
+        message=build_message_text(build_sentence(diagnosis), _FLATTEN_THE_TIME_AXIS),
     )
 
 

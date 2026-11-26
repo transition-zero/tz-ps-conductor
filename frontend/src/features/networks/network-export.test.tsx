@@ -1,5 +1,6 @@
 import { getGetCapabilitiesQueryKey } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
@@ -16,6 +17,7 @@ import { serveIberiaWithBase } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -367,6 +369,86 @@ test("an export that fails says why, and downloads nothing", async () => {
 		screen.getByText("PyPSA could not write this network to a file."),
 	).toBeVisible();
 	expect(downloads).toEqual([]);
+});
+
+const UNRESOLVED_CONSTRAINT: LocatedMessage = {
+	type: "constraint-unresolved",
+	component_type: "constraints",
+	name: "ghost",
+	attribute: "expression",
+	message:
+		"The constraint holds no decision variable: every quantity in it matches nothing, " +
+		"so it cannot constrain the solve. Correct the constraint, or take it off the " +
+		"network, then export it again.",
+};
+
+// The server's listing of the same problems, which the view must never show beside them.
+const UNSHOWN_ERROR = "<<the server's listing, which no view may show>>";
+
+function refusedWrite(problems: LocatedMessage[], error = UNSHOWN_ERROR) {
+	return networkExport("e-1", {
+		status: "failed",
+		failure_reason: "network-file-unwritable",
+		error,
+		problems,
+	});
+}
+
+async function failTheExport(failed: NetworkExport) {
+	pollEveryTick();
+	serveIberiaWithBase();
+	arrangeExport(QUEUED, failed);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+	await tick();
+	expect(
+		await screen.findByText("Could not export iberia-base."),
+	).toBeVisible();
+}
+
+test("a refused export opens its problems with Show details", async () => {
+	// Arrange
+	await failTheExport(refusedWrite([UNRESOLVED_CONSTRAINT]));
+
+	// Act
+	// Not userEvent: its pointerdown reaches Sonner's toast, which calls
+	// setPointerCapture, and jsdom has none.
+	fireEvent.click(await screen.findByRole("button", { name: "Show details" }));
+
+	// Assert
+	const detail = within(
+		await screen.findByRole("dialog", { name: "Could not export iberia-base" }),
+	);
+	expect(
+		detail.getByText(
+			`constraints 'ghost' expression: ${UNRESOLVED_CONSTRAINT.message}`,
+		),
+	).toBeInTheDocument();
+	expect(detail.queryByText(UNSHOWN_ERROR)).not.toBeInTheDocument();
+	expect(
+		detail.queryByRole("button", { name: "Technical detail" }),
+	).not.toBeInTheDocument();
+});
+
+test("a refused export that located nothing keeps the server's text in the detail", async () => {
+	// Arrange
+	await failTheExport(
+		refusedWrite([], "calliope refused the model: no carrier"),
+	);
+
+	// Act
+	fireEvent.click(await screen.findByRole("button", { name: "Show details" }));
+
+	// Assert
+	const detail = within(
+		await screen.findByRole("dialog", { name: "Could not export iberia-base" }),
+	);
+	await userEvent.click(
+		detail.getByRole("button", { name: "Technical detail" }),
+	);
+	expect(
+		detail.getByText("calliope refused the model: no carrier"),
+	).toBeInTheDocument();
 });
 
 test("an export the server refuses says why", async () => {

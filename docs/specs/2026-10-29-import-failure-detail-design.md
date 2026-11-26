@@ -101,6 +101,14 @@ The problem `type` slugs. The contract does not list them (decision 18), so this
 | `reference-unresolved` | an `UnresolvedReference` from the save check |
 | `more-problems` | the last item after the cap, per decision 6 |
 
+A failed export answers the same item schema, so its writers' slugs join the same record.
+They name no slug of the import's, because one list never mixes the two:
+
+| Slug | Raised by |
+| --- | --- |
+| `constraint-unresolved` | a custom constraint the format's writer cannot write |
+| `timesteps-undated` | a time axis a format can only write as dates |
+
 A problem's `message` says what is wrong and what to do next, and nothing more. The three
 fields carry the place, so the message never names the component type, the name or the
 attribute again: a client renders the place and then the message, and a message that

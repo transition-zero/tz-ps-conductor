@@ -15,6 +15,7 @@ from tz_ps_models import (
     NetworkModel,
     ProblemSeverity,
 )
+from tz_ps_models.network_export import build_unresolved_constraint_problem
 from tz_ps_ports import SolveError
 
 from tz_ps_files_calliope._constraint_maths import CompiledSide, MathsBuilder, build_aligned
@@ -143,7 +144,13 @@ def _build_normalised(left: CompiledSide, right: CompiledSide) -> tuple[Compiled
 
 
 def _build_error(name: str, problem: str) -> SolveError:
-    return SolveError(FailureReason.INVALID, detail=f"Custom constraint `{name}` {problem}.")
+    # The detail names the constraint, and the problem's own words leave that to its
+    # location fields.
+    return SolveError(
+        FailureReason.INVALID,
+        detail=f"Custom constraint `{name}` {problem}.",
+        problems=(build_unresolved_constraint_problem(name, f"the constraint {problem}"),),
+    )
 
 
 def build_constraint_math(compiled: Sequence[CompiledConstraint]) -> dict[str, Any]:

@@ -21,6 +21,7 @@ from tz_ps_models import (
     ObjectKey,
     VersionId,
 )
+from tz_ps_models.network_export import build_unresolved_constraint_problem
 from tz_ps_ports import SolveCancellation, SolveCancelledError, SolveError
 from tz_ps_runner import ExportFileRecord
 
@@ -291,6 +292,50 @@ def test_a_write_the_process_refuses_fails_with_the_reason_it_gave(
 
     # Assert
     assert (outcome.failure_reason, outcome.detail) == (expected, "no")
+
+
+def test_a_refused_write_keeps_the_problems_the_writer_located(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    problem = build_unresolved_constraint_problem("ghost", "the constraint does not resolve")
+    refusal = SolveError(FailureReason.INVALID, "refused", problems=(problem,))
+    failing = replace(exports, exporter=_FailingExporter(refusal))
+    export_id = _submit_directly(failing, version_id=iberia)
+
+    # Act
+    outcome = _write_the_file_uncancelled(failing, export_id)
+
+    # Assert
+    assert outcome.problems == (problem,)
+
+
+def test_a_refusal_that_located_nothing_keeps_no_problem(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    failing = replace(exports, exporter=_FailingExporter(SolveError(FailureReason.INVALID, "no")))
+    export_id = _submit_directly(failing, version_id=iberia)
+
+    # Act
+    outcome = _write_the_file_uncancelled(failing, export_id)
+
+    # Assert
+    assert outcome.problems == ()
+
+
+def test_a_failure_no_writer_reported_keeps_no_problem(
+    exports: NetworkExports, iberia: VersionId
+) -> None:
+    # Arrange
+    failing = replace(exports, exporter=_FailingExporter(RuntimeError("the writer broke")))
+    export_id = _submit_directly(failing, version_id=iberia)
+
+    # Act
+    outcome = _write_the_file_uncancelled(failing, export_id)
+
+    # Assert
+    assert (outcome.failure_reason, outcome.problems) == (ExportFailureReason.UNKNOWN, ())
 
 
 def _list_objects(export_id: str) -> list[ObjectKey]:

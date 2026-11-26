@@ -25,6 +25,7 @@ from tests.steps.network_file_uploads import (
     FIXTURES,
     FRAMEWORK_BY_FORMAT,
     PYPSA_NETCDF,
+    _build_location,
     _upload,
     read_upload,
 )
@@ -34,6 +35,8 @@ _TERMINAL_EXPORT_STATUSES = ("succeeded", "failed", "cancelled")
 _CURRENT_VERSION = "current"
 _BREAKS_BEFORE_THE_WHOLE_FILE = "before the whole file is sent"
 _BREAKS_AT_THE_END = "as the end of the response is sent"
+EXPORT_PROBLEM_REMEDY = "Correct the constraint, or take it off the network, then export it again."
+
 _UVICORN_SPEC_VERSION = "2.3"
 _RAISING_SPEC_VERSION = "2.4"
 
@@ -351,6 +354,20 @@ def _(lifecycle_context: LifecycleContext, reason: str, named: str) -> None:
     body = _body(lifecycle_context)
     assert (body["status"], body["failure_reason"]) == ("failed", reason), body
     assert named in body["error"], body
+
+
+@then(parsers.parse('the export\'s problems are located at "{locations}"'))
+def _(lifecycle_context: LifecycleContext, locations: str) -> None:
+    problems = _body(lifecycle_context)["problems"]
+    assert [_build_location(problem) for problem in problems] == locations.split(", "), problems
+
+
+@then("every problem of the export says what to do next")
+def _(lifecycle_context: LifecycleContext) -> None:
+    problems = _body(lifecycle_context)["problems"]
+    assert problems, problems
+    for problem in problems:
+        assert problem["message"].endswith(EXPORT_PROBLEM_REMEDY), problem
 
 
 @then("the downloaded file solves in Calliope to the objective of the Calliope run")

@@ -18,6 +18,7 @@ from tz_ps_models import (
     ExportRequest,
     ExportStatus,
     FailureReason,
+    LocatedMessage,
     NetworkExport,
     NetworkKey,
     RecordResult,
@@ -224,7 +225,15 @@ def _build_failure(export_id: str, failure: Exception) -> ExportOutcome:
         logger.exception("export %r failed unexpectedly", export_id, exc_info=failure)
         return ExportOutcome.build_failure(ExportFailureReason.UNKNOWN, _UNEXPECTED_DETAIL)
     logger.info("export %r failed as %s: %s", export_id, reason.value, failure)
-    return ExportOutcome.build_failure(reason, _build_detail(failure))
+    return ExportOutcome.build_failure(
+        reason, _build_detail(failure), problems=_build_problems(failure)
+    )
+
+
+def _build_problems(failure: Exception) -> tuple[LocatedMessage, ...]:
+    """Each place in the network the writer refused. A writer that located none answers
+    nothing, and ``detail`` then holds every word the export has."""
+    return failure.problems if isinstance(failure, SolveError) else ()
 
 
 def _build_detail(failure: Exception) -> str:

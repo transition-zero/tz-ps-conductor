@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from enum import StrEnum
 
-from tz_ps_models import FailureReason, ObjectKey
+from tz_ps_models import FailureReason, LocatedMessage, ObjectKey
 
 
 class LoadFailureReason(StrEnum):
@@ -64,19 +65,31 @@ class SolveError(Exception):
     Carries a ``FailureReason`` the runner maps straight onto the outcome.
     ``UNKNOWN`` carries no meaning of its own, so it requires a custom detail.
 
-    Both arguments reach ``Exception.__init__`` so that ``args`` matches the
+    ``problems`` names each place in the network the failure is about, for a refusal
+    that knows them: a format's writer refuses what it cannot write, and the export
+    answers that list. A failure that locates nothing leaves it empty, and ``detail``
+    then carries every word the caller has.
+
+    Every argument reaches ``Exception.__init__`` so that ``args`` matches the
     constructor, for the reason ``TransientSolveError`` gives below. The runner turns
     this into an outcome rather than re-raising it, so it does not cross a process
     today; holding the shape means a later change that does re-raise it is not the
     thing that finds out.
     """
 
-    def __init__(self, reason: FailureReason, detail: str | None = None) -> None:
+    def __init__(
+        self,
+        reason: FailureReason,
+        detail: str | None = None,
+        problems: Sequence[LocatedMessage] = (),
+    ) -> None:
         if reason is FailureReason.UNKNOWN and not detail:
             raise ValueError("FailureReason.UNKNOWN requires a custom detail message")
-        super().__init__(reason, detail)
+        located = tuple(problems)
+        super().__init__(reason, detail, located)
         self.reason = reason
         self.detail = detail
+        self.problems = located
 
     def __str__(self) -> str:
         return self.detail or self.reason.value

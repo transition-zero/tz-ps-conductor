@@ -17,6 +17,8 @@ import {
 import { type ProgressToast, progressToast } from "#/lib/progress-toast";
 import { downloadFile } from "#/lib/save-file";
 import { settleJob } from "#/lib/settle-job";
+import type { FailureView } from "./failure-detail";
+import { showFailureDetail } from "./failure-opener";
 
 export interface ExportRequest {
 	network: Network;
@@ -99,9 +101,22 @@ function land(
 		shown.finish(`The export of ${exported.name} was cancelled.`);
 		return;
 	}
+	// The toast's action opens the detail whenever the server said more than the
+	// sentence here: where the writer refused the network, or its own words.
+	const view = buildExportFailureView(exported);
 	shown.fail(`Could not export ${exported.name}.`, {
-		description: exportFailureWords(exported),
+		description: view.words,
+		...(holdsMoreToShow(view) && {
+			action: {
+				label: "Show details",
+				onClick: () => showFailureDetail(view),
+			},
+		}),
 	});
+}
+
+function holdsMoreToShow(view: FailureView): boolean {
+	return view.problems.length > 0 || view.technical !== undefined;
 }
 
 // The server deletes the file after a full download and at a restart, so the export
@@ -140,6 +155,25 @@ function lostExportWords(error: unknown): string {
 		readProblem(error)?.detail ??
 		"Could not check on the export. It may still be running."
 	);
+}
+
+export function buildExportFailureView(exported: NetworkExport): FailureView {
+	return {
+		title: `Could not export ${exported.name}`,
+		words: exportFailureWords(exported),
+		problems: exported.problems,
+		technical: exportTechnicalDetailWords(exported),
+	};
+}
+
+// The server's own text, which the detail view keeps in a part that starts closed. The
+// problems say the same where the writer located any, so it shows only without them.
+function exportTechnicalDetailWords(
+	exported: NetworkExport,
+): string | undefined {
+	return exported.problems.length === 0
+		? (exported.error ?? undefined)
+		: undefined;
 }
 
 function exportFailureWords(exported: NetworkExport): string {

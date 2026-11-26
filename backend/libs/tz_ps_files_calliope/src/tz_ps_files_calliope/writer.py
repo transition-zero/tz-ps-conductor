@@ -8,6 +8,7 @@ from tz_ps_calliope.conductor_attribute import CONDUCTOR_ATTRIBUTE, serialize_co
 from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_model_definition
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME
 from tz_ps_models import FailureReason, NetworkModel
+from tz_ps_models.network_export import build_undated_timesteps_problem
 from tz_ps_ports import SolveError
 
 from tz_ps_files_calliope.calliope_model import build_calliope_model
@@ -36,9 +37,11 @@ def _validate_each_timestep_is_a_date(timesteps: tuple[str, ...]) -> None:
         try:
             pd.Timestamp(timestep)
         except ValueError as error:
+            diagnosis = f"Calliope needs a date for each timestep, and `{timestep}` is not one"
             raise SolveError(
                 FailureReason.INVALID,
-                detail=f"Calliope needs a date for each timestep, and `{timestep}` is not one.",
+                detail=f"{diagnosis}.",
+                problems=(build_undated_timesteps_problem(diagnosis),),
             ) from error
 
 

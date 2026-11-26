@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
-from tz_ps_models import FailureReason, HandoverKeys, ObjectKey
+from tz_ps_models import FailureReason, HandoverKeys, LocatedMessage, ObjectKey
 from tz_ps_ports import SolveCancelledError, SolveError
 from tz_ps_runner import (
     ExportFileRecord,
@@ -92,6 +92,28 @@ def test_an_error_in_the_write_is_raised_with_its_type_and_message(tmp_path: Pat
         FailureReason.SOLVER_ERROR,
         "RuntimeError: no such carrier",
     )
+
+
+def test_the_problems_a_refused_write_located_cross_back_from_the_process(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    problem = LocatedMessage(
+        type="constraint-unresolved",
+        component_type="constraints",
+        name="ghost",
+        attribute="expression",
+        message="It holds no decision variable. Correct the constraint.",
+    )
+    refusal = SolveError(FailureReason.INVALID, "refused", problems=(problem,))
+    raise_one = functools.partial(stand_ins.build_an_export_that_raises, refusal)
+
+    # Act
+    with pytest.raises(SolveError) as raised:
+        _exporter(tmp_path, raise_one).write_file(_RECORD, _NeverCancelled())
+
+    # Assert
+    assert raised.value.problems == (problem,)
 
 
 def test_a_write_that_runs_out_of_memory_is_raised_as_out_of_memory(tmp_path: Path) -> None:
