@@ -287,21 +287,17 @@ function ChartLayout({
 				</div>
 			)}
 			{facets ? (
-				<div
-					className="grid gap-4"
-					style={{
-						gridTemplateColumns:
-							"repeat(auto-fill, minmax(min(280px, 100%), 1fr))",
-					}}
-				>
-					{drawn.map((facet, index) => (
-						<div key={facet.title} className="flex min-w-0 flex-col gap-1">
-							<span className="truncate font-medium text-sm">
-								{facet.title}
-							</span>
-							{draw(facet, index)}
-						</div>
-					))}
+				<div className="@container">
+					<div className="grid grid-cols-1 gap-4 @3xl:grid-cols-3 @md:grid-cols-2">
+						{drawn.map((facet, index) => (
+							<div key={facet.title} className="flex min-w-0 flex-col gap-1">
+								<span className="truncate font-medium text-sm">
+									{facet.title}
+								</span>
+								{draw(facet, index)}
+							</div>
+						))}
+					</div>
 				</div>
 			) : (
 				drawn[0] && draw(drawn[0], 0)
