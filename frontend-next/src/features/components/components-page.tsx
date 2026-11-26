@@ -1050,7 +1050,7 @@ export function ComponentsPageCard({
 						/>
 					)}
 				</TypeCardHeader>
-				{version === undefined && loaded && (
+				{(version === undefined || type === GLOBAL_CONSTRAINTS) && loaded && (
 					<ResultsBanner
 						project={project}
 						name={name}

@@ -107,7 +107,6 @@ export interface ComponentGridProps
 	beside?: Readonly<Record<string, DataGridColumn<DraftRow>[]>>;
 	// The `beside` columns as read-only outputs, which a write over a range skips.
 	besideFields?: readonly FieldDescription[];
-	// Shown after a row's name.
 	nameNote?: (row: DraftRow) => ReactNode;
 	ref?: Ref<DataGridHandle>;
 }

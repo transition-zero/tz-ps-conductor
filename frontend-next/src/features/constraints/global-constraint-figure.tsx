@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { shownNumber } from "@/lib/format-number";
 
-/** One of a global constraint's results in its cell: a dash where it has none. */
 export function GlobalConstraintFigure({
 	figure,
 }: {

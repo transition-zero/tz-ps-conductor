@@ -1,6 +1,7 @@
 import type { CellClassParams, ColDef, ColGroupDef } from "ag-grid-community";
 import type { CustomCellRendererProps } from "ag-grid-react";
 import type { ComponentType, ReactNode } from "react";
+import { cellControl } from "@/components/data-grid/cell-control";
 import { onCellItself } from "@/components/data-grid/cell-range";
 import type { GridEditionName } from "@/components/data-grid/edition";
 import {
@@ -207,16 +208,14 @@ export function toColDef<TRow>(
 					suppressKeyboardEvent: ({ editing, event, data }) => {
 						// The editor commits on Enter itself; the grid would only close it.
 						if (editing) return editor !== undefined && event.key === "Enter";
-						// Enter on a cell that holds a control presses the control (`DataGrid`'s
+						// Enter on a cell that holds a control reaches the control (`DataGrid`'s
 						// onCellKeyDown), and does not also open the editor.
 						if (
 							editor !== undefined &&
 							event.key === "Enter" &&
 							event.target instanceof Element &&
 							onCellItself(event.target) &&
-							[...event.target.querySelectorAll("a, button")].some(
-								(control) => control.getAttribute("tabindex") !== "-1",
-							)
+							cellControl(event.target) !== undefined
 						)
 							return true;
 						const handler =

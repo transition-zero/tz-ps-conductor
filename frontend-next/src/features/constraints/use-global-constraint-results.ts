@@ -8,7 +8,7 @@ import type { DataGridCellProps, DataGridColumn } from "@/components/data-grid";
 import { GlobalConstraintFigure } from "@/features/constraints/global-constraint-figure";
 import { NotApplied } from "@/features/constraints/not-applied";
 import { useNetworkResults } from "@/features/constraints/use-network-results";
-import { type DraftRow, isDrafted } from "@/features/drafts/draft";
+import type { DraftRow } from "@/features/drafts/draft";
 
 type Figure = "value" | "slack" | "binding";
 
@@ -72,7 +72,9 @@ export function useGlobalConstraintResults({
 	// A row the draft changes has no results of its own.
 	const ownResult = useMemo(
 		() => (row: DraftRow | undefined) =>
-			row === undefined || isDrafted(row) ? undefined : globalOf(row.key),
+			row === undefined || row.status !== undefined
+				? undefined
+				: globalOf(row.key),
 		[globalOf],
 	);
 	const hints = useMemo(

@@ -4,6 +4,7 @@ import type {
 	FieldReference,
 	GlobalConstraintResult,
 	NetworkResults,
+	NetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse } from "msw";
@@ -371,7 +372,7 @@ test("a global constraint the draft changes shows no results", async () => {
 	expect(figures("co2_limit")).toEqual(["—", "—", "—", "—"]);
 });
 
-test("a global constraint a draft's rename reaches shows none of its results", async () => {
+test("a global constraint a draft's rename reaches keeps its results, as mu does", async () => {
 	// Arrange
 	const BUS: FieldReference = {
 		kind: "component",
@@ -410,8 +411,8 @@ test("a global constraint a draft's rename reaches shows none of its results", a
 
 	// Assert
 	await within(cell("gas_cap", "name")).findByText("Not applied");
-	expect(figures("gas_cap").slice(1)).toEqual(["—", "—", "—"]);
-	expect(figures("co2_limit").slice(1)).toEqual(["—", "—", "—"]);
+	await waitFor(() => expect(cell("co2_limit", "bus")).toHaveTextContent("Z9"));
+	expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]);
 });
 
 test("a failed read of the results shows the problem's detail", async () => {
@@ -505,5 +506,48 @@ test("Export waits while a read that failed after one that answered is tried aga
 	// Assert
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
+	);
+});
+
+test("an earlier version no solve wrote says which version before it holds results, and opens it", async () => {
+	// Arrange
+	const version = (
+		version_id: string,
+		version_number: number,
+		status: NetworkVersion["status"],
+	): NetworkVersion => ({
+		version_id,
+		version_number,
+		title: `Edit ${version_number}`,
+		created_at: "2026-11-01T09:30:00Z",
+		parent_version_id: null,
+		status,
+	});
+	arrange({
+		fields: { global_constraints: FIELDS },
+		rows: { global_constraints: ROWS },
+		versionRows: { global_constraints: ROWS },
+		currentVersion: "v9",
+		versions: [
+			version("v7", 7, "succeeded"),
+			version("v8", 8, "not_run"),
+			version("v9", 9, "not_run"),
+		],
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v8/components/global_constraints`,
+	});
+	await screen.findByTestId(gridTestId.cell("co2_limit", "name"));
+
+	// Assert
+	const banner = await screen.findByRole("status");
+	expect(banner).toHaveTextContent(
+		"Results are for v7, the last version with results. v8 has not been solved.",
+	);
+	expect(within(banner).getByRole("link", { name: "Open v7" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/versions/v7/components/global_constraints`,
 	);
 });
