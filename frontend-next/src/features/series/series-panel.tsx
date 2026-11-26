@@ -67,6 +67,8 @@ export interface SeriesPanelProps {
 	// Why the time axis at `version` could not be read.
 	axisError?: unknown;
 	onAxisRetry?: () => void;
+	// While a save lands, until the version it wrote is read.
+	landing?: boolean;
 	// The solve that wrote an output; undefined while it is read, null when unknown.
 	runId?: string | null;
 	headingId: string;
@@ -105,6 +107,7 @@ export function SeriesPanel({
 	timesteps,
 	axisError,
 	onAxisRetry,
+	landing = false,
 	runId,
 	headingId,
 	onClose,
@@ -230,6 +233,7 @@ export function SeriesPanel({
 			? { error: axisError, retry: () => onAxisRetry?.() }
 			: undefined;
 	const loading =
+		landing ||
 		shown === undefined ||
 		statistics === undefined ||
 		labels === undefined ||

@@ -372,6 +372,7 @@ export function ComponentsPageCard({
 	);
 	const focus = useSaveVersion((state) => state.focus);
 	const saving = useSaveVersion((state) => state.saving === recordKey);
+	const wrote = useSaveVersion((state) => state.wrote[recordKey]);
 	const target =
 		version === undefined &&
 		focus?.project === project &&
@@ -943,6 +944,7 @@ export function ComponentsPageCard({
 		if (
 			from !== undefined &&
 			visible.has(from.field.name) &&
+			columnFields.some((each) => each.name === from.field.name) &&
 			grid.current?.isShown(from.row.key) === true
 		)
 			setAddedFocus({ rowId: from.row.key, colId: from.field.name });
@@ -950,9 +952,14 @@ export function ComponentsPageCard({
 	const seriesField = panel?.series?.field;
 	// A save clears the draft before the version holding its series is read, so from the
 	// save until a new index answers, a series missing from both is not yet gone.
-	const [landing, setLanding] = useState<{ index: unknown }>();
-	if (saving && landing === undefined) setLanding({ index: current?.held });
-	if (!saving && landing !== undefined && current?.held !== landing.index)
+	const [landing, setLanding] = useState<{ since: unknown }>();
+	if (saving && landing === undefined) setLanding({ since: wrote });
+	if (
+		!saving &&
+		landing !== undefined &&
+		wrote !== landing.since &&
+		(wrote?.version == null || current?.version === wrote.version)
+	)
 		setLanding(undefined);
 	const settling = saving || landing !== undefined || behind;
 	const seriesGone =
@@ -967,7 +974,10 @@ export function ComponentsPageCard({
 					seriesRow.key,
 				) === undefined));
 	useEffect(() => {
-		if (seriesGone) setPanel(undefined);
+		if (!seriesGone) return;
+		const held = seriesCard.current?.contains(document.activeElement) === true;
+		setPanel(undefined);
+		if (held) grid.current?.focus();
 	}, [seriesGone]);
 	// The open panel's last scope, kept while a refresh takes `editing` away, so the
 	// panel stays mounted and keeps its input.
@@ -1366,6 +1376,7 @@ export function ComponentsPageCard({
 									: undefined
 							}
 							onAxisRetry={() => void atRows.refetch()}
+							landing={landing !== undefined}
 							runId={
 								statisticSource !== undefined
 									? statisticSource.results_run_id

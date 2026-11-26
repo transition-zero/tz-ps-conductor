@@ -686,7 +686,12 @@ function SaveVersionDialogBody({
 
 	const settle = () => {
 		sending.current = false;
-		useSaveVersion.getState().setSaving(null);
+		useSaveVersion
+			.getState()
+			.settleSave(
+				draftKey(project, name),
+				saved.current?.saved === true ? saved.current.version : null,
+			);
 		onBusyChange(false);
 		return undefined;
 	};
