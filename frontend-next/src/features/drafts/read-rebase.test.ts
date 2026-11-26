@@ -580,6 +580,31 @@ test("a zero and a negative zero are the same value", async () => {
 	expect(marks(rebase)).toEqual({ Z1: "same" });
 });
 
+test("a type the draft only removes series of is read at the target, so its removals are carried", async () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { Z1: true } } },
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect(rebase.series).toEqual([
+		expect.objectContaining({ outcome: "carried" }),
+	]);
+	expect(applyRebase(record, rebase, new Map())?.seriesRemoved).toEqual({
+		generators: { p_max_pu: { Z1: true } },
+	});
+});
+
 test("series whose base is the target are all the same, read from nowhere", async () => {
 	// Arrange
 	let reads = 0;

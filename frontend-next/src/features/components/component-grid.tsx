@@ -615,7 +615,9 @@ export function ComponentGrid({
 		// A row the draft adds shows a dash, not the default, in a required field it
 		// leaves empty.
 		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
-			row?.status === "created" && requiredEmpty(field, row.body);
+			row?.status === "created" &&
+			requiredEmpty(field, row.body) &&
+			stepsOf(series, field.name, row.key) === undefined;
 		// Under a series only the draft holds, the saved value is the static one.
 		const savedText = (
 			field: FieldDescription,

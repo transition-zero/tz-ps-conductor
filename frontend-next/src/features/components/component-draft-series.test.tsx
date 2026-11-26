@@ -22,6 +22,7 @@ const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
 	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 2 }),
 	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
+	field("p_set", { group: "operation", required: true, series: "optional" }),
 ];
 
 const generator = (name: string, body: Record<string, unknown>) =>
@@ -91,6 +92,32 @@ test("a series only the draft holds shows its steps, marked as a draft edit over
 		within(cell("Z2 wind", "p_max_pu")).queryByText("Edited in your draft"),
 	).toBeNull();
 	expect((await axe.run(held)).violations).toEqual([]);
+});
+
+test("a required field a draft-created component holds only as a series shows the series, not a missing value", async () => {
+	// Arrange
+	storeDraft({
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "New gen",
+				id: "gen-1",
+				body: { bus: "Z1" },
+			},
+		],
+		values: {
+			generators: { p_set: { "New gen": new Float64Array(24).fill(5) } },
+		},
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	const held = cell("New gen", "p_set");
+	expect(held).toHaveTextContent("Series · 24 steps");
+	expect(held).not.toHaveTextContent("—");
 });
 
 test("a series only the draft holds offers no Revert, which only takes back component edits", async () => {

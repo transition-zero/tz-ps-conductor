@@ -988,9 +988,20 @@ function keepingCreateIds<A extends unknown[]>(
 	};
 }
 
-// `to`, the edit of `from`, without each field it writes where the draft holds a series:
-// a replay over another tab's draft can meet a series the grid's guard never saw, and
-// the series would take the field's place at the save.
+// The fields of an entry that a save writes: an update's patch, a create's body.
+const writtenFields = (
+	entry: DraftEntry,
+): Record<string, unknown> | undefined =>
+	entry.op === "update"
+		? entry.patch
+		: entry.op === "create"
+			? entry.body
+			: undefined;
+
+// `to`, the edit of `from`, without each field it writes where the draft holds a series,
+// each such field back as `from` held it: a replay over another tab's draft can meet a
+// series the grid's guard never saw, and the series would take the field's place at the
+// save. `from` itself where nothing of the edit is left.
 function withoutWritesUnderSeries(
 	from: Draft,
 	to: Draft,
@@ -1004,39 +1015,57 @@ function withoutWritesUnderSeries(
 		),
 	);
 	if (held.size === 0 || to === from) return to;
-	const was = new Map(from.entries.map((entry) => [keyOf(entry), entry]));
+	const before = indexed(from.entries);
 	let changed = false;
 	const entries = to.entries.flatMap((entry): DraftEntry[] => {
-		if (entry.op !== "update") return [entry];
-		const before = was.get(keyOf(entry));
-		const kept = before?.op === "update" ? before : undefined;
-		const written = Object.keys(entry.patch).filter(
+		const fields = writtenFields(entry);
+		if (fields === undefined) return [entry];
+		const was = find(before, entry);
+		const wasFields =
+			was?.op === entry.op ? (writtenFields(was) ?? {}) : undefined;
+		// A series follows a create's name, which this edit may change.
+		const holder = was?.name ?? entry.name;
+		const written = Object.keys(fields).filter(
 			(field) =>
-				held.has(JSON.stringify([entry.type, entry.name, field])) &&
+				held.has(JSON.stringify([entry.type, holder, field])) &&
 				!(
-					kept !== undefined &&
-					Object.hasOwn(kept.patch, field) &&
-					sameValue(kept.patch[field], entry.patch[field])
+					wasFields !== undefined &&
+					Object.hasOwn(wasFields, field) &&
+					sameValue(wasFields[field], fields[field])
 				),
 		);
 		if (written.length === 0) return [entry];
 		changed = true;
-		const patch = { ...entry.patch };
-		const fieldsBefore = { ...entry.before };
+		const kept = { ...fields };
+		const fieldsBefore = entry.op === "update" ? { ...entry.before } : {};
 		for (const field of written) {
-			if (kept !== undefined && Object.hasOwn(kept.patch, field)) {
-				patch[field] = kept.patch[field];
-				fieldsBefore[field] = kept.before[field];
+			if (wasFields !== undefined && Object.hasOwn(wasFields, field)) {
+				kept[field] = wasFields[field];
+				if (was?.op === "update") fieldsBefore[field] = was.before[field];
 			} else {
-				delete patch[field];
+				delete kept[field];
 				delete fieldsBefore[field];
 			}
 		}
-		return Object.keys(patch).length === 0
+		if (entry.op === "create") return [{ ...entry, body: kept }];
+		if (entry.op !== "update") return [entry];
+		return Object.keys(kept).length === 0
 			? []
-			: [{ ...entry, patch, before: fieldsBefore }];
+			: [{ ...entry, patch: kept, before: fieldsBefore }];
 	});
-	return changed ? { ...to, entries } : to;
+	if (!changed) return to;
+	const left = { ...to, entries };
+	return left.entries.length === from.entries.length &&
+		left.entries.every((entry) => {
+			const was = find(before, entry);
+			return (
+				was !== undefined &&
+				was.name === entry.name &&
+				JSON.stringify(was) === JSON.stringify(entry)
+			);
+		})
+		? from
+		: left;
 }
 
 // The life of the network's draft as this tab shows it: undefined while it has none.
@@ -1049,7 +1078,9 @@ export function draftLife(
 
 // A draft started here holds `baseVersion`, unless the network's draft already holds
 // series, whose base it then shares. `edit` runs again on every draft the edit is applied
-// to, another tab's included, until it is stored, and is given that draft's life.
+// to, another tab's included, until it is stored, and is given that draft's life. A
+// field it writes where that draft holds a series is left out; where that leaves nothing,
+// `settle` hears "changed".
 export function updateDraft(
 	project: string,
 	network: string,
@@ -1072,20 +1103,23 @@ export function updateDraft(
 			return undefined;
 		}
 	}
+	let conflicted = false;
 	return change(
 		key,
 		(current, life) => {
 			const part =
 				componentPart(current) ??
 				emptyDraft(current?.baseVersion ?? baseVersion);
+			const written = replayed(part, life);
 			const edited = withoutWritesUnderSeries(
 				part,
-				replayed(part, life),
+				written,
 				seriesPart(current),
 			);
+			conflicted = written !== part && edited === part;
 			return edited === part ? current : withComponents(current, edited);
 		},
-		{ settle },
+		{ settle, conflicted: () => conflicted },
 	);
 }
 
@@ -1301,13 +1335,24 @@ export function clearSaved(
 	});
 }
 
-// `log` replayed over `stored` as a write would replay it.
-function replayed(key: string, log: Operation[], stored: Stored): Shown {
-	return log.reduce<Shown>(
-		(shown, operation) =>
-			lands(key, operation, stored) ? step(shown, operation) : shown,
+// `log` replayed over `stored` as a write would replay it, and the edits that applied
+// nothing for a conflict.
+function replayed(
+	key: string,
+	log: Operation[],
+	stored: Stored,
+): Shown & { conflicted: Operation[] } {
+	const conflicted: Operation[] = [];
+	const shown = log.reduce<Shown>(
+		(shown, operation) => {
+			if (!lands(key, operation, stored)) return shown;
+			const next = step(shown, operation);
+			if (operation.conflicted?.()) conflicted.push(operation);
+			return next;
+		},
 		{ record: stored.record, life: stored.life },
 	);
+	return { ...shown, conflicted };
 }
 
 // Writes `to` only over `from`, the record a Re-apply was planned on, checked against
@@ -1401,9 +1446,10 @@ async function moveDraftBetween(
 		held?: Stored;
 		source?: Stored;
 		captured: Operation[];
+		conflicted: Operation[];
 		moved?: Stored;
 		emptied?: boolean;
-	} = { captured: [] };
+	} = { captured: [], conflicted: [] };
 	let unreadable = false;
 	const write = run<unknown>("readwrite", (store) => {
 		const read = store.get(source);
@@ -1414,7 +1460,12 @@ async function moveDraftBetween(
 				return;
 			}
 			found.captured = [...(logs.get(source) ?? [])];
-			const { record, life } = replayed(source, found.captured, found.source);
+			const { record, life, conflicted } = replayed(
+				source,
+				found.captured,
+				found.source,
+			);
+			found.conflicted = conflicted;
 			if (record === undefined) {
 				if (!found.source.present) return;
 				found.emptied = true;
@@ -1448,6 +1499,11 @@ async function moveDraftBetween(
 		confirm(source, found.source);
 		return "none";
 	}
+	settle(
+		source,
+		(operation) => found.conflicted.includes(operation),
+		"changed",
+	);
 	settle(source, (operation) => found.captured.includes(operation), "stored");
 	unbased.delete(source);
 	rebase(source, storedOf(undefined));

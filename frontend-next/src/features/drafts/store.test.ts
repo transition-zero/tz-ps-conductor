@@ -2132,3 +2132,114 @@ test("a series edit replayed over another tab's draft that dropped its series' a
 		series: SERIES,
 	});
 });
+
+test("a field written on a created component, replayed over another tab's series there, is left out, and the rest of the write lands", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_SOLAR],
+		series: {},
+		stamp: "a",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_SOLAR],
+		series: { generators: { p_max_pu: { "New solar": { "0": "0.3" } } } },
+		stamp: "b",
+	});
+	const created = { type: "generators", name: "New solar" };
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(
+			editField(draft, created, "p_max_pu", 0.5, undefined),
+			created,
+			"p_nom",
+			20,
+			undefined,
+		),
+	);
+	await draftsSettled();
+
+	// Assert
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as {
+		entries: { body: object }[];
+		series: object;
+	};
+	expect(stored.entries.map((entry) => entry.body)).toEqual([
+		{ bus: "b1", p_nom: 20 },
+	]);
+	expect(stored.series).toEqual({
+		generators: { p_max_pu: { "New solar": { "0": "0.3" } } },
+	});
+});
+
+test("a scalar write the replay leaves nothing of settles as a conflict", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+		stamp: "a",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: { generators: { p_max_pu: { g2: { "0": "0.3" } } } },
+		stamp: "b",
+	});
+	const outcomes: string[] = [];
+
+	// Act
+	updateDraft(
+		"p",
+		"n",
+		"v7",
+		(draft) => editField(draft, G2, "p_max_pu", 0.5, undefined),
+		(outcome) => outcomes.push(outcome),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(outcomes).toEqual(["changed"]);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
+test("a move that replays a series edit over another version settles that edit as a conflict", async () => {
+	// Arrange
+	const atV7 = { baseVersion: "v7", entries: edited.entries, series: {} };
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", { ...atV7, stamp: "a" });
+	await loadDraft("p", "n");
+	const allow = refuseIndexedDbWrites();
+	const outcomes: string[] = [];
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G1,
+		withCells({ "0": "0.5" }),
+		(outcome) => outcomes.push(outcome),
+	);
+	await draftsSettled();
+	allow();
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...atV7,
+		baseVersion: "v8",
+		stamp: "b",
+	});
+
+	// Act
+	const moved = await moveDraft("p", "n", "n2");
+
+	// Assert
+	expect(moved).toBe("moved");
+	expect(outcomes).toEqual(["refused", "changed"]);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n2")).toMatchObject({
+		baseVersion: "v8",
+		series: {},
+	});
+});
