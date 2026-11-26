@@ -205,6 +205,7 @@ def test_no_package_in_the_not_released_set_is_shipped() -> None:
         "tz-ps-calliope",
         "tz-ps-reader-calliope",
         "tz-ps-solver-calliope",
+        "tz-ps-sienna",
     } == gen._NOT_RELEASED
     assert shipped & _not_released_directories() == set()
     assert "tz_ps_calliope" in {

@@ -46,11 +46,13 @@ path = "."
 ignore_tests = [
     "tests/test_check_calliope_registry_narrowing.py",
     "tests/test_check_registry_narrowing.py",
+    "tests/test_check_sienna_registry_narrowing.py",
     "tests/test_container_image.py",
     "tests/test_examples_notebooks.py",
     "tests/test_generate_calliope_registry.py",
     "tests/test_generate_pydantic_models.py",
     "tests/test_generate_registry.py",
+    "tests/test_generate_sienna_registry.py",
     "tests/test_import_contracts.py",
     "tests/test_mutation_kit.py",
     "tests/test_next_version.py",
@@ -126,6 +128,11 @@ path = "libs/tz_ps_reader_support"
 [[packages]]
 name = "tz_ps_runner"
 path = "libs/tz_ps_runner"
+
+[[packages]]
+name = "tz_ps_sienna"
+path = "libs/tz_ps_sienna"
+tests = []
 
 [[packages]]
 name = "tz_ps_solver_calliope"
