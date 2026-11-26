@@ -74,6 +74,33 @@ def test_dates_in_a_level_variable_import_as_dates(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    ("durations", "expected"),
+    [
+        pytest.param(
+            pd.to_timedelta([0, 1, 2], unit="h").values,
+            ("P0DT0H0M0S", "P0DT1H0M0S", "P0DT2H0M0S"),
+            id="hours",
+        ),
+        pytest.param(
+            pd.to_timedelta([0, 1, 2], unit="ns").values,
+            ("P0DT0H0M0S", "P0DT0H0M0.000000001S", "P0DT0H0M0.000000002S"),
+            id="nanoseconds",
+        ),
+    ],
+)
+def test_durations_on_the_coordinate_import_as_durations(
+    tmp_path: Path, durations: Any, expected: tuple[str, ...]
+) -> None:
+    """A coordinate xarray decodes as `timedelta64` is a relative time axis, so each
+    timestep takes the ISO 8601 form of its duration. The nanosecond file holds the kind
+    that needs the kept array, because `.item()` answers an `int` at that resolution.
+    """
+    written = _write_file_with_the_values_on_the_coordinate(tmp_path, durations)
+
+    assert _import_file(written).timesteps == expected
+
+
+@pytest.mark.parametrize(
     ("values", "expected"),
     [
         pytest.param(np.array([0, 1, 2]), ("0", "1", "2"), id="integers"),

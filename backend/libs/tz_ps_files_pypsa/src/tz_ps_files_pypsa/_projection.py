@@ -112,8 +112,9 @@ def _read_snapshots(dataset: xr.Dataset) -> pd.Index | None:
 
 
 def _build_snapshot_index(values: Any) -> pd.Index:
-    # `.item()` on a nanosecond `datetime64` answers an `int`, because `datetime` holds no
-    # nanoseconds, so a date axis would come back as a count of nanoseconds.
+    # `.item()` on a nanosecond `datetime64` or `timedelta64` answers an `int`, because
+    # `datetime` and `timedelta` hold no nanoseconds, so a date axis or a duration axis
+    # would come back as a count of nanoseconds.
     if values.dtype.kind in _DATE_DTYPE_KINDS:
         dates: pd.Index = pd.Index(values)
         return dates
