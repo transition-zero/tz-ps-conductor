@@ -1,4 +1,5 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getEditComponentsWithJsonMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	Run,
 	RunCreate,
@@ -424,31 +425,368 @@ test("a live run's card offers Cancel solve", async () => {
 	).toBeVisible();
 });
 
-test("with a draft open, the page's Solve opens Save and solve", async () => {
-	// Arrange
+const edit = (name: string) => ({
+	op: "update",
+	type: "generators",
+	name,
+	patch: { p_nom: 2000 },
+	before: { p_nom: 1600 },
+});
+
+function storeDraft(baseVersion = "id5") {
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
-		baseVersion: "id5",
-		entries: [
-			{
-				op: "update",
-				type: "generators",
-				name: "Z1 gas",
-				patch: { p_nom: 2000 },
-				before: { p_nom: 1600 },
-			},
-		],
+		baseVersion,
+		entries: [edit("Z1 gas"), edit("Z2 wind")],
 		series: {},
 	});
+}
+
+function saves(written: string) {
+	const batches: (string | null)[] = [];
+	server.use(
+		getEditComponentsWithJsonMockHandler(({ request }) => {
+			batches.push(request.headers.get("If-Match"));
+			versionId = written;
+			return {
+				version_id: written,
+				components: [],
+				warnings: [],
+				removed: [],
+			};
+		}),
+	);
+	return batches;
+}
+
+async function saveAndSolveOn(panel: ReturnType<typeof within>) {
+	return await panel.findByRole("button", { name: "Save and solve" });
+}
+
+test("with a draft open, the page's button reads Save and solve, and says the draft is saved as the next version first", async () => {
+	// Arrange
+	storeDraft();
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	const button = await saveAndSolveOn(panel);
+	const line = await panel.findByText(
+		"Your 2 changes are saved as v6 first, then v6 is solved.",
+	);
+	expect(button).toBeEnabled();
+	expect(button).toHaveAccessibleDescription(line.textContent ?? "");
+	expect(panel.queryByRole("button", { name: "Solve" })).toBeNull();
+});
+
+test("the page's Save and solve shows the page's options as a summary, saves the draft, then solves the saved version with them", async () => {
+	// Arrange
+	storeDraft();
+	const batches = saves("id6");
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: /^Advanced/ }));
+	await userEvent.type(panel.getByRole("textbox", { name: "Threads" }), "4");
+	await userEvent.click(await saveAndSolveOn(panel));
+	const shown = await screen.findByRole("dialog", { name: "Save and solve" });
+	const dialog = within(shown);
+	const summary = within(dialog.getByRole("group", { name: "Solve options" }));
+	expect(shown).toHaveAccessibleDescription(
+		"Saves your changes as v6, then solves v6.",
+	);
+	expect(summary.getByText("Optimise")).toBeVisible();
+	expect(summary.getByText("HiGHS")).toBeVisible();
+	expect(summary.getByRole("listitem")).toHaveTextContent("threads 4");
+	expect(
+		summary.getByText("The options set on the Solve tab. Change them there."),
+	).toBeVisible();
+	expect(dialog.queryByRole("combobox", { name: "Method" })).toBeNull();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(batches).toEqual(['"id5"']);
+	expect(sent).toHaveLength(1);
+	expect(sent[0]?.ifMatch).toBe('"id6"');
+	expect(sent[0]?.body).toEqual({ solve_params: { threads: 4 } });
+});
+
+test("the dialog summarises and sends the request the page built, although the methods it reads have changed since", async () => {
+	// Arrange
+	storeDraft();
+	saves("id6");
+	runsAnswer(queued);
+	const { panel, queryClient } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: /^Advanced/ }));
+	await userEvent.type(panel.getByRole("textbox", { name: "Threads" }), "4");
+	const [optimise, ...others] = PYPSA_METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimise,
+					options: optimise.options.filter((each) => each.name !== "threads"),
+				},
+				...others,
+			],
+		}),
+	);
+	await act(() => queryClient.refetchQueries());
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	const summary = within(dialog.getByRole("group", { name: "Solve options" }));
+	expect(summary.getByRole("listitem")).toHaveTextContent("threads 4");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.body).toEqual({ solve_params: { threads: 4 } });
+});
+
+function solveRefused() {
+	runsAnswer(() =>
+		HttpResponse.json(
+			{
+				type: "/problems/validation-failed",
+				title: "Refused",
+				status: 422,
+				detail: "The solver is busy.",
+			},
+			{ status: 422 },
+		),
+	);
+}
+
+test("once the save landed and only the solve is left to try again, the dialog says it solves the saved version", async () => {
+	// Arrange
+	storeDraft();
+	saves("id6");
+	solveRefused();
+	const { panel } = await openPage();
+	await userEvent.click(await saveAndSolveOn(panel));
+	const shown = await screen.findByRole("dialog", { name: "Save and solve" });
+
+	// Act
+	await userEvent.click(
+		within(shown).getByRole("button", { name: "Save and solve" }),
+	);
+
+	// Assert
+	await within(shown).findByText("The solver is busy.");
+	expect(shown).toHaveAccessibleDescription("Solves v6.");
+});
+
+test("once the save landed on a version whose number skipped ahead, the dialog says it solves the version written, not the one predicted", async () => {
+	// Arrange
+	storeDraft();
+	saves("id8");
+	solveRefused();
+	const { panel } = await openPage();
+	await userEvent.click(await saveAndSolveOn(panel));
+	const shown = await screen.findByRole("dialog", { name: "Save and solve" });
+	expect(shown).toHaveAccessibleDescription(
+		"Saves your changes as v6, then solves v6.",
+	);
+
+	// Act
+	await userEvent.click(
+		within(shown).getByRole("button", { name: "Save and solve" }),
+	);
+
+	// Assert
+	await within(shown).findByText("The solver is busy.");
+	await waitFor(() => expect(shown).toHaveAccessibleDescription("Solves v8."));
+});
+
+test("once a save found nothing changed and only the solve is left to try again, the dialog says it solves the version the draft was on", async () => {
+	// Arrange
+	storeDraft();
+	saves("id5");
+	solveRefused();
+	const { panel } = await openPage();
+	await userEvent.click(await saveAndSolveOn(panel));
+	const shown = await screen.findByRole("dialog", { name: "Save and solve" });
+
+	// Act
+	await userEvent.click(
+		within(shown).getByRole("button", { name: "Save and solve" }),
+	);
+
+	// Assert
+	await within(shown).findByText("The solver is busy.");
+	expect(shown).toHaveAccessibleDescription("Solves v5.");
+});
+
+test("a mapping option in the summary reads as its keys and values", async () => {
+	// Arrange
+	const [optimise, ...others] = PYPSA_METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimise,
+					options: [
+						...optimise.options,
+						option("solver_options", "Solver options", "mapping", HIGHS, {
+							applies_when: WITH_HIGHS,
+						}),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+	listed = [
+		runOn("r0", "succeeded", "id5", {
+			solve_params: { solver_options: { presolve: "off", random_seed: 1000 } },
+		}),
+	];
+	storeDraft();
 	const { panel } = await openPage();
 
 	// Act
-	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await userEvent.click(await saveAndSolveOn(panel));
 
 	// Assert
-	expect(
+	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save and solve" }),
-	).toBeVisible();
-	expect(sent).toHaveLength(0);
+	);
+	const summary = within(dialog.getByRole("group", { name: "Solve options" }));
+	expect(summary.getByRole("listitem")).toHaveTextContent(
+		"solver_options presolve=off, random_seed=1,000",
+	);
+});
+
+test("a page that could not read the methods opens Save and solve on its full form, not on a summary of another method", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getListFrameworkMethodsMockHandler(() => {
+			if (failing)
+				throw HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Unavailable", status: 503 },
+					{ status: 503 },
+				);
+			return { items: PYPSA_METHODS };
+		}),
+	);
+	listed = [runOn("r0", "succeeded", "id5", { method: "pf" })];
+	storeDraft();
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const panel = within(await screen.findByRole("region", { name: "Solver" }));
+	await panel.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
+	failing = false;
+	await act(() => queryClient.refetchQueries());
+
+	// Act
+	await userEvent.click(await saveAndSolveOn(panel));
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	expect(
+		await dialog.findByRole("combobox", { name: "Method" }),
+	).toHaveTextContent("Power flow");
+	expect(dialog.queryByRole("group", { name: "Solve options" })).toBeNull();
+});
+
+test("an invalid option on the page stops Save and solve before the dialog opens", async () => {
+	// Arrange
+	storeDraft();
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: /^Advanced/ }));
+	await userEvent.type(panel.getByRole("textbox", { name: "Threads" }), "0");
+
+	// Act
+	await userEvent.click(await saveAndSolveOn(panel));
+
+	// Assert
+	expect(await panel.findByText("At least 1.")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
+});
+
+test("a stale draft blocks the page's Save and solve with a line saying to re-apply or discard it", async () => {
+	// Arrange
+	storeDraft("id4");
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	const line = await panel.findByText(
+		"Re-apply or discard the draft before you solve.",
+	);
+	const button = await saveAndSolveOn(panel);
+	expect(button).toBeDisabled();
+	expect(button).toHaveAccessibleDescription(line.textContent ?? "");
+	expect(panel.queryByText(/^Your 2 changes/)).toBeNull();
+});
+
+test("with a draft open, a run that already solved the current version with these options does not block Save and solve", async () => {
+	// Arrange
+	listed = [runOn("aaaaaaaa-0000", "succeeded", "id5")];
+	storeDraft();
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	await panel.findByText(/^Your 2 changes/);
+	expect(await saveAndSolveOn(panel)).toBeEnabled();
+	expect(panel.queryByText(/already solved/)).toBeNull();
+});
+
+test("with a draft open, a live run does not block Save and solve", async () => {
+	// Arrange
+	listed = [runOn("r1", "running", "id5")];
+	storeDraft();
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription(/^Running/),
+	);
+	expect(await saveAndSolveOn(panel)).toBeEnabled();
+	expect(panel.queryByRole("button", { name: "Solving…" })).toBeNull();
+});
+
+test("with a draft open, a method the current version cannot run does not block Save and solve", async () => {
+	// Arrange
+	server.use(
+		getListNetworkMethodsMockHandler(() => ({
+			version_id: versionId,
+			items: [
+				{
+					name: "optimize",
+					is_available: false,
+					reason: "has_results",
+					detail: "This version cannot be optimised.",
+				},
+			],
+		})),
+	);
+	storeDraft();
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	await panel.findByText(/^Your 2 changes/);
+	expect(await saveAndSolveOn(panel)).toBeEnabled();
+	expect(panel.queryByText("This version cannot be optimised.")).toBeNull();
 });
 
 test("Solve reads the network's runs once before it posts", async () => {

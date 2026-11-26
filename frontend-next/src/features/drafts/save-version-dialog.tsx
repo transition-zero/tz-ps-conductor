@@ -85,7 +85,7 @@ import {
 	typeLabel,
 	typeSingularLabel,
 } from "@/features/networks/utils";
-import { type Post, SolveForm } from "@/features/runs/solve-form";
+import { type Chosen, type Post, SolveForm } from "@/features/runs/solve-form";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -213,6 +213,7 @@ export function SaveVersionDialog() {
 						project={network.project}
 						name={network.name}
 						solve={network.solve}
+						chosen={network.chosen}
 						busy={busy}
 						onBusyChange={onBusyChange}
 						onSolvingChange={onSolvingChange}
@@ -244,6 +245,7 @@ function SaveVersionDialogBody({
 	project,
 	name,
 	solve,
+	chosen,
 	busy,
 	onBusyChange,
 	onSolvingChange,
@@ -252,6 +254,7 @@ function SaveVersionDialogBody({
 	project: string;
 	name: string;
 	solve: boolean;
+	chosen: Chosen | undefined;
 	busy: boolean;
 	onBusyChange: (busy: boolean) => void;
 	onSolvingChange: (solving: boolean) => void;
@@ -486,7 +489,14 @@ function SaveVersionDialogBody({
 	});
 	const typed = useStore(form.store, (state) => state.values.title);
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
-	const [landed, setLanded] = useState<{ title: string; count: number }>();
+	const [landed, setLanded] = useState<{
+		title: string;
+		count: number;
+		saved: boolean;
+	}>();
+	// Taken from the toast's read, since another reader of that version leaving would
+	// cancel it.
+	const [writtenNumber, setWrittenNumber] = useState<number>();
 	const title =
 		landed?.title ?? typed ?? suggestTitle(i18n, draft, series, names);
 	const [describing, setDescribing] = useState(false);
@@ -642,7 +652,7 @@ function SaveVersionDialogBody({
 	// Kept so a solve that fails next can be tried again on the base version.
 	const nothingToSave = (version: string): SavedVersion => {
 		saved.current = { version, saved: false };
-		setLanded({ title, count: 0 });
+		setLanded({ title, count: 0, saved: false });
 		return saved.current;
 	};
 
@@ -758,7 +768,11 @@ function SaveVersionDialogBody({
 		}
 		const nothingChanged = async () => {
 			saved.current = { version: settled.baseVersion, saved: false };
-			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
+			setLanded({
+				title: batch.title ?? title,
+				count: changeCount(settled),
+				saved: false,
+			});
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			await clearDraft(settled, false);
@@ -786,7 +800,11 @@ function SaveVersionDialogBody({
 				return await nothingChanged();
 			if (!written.created) return refusedStale();
 			saved.current = { version: written.version_id, saved: true };
-			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
+			setLanded({
+				title: batch.title ?? title,
+				count: changeCount(settled),
+				saved: true,
+			});
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			// What is left of the draft stays on its base, to be re-applied.
@@ -815,7 +833,8 @@ function SaveVersionDialogBody({
 					(version) => version.version_number,
 					() => undefined,
 				)
-				.then((number) =>
+				.then((number) => {
+					setWrittenNumber(number);
 					toast.add({
 						title:
 							number === undefined
@@ -843,8 +862,8 @@ function SaveVersionDialogBody({
 								</>
 							),
 						type: warned.length === 0 ? "success" : "warning",
-					}),
-				);
+					});
+				});
 			// After the number's read has begun, which a read of the network's current
 			// version would otherwise cancel. Components stays read-only until its rows are
 			// read at this version.
@@ -1132,14 +1151,32 @@ function SaveVersionDialogBody({
 	);
 
 	if (solve) {
+		const saving = next === undefined ? undefined : i18n.number(next + 1);
+		// Once the save has settled, a retry solves only what it left.
+		const solved = landed?.saved === false ? next : writtenNumber;
+		const solving = solved === undefined ? undefined : i18n.number(solved);
 		return (
 			<SolveForm
 				project={project}
 				name={name}
 				post={post.current}
 				onDone={onDone}
+				chosen={chosen}
 				saveFirst={{
 					heading: t`Save and solve`,
+					description:
+						chosen === undefined
+							? undefined
+							: landed !== undefined
+								? solving === undefined
+									? undefined
+									: t`Solves v${solving}.`
+								: saving === undefined
+									? undefined
+									: plural(count, {
+											one: `Saves your change as v${saving}, then solves v${saving}.`,
+											other: `Saves your changes as v${saving}, then solves v${saving}.`,
+										}),
 					fields,
 					disabled: cannotSave,
 					busy,
