@@ -1486,11 +1486,11 @@ test("a save the backend refuses is rolled back, and the window says why", async
 	// Arrange
 	const { app, page, backendPids } = await launchOnFakeBackend(
 		{ other: { kept: true }, durable: { worker_concurrency: 2 } },
-		{ FAKE_BACKEND_REFUSE: "durable.worker_concurrency=3" },
+		{ FAKE_BACKEND_REFUSE: "durable.worker_concurrency=1" },
 	);
 	const origin = new URL(page.url()).origin;
 	const settings = await openSettings(app, "Solving");
-	await settings.getByLabel("Solves at once").fill("3");
+	await settings.getByLabel("Solves at once").fill("1");
 
 	// Act
 	await settings.getByRole("button", { name: "Save and apply" }).click();
@@ -1515,7 +1515,7 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 		{ other: { kept: true }, durable: { worker_concurrency: 2 } },
 		{
 			FAKE_BACKEND_RUNS: "running",
-			FAKE_BACKEND_REFUSE: "durable.worker_concurrency=3",
+			FAKE_BACKEND_REFUSE: "durable.worker_concurrency=1",
 		},
 	);
 	await app.evaluate(({ dialog }) => {
@@ -1529,7 +1529,7 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 		}) as typeof dialog.showMessageBox;
 	});
 	const settings = await openSettings(app, "Solving");
-	await settings.getByLabel("Solves at once").fill("3");
+	await settings.getByLabel("Solves at once").fill("1");
 	await settings.getByRole("button", { name: "Save and apply" }).click();
 	await settings
 		.getByRole("alertdialog")

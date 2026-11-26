@@ -241,7 +241,7 @@ test("removes a hand-set limit when told to use a share of memory", async () => 
 	await controller.save({ "compute.solve_memory_limit_bytes": undefined });
 
 	// Assert
-	expect(readConfig()).toEqual({});
+	expect(readConfig()).toEqual({ compute: { solve_memory_unlimited: false } });
 });
 
 test("asks first while solves are queued or running, and restarts only when told to", async () => {
@@ -608,7 +608,7 @@ test("a second save while waiting replaces the pending document, and one restart
 	expect(started).toEqual([
 		{
 			durable: { worker_concurrency: 3 },
-			compute: { solve_memory_fraction: 0.5 },
+			compute: { solve_memory_fraction: 0.5, solve_memory_unlimited: false },
 		},
 	]);
 });

@@ -97,6 +97,11 @@ const WRITTEN_AT_DEFAULT: ReadonlySet<OwnedKey> = new Set([
 	"storage.warehouse_kind",
 	"compute.solve_memory_unlimited",
 ]);
+const MEMORY_DERIVED_FROM: readonly OwnedKey[] = [
+	"durable.worker_concurrency",
+	"compute.solve_memory_fraction",
+	"compute.solve_memory_limit_bytes",
+];
 // The backend's own defaults are two solves, each with a share of memory.
 const LAID_OVER_BACKEND: readonly OwnedKey[] = [
 	"durable.worker_concurrency",
@@ -259,12 +264,21 @@ export function withAppDefaults(document: ConfigDocument): ConfigDocument {
 
 /** Only the keys in `changes` are touched, so one the user left alone keeps what the
  * document says, even its default. A change back to the default removes the key, except
- * for the version history's kind and no limit. */
+ * for the version history's kind and no limit. A share of memory that the document
+ * leaves to be derived is written once a change could derive no limit from it. */
 export function applyChanges(
 	document: ConfigDocument,
 	changes: Partial<OwnedSettings>,
 ): ConfigDocument {
 	const changed = structuredClone(document);
+	if (
+		!Object.hasOwn(changes, "compute.solve_memory_unlimited") &&
+		MEMORY_DERIVED_FROM.some((key) => Object.hasOwn(changes, key)) &&
+		readAt(document, ["compute", "solve_memory_unlimited"]) == null &&
+		!readOwnedSettings(document)["compute.solve_memory_unlimited"]
+	) {
+		writeAt(changed, ["compute", "solve_memory_unlimited"], false);
+	}
 	for (const key of OWNED_KEYS) {
 		if (!Object.hasOwn(changes, key)) {
 			continue;

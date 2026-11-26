@@ -86,6 +86,7 @@ test("keeps every key it does not own, and removes an owned key set back to its 
 	expect(written).toEqual({
 		storage: { root_path: "/data", max_inline_series_length: 10 },
 		durable: { storage_max_attempts: 5 },
+		compute: { solve_memory_unlimited: false },
 		http_server: { allowed_origins: ["http://example.org"] },
 		telemetry: { endpoint: "https://otel.example.org" },
 	});
@@ -341,6 +342,30 @@ test("reads an inline document with an old git path as the new shape", () => {
 	});
 });
 
+test("keeps a share of memory when fewer solves or no share would derive no limit", () => {
+	// Act
+	const fewer = saved(
+		{ durable: { worker_concurrency: 2 } },
+		{ "durable.worker_concurrency": 1 },
+	);
+	const shareRemoved = saved(
+		{ compute: { solve_memory_fraction: 0.5 } },
+		{ "compute.solve_memory_fraction": 0.8 },
+	);
+
+	// Assert
+	expect(fewer).toEqual({ compute: { solve_memory_unlimited: false } });
+	expect(shareRemoved).toEqual({ compute: { solve_memory_unlimited: false } });
+});
+
+test("leaves no limit derived when a change keeps it", () => {
+	// Act
+	const written = saved({}, { "durable.max_attempts": 5 });
+
+	// Assert
+	expect(written).toEqual({ durable: { max_attempts: 5 } });
+});
+
 test("writes the new shape on the next save", () => {
 	// Act
 	const written = saved(
@@ -363,7 +388,9 @@ test("removes a hand-set solve limit when asked to use a share of memory", () =>
 	);
 
 	// Assert
-	expect(written).toEqual({ compute: { memory_limit_bytes: GIB } });
+	expect(written).toEqual({
+		compute: { memory_limit_bytes: GIB, solve_memory_unlimited: false },
+	});
 });
 
 test("writes no limit, and a limit coming back, even at the default", () => {
