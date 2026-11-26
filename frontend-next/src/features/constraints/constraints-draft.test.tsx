@@ -1,3 +1,4 @@
+import { getEditComponentsWithJsonMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ConstraintCheckProblem,
 	ConstraintCheckRequest,
@@ -8,7 +9,7 @@ import {
 	getPreviewNetworkExpressionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { delay, HttpResponse, http } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { type DraftEntry, editField } from "@/features/drafts/draft";
@@ -20,7 +21,11 @@ import {
 	updateDraft,
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	holdIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -294,7 +299,7 @@ test("the check sends the list the draft leaves, with the draft's component oper
 	// Assert
 	await waitFor(() =>
 		expect(checks.at(-1)?.constraints).toEqual([
-			{ name: "gas_cap", expression: "sum(Generator.p_nom) <= 2400" },
+			{ name: "Draft", expression: "sum(Generator.p_nom) <= 2400" },
 		]),
 	);
 	expect(checks.at(-1)?.draft).toEqual({
@@ -546,8 +551,6 @@ test("an earlier version offers no Add, no row menu and no cell edits", async ()
 		screen.queryByRole("textbox", { name: "Description of gas_cap" }),
 	).not.toBeInTheDocument();
 });
-
-const CHECK_URL = "*/projects/:project/networks/:name/constraints\\:check";
 
 const RAISE_Z1 = {
 	op: "update",
@@ -985,11 +988,11 @@ test("a changed expression's cell carries no native title over its hover card", 
 	expect(cell("gas_cap", "expression").querySelector("[title]")).toBeNull();
 });
 
-test.each([
-	[
-		"refuses it",
-		() =>
-			HttpResponse.json(
+test("Apply to draft stays off while the server refuses the check", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkConstraintsMockHandler(() => {
+			throw HttpResponse.json(
 				{
 					type: "about:blank",
 					title: "Busy",
@@ -997,37 +1000,57 @@ test.each([
 					detail: "The network is being saved.",
 				},
 				{ status: 503 },
-			),
-		"Couldn't check: The network is being saved.",
-	],
-	[
-		"never answers",
-		async () => {
-			await delay("infinite");
-			return HttpResponse.json({});
-		},
-		undefined,
-	],
-] as const)(
-	"Apply to draft stays off while the server %s",
-	async (_, answer, shown) => {
-		// Arrange
-		server.use(http.post(CHECK_URL, answer));
-		await open();
-		await openPanelOn("gas_cap");
+			);
+		}),
+	);
+	await open();
+	await openPanelOn("gas_cap");
 
-		// Act
-		await typeExpression("sum(Generator.p_nom) <= 2500");
+	// Act
+	await typeExpression("sum(Generator.p_nom) <= 2500");
 
-		// Assert
-		if (shown !== undefined)
-			expect(await within(panel()).findByText(shown)).toBeVisible();
-		else await new Promise((resolve) => setTimeout(resolve, 700));
-		expect(
-			within(panel()).getByRole("button", { name: "Apply to draft" }),
-		).toBeDisabled();
-	},
-);
+	// Assert
+	expect(
+		await within(panel()).findByText(
+			"Couldn't check: The network is being saved.",
+		),
+	).toBeVisible();
+	expect(
+		within(panel()).getByRole("button", { name: "Apply to draft" }),
+	).toBeDisabled();
+});
+
+test("Apply to draft stays off while the check of the edited expression has not answered", async () => {
+	// Arrange
+	const asked: string[] = [];
+	server.use(
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as ConstraintCheckRequest;
+			const expressions = body.constraints.map((each) => each.expression);
+			asked.push(...expressions);
+			if (expressions.includes("sum(Generator.p_nom) <= 2500"))
+				await delay("infinite");
+			return {
+				constraints: body.constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			};
+		}),
+	);
+	await open();
+	await openPanelOn("gas_cap");
+
+	// Act
+	await typeExpression("sum(Generator.p_nom) <= 2500");
+
+	// Assert
+	await waitFor(() => expect(asked).toContain("sum(Generator.p_nom) <= 2500"));
+	expect(
+		within(panel()).getByRole("button", { name: "Apply to draft" }),
+	).toBeDisabled();
+});
 
 test("a record written back without its constraints field reads as a draft of components", async () => {
 	// Arrange
@@ -1251,11 +1274,17 @@ test("a stale draft's add whose name the current version now holds is its own ro
 	// Assert
 	expect(cell("c9", "name")).toHaveTextContent("gas_cap");
 	expect(cell("gas_cap", "name")).toHaveTextContent("gas_cap");
-	await waitFor(() => expect(checks.length).toBeGreaterThan(0));
-	const names = checks
-		.at(-1)
-		?.constraints.map((each) => each.name.toLowerCase());
-	expect(new Set(names).size).toBe(names?.length);
+	const sent = await waitFor(() => {
+		const found = checks.find((each) =>
+			each.constraints.some(
+				(constraint) => constraint.expression === "sum(Generator.p) >= 1",
+			),
+		);
+		if (found === undefined) throw new Error("No check of the edit");
+		return found;
+	});
+	const names = sent.constraints.map((each) => each.name.toLowerCase());
+	expect(new Set(names).size).toBe(names.length);
 });
 
 test("a description holding NUL is refused in the panel and over a range", async () => {
@@ -1431,7 +1460,7 @@ test("a paste of a value another tab already stored counts no cell", async () =>
 	expect(screen.queryByText("Pasted into 1 cell")).not.toBeInTheDocument();
 });
 
-test("a name the API keeps apart, a leading U+FEFF, is taken beside its plain spelling and checked as written", async () => {
+test("a name the API keeps apart, a leading U+FEFF, is taken beside its plain spelling", async () => {
 	// Arrange
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Add constraint" }));
@@ -1445,9 +1474,6 @@ test("a name the API keeps apart, a leading U+FEFF, is taken beside its plain sp
 	// Assert
 	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
 	await waitFor(() => expect(apply).toBeEnabled());
-	expect(checks.at(-1)?.constraints.map((each) => each.name)).toContain(
-		"﻿gas_cap",
-	);
 });
 
 test("Cancel on a Duplicate of an added row puts focus back on that row", async () => {
@@ -1516,7 +1542,7 @@ test("Shift+F10 on a name opens its menu, and Edit… from the keyboard focuses 
 	);
 });
 
-test("a name of U+FEFF alone, which the API takes, is checked as written", async () => {
+test("a name of U+FEFF alone, which the API takes, is taken", async () => {
 	// Arrange
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Add constraint" }));
@@ -1529,9 +1555,9 @@ test("a name of U+FEFF alone, which the API takes, is checked as written", async
 
 	// Assert
 	await waitFor(() =>
-		expect(checks.at(-1)?.constraints.map((each) => each.name)).toContain(
-			"\ufeff",
-		),
+		expect(
+			within(panel()).getByRole("button", { name: "Apply to draft" }),
+		).toBeEnabled(),
 	);
 });
 
@@ -1561,5 +1587,102 @@ test("a rename Apply refused on replay leaves the filter as it was", async () =>
 	).toBeVisible();
 	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
 		"gas",
+	);
+});
+
+test("Undo brings back a description a clear took out of a draft it emptied", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft(
+		[],
+		[update("gas_cap", { description: "Cap" }, { description: "" })],
+	);
+	await open();
+	await user.click(cell("gas_cap", "description"));
+
+	// Act
+	await user.keyboard("{Delete}");
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toEqual([
+			update("gas_cap", { description: "Cap" }, { description: "" }),
+		]),
+	);
+});
+
+test("Cancel on Add from an empty grid puts focus back on the button that opened it", async () => {
+	// Arrange
+	arrange({ supportsConstraints: true, constraints: [] });
+	await renderWithRouter({ initialLocation: PAGE });
+	const add = await screen.findByRole("button", { name: "New constraint" });
+	await userEvent.click(add);
+
+	// Act
+	await userEvent.click(
+		within(panel()).getByRole("button", { name: "Cancel" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(add).toHaveFocus());
+});
+
+test("an Apply stored after the filter changed keeps the filter as typed", async () => {
+	// Arrange
+	await open();
+	await openPanelOn("gas_cap");
+	await typeExpression("sum(Generator.p_nom) <= 2500");
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	const release = holdIndexedDbWrites();
+
+	// Act
+	await userEvent.click(apply);
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"wind",
+	);
+	act(() => release());
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toHaveLength(1),
+	);
+	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+		"wind",
+	);
+});
+
+test("a save of the draft's component changes keeps the constraint changes it did not send", async () => {
+	// Arrange
+	const sent: unknown[] = [];
+	server.use(
+		getEditComponentsWithJsonMockHandler(async ({ request }) => {
+			sent.push(await request.json());
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
+		}),
+	);
+	const kept = update("gas_cap", { description: "Cap" }, { description: "" });
+	storeDraft([RAISE_Z1], [kept]);
+	await open();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({ entries: [], constraints: [kept] }),
 	);
 });

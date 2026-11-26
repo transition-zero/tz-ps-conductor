@@ -30,6 +30,7 @@ import {
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { DraftMark } from "@/features/components/draft-mark";
 import { RowMenu, type RowMenuActions } from "@/features/components/row-menu";
+import { SkippedList } from "@/features/components/skipped-list";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 import {
 	TypeCard,
@@ -37,11 +38,8 @@ import {
 	TypeCardSkeleton,
 } from "@/features/components/type-card";
 import {
-	notWritten,
-	SkippedList,
-} from "@/features/components/use-range-writes";
-import {
 	exportShown,
+	notWritten,
 	type SkippedCells,
 	tickId,
 } from "@/features/components/utils";
@@ -49,7 +47,7 @@ import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	addConstraint,
 	clashOf,
-	constraintNameInUse,
+	constraintNameKey,
 	constraintNameProblem,
 	constraintNameTaken,
 	constraintRows,
@@ -94,6 +92,16 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 const NONE: Constraint[] = [];
 const NO_KEYS: readonly string[] = [];
+
+function firstOfEachName(rows: readonly DraftRow[]): DraftRow[] {
+	const seen = new Set<string>();
+	return rows.filter((row) => {
+		const key = constraintNameKey(asText(row.body.name));
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
+}
 const isDeleted = (row: DraftRow) => row.status === "deleted";
 const ROW_CLASSES = { "opacity-50": isDeleted };
 
@@ -433,8 +441,17 @@ export function CustomConstraints({
 				: undefined,
 		[editable, write, rows, takenIn, told],
 	);
+	// The control that opened the panel, focused again when no cell can take focus; and
+	// a count of openings, so a stored Apply can tell the person has moved on.
+	const opener = useRef<Element | null>(null);
+	const openings = useRef(0);
+	const openPanel = useCallback((next: Opened & { source?: DraftRow }) => {
+		opener.current = document.activeElement;
+		openings.current += 1;
+		setOpened(next);
+	}, []);
 	const openRow = (mode: Opened["mode"], row: DraftRow) =>
-		setOpened(
+		openPanel(
 			mode === "add" ? { mode, source: row } : { mode, key: tickId(row) },
 		);
 	const remove = (chosen: readonly DraftRow[]) => {
@@ -453,7 +470,9 @@ export function CustomConstraints({
 	};
 	// Read by the columns' `editable`, which the grid asks as it opens an editor.
 	const clash = useRef<(row: DraftRow) => string | undefined>(() => undefined);
-	clash.current = (row) => clashOf(part, row);
+	useLayoutEffect(() => {
+		clash.current = (row) => clashOf(part, row);
+	});
 	const actions = useRef<RowMenuActions | undefined>(undefined);
 	useLayoutEffect(() => {
 		actions.current = editable
@@ -513,7 +532,7 @@ export function CustomConstraints({
 				flex: 2,
 				minWidth: 240,
 				onOpen: (row) =>
-					setOpened({
+					openPanel({
 						mode: editable && !isDeleted(row) ? "edit" : "read",
 						key: tickId(row),
 					}),
@@ -536,7 +555,7 @@ export function CustomConstraints({
 				}),
 			},
 		],
-		[t, editable],
+		[t, editable, openPanel],
 	);
 	const byKey = new Map(rows.map((row) => [tickId(row), row]));
 	// Name and Description are written over a range, each name checked as its own cell
@@ -648,7 +667,7 @@ export function CustomConstraints({
 					described,
 				);
 			},
-			false,
+			true,
 			(refused) => {
 				const later = [...skipped];
 				refused.forEach((why, at) => {
@@ -851,28 +870,37 @@ export function CustomConstraints({
 		// A focus request for a row a filter hides would wait, and take focus when it shows.
 		if (back !== undefined && byKey.has(back) && grid.current?.isShown(back))
 			setFocus({ rowId: back, colId: "expression" });
-		else grid.current?.focus();
+		else if (grid.current?.hasShownRows()) grid.current.focus();
+		else if (opener.current instanceof HTMLElement) opener.current.focus();
 		setOpened(undefined);
 	};
+	const shownFilter = useRef(quickFilter);
+	shownFilter.current = quickFilter;
 	// Once the Apply is stored, onto the row it wrote, the filter cleared so it shows;
 	// a refused one says why and leaves focus where Close put it.
-	const applied =
-		(said: (refused: string[]) => void, rowId: string, colId: string) =>
-		(refused: string[]) => {
+	// Not once the person has changed the filter or opened a panel since the Apply.
+	const applied = (
+		said: (refused: string[]) => void,
+		rowId: string,
+		colId: string,
+	) => {
+		const filter = quickFilter;
+		const opening = openings.current;
+		return (refused: string[]) => {
 			said(refused);
-			if (refused.length > 0) return;
+			if (
+				refused.length > 0 ||
+				shownFilter.current !== filter ||
+				openings.current !== opening
+			)
+				return;
 			setQuickFilter("");
 			setFocus({ rowId, colId });
 		};
+	};
 	// A stale draft can add a name the current version has since taken; the check takes
-	// each name once, the first, and Re-apply settles the clash.
-	const checked = live.filter(
-		(row, at) =>
-			constraintNameInUse(
-				asText(row.body.name),
-				live.slice(0, at).map((each) => asText(each.body.name)),
-			) === undefined,
-	);
+	// each name once, the first, and Re-apply settles the clash. Built only for a panel.
+	const checked = opened === undefined ? [] : firstOfEachName(live);
 	const checkList = checked.map(rowConstraint);
 	const panel = (():
 		| {
@@ -962,7 +990,7 @@ export function CustomConstraints({
 		<Button
 			variant="outline"
 			disabled={network.data === undefined}
-			onClick={() => setOpened({ mode: "add" })}
+			onClick={() => openPanel({ mode: "add" })}
 			className="border-primary/30 text-primary hover:bg-primary/5 hover:text-primary dark:bg-background dark:hover:bg-primary/10"
 		>
 			<PlusIcon />
@@ -1053,7 +1081,7 @@ export function CustomConstraints({
 						<Button
 							variant="ghost"
 							size="sm"
-							onClick={() => setOpened({ mode: "add" })}
+							onClick={() => openPanel({ mode: "add" })}
 							className="text-foreground-secondary"
 						>
 							<PlusIcon />

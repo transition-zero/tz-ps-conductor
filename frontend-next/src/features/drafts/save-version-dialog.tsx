@@ -628,7 +628,9 @@ function SaveVersionDialogBody({
 		return settle();
 	};
 
-	const clearDraft = async (sentRecord: DraftRecord, wrote: boolean) => {
+	// The batch carries no constraint changes, so the draft keeps every one of them.
+	const clearDraft = async (settled: DraftRecord, wrote: boolean) => {
+		const { constraints: _, ...sentRecord } = settled;
 		if ((await clearSaved(project, name, sentRecord)) !== "refused") return;
 		toast.add({
 			title: t`The draft was not cleared.`,

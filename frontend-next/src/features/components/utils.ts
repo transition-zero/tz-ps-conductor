@@ -1503,3 +1503,12 @@ export const signatureOf = (error: unknown) => {
 		problem?.detail ?? (error instanceof Error ? error.message : null),
 	]);
 };
+
+/** "N cells not written", counting every cell of the skipped entries. */
+export function notWritten(skipped: readonly SkippedCells[]) {
+	const count = skipped.reduce((sum, each) => sum + each.cells, 0);
+	return plural(count, {
+		one: "# cell not written",
+		other: "# cells not written",
+	});
+}

@@ -340,15 +340,17 @@ export function constraintNameTaken(
 	taken: readonly string[],
 ): string | undefined {
 	const name = trimName(text);
-	if (own !== undefined && nameKey(name) === nameKey(own)) return undefined;
+	if (own !== undefined && constraintNameKey(name) === constraintNameKey(own))
+		return undefined;
 	return constraintNameInUse(name, taken);
 }
 
-// As the API compares names: stripped as Python strips, then lower-cased.
-const nameKey = (name: string) => trimName(name).toLowerCase();
+/** A name as the API compares names: stripped as Python strips, then lower-cased. */
+export const constraintNameKey = (name: string) => trimName(name).toLowerCase();
 
 /** The name in `names` that `name` clashes with, as the API compares them. */
 export const constraintNameInUse = (
 	name: string,
 	names: readonly string[],
-): string | undefined => names.find((held) => nameKey(held) === nameKey(name));
+): string | undefined =>
+	names.find((held) => constraintNameKey(held) === constraintNameKey(name));
