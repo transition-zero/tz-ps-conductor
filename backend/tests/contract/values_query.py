@@ -1,17 +1,26 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+import json
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Any
 
+import duckdb
 import pytest
 import yaml
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
+from tz_ps_datawarehouse import SolveResult
+from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
+from tz_ps_models import NetworkKey, ObjectKey, RunAttempt
+from tz_ps_ports import NetworkHandover
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.paths import REPOSITORY
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
 from tests.steps.api_client import (
+    NETWORK,
+    PROJECT,
     URL_TOKENS,
     add_components,
     build_client_on,
@@ -23,8 +32,8 @@ from tests.steps.api_client import (
     post,
     put,
 )
-from tz_ps_conductor import Project, grouped_values
-from tz_ps_conductor.dependencies import get_evaluation_lock
+from tz_ps_conductor import Network, Project, grouped_values
+from tz_ps_conductor.dependencies import get_evaluation_lock, get_warehouse
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
@@ -688,3 +697,132 @@ def test_a_reference_through_a_step_answers_the_unit_of_the_attribute_it_reaches
 
     # Assert
     assert answer["unit"] == "kV"
+
+
+@pytest.mark.calliope
+def test_a_key_a_calliope_tech_node_inherits_from_its_tech_reads_as_the_engine_reads_it(
+    client: TestClient,
+) -> None:
+    # Arrange
+    import tz_ps_calliope  # noqa: F401, PLC0415
+
+    network = Network(name=NETWORK, framework="calliope")
+    network.timesteps = list(_CALLIOPE_TIMESTEPS)
+    network.add_component("Node", "region1")
+    network.add_component(
+        "Tech",
+        "ccgt",
+        base_tech="supply",
+        source_unit="per_cap",
+        **{"carrier_out[carriers=power]": True},
+    )
+    network.add_component("TechNode", "ccgt@region1", tech="ccgt", node="region1")
+    Project.create(PROJECT).save_network(network, title="inputs")
+    _publish_supply("calliope", _CALLIOPE_TIMESTEPS, "TechNode", "ccgt@region1", "region1")
+
+    # Act
+    measure = _answer(client, {"expression": "supply(TechNode)", "group_by": ["source_unit"]})
+    engine = _answer(client, {"expression": "supply(TechNode) * 1", "group_by": ["source_unit"]})
+
+    # Assert
+    assert engine["keys"][0]["values"] == ["per_cap"]
+    assert measure["keys"] == engine["keys"]
+
+
+_CALLIOPE_TIMESTEPS = ("2020-01-01T00:00:00", "2020-01-01T01:00:00")
+
+
+def _publish_supply(
+    framework: str, timesteps: Sequence[str], component_type: str, name: str, bus: str
+) -> None:
+    """A solve's result written straight to the warehouse: one component's supply, 1 then 2."""
+    store = InMemoryObjectStore()
+    prefix = "handover/job-1/0/output"
+    handover = NetworkHandover(
+        store,
+        topology=ObjectKey(f"{prefix}/topology.json"),
+        series=ObjectKey(f"{prefix}/series.parquet"),
+        run_values=ObjectKey(f"{prefix}/run_values.parquet"),
+    )
+    document = {
+        "name": NETWORK,
+        "project_name": PROJECT,
+        "framework_name": framework,
+        "status": "succeeded",
+        "metadata": {},
+        "timesteps": list(timesteps),
+        "parameters": [],
+    }
+    with handover.open_topology_for_write() as stream:
+        stream.write(json.dumps(document).encode("utf-8"))
+    rows: list[tuple[int | None, float]] = [
+        (index, float(index + 1)) for index in range(len(timesteps))
+    ]
+    rows.append((None, sum(value for _, value in rows)))
+    with duckdb.connect() as connection:
+        connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
+        connection.execute(
+            "CREATE TABLE solved (component_type VARCHAR, component_name VARCHAR, "
+            "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
+        )
+        connection.execute(f"COPY solved TO '{SERIES_URL}' (FORMAT PARQUET)")
+        connection.execute(
+            "CREATE TABLE run_values (kind VARCHAR, name VARCHAR, component_type VARCHAR, "
+            "component_name VARCHAR, bus VARCHAR, timestep_index INTEGER, value DOUBLE)"
+        )
+        connection.executemany(
+            "INSERT INTO run_values VALUES ('measure', 'supply', ?, ?, ?, ?, ?)",
+            [(component_type, name, bus, index, value) for index, value in rows],
+        )
+        connection.execute(
+            f"COPY run_values TO '{RUN_VALUES_URL}' "
+            "(FORMAT PARQUET, KV_METADATA {computed_measures: 'supply'})"
+        )
+    key = NetworkKey(project=PROJECT, name=NETWORK)
+    networks = get_warehouse().networks
+    networks.update(
+        key,
+        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1"), handover),
+        "results",
+        parent_version_id=networks.get_record(key).version.version_id,
+    )
+
+
+def test_a_value_over_time_on_a_network_with_no_snapshots_answers_no_value(
+    client: TestClient,
+) -> None:
+    # Arrange
+    _expect_ok(create_project(client))
+    _expect_ok(create_network(client, timesteps=()))
+    added = (
+        {"component_type": "Bus", "name": "b1"},
+        {"component_type": "Generator", "name": "g1", "bus": "b1"},
+    )
+    for response in add_components(client, added):
+        _expect_ok(response)
+
+    # Act
+    answer = _answer(client, {"expression": "Generator.p_max_pu"})
+
+    # Assert
+    assert _series(answer) == [([], [None])]
+
+
+@pytest.mark.parametrize(
+    ("body", "series"),
+    [
+        pytest.param({}, [([], [None])], id="no-keys-answers-one-null"),
+        pytest.param({"group_by": ["carrier"]}, [], id="by-carrier-answers-no-series"),
+    ],
+)
+def test_a_selection_that_matches_nothing_answers_alike_on_both_paths(
+    client: TestClient, solved: str, body: dict[str, Any], series: list[Any]
+) -> None:
+    # Act
+    measure = _answer(client, {"expression": 'optimal_capacity(Generator[carrier="none"])', **body})
+    engine = _answer(client, {"expression": 'Generator[carrier="none"].p_nom', **body})
+
+    # Assert
+    for answer in (measure, engine):
+        assert _series(answer) == series
+        assert answer["component_types"] == []

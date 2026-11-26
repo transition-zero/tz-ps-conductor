@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from tz_ps_models import (
     ComponentKey,
-    InvalidDerivedValuesError,
+    ConstraintProblem,
     NetworkKey,
     Referrer,
     SeriesIdentity,
@@ -253,5 +253,9 @@ class InvalidValueQueryError(ConductorError):
         self.field = field
 
 
-class InvalidFormulaError(InvalidDerivedValuesError):
+class InvalidFormulaError(ConductorError):
     """A formula the expression language refuses, sent as a query's ``expression``."""
+
+    def __init__(self, problems: tuple[ConstraintProblem, ...]) -> None:
+        super().__init__(problems[0].message)
+        self.problems = problems

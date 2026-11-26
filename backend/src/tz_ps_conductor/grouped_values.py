@@ -118,7 +118,7 @@ def _build_window(
     window: TimeWindow, count: int, by_time: bool
 ) -> tuple[int, int, tuple[int, ...]]:
     start = window.offset
-    if start >= count:
+    if start >= count and window != TimeWindow():
         raise InvalidValueQueryError("time.offset", f"the period has {count} snapshots")
     stop = count if window.limit is None else start + window.limit
     if stop > count:
@@ -191,7 +191,7 @@ def _build_combined(
     ``split_by_sign`` the negative part apart from the positive."""
     if values.shape[0] == 0:
         empty = np.zeros((0, values.shape[1]))
-        return empty, empty.astype(np.bool_), None
+        return empty, empty.astype(np.bool_), empty if query.split_by_sign else None
     order = np.argsort(inverse, kind="stable")
     starts = np.searchsorted(inverse[order], np.arange(inverse.max() + 1))
     values, is_held = values[order], is_held[order]
@@ -224,7 +224,8 @@ def _build_over_time(
     if time is None:
         return combined, held, negative
     window = slice(time.offset, time.offset + time.limit)
-    buckets = np.asarray(time.starts or (time.offset,), dtype=np.int64) - time.offset
+    starts = (time.offset,) if time.starts is None else time.starts
+    buckets = np.asarray(starts, dtype=np.int64) - time.offset
     weights = cells.build_weights()[window]
     scale = cells.build_sum_scale()
     if scale is None:
@@ -246,8 +247,9 @@ def _build_reduced(
     time: ReducedTime,
 ) -> tuple[FloatGrid, HeldGrid]:
     """As ``sum`` and ``mean`` over time reduce in the expression language."""
-    if values.shape[0] == 0:
-        return np.zeros((0, len(buckets))), np.zeros((0, len(buckets)), dtype=np.bool_)
+    if values.shape[0] == 0 or values.shape[1] == 0:
+        shape = (values.shape[0], len(buckets))
+        return np.zeros(shape), np.zeros(shape, dtype=np.bool_)
     with np.errstate(all="ignore"):
         summed = np.add.reduceat(np.where(held, values * scale, 0.0), buckets, axis=1)
         reduced_held = np.logical_or.reduceat(held, buckets, axis=1)
@@ -265,6 +267,9 @@ def _build_series(
     keys: Sequence[GroupKey],
     by_time: bool,
 ) -> tuple[GroupedSeries, ...]:
+    if not keys and len(combinations) == 0:
+        nulls = (None,) * values.shape[1]
+        return (GroupedSeries((), nulls, None if negative is None else nulls),)
     if by_time or not keys:
         _validate_answer_size(values.size, negative)
         return tuple(

@@ -73,6 +73,12 @@ from tz_ps_conductor.grouped_values import (
 
 _BUS_KEY = "bus"
 
+_IDENTITY_KEYS = (COMPONENT_KEY, COMPONENT_TYPE_KEY)
+
+_INHERITING_FRAMEWORKS = frozenset({"calliope"})
+"""Where a component's attribute can come from another component, as a Calliope TechNode
+reads its Tech's, which storage does not."""
+
 
 def read_grouped_values(
     stored: NetworkDocument,
@@ -179,7 +185,7 @@ def _build_refusal(
     refusal: ConstraintSyntaxError | ConstraintCheckError | DivisionByZeroError,
 ) -> InvalidFormulaError:
     return InvalidFormulaError(
-        [ConstraintProblem(0, "expression", refusal.message, refusal.position, refusal.end)]
+        (ConstraintProblem(0, "expression", refusal.message, refusal.position, refusal.end),)
     )
 
 
@@ -204,6 +210,9 @@ def _find_plain_measure(
     if measure is None or not measure.is_per_component or not shape.has_components:
         return None
     if _is_read_by_step(measure, query) and COMPONENT_KEY in query.group_by:
+        return None
+    attribute_keys = [key for key in _list_keys(query) if key not in _IDENTITY_KEYS]
+    if attribute_keys and record.framework_name.lower() in _INHERITING_FRAMEWORKS:
         return None
     types = (
         _list_component_types(measure, record) if selection is None else (selection.component_type,)
@@ -299,11 +308,10 @@ def _read_measure_groups(
         )
     )
     rows = table.groups
-    types = (
-        tuple(sorted({str(row.group[0]) for row in rows}))
-        if selection is None
-        else (selection.component_type,)
-    )
+    if selection is None:
+        types = tuple(sorted({str(row.group[0]) for row in rows}))
+    else:
+        types = (selection.component_type,) if names else ()
     for key in keys:
         _validate_key(key, types, values, record.framework_name)
     if by_step:
