@@ -34,7 +34,10 @@ import {
 	type Resolution,
 	STACKED,
 } from "@/components/chart";
-import { measureLabel } from "@/features/components/use-statistic-fields";
+import {
+	isOffered,
+	measureLabel,
+} from "@/features/components/use-statistic-fields";
 import { calmColour, cssColour } from "@/features/networks/utils";
 import {
 	COLOUR_LIMIT,
@@ -45,6 +48,8 @@ import {
 } from "@/features/visualisation/constants";
 
 export interface Formula {
+	// Which Value list entry it is: two entries can share an expression.
+	id: string;
 	name: string;
 	expression: string;
 	unit: string | null;
@@ -516,7 +521,8 @@ export function availableCharts<T extends ChartSettings>(
 					},
 				) &&
 					calledFunctions(value.expression).every(
-						(name) => language.has(name) || measures.includes(name),
+						(name) =>
+							language.has(resolveAlias(name)) || measures.includes(name),
 					))),
 	);
 }
@@ -536,7 +542,7 @@ export function isCustomised(settings: ChartSettings): boolean {
 	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
 	if (preset === undefined) return false;
 	return (
-		settings.value?.expression !== preset.value?.expression ||
+		settings.value?.id !== preset.value?.id ||
 		OPTIONS.some((option) => settings[option] !== preset[option])
 	);
 }
@@ -593,8 +599,7 @@ export interface ValueGroup {
 	items: ValueChoice[];
 }
 
-/** Whether a formula reads what only a solve writes: an output attribute or a measure. */
-export function readsResults(
+function readsResults(
 	expression: string,
 	descriptions: readonly ComponentTypeDescription[],
 ): boolean {
@@ -616,6 +621,11 @@ export function readsResults(
 		)
 	);
 }
+
+/** The component types a formula's references name, once each. */
+export const typesRead = (expression: string) => [
+	...new Set(namedReferences(expression).map(({ type }) => type.name)),
+];
 
 // The shape of a formula, or undefined where the language or the registry refuses it.
 function shapeOf(
@@ -687,6 +697,7 @@ export function valueChoices(
 			.map((field) => ({
 				label: `${field.display_name} (${field.name})`,
 				formula: {
+					id: `attribute:${type}.${field.name}`,
 					name: field.display_name,
 					expression: `${type}.${field.name}`,
 					unit: field.unit,
@@ -701,6 +712,7 @@ export function valueChoices(
 				.filter(
 					(measure) =>
 						measure.dimensions.includes("components") &&
+						isOffered(measure.name, type) &&
 						(measure.component_types === null ||
 							measure.component_types.includes(type)),
 				)
@@ -709,6 +721,7 @@ export function valueChoices(
 					return {
 						label,
 						formula: {
+							id: `measure:${measure.name}(${type})`,
 							name: label,
 							expression: `${measure.name}(${type})`,
 							unit: measure.unit,
@@ -731,13 +744,7 @@ export function valueChoices(
 						label,
 						formula,
 						result,
-						types: [
-							...new Set(
-								namedReferences(formula.expression).map(
-									(reference) => reference.type.name,
-								),
-							),
-						],
+						types: typesRead(formula.expression),
 						shape,
 					},
 				]
@@ -753,6 +760,7 @@ export function valueChoices(
 		checked(
 			statistic.name,
 			{
+				id: `statistic:${statistic.name}`,
 				name: statistic.name,
 				expression: statistic.expression,
 				unit: statistic.unit || null,

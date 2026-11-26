@@ -46,6 +46,7 @@ import {
 	chartView,
 	limitTexts,
 	titleOf,
+	typesRead,
 	valueQuery,
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
@@ -59,7 +60,12 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/ui/dialog";
-import { Maximize2Icon, Minimize2Icon, Table2Icon } from "@/ui/icons";
+import {
+	Maximize2Icon,
+	Minimize2Icon,
+	SlidersHorizontal,
+	Table2Icon,
+} from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
@@ -90,7 +96,6 @@ export interface ChartCardProps {
 	name: string;
 	network: Network;
 	settings: ChartSettings;
-	componentType?: { token: string; glyph: string };
 	/** The current version rather than an earlier one, which a retirement moves on. */
 	current: boolean;
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
@@ -109,7 +114,6 @@ export function ChartCard({
 	name,
 	network,
 	settings,
-	componentType,
 	carriers,
 	catalogue,
 	onWriteFormula,
@@ -251,6 +255,7 @@ export function ChartCard({
 				title={t`Set up this chart`}
 				action={
 					<Button variant="ghost" onClick={() => customiseRef.current?.click()}>
+						<SlidersHorizontal />
 						{t`Customise`}
 					</Button>
 				}
@@ -296,14 +301,23 @@ export function ChartCard({
 		);
 	else if (!chart) state = <ChartCardLoading title={title} />;
 
-	const count = network.component_counts?.[componentType?.token ?? ""];
 	let height: number | undefined = HEIGHT;
 	if (chart?.props.facets)
 		height = fullHeight === undefined ? undefined : FULL_PANEL_HEIGHT;
 	else if (fullHeight !== undefined)
 		height = Math.max(HEIGHT, fullHeight - FULL_CHROME);
 	const answered = query.isPlaceholderData ? undefined : query.data;
-	const several = (answered?.component_types.length ?? 0) > 1;
+	// The types the value reads, which a custom statistic may take from another type.
+	const read =
+		answered?.component_types ??
+		(settings.value ? typesRead(settings.value.expression) : []);
+	const several = read.length > 1;
+	const componentType = catalogue.types.find(
+		({ component_type }) =>
+			component_type === (read.length === 1 ? read[0] : settings.componentType),
+	);
+	const count =
+		componentType && network.component_counts?.[componentType.url_token];
 	const along = overTime ? undefined : chart?.keys[0];
 	const xLimit = (choice: "all" | "other") =>
 		updateChart(network, id, {
@@ -345,9 +359,9 @@ export function ChartCard({
 				) : (
 					componentType && (
 						<>
-							<ComponentGlyph glyph={componentType.glyph} />
+							<ComponentGlyph glyph={componentType.display.glyph} />
 							<span className="shrink-0 font-medium">
-								{typeLabel(componentType.token)}
+								{typeLabel(componentType.url_token)}
 							</span>
 							{count !== undefined && (
 								<span className="shrink-0 text-muted-foreground tabular-nums">
@@ -401,7 +415,6 @@ export function ChartCard({
 							name={name}
 							network={network}
 							settings={settings}
-							componentType={componentType}
 							current={current}
 							carriers={carriers}
 							catalogue={catalogue}
@@ -410,7 +423,7 @@ export function ChartCard({
 							type={
 								several
 									? t`Several types`
-									: componentType && typeLabel(componentType.token)
+									: componentType && typeLabel(componentType.url_token)
 							}
 						/>
 					)}

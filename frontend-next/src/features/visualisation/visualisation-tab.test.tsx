@@ -209,7 +209,7 @@ async function settle() {
 }
 
 // jsdom lays nothing out and has no Web Animations or IntersectionObserver, which dnd-kit
-// reads: each card is 400px below the last.
+// reads: each card is 400px below the last, and none comes near the viewport.
 function stubDrag() {
 	const stubbed = Element.prototype.getBoundingClientRect;
 	Element.prototype.getBoundingClientRect = function (this: Element) {
@@ -221,14 +221,7 @@ function stubDrag() {
 	document.getAnimations = () => [];
 	Element.prototype.animate = () =>
 		({ finished: Promise.resolve() }) as unknown as Animation;
-	vi.stubGlobal(
-		"IntersectionObserver",
-		class {
-			observe() {}
-			unobserve() {}
-			disconnect() {}
-		},
-	);
+	stubIntersection();
 	onTestFinished(() => {
 		Element.prototype.getBoundingClientRect = stubbed;
 		delete (document as Partial<Pick<Document, "getAnimations">>).getAnimations;
@@ -1231,7 +1224,12 @@ const PER_BUS: ChartSettings = {
 	preset: null,
 	result: false,
 	componentType: "Generator",
-	value: { name: "p_nom", expression: "Generator.p_nom", unit: null },
+	value: {
+		id: "attribute:Generator.p_nom",
+		name: "p_nom",
+		expression: "Generator.p_nom",
+		unit: null,
+	},
 	x: "carrier",
 	colour: null,
 	facet: "bus",
@@ -2052,6 +2050,11 @@ test("Remove acts at once, and an empty list offers Restore default charts", asy
 		screen.getByRole("button", { name: "Restore default charts" }),
 	);
 	expect(titles()).toEqual(["Demand over time"]);
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Demand over time actions" }),
+		).toHaveFocus(),
+	);
 });
 
 test("Remove moves focus to the next card's menu", async () => {
