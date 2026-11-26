@@ -27,9 +27,9 @@ const plain = (
 	unit: null,
 });
 
-const measure = (name: string, label: string) => ({
+const measure = (name: string) => ({
 	id: `measure:${name}(Generator)`,
-	name: label,
+	name,
 	expression: `${name}(Generator)`,
 	unit: null,
 });
@@ -51,7 +51,7 @@ const PYPSA: readonly Preset[] = [
 		title: msg`Generation share by carrier`,
 		result: true,
 		componentType: "Generator",
-		value: measure("supply", "Supply"),
+		value: measure("supply"),
 		x: "carrier",
 		colour: null,
 		aggregate: "sum",
@@ -84,7 +84,7 @@ const PYPSA: readonly Preset[] = [
 		title: msg`Curtailment by carrier`,
 		result: true,
 		componentType: "Generator",
-		value: measure("curtailment", "Curtailment"),
+		value: measure("curtailment"),
 		x: "carrier",
 		colour: null,
 		aggregate: "sum",
@@ -129,7 +129,7 @@ const PYPSA: readonly Preset[] = [
 		title: msg`Investment cost by carrier`,
 		result: true,
 		componentType: "Generator",
-		value: measure("capex", "Capex"),
+		value: measure("capex"),
 		x: "carrier",
 		colour: null,
 		aggregate: "sum",
@@ -140,7 +140,7 @@ const PYPSA: readonly Preset[] = [
 		title: msg`Operating cost by carrier`,
 		result: true,
 		componentType: "Generator",
-		value: measure("opex", "Opex"),
+		value: measure("opex"),
 		x: "carrier",
 		colour: null,
 		aggregate: "sum",

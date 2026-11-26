@@ -156,7 +156,7 @@ function CustomiseOptions({
 	const pie = settings.type === "pie";
 	const axesOf = (shape: Shape, types: readonly string[], asPie = pie) => {
 		const groupings = shape.components
-			? groupingsOf(i18n, types, catalogue.descriptions).map(
+			? groupingsOf(i18n, types, catalogue.descriptions, solved).map(
 					({ key, label }) => ({ value: key, label }),
 				)
 			: [];

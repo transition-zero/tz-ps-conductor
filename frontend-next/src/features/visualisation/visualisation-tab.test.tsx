@@ -106,6 +106,7 @@ function field(name: string) {
 		...(template as NonNullable<typeof template>),
 		name,
 		default: null,
+		is_output: false,
 		references:
 			name === "carrier"
 				? {

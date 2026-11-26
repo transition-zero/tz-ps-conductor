@@ -15,7 +15,11 @@ import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { ChartCard } from "@/features/visualisation/chart-card";
 import { useChartList } from "@/features/visualisation/use-chart-lists";
-import { availableCharts, carrierLooks } from "@/features/visualisation/utils";
+import {
+	availableCharts,
+	carrierLooks,
+	readableMeasures,
+} from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { Skeleton } from "@/ui/skeleton";
 
@@ -134,7 +138,7 @@ function VisualisationTabCharts({
 		descriptions: descriptions.flatMap((description) =>
 			description.data ? [description.data] : [],
 		),
-		measures: [...kept, ...(measures.data?.built_ins ?? [])],
+		measures: readableMeasures(kept, measures.data?.built_ins ?? []),
 	};
 	const shown = availableCharts(
 		charts,

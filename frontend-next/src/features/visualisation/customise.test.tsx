@@ -86,6 +86,11 @@ const FIELDS: Record<string, FieldDescription[]> = {
 				also_catalogue: false,
 			},
 		}),
+		field("sub_network", "Sub-network", {
+			value_type: "string",
+			is_output: true,
+			group: "results",
+		}),
 		field("bus", "Bus", {
 			value_type: "string",
 			references: {
@@ -177,7 +182,7 @@ function measure(name: string) {
 		description: "",
 		unit: "MWh",
 		dimensions: ["components" as const, "time" as const],
-		component_types: null,
+		component_types: null as string[] | null,
 	};
 }
 
@@ -313,9 +318,12 @@ beforeEach(() => {
 				"opex",
 				"installed_capacity",
 				"optimal_capacity",
-			].map(measure),
+			]
+				.map(measure)
+				.concat({ ...measure("congestion_rent"), component_types: ["Line"] }),
 			built_ins: [
 				measure("curtailment"),
+				measure("capacity_factor"),
 				{ ...measure("objective"), dimensions: [] },
 			],
 		}),
@@ -1438,4 +1446,101 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 	expect(
 		within(chart).getByRole("button", { name: "gas", pressed: true }),
 	).toBeTruthy();
+});
+
+test("before a solve no grouping a solve writes is offered, and a saved card grouped by one is left out", async () => {
+	// Arrange
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: DEFAULT_CHARTS.map((chart) =>
+						chart.id === "capital-cost"
+							? { ...chart, x: "sub_network" }
+							: chart,
+					),
+				},
+			},
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	const options = await selectOptions(popover, "X axis");
+
+	// Assert
+	expect(options).not.toContain("Sub-network");
+	expect(
+		screen.queryByRole("region", { name: "capital_cost by sub network" }),
+	).toBeNull();
+});
+
+test("a built-in worked out from stored measures is not offered where the server keeps none", async () => {
+	// Arrange
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This storage keeps no measures.",
+			},
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	const values = await valueOptions(popover);
+
+	// Assert
+	expect(values).toContain("Curtailment· MWh");
+	expect(values).not.toContain("Capacity factor· MWh");
+});
+
+test("a statistic with a measure of no stated type groups by Each component alone until its answer names the types", async () => {
+	// Arrange
+	const expression =
+		"congestion_rent() / sum(Generator.p_nom, over=components)";
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		derived_values: [{ name: "Rent share", expression }],
+	};
+	let release = () => {};
+	respond = async (body) => {
+		if (body.expression === expression)
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Rent share/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent(expression)).toContainEqual(
+			expect.objectContaining({ group_by: ["component"] }),
+		),
+	);
+	expect(await selectOptions(popover, "X axis")).toEqual([
+		"Time",
+		"Each component",
+	]);
+	await act(async () => release());
 });

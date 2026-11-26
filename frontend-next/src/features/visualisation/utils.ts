@@ -375,11 +375,6 @@ export function chartView(
 	};
 }
 
-/**
- * The charts a version can draw: each needs results when it reads them, and every
- * attribute and measure it reads in the registry. `descriptions` are of the types the
- * network holds components of, so a chart reading any other type is left out.
- */
 // Whether every type, attribute and function a formula reads is one the network's
 // registry holds.
 function readsKnown(
@@ -415,15 +410,28 @@ function readsKnown(
 	);
 }
 
+/**
+ * The charts a version can draw: each needs results when it reads them, and every
+ * attribute and measure it reads in the registry, and a solve for any grouping only a
+ * solve writes. `descriptions` are of the types the
+ * network holds components of, so a chart reading any other type is left out.
+ */
 export function availableCharts<T extends ChartSettings>(
 	charts: readonly T[],
 	solved: boolean,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly string[],
 ): T[] {
+	const written = new Set(
+		descriptions.flatMap(({ fields }) =>
+			fields.filter(({ is_output }) => is_output).map(({ name }) => name),
+		),
+	);
 	return charts.filter(
-		({ result, value }) =>
-			(solved || !result) &&
+		({ result, value, x, colour, facet }) =>
+			(solved ||
+				(!result &&
+					[x, colour, facet].every((key) => !written.has(key ?? "")))) &&
 			(value === null || readsKnown(value.expression, descriptions, measures)),
 	);
 }
@@ -451,7 +459,7 @@ export function isCustomised(settings: ChartSettings): boolean {
 	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
 	if (preset === undefined) return false;
 	return (
-		settings.value?.id !== preset.value?.id ||
+		settings.value?.id !== preset.value.id ||
 		OPTIONS.some((option) => settings[option] !== preset[option])
 	);
 }
@@ -531,10 +539,20 @@ function readsResults(
 	);
 }
 
-/** The component types a formula's references name, once each. */
-export const typesRead = (expression: string) => [
-	...new Set(namedReferences(expression).map(({ type }) => type.name)),
-];
+/** The component types a formula's references name, once each; none it cannot tell. */
+export function typesRead(expression: string): string[] {
+	const language = new Set(listLanguageFunctions());
+	// A measure called with no type, such as congestion_rent(), reads types only an
+	// answer names.
+	const unscoped = calledFunctions(expression).some(
+		(name) =>
+			!language.has(resolveAlias(name)) &&
+			new RegExp(`(^|[^\\w.])${name}\\s*\\(\\s*\\)`).test(expression),
+	);
+	return unscoped
+		? []
+		: [...new Set(namedReferences(expression).map(({ type }) => type.name))];
+}
 
 /** The shape of a formula, or undefined where the language or the registry refuses it. */
 export function shapeOf(
@@ -570,16 +588,16 @@ export function shapeOf(
 	return "shape" in checked ? checked.shape : undefined;
 }
 
-/**
- * The Value list of a component type: its numeric attributes under their groups, then
- * its measures, the Calculated presets and the network's custom statistics. What only a
- * solve writes is offered only when `solved`; `measures` are those the server keeps.
- */
 // What a built-in reads of a component, as the backend's measures.py works it out.
 const BUILT_IN_READS: Readonly<Record<string, readonly string[]>> = {
 	curtailment: ["p_max_pu", "p_nom_opt", "p"],
 };
 
+/**
+ * The Value list of a component type: its numeric attributes under their groups, then
+ * its measures, the Calculated presets and the network's custom statistics. What only a
+ * solve writes is offered only when `solved`; `measures` are those the server keeps.
+ */
 export function valueChoices(
 	i18n: I18n,
 	groupLabels: Readonly<Record<string, string>>,
@@ -696,6 +714,26 @@ export function valueChoices(
 	].filter(({ items }) => items.length > 0);
 }
 
+// The stored measures a built-in is worked out from, as the backend describes each.
+const BUILT_IN_MEASURES: Readonly<Record<string, readonly string[]>> = {
+	capacity_factor: ["supply"],
+	market_value: ["revenue", "supply"],
+};
+
+/** The measures the server can read: those it keeps, and each built-in whose measures it keeps. */
+export function readableMeasures(
+	kept: readonly MeasureDescription[],
+	builtIns: readonly MeasureDescription[],
+): MeasureDescription[] {
+	const names = new Set(kept.map(({ name }) => name));
+	return [
+		...kept,
+		...builtIns.filter(({ name }) =>
+			(BUILT_IN_MEASURES[name] ?? []).every((measure) => names.has(measure)),
+		),
+	];
+}
+
 export interface Grouping {
 	key: string;
 	label: string;
@@ -710,6 +748,7 @@ export function groupingsOf(
 	i18n: I18n,
 	types: readonly string[],
 	descriptions: readonly ComponentTypeDescription[],
+	solved: boolean,
 ): Grouping[] {
 	const [first = [], ...rest] = types.map(
 		(type) =>
@@ -718,7 +757,8 @@ export function groupingsOf(
 				?.fields.filter(
 					(field) =>
 						(field.value_type === "string" || field.value_type === "bool") &&
-						field.series_support === "none",
+						field.series_support === "none" &&
+						(solved || !field.is_output),
 				) ?? [],
 	);
 	return [
