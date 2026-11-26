@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ComponentDraft } from './componentDraft.ts';
 import type { ExpressionPreviewRequestMode } from './expressionPreviewRequestMode.ts';
 
 export interface ExpressionPreviewRequest {
@@ -68,4 +69,5 @@ export interface ExpressionPreviewRequest {
      * @maximum 100
      */
   limit?: number;
+  draft?: ComponentDraft;
 }

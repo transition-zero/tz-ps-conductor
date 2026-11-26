@@ -65,7 +65,7 @@ export interface SaveStepOutputRequest {
   step_key: string;
   /** The network to save a new version of. With no `version_id` the save takes the version that is current when it starts, so the saved version becomes current. */
   as_new_version_of?: NetworkReference | null;
-  /** The name to save the output under as a new network. It carries no `version_id`. */
+  /** The name to save the output under as a new network. A `version_id` here is a 422, because a new network has none. */
   as_new_network?: NetworkReference | null;
   /**
      * The title of the version that the save writes.

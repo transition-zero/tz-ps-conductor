@@ -15,7 +15,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from functools import partial
 from operator import attrgetter
 from typing import Annotated, Any, Final, TypeVar, override
@@ -56,6 +56,7 @@ from tz_ps_models import (
     ComponentSelection,
     ComponentType,
     ConstraintCheck,
+    ConstraintsNotSupportedError,
     CopiedFrom,
     CurveSupport,
     CustomConstraint,
@@ -66,12 +67,14 @@ from tz_ps_models import (
     Framework,
     HeldSeries,
     ImportOutcome,
+    InvalidConstraintsError,
     InvalidNetworkValuesError,
     Job,
     JobAttempt,
     JobStatus,
     NetworkExport,
     NetworkImport,
+    NetworkKey,
     NetworkNoSeries,
     NetworkOrder,
     NetworkRecord,
@@ -123,7 +126,7 @@ from tz_ps_workflow import (
     StoredModuleChangedError,
     StoredModuleNotFoundError,
     build_run_handle,
-    list_saved_versions,
+    list_saved_versions_in,
 )
 from tz_ps_workflow.graph import (
     NodeState,
@@ -166,9 +169,11 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_workflow_run_store,
 )
-from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.errors import MalformedSeriesChangeError, NetworkNotSolvedError
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
+from tz_ps_conductor.network_map import get_map_description
+from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.project import run_in_project
 from tz_ps_conductor.release import get_release
@@ -263,8 +268,8 @@ def get_object_store_dependency() -> ObjectStore:
     return get_object_store()
 
 
-def build_capabilities_dependency() -> Capabilities:
-    return build_capabilities()
+def build_capabilities_dependency(request: Request) -> Capabilities:
+    return build_capabilities(serves_mcp=request.app.state.serves_mcp)
 
 
 def read_max_import_bytes() -> int:
@@ -368,7 +373,7 @@ RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ExportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
-StepKeyQuery = Annotated[str, Query(alias="step", min_length=1)]
+StepKeyQuery = Annotated[schemas.StepKey, Query(alias="step")]
 WorkflowNameSegment = Annotated[str, Path(alias="name", min_length=1)]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
@@ -898,22 +903,28 @@ def write_network_derived_values(
     "/projects/{project}/networks/{name}/constraints:check",
     operation_id="check_network_constraints",
     response_model=schemas.ConstraintCheck,
-    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
     tags=["networks"],
     description=(
         "Check a list of custom constraints against the network's current version, as a "
         "save would, and write nothing. Each constraint answers its errors and warnings "
-        "with their positions, and how many components each of its quantities matches."
+        "with their positions, and how many components each of its quantities matches. "
+        "With a `draft`, the check reads its operations applied to the version it names, "
+        "and a draft whose operations do not apply is refused as its batch would be."
     ),
 )
 def check_network_constraints(
     project: ProjectSegment,
     name: NetworkNameSegment,
-    body: schemas.NetworkConstraints,
+    body: schemas.ConstraintCheckRequest,
     projects: ProjectsDep,
 ) -> schemas.ConstraintCheck:
     sent = [CustomConstraint.model_validate(each.model_dump()) for each in body.constraints]
-    check = projects.get(project).check_constraints(name, sent)
+    holder = projects.get(project)
+    if body.draft is None:
+        check = holder.check_constraints(name, sent)
+    else:
+        check = _build_draft_network(holder, name, body.draft).build_constraint_check(sent)
     return schemas.ConstraintCheck(
         constraints=[
             _build_checked_constraint(index, constraint.name, check)
@@ -994,7 +1005,7 @@ def check_network_derived_values(
     "/projects/{project}/networks/{name}/expressions:preview",
     operation_id="preview_network_expression",
     response_model=schemas.ExpressionPreview,
-    responses=schemas.build_problem_responses(404, 422),
+    responses=schemas.build_problem_responses(404, 409, 422),
     tags=["networks"],
     description=(
         "What the first reference in `reference` reads on the network, as an editor shows "
@@ -1002,7 +1013,9 @@ def check_network_derived_values(
         "the first `limit` timesteps where its mode reads one. A constraint reads an "
         "input's values; a derived value also reads an output's, from the version holding "
         "the latest results. A reference the mode refuses answers its problem. Writes "
-        "nothing."
+        "nothing. With a `draft`, the preview reads its operations applied to the version "
+        "it names, with that version's saved series and no result, and a draft whose "
+        "operations do not apply is refused as its batch would be."
     ),
 )
 def preview_network_expression(
@@ -1011,10 +1024,29 @@ def preview_network_expression(
     body: schemas.ExpressionPreviewRequest,
     projects: ProjectsDep,
 ) -> schemas.ExpressionPreview:
-    preview = projects.get(project).read_reference_preview(
-        name, body.reference, mode=body.mode, limit=body.limit
+    holder = projects.get(project)
+    preview = holder.read_reference_preview(
+        name,
+        body.reference,
+        mode=body.mode,
+        limit=body.limit,
+        draft=None if body.draft is None else _build_draft_network(holder, name, body.draft),
     )
     return build_expression_preview(preview)
+
+
+def _build_draft_network(
+    holder: Project, name: str, draft: schemas.ComponentDraft
+) -> NetworkWithoutSeriesValues:
+    """Refused as the draft's batch would be refused, but for the custom constraints: a
+    draft carries none, and its batch sends the ones the editor holds."""
+    _validate_operation_bodies(draft.operations)
+    network = holder.get_network_without_series_values(name, version_id=VersionId(draft.version_id))
+    edits = _build_edits(network, draft.operations, None)
+    if edits.has_changed:
+        with _locate_network_values_problems(edits.written_by):
+            network.validate(constraints=False)
+    return network
 
 
 @router.post(
@@ -1104,15 +1136,15 @@ def copy_network(
     projects: ProjectsDep,
 ) -> schemas.Network:
     destination = project if body.project is None else parse_project_segment(body.project)
+    given = body.description if body.description and body.description.strip() else None
     projects.get(project).copy_network(
         name,
         to_project=destination,
         to_name=body.name,
         version_id=None if body.version_id is None else VersionId(body.version_id),
         title=body.title,
-        description=body.description
-        if body.description and body.description.strip()
-        else _build_request_note(request),
+        description=given or _build_request_note(request),
+        network_description=given,
     )
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(destination), "networks", body.name
@@ -2299,10 +2331,11 @@ def edit_components(
     projects: ProjectsDep,
     if_match: IfMatch = None,
 ) -> schemas.ComponentBatchWrite:
-    _validate_operation_bodies(batch)
+    _validate_operation_bodies(batch.operations)
     network = _get_network_without_series_values(project, name, projects)
-    edits = _build_edits(network, batch, if_match)
-    version_id = _save_edits(network, edits, batch, request, if_match)
+    edits = _build_edits(network, batch.operations, if_match)
+    changes_constraints = _set_constraints(network, batch)
+    version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
     _set_etag(response, version_id)
     return _build_batch_write(network, edits, version_id)
 
@@ -2316,30 +2349,92 @@ def _write_batch_form(
     if_match: VersionId | None,
 ) -> tuple[str, schemas.ComponentBatchWrite]:
     batch = _parse_batch_part(parts.leading)
-    _validate_operation_bodies(batch)
+    _validate_operation_bodies(batch.operations)
     holder = projects.get(project)
     network = holder.get_network_without_series_values(name)
-    edits = _build_edits(network, batch, if_match)
+    edits = _build_edits(network, batch.operations, if_match)
+    changes_constraints = _set_constraints(network, batch)
     if parts.streamed is None:
-        version_id = _save_edits(network, edits, batch, request, if_match)
+        version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
         return version_id, _build_batch_write(network, edits, version_id)
-    with (
-        _validate_if_match(if_match),
-        _refuse_a_stale_read_before_a_refusal(network, if_match),
-        _validate_if_match_after_a_write_refusal(holder, name, if_match),
-        _locate_network_values_problems(edits.written_by),
-    ):
+    read = VersionId(_get_version_id(network)) if batch.constraints is not None else None
+    with ExitStack() as guards:
+        for guard in _list_form_write_guards(holder, network, batch, edits, read, if_match):
+            guards.enter_context(guard)
+        expected = _build_form_write_guard(network, batch, if_match)
         written = holder.write_series(
             name,
             parts.streamed,
-            title=_build_batch_title(batch),
+            title=_build_batch_title(batch, changes_constraints),
             description=_build_version_description(batch.description, request),
             staging_id=get_correlation_id(request),
-            expected_version_id=if_match,
+            expected_version_id=expected,
+            base_version_id=read,
             components_change=network.build_components_change(),
         )
+        _validate_no_change_at_read_version(network, batch, written)
     version_id = written.version.version_id
     return version_id, _build_batch_write(network, edits, version_id)
+
+
+def _list_form_write_guards(
+    holder: Project,
+    network: Network,
+    batch: schemas.ComponentBatch,
+    edits: _ComponentEdits,
+    read: VersionId | None,
+    if_match: VersionId | None,
+) -> list[AbstractContextManager[None]]:
+    """A form without constraints keeps the order it had before them, so a value problem
+    under a stale If-Match is answered 412 there; one with constraints answers it 422, as
+    the JSON route does."""
+    if batch.constraints is None:
+        return [
+            _validate_if_match(if_match),
+            _refuse_a_stale_read_before_a_refusal(network, if_match),
+            _validate_base_version_after_a_write_refusal(holder, network.name, if_match),
+            _locate_network_values_problems(edits.written_by),
+        ]
+    return [
+        _validate_if_match(if_match),
+        _locate_network_values_problems(edits.written_by),
+        _refuse_a_stale_read_before_a_refusal(
+            network,
+            if_match,
+            (
+                BatchRefusedError,
+                SeriesChangeRefusedError,
+                InvalidConstraintsError,
+                ConstraintsNotSupportedError,
+            ),
+        ),
+        _validate_base_version_after_a_write_refusal(
+            holder,
+            network.name,
+            read,
+            (ComponentsChangeRefusedError, SeriesChangeRefusedError, MalformedSeriesChangeError),
+        ),
+    ]
+
+
+def _list_constraint_refusals(batch: schemas.ComponentBatch) -> tuple[type[Exception], ...]:
+    """Answered 412 under a stale If-Match only for a batch that sends constraints, since
+    one that does not reads the version's own and refuses them as it always has."""
+    if batch.constraints is None:
+        return ()
+    return (InvalidConstraintsError, ConstraintsNotSupportedError)
+
+
+def _validate_no_change_at_read_version(
+    network: Network, batch: schemas.ComponentBatch, written: SeriesWriteSummary
+) -> None:
+    """A write that changes nothing answers the current version whatever it is guarded on,
+    so a form that sends constraints checks here that nothing moved since its read."""
+    read = VersionId(_get_version_id(network))
+    found = written.version.version_id
+    if batch.constraints is not None and not written.created and found != read:
+        key = NetworkKey(project=network.project_name, name=network.name)
+        raise VersionConflictError(key, read, VersionId(found))
 
 
 def _parse_batch_part(content: bytes) -> schemas.ComponentBatch:
@@ -2358,39 +2453,98 @@ def _parse_batch_part(content: bytes) -> schemas.ComponentBatch:
         ) from invalid
 
 
-def _validate_operation_bodies(batch: schemas.ComponentBatch) -> None:
-    for index, operation in enumerate(batch.operations):
+def _validate_operation_bodies(operations: Sequence[schemas.ComponentOperation]) -> None:
+    for index, operation in enumerate(operations):
         with _locate_operation(index):
             _validate_operation_body(operation)
 
 
 def _build_edits(
-    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
+    network: Network,
+    operations: Sequence[schemas.ComponentOperation],
+    if_match: VersionId | None,
 ) -> _ComponentEdits:
     edits = _ComponentEdits(network)
     with _refuse_a_stale_read_before_a_refusal(network, if_match):
-        for index, operation in enumerate(batch.operations):
+        for index, operation in enumerate(operations):
             with _locate_operation(index):
                 edits.apply(index, operation)
         edits.validate_no_required_referrers()
     return edits
 
 
+def _set_constraints(network: Network, batch: schemas.ComponentBatch) -> bool:
+    if batch.constraints is None:
+        return False
+    held = network.constraints
+    network.constraints = [_build_custom_constraint(sent) for sent in batch.constraints]
+    return network.constraints != held
+
+
 def _save_edits(
     network: Network,
+    changes_constraints: bool,
     edits: _ComponentEdits,
     batch: schemas.ComponentBatch,
     request: Request,
     if_match: VersionId | None,
 ) -> str:
-    if not edits.has_changed:
+    if not (changes_constraints or edits.has_changed):
         return _get_version_id(network)
-    with _validate_if_match(if_match), _locate_network_values_problems(edits.written_by):
+    with (
+        _validate_if_match(if_match),
+        _locate_network_values_problems(edits.written_by),
+        _refuse_a_stale_read_before_a_refusal(network, if_match, _list_constraint_refusals(batch)),
+    ):
+        _validate_if_match_names_read(network, batch, if_match)
         return network.save(
-            title=_build_batch_title(batch),
+            title=_build_batch_title(batch, changes_constraints),
             description=_build_version_description(batch.description, request),
-            expected_version_id=if_match,
+            expected_version_id=_build_expected_version_id(network, batch, if_match),
         ).version_id
+
+
+def _build_expected_version_id(
+    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
+) -> VersionId | None:
+    """A batch that sends constraints is guarded on the version they were checked against,
+    as `PUT …/constraints` is, so a save landing meanwhile is a conflict, not lost."""
+    if batch.constraints is None:
+        return if_match
+    return VersionId(_get_version_id(network))
+
+
+def _validate_if_match_names_read(
+    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
+) -> None:
+    """A batch that sends constraints writes only onto the version it read, so an If-Match
+    naming another refuses its write. The network is validated first, so a refusal of its
+    content is answered as the contract publishes it."""
+    if batch.constraints is None or if_match is None:
+        return
+    read = VersionId(_get_version_id(network))
+    if if_match != read:
+        network.validate()
+        current = network.project.get_network_record(network.name).version.version_id
+        raise PreconditionFailedError(if_match, current)
+
+
+# A guard naming no stored version, which no write passes and a write that changes nothing
+# ignores.
+_NO_WRITE = VersionId("@no-write")
+
+
+def _build_form_write_guard(
+    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
+) -> VersionId | None:
+    """A form whose If-Match names another version than its read may only change nothing,
+    which answers the version it read; a write is refused with 412."""
+    if batch.constraints is None:
+        return if_match
+    read = VersionId(_get_version_id(network))
+    if if_match is None or if_match == read:
+        return read
+    return _NO_WRITE
 
 
 def _build_batch_write(
@@ -2409,11 +2563,16 @@ def _build_batch_write(
     )
 
 
-def _build_batch_title(batch: schemas.ComponentBatch) -> str:
+def _build_batch_title(batch: schemas.ComponentBatch, changes_constraints: bool) -> str:
     if batch.title is not None:
         return batch.title
     count = len(batch.operations)
-    return f"edit {count} component{'' if count == 1 else 's'}"
+    components = f"edit {count} component{'' if count == 1 else 's'}"
+    if count and not changes_constraints:
+        return components
+    if not count:
+        return "replace constraints" if changes_constraints else "update series"
+    return f"{components} and replace constraints"
 
 
 def _build_version_description(description: str | None, request: Request) -> str:
@@ -2564,32 +2723,41 @@ def _locate_operation(index: int) -> Iterator[None]:
 
 @contextmanager
 def _refuse_a_stale_read_before_a_refusal(
-    network: Network, if_match: VersionId | None
+    network: Network,
+    if_match: VersionId | None,
+    refusals: tuple[type[Exception], ...] = (BatchRefusedError, SeriesChangeRefusedError),
 ) -> Iterator[None]:
     """Only on a refusal: a batch that changes nothing answers 200 whatever If-Match says."""
     try:
         yield
-    except (BatchRefusedError, SeriesChangeRefusedError) as refusal:
+    except refusals as refusal:
         if if_match is not None and if_match != _get_version_id(network):
             raise PreconditionFailedError(if_match, _get_version_id(network)) from refusal
         raise
 
 
 @contextmanager
-def _validate_if_match_after_a_write_refusal(
-    holder: Project, name: str, if_match: VersionId | None
+def _validate_base_version_after_a_write_refusal(
+    holder: Project,
+    name: str,
+    base: VersionId | None,
+    refusals: tuple[type[Exception], ...] = (
+        ComponentsChangeRefusedError,
+        SeriesChangeRefusedError,
+    ),
 ) -> Iterator[None]:
     """``write_series`` checks its change against the current version before
     ``expected_version_id``, so a change that lost a race to another writer arrives as a
     refusal, not as a VersionConflictError."""
     try:
         yield
-    except (ComponentsChangeRefusedError, SeriesChangeRefusedError) as refusal:
-        if if_match is None:
+    except refusals as refusal:
+        if base is None:
             raise
-        current = holder.get_network_record(name).version.version_id
-        if current != if_match:
-            raise PreconditionFailedError(if_match, current) from refusal
+        current = VersionId(holder.get_network_record(name).version.version_id)
+        if current != base:
+            key = NetworkKey(project=holder.name, name=name)
+            raise VersionConflictError(key, base, current) from refusal
         raise
 
 
@@ -2608,6 +2776,41 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
             if (index := written_by.get((problem.component_type, problem.name))) is not None
         }
         raise BatchRefusedError(refused, relocated=relocated) from refused
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/map",
+    operation_id="get_network_map",
+    response_model=schemas.NetworkMap,
+    responses={**schemas.build_problem_responses(404, 422, 503), **_NOT_MODIFIED},
+    tags=["networks"],
+    description=(
+        "What a geographic map of the network draws and hovers, one section per component "
+        "type keyed by url token, each a column per attribute with one entry per "
+        "component, by name. An attribute held as a series answers the series' mean. "
+        "A network whose framework has no map answers 422 `map-not-supported`."
+    ),
+)
+def get_network_map(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    projects: ProjectsDep,
+    response: Response,
+    version: VersionQuery = None,
+    if_none_match: IfNoneMatch = None,
+) -> schemas.NetworkMap | Response:
+    holder = projects.get(project)
+    record = holder.get_network_record(name, version_id=version)
+    description = get_map_description(name, record.framework_name)
+    version_id = record.version.version_id
+    etag = _build_etag(version_id)
+    if _is_unchanged(etag, if_none_match):
+        return _build_not_modified(etag)
+    network_map = holder.read_network_map(record, description)
+    response.headers.update(_build_validators(etag))
+    return schemas.NetworkMap.model_validate(
+        {"version_id": network_map.version_id, **network_map.sections}
+    )
 
 
 @router.get(
@@ -3609,6 +3812,7 @@ async def import_network(
 ) -> schemas.NetworkImport:
     _validate_media_type(request, FORM_MEDIA_TYPE)
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
+    given = description if description and description.strip() else None
 
     def submit() -> NetworkImport:
         part = open_file_part(body, request.headers["content-type"], IMPORT_FILE_PART)
@@ -3620,7 +3824,8 @@ async def import_network(
             file_name=part.file_name,
             max_bytes=max_bytes,
             title=title,
-            description=description or _build_request_note(request),
+            description=given or _build_request_note(request),
+            network_description=given,
         )
 
     submitted = await asyncio.to_thread(submit)
@@ -4429,7 +4634,7 @@ def list_workflow_run_nodes(
     "/workflow-runs/{id}/preview",
     operation_id="get_workflow_run_step_preview",
     response_model=schemas.StepPreview,
-    responses=schemas.build_problem_responses(404, 410),
+    responses=schemas.build_problem_responses(404, 409, 410, 422),
     tags=["workflow-runs"],
     description=(
         "The first rows of the output of one step of the run. Every step that ended with an "
@@ -4437,17 +4642,21 @@ def list_workflow_run_nodes(
         "step key goes in the query, because it holds a `/` for each loop around the step. A "
         "step that did not end with an output answers 404 (`step-preview-not-found`), and a "
         "run whose outputs the cache has deleted answers 410 (`step-output-expired`); a "
-        "retry cannot bring either back. A read keeps the run's outputs another cache time."
+        "retry cannot bring either back. A read keeps the run's outputs another cache time. A "
+        "run whose stored code this server cannot read answers 409 "
+        "(`workflow-run-unreadable`), and a malformed step key answers 422."
     ),
 )
 def get_workflow_run_step_preview(
     run_id: WorkflowRunIdSegment,
     store: WorkflowRunStoreDep,
     object_store: ObjectStoreDep,
+    projects: ProjectsDep,
     step: StepKeyQuery,
 ) -> schemas.StepPreview:
-    run = build_run_handle(store.get(run_id), store, object_store)
-    return _build_step_preview(run.get_step_preview(step))
+    run = build_run_handle(store.get(run_id), store, object_store, projects)
+    with _validate_readable_run():
+        return _build_step_preview(run.get_step_preview(step))
 
 
 @router.post(
@@ -4473,20 +4682,24 @@ def save_workflow_run_step_output(
     run_id: WorkflowRunIdSegment,
     store: WorkflowRunStoreDep,
     object_store: ObjectStoreDep,
+    projects: ProjectsDep,
     response: Response,
     body: schemas.SaveStepOutputRequest,
 ) -> schemas.NetworkReference:
-    run = build_run_handle(store.get(run_id), store, object_store)
-    saved = run.save_step_output(
-        body.step_key,
-        as_new_version_of=_build_network_ref(body.as_new_version_of),
-        as_new_network=_build_network_ref(body.as_new_network),
-        title=body.title,
-    )
+    run = build_run_handle(store.get(run_id), store, object_store, projects)
+    with _validate_readable_run():
+        saved = run.save_step_output(
+            body.step_key,
+            as_new_version_of=_build_network_ref(body.as_new_version_of),
+            as_new_network=_build_network_ref(body.as_new_network),
+            title=body.title,
+        )
     reference = _build_network_reference(saved)
     response.headers["Location"] = _build_path(
         "projects", reference.project, "networks", reference.name
     )
+    if reference.version_id is not None:
+        _set_etag(response, reference.version_id)
     return reference
 
 
@@ -4507,10 +4720,12 @@ def save_workflow_run_step_output(
 def list_saved_step_outputs(
     project: ProjectSegment,
     name: WorkflowNameSegment,
+    store: WorkflowRunStoreDep,
+    warehouse: WarehouseDep,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
 ) -> schemas.SavedStepOutputPage:
-    saves = list_saved_versions(project, name)
+    saves = list_saved_versions_in(store, warehouse, project=project, workflow_name=name)
     return schemas.SavedStepOutputPage(
         items=[_build_saved_step_output(saved) for saved in saves[offset : offset + limit]],
         total=len(saves),
@@ -4685,7 +4900,7 @@ def _validate_if_match(if_match: VersionId | None) -> Iterator[None]:
     except VersionConflictError as conflict:
         if if_match is None:
             raise
-        raise PreconditionFailedError(conflict.expected, conflict.found) from conflict
+        raise PreconditionFailedError(if_match, conflict.found) from conflict
 
 
 def _set_etag(response: Response, version_id: str) -> None:

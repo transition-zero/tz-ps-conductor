@@ -30,6 +30,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     ComponentType,
+    CustomConstraint,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -385,6 +386,23 @@ class TestTheSeriesAreComparedWithTheDocumentTheChangeMakes:
         assert (written.created, written.unchanged) == (True, frozenset({_identity(WIND)}))
         assert written.version.version_id != before
         assert _read(warehouse, written).find_component(SOLAR) is not None
+
+    def test_a_components_change_of_constraints_alone_writes_a_version_holding_them(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Arrange
+        cap = CustomConstraint(name="cap", expression="sum(Generator.p_nom) <= 500")
+
+        # Act
+        written = _write(
+            warehouse,
+            _series_change({_identity(WIND): _series(count, 10.0)}),
+            ComponentsChange(constraints=(cap,)),
+        )
+
+        # Assert
+        assert written.created
+        assert _read(warehouse, written).constraints == (cap,)
 
     def test_an_empty_components_change_and_unchanged_series_write_no_version(
         self, warehouse: NetworkWarehouse, count: int

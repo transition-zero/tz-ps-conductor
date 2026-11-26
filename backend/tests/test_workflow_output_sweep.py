@@ -144,7 +144,7 @@ def test_a_read_of_an_output_after_the_sweep_raises_step_output_expired() -> Non
 
 
 def test_a_read_moves_the_last_use_so_the_sweep_leaves_the_run() -> None:
-    # Arrange: a run whose outputs nobody used for a week, so the sweep would delete them.
+    # Arrange
     run = _run_load(_save_one_bus())
     get_workflow_run_store().record_outputs_used(run.run_id, _A_WEEK_AGO)
     limit = datetime.now(UTC)

@@ -136,6 +136,13 @@ def build_limit_group(net: Network, name: str) -> LimitGroup:
     return LimitGroup[name]
 
 
+@step(name="testing.remove_absent_component", version=1, recovery=Recovery.RECOMPUTE)
+def remove_absent_component(net: Network, component_type: str) -> Network:
+    """Fails, so a test can read what a failed step left behind."""
+    net.remove_component(component_type, "no-such-component")
+    return net
+
+
 @step(name="testing.count_components", version=1, recovery=Recovery.RECOMPUTE)
 def calculate_component_count(net: Network, component_type: str) -> int:
     return len(net.list_components(component_type))

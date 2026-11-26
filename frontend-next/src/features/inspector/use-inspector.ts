@@ -1,0 +1,50 @@
+import { create } from "zustand";
+
+export type InspectorTarget = {
+	framework: string;
+	type: string;
+	component: string;
+	project: string;
+	name: string;
+	version: string;
+	pinned?: string;
+	container: HTMLElement;
+	returnFocus: HTMLElement;
+	onClose: () => void;
+};
+
+export const useInspector = create<{
+	target: InspectorTarget | null;
+	shown: InspectorTarget | null;
+	// The panel holds input that leaving edit mode would lose.
+	unsaved: boolean;
+	// What waits on Discard your input?.
+	asking: (() => void) | null;
+	open: (target: InspectorTarget) => void;
+	close: () => void;
+	closed: () => void;
+	setUnsaved: (unsaved: boolean) => void;
+	// Runs `action` now, or once Discard your input? is answered Discard.
+	guard: (action: () => void) => void;
+	discard: () => void;
+	keep: () => void;
+}>((set, get) => ({
+	target: null,
+	shown: null,
+	unsaved: false,
+	asking: null,
+	open: (target) => set({ target, shown: target }),
+	close: () => set({ target: null, unsaved: false, asking: null }),
+	closed: () => set((state) => (state.target === null ? { shown: null } : {})),
+	setUnsaved: (unsaved) => set({ unsaved }),
+	guard: (action) => {
+		if (get().unsaved) set({ asking: action });
+		else action();
+	},
+	discard: () => {
+		const { asking } = get();
+		set({ unsaved: false, asking: null });
+		asking?.();
+	},
+	keep: () => set({ asking: null }),
+}));

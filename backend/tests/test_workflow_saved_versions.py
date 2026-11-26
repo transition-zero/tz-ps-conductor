@@ -52,7 +52,7 @@ def test_each_save_of_a_run_of_the_workflow_is_in_the_list(tmp_path: Path) -> No
 
     listed = list_saved_versions(RUN_PROJECT, _SWEEP)
 
-    assert [(each.workflow_run_id, each.step_key, each.network) for each in listed] == [
+    assert [(record.workflow_run_id, record.step_key, record.network) for record in listed] == [
         (run.run_id, "solve", saved)
     ]
 
@@ -77,12 +77,66 @@ def test_a_renamed_network_stays_in_the_list_under_its_new_name(tmp_path: Path) 
     assert listed.network.name == "data-centre-180"
 
 
-def test_a_renamed_project_moves_the_network_in_the_list(tmp_path: Path) -> None:
+def test_a_renamed_project_keeps_its_runs_saves_under_its_new_name(tmp_path: Path) -> None:
+    """The row holds the project the run named, so the list must answer the saves of a
+    project that was renamed since, under the name it has now."""
     _save_one_bus()
     run = _run_solve()
     run.save_step_output("solve", as_new_network=NetworkRef(project="Demo", name=_SAVED))
     Project.get("Demo").rename("Demo 2")
 
-    (listed,) = list_saved_versions(RUN_PROJECT, _SWEEP)
+    (listed,) = list_saved_versions("Demo 2", _SWEEP)
 
     assert listed.network.project == "Demo 2"
+
+
+def test_a_new_project_that_takes_a_freed_name_gets_none_of_its_saves(tmp_path: Path) -> None:
+    _save_one_bus()
+    run = _run_solve()
+    run.save_step_output("solve", as_new_network=NetworkRef(project="Demo", name=_SAVED))
+    Project.get("Demo").rename("Demo 2")
+    Project.create("Demo")
+
+    assert list_saved_versions("Demo", _SWEEP) == []
+
+
+def test_a_network_name_freed_by_a_rename_and_saved_again_reads_as_two_networks(
+    tmp_path: Path,
+) -> None:
+    """Each save reads its name as of its own time, so the first save follows the rename and
+    the second keeps the name the rename freed."""
+    _save_one_bus()
+    run = _run_solve()
+    run.save_step_output("solve", as_new_network=NetworkRef(project="Demo", name=_SAVED))
+    Project.get("Demo").rename_network(_SAVED, "data-centre-180")
+    run.save_step_output("solve", as_new_network=NetworkRef(project="Demo", name=_SAVED))
+
+    listed = list_saved_versions(RUN_PROJECT, _SWEEP)
+
+    assert [record.network.name for record in listed] == ["data-centre-180", _SAVED]
+
+
+def test_two_renames_of_one_network_read_as_the_name_it_has_now(tmp_path: Path) -> None:
+    _save_one_bus()
+    run = _run_solve()
+    run.save_step_output("solve", as_new_network=NetworkRef(project="Demo", name=_SAVED))
+    Project.get("Demo").rename_network(_SAVED, "data-centre-180")
+    Project.get("Demo").rename_network("data-centre-180", "data-centre-200")
+
+    (listed,) = list_saved_versions(RUN_PROJECT, _SWEEP)
+
+    assert listed.network.name == "data-centre-200"
+
+
+def test_a_rename_of_the_project_and_of_the_network_both_reach_the_list(
+    tmp_path: Path,
+) -> None:
+    _save_one_bus()
+    run = _run_solve()
+    run.save_step_output("solve", as_new_network=NetworkRef(project="Demo", name=_SAVED))
+    Project.get("Demo").rename_network(_SAVED, "data-centre-180")
+    Project.get("Demo").rename("Demo 2")
+
+    (listed,) = list_saved_versions("Demo 2", _SWEEP)
+
+    assert (listed.network.project, listed.network.name) == ("Demo 2", "data-centre-180")

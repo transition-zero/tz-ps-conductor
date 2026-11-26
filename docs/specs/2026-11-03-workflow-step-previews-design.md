@@ -404,7 +404,11 @@ A step can return a `Network`, a plain value, or a frozen Pydantic model of thes
   its 8760 hours. The reads that the HTTP API has today use the same cut: a page of
   components (`contracts/openapi/core-api.yaml:4161-4200`) and a window of timesteps
   (`contracts/openapi/core-api.yaml:3115-3140`). A network with 10,000 components in one
-  series table gives a wide preview, because only the rows are cut.
+  series table gives a wide preview, because only the rows are cut. A series table names its
+  first column `timestep` and each later column for a component, so a component named
+  `timestep` gives the table two columns of that name. A reader of a `PreviewTable`, the HTTP
+  route of sub-issue 6 and the side panel of sub-issue 8 included, therefore reads a cell by
+  its column index, never by its column name.
 - **Option B: the component tables only, with no series.** Consequences: the preview is
   small. A modeller does not see a load profile or a dispatch, which is the main output of
   a solve.
@@ -723,6 +727,11 @@ This assumes that milestone 5 records the workflow on each workflow run.
   - a rename leaves the row on the old name. The list reads the name through the alias
     that a rename records (`warehouse.py:768-776`). A deleted network leaves its row, and
     a read of it answers `NetworkNotFoundError`.
+  - the row's `saved_at` is taken after the warehouse write answers, so a rename that lands
+    between the write and the row reads as earlier than the save and does not apply to it.
+    The list then answers that one save under the name it had before the rename. This window
+    is accepted: it is as long as one row write, and the version's own creation time, which
+    would close it, is not on the warehouse's write result.
 - **Option C: read the outputs of each `save` step.** A `save` step answers the
   `NetworkRef` that it saved (`steps.py:145-161`, milestone 1 stack, #1169). Consequences:
   no new table. It misses each save by `save_step_output`, and it ends when the cache

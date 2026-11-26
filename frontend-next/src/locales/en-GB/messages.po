@@ -17,6 +17,14 @@ msgstr " · {0}"
 msgid ".nc file"
 msgstr ".nc file"
 
+#: src/features/shell/crumbs.tsx
+msgid "· now v{number}"
+msgstr "· now v{number}"
+
+#: src/features/shell/crumbs.tsx
+msgid "· on v{number}"
+msgstr "· on v{number}"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
 msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. Choose a range without it."
@@ -26,24 +34,120 @@ msgstr "“{unkeepable}” has spaces at either end, so a slice cannot keep it. 
 msgid "(empty)"
 msgstr "(empty)"
 
+#: src/features/networks/new-network-fields.tsx
+msgid "(optional)"
+msgstr "(optional)"
+
 #: src/features/history/compare-table.tsx
 msgid "(unchanged)"
 msgstr "(unchanged)"
+
+#. placeholder {0}: outcome.taken.length
+#: src/features/component-panel/form-panel.tsx
+msgid "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
+msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
+
+#. placeholder {0}: headers.length
+#: src/features/components/import-dialog.tsx
+msgid "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
+msgstr "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
+
+#. placeholder {0}: changed.length
+#: src/features/components/import-dialog.tsx
+msgid "{0, plural, one {# {one} changed} other {# {other} changed}}"
+msgstr "{0, plural, one {# {one} changed} other {# {other} changed}}"
+
+#. placeholder {0}: plan.missing
+#: src/features/components/import-dialog.tsx
+msgid "{0, plural, one {# {one} in the table isn't in the file and stays as it is} other {# {other} in the table aren't in the file and stay as they are}}"
+msgstr "{0, plural, one {# {one} in the table isn't in the file and stays as it is} other {# {other} in the table aren't in the file and stay as they are}}"
+
+#. placeholder {0}: counts.buses
+#: src/features/networks/use-imported-summary.ts
+msgid "{0, plural, one {# bus} other {# buses}}"
+msgstr "{0, plural, one {# bus} other {# buses}}"
+
+#. placeholder {0}: plan?.columns ?? 0
+#: src/features/components/import-dialog.tsx
+msgid "{0, plural, one {# column} other {# columns}}"
+msgstr "{0, plural, one {# column} other {# columns}}"
 
 #. placeholder {0}: group.added.length
 #: src/features/history/compare-table.tsx
 msgid "{0, plural, one {# component added} other {# components added}}"
 msgstr "{0, plural, one {# component added} other {# components added}}"
 
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# component refers to {component}. It is deleted with it.} other {# components refer to {component}. They are deleted with it.}}"
+msgstr "{0, plural, one {# component refers to {component}. It is deleted with it.} other {# components refer to {component}. They are deleted with it.}}"
+
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# component refers to them. It is deleted with them.} other {# components refer to them. They are deleted with them.}}"
+msgstr "{0, plural, one {# component refers to them. It is deleted with them.} other {# components refer to them. They are deleted with them.}}"
+
 #. placeholder {0}: group.removed.length
 #: src/features/history/compare-table.tsx
 msgid "{0, plural, one {# component removed} other {# components removed}}"
 msgstr "{0, plural, one {# component removed} other {# components removed}}"
 
+#. placeholder {0}: fields.length
+#: src/features/drafts/draft-change-list.tsx
+msgid "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
+msgstr "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
+
+#. placeholder {0}: fields.length
+#: src/features/drafts/draft-change-list.tsx
+msgid "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
+msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
+
+#. placeholder {0}: counts.lines
+#: src/features/networks/use-imported-summary.ts
+msgid "{0, plural, one {# line} other {# lines}}"
+msgstr "{0, plural, one {# line} other {# lines}}"
+
+#. placeholder {0}: count("lines")
+#. placeholder {1}: apparent(count("lineCapacity"))
+#: src/features/map/map-tooltip.tsx
+msgid "{0, plural, one {# line} other {# lines}} · {1}"
+msgstr "{0, plural, one {# line} other {# lines}} · {1}"
+
+#. placeholder {0}: count("links")
+#. placeholder {1}: power(count("linkCapacity"))
+#: src/features/map/map-tooltip.tsx
+msgid "{0, plural, one {# link} other {# links}} · {1}"
+msgstr "{0, plural, one {# link} other {# links}} · {1}"
+
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# more component is deleted with it.} other {# more components are deleted with it.}}"
+msgstr "{0, plural, one {# more component is deleted with it.} other {# more components are deleted with it.}}"
+
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
+msgstr "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
+
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "{0, plural, one {# network} other {# networks}}"
 msgstr "{0, plural, one {# network} other {# networks}}"
+
+#. placeholder {0}: taken.size
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
+msgstr "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
+
+#. placeholder {0}: plan?.rows.length ?? 0
+#: src/features/components/import-dialog.tsx
+msgid "{0, plural, one {# row} other {# rows}}"
+msgstr "{0, plural, one {# row} other {# rows}}"
+
+#. placeholder {0}: counts.snapshots
+#: src/features/networks/use-imported-summary.ts
+msgid "{0, plural, one {# snapshot} other {# snapshots}}"
+msgstr "{0, plural, one {# snapshot} other {# snapshots}}"
 
 #. placeholder {0}: labels.labels.length
 #. placeholder {0}: plan.count
@@ -51,10 +155,68 @@ msgstr "{0, plural, one {# network} other {# networks}}"
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
+#. placeholder {0}: count("transformers")
+#. placeholder {1}: apparent(count("transformerCapacity"))
+#: src/features/map/map-tooltip.tsx
+msgid "{0, plural, one {# transformer} other {# transformers}} · {1}"
+msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
+
+#. placeholder {0}: names.length
+#: src/features/component-panel/form-panel.tsx
+msgid "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
+msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
+
+#. placeholder {0}: deleting.length
+#: src/features/components/use-range-writes.tsx
+msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
+msgstr "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
+
+#. placeholder {0}: targets.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {Delete # {one}?} other {Delete # {many}?}}"
+msgstr "{0, plural, one {Delete # {one}?} other {Delete # {many}?}}"
+
+#. placeholder {0}: plan.rows.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {Delete # component} other {Delete # components}}"
+msgstr "{0, plural, one {Delete # component} other {Delete # components}}"
+
+#. placeholder {0}: liveTicked.length
+#: src/features/components/components-page.tsx
+msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+
 #. placeholder {0}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
+
+#. placeholder {0}: reverted.length
+#: src/features/components/use-range-writes.tsx
+msgid "{0, plural, one {Revert # cell} other {Revert # cells}}"
+msgstr "{0, plural, one {Revert # cell} other {Revert # cells}}"
+
+#. placeholder {0}: carriers.length
+#: src/features/map/map-legend.tsx
+msgid "{0, plural, one {Search # carrier} other {Search # carriers}}"
+msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
+
+#. placeholder {0}: listed.length
+#: src/features/component-panel/grouped-fields.tsx
+msgid "{0, plural, one {Show all # field} other {Show all # fields}}"
+msgstr "{0, plural, one {Show all # field} other {Show all # fields}}"
+
+#. placeholder {0}: member.bus
+#. placeholder {1}: power(member.value)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} · {1} avg"
+msgstr "{0} · {1} avg"
+
+#. placeholder {0}: carrierLabel(detail?.carrier || "AC")
+#. placeholder {1}: number(detail?.vNom ?? 0, 2)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} · {1} kV"
+msgstr "{0} · {1} kV"
 
 #. placeholder {0}: source.name
 #: src/features/networks/make-copy-dialog.tsx
@@ -67,34 +229,63 @@ msgstr "{0} · copy"
 msgid "{0} added"
 msgstr "{0} added"
 
+#. placeholder {0}: power(only.value)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} avg"
+msgstr "{0} avg"
+
 #. placeholder {0}: i18n.number(n)
 #. placeholder {0}: i18n.number(rows.length)
 #: src/features/history/compare-table.tsx
 msgid "{0} changed"
 msgstr "{0} changed"
 
+#. placeholder {0}: number(mva / 1000, 1)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} GVA"
+msgstr "{0} GVA"
+
 #. placeholder {0}: i18n.number(mw / 1000, { maximumFractionDigits: 1 })
+#. placeholder {0}: number(mw / 1000, 1)
+#: src/features/map/map-tooltip.tsx
 #: src/features/networks/installed-capacity.tsx
 msgid "{0} GW"
 msgstr "{0} GW"
 
-#. placeholder {0}: values.file.name
-#: src/features/networks/import-network-dialog.tsx
+#. placeholder {0}: number(mwh / 1000, 1)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} GWh"
+msgstr "{0} GWh"
+
+#. placeholder {0}: file.name
+#: src/features/networks/import-network-panel.tsx
 msgid "{0} is not a .nc file."
 msgstr "{0} is not a .nc file."
 
-#. placeholder {0}: i18n.number(Math.max(1, Math.round(values.file.size / 1e3)))
-#: src/features/networks/import-network-dialog.tsx
+#. placeholder {0}: i18n.number(Math.max(1, Math.round(file.size / 1e3)))
+#: src/features/networks/import-network-panel.tsx
 msgid "{0} kB"
 msgstr "{0} kB"
 
-#. placeholder {0}: i18n.number(values.file.size / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })
-#: src/features/networks/import-network-dialog.tsx
+#. placeholder {0}: number(branch.length ?? 0)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} km"
+msgstr "{0} km"
+
+#. placeholder {0}: number(detail?.vNom ?? 0, 2)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} kV"
+msgstr "{0} kV"
+
+#. placeholder {0}: i18n.number(file.size / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })
+#: src/features/networks/import-network-panel.tsx
 msgid "{0} MB"
 msgstr "{0} MB"
 
 #. placeholder {0}: i18n.number(constraints.length - SHOWN)
 #. placeholder {0}: i18n.number(rest.length)
+#. placeholder {0}: number(count)
+#: src/features/map/map-tooltip.tsx
 #: src/features/networks/constraints-card.tsx
 #: src/features/networks/installed-capacity.tsx
 msgid "{0} more"
@@ -105,10 +296,24 @@ msgstr "{0} more"
 msgid "{0} more · {total, plural, one {# version} other {# versions}}"
 msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
 
+#. placeholder {0}: number(branch.capacity)
+#. placeholder {0}: number(mva)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} MVA"
+msgstr "{0} MVA"
+
 #. placeholder {0}: i18n.number(Math.round(mw))
+#. placeholder {0}: number(branch.capacity)
+#. placeholder {0}: number(mw)
+#: src/features/map/map-tooltip.tsx
 #: src/features/networks/installed-capacity.tsx
 msgid "{0} MW"
 msgstr "{0} MW"
+
+#. placeholder {0}: number(mwh)
+#: src/features/map/map-tooltip.tsx
+msgid "{0} MWh"
+msgstr "{0} MWh"
 
 #. placeholder {0}: i18n.number(group.removed.length)
 #. placeholder {0}: i18n.number(n)
@@ -122,7 +327,25 @@ msgstr "{0} removed"
 msgid "{0} to {1}"
 msgstr "{0} to {1}"
 
-#: src/features/networks/import-network-dialog.tsx
+#. placeholder {0}: statistic.name
+#. placeholder {1}: statistic.problem.message
+#: src/features/components/use-statistic-values.ts
+msgid "{0}: {1}"
+msgstr "{0}: {1}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{added} added"
+msgstr "{added} added"
+
+#: src/features/components/import-dialog.tsx
+msgid "{addedCount} added"
+msgstr "{addedCount} added"
+
+#: src/features/map/map-filter-chip.tsx
+msgid "{bus} bus"
+msgstr "{bus} bus"
+
+#: src/features/map/map-tooltip.tsx
 msgid "{buses, plural, one {# bus} other {# buses}}"
 msgstr "{buses, plural, one {# bus} other {# buses}}"
 
@@ -130,13 +353,49 @@ msgstr "{buses, plural, one {# bus} other {# buses}}"
 msgid "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {# branch} other {# branches}}"
 msgstr "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {# branch} other {# branches}}"
 
+#: src/features/components/import-dialog.tsx
+msgid "{cells, plural, one {{attribute}: # series cell is left as it is.} other {{attribute}: # series cells are left as they are.}}"
+msgstr "{cells, plural, one {{attribute}: # series cell is left as it is.} other {{attribute}: # series cells are left as they are.}}"
+
+#: src/components/data-grid/data-grid.tsx
+msgid "{cells, plural, one {Copied # cell} other {Copied # cells}}"
+msgstr "{cells, plural, one {Copied # cell} other {Copied # cells}}"
+
+#: src/features/components/set-cells-dialog.tsx
+msgid "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
+msgstr "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{changed} changed"
+msgstr "{changed} changed"
+
 #: src/features/history/compare-versions.tsx
 msgid "{changes, plural, one {# change} other {# changes}}"
 msgstr "{changes, plural, one {# change} other {# changes}}"
 
+#: src/features/shell/crumbs.tsx
+msgid "{changes} on an earlier version"
+msgstr "{changes} on an earlier version"
+
+#: src/features/shell/crumbs.tsx
+msgid "{changes} on v{draftedOn}"
+msgstr "{changes} on v{draftedOn}"
+
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
+
+#: src/features/drafts/utils.ts
+msgid "{component} {attribute} has no value at {at}."
+msgstr "{component} {attribute} has no value at {at}."
+
+#: src/features/drafts/utils.ts
+msgid "{component} {attribute}: \"{typed}\" is not a number at {at}."
+msgstr "{component} {attribute}: \"{typed}\" is not a number at {at}."
+
+#: src/features/drafts/utils.ts
+msgid "{component} is no longer in {name}."
+msgstr "{component} is no longer in {name}."
 
 #: src/features/history/compare-table.tsx
 msgid "{component}, {words}, Base: {value}"
@@ -158,21 +417,139 @@ msgstr "{components} · {axis}, {from} to {to}"
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
 
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {{compact} change} other {{compact} changes}}"
+msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"
+msgstr "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"
+
+#: src/features/drafts/utils.ts
+msgid "{count, plural, one {# {one}} other {# {other}}}"
+msgstr "{count, plural, one {# {one}} other {# {other}}}"
+
+#: src/features/map/map-page.tsx
+#: src/features/networks/network-card.tsx
+msgid "{count, plural, one {# bus} other {# buses}}"
+msgstr "{count, plural, one {# bus} other {# buses}}"
+
+#: src/features/components/use-range-writes.tsx
+msgid "{count, plural, one {# cell not written} other {# cells not written}}"
+msgstr "{count, plural, one {# cell not written} other {# cells not written}}"
+
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
+msgstr "{count, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
+
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {# change drafted on v{staleOn}} other {# changes drafted on v{staleOn}}}"
+msgstr "{count, plural, one {# change drafted on v{staleOn}} other {# changes drafted on v{staleOn}}}"
+
 #: src/features/history/compare-table.tsx
 msgid "{count, plural, one {# change to {words}} other {# changes to {words}}}"
 msgstr "{count, plural, one {# change to {words}} other {# changes to {words}}}"
+
+#: src/features/drafts/save-version-dialog.tsx
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {# change} other {# changes}}"
+msgstr "{count, plural, one {# change} other {# changes}}"
 
 #: src/features/projects/project-card.tsx
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has a {header} that holds a curve, which an import can't take} other {# rows have a {header} that holds a curve, which an import can't take}}"
+msgstr "{count, plural, one {# row has a {header} that holds a curve, which an import can't take} other {# rows have a {header} that holds a curve, which an import can't take}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has a {header} that holds a series, which an import can't take} other {# rows have a {header} that holds a series, which an import can't take}}"
+msgstr "{count, plural, one {# row has a {header} that holds a series, which an import can't take} other {# rows have a {header} that holds a series, which an import can't take}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has a {header} that isn't a number} other {# rows have a {header} that isn't a number}}"
+msgstr "{count, plural, one {# row has a {header} that isn't a number} other {# rows have a {header} that isn't a number}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has a {header} that isn't a whole number} other {# rows have a {header} that isn't a whole number}}"
+msgstr "{count, plural, one {# row has a {header} that isn't a whole number} other {# rows have a {header} that isn't a whole number}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has a {header} that isn't true or false} other {# rows have a {header} that isn't true or false}}"
+msgstr "{count, plural, one {# row has a {header} that isn't true or false} other {# rows have a {header} that isn't true or false}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has a name a component can't take} other {# rows have a name a component can't take}}"
+msgstr "{count, plural, one {# row has a name a component can't take} other {# rows have a name a component can't take}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has no {field}} other {# rows have no {field}}}"
+msgstr "{count, plural, one {# row has no {field}} other {# rows have no {field}}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has no name} other {# rows have no name}}"
+msgstr "{count, plural, one {# row has no name} other {# rows have no name}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row has spaces around its name} other {# rows have spaces around their names}}"
+msgstr "{count, plural, one {# row has spaces around its name} other {# rows have spaces around their names}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row is deleted in your draft} other {# rows are deleted in your draft}}"
+msgstr "{count, plural, one {# row is deleted in your draft} other {# rows are deleted in your draft}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row names a component your draft already holds} other {# rows name components your draft already holds}}"
+msgstr "{count, plural, one {# row names a component your draft already holds} other {# rows name components your draft already holds}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row names a component your draft renames} other {# rows name components your draft renames}}"
+msgstr "{count, plural, one {# row names a component your draft renames} other {# rows name components your draft renames}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row names another component type} other {# rows name another component type}}"
+msgstr "{count, plural, one {# row names another component type} other {# rows name another component type}}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row shares its name with another row} other {# rows share a name with another row}}"
+msgstr "{count, plural, one {# row shares its name with another row} other {# rows share a name with another row}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series edit is left out with the component it belongs to.} other {# series edits are left out with the components they belong to.}}"
+msgstr "{count, plural, one {# series edit is left out with the component it belongs to.} other {# series edits are left out with the components they belong to.}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series edit is left out: its component is gone.} other {# series edits are left out: their components are gone.}}"
+msgstr "{count, plural, one {# series edit is left out: its component is gone.} other {# series edits are left out: their components are gone.}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series edit is left out: its time axis could not be checked.} other {# series edits are left out: their time axis could not be checked.}}"
+msgstr "{count, plural, one {# series edit is left out: its time axis could not be checked.} other {# series edits are left out: their time axis could not be checked.}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series edit is left out: the time axis changed.} other {# series edits are left out: the time axis changed.}}"
+msgstr "{count, plural, one {# series edit is left out: the time axis changed.} other {# series edits are left out: the time axis changed.}}"
+
 #: src/features/networks/network-facts.tsx
 msgid "{count, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{count, plural, one {# snapshot} other {# snapshots}}"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
+msgstr "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {day} other {days}}"
 msgstr "{count, plural, one {day} other {days}}"
+
+#: src/features/shell/crumbs.tsx
+msgid "{count, plural, one {Draft · # unsaved change} other {Draft · # unsaved changes}}"
+msgstr "{count, plural, one {Draft · # unsaved change} other {Draft · # unsaved changes}}"
+
+#: src/features/components/use-range-writes.tsx
+msgid "{count, plural, one {Filled # cell} other {Filled # cells}}"
+msgstr "{count, plural, one {Filled # cell} other {Filled # cells}}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {hour} other {hours}}"
@@ -186,6 +563,10 @@ msgstr "{count, plural, one {minute} other {minutes}}"
 msgid "{count, plural, one {month} other {months}}"
 msgstr "{count, plural, one {month} other {months}}"
 
+#: src/features/components/use-range-writes.tsx
+msgid "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
+msgstr "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {week} other {weeks}}"
 msgstr "{count, plural, one {week} other {weeks}}"
@@ -193,6 +574,39 @@ msgstr "{count, plural, one {week} other {weeks}}"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
+
+#: src/features/drafts/use-stale-words.ts
+msgid "{count, plural, one {Your # change sits on {was}.} other {Your # changes sit on {was}.}}"
+msgstr "{count, plural, one {Your # change sits on {was}.} other {Your # changes sit on {was}.}}"
+
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "{count, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
+msgstr "{count, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
+
+#: src/features/drafts/use-stale-words.ts
+msgid "{count, plural, one {Your # change was drafted on {was}.} other {Your # changes were drafted on {was}.}}"
+msgstr "{count, plural, one {Your # change was drafted on {was}.} other {Your # changes were drafted on {was}.}}"
+
+#. placeholder {0}: power(mw)
+#: src/features/map/map-tooltip.tsx
+msgid "{count} · {0} installed"
+msgstr "{count} · {0} installed"
+
+#: src/features/components/import-dialog.tsx
+msgid "{count} columns are outputs and are ignored: {listed}."
+msgstr "{count} columns are outputs and are ignored: {listed}."
+
+#: src/features/components/import-dialog.tsx
+msgid "{count} columns can't be written and are ignored: {listed}."
+msgstr "{count} columns can't be written and are ignored: {listed}."
+
+#: src/features/components/import-dialog.tsx
+msgid "{count} columns match no field and are ignored: {listed}."
+msgstr "{count} columns match no field and are ignored: {listed}."
+
+#: src/features/components/import-dialog.tsx
+msgid "{count} columns name units other than their fields' and are ignored: {listed}."
+msgstr "{count} columns name units other than their fields' and are ignored: {listed}."
 
 #: src/features/components/column-chooser.tsx
 msgid "{counted} of {of}"
@@ -202,9 +616,61 @@ msgstr "{counted} of {of}"
 msgid "{days}d ago"
 msgstr "{days}d ago"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "{display} for {name}"
+msgstr "{display} for {name}"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "{display} for {name}: {refused}"
+msgstr "{display} for {name}: {refused}"
+
 #: src/features/networks/imported-tile.tsx
 msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
+
+#: src/features/components/use-range-writes.tsx
+msgid "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
+msgstr "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
+
+#: src/features/components/type-list.tsx
+msgid "{edited} edited in your draft"
+msgstr "{edited} edited in your draft"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{entryName}.{field} names {dangling}, which is not in {on}."
+msgstr "{entryName}.{field} names {dangling}, which is not in {on}."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{entryName}.{field} now names {on}'s {retargeted}."
+msgstr "{entryName}.{field} now names {on}'s {retargeted}."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{entryName}.{field} was {theirs} in {on}; yours wins."
+msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
+
+#: src/features/networks/import-tray.tsx
+msgid "{failedCount} failed"
+msgstr "{failedCount} failed"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{field} names {dangling}, which is not in {on}"
+msgstr "{field} names {dangling}, which is not in {on}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{field} now names {on}'s {retargeted}"
+msgstr "{field} now names {on}'s {retargeted}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{field}: {before} → {mine} · {on} has {theirs}"
+msgstr "{field}: {before} → {mine} · {on} has {theirs}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{field}: {mine} (kept) · {on} has {theirs}"
+msgstr "{field}: {mine} (kept) · {on} has {theirs}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{first} and {second} both name {target}."
+msgstr "{first} and {second} both name {target}."
 
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts
@@ -215,13 +681,30 @@ msgstr "{from} to {to}, {0, plural, one {# value} other {# values}}"
 msgid "{from}–{to} of {count}"
 msgstr "{from}–{to} of {count}"
 
-#: src/features/runs/run-status-label.tsx
+#: src/components/elapsed.tsx
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "{head} and {last}"
+msgstr "{head} and {last}"
 
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
+
+#: src/features/components/import-dialog.tsx
+msgid "{kept, plural, one {Series · # step} other {Series · # steps}}"
+msgstr "{kept, plural, one {Series · # step} other {Series · # steps}}"
+
+#: src/features/components/delete-dialog.tsx
+msgid "{kind} {name}'s {attribute} will name nothing."
+msgstr "{kind} {name}'s {attribute} will name nothing."
+
+#. placeholder {0}: number(members.length)
+#: src/features/map/map-tooltip.tsx
+msgid "{label} · {0}"
+msgstr "{label} · {0}"
 
 #: src/features/networks/installed-capacity.tsx
 msgid "{label} · {amount}"
@@ -235,25 +718,70 @@ msgstr "{label} · {tableLabel}"
 msgid "{label} · {words}"
 msgstr "{label} · {words}"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "{label} ({numbered})"
+msgstr "{label} ({numbered})"
+
 #: src/features/components/components-page.tsx
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
+
+#: src/features/components/utils.ts
+msgid "{label} is required."
+msgstr "{label} is required."
+
+#: src/features/components/bool-editor.tsx
+#: src/features/components/reference-editor.tsx
+#: src/features/components/value-editor.tsx
+msgid "{label} of {component}"
+msgstr "{label} of {component}"
+
+#. placeholder {0}: missing.detail
+#: src/features/components/use-statistic-values.ts
+msgid "{label}: {0}"
+msgstr "{label}: {0}"
 
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
 msgstr "{length, plural, one {# value} other {# values}}"
 
-#: src/features/networks/import-network-dialog.tsx
-msgid "{lines, plural, one {# line} other {# lines}}"
-msgstr "{lines, plural, one {# line} other {# lines}}"
+#: src/features/component-panel/use-reference-names.ts
+#: src/features/components/import-dialog.tsx
+msgid "{list} or {next}"
+msgstr "{list} or {next}"
 
-#: src/features/runs/run-status-label.tsx
+#: src/features/map/map-tooltip.tsx
+msgctxt "a list of parts"
+msgid "{list}, {part}"
+msgstr "{list}, {part}"
+
+#: src/features/components/import-dialog.tsx
+msgid "{listed} can't be written and is ignored."
+msgstr "{listed} can't be written and is ignored."
+
+#: src/features/components/import-dialog.tsx
+msgid "{listed} is an output and is ignored."
+msgstr "{listed} is an output and is ignored."
+
+#: src/features/components/import-dialog.tsx
+msgid "{listed} matches no field and is ignored."
+msgstr "{listed} matches no field and is ignored."
+
+#: src/features/components/import-dialog.tsx
+msgid "{listed} names a unit other than its field's and is ignored."
+msgstr "{listed} names a unit other than its field's and is ignored."
+
+#: src/components/elapsed.tsx
 msgid "{m}m {s}s"
 msgstr "{m}m {s}s"
 
 #: src/lib/relative-time.ts
 msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "{more} more"
+msgstr "{more} more"
 
 #: src/features/history/compare-table.tsx
 msgid "{n, plural, one {# constraint added} other {# constraints added}}"
@@ -304,13 +832,74 @@ msgstr "{name} changed since you opened this, and could not be read again."
 msgid "{name} changed since you opened this, so nothing was solved."
 msgstr "{name} changed since you opened this, so nothing was solved."
 
+#: src/features/drafts/stale-draft-band.tsx
+msgid "{name} changed to a newer version while you were editing."
+msgstr "{name} changed to a newer version while you were editing."
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "{name} changed to v{now} while you were editing."
+msgstr "{name} changed to v{now} while you were editing."
+
 #: src/features/projects/new-project-dialog.tsx
 msgid "{name} created"
 msgstr "{name} created"
 
+#: src/features/components/utils.ts
+msgid "{name} is a curve"
+msgstr "{name} is a curve"
+
+#: src/features/components/utils.ts
+msgid "{name} is a series"
+msgstr "{name} is a series"
+
+#: src/features/components/utils.ts
+msgid "{name} is already in use."
+msgstr "{name} is already in use."
+
 #: src/features/shell/restore-version.tsx
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
+
+#: src/features/components/utils.ts
+msgid "{name} is deleted in your draft."
+msgstr "{name} is deleted in your draft."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "{name} is listed twice."
+msgstr "{name} is listed twice."
+
+#: src/features/components/import-dialog.tsx
+msgid "{name} is not a .csv file."
+msgstr "{name} is not a .csv file."
+
+#: src/features/components/utils.ts
+msgid "{name} is not a checkbox"
+msgstr "{name} is not a checkbox"
+
+#: src/features/components/utils.ts
+msgid "{name} is read-only"
+msgstr "{name} is read-only"
+
+#: src/features/components/utils.ts
+msgid "{name} is required"
+msgstr "{name} is required"
+
+#: src/features/runs/solve-form.tsx
+msgid "{name} now has a newer version, so nothing was solved."
+msgstr "{name} now has a newer version, so nothing was solved."
+
+#: src/features/components/row-menu.tsx
+#: src/features/map/map-table.tsx
+msgid "{name} row actions"
+msgstr "{name} row actions"
+
+#: src/features/components/utils.ts
+msgid "{name}: {error}"
+msgstr "{name}: {error}"
+
+#: src/features/drafts/move-on-rename.ts
+msgid "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
+msgstr "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
 
 #. placeholder {0}: version.title
 #: src/features/networks/version-history.tsx
@@ -321,15 +910,27 @@ msgstr "{number}, {0}"
 msgid "{only} at every snapshot"
 msgstr "{only} at every snapshot"
 
+#: src/features/drafts/draft-change-list.tsx
+msgid "{only}: {before} → {after}"
+msgstr "{only}: {before} → {after}"
+
 #: src/features/history/use-section-text.ts
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
-#: src/features/components/component-grid.tsx
+#: src/features/components/import-dialog.tsx
+msgid "{planRows} · {planColumns}"
+msgstr "{planRows} · {planColumns}"
+
+#: src/features/drafts/utils.ts
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
-#: src/features/runs/run-status-label.tsx
+#: src/features/networks/import-tray.tsx
+msgid "{runningCount} running"
+msgstr "{runningCount} running"
+
+#: src/components/elapsed.tsx
 msgid "{s}s"
 msgstr "{s}s"
 
@@ -337,9 +938,21 @@ msgstr "{s}s"
 msgid "{selected} selected"
 msgstr "{selected} selected"
 
+#: src/features/component-panel/grouped-fields.tsx
+msgid "{set} of {total} set"
+msgstr "{set} of {total} set"
+
+#: src/features/components/import-dialog.tsx
+msgid "{shown} and {more} more"
+msgstr "{shown} and {more} more"
+
 #: src/features/history/use-section-text.ts
 msgid "{shown} at every snapshot"
 msgstr "{shown} at every snapshot"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "{shown} is no longer in the draft, so nothing was applied."
+msgstr "{shown} is no longer in the draft, so nothing was applied."
 
 #: src/features/components/column-chooser.tsx
 msgid "{shownCount} of {total} shown"
@@ -349,7 +962,10 @@ msgstr "{shownCount} of {total} shown"
 msgid "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/components/import-dialog.tsx
+msgid "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
+msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
+
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
@@ -357,6 +973,22 @@ msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 #: src/features/components/component-grid.tsx
 msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{taken} is taken in {on}"
+msgstr "{taken} is taken in {on}"
+
+#: src/features/drafts/move-on-rename.ts
+msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
+msgstr "{to} already had a draft in this browser, so the draft made on {from} was not moved."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "{to} is already in use, so the rename of {from} was not kept."
+msgstr "{to} is already in use, so the rename of {from} was not kept."
+
+#: src/features/components/import-dialog.tsx
+msgid "{total, plural, one {# {one} in your draft} other {# {other} in your draft}}"
+msgstr "{total, plural, one {# {one} in your draft} other {# {other} in your draft}}"
 
 #: src/features/networks/imported-tile.tsx
 msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
@@ -378,6 +1010,10 @@ msgstr "{total, plural, one {All # row} other {All # rows}}"
 msgid "{total, plural, one {Filtered: {rows} of # row} other {Filtered: {rows} of # rows}}"
 msgstr "{total, plural, one {Filtered: {rows} of # row} other {Filtered: {rows} of # rows}}"
 
+#: src/features/components/import-dialog.tsx
+msgid "{total, plural, one {Import # {one}} other {Import # {other}}}"
+msgstr "{total, plural, one {Import # {one}} other {Import # {other}}}"
+
 #: src/features/history/compare-table.tsx
 msgid "{total} series added"
 msgstr "{total} series added"
@@ -389,6 +1025,19 @@ msgstr "{total} series changed length"
 #: src/features/history/compare-table.tsx
 msgid "{total} series removed"
 msgstr "{total} series removed"
+
+#. placeholder {0}: target.component
+#: src/features/inspector/component-inspector.tsx
+msgid "{typeName} \"{0}\" no longer exists."
+msgstr "{typeName} \"{0}\" no longer exists."
+
+#: src/features/components/import-dialog.tsx
+msgid "{unchanged, plural, one {# {one} already matches} other {# {other} already match}}"
+msgstr "{unchanged, plural, one {# {one} already matches} other {# {other} already match}}"
+
+#: src/features/map/map-status.tsx
+msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
+msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 
 #. placeholder {0}: i18n.number(number)
 #: src/features/networks/network-facts.tsx
@@ -416,13 +1065,30 @@ msgstr "{word}, current version, {date}"
 msgid "+{0} more"
 msgstr "+{0} more"
 
+#: src/features/runs/run-controls.tsx
+msgid "⌘S"
+msgstr "⌘S"
+
+#: src/features/drafts/draft-header-controls.tsx
+msgid "⌘Z"
+msgstr "⌘Z"
+
 #: src/features/history/version-panel.tsx
 msgid "2 picked"
 msgstr "2 picked"
 
+#: src/features/components/utils.ts
+msgid "A component cannot be named {name}."
+msgstr "A component cannot be named {name}."
+
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "A copy you can change without touching the original."
 msgstr "A copy you can change without touching the original."
+
+#: src/features/drafts/store.ts
+msgid "A larger draft can slow this tab. Save it soon."
+msgstr "A larger draft can slow this tab. Save it soon."
 
 #: src/features/forms/names.ts
 msgid "A name cannot be . or .."
@@ -436,14 +1102,22 @@ msgstr "A name cannot contain /, ? or #"
 msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
 
+#: src/features/components/utils.ts
+msgid "A name is required."
+msgstr "A name is required."
+
 #: src/features/networks/overview-header.tsx
 msgid "A network named {name} already exists in this project."
 msgstr "A network named {name} already exists in this project."
 
-#: src/features/networks/import-network-dialog.tsx
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/use-new-network-fields.ts
 msgid "A network of that name is already in this project."
 msgstr "A network of that name is already in this project."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "A newer version was saved, so check your changes again."
+msgstr "A newer version was saved, so check your changes again."
 
 #: src/features/projects/projects-page.tsx
 msgid "A project holds your networks and their versions."
@@ -454,9 +1128,21 @@ msgstr "A project holds your networks and their versions."
 msgid "A project of that name already exists."
 msgstr "A project of that name already exists."
 
-#: src/features/runs/help-tooltip.tsx
+#: src/features/drafts/store.ts
+msgid "A tab opened before an update holds them."
+msgstr "A tab opened before an update holds them."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "A version needs a title."
+msgstr "A version needs a title."
+
+#: src/features/forms/field-help.tsx
 msgid "About {label}"
 msgstr "About {label}"
+
+#: src/features/map/map-legend.tsx
+msgid "AC lines; thicker lines carry more (s_nom)"
+msgstr "AC lines; thicker lines carry more (s_nom)"
 
 #. placeholder {0}: project.name
 #: src/features/projects/project-menu.tsx
@@ -467,13 +1153,51 @@ msgstr "Actions for {0}"
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
 
+#: src/features/components/add-menu.tsx
+msgid "Add {one}"
+msgstr "Add {one}"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Add {other}"
+msgstr "Add {other}"
+
+#: src/features/drafts/utils.ts
+msgid "add {parts}"
+msgstr "add {parts}"
+
 #: src/features/projects/project-details.tsx
 msgid "Add a description"
 msgstr "Add a description"
 
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/component-panel/grouped-fields.tsx
+msgid "Add a field"
+msgstr "Add a field"
+
+#: src/features/component-panel/grouped-fields.tsx
+msgid "Add a field, e.g. ramp, reactance, MW"
+msgstr "Add a field, e.g. ramp, reactance, MW"
+
+#: src/features/components/add-menu.tsx
+#: src/features/components/add-row.tsx
+msgid "Add a row"
+msgstr "Add a row"
+
+#: src/features/component-panel/names-field.tsx
+msgid "Add another name"
+msgstr "Add another name"
+
+#: src/features/drafts/save-version-dialog.tsx
+#: src/features/networks/new-network-fields.tsx
 msgid "Add description"
 msgstr "Add description"
+
+#: src/features/components/import-dialog.tsx
+msgid "Add each as a new {one} under the next free name"
+msgstr "Add each as a new {one} under the next free name"
+
+#: src/features/components/add-menu.tsx
+msgid "Add in a panel…"
+msgstr "Add in a panel…"
 
 #: src/features/networks/network-card.tsx
 msgid "Add one in Components."
@@ -483,9 +1207,32 @@ msgstr "Add one in Components."
 msgid "Add option"
 msgstr "Add option"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "Add to draft"
+msgstr "Add to draft"
+
+#: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
 msgid "Added"
 msgstr "Added"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Added in the draft; edit it in Components"
+msgstr "Added in the draft; edit it in Components"
+
+#: src/features/components/component-grid.tsx
+#: src/features/components/delete-dialog.tsx
+#: src/features/map/map-table.tsx
+msgid "Added in your draft"
+msgstr "Added in your draft"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Adding to draft…"
+msgstr "Adding to draft…"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Adds {list}."
+msgstr "Adds {list}."
 
 #: src/features/runs/solve-advanced.tsx
 msgid "Advanced"
@@ -516,6 +1263,22 @@ msgstr "All networks in this project"
 msgid "All projects"
 msgstr "All projects"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "already deleted in {on}"
+msgstr "already deleted in {on}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "already so in {on}"
+msgstr "already so in {on}"
+
+#: src/features/drafts/use-stale-words.ts
+msgid "an earlier version"
+msgstr "an earlier version"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "An earlier version is read-only."
+msgstr "An earlier version is read-only."
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
@@ -524,10 +1287,20 @@ msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a r
 msgid "AND"
 msgstr "AND"
 
+#. placeholder {0}: i18n.number(more)
+#: src/features/drafts/save-version-dialog.tsx
+msgid "and {0} more"
+msgstr "and {0} more"
+
+#: src/features/components/use-range-writes.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "and {more} more"
 msgstr "and {more} more"
+
+#: src/features/drafts/store.ts
+msgid "Another tab changed the draft, so Undo was not applied."
+msgstr "Another tab changed the draft, so Undo was not applied."
 
 #: src/features/runs/solve-form.tsx
 msgid "Applies only when {name} is {first} or {second}."
@@ -540,6 +1313,18 @@ msgstr "Applies only when {name} is {first}."
 #: src/features/runs/solve-form.tsx
 msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Apply to draft"
+msgstr "Apply to draft"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Applying to draft…"
+msgstr "Applying to draft…"
+
+#: src/features/map/map-legend.tsx
+msgid "At each bus"
+msgstr "At each bus"
 
 #: src/features/runs/utils.ts
 msgid "At least {minimum}."
@@ -556,6 +1341,10 @@ msgstr "At most {0} steps."
 msgid "At most {0} timesteps; the file has {1}."
 msgstr "At most {0} timesteps; the file has {1}."
 
+#: src/features/map/map-tooltip.tsx
+msgid "Avg load"
+msgstr "Avg load"
+
 #: src/features/history/compare-versions.tsx
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
@@ -567,6 +1356,7 @@ msgstr "Back"
 msgid "Base"
 msgstr "Base"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Basics"
 msgstr "Basics"
@@ -584,6 +1374,7 @@ msgid "Between"
 msgstr "Between"
 
 #: src/components/data-grid/locale-text.ts
+#: src/features/networks/new-network-dialog.tsx
 msgid "Blank"
 msgstr "Blank"
 
@@ -592,9 +1383,17 @@ msgstr "Blank"
 msgid "Blank network"
 msgstr "Blank network"
 
+#: src/features/home/new-network-button.tsx
+msgid "Blank tab"
+msgstr "Blank tab"
+
 #: src/features/components/type-list.tsx
 msgid "Branches"
 msgstr "Branches"
+
+#: src/features/map/map-legend.tsx
+msgid "Bubble = nearby buses, sized by installed MW"
+msgstr "Bubble = nearby buses, sized by installed MW"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Bug report opened on GitHub"
@@ -605,24 +1404,51 @@ msgid "Build your first network"
 msgstr "Build your first network"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "bus"
+msgstr "bus"
+
+#: src/features/component-panel/use-type-name.ts
+#: src/features/map/map-legend.tsx
+#: src/features/map/map-tooltip.tsx
+#: src/features/networks/utils.ts
+msgid "Bus"
+msgstr "Bus"
+
+#: src/features/map/show-on-map.tsx
+msgid "Bus names"
+msgstr "Bus names"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "buses"
 msgstr "buses"
 
+#: src/features/map/map-legend.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Buses"
 msgstr "Buses"
 
+#: src/features/networks/import-tray.tsx
+msgid "Can't check on this import. Trying again."
+msgstr "Can't check on this import. Trying again."
+
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
-#: src/features/networks/copy-network-picker.tsx
+#: src/features/component-panel/form-panel.tsx
+#: src/features/components/delete-dialog.tsx
+#: src/features/components/import-dialog.tsx
+#: src/features/components/set-cells-dialog.tsx
+#: src/features/drafts/reapply-draft-dialog.tsx
+#: src/features/networks/blank-network-panel.tsx
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/edit-weightings-dialog.tsx
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 #: src/features/networks/make-copy-dialog.tsx
-#: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/runs/solve-form.tsx
@@ -631,37 +1457,60 @@ msgstr "Buses"
 msgid "Cancel"
 msgstr "Cancel"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Cancel import"
 msgstr "Cancel import"
 
 #: src/features/runs/cancel-solve.tsx
 #: src/features/runs/run-controls.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
+#: src/features/networks/import-tray.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Cancelled"
 msgstr "Cancelled"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
+#: src/features/map/map-tooltip.tsx
 msgid "Capacity"
 msgstr "Capacity"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Capacity factor"
+msgstr "Capacity factor"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Capex"
+msgstr "Capex"
 
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
 msgstr "Cards"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "carrier"
+msgstr "carrier"
+
+#: src/features/map/map-tooltip.tsx
+#: src/features/networks/utils.ts
+msgid "Carrier"
+msgstr "Carrier"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "carriers"
 msgstr "carriers"
 
+#: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
 msgid "Carriers"
 msgstr "Carriers"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/components/import-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Change"
 msgstr "Change"
@@ -680,11 +1529,23 @@ msgstr "Changes"
 msgid "Changes in v{number}, {title}"
 msgstr "Changes in v{number}, {title}"
 
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "Changes to discard"
+msgstr "Changes to discard"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Changes to re-apply"
+msgstr "Changes to re-apply"
+
+#: src/features/component-panel/panel-control.tsx
+msgid "Choose a {kinds}"
+msgstr "Choose a {kinds}"
+
 #: src/features/networks/time-axis/utils.ts
 msgid "Choose a CSV file of timestep labels."
 msgstr "Choose a CSV file of timestep labels."
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Choose another file"
 msgstr "Choose another file"
 
@@ -692,13 +1553,30 @@ msgstr "Choose another file"
 msgid "Choose CSV"
 msgstr "Choose CSV"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/components/import-dialog.tsx
 msgid "Choose file"
 msgstr "Choose file"
+
+#: src/features/networks/use-import-failure-action.ts
+msgid "Choose format"
+msgstr "Choose format"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Choose one"
 msgstr "Choose one"
+
+#: src/components/data-grid/range-menu.tsx
+#: src/features/map/map-filter-chip.tsx
+msgid "Clear"
+msgstr "Clear"
+
+#: src/features/map/map-filter-chip.tsx
+msgid "Clear filter"
+msgstr "Clear filter"
+
+#: src/features/networks/import-tray.tsx
+msgid "Clear finished"
+msgstr "Clear finished"
 
 #: src/features/projects/projects-page.tsx
 msgid "Clear search"
@@ -712,13 +1590,28 @@ msgstr "Clear selection"
 msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
 
+#: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 #: src/features/networks/quick-look.tsx
+#: src/features/palette/command-palette.tsx
 #: src/features/projects/project-details.tsx
+#: src/ui/command.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
 msgstr "Close"
+
+#: src/features/drafts/store.ts
+msgid "Close Conductor's other tabs to load your drafts."
+msgstr "Close Conductor's other tabs to load your drafts."
+
+#: src/features/map/map-table.tsx
+msgid "Close inspector"
+msgstr "Close inspector"
+
+#: src/features/map/map-table.tsx
+msgid "Close table"
+msgstr "Close table"
 
 #: src/ui/toast.tsx
 msgid "Close toast"
@@ -732,6 +1625,10 @@ msgstr "Column"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Column {0}"
 msgstr "Column {0}"
+
+#: src/features/components/import-dialog.tsx
+msgid "Column {column} has values but no header."
+msgstr "Column {column} has values but no header."
 
 #: src/components/data-grid/locale-text.ts
 msgid "Column filter"
@@ -754,6 +1651,10 @@ msgstr "Columns"
 msgid "Coming soon"
 msgstr "Coming soon"
 
+#: src/ui/command.tsx
+msgid "Command palette"
+msgstr "Command palette"
+
 #: src/features/history/compare-table.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/networks/version-history.tsx
@@ -770,15 +1671,29 @@ msgstr "Compare · v{0}"
 msgid "Compare versions"
 msgstr "Compare versions"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Complete"
 msgstr "Complete"
+
+#: src/features/components/components-page.tsx
+msgctxt "a single component of an unknown type, inside a sentence"
+msgid "component"
+msgstr "component"
 
 #: src/features/history/compare-table.tsx
 msgid "Component"
 msgstr "Component"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Component not found"
+msgstr "Component not found"
+
+#: src/features/map/map-table.tsx
+msgid "Component table"
+msgstr "Component table"
+
 #: src/features/components/type-list.tsx
+#: src/features/map/map-table.tsx
 msgid "Component types"
 msgstr "Component types"
 
@@ -795,10 +1710,16 @@ msgstr "Components added"
 msgid "Components removed"
 msgstr "Components removed"
 
+#: src/features/map/map-pane.tsx
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
 msgstr "Conductor"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Congestion rent"
+msgstr "Congestion rent"
+
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Constraint"
 msgstr "Constraint"
@@ -819,9 +1740,13 @@ msgstr "Constraints removed"
 msgid "Contains"
 msgstr "Contains"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Continue in background"
 msgstr "Continue in background"
+
+#: src/features/map/map-legend.tsx
+msgid "Controllable links such as HVDC"
+msgstr "Controllable links such as HVDC"
 
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/version-history.tsx
@@ -832,23 +1757,43 @@ msgstr "Copied from"
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
 msgstr "Copies that version's inputs. Drafts, results and History stay with the original."
 
-#: src/features/networks/copy-network-picker.tsx
-msgid "Copy a network"
-msgstr "Copy a network"
+#: src/components/data-grid/range-menu.tsx
+msgid "Copy"
+msgstr "Copy"
 
 #: src/features/home/new-network-button.tsx
 msgid "Copy a network…"
 msgstr "Copy a network…"
 
+#: src/features/networks/new-network-dialog.tsx
+msgid "Copy existing"
+msgstr "Copy existing"
+
+#: src/features/networks/copy-network-panel.tsx
+msgid "Copy network"
+msgstr "Copy network"
+
+#. placeholder {0}: source.name
+#: src/features/networks/copy-network-panel.tsx
+msgid "Copy of {0}"
+msgstr "Copy of {0}"
+
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copy saved"
 msgstr "Copy saved"
 
+#: src/features/home/new-network-button.tsx
+msgid "Copy tab"
+msgstr "Copy tab"
+
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Costs"
 msgstr "Costs"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Could not cancel the import. Try again."
 msgstr "Could not cancel the import. Try again."
 
@@ -856,11 +1801,19 @@ msgstr "Could not cancel the import. Try again."
 msgid "Could not cancel the solve. Try again."
 msgstr "Could not cancel the solve. Try again."
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Could not check on the import. It may still be running."
 msgstr "Could not check on the import. It may still be running."
 
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not check the latest version. Your draft is kept."
+msgstr "Could not check the latest version. Your draft is kept."
+
+#: src/components/data-grid/data-grid.tsx
+msgid "Could not copy the cells."
+msgstr "Could not copy the cells."
+
+#: src/features/networks/blank-network-panel.tsx
 msgid "Could not create the network. Try again."
 msgstr "Could not create the network. Try again."
 
@@ -897,12 +1850,11 @@ msgstr "Could not delete the network. Try again."
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
 
-#. placeholder {0}: imported.name
-#: src/features/networks/import-network-dialog.tsx
-msgid "Could not import {0}"
-msgstr "Could not import {0}"
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not finish storing your draft. Nothing was saved, and your draft is kept."
+msgstr "Could not finish storing your draft. Nothing was saved, and your draft is kept."
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Could not import {name}"
 msgstr "Could not import {name}"
 
@@ -910,11 +1862,12 @@ msgstr "Could not import {name}"
 msgid "Could not load projects"
 msgstr "Could not load projects"
 
-#: src/features/networks/copy-network-picker.tsx
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/projects/project-page.tsx
 msgid "Could not load the networks. Try again."
 msgstr "Could not load the networks. Try again."
 
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Could not load this network. Try again."
 msgstr "Could not load this network. Try again."
@@ -935,14 +1888,23 @@ msgstr "Could not load what this needs. Try again."
 msgid "Could not load your networks"
 msgstr "Could not load your networks"
 
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Could not make the copy. Try again."
 msgstr "Could not make the copy. Try again."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Could not read the current version."
+msgstr "Could not read the current version."
 
 #: src/features/networks/use-guarded-edit.ts
 #: src/features/networks/use-stale-reload.ts
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not read the series to save."
+msgstr "Could not read the series to save."
 
 #: src/features/runs/solve-form.tsx
 msgid "Could not read the solve options. Solve with the defaults."
@@ -971,6 +1933,10 @@ msgstr "Could not save the description. Try again."
 msgid "Could not save the time axis. Try again."
 msgstr "Could not save the time axis. Try again."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not save the version. Try again."
+msgstr "Could not save the version. Try again."
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Could not save the weightings. Try again."
 msgstr "Could not save the weightings. Try again."
@@ -983,7 +1949,50 @@ msgstr "Could not slice the time axis. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
+#: src/features/networks/use-import-failure-action.ts
+msgid "Couldn't import {name}"
+msgstr "Couldn't import {name}"
+
+#: src/features/components/components-page.tsx
+msgid "Couldn't import {refused}."
+msgstr "Couldn't import {refused}."
+
+#: src/features/palette/command-palette.tsx
+msgid "Couldn't load this project's networks."
+msgstr "Couldn't load this project's networks."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "Couldn't put back the name of {component}."
+msgstr "Couldn't put back the name of {component}."
+
+#: src/components/data-grid/range-menu.tsx
+msgid "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
+msgstr "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
+
+#: src/features/components/import-dialog.tsx
+msgid "Couldn't read the components this type refers to. Close and try again."
+msgstr "Couldn't read the components this type refers to. Close and try again."
+
+#: src/features/components/import-dialog.tsx
+msgid "Couldn't read the file. Choose it again."
+msgstr "Couldn't read the file. Choose it again."
+
+#: src/features/components/use-statistic-fields.ts
+#: src/features/components/use-statistic-values.ts
+msgid "Couldn't read the statistics."
+msgstr "Couldn't read the statistics."
+
+#: src/features/components/use-delete-components.ts
+msgid "Couldn't read what refers to {label}."
+msgstr "Couldn't read what refers to {label}."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "Couldn't rename {from}."
+msgstr "Couldn't rename {from}."
+
+#: src/features/networks/blank-network-panel.tsx
 msgid "Create network"
 msgstr "Create network"
 
@@ -1003,6 +2012,14 @@ msgstr "CSV (all columns)"
 msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
 
+#: src/features/runs/run-controls.tsx
+msgid "Ctrl+S"
+msgstr "Ctrl+S"
+
+#: src/features/drafts/draft-header-controls.tsx
+msgid "Ctrl+Z"
+msgstr "Ctrl+Z"
+
 #: src/features/networks/version-history.tsx
 msgid "current version"
 msgstr "current version"
@@ -1011,10 +2028,29 @@ msgstr "current version"
 msgid "Current version"
 msgstr "Current version"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Curtailment"
+msgstr "Curtailment"
+
 #. placeholder {0}: points.length
 #: src/features/history/compare-table.tsx
 msgid "curve · {0, plural, one {# point} other {# points}}"
 msgstr "curve · {0, plural, one {# point} other {# points}}"
+
+#. placeholder {0}: Object.keys(value as object).length
+#: src/features/component-panel/use-shown-value.ts
+msgid "Curve · {0, plural, one {# point} other {# points}}"
+msgstr "Curve · {0, plural, one {# point} other {# points}}"
+
+#. placeholder {0}: listOf(curves)
+#: src/features/component-panel/form-panel.tsx
+msgid "Curves are not copied: {0}."
+msgstr "Curves are not copied: {0}."
+
+#. placeholder {0}: listOf(curves)
+#: src/features/component-panel/form-panel.tsx
+msgid "Curves are not edited here: {0}."
+msgstr "Curves are not edited here: {0}."
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
@@ -1053,6 +2089,11 @@ msgstr "default"
 msgid "Default"
 msgstr "Default"
 
+#: src/features/component-panel/panel-control.tsx
+#: src/features/components/value-editor.tsx
+msgid "default {defaultText}"
+msgstr "default {defaultText}"
+
 #: src/features/components/column-chooser.tsx
 msgid "Default columns"
 msgstr "Default columns"
@@ -1062,6 +2103,9 @@ msgid "Define"
 msgstr "Define"
 
 #: src/components/confirm-delete-dialog.tsx
+#: src/components/data-grid/range-menu.tsx
+#: src/features/components/components-page.tsx
+#: src/features/components/row-menu.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
@@ -1079,6 +2123,14 @@ msgstr "Delete {count, plural, one {# project} other {# projects}}"
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
 
+#: src/features/components/delete-dialog.tsx
+msgid "Delete {one} {component}?"
+msgstr "Delete {one} {component}?"
+
+#: src/features/drafts/utils.ts
+msgid "delete {parts}"
+msgstr "delete {parts}"
+
 #: src/features/projects/project-menu.tsx
 msgid "Delete project…"
 msgstr "Delete project…"
@@ -1090,6 +2142,10 @@ msgstr "Delete project…"
 msgid "Delete…"
 msgstr "Delete…"
 
+#: src/features/components/utils.ts
+msgid "Deleted"
+msgstr "Deleted"
+
 #: src/features/networks/delete-networks-bar.tsx
 msgid "Deleted {deleted, plural, one {# network} other {# networks}}"
 msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
@@ -1100,9 +2156,29 @@ msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Deleted in the draft"
+msgstr "Deleted in the draft"
+
+#: src/features/components/delete-dialog.tsx
+msgid "Deleted with it"
+msgstr "Deleted with it"
+
+#: src/features/components/delete-dialog.tsx
+msgid "Deleted with them"
+msgstr "Deleted with them"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "deleted with what it refers to"
+msgstr "deleted with what it refers to"
+
 #: src/features/history/compare-table.tsx
 msgid "Delta"
 msgstr "Delta"
+
+#: src/features/map/map-tooltip.tsx
+msgid "Demand"
+msgstr "Demand"
 
 #: src/features/history/compare-table.tsx
 msgid "Derived values"
@@ -1116,8 +2192,9 @@ msgstr "Derived values added"
 msgid "Derived values removed"
 msgstr "Derived values removed"
 
+#: src/features/drafts/save-version-dialog.tsx
 #: src/features/history/compare-table.tsx
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/new-network-fields.tsx
 #: src/features/networks/overview-header.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/projects/project-details.tsx
@@ -1129,10 +2206,34 @@ msgstr "Description"
 msgid "Differ by kind"
 msgstr "Differ by kind"
 
+#: src/features/component-panel/discard-dialog.tsx
+#: src/features/drafts/draft-header-controls.tsx
+#: src/features/drafts/stale-draft-band.tsx
+#: src/features/shell/crumbs.tsx
+msgid "Discard"
+msgstr "Discard"
+
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "Discard changes"
+msgstr "Discard changes"
+
+#: src/features/shell/network-menu.tsx
+msgid "Discard draft"
+msgstr "Discard draft"
+
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "Discard the draft?"
+msgstr "Discard the draft?"
+
+#: src/features/component-panel/discard-dialog.tsx
+msgid "Discard your input?"
+msgstr "Discard your input?"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Dislike"
 msgstr "Dislike"
 
+#: src/features/networks/import-tray.tsx
 #: src/features/networks/imported-tile.tsx
 msgid "Dismiss"
 msgstr "Dismiss"
@@ -1149,17 +2250,68 @@ msgstr "Does not contain"
 msgid "Does not equal"
 msgstr "Does not equal"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Done"
 msgstr "Done"
 
-#: src/features/networks/import-network-dialog.tsx
-msgid "Drop a .nc file here"
-msgstr "Drop a .nc file here"
+#: src/features/components/import-dialog.tsx
+msgid "Download template"
+msgstr "Download template"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/components/component-grid.tsx
+msgid "Draft · saved value {savedName}"
+msgstr "Draft · saved value {savedName}"
+
+#: src/features/components/component-grid.tsx
+msgid "Draft · saved value {text}"
+msgstr "Draft · saved value {text}"
+
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "Draft discarded"
+msgstr "Draft discarded"
+
+#: src/features/map/map-pane.tsx
+msgid "Drag to resize · double-click to reset"
+msgstr "Drag to resize · double-click to reset"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Drop"
+msgstr "Drop"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Drop {entryName}"
+msgstr "Drop {entryName}"
+
+#: src/features/networks/import-network-panel.tsx
+msgid "Drop {retryFileName} here again, or <0>browse</0>"
+msgstr "Drop {retryFileName} here again, or <0>browse</0>"
+
+#: src/features/components/import-dialog.tsx
+msgid "Drop a .csv file here"
+msgstr "Drop a .csv file here"
+
+#: src/features/networks/import-network-panel.tsx
+msgid "Drop a network file here, or <0>browse</0>"
+msgstr "Drop a network file here, or <0>browse</0>"
+
+#: src/features/components/import-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
+
+#: src/features/components/components-page.tsx
+msgid "Duplicate"
+msgstr "Duplicate"
+
+#. placeholder {0}: row.body.name
+#: src/features/component-panel/form-panel.tsx
+msgid "Duplicate {0}"
+msgstr "Duplicate {0}"
+
+#: src/features/components/row-menu.tsx
+#: src/features/components/use-range-writes.tsx
+msgid "Duplicate…"
+msgstr "Duplicate…"
 
 #: src/features/networks/delete-networks-dialog.tsx
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
@@ -1169,9 +2321,31 @@ msgstr "Each is deleted with every version. Their runs are kept. This cannot be 
 msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 
+#: src/features/component-panel/component-panel.tsx
+msgid "Edit"
+msgstr "Edit"
+
+#. placeholder {0}: row.body.name
+#: src/features/component-panel/form-panel.tsx
+msgid "Edit {0}"
+msgstr "Edit {0}"
+
+#. placeholder {0}: first.attribute
+#: src/features/drafts/utils.ts
+msgid "edit {0} for {parts}"
+msgstr "edit {0} for {parts}"
+
+#: src/features/drafts/utils.ts
+msgid "edit {count} series"
+msgstr "edit {count} series"
+
 #: src/ui/editable.tsx
 msgid "Edit {label}"
 msgstr "Edit {label}"
+
+#: src/features/drafts/utils.ts
+msgid "edit {parts}"
+msgstr "edit {parts}"
 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Edit snapshot weightings"
@@ -1181,13 +2355,30 @@ msgstr "Edit snapshot weightings"
 msgid "Edit time axis"
 msgstr "Edit time axis"
 
+#: src/features/components/row-menu.tsx
+#: src/features/components/use-range-writes.tsx
+msgid "Edit…"
+msgstr "Edit…"
+
+#: src/features/component-panel/component-panel.tsx
+#: src/features/components/component-grid.tsx
+#: src/features/map/map-table.tsx
+msgid "Edited in your draft"
+msgstr "Edited in your draft"
+
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Electrical"
 msgstr "Electrical"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Emissions"
 msgstr "Emissions"
+
+#: src/features/drafts/utils.ts
+msgid "empty"
+msgstr "empty"
 
 #: src/features/home/start-cards.tsx
 msgid "Empty network"
@@ -1201,6 +2392,10 @@ msgstr "End"
 msgid "Ends with"
 msgstr "Ends with"
 
+#: src/features/map/map-tooltip.tsx
+msgid "Energy"
+msgstr "Energy"
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter 1, 5, 10, 15, 20 or 30 minutes."
 msgstr "Enter 1, 5, 10, 15, 20 or 30 minutes."
@@ -1213,6 +2408,11 @@ msgstr "Enter a name"
 msgid "Enter a number of 0 or more."
 msgstr "Enter a number of 0 or more."
 
+#: src/features/components/utils.ts
+msgid "Enter a number, ∞, -∞ or NaN."
+msgstr "Enter a number, ∞, -∞ or NaN."
+
+#: src/features/components/utils.ts
 #: src/features/runs/utils.ts
 msgid "Enter a number."
 msgstr "Enter a number."
@@ -1241,6 +2441,7 @@ msgstr "Enter a whole number of months of at least 1."
 msgid "Enter a whole number of years of at least 1."
 msgstr "Enter a whole number of years of at least 1."
 
+#: src/features/components/utils.ts
 #: src/features/runs/utils.ts
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
@@ -1257,9 +2458,17 @@ msgstr "Enter the start."
 msgid "Enter to save · Esc to cancel"
 msgstr "Enter to save · Esc to cancel"
 
+#: src/features/components/utils.ts
+msgid "Enter true or false."
+msgstr "Enter true or false."
+
 #: src/components/data-grid/locale-text.ts
 msgid "Equals"
 msgstr "Equals"
+
+#: src/features/palette/command-palette.tsx
+msgid "Esc"
+msgstr "Esc"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "every"
@@ -1268,10 +2477,6 @@ msgstr "every"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Every"
 msgstr "Every"
-
-#: src/features/components/component-grid.tsx
-msgid "Every component needs a name"
-msgstr "Every component needs a name"
 
 #: src/features/components/column-chooser.tsx
 msgid "Every component needs a name, so it can't be hidden"
@@ -1285,6 +2490,19 @@ msgstr "every minute"
 msgid "Every unit"
 msgstr "Every unit"
 
+#: src/features/components/import-dialog.tsx
+msgid "Existing"
+msgstr "Existing"
+
+#: src/features/map/map-controls.tsx
+#: src/features/map/map-pane.tsx
+msgid "Exit full view"
+msgstr "Exit full view"
+
+#: src/features/map/map-pane.tsx
+msgid "Exit full view (Esc)"
+msgstr "Exit full view (Esc)"
+
 #: src/features/components/export-menu.tsx
 msgid "Export"
 msgstr "Export"
@@ -1292,6 +2510,10 @@ msgstr "Export"
 #: src/features/shell/network-menu.tsx
 msgid "Export netCDF"
 msgstr "Export netCDF"
+
+#: src/features/components/components-page.tsx
+msgid "Export selected"
+msgstr "Export selected"
 
 #: src/features/history/compare-table.tsx
 msgid "Expression"
@@ -1310,7 +2532,7 @@ msgstr "Failed"
 msgid "false"
 msgstr "false"
 
-#: src/features/components/component-grid.tsx
+#: src/features/drafts/utils.ts
 msgid "False"
 msgstr "False"
 
@@ -1321,6 +2543,14 @@ msgstr "Feedback opened on GitHub"
 #: src/features/history/compare-table.tsx
 msgid "Field"
 msgstr "Field"
+
+#: src/components/data-grid/range-menu.tsx
+msgid "Fill down"
+msgstr "Fill down"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Fill in the required fields to save."
+msgstr "Fill in the required fields to save."
 
 #: src/components/data-grid/locale-text.ts
 msgid "Filter input"
@@ -1346,6 +2576,10 @@ msgstr "Filtered view: {count} of {of} {lower}"
 msgid "Filtering operator"
 msgstr "Filtering operator"
 
+#: src/features/components/reference-editor.tsx
+msgid "Find a name…"
+msgstr "Find a name…"
+
 #. placeholder {0}: i18n.number(PREVIEW_ROWS)
 #. placeholder {1}: i18n.number(total)
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -1360,6 +2594,10 @@ msgstr "First snapshot"
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
 
+#: src/features/map/map-controls.tsx
+msgid "Fit to network"
+msgstr "Fit to network"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "for"
 msgstr "for"
@@ -1367,6 +2605,10 @@ msgstr "for"
 #: src/features/networks/network-destination-fields.tsx
 msgid "Framework"
 msgstr "Framework"
+
+#: src/features/networks/import-network-panel.tsx
+msgid "Framework, snapshots and time axis come from the file."
+msgstr "Framework, snapshots and time axis come from the file."
 
 #: src/components/data-grid/locale-text.ts
 #: src/features/networks/edit-time-axis-dialog.tsx
@@ -1376,6 +2618,22 @@ msgstr "From"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "From version"
 msgstr "From version"
+
+#: src/features/map/map-controls.tsx
+msgid "Full view"
+msgstr "Full view"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "generator"
+msgstr "generator"
+
+#: src/features/component-panel/use-type-name.ts
+#: src/features/map/map-legend.tsx
+#: src/features/map/map-tooltip.tsx
+#: src/features/networks/utils.ts
+msgid "Generator"
+msgstr "Generator"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -1392,14 +2650,36 @@ msgctxt "snapshot weighting"
 msgid "Generators"
 msgstr "Generators"
 
+#: src/features/map/map-legend.tsx
+msgid "Generators at their bus"
+msgstr "Generators at their bus"
+
 #: src/features/runs/utils.ts
 msgid "Give each option a value."
 msgstr "Give each option a value."
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "global"
+msgstr "global"
+
+#: src/features/networks/utils.ts
+msgid "Global"
+msgstr "Global"
 
 #: src/features/networks/constraints-card.tsx
 msgctxt "constraints"
 msgid "Global"
 msgstr "Global"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "global constraint"
+msgstr "global constraint"
+
+#: src/features/networks/utils.ts
+msgid "Global constraint"
+msgstr "Global constraint"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -1418,6 +2698,10 @@ msgstr "globals"
 #: src/features/networks/utils.ts
 msgid "Globals"
 msgstr "Globals"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Go to cell"
+msgstr "Go to cell"
 
 #: src/features/shell/shell-not-found.tsx
 msgid "Go to Home"
@@ -1438,6 +2722,10 @@ msgstr "Greater than"
 #: src/components/data-grid/locale-text.ts
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
+
+#: src/features/map/map-tooltip.tsx
+msgid "GW installed"
+msgstr "GW installed"
 
 #. placeholder {0}: labels.header
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -1470,6 +2758,7 @@ msgid "History"
 msgstr "History"
 
 #: src/features/home/home-page.tsx
+#: src/features/palette/command-palette.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Home"
 msgstr "Home"
@@ -1482,6 +2771,10 @@ msgstr "hourly"
 msgid "Hourly"
 msgstr "Hourly"
 
+#: src/features/networks/new-network-dialog.tsx
+msgid "How to create the network"
+msgstr "How to create the network"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
@@ -1490,40 +2783,86 @@ msgstr "Idea opened on GitHub"
 msgid "Identity"
 msgstr "Identity"
 
+#: src/features/components/import-dialog.tsx
+msgid "Import"
+msgstr "Import"
+
+#: src/features/components/import-dialog.tsx
+msgid "Import {other}"
+msgstr "Import {other}"
+
+#: src/features/home/new-network-button.tsx
+msgid "Import a file…"
+msgstr "Import a file…"
+
 #: src/features/home/start-cards.tsx
-#: src/features/networks/import-network-dialog.tsx
 msgid "Import a network"
 msgstr "Import a network"
 
-#: src/features/home/new-network-button.tsx
-msgid "Import a network…"
-msgstr "Import a network…"
+#: src/features/networks/use-import-failure-action.ts
+msgid "Import as {free}"
+msgstr "Import as {free}"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Import cancelled"
 msgstr "Import cancelled"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/components/add-menu.tsx
+msgid "Import CSV…"
+msgstr "Import CSV…"
+
+#: src/features/networks/new-network-dialog.tsx
+msgid "Import file"
+msgstr "Import file"
+
+#: src/features/networks/import-network-panel.tsx
 msgid "Import network"
 msgstr "Import network"
+
+#: src/features/home/new-network-button.tsx
+msgid "Import tab"
+msgstr "Import tab"
 
 #: src/features/networks/imported-tile.tsx
 msgid "Imported {fileName}"
 msgstr "Imported {fileName}"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Imported {name}"
 msgstr "Imported {name}"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Imported {name}, {count, plural, one {# value left out} other {# values left out}}"
 msgstr "Imported {name}, {count, plural, one {# value left out} other {# values left out}}"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/new-network-dialog.tsx
 msgid "Importing {name}"
 msgstr "Importing {name}"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-tray.tsx
+msgid "Importing {runningCount}"
+msgstr "Importing {runningCount}"
+
+#: src/features/networks/import-tray.tsx
+msgid "Imports"
+msgstr "Imports"
+
+#: src/features/networks/import-tray.tsx
+msgid "Imports started in this browser. They carry on if you close the tab and show again when you come back."
+msgstr "Imports started in this browser. They carry on if you close the tab and show again when you come back."
+
+#. placeholder {0}: counts.join(", ")
+#: src/features/networks/import-tray.tsx
+msgid "Imports: {0}"
+msgstr "Imports: {0}"
+
+#: src/features/palette/command-palette.tsx
+msgid "In {project}"
+msgstr "In {project}"
+
+#: src/features/networks/import-network-panel.tsx
 msgid "In progress"
 msgstr "In progress"
 
@@ -1531,6 +2870,7 @@ msgstr "In progress"
 msgid "Infeasible"
 msgstr "Infeasible"
 
+#: src/features/components/use-statistic-fields.ts
 #: src/features/networks/installed-capacity.tsx
 msgid "Installed capacity"
 msgstr "Installed capacity"
@@ -1539,13 +2879,45 @@ msgstr "Installed capacity"
 msgid "Installed capacity by carrier"
 msgstr "Installed capacity by carrier"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Installed energy capacity"
+msgstr "Installed energy capacity"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
+#: src/features/networks/import-tray.tsx
+msgid "into {project}"
+msgstr "into {project}"
+
 #: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
 msgstr "Invalid"
+
+#: src/features/drafts/store.ts
+msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
+msgstr "It is kept in this tab only and will be lost if the page reloads. Save it soon."
+
+#: src/features/components/components-page.tsx
+msgid "It isn't a .csv file."
+msgstr "It isn't a .csv file."
+
+#: src/features/drafts/move-on-rename.ts
+msgid "It stays in this browser under the old name, {from}."
+msgstr "It stays in this browser under the old name, {from}."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "It was deleted while the components that name it were read."
+msgstr "It was deleted while the components that name it were read."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "It was removed while the components that name it were read."
+msgstr "It was removed while the components that name it were read."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "It was renamed again while the components that name it were read."
+msgstr "It was renamed again while the components that name it were read."
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
@@ -1555,9 +2927,24 @@ msgstr "Its {networks, plural, one {# network is} other {# networks are}} delete
 msgid "just now"
 msgstr "just now"
 
+#: src/features/component-panel/discard-dialog.tsx
+#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/save-version-dialog.tsx
+#: src/features/runs/solve-form.tsx
+msgid "Keep editing"
+msgstr "Keep editing"
+
 #: src/features/runs/cancel-solve.tsx
 msgid "Keep solving"
 msgstr "Keep solving"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Keep the old name"
+msgstr "Keep the old name"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Keep the old name of {entryName}"
+msgstr "Keep the old name of {entryName}"
 
 #. placeholder {0}: i18n.number(kept)
 #. placeholder {1}: labels.length
@@ -1588,6 +2975,18 @@ msgstr "Labels differ"
 msgid "lane {place}"
 msgstr "lane {place}"
 
+#: src/features/networks/import-tray.tsx
+msgid "Last seen reading the file, {ago}"
+msgstr "Last seen reading the file, {ago}"
+
+#: src/features/networks/import-tray.tsx
+msgid "Last seen saving components, {ago}"
+msgstr "Last seen saving components, {ago}"
+
+#: src/features/networks/import-tray.tsx
+msgid "Last seen waiting, {ago}"
+msgstr "Last seen waiting, {ago}"
+
 #: src/features/networks/network-facts.tsx
 msgid "Last snapshot"
 msgstr "Last snapshot"
@@ -1603,6 +3002,24 @@ msgstr "Last solve"
 msgid "Last updated"
 msgstr "Last updated"
 
+#: src/features/map/map-controls.tsx
+msgid "Layout"
+msgstr "Layout"
+
+#: src/features/components/import-dialog.tsx
+msgid "Leave {other} already in the table as they are"
+msgstr "Leave {other} already in the table as they are"
+
+#: src/features/components/import-dialog.tsx
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Left out"
+msgstr "Left out"
+
+#: src/features/map/map-legend.tsx
+msgid "Legend"
+msgstr "Legend"
+
+#: src/features/map/map-tooltip.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Length"
 msgstr "Length"
@@ -1632,6 +3049,26 @@ msgid "Like"
 msgstr "Like"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "line"
+msgstr "line"
+
+#: src/features/component-panel/use-type-name.ts
+#: src/features/map/map-legend.tsx
+#: src/features/networks/utils.ts
+msgid "Line"
+msgstr "Line"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "line type"
+msgstr "line type"
+
+#: src/features/networks/utils.ts
+msgid "Line type"
+msgstr "Line type"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "line types"
 msgstr "line types"
@@ -1651,6 +3088,17 @@ msgid "Lines"
 msgstr "Lines"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "link"
+msgstr "link"
+
+#: src/features/component-panel/use-type-name.ts
+#: src/features/map/map-legend.tsx
+#: src/features/networks/utils.ts
+msgid "Link"
+msgstr "Link"
+
+#: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "links"
 msgstr "links"
@@ -1658,6 +3106,26 @@ msgstr "links"
 #: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "load"
+msgstr "load"
+
+#: src/features/networks/utils.ts
+msgid "Load"
+msgstr "Load"
+
+#: src/features/component-panel/use-type-name.ts
+#: src/features/map/map-legend.tsx
+#: src/features/map/map-tooltip.tsx
+msgctxt "component type"
+msgid "Load"
+msgstr "Load"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Load-weighted price"
+msgstr "Load-weighted price"
 
 #: src/features/networks/constraints-card.tsx
 msgid "Loading constraints"
@@ -1671,6 +3139,15 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
+#: src/features/networks/network-card.tsx
+msgid "Loading the map"
+msgstr "Loading the map"
+
+#: src/features/components/reference-editor.tsx
+#: src/features/palette/command-palette.tsx
+msgid "Loading…"
+msgstr "Loading…"
+
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "loads"
@@ -1680,6 +3157,11 @@ msgstr "loads"
 msgid "Loads"
 msgstr "Loads"
 
+#: src/features/map/map-legend.tsx
+msgid "Loads at their bus"
+msgstr "Loads at their bus"
+
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Maintenance"
 msgstr "Maintenance"
@@ -1695,10 +3177,40 @@ msgstr "Make a copy"
 msgid "Make a copy…"
 msgstr "Make a copy…"
 
+#: src/features/map/map-canvas.tsx
+#: src/features/map/map-controls.tsx
+#: src/features/map/map-pane.tsx
 #: src/features/shell/network-tabs.tsx
-#: src/features/shell/placeholder.tsx
 msgid "Map"
 msgstr "Map"
+
+#: src/features/map/map-controls.tsx
+msgid "Map above, table below"
+msgstr "Map above, table below"
+
+#: src/features/map/map-canvas.tsx
+msgid "Map feedback"
+msgstr "Map feedback"
+
+#: src/features/map/map-controls.tsx
+msgid "Map only"
+msgstr "Map only"
+
+#: src/features/map/map-status.tsx
+msgid "Map tiles didn't load"
+msgstr "Map tiles didn't load"
+
+#: src/features/map/map-pane.tsx
+msgid "Map, full view"
+msgstr "Map, full view"
+
+#: src/features/map/map-page.tsx
+msgid "Maps are available for PyPSA networks"
+msgstr "Maps are available for PyPSA networks"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Market value"
+msgstr "Market value"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
@@ -1708,6 +3220,7 @@ msgstr "Mention the page you're on"
 msgid "Method"
 msgstr "Method"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Model settings"
 msgstr "Model settings"
@@ -1732,25 +3245,45 @@ msgstr "More"
 msgid "More pages"
 msgstr "More pages"
 
+#: src/features/components/add-menu.tsx
+msgid "More ways to add {other}"
+msgstr "More ways to add {other}"
+
 #: src/features/home/new-network-button.tsx
-msgid "More ways to make a network"
-msgstr "More ways to make a network"
+msgid "More ways to create a network"
+msgstr "More ways to create a network"
 
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
 msgstr "Move to project…"
 
+#: src/features/map/map-tooltip.tsx
+msgid "MW installed"
+msgstr "MW installed"
+
 #: src/components/rename-dialog.tsx
+#: src/features/component-panel/form-panel.tsx
+#: src/features/component-panel/names-field.tsx
 #: src/features/components/column-chooser.tsx
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/components/component-grid.tsx
+#: src/features/components/name-editor.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
-#: src/features/networks/new-blank-network-dialog.tsx
+#: src/features/networks/new-network-fields.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
 msgid "Name"
 msgstr "Name"
+
+#: src/features/component-panel/form-panel.tsx
+#: src/features/component-panel/names-field.tsx
+msgid "Name {number}"
+msgstr "Name {number}"
+
+#: src/features/components/utils.ts
+msgid "name can't be written"
+msgstr "name can't be written"
 
 #: src/features/runs/utils.ts
 msgid "Name each option once."
@@ -1760,9 +3293,17 @@ msgstr "Name each option once."
 msgid "Name each option."
 msgstr "Name each option."
 
+#: src/features/component-panel/names-field.tsx
+msgid "Names"
+msgstr "Names"
+
+#: src/features/palette/command-palette.tsx
+msgid "Navigate"
+msgstr "Navigate"
+
 #: src/features/components/type-list.tsx
+#: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/network-card.tsx
-#: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/shell/network-tabs.tsx
 msgid "Network"
 msgstr "Network"
@@ -1774,6 +3315,10 @@ msgstr "Network {name}, switch network"
 #: src/features/networks/network-overview.tsx
 msgid "Network at a glance"
 msgstr "Network at a glance"
+
+#: src/features/map/map-pane.tsx
+msgid "Network map"
+msgstr "Network map"
 
 #: src/features/shell/network-menu.tsx
 msgid "Network menu"
@@ -1787,10 +3332,14 @@ msgstr "Network name"
 msgid "Network renamed"
 msgstr "Network renamed"
 
+#: src/features/networks/copy-network-panel.tsx
+msgid "Network to copy"
+msgstr "Network to copy"
+
 #: src/features/home/recent-networks.tsx
-#: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/networks-page.tsx
 #: src/features/networks/networks-table.tsx
+#: src/features/palette/command-palette.tsx
 #: src/features/projects/project-details.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/shell/workspace-tabs.tsx
@@ -1805,16 +3354,31 @@ msgstr "Networks in this project"
 msgid "Networks you create or import appear here."
 msgstr "Networks you create or import appear here."
 
-#: src/features/networks/new-blank-network-dialog.tsx
-msgid "New blank network"
-msgstr "New blank network"
+#: src/features/components/import-dialog.tsx
+msgid "New"
+msgstr "New"
+
+#: src/features/components/components-page.tsx
+msgid "New {base}"
+msgstr "New {base}"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "New {one}"
+msgstr "New {one}"
 
 #: src/features/home/new-network-button.tsx
+#: src/features/networks/new-network-dialog.tsx
+#: src/features/palette/command-palette.tsx
 msgid "New network"
 msgstr "New network"
 
+#: src/features/palette/command-palette.tsx
+msgid "New network in {project}"
+msgstr "New network in {project}"
+
 #: src/features/home/home-page.tsx
 #: src/features/networks/network-destination-fields.tsx
+#: src/features/palette/command-palette.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/projects/projects-page.tsx
 msgid "New project"
@@ -1828,18 +3392,34 @@ msgstr "Newer version"
 msgid "Newest versions"
 msgstr "Newest versions"
 
-#: src/features/networks/copy-network-picker.tsx
 #: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "No {kinds} named {name}; saving will warn, not refuse."
+msgstr "No {kinds} named {name}; saving will warn, not refuse."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "No {kinds} named {name}."
+msgstr "No {kinds} named {name}."
 
 #: src/features/components/components-page.tsx
 msgid "No {lower} in this network"
 msgstr "No {lower} in this network"
 
+#: src/features/map/map-table.tsx
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
+
+#: src/features/map/map-legend.tsx
+msgid "No carrier matches"
+msgstr "No carrier matches"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "No clashes."
+msgstr "No clashes."
 
 #: src/features/components/column-chooser.tsx
 msgid "No column matches “{needle}”."
@@ -1861,6 +3441,14 @@ msgstr "No description."
 msgid "No differences"
 msgstr "No differences"
 
+#: src/features/map/map-table.tsx
+msgid "No generators at {filter} bus."
+msgstr "No generators at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No generators yet."
+msgstr "No generators yet."
+
 #: src/features/networks/constraints-card.tsx
 msgid "No global constraints."
 msgstr "No global constraints."
@@ -1869,9 +3457,42 @@ msgstr "No global constraints."
 msgid "no header"
 msgstr "no header"
 
+#: src/features/map/map-table.tsx
+msgid "No lines at {filter} bus."
+msgstr "No lines at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No lines yet."
+msgstr "No lines yet."
+
+#: src/features/map/map-table.tsx
+msgid "No links at {filter} bus."
+msgstr "No links at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No links yet."
+msgstr "No links yet."
+
+#: src/features/map/map-table.tsx
+msgid "No loads at {filter} bus."
+msgstr "No loads at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No loads yet."
+msgstr "No loads yet."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "no longer in {on}"
+msgstr "no longer in {on}"
+
 #: src/components/data-grid/locale-text.ts
 msgid "No matching rows"
 msgstr "No matching rows"
+
+#: src/features/component-panel/panel-control.tsx
+#: src/features/components/reference-editor.tsx
+msgid "No name matches."
+msgstr "No name matches."
 
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/project-page.tsx
@@ -1879,15 +3500,26 @@ msgid "No networks found"
 msgstr "No networks found"
 
 #. placeholder {0}: query.trim()
-#. placeholder {0}: search.trim()
-#: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
 msgid "No networks match “{0}”"
 msgstr "No networks match “{0}”"
 
+#: src/features/networks/copy-network-panel.tsx
+msgid "No networks match “{query}”"
+msgstr "No networks match “{query}”"
+
+#: src/features/networks/copy-network-panel.tsx
+msgid "No networks to copy yet."
+msgstr "No networks to copy yet."
+
 #: src/features/networks/networks-page.tsx
 msgid "No networks yet"
 msgstr "No networks yet"
+
+#. placeholder {0}: query.trim()
+#: src/features/component-panel/grouped-fields.tsx
+msgid "No other field matches “{0}”."
+msgstr "No other field matches “{0}”."
 
 #: src/features/projects/projects-page.tsx
 msgid "No projects found"
@@ -1906,6 +3538,10 @@ msgstr "No projects yet"
 msgid "no repeats"
 msgstr "no repeats"
 
+#: src/features/palette/command-palette.tsx
+msgid "No results found."
+msgstr "No results found."
+
 #: src/components/data-grid/locale-text.ts
 msgid "No rows to show"
 msgstr "No rows to show"
@@ -1914,14 +3550,47 @@ msgstr "No rows to show"
 msgid "No snapshot matches."
 msgstr "No snapshot matches."
 
+#: src/features/map/map-table.tsx
+msgid "No storage units at {filter} bus."
+msgstr "No storage units at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No storage units yet."
+msgstr "No storage units yet."
+
+#: src/features/map/map-table.tsx
+msgid "No stores at {filter} bus."
+msgstr "No stores at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No stores yet."
+msgstr "No stores yet."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."
+
+#: src/features/map/map-table.tsx
+msgid "No transformers at {filter} bus."
+msgstr "No transformers at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No transformers yet."
+msgstr "No transformers yet."
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
 msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "node"
+msgstr "node"
+
+#: src/features/networks/utils.ts
+msgid "Node"
+msgstr "Node"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -1932,6 +3601,10 @@ msgstr "nodes"
 #: src/features/networks/utils.ts
 msgid "Nodes"
 msgstr "Nodes"
+
+#: src/features/component-panel/panel-control.tsx
+msgid "none"
+msgstr "none"
 
 #: src/features/history/use-section-text.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -1955,17 +3628,46 @@ msgstr "Not picked"
 msgid "Not run"
 msgstr "Not run"
 
+#: src/features/component-panel/panel-control.tsx
 #: src/features/networks/network-facts.tsx
 msgid "Not set"
 msgstr "Not set"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "Not started"
 msgstr "Not started"
 
 #: src/components/data-grid/locale-text.ts
 msgid "not ticked"
 msgstr "not ticked"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Not written"
+msgstr "Not written"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Nothing changed, but this browser kept the old draft. Discard it if it comes back."
+msgstr "Nothing changed, but this browser kept the old draft. Discard it if it comes back."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Nothing changed."
+msgstr "Nothing changed."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Nothing is left to save."
+msgstr "Nothing is left to save."
+
+#: src/features/components/import-dialog.tsx
+msgid "Nothing to import"
+msgstr "Nothing to import"
+
+#: src/features/components/import-dialog.tsx
+msgid "Nothing to import. The file matches the table."
+msgstr "Nothing to import. The file matches the table."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Nothing was saved. Your draft is kept."
+msgstr "Nothing was saved. Your draft is kept."
 
 #: src/features/networks/overview-header.tsx
 msgid "Now reads: {reads}"
@@ -1996,16 +3698,30 @@ msgstr "on"
 msgid "On"
 msgstr "On"
 
+#: src/features/map/map-legend.tsx
+msgid "On the map"
+msgstr "On the map"
+
 #: src/features/history/compare-versions.tsx
 msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
+
+#: src/features/map/show-on-map.tsx
+msgid "Only"
+msgstr "Only"
+
+#: src/features/map/show-on-map.tsx
+msgid "Only {label}"
+msgstr "Only {label}"
 
 #: src/features/components/components-page.tsx
 msgid "Only {onlyCount} {lower}"
 msgstr "Only {onlyCount} {lower}"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 #: src/features/networks/quick-look.tsx
+#: src/features/palette/command-palette.tsx
 msgid "Open"
 msgstr "Open"
 
@@ -2033,6 +3749,15 @@ msgstr "Open history"
 msgid "Open History"
 msgstr "Open History"
 
+#: src/features/map/map-table.tsx
+msgid "Open in Components"
+msgstr "Open in Components"
+
+#: src/features/map/map-menu.tsx
+#: src/features/map/map-table.tsx
+msgid "Open in inspector"
+msgstr "Open in inspector"
+
 #: src/features/networks/networks-table.tsx
 msgid "Open lines"
 msgstr "Open lines"
@@ -2046,6 +3771,10 @@ msgstr "Open map"
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
 
+#: src/features/map/map-menu.tsx
+msgid "Open row in Components"
+msgstr "Open row in Components"
+
 #: src/features/history/compare-table.tsx
 #: src/features/networks/constraints-card.tsx
 msgid "Open table"
@@ -2055,9 +3784,30 @@ msgstr "Open table"
 msgid "Open table for {label}"
 msgstr "Open table for {label}"
 
+#: src/features/networks/network-card.tsx
+msgid "Open the map"
+msgstr "Open the map"
+
+#: src/features/components/results-banner.tsx
+msgid "Open v{solvedNumber}"
+msgstr "Open v{solvedNumber}"
+
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Operation"
 msgstr "Operation"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Opex"
+msgstr "Opex"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Optimal capacity"
+msgstr "Optimal capacity"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Optimal energy capacity"
+msgstr "Optimal energy capacity"
 
 #: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
@@ -2071,10 +3821,15 @@ msgstr "Option value {number}"
 msgid "OR"
 msgstr "OR"
 
+#: src/features/component-panel/grouped-fields.tsx
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
 msgid "Other"
 msgstr "Other"
+
+#: src/features/palette/command-palette.tsx
+msgid "Other projects"
+msgstr "Other projects"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "over the {limit} limit"
@@ -2096,6 +3851,10 @@ msgstr "Page not found"
 msgid "Pagination"
 msgstr "Pagination"
 
+#: src/components/data-grid/range-menu.tsx
+msgid "Paste"
+msgstr "Paste"
+
 #: src/features/history/compare-versions.tsx
 msgid "Pick again"
 msgstr "Pick again"
@@ -2111,6 +3870,14 @@ msgstr "Pick two"
 #: src/features/history/compare-versions.tsx
 msgid "Pick two versions to compare"
 msgstr "Pick two versions to compare"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Point these at a component your draft keeps to save."
+msgstr "Point these at a component your draft keeps to save."
+
+#: src/features/map/map-tooltip.tsx
+msgid "Power"
+msgstr "Power"
 
 #: src/features/history/compare-table.tsx
 msgid "Present"
@@ -2135,6 +3902,19 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/features/components/import-dialog.tsx
+msgid "Problems"
+msgstr "Problems"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "process"
+msgstr "process"
+
+#: src/features/networks/utils.ts
+msgid "Process"
+msgstr "Process"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2168,6 +3948,7 @@ msgid "Project name"
 msgstr "Project name"
 
 #: src/features/home/recent-projects.tsx
+#: src/features/palette/command-palette.tsx
 #: src/features/projects/projects-page.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/shell/crumbs.tsx
@@ -2175,6 +3956,10 @@ msgstr "Project name"
 #: src/features/shell/workspace-tabs.tsx
 msgid "Projects"
 msgstr "Projects"
+
+#: src/features/networks/import-network-panel.tsx
+msgid "PyPSA netCDF (.nc)"
+msgstr "PyPSA netCDF (.nc)"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "quarterly"
@@ -2184,7 +3969,7 @@ msgstr "quarterly"
 msgid "Quarterly"
 msgstr "Quarterly"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 #: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Queued"
@@ -2201,7 +3986,52 @@ msgstr "Quick look"
 msgid "Quick look at {0}"
 msgstr "Quick look at {0}"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/map/map-tooltip.tsx
+msgid "Rating"
+msgstr "Rating"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Re-applied on {on}"
+msgstr "Re-applied on {on}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Re-apply on {on}"
+msgstr "Re-apply on {on}"
+
+#: src/features/shell/crumbs.tsx
+msgid "Re-apply on the new version"
+msgstr "Re-apply on the new version"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Re-apply on the new version…"
+msgstr "Re-apply on the new version…"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Re-apply on v{now}…"
+msgstr "Re-apply on v{now}…"
+
+#: src/features/shell/crumbs.tsx
+msgid "Re-apply on v{number}"
+msgstr "Re-apply on v{number}"
+
+#: src/features/shell/crumbs.tsx
+msgid "Re-apply them on the newer version, or discard them."
+msgstr "Re-apply them on the newer version, or discard them."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Re-apply your changes on {on}"
+msgstr "Re-apply your changes on {on}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Re-applying replays them on {on}; where both changed the same field, yours wins."
+msgstr "Re-applying replays them on {on}; where both changed the same field, yours wins."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Reading the {kinds} names…"
+msgstr "Reading the {kinds} names…"
+
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Reading the file"
 msgstr "Reading the file"
 
@@ -2209,6 +4039,11 @@ msgstr "Reading the file"
 msgid "Reading the file."
 msgstr "Reading the file."
 
+#: src/features/components/use-delete-components.ts
+msgid "Reading what refers to {label}…"
+msgstr "Reading what refers to {label}…"
+
+#: src/features/palette/command-palette.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Recent"
 msgstr "Recent"
@@ -2217,20 +4052,43 @@ msgstr "Recent"
 msgid "Recent runs"
 msgstr "Recent runs"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "References to deleted components"
+msgstr "References to deleted components"
+
+#: src/features/components/delete-dialog.tsx
+msgid "refers to {name}"
+msgstr "refers to {name}"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Refused changes"
+msgstr "Refused changes"
+
+#. placeholder {0}: refusal.message
+#: src/features/components/component-grid.tsx
+msgid "Refused: {0}"
+msgstr "Refused: {0}"
+
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
 msgid "Reload"
 msgstr "Reload"
 
+#: src/features/component-panel/names-field.tsx
+msgid "Remove name {number}"
+msgstr "Remove name {number}"
+
 #: src/features/runs/option-rows.tsx
 msgid "Remove option {number}"
 msgstr "Remove option {number}"
 
+#: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
 msgid "Removed"
 msgstr "Removed"
 
 #: src/components/rename-dialog.tsx
+#: src/features/components/import-dialog.tsx
 msgid "Rename"
 msgstr "Rename"
 
@@ -2248,27 +4106,61 @@ msgstr "Rename project"
 msgid "Rename…"
 msgstr "Rename…"
 
+#. placeholder {0}: row.fileName
+#: src/features/components/import-dialog.tsx
+msgid "Renamed from {0}"
+msgstr "Renamed from {0}"
+
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-menu.tsx
 msgid "Renamed to {to}"
 msgstr "Renamed to {to}"
+
+#: src/features/networks/import-network-panel.tsx
+msgid "Replace"
+msgstr "Replace"
 
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
 msgid "Report a bug"
 msgstr "Report a bug"
 
+#: src/features/component-panel/grouped-fields.tsx
 #: src/features/components/column-chooser.tsx
 msgid "Required"
 msgstr "Required"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Required fields left empty"
+msgstr "Required fields left empty"
+
+#: src/features/map/show-on-map.tsx
+msgid "Reset"
+msgstr "Reset"
 
 #: src/features/components/column-chooser.tsx
 msgid "Reset column widths"
 msgstr "Reset column widths"
 
+#: src/features/components/utils.ts
+msgid "Reset to default"
+msgstr "Reset to default"
+
+#: src/features/components/utils.ts
+msgid "Reset to default ({shown})"
+msgstr "Reset to default ({shown})"
+
+#: src/features/map/map-pane.tsx
+msgid "Resize table"
+msgstr "Resize table"
+
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
+
+#: src/features/components/row-menu.tsx
+msgid "Restore row"
+msgstr "Restore row"
 
 #: src/features/shell/restore-version.tsx
 msgid "Restore this version…"
@@ -2282,14 +4174,38 @@ msgstr "Restore v{from}?"
 msgid "restored from {from}"
 msgstr "restored from {from}"
 
+#: src/features/component-panel/use-group-names.ts
+#: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
+#: src/ui/command.tsx
 msgid "Results"
 msgstr "Results"
 
+#: src/features/components/results-banner.tsx
+msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} has not been solved."
+msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} has not been solved."
+
+#: src/features/components/results-banner.tsx
+msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
+msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
+
+#: src/features/map/map-status.tsx
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
 msgstr "Retry"
+
+#: src/features/map/map-status.tsx
+msgid "Retry the map refresh"
+msgstr "Retry the map refresh"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Revenue"
+msgstr "Revenue"
+
+#: src/features/components/component-grid.tsx
+msgid "Revert {label} of {component}"
+msgstr "Revert {label} of {component}"
 
 #. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts
@@ -2305,6 +4221,18 @@ msgstr "Row {0} holds a character that cannot be stored."
 msgid "Row {now} repeats {label} from row {before}."
 msgstr "Row {now} repeats {label} from row {before}."
 
+#: src/features/components/import-dialog.tsx
+msgid "Row {number}"
+msgstr "Row {number}"
+
+#: src/features/components/import-dialog.tsx
+msgid "Row {number} · {name}"
+msgstr "Row {number} · {name}"
+
+#: src/features/components/import-dialog.tsx
+msgid "Row {number} · {name} · {value}"
+msgstr "Row {number} · {name} · {value}"
+
 #: src/lib/csv.ts
 msgid "Row {number} could not be read."
 msgstr "Row {number} could not be read."
@@ -2316,6 +4244,14 @@ msgstr "Row {number}: a quoted value has text after its closing quote."
 #: src/lib/csv.ts
 msgid "Row {number}: a quoted value is not closed."
 msgstr "Row {number}: a quoted value is not closed."
+
+#: src/features/map/map-table.tsx
+msgid "Row actions"
+msgstr "Row actions"
+
+#: src/features/components/import-dialog.tsx
+msgid "Rows to import"
+msgstr "Rows to import"
 
 #. placeholder {0}: shortId(repeated.id)
 #: src/features/runs/solve-form.tsx
@@ -2332,11 +4268,45 @@ msgstr "Running"
 msgid "Save a change or solve it to compare."
 msgstr "Save a change or solve it to compare."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Save a new version"
+msgstr "Save a new version"
+
+#: src/features/drafts/save-version-dialog.tsx
+#: src/features/runs/run-controls.tsx
+#: src/features/runs/solve-form.tsx
+msgid "Save and solve"
+msgstr "Save and solve"
+
+#: src/features/runs/solve-form.tsx
+msgid "Save only"
+msgstr "Save only"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Save time axis"
 msgstr "Save time axis"
 
+#. placeholder {0}: i18n.number(next + 1)
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Save v{0}"
+msgstr "Save v{0}"
+
+#: src/features/drafts/save-version-dialog.tsx
+#: src/features/runs/run-controls.tsx
+msgid "Save version"
+msgstr "Save version"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Saved a new version"
+msgstr "Saved a new version"
+
+#: src/features/component-panel/panel-header.tsx
+msgid "Saved as {savedAs}"
+msgstr "Saved as {savedAs}"
+
+#. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(restored.version_number)
+#: src/features/drafts/save-version-dialog.tsx
 #: src/features/shell/restore-version.tsx
 msgid "Saved v{0}"
 msgstr "Saved v{0}"
@@ -2345,16 +4315,34 @@ msgstr "Saved v{0}"
 msgid "Saves a new version. The network will need to be run again."
 msgstr "Saves a new version. The network will need to be run again."
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Saving components"
 msgstr "Saving components"
+
+#: src/features/components/import-dialog.tsx
+msgid "Saving will warn"
+msgstr "Saving will warn"
+
+#: src/features/palette/search-pill.tsx
+#: src/ui/command.tsx
+msgid "Search"
+msgstr "Search"
+
+#: src/features/map/map-legend.tsx
+msgid "Search carriers"
+msgstr "Search carriers"
 
 #: src/features/components/column-chooser.tsx
 msgid "Search columns"
 msgstr "Search columns"
 
+#: src/features/palette/command-palette.tsx
+msgid "Search failed. Keep typing to retry."
+msgstr "Search failed. Keep typing to retry."
+
 #: src/components/search-box.tsx
-#: src/features/networks/copy-network-picker.tsx
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
 msgstr "Search networks"
@@ -2364,6 +4352,42 @@ msgstr "Search networks"
 msgid "Search projects"
 msgstr "Search projects"
 
+#: src/features/palette/command-palette.tsx
+msgid "Search…"
+msgstr "Search…"
+
+#: src/features/map/map-menu.tsx
+msgid "Select bus"
+msgstr "Select bus"
+
+#: src/features/map/map-menu.tsx
+msgid "Select generator"
+msgstr "Select generator"
+
+#: src/features/map/map-menu.tsx
+msgid "Select line"
+msgstr "Select line"
+
+#: src/features/map/map-menu.tsx
+msgid "Select link"
+msgstr "Select link"
+
+#: src/features/map/map-menu.tsx
+msgid "Select load"
+msgstr "Select load"
+
+#: src/features/map/map-menu.tsx
+msgid "Select storage unit"
+msgstr "Select storage unit"
+
+#: src/features/map/map-menu.tsx
+msgid "Select store"
+msgstr "Select store"
+
+#: src/features/map/map-menu.tsx
+msgid "Select transformer"
+msgstr "Select transformer"
+
 #: src/components/selection-bar.tsx
 msgid "Selected"
 msgstr "Selected"
@@ -2372,6 +4396,14 @@ msgstr "Selected"
 #: src/features/shell/help-menu.tsx
 msgid "Send feedback"
 msgstr "Send feedback"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Separate values"
+msgstr "Separate values"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Separate values for {display}"
+msgstr "Separate values for {display}"
 
 #: src/features/history/compare-table.tsx
 msgid "Series"
@@ -2385,6 +4417,16 @@ msgstr "Series added"
 msgid "Series are compared by length, not by value."
 msgstr "Series are compared by length, not by value."
 
+#. placeholder {0}: listOf(heldSeries)
+#: src/features/component-panel/form-panel.tsx
+msgid "Series are not copied: {0}."
+msgstr "Series are not copied: {0}."
+
+#. placeholder {0}: listOf(heldSeries)
+#: src/features/component-panel/form-panel.tsx
+msgid "Series are not edited here: {0}."
+msgstr "Series are not edited here: {0}."
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Series in the way"
 msgstr "Series in the way"
@@ -2393,9 +4435,38 @@ msgstr "Series in the way"
 msgid "Series removed"
 msgstr "Series removed"
 
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "Series to discard"
+msgstr "Series to discard"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Series to re-apply"
+msgstr "Series to re-apply"
+
+#: src/features/components/set-cells-dialog.tsx
+msgid "Set"
+msgstr "Set"
+
+#: src/features/components/set-cells-dialog.tsx
+msgid "Set selected cells"
+msgstr "Set selected cells"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Set selected cells…"
+msgstr "Set selected cells…"
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Set weightings"
 msgstr "Set weightings"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "shape"
+msgstr "shape"
+
+#: src/features/networks/utils.ts
+msgid "Shape"
+msgstr "Shape"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2405,6 +4476,14 @@ msgstr "shapes"
 #: src/features/networks/utils.ts
 msgid "Shapes"
 msgstr "Shapes"
+
+#: src/features/networks/new-network-dialog.tsx
+msgid "Show"
+msgstr "Show"
+
+#: src/features/components/import-dialog.tsx
+msgid "Show {more} more"
+msgstr "Show {more} more"
 
 #: src/features/components/column-chooser.tsx
 msgid "Show {name}"
@@ -2417,6 +4496,11 @@ msgstr "Show {name} (required)"
 #: src/features/components/type-switcher.tsx
 msgid "Show advanced types"
 msgstr "Show advanced types"
+
+#. placeholder {0}: i18n.number(carriers.length)
+#: src/features/map/map-legend.tsx
+msgid "Show all {0}"
+msgstr "Show all {0}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Show all {label} columns"
@@ -2434,13 +4518,43 @@ msgstr "Show components list"
 msgid "Show every row"
 msgstr "Show every row"
 
+#: src/features/map/map-legend.tsx
 #: src/features/networks/network-facts.tsx
 msgid "Show fewer"
 msgstr "Show fewer"
 
+#: src/features/map/map-menu.tsx
+msgid "Show in table"
+msgstr "Show in table"
+
 #: src/features/components/column-chooser.tsx
 msgid "Show Name (required)"
 msgstr "Show Name (required)"
+
+#: src/features/map/show-on-map.tsx
+msgid "Show on map"
+msgstr "Show on map"
+
+#: src/features/map/show-on-map.tsx
+msgid "Show on the map"
+msgstr "Show on the map"
+
+#: src/features/map/map-table.tsx
+msgid "Show table"
+msgstr "Show table"
+
+#: src/features/components/import-dialog.tsx
+msgid "Showing {shown} of {of}"
+msgstr "Showing {shown} of {of}"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "shunt impedance"
+msgstr "shunt impedance"
+
+#: src/features/networks/utils.ts
+msgid "Shunt impedance"
+msgstr "Shunt impedance"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2451,9 +4565,25 @@ msgstr "shunt impedances"
 msgid "Shunt impedances"
 msgstr "Shunt impedances"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Shut-down opex"
+msgstr "Shut-down opex"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Single value"
+msgstr "Single value"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Single value for {display}"
+msgstr "Single value for {display}"
+
+#: src/features/components/import-dialog.tsx
+msgid "Skip"
+msgstr "Skip"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Slice to a range"
@@ -2487,6 +4617,10 @@ msgstr "Solve {name}?"
 msgid "Solve cancelled."
 msgstr "Solve cancelled."
 
+#: src/features/runs/solve-form.tsx
+msgid "Solve options"
+msgstr "Solve options"
+
 #: src/components/data-grid/locale-text.ts
 msgid "some ticked"
 msgstr "some ticked"
@@ -2495,30 +4629,81 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/components/use-range-writes.tsx
+msgid "Space"
+msgstr "Space"
+
+#: src/features/map/map-controls.tsx
+msgid "Split"
+msgstr "Split"
+
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "SPORES"
 msgstr "SPORES"
+
+#: src/features/shell/crumbs.tsx
+msgid "Stale"
+msgstr "Stale"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Stale draft"
+msgstr "Stale draft"
+
+#: src/features/shell/crumbs.tsx
+msgid "Stale draft, open versions"
+msgstr "Stale draft, open versions"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Stale draft."
+msgstr "Stale draft."
 
 #: src/features/history/compare-table.tsx
 msgid "Start"
 msgstr "Start"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Start-up opex"
+msgstr "Start-up opex"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Starts"
 msgstr "Starts"
+
+#: src/features/components/column-chooser.tsx
+#: src/features/components/component-grid.tsx
+msgid "Statistics"
+msgstr "Statistics"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Step"
 msgstr "Step"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-tray.tsx
+msgid "Stop following"
+msgstr "Stop following"
+
+#: src/features/networks/import-network-panel.tsx
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
 msgid "Storage"
 msgstr "Storage"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "storage unit"
+msgstr "storage unit"
+
+#: src/features/component-panel/use-type-name.ts
+#: src/features/map/map-legend.tsx
+#: src/features/map/map-tooltip.tsx
+#: src/features/networks/utils.ts
+msgid "Storage unit"
+msgstr "Storage unit"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2528,6 +4713,26 @@ msgstr "storage units"
 #: src/features/networks/utils.ts
 msgid "Storage units"
 msgstr "Storage units"
+
+#: src/features/map/map-legend.tsx
+msgid "Storage units at their bus"
+msgstr "Storage units at their bus"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "store"
+msgstr "store"
+
+#: src/features/networks/utils.ts
+msgid "Store"
+msgstr "Store"
+
+#: src/features/component-panel/use-type-name.ts
+#: src/features/map/map-legend.tsx
+#: src/features/map/map-tooltip.tsx
+msgctxt "component type"
+msgid "Store"
+msgstr "Store"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2543,6 +4748,10 @@ msgctxt "snapshot weighting"
 msgid "Stores"
 msgstr "Stores"
 
+#: src/features/map/map-legend.tsx
+msgid "Stores at their bus"
+msgstr "Stores at their bus"
+
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
@@ -2552,6 +4761,10 @@ msgstr "Succeeded"
 #: src/features/shell/help-menu.tsx
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Supply"
+msgstr "Supply"
 
 #: src/features/components/type-list.tsx
 msgid "Supply and demand"
@@ -2568,6 +4781,24 @@ msgstr "System"
 #: src/features/projects/projects-page.tsx
 msgid "Table"
 msgstr "Table"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "tech"
+msgstr "tech"
+
+#: src/features/networks/utils.ts
+msgid "Tech"
+msgstr "Tech"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "tech node"
+msgstr "tech node"
+
+#: src/features/networks/utils.ts
+msgid "Tech node"
+msgstr "Tech node"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2591,6 +4822,14 @@ msgstr "techs"
 msgid "Techs"
 msgstr "Techs"
 
+#: src/features/components/utils.ts
+msgid "That number is too large to keep exactly."
+msgstr "That number is too large to keep exactly."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "The {kinds} names could not be read."
+msgstr "The {kinds} names could not be read."
+
 #: src/features/networks/utils.ts
 msgid "The axis needs at least 2 snapshots to set weightings from their spacing."
 msgstr "The axis needs at least 2 snapshots to set weightings from their spacing."
@@ -2598,6 +4837,14 @@ msgstr "The axis needs at least 2 snapshots to set weightings from their spacing
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The axis would pass the year 9999."
 msgstr "The axis would pass the year 9999."
+
+#: src/components/data-grid/data-grid.tsx
+msgid "The cells shown changed before the clipboard was read. Paste again."
+msgstr "The cells shown changed before the clipboard was read. Paste again."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "The change to {shown} was not applied."
+msgstr "The change to {shown} was not applied."
 
 #: src/features/history/compare-versions.tsx
 msgid "The comparison could not be read."
@@ -2607,6 +4854,66 @@ msgstr "The comparison could not be read."
 msgid "The component types could not be read."
 msgstr "The component types could not be read."
 
+#: src/features/components/use-type-edit-scope.ts
+msgid "The components that name it could not be read."
+msgstr "The components that name it could not be read."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The components the draft changes could not be read."
+msgstr "The components the draft changes could not be read."
+
+#: src/features/networks/copy-network-panel.tsx
+msgid "The copy keeps the source’s framework and time axis."
+msgstr "The copy keeps the source’s framework and time axis."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The delete goes to your draft. Undo brings it back."
+msgstr "The delete goes to your draft. Undo brings it back."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The delete goes to your draft. Undo or Discard brings it back."
+msgstr "The delete goes to your draft. Undo or Discard brings it back."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The deletes go to your draft. Undo brings them back."
+msgstr "The deletes go to your draft. Undo brings them back."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The deletes go to your draft. Undo or Discard brings them back."
+msgstr "The deletes go to your draft. Undo or Discard brings them back."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "The draft changed before this was added, so nothing was added."
+msgstr "The draft changed before this was added, so nothing was added."
+
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "The draft could not be discarded. It is still in this browser."
+msgstr "The draft could not be discarded. It is still in this browser."
+
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "The draft has changed. Check the changes, then discard again."
+msgstr "The draft has changed. Check the changes, then discard again."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "The draft kept changing while the components that name it were read."
+msgstr "The draft kept changing while the components that name it were read."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "The draft moved to another version while the components that name it were read."
+msgstr "The draft moved to another version while the components that name it were read."
+
+#: src/features/components/use-delete-components.ts
+msgid "The draft moved to another version while the delete was read. Delete again."
+msgstr "The draft moved to another version while the delete was read. Delete again."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The draft was not cleared."
+msgstr "The draft was not cleared."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "The draft was saved, discarded or replaced while the components that name it were read."
+msgstr "The draft was saved, discarded or replaced while the components that name it were read."
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
 msgstr "The end date is before the start."
@@ -2615,34 +4922,92 @@ msgstr "The end date is before the start."
 msgid "The end is before the start."
 msgstr "The end is before the start."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The fields of the components the draft adds could not be read."
+msgstr "The fields of the components the draft adds could not be read."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "The file could not be read."
 msgstr "The file could not be read."
+
+#: src/features/components/import-dialog.tsx
+msgid "The file has {count} columns. An import takes at most {most}."
+msgstr "The file has {count} columns. An import takes at most {most}."
+
+#: src/features/components/import-dialog.tsx
+msgid "The file has {count} rows. An import takes at most {most}."
+msgstr "The file has {count} rows. An import takes at most {most}."
+
+#: src/features/components/import-dialog.tsx
+msgid "The file has no name column."
+msgstr "The file has no name column."
 
 #: src/lib/csv.ts
 msgid "The file holds no labels."
 msgstr "The file holds no labels."
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "The file is larger than 1 GiB, the most the server takes."
 msgstr "The file is larger than 1 GiB, the most the server takes."
+
+#: src/features/components/import-dialog.tsx
+msgid "The file is larger than 5 MB, the most an import takes."
+msgstr "The file is larger than 5 MB, the most an import takes."
 
 #. placeholder {0}: i18n.number(MAX_TIMESTEPS)
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "The file is over {megabytes} MB; at most {0} rows."
 msgstr "The file is over {megabytes} MB; at most {0} rows."
 
+#: src/features/components/import-dialog.tsx
+msgid "The file needs a header row and at least one row of values."
+msgstr "The file needs a header row and at least one row of values."
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "The import failed."
 msgstr "The import failed."
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/map/map-status.tsx
+msgid "The map didn't refresh"
+msgstr "The map didn't refresh"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "The map shows the saved version until you save."
+msgstr "The map shows the saved version until you save."
+
+#: src/features/components/use-delete-components.ts
+msgid "The network moved to another version while the delete was read. Delete again."
+msgstr "The network moved to another version while the delete was read. Delete again."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "the new version"
+msgstr "the new version"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "The new version was saved after your draft started."
+msgstr "The new version was saved after your draft started."
+
+#: src/features/component-panel/names-field.tsx
+msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
+msgstr "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
+
+#: src/features/drafts/discard-draft-dialog.tsx
+msgid "The saved version stays as it is."
+msgstr "The saved version stays as it is."
+
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/use-import-failure-action.ts
 msgid "The server did not take the file. Try again."
 msgstr "The server did not take the file. Try again."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "The server said your draft is out of date, but {on} is still the latest version."
+msgstr "The server said your draft is out of date, but {on} is still the latest version."
 
 #: src/features/networks/utils.ts
 msgid "The snapshots must be dates and times to set weightings from their spacing."
@@ -2660,6 +5025,18 @@ msgstr "The solve had finished, so it was not cancelled."
 msgid "The solve is writing its results, so it was not cancelled."
 msgstr "The solve is writing its results, so it was not cancelled."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The version saved, but this browser kept the old draft. Discard it if it comes back."
+msgstr "The version saved, but this browser kept the old draft. Discard it if it comes back."
+
+#: src/features/runs/solve-form.tsx
+msgid "The version was saved, but {name} now has a newer version, so nothing was solved."
+msgstr "The version was saved, but {name} now has a newer version, so nothing was solved."
+
+#: src/features/runs/solve-form.tsx
+msgid "The version was saved, but whether the solve started could not be confirmed."
+msgstr "The version was saved, but whether the solve started could not be confirmed."
+
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Their {networks, plural, one {# network is} other {# networks are}} deleted with them, with every version. This cannot be undone."
 msgstr "Their {networks, plural, one {# network is} other {# networks are}} deleted with them, with every version. This cannot be undone."
@@ -2668,9 +5045,33 @@ msgstr "Their {networks, plural, one {# network is} other {# networks are}} dele
 msgid "Theme"
 msgstr "Theme"
 
+#: src/features/components/use-delete-components.ts
+msgid "these components"
+msgstr "these components"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
+msgstr "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
+
 #: src/features/history/compare-table.tsx
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
+
+#: src/features/drafts/move-on-rename.ts
+msgid "This browser would not move your draft of {network} to {to}."
+msgstr "This browser would not move your draft of {network} to {to}."
+
+#: src/features/drafts/move-on-rename.ts
+msgid "This browser would not move your draft to {to}."
+msgstr "This browser would not move your draft to {to}."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "This browser would not store the re-applied draft."
+msgstr "This browser would not store the re-applied draft."
+
+#: src/features/drafts/store.ts
+msgid "This browser would not store your draft."
+msgstr "This browser would not store your draft."
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "This cannot be undone."
@@ -2688,6 +5089,18 @@ msgstr "This cannot be undone. The project and its description are removed."
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
+#: src/features/map/map-status.tsx
+msgid "This device can't draw the map"
+msgstr "This device can't draw the map"
+
+#: src/features/drafts/store.ts
+msgid "This draft holds over {cap} values."
+msgstr "This draft holds over {cap} values."
+
+#: src/features/map/map-page.tsx
+msgid "This network has no buses"
+msgstr "This network has no buses"
+
 #: src/features/history/compare-versions.tsx
 msgid "This network has one version"
 msgstr "This network has one version"
@@ -2696,11 +5109,16 @@ msgstr "This network has one version"
 msgid "This network no longer exists."
 msgstr "This network no longer exists."
 
+#: src/features/map/map-page.tsx
+#: src/features/networks/network-card.tsx
+msgid "This network's buses have no coordinates"
+msgstr "This network's buses have no coordinates"
+
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"
 msgstr "This row cannot be ticked"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "This server does not import {framework} files."
 msgstr "This server does not import {framework} files."
 
@@ -2709,10 +5127,15 @@ msgstr "This server does not import {framework} files."
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
+#: src/features/components/use-range-writes.tsx
+msgid "Tick"
+msgstr "Tick"
+
 #: src/components/data-grid/locale-text.ts
 msgid "ticked"
 msgstr "ticked"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Time"
 msgstr "Time"
@@ -2730,6 +5153,10 @@ msgstr "Time axis saved"
 msgid "Time axis sliced"
 msgstr "Time axis sliced"
 
+#: src/features/component-panel/panel-control.tsx
+msgid "Time series"
+msgstr "Time series"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Timestep labels"
 msgstr "Timestep labels"
@@ -2738,6 +5165,10 @@ msgstr "Timestep labels"
 msgid "Timestep labels file"
 msgstr "Timestep labels file"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Title"
+msgstr "Title"
+
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
@@ -2745,6 +5176,30 @@ msgstr "To"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "To (inclusive)"
 msgstr "To (inclusive)"
+
+#: src/features/map/map-canvas.tsx
+msgid "Toggle attribution"
+msgstr "Toggle attribution"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "transformer"
+msgstr "transformer"
+
+#: src/features/component-panel/use-type-name.ts
+#: src/features/map/map-legend.tsx
+#: src/features/networks/utils.ts
+msgid "Transformer"
+msgstr "Transformer"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "transformer type"
+msgstr "transformer type"
+
+#: src/features/networks/utils.ts
+msgid "Transformer type"
+msgstr "Transformer type"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2764,11 +5219,19 @@ msgstr "transformers"
 msgid "Transformers"
 msgstr "Transformers"
 
+#: src/features/map/map-legend.tsx
+msgid "Transformers between voltage levels"
+msgstr "Transformers between voltage levels"
+
+#: src/features/components/import-dialog.tsx
+msgid "Trimmed"
+msgstr "Trimmed"
+
 #: src/features/history/compare-table.tsx
 msgid "true"
 msgstr "true"
 
-#: src/features/components/component-grid.tsx
+#: src/features/drafts/utils.ts
 msgid "True"
 msgstr "True"
 
@@ -2781,6 +5244,11 @@ msgstr "Try a different name, or start a new project."
 msgid "Try a different name."
 msgstr "Try a different name."
 
+#: src/features/component-panel/form-panel.tsx
+#: src/features/component-panel/panel-row.tsx
+#: src/features/drafts/discard-draft-dialog.tsx
+#: src/features/drafts/reapply-draft-dialog.tsx
+#: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/read-failed.tsx
 msgid "Try again"
 msgstr "Try again"
@@ -2790,17 +5258,51 @@ msgstr "Try again"
 msgid "Try again."
 msgstr "Try again."
 
+#: src/features/networks/use-import-failure-action.ts
+msgid "Try another file"
+msgstr "Try another file"
+
+#: src/features/map/map-status.tsx
+msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
+msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
+
+#: src/features/components/import-dialog.tsx
+msgid "Two columns are headed {header}."
+msgstr "Two columns are headed {header}."
+
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
 
+#: src/ui/command.tsx
+msgid "Type to search."
+msgstr "Type to search."
+
+#: src/features/components/use-range-writes.tsx
+msgid "Undo"
+msgstr "Undo"
+
+#: src/features/components/import-dialog.tsx
+msgid "Undo import"
+msgstr "Undo import"
+
+#: src/features/drafts/draft-header-controls.tsx
+msgid "Undo last edit"
+msgstr "Undo last edit"
+
+#: src/features/forms/field-help.tsx
 #: src/features/history/compare-table.tsx
 msgid "Unit"
 msgstr "Unit"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Unit commitment"
 msgstr "Unit commitment"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Untick"
+msgstr "Untick"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Until"
@@ -2815,6 +5317,10 @@ msgstr "until a date"
 msgid "Up to {0} rows"
 msgstr "Up to {0} rows"
 
+#: src/features/components/import-dialog.tsx
+msgid "Update"
+msgstr "Update"
+
 #: src/features/networks/networks-table.tsx
 #: src/features/projects/projects-table.tsx
 msgid "Updated"
@@ -2824,9 +5330,21 @@ msgstr "Updated"
 msgid "Updated {updated}"
 msgstr "Updated {updated}"
 
+#: src/features/components/components-page.tsx
+msgid "Updating…"
+msgstr "Updating…"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Upload CSV"
 msgstr "Upload CSV"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Use {suggestion}"
+msgstr "Use {suggestion}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Use {suggestion} for {entryName}"
+msgstr "Use {suggestion} for {entryName}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Use a length"
@@ -2835,6 +5353,7 @@ msgstr "Use a length"
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(shown.data.version_number)
 #. placeholder {0}: i18n.number(shown.version_number)
+#: src/features/drafts/use-stale-words.ts
 #: src/features/history/compare-versions.tsx
 #: src/features/history/version-panel.tsx
 #: src/features/networks/network-facts.tsx
@@ -2847,6 +5366,7 @@ msgstr "v{0}"
 #. placeholder {0}: i18n.number(version.version_number)
 #. placeholder {1}: shown.title
 #. placeholder {1}: version.title
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/network-facts.tsx
 msgid "v{0} · {1}"
@@ -2854,6 +5374,7 @@ msgstr "v{0} · {1}"
 
 #. placeholder {0}: i18n.number(version.version_number)
 #. placeholder {1}: version.title
+#: src/features/networks/copy-network-panel.tsx
 #: src/features/networks/make-copy-dialog.tsx
 msgid "v{0} · Current · {1}"
 msgstr "v{0} · Current · {1}"
@@ -2863,6 +5384,14 @@ msgstr "v{0} · Current · {1}"
 #: src/features/shell/restore-version.tsx
 msgid "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
 msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "v{now}"
+msgstr "v{now}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "v{now} was saved after your draft started."
+msgstr "v{now} was saved after your draft started."
 
 #: src/features/shell/crumbs.tsx
 msgid "v{number}"
@@ -2876,6 +5405,15 @@ msgstr "V{shown}"
 msgid "V{shown} · {title}"
 msgstr "V{shown} · {title}"
 
+#: src/features/shell/crumbs.tsx
+msgid "V{shown} · Draft · {short}"
+msgstr "V{shown} · Draft · {short}"
+
+#: src/features/shell/crumbs.tsx
+msgid "V{staleOn} · Stale"
+msgstr "V{staleOn} · Stale"
+
+#: src/features/components/set-cells-dialog.tsx
 #: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"
@@ -2889,12 +5427,20 @@ msgid "Version"
 msgstr "Version"
 
 #: src/features/shell/crumbs.tsx
+msgid "Version {shown}, draft with {changes}, open versions"
+msgstr "Version {shown}, draft with {changes}, open versions"
+
+#: src/features/shell/crumbs.tsx
 msgid "Version {shown}, open versions"
 msgstr "Version {shown}, open versions"
 
 #: src/features/shell/crumbs.tsx
 msgid "Version {shown}, read-only, open versions"
 msgstr "Version {shown}, read-only, open versions"
+
+#: src/features/shell/crumbs.tsx
+msgid "Version {staleOn}, stale draft, open versions"
+msgstr "Version {staleOn}, stale draft, open versions"
 
 #: src/features/history/version-panel.tsx
 #: src/features/networks/version-history.tsx
@@ -2904,6 +5450,10 @@ msgstr "Version history"
 #: src/features/networks/version-history.tsx
 msgid "version shown"
 msgstr "version shown"
+
+#: src/features/networks/copy-network-panel.tsx
+msgid "Version to copy"
+msgstr "Version to copy"
 
 #: src/features/history/version-panel.tsx
 #: src/features/networks/version-history.tsx
@@ -2929,7 +5479,16 @@ msgstr "viewing"
 msgid "Visualisation"
 msgstr "Visualisation"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/map/map-tooltip.tsx
+msgid "Voltage"
+msgstr "Voltage"
+
+#: src/features/components/components-page.tsx
+msgid "Wait for the table to load, then drop the file again."
+msgstr "Wait for the table to load, then drop the file again."
+
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Waiting"
 msgstr "Waiting"
 
@@ -2962,6 +5521,10 @@ msgstr "Weightings differ from the spacing."
 msgid "Weightings saved"
 msgstr "Weightings saved"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "What changed and why"
+msgstr "What changed and why"
+
 #: src/features/shell/feedback-form.tsx
 msgid "What happened, and what did you expect?"
 msgstr "What happened, and what did you expect?"
@@ -2978,6 +5541,22 @@ msgstr "What would you like to be able to do?"
 msgid "What's working, or what isn't?"
 msgstr "What's working, or what isn't?"
 
+#: src/features/runs/solve-form.tsx
+msgid "Whether the solve started could not be confirmed."
+msgstr "Whether the solve started could not be confirmed."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "With == the total is held at the constant for {warnedNames}; a cap needs <=."
+msgstr "With == the total is held at the constant for {warnedNames}; a cap needs <=."
+
+#: src/features/components/utils.ts
+msgid "With == the total is held at the constant; a cap needs <=."
+msgstr "With == the total is held at the constant; a cap needs <=."
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Withdrawal"
+msgstr "Withdrawal"
+
 #: src/features/home/recent-runs.tsx
 msgid "Workflow run"
 msgstr "Workflow run"
@@ -2985,6 +5564,10 @@ msgstr "Workflow run"
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"
 msgstr "Workspace"
+
+#: src/features/components/import-dialog.tsx
+msgid "Write the file's values over {other} already in the table"
+msgstr "Write the file's values over {other} already in the table"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"
@@ -2994,10 +5577,42 @@ msgstr "yearly"
 msgid "Yearly"
 msgstr "Yearly"
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-network-panel.tsx
 msgid "You can close this. The import carries on and you will be told when it is done."
 msgstr "You can close this. The import carries on and you will be told when it is done."
+
+#: src/features/drafts/use-stale-words.ts
+msgid "Your component edits sit on {componentsWere}."
+msgstr "Your component edits sit on {componentsWere}."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Your draft changed in another tab, so check it again."
+msgstr "Your draft changed in another tab, so check it again."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Your draft is as it was. Try again."
+msgstr "Your draft is as it was. Try again."
+
+#: src/features/components/column-chooser.tsx
+msgid "Your measures"
+msgstr "Your measures"
+
+#: src/features/drafts/use-stale-words.ts
+msgid "Your series edits sit on {seriesWere}."
+msgstr "Your series edits sit on {seriesWere}."
 
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
 msgstr "yyyy-mm-dd"
+
+#: src/features/map/map-menu.tsx
+msgid "Zoom here"
+msgstr "Zoom here"
+
+#: src/features/map/map-controls.tsx
+msgid "Zoom in"
+msgstr "Zoom in"
+
+#: src/features/map/map-controls.tsx
+msgid "Zoom out"
+msgstr "Zoom out"

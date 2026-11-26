@@ -9,7 +9,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from dbos import DBOS, WorkflowStatusString
@@ -27,11 +27,14 @@ _ENDED_WITHOUT_ITS_END = "its durable workflow ended before the run recorded its
 @dataclass
 class OutputSweep:
     """When the sweep of unused step outputs last ran, held across cycles because a cycle
-    runs far more often than the sweep. ``swept_at`` of 0 makes the first cycle sweep."""
+    runs far more often than the sweep. ``swept_at`` starts at the time the sweep is built, so
+    the first sweep comes one interval after launch: a process that stops soon after launch,
+    such as a notebook or the desktop app, then leaves no run marked deleted with its objects
+    still there."""
 
     interval_seconds: float
     step_output_seconds: float
-    swept_at: float = 0.0
+    swept_at: float = field(default_factory=time.time)
     thread: threading.Thread | None = None
 
     def is_due(self, now: float) -> bool:
