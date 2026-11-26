@@ -76,7 +76,7 @@ test("keeps every key it does not own, and removes an owned key set back to its 
 			http_server: { allowed_origins: ["http://example.org"] },
 		},
 		{
-			"durable.worker_concurrency": 2,
+			"durable.worker_concurrency": 1,
 			"compute.solve_memory_fraction": 0.8,
 			"telemetry.endpoint": "https://otel.example.org",
 		},
@@ -366,7 +366,7 @@ test("removes a hand-set solve limit when asked to use a share of memory", () =>
 	expect(written).toEqual({ compute: { memory_limit_bytes: GIB } });
 });
 
-test("writes no limit, and removes the key when a limit comes back", () => {
+test("writes no limit, and a limit coming back, even at the default", () => {
 	// Act
 	const unlimited = saved({}, { "compute.solve_memory_unlimited": true });
 	const limited = saved(
@@ -376,7 +376,7 @@ test("writes no limit, and removes the key when a limit comes back", () => {
 
 	// Assert
 	expect(unlimited).toEqual({ compute: { solve_memory_unlimited: true } });
-	expect(limited).toEqual({});
+	expect(limited).toEqual({ compute: { solve_memory_unlimited: false } });
 });
 
 test("turns file logging off with null, and back on by removing the key", () => {
@@ -426,6 +426,7 @@ test("reads the owned keys from the document, and the default for each it leaves
 	expect(settings).toEqual({
 		...DEFAULT_SETTINGS,
 		"durable.worker_concurrency": 4,
+		"compute.solve_memory_unlimited": false,
 		"logging.file.level": "DEBUG",
 	});
 });
@@ -604,7 +605,11 @@ test("refuses usage data with no endpoint, and a git path without version histor
 test("refuses solves at once that leave a solve less than 256 MiB", () => {
 	// Act
 	const errors = validateSettings(
-		{ ...DEFAULT_SETTINGS, "durable.worker_concurrency": 1 },
+		{
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 1,
+			"compute.solve_memory_unlimited": false,
+		},
 		{ cpus: 8, memoryBytes: 256 * MIB },
 	);
 
