@@ -1,0 +1,235 @@
+import axe from "axe-core";
+import { expect, test, vi } from "vitest";
+import {
+	Chart,
+	type ChartEntry,
+	type ChartProps,
+	type ChartWindow,
+} from "@/components/chart";
+import {
+	COUNT,
+	centre,
+	HEIGHT,
+	HOURS,
+	handles,
+	stubPlotRect,
+	WIDTH,
+	WIND,
+	Y,
+} from "@/components/chart/testing";
+import {
+	fireEvent,
+	renderWithQuery as render,
+	screen,
+	userEvent,
+	within,
+} from "@/test/render";
+
+const GAS: ChartEntry = {
+	label: "Gas",
+	colour: "#e8833a",
+	values: Array.from({ length: COUNT }, () => 5000),
+	negative: Array.from({ length: COUNT }, () => 0),
+};
+const shifted = (by: number): ChartEntry => ({
+	...WIND,
+	values: WIND.values.map((value) => value + by),
+});
+// North's gas sets the shared range; without it South's wind does, up to 2,047.
+const PANELS = [
+	{ title: "North", entries: [WIND, GAS] },
+	{ title: "South", entries: [shifted(1000)] },
+	{ title: "East", entries: [WIND] },
+];
+const TITLES = PANELS.map((panel) => panel.title);
+
+function renderFacets(props: Partial<ChartProps> = {}) {
+	stubPlotRect(WIDTH, HEIGHT);
+	return render(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={[WIND, GAS]}
+			positions={HOURS}
+			unit="MW"
+			width={WIDTH}
+			silhouette={WIND.values}
+			facets={{ panels: PANELS, total: PANELS.length }}
+			{...props}
+		/>,
+	);
+}
+
+const panel = (title: string) => screen.getByRole("img", { name: title });
+
+function ticks(title: string) {
+	return [...panel(title).querySelectorAll("text")]
+		.map((text) => text.textContent)
+		.filter((text) => /^-?[\d.]+k?$/.test(text ?? ""));
+}
+
+const marks = (title: string, colour: string) =>
+	panel(title).querySelectorAll(`rect[fill="${colour}"]`).length;
+
+function readoutTitles() {
+	return screen
+		.getAllByRole("status")
+		.map((status) => within(status).queryByText(/^2011-/)?.textContent);
+}
+
+test("each facet draws a panel under its title", () => {
+	// Act
+	renderFacets();
+
+	// Assert
+	for (const title of TITLES) {
+		expect(panel(title)).toBeVisible();
+		expect(screen.getByText(title, { selector: "span" })).toBeVisible();
+	}
+	expect(screen.getAllByRole("button", { name: /^(Wind|Gas)$/ })).toHaveLength(
+		2,
+	);
+});
+
+test("hiding an entry removes it from every panel and gives every panel the same new range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderFacets();
+	const before = ticks("North");
+	for (const title of TITLES) expect(ticks(title)).toEqual(before);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Gas" }));
+
+	// Assert
+	expect(marks("North", GAS.colour)).toBe(0);
+	const after = ticks("North");
+	expect(after).not.toEqual(before);
+	for (const title of TITLES) expect(ticks(title)).toEqual(after);
+});
+
+test("Share y-axis off gives each panel its own range, and on gives them one", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderFacets();
+	const share = screen.getByRole("switch", { name: "Share y-axis" });
+	expect(share).toBeChecked();
+
+	// Act
+	await user.click(share);
+
+	// Assert
+	expect(share).not.toBeChecked();
+	expect(ticks("East")).not.toEqual(ticks("North"));
+	expect(ticks("South")).not.toEqual(ticks("East"));
+
+	// Act
+	await user.click(share);
+
+	// Assert
+	expect(ticks("East")).toEqual(ticks("North"));
+	expect(ticks("South")).toEqual(ticks("North"));
+});
+
+test("with Share y-axis off, a stacked panel below zero fits its own data", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const storage: ChartEntry = {
+		...WIND,
+		values: WIND.values.map(() => 1000),
+		negative: WIND.values.map(() => -200),
+	};
+	renderFacets({
+		type: "stacked-area",
+		entries: [storage],
+		facets: { panels: [{ title: "North", entries: [storage] }], total: 1 },
+	});
+
+	// Act
+	await user.click(screen.getByRole("switch", { name: "Share y-axis" }));
+
+	// Assert
+	expect(ticks("North")).toEqual(["0", "500", "1k"]);
+});
+
+test("hovering one panel shows a readout on every panel at that position, and arrow keys move them all", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderFacets();
+
+	// Act
+	fireEvent.pointerMove(panel("South"), { clientX: centre(3), clientY: Y });
+
+	// Assert
+	expect(readoutTitles()).toEqual(Array(3).fill("2011-01-01 03:00"));
+
+	// Act
+	panel("East").focus();
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(readoutTitles()).toEqual(Array(3).fill("2011-01-01 04:00"));
+});
+
+test("a drag on any panel sets the window on every panel", () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderFacets({ onWindowChange });
+
+	// Act
+	fireEvent.pointerDown(panel("East"), {
+		clientX: centre(10),
+		clientY: Y,
+		button: 0,
+	});
+	fireEvent.pointerMove(panel("East"), { clientX: centre(15), clientY: Y });
+	fireEvent.pointerUp(panel("East"), { clientX: centre(15), clientY: Y });
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 10, length: 6 });
+	for (const title of TITLES) expect(marks(title, WIND.colour)).toBe(6);
+});
+
+test("the strip sets the window on every panel", async () => {
+	// Arrange
+	renderFacets();
+
+	// Act
+	handles().start.focus();
+	await userEvent.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(screen.getAllByRole("slider")).toHaveLength(2);
+	for (const title of TITLES) expect(marks(title, WIND.colour)).toBe(24);
+});
+
+test("more panels than drawn prints how many are shown", () => {
+	// Act
+	renderFacets({ facets: { panels: PANELS, total: 489 } });
+
+	// Assert
+	expect(
+		screen.getByText("Showing 3 of 489 · open full view for all"),
+	).toBeVisible();
+});
+
+test("every panel drawn prints no count", () => {
+	// Act
+	renderFacets();
+
+	// Assert
+	expect(screen.queryByText(/^Showing/)).toBeNull();
+});
+
+test("axe finds nothing on facets with a readout on every panel", async () => {
+	// Arrange
+	const { container } = renderFacets({
+		facets: { panels: PANELS, total: 489 },
+	});
+
+	// Act
+	fireEvent.pointerMove(panel("North"), { clientX: centre(3), clientY: Y });
+
+	// Assert
+	expect((await axe.run(container)).violations).toEqual([]);
+});

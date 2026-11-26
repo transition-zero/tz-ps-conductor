@@ -4397,6 +4397,10 @@ msgstr "shapes"
 msgid "Shapes"
 msgstr "Shapes"
 
+#: src/components/chart/share-y-axis.tsx
+msgid "Share y-axis"
+msgstr "Share y-axis"
+
 #: src/features/components/import-dialog.tsx
 msgid "Show {more} more"
 msgstr "Show {more} more"
@@ -4466,6 +4470,10 @@ msgstr "Show table"
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"
 msgstr "Showing {shown} of {of}"
+
+#: src/components/chart/chart.tsx
+msgid "Showing {shownCount} of {totalCount} · open full view for all"
+msgstr "Showing {shownCount} of {totalCount} · open full view for all"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"

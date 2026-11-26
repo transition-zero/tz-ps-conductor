@@ -11,6 +11,8 @@ export interface ChartState {
 	hover: (position: number | null) => void;
 	window: ChartWindow | null;
 	zoom: (window: ChartWindow | null) => void;
+	shareY: boolean;
+	setShareY: (shareY: boolean) => void;
 }
 
 export type ChartStore = ReturnType<typeof createChartStore>;
@@ -37,6 +39,8 @@ export const createChartStore = () =>
 					? state
 					: { window, hovered: null },
 			),
+		shareY: true,
+		setShareY: (shareY) => set({ shareY }),
 	}));
 
 export const ChartStoreContext = createContext<ChartStore | null>(null);

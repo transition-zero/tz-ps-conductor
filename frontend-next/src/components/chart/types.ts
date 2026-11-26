@@ -31,6 +31,11 @@ export interface ChartWindow {
 	length: number;
 }
 
+export interface ChartFacet {
+	title: string;
+	entries: readonly ChartEntry[];
+}
+
 export interface PlotRect {
 	x: number;
 	y: number;
@@ -65,6 +70,13 @@ export interface ChartProps extends PanelProps {
 	/** The overview strip's silhouette: any number of values, stretched over the whole period. */
 	silhouette?: readonly number[];
 	onWindowChange?: (window: ChartWindow | null) => void;
+	/**
+	 * Splits the chart into panels on its positions, each `width` wide when given and
+	 * `height` tall (180 by default). `entries` is then only the legend's, and
+	 * `silhouette` should be the total across panels. `total` counts every facet,
+	 * drawn or not.
+	 */
+	facets?: { panels: readonly ChartFacet[]; total: number };
 }
 
 export interface ChartPanelProps extends PanelProps {
