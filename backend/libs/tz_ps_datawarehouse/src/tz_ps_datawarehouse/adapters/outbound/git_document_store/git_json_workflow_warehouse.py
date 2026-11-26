@@ -27,7 +27,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     WORKFLOW_CODE_FILE,
     WORKFLOW_FILE,
     build_workflow_code_entry_name,
-    build_workflow_version_code_path,
     encode_project_segment,
     encode_segment,
 )
@@ -75,10 +74,10 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         try:
             super()._write_document(document)
         except Exception:
-            self._restore_the_ref(ref, held)
+            self._write_previous_ref(ref, held)
             raise
 
-    def _restore_the_ref(self, ref: str, held: str | None) -> None:
+    def _write_previous_ref(self, ref: str, held: str | None) -> None:
         """Back to the commit the ref named before this write, or gone when it named none."""
         commit = _git.find_ref_sha(self._root, ref)
         if commit is None or commit == held:
@@ -133,7 +132,7 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         }
 
     def _write_code_object(self, document: StoredWorkflowDocument, code_hash: str) -> str:
-        path = build_workflow_version_code_path(
-            self._root, document.project, document.name, code_hash
-        )
-        return _git.write_object(self._root, path.read_bytes())
+        """Through the checked reader, so a module on disk that no longer hashes to its own
+        name cannot reach a commit under that name."""
+        code = self._read_version_code(document.key, code_hash)
+        return _git.write_object(self._root, code.encode("utf-8"))
