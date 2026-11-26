@@ -1,4 +1,4 @@
-import { type PointerEvent, useCallback, useRef, useState } from "react";
+import { type PointerEvent, useEffect, useRef, useState } from "react";
 import {
 	ChartPanel,
 	CROSSHAIR_TYPES,
@@ -27,13 +27,18 @@ export function ChartZoom({
 	onReset: () => void;
 }) {
 	const [plot, setPlot] = useState<PlotRect | null>(null);
-	const handlePlot = useCallback(
-		(next: PlotRect) => {
-			setPlot(next);
-			onPlot?.(next);
-		},
-		[onPlot],
-	);
+	// Reports each new rectangle, and the last one once when onPlot arrives.
+	const told = useRef<PlotRect>(null);
+	useEffect(() => {
+		if (!onPlot) {
+			told.current = null;
+			return;
+		}
+		if (plot && plot !== told.current) {
+			told.current = plot;
+			onPlot(plot);
+		}
+	}, [onPlot, plot]);
 	const [span, setSpan] = useState<{
 		start: { position: number; x: number };
 		position: number;
@@ -132,7 +137,7 @@ export function ChartZoom({
 			onPointerCancel={cancel}
 			onLostPointerCapture={cancel}
 		>
-			<ChartPanel {...panel} onPlot={handlePlot} />
+			<ChartPanel {...panel} onPlot={setPlot} />
 			{span && plot && (
 				<div
 					aria-hidden

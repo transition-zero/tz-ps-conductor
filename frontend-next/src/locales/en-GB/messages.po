@@ -4476,8 +4476,8 @@ msgid "Showing {shown} of {of}"
 msgstr "Showing {shown} of {of}"
 
 #: src/components/chart/chart.tsx
-msgid "Showing {shownCount} of {totalCount} · open full view for all"
-msgstr "Showing {shownCount} of {totalCount} · open full view for all"
+msgid "Showing {shown} of {of} · open full view for all"
+msgstr "Showing {shown} of {of} · open full view for all"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"

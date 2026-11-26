@@ -675,6 +675,20 @@ test("the arrow keys move on from a position the pointer chose", async () => {
 	expect(title()).toHaveTextContent("02:00");
 });
 
+test("a chart with every entry hidden shows no readout", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column", entries: [WIND, GAS] });
+	await user.click(legendEntry("Wind"));
+	await user.click(legendEntry("Gas"));
+
+	// Act
+	pointAt(COLUMN_CENTRES[1] ?? 0);
+
+	// Assert
+	expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});
+
 test("axe finds nothing on a chart with a hidden entry and a readout", async () => {
 	// Arrange
 	const user = userEvent.setup();

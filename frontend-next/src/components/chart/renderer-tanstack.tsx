@@ -26,6 +26,8 @@ const HEIGHT = 280;
 const READOUT_GAP = 12;
 // The readout card's width where the plot has room for it.
 const READOUT_WIDTH = 240;
+// Plot left beside a readout that opens to the side, so it can flip at either edge.
+const FLIP_ROOM = 40;
 const DOT_RADIUS = 3.5;
 export const CROSSHAIR_TYPES = new Set<ChartType>([
 	"line",
@@ -96,21 +98,29 @@ export function ChartPanel({
 	useLayoutEffect(() => {
 		setReadoutHeight(readoutRef.current?.getBoundingClientRect().height ?? 0);
 	});
-	// Called only on a change, so an inline onPlot that sets state cannot loop.
+	// Called on a change, or once when onPlot arrives, so an inline onPlot that sets
+	// state cannot loop.
 	const plot = useRef<PlotRect>(null);
+	const told = useRef(false);
 	useEffect(() => {
 		if (!scene) return;
 		const { x, y, width, height } = scene.chart;
 		const last = plot.current;
-		if (
+		const changed = !(
 			last?.x === x &&
 			last.y === y &&
 			last.width === width &&
 			last.height === height
-		)
+		);
+		if (changed) plot.current = { x, y, width, height };
+		if (!onPlot) {
+			told.current = false;
 			return;
-		plot.current = { x, y, width, height };
-		onPlot?.(plot.current);
+		}
+		if (plot.current && (changed || !told.current)) {
+			told.current = true;
+			onPlot(plot.current);
+		}
 	}, [scene, onPlot]);
 	const horizontal = type === "bar" && positions.kind === "groups";
 	const axis = horizontal ? "y" : "x";
@@ -234,8 +244,8 @@ function readoutAnchor(
 	const scale = horizontal ? scales.y : scales.x;
 	if (!scale) return undefined;
 	const at = scale.map(hovered);
-	const width = Math.min(READOUT_WIDTH, chart.width);
 	if (horizontal) {
+		const width = Math.min(READOUT_WIDTH, chart.width);
 		const end = chart.y + chart.height;
 		const below = at + READOUT_GAP;
 		const top = below + height <= end ? below : at - READOUT_GAP - height;
@@ -245,6 +255,7 @@ function readoutAnchor(
 			width,
 		};
 	}
+	const width = Math.max(0, Math.min(READOUT_WIDTH, chart.width - FLIP_ROOM));
 	const side =
 		at + READOUT_GAP + width > chart.x + chart.width
 			? at - READOUT_GAP - width

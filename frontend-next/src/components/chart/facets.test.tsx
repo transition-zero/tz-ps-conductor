@@ -83,10 +83,16 @@ function ticks(title: string) {
 const marks = (title: string, colour: string) =>
 	panel(title).querySelectorAll(`rect[fill="${colour}"]`).length;
 
+function readouts() {
+	return [
+		...document.querySelectorAll<HTMLElement>('[data-slot="chart-readout"]'),
+	];
+}
+
 function readoutTitles() {
-	return screen
-		.getAllByRole("status")
-		.map((status) => within(status).queryByText(/^2011-/)?.textContent);
+	return readouts().map(
+		(readout) => within(readout).queryByText(/^2011-/)?.textContent,
+	);
 }
 
 test("each facet draws a panel under its title", () => {
@@ -330,7 +336,7 @@ test("a readout in a panel lists only the rows that fit, then Total and how many
 	fireEvent.pointerMove(panel("North"), { clientX: centre(3), clientY: Y });
 
 	// Assert
-	const readout = screen.getByRole("status");
+	const [readout = document.body] = readouts();
 	expect(within(readout).getAllByRole("listitem")).toHaveLength(1);
 	expect(within(readout).getByText("+ 11 more")).toBeInTheDocument();
 	expect(within(readout).getByText("Total")).toBeInTheDocument();
@@ -385,6 +391,114 @@ test("the strip sets the window on every panel", async () => {
 	// Assert
 	expect(screen.getAllByRole("slider")).toHaveLength(2);
 	for (const title of TITLES) expect(marks(title, WIND.colour)).toBe(24);
+});
+
+test("a short panel's readout drops the line for entries at zero before a row", () => {
+	// Arrange
+	const zero: ChartEntry = {
+		...WIND,
+		label: "Idle",
+		values: WIND.values.map(() => 0),
+	};
+	const many = Array.from(
+		{ length: 12 },
+		(_, index): ChartEntry => ({
+			label: `Unit ${index + 1}`,
+			colour: `#0000${(index + 16).toString(16)}`,
+			values: WIND.values.map(() => (index + 1) * 100),
+			negative: WIND.values.map(() => 0),
+		}),
+	);
+	const entries = [...many, zero];
+	renderFacets({
+		type: "stacked-column",
+		entries,
+		facets: { panels: [{ title: "North", entries }], total: 1 },
+	});
+
+	// Act
+	fireEvent.pointerMove(panel("North"), { clientX: centre(3), clientY: Y });
+
+	// Assert
+	const [readout = document.body] = readouts();
+	expect(within(readout).getAllByRole("listitem")).toHaveLength(1);
+	expect(within(readout).getByText("+ 11 more")).toBeInTheDocument();
+	expect(within(readout).queryByText("1 more at 0")).toBeNull();
+});
+
+test("only the first panel's readout is announced", () => {
+	// Arrange
+	renderFacets();
+
+	// Act
+	fireEvent.pointerMove(panel("South"), { clientX: centre(3), clientY: Y });
+
+	// Assert
+	expect(screen.getAllByRole("status")).toHaveLength(1);
+	expect(
+		within(readouts()[0] ?? document.body).getByRole("status"),
+	).toHaveAttribute("aria-live", "polite");
+	for (const readout of readouts().slice(1))
+		expect(readout.querySelector('[aria-live="off"]')).not.toBeNull();
+});
+
+test("a narrow panel's readout leaves room to flip at the plot's edge", () => {
+	// Arrange
+	renderFacets({}, 260);
+
+	// Act
+	fireEvent.pointerMove(panel("North"), { clientX: 230, clientY: Y });
+
+	// Assert
+	const style = readouts()[0]?.style;
+	const left = Number.parseFloat(style?.left ?? "");
+	const width = Number.parseFloat(style?.width ?? "");
+	expect(left + width).toBeLessThan(230);
+	expect(left).toBeGreaterThanOrEqual(48);
+});
+
+test("bar facets take their tick count from the plot's width", () => {
+	// Arrange
+	const groups = { kind: "groups", names: ["A", "B"] } as const;
+	const gas: ChartEntry = { ...GAS, values: [5230, 100], negative: [0, 0] };
+
+	// Act
+	renderFacets(
+		{
+			type: "bar",
+			positions: groups,
+			entries: [gas],
+			facets: { panels: [{ title: "North", entries: [gas] }], total: 1 },
+		},
+		800,
+	);
+
+	// Assert
+	expect(
+		panel("North").querySelectorAll('[data-ts-key^="x-tick-label"]').length,
+	).toBeGreaterThan(4);
+});
+
+test("a panel that becomes the first reports the plot", () => {
+	// Arrange
+	const onPlot = vi.fn<(plot: PlotRect) => void>();
+	const { rerender } = renderFacets({ onPlot });
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={[WIND, GAS]}
+			positions={HOURS}
+			unit="MW"
+			onPlot={onPlot}
+			facets={{ panels: [...PANELS].reverse(), total: PANELS.length }}
+		/>,
+	);
+
+	// Assert
+	expect(onPlot).toHaveBeenCalledTimes(2);
 });
 
 test("with facets, panels fill their grid cells whatever the width", () => {

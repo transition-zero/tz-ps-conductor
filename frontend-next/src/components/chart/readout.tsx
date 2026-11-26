@@ -17,6 +17,7 @@ export function ChartReadout({
 	unit,
 	total,
 	room,
+	announce = true,
 }: {
 	entries: readonly ChartEntry[];
 	positions: ChartPositions;
@@ -24,6 +25,7 @@ export function ChartReadout({
 	total: boolean;
 	/** The height in pixels the card must keep within. */
 	room?: number;
+	announce?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const hovered = useChartStore((state) => state.hovered);
@@ -51,21 +53,21 @@ export function ChartReadout({
 			: Math.floor(
 					(room - CARD - (total ? TOTAL_ROW : 0) - lines * TRAILING_LINE) / ROW,
 				);
-	const trailing = atZero > 0 ? 1 : 0;
-	const maxRows = Math.max(
-		1,
-		Math.min(
-			MAX_ROWS,
-			rows.length > rowsFor(trailing)
-				? rowsFor(trailing + 1)
-				: rowsFor(trailing),
-		),
-	);
+	const lines = (zero: boolean) => {
+		const base = zero ? 1 : 0;
+		return rows.length > rowsFor(base) ? base + 1 : base;
+	};
+	// "N more at 0" goes before it would push out the first row, Total or "+ N more".
+	const zeroLine = atZero > 0 && rowsFor(lines(true)) >= 1;
+	const maxRows = Math.max(1, Math.min(MAX_ROWS, rowsFor(lines(zeroLine))));
 	const more = rows.length - maxRows;
 	const sum = rows.reduce((sum, row) => sum + row.value, 0);
 
 	return (
-		<div role="status" aria-live="polite">
+		<div
+			role={announce ? "status" : undefined}
+			aria-live={announce ? "polite" : "off"}
+		>
 			{title !== undefined && (
 				<div className="flex w-full flex-col gap-1.5 rounded-lg border border-border-strong bg-popover p-3 text-popover-foreground text-xs shadow-float">
 					<span className="font-medium text-sm">{title}</span>
@@ -95,7 +97,7 @@ export function ChartReadout({
 					{more > 0 && (
 						<span className="text-muted-foreground">{t`+ ${i18n.number(more)} more`}</span>
 					)}
-					{atZero > 0 && (
+					{zeroLine && (
 						<span className="text-muted-foreground">{t`${i18n.number(atZero)} more at 0`}</span>
 					)}
 				</div>

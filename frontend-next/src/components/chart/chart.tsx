@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatValue } from "@/components/chart/format";
 import { ChartLegend } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
@@ -28,6 +28,7 @@ import type {
 	ChartFacet,
 	ChartPositions,
 	ChartProps,
+	PlotRect,
 } from "@/components/chart/types";
 import { ChartZoom } from "@/components/chart/zoom";
 import { cn } from "@/lib/utils";
@@ -50,9 +51,12 @@ export function Chart({ onWindowChange, ...props }: ChartProps) {
 }
 
 const FACET_HEIGHT = 180;
-// The library's defaults: a value tick every 48px, at most 7.
+// The library's defaults: a value tick every 48px up a plot, at most 7, and every 92px
+// across one, at most 8.
 const TICK_SPACING = 48;
 const MAX_TICKS = 7;
+const ACROSS_TICK_SPACING = 92;
+const MAX_ACROSS_TICKS = 8;
 
 function ChartLayout({
 	entries,
@@ -94,7 +98,7 @@ function ChartLayout({
 		() => facets?.panels ?? [{ title, entries }],
 		[facets, title, entries],
 	);
-	const shown = useMemo(
+	const drawn = useMemo(
 		() =>
 			panels.map((facet) => ({
 				title: facet.title,
@@ -115,6 +119,15 @@ function ChartLayout({
 	// A bar chart over groups stacks its entries in each row.
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
+	const [plotWidth, setPlotWidth] = useState<number>();
+	const { onPlot } = panel;
+	const firstPlot = useCallback(
+		(plot: PlotRect) => {
+			setPlotWidth(plot.width);
+			onPlot?.(plot);
+		},
+		[onPlot],
+	);
 	const facetHeight = panel.height ?? FACET_HEIGHT;
 	const height = facets ? facetHeight : panel.height;
 	// Every panel takes the same ticks, so a panel's own tick count cannot round the
@@ -123,24 +136,32 @@ function ChartLayout({
 		const range =
 			facets && shareY && !pie
 				? valueRange(
-						shown.map((facet) => facet.entries),
+						drawn.map((facet) => facet.entries),
 						stacked,
 					)
 				: undefined;
 		if (!range) return undefined;
 		const plot = facetHeight - MARGIN.top - MARGIN.bottom;
-		const count = Math.max(
-			2,
-			Math.min(MAX_TICKS, Math.floor(plot / TICK_SPACING)),
-		);
+		// A bar chart over groups runs its values across the plot, whose width the first
+		// panel reports.
+		const count =
+			stacked && type === "bar" && plotWidth !== undefined
+				? Math.max(
+						2,
+						Math.min(
+							MAX_ACROSS_TICKS,
+							Math.floor(plotWidth / ACROSS_TICK_SPACING),
+						),
+					)
+				: Math.max(2, Math.min(MAX_TICKS, Math.floor(plot / TICK_SPACING)));
 		return roundTicks(range, count);
-	}, [facets, shareY, pie, shown, stacked, facetHeight]);
+	}, [facets, shareY, pie, drawn, stacked, type, plotWidth, facetHeight]);
 	// Under one axis, bar panels leave the same room for their totals, so a value draws
 	// at one length in every panel.
 	const labelRoom = useMemo(() => {
 		if (!facets || !shareY || type !== "bar" || positions.kind !== "groups")
 			return undefined;
-		const rooms = shown.map((facet) =>
+		const rooms = drawn.map((facet) =>
 			barLabelRoom({
 				entries: facet.entries,
 				labels: positions.names,
@@ -151,7 +172,7 @@ function ChartLayout({
 			Math.max(0, ...rooms.map(([left]) => left)),
 			Math.max(0, ...rooms.map(([, right]) => right)),
 		] as const;
-	}, [facets, shareY, type, positions, shown, i18n]);
+	}, [facets, shareY, type, positions, drawn, i18n]);
 	const blank = useMemo(
 		() => [
 			{
@@ -179,18 +200,19 @@ function ChartLayout({
 		if (last - first >= MIN_ZOOM) zoom(spanWindow(first, last, labels.length));
 	};
 
-	const shownCount = i18n.number(facets?.panels.length ?? 1);
-	const totalCount = i18n.number(facets?.total ?? 1);
+	const shown = i18n.number(facets?.panels.length ?? 1);
+	const of = i18n.number(facets?.total ?? 1);
 	const draw = (facet: ChartFacet, index: number) => {
 		const facetTitle = facet.title;
 		const props = {
 			...panel,
 			title: facets ? t`${title}: ${facetTitle}` : title,
 			// A panel with every entry hidden keeps its positions, so hover and keys still work.
-			entries: facet.entries.length > 0 || pie ? facet.entries : blank,
+			entries:
+				facet.entries.length > 0 || pie || !facets ? facet.entries : blank,
 			yRange: facets ? undefined : panel.yRange,
 			width: facets ? undefined : panel.width,
-			onPlot: index === 0 ? panel.onPlot : undefined,
+			onPlot: index === 0 ? firstPlot : undefined,
 			yTicks,
 			labelRoom,
 			height,
@@ -201,6 +223,7 @@ function ChartLayout({
 				positions={shownPositions}
 				unit={unit}
 				total={STACKED.has(type)}
+				announce={index === 0}
 				room={facets ? facetHeight - MARGIN.top - MARGIN.bottom : undefined}
 			/>
 		);
@@ -247,7 +270,7 @@ function ChartLayout({
 							"repeat(auto-fill, minmax(min(280px, 100%), 1fr))",
 					}}
 				>
-					{shown.map((facet, index) => (
+					{drawn.map((facet, index) => (
 						<div key={facet.title} className="flex min-w-0 flex-col gap-1">
 							<span className="truncate font-medium text-sm">
 								{facet.title}
@@ -257,11 +280,11 @@ function ChartLayout({
 					))}
 				</div>
 			) : (
-				shown[0] && draw(shown[0], 0)
+				drawn[0] && draw(drawn[0], 0)
 			)}
 			{facets && facets.total > facets.panels.length && (
 				<span className="text-muted-foreground text-xs">
-					{t`Showing ${shownCount} of ${totalCount} · open full view for all`}
+					{t`Showing ${shown} of ${of} · open full view for all`}
 				</span>
 			)}
 			{snapshots && (silhouette || timeWindow) && (

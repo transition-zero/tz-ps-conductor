@@ -74,15 +74,19 @@ export interface ChartProps extends PanelProps {
 	 * Splits the chart into one panel per facet group, all on the chart's positions,
 	 * each filling its grid cell and `height` tall (180 by default). `entries` is then
 	 * only the legend's, `silhouette` should be the total across panels, `width` and
-	 * `yRange` are ignored, and `onPlot` reports the first panel's plot. `total` counts every facet, drawn or not.
+	 * `yRange` are ignored, and `onPlot` reports the first panel's plot. `total`
+	 * counts every facet, drawn or not.
 	 */
 	facets?: { panels: readonly ChartFacet[]; total: number };
 }
 
 export interface ChartPanelProps extends PanelProps {
-	/** Fixes the value axis to these ticks, from the first to the last; `yRange` is then ignored. */
+	/**
+	 * Fixes the value axis to these ticks, from the first to the last; `yRange` is then
+	 * ignored.
+	 */
 	yTicks?: readonly number[];
-	/** Pixels a bar chart over groups leaves for its totals, left of zero and right of it. */
+	/** Pixels a bar chart over groups leaves for its totals, left of zero and right. */
 	labelRoom?: readonly [number, number];
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	hovered?: number | null;
