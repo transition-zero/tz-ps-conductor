@@ -8,6 +8,7 @@ import {
 	type ChartWindow,
 	createChartStore,
 	entryColours,
+	POSITION_LABEL_ROOM,
 	parseLabels,
 } from "@/components/chart";
 import {
@@ -47,12 +48,11 @@ const SINGLE = "var(--chart-1)";
 const EDITED = "var(--warning)";
 const SAVED = "var(--foreground-faint)";
 const WIDTH = 600;
-// The plot is the chart less the value axis on its left and, on its right, room for the
-// last time label. That label depends on the buckets, so the buckets are made for a
-// fixed allowance, not the plot measured: a measured plot could swap two bucketings
-// back and forth for ever.
+// The plot is the chart less the value axis on its left and, on its right, the room the
+// chart keeps for its last label. That label depends on the buckets, so the buckets are
+// made for that fixed room, not the plot measured: a measured plot could swap two
+// bucketings back and forth for ever.
 const VALUE_AXIS = 48;
-const LAST_LABEL = 100;
 const SILHOUETTE = 240;
 
 /**
@@ -90,7 +90,7 @@ export function SeriesChart({
 	}, [width]);
 	const budget = Math.max(
 		1,
-		(width ?? measured ?? WIDTH) - VALUE_AXIS - LAST_LABEL,
+		(width ?? measured ?? WIDTH) - VALUE_AXIS - POSITION_LABEL_ROOM,
 	);
 	const lines = useMemo(
 		() =>
@@ -214,9 +214,10 @@ export function SeriesChart({
 		});
 	}, [lines, chunks, labels.length]);
 
-	// The chart reports the hovered bucket's place, which rebucketing can keep while its
-	// first timestep changes, so the timestep is what is compared and reported.
-	const [hovered, setHovered] = useState<number | null>(null);
+	// The hover and the window are read from the store in one render, so a zoom that
+	// clears the hover never pairs the old bucket's place with the new buckets. The
+	// timestep, not the place, is compared and reported: rebucketing can keep the place.
+	const hovered = useStore(store, (state) => state.hovered);
 	const timestep =
 		hovered === null ? null : (positions.snapshots[hovered]?.index ?? null);
 	const reported = useRef<number | null>(null);
@@ -248,7 +249,6 @@ export function SeriesChart({
 					width={width}
 					height={height}
 					onWindowChange={onWindowChange}
-					onHover={setHovered}
 				/>
 			</ChartStoreContext>
 		</div>

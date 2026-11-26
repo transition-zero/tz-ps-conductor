@@ -1,6 +1,10 @@
 import axe from "axe-core";
 import { expect, test, vi } from "vitest";
-import { ChartStoreContext, createChartStore } from "@/components/chart";
+import {
+	ChartStoreContext,
+	type ChartWindow,
+	createChartStore,
+} from "@/components/chart";
 import { setDate, stubPlotRect } from "@/components/chart/testing";
 import {
 	SeriesChart,
@@ -277,9 +281,11 @@ test("a week of hours draws each hour, with no band", () => {
 
 test("zooming a year to a week draws each hour of it", async () => {
 	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
 	renderSeries({
 		labels: YEAR,
 		series: [{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }],
+		onWindowChange,
 	});
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
@@ -289,6 +295,60 @@ test("zooming a year to a week draws each hour of it", async () => {
 	// Assert
 	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(168);
 	expect(bandOf(DRAFT)).toBeNull();
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 168 });
+});
+
+test("a zoom under the hover reports no hour from the old buckets", async () => {
+	// Arrange
+	const store = createChartStore();
+	const onHover = vi.fn<(timestep: number | null) => void>();
+	stubPlotRect(600, 280);
+	render(
+		<ChartStoreContext value={store}>
+			<SeriesChart
+				title="p_max_pu of Z1_1 wind"
+				unit="p.u."
+				labels={YEAR}
+				series={[{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }]}
+				width={600}
+				height={280}
+				onHover={onHover}
+			/>
+		</ChartStoreContext>,
+	);
+	await hoverPosition(3);
+	expect(onHover).toHaveBeenLastCalledWith(72);
+	onHover.mockClear();
+
+	// Act
+	act(() => store.getState().zoom({ offset: 24, length: 6 }));
+
+	// Assert
+	expect(onHover.mock.calls).toEqual([[null]]);
+});
+
+test("a long last label leaves the plot at least as wide as its buckets", () => {
+	// Arrange
+	const labels = Array.from({ length: 900 }, (_, index) =>
+		index >= 898
+			? "a final label far longer than any other label on this axis at all"
+			: String(index),
+	);
+
+	// Act
+	renderSeries({
+		labels,
+		series: [
+			{ label: "Z1_1 wind", saved: labels.map((_, index) => index % 5) },
+		],
+	});
+
+	// Assert
+	const xs = numbersIn(solidLinesOf(DRAFT)[0]).filter(
+		(_, index) => index % 2 === 0,
+	);
+	const points = xs.length;
+	expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThanOrEqual(points - 1);
 });
 
 test("a window over a leap day reduces each of its days, from its first to its last", async () => {
