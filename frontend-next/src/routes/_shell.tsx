@@ -7,6 +7,7 @@ import { MakeCopyDialog } from "@/features/networks/make-copy-dialog";
 import { NewNetworkDialog } from "@/features/networks/new-network-dialog";
 import { NewProjectDialog } from "@/features/projects/new-project-dialog";
 import { ProjectMenuDialogs } from "@/features/projects/project-menu";
+import { CancelSolve } from "@/features/runs/cancel-solve";
 import { ShellFrame } from "@/features/shell/shell-frame";
 import { ShellNotFound } from "@/features/shell/shell-not-found";
 
@@ -24,6 +25,7 @@ export const Route = createFileRoute("/_shell")({
 			<NewProjectDialog />
 			<ProjectMenuDialogs />
 			<ComponentInspector />
+			<CancelSolve />
 		</ShellFrame>
 	),
 	notFoundComponent: () => (
