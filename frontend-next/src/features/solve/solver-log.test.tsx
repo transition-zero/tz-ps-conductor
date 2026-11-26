@@ -649,6 +649,48 @@ test("a log of 2,000 one-line pages keeps its first line through an empty poll a
 	expect(card().queryByText(/Earlier lines are hidden/)).toBeNull();
 }, 300_000);
 
+test("with the card and the sheet both showing an unfinished log, an empty poll leaves every line shown", async () => {
+	// Arrange
+	shown = run("succeeded");
+	const fake = new FakeLog().serve();
+	fake.write(["line 1"]);
+	await openPage();
+	await waitFor(() => expect(shownLines()).toEqual(["line 1"]));
+	fake.write(["line 2"]);
+	await tick(2_000);
+	await waitFor(() => expect(shownLines()).toEqual(["line 1", "line 2"]));
+	await userEvent.click(
+		await screen.findByRole("button", { name: /^Succeeded/ }),
+	);
+	const sheet = within(
+		await screen.findByRole("region", { name: "Solver logs" }),
+	);
+	await sheet.findByText("line 2");
+	const reads = fake.reads.length;
+	// The reads after the empty one are held, so none can put back a page it trimmed.
+	let release = () => {};
+	fake.onRead = () => {
+		fake.onRead = undefined;
+		fake.held = new Promise((resolve) => {
+			release = resolve;
+		});
+	};
+
+	try {
+		// Act
+		await tick(2_000);
+		await waitFor(() => expect(fake.reads.length).toBeGreaterThan(reads + 1));
+
+		// Assert
+		for (const where of [card(), sheet]) {
+			expect(where.getByText("line 1")).toBeVisible();
+			expect(where.getByText("line 2")).toBeVisible();
+		}
+	} finally {
+		release();
+	}
+});
+
 test("a restart after a long attempt shows its one line without saying earlier ones are hidden", async () => {
 	// Arrange
 	shown = run("running");

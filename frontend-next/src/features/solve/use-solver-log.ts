@@ -73,10 +73,12 @@ export function useSolverLog(id: string) {
 		queryClient.setQueryData<InfiniteData<RunLogPage, number | undefined>>(
 			getGetRunLogInfiniteQueryKey(id, LOG_READ),
 			(old) =>
-				old && {
-					pages: old.pages.slice(0, -1),
-					pageParams: old.pageParams.slice(0, -1),
-				},
+				old && addsNothing(old.pages)
+					? {
+							pages: old.pages.slice(0, -1),
+							pageParams: old.pageParams.slice(0, -1),
+						}
+					: old,
 		);
 	}, [data, id, queryClient]);
 
