@@ -236,3 +236,21 @@ def test_a_sum_over_time_of_a_value_neither_a_power_nor_an_energy_is_refused() -
     with pytest.raises(InvalidValueQueryError) as refused:
         build_grouped_values(cells, {}, ValueQuery("x", over_time=OverTime.SUM))
     assert refused.value.field == "over_time"
+
+
+def test_an_answer_of_no_values_is_held_to_the_limit_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 3)
+    nothing = Cells(
+        np.zeros((0, 4)),
+        np.zeros((0, 4), dtype=np.bool_),
+        (),
+        (),
+        has_time=True,
+        hours=0,
+        weighting=Weighting("generators", np.ones(4)),
+    )
+
+    # Act / Assert
+    with pytest.raises(QueryTooLargeError):
+        build_grouped_values(nothing, {}, ValueQuery("x", group_by=("time",)))

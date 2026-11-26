@@ -25,7 +25,7 @@ from tz_ps_expressions import (
     list_derived_form_problems,
     parse_derived_value,
 )
-from tz_ps_expressions.measures import CURRENCY
+from tz_ps_expressions.measures import CALLIOPE, CURRENCY
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -75,7 +75,7 @@ _BUS_KEY = "bus"
 
 _IDENTITY_KEYS = (COMPONENT_KEY, COMPONENT_TYPE_KEY)
 
-_INHERITING_FRAMEWORKS = frozenset({"calliope"})
+_INHERITING_FRAMEWORKS = frozenset({CALLIOPE})
 """Where a component's attribute can come from another component, as a Calliope TechNode
 reads its Tech's, which storage does not."""
 
@@ -212,7 +212,7 @@ def _find_plain_measure(
     if _is_read_by_step(measure, query) and COMPONENT_KEY in query.group_by:
         return None
     attribute_keys = [key for key in _list_keys(query) if key not in _IDENTITY_KEYS]
-    if attribute_keys and record.framework_name.lower() in _INHERITING_FRAMEWORKS:
+    if attribute_keys and record.framework_name.strip().lower() in _INHERITING_FRAMEWORKS:
         return None
     types = (
         _list_component_types(measure, record) if selection is None else (selection.component_type,)

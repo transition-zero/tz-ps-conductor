@@ -268,6 +268,7 @@ def _build_series(
     by_time: bool,
 ) -> tuple[GroupedSeries, ...]:
     if not keys and len(combinations) == 0:
+        _validate_answer_size(values.shape[1], negative)
         nulls = (None,) * values.shape[1]
         return (GroupedSeries((), nulls, None if negative is None else nulls),)
     if by_time or not keys:
