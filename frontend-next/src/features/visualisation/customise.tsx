@@ -13,6 +13,7 @@ import { type ReactNode, type RefObject, useId, useState } from "react";
 import {
 	type ChartWindow,
 	RESOLUTION_NAMES,
+	type Resolution,
 	resolutionsFor,
 } from "@/components/chart";
 import { useGroupLabels } from "@/features/components/use-group-labels";
@@ -28,8 +29,11 @@ import {
 	formulaChoice,
 	groupingsOf,
 	isCustomised,
+	nameOf,
 	plainAttribute,
 	readsResults,
+	shapeOf,
+	typesRead,
 	type ValueChoice,
 	type ValueGroup,
 	valueChoices,
@@ -100,6 +104,7 @@ function valueChange(
 	i18n: I18n,
 	settings: ChartSettings,
 	descriptions: readonly ComponentTypeDescription[],
+	solved: boolean,
 	choice: ValueChoice,
 ): Partial<ChartSettings> {
 	const { x, colour, facet } = settings;
@@ -107,7 +112,9 @@ function valueChange(
 	// A pie needs a grouping; without one the value takes its shape's own chart.
 	const asPie = pie && choice.shape.components;
 	const groupings = choice.shape.components
-		? groupingsOf(i18n, choice.types, descriptions).map(({ key }) => key)
+		? groupingsOf(i18n, choice.types, descriptions, solved).map(
+				({ key }) => key,
+			)
 		: [];
 	const groups = new Set(groupings);
 	// The chart system draws a pie's slices from a grouping on its x axis alone.
@@ -163,7 +170,7 @@ export function Customise(props: CustomiseProps) {
 			only !== settings.componentType &&
 			catalogue.types.some(({ component_type }) => component_type === only);
 		onChange({
-			...valueChange(i18n, settings, catalogue.descriptions, choice),
+			...valueChange(i18n, settings, catalogue.descriptions, solved, choice),
 			...(moved && { componentType: only }),
 		});
 	};
@@ -291,11 +298,14 @@ function CustomiseOptions({
 	const picked = choices
 		.flatMap(({ items }) => items)
 		.find(({ formula }) => formula.id === value?.id);
+	// A statistic edited since the card saved it is read from the formula the card holds.
+	const current =
+		picked?.formula.expression === value?.expression ? picked : undefined;
 	const none = { value: NONE, label: t`None` };
 	const pie = settings.type === "pie";
 	const axesOf = (shape: Shape, types: readonly string[], asPie = pie) => {
 		const groupings = shape.components
-			? groupingsOf(i18n, types, catalogue.descriptions).map(
+			? groupingsOf(i18n, types, catalogue.descriptions, solved).map(
 					({ key, label }) => ({ value: key, label }),
 				)
 			: [];
@@ -310,20 +320,24 @@ function CustomiseOptions({
 			groupings,
 		};
 	};
-	const own =
-		picked ??
-		(value
-			? formulaChoice(value, catalogue.descriptions, catalogue.measures)
-			: undefined);
 	const axes = axesOf(
-		own?.shape ?? {
-			components: true,
-			time: answer?.varies_over_time ?? x === "time",
-		},
-		answer && answer.component_types.length > 1
+		current?.shape ??
+			(value &&
+				shapeOf(
+					value.expression,
+					catalogue.descriptions,
+					catalogue.measures,
+				)) ?? {
+				components: true,
+				time: answer?.varies_over_time ?? x === "time",
+			},
+		answer?.component_types.length
 			? answer.component_types
-			: (own?.types ?? [settings.componentType]),
+			: value
+				? typesRead(value.expression)
+				: [settings.componentType],
 	);
+	const eligible = resolutionsFor(network.timesteps ?? [], window);
 	const colourItems = [none, ...axes.groupings].filter(
 		(item) => item.value === NONE || item.value !== x,
 	);
@@ -338,7 +352,9 @@ function CustomiseOptions({
 			facet: facet === next ? null : facet,
 		});
 	const onValue = (choice: ValueChoice) =>
-		onChange(valueChange(i18n, settings, catalogue.descriptions, choice));
+		onChange(
+			valueChange(i18n, settings, catalogue.descriptions, solved, choice),
+		);
 
 	return (
 		<>
@@ -382,7 +398,7 @@ function CustomiseOptions({
 									{plainAttribute(value.expression) === undefined && (
 										<span className="text-primary italic">{FORMULA}</span>
 									)}
-									<span className="truncate">{value.name}</span>
+									<span className="truncate">{nameOf(i18n, value)}</span>
 									{value.unit && (
 										<span className="text-muted-foreground">
 											· {value.unit}
@@ -476,11 +492,19 @@ function CustomiseOptions({
 									value={settings.resolution}
 									items={[
 										{ value: "automatic", label: t`Automatic` },
-										...resolutionsFor(network.timesteps ?? [], window).map(
-											(resolution) => ({
-												value: resolution,
-												label: i18n._(RESOLUTION_NAMES[resolution]),
-											}),
+										// The resolution held stays in view when the window rules it out.
+										...(Object.keys(RESOLUTION_NAMES) as Resolution[]).flatMap(
+											(resolution) =>
+												eligible.includes(resolution) ||
+												resolution === settings.resolution
+													? [
+															{
+																value: resolution,
+																label: i18n._(RESOLUTION_NAMES[resolution]),
+																disabled: !eligible.includes(resolution),
+															},
+														]
+													: [],
 										),
 									]}
 									onChange={(next) =>
