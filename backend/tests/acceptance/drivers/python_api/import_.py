@@ -161,7 +161,9 @@ class PythonImportDriver:
     def confirm_import_refused(self, refusal: ImportRefusal, texts: Sequence[str] = ()) -> None:
         found = self._refusal
         if refusal == "snapshots not one list":
-            refused = isinstance(found, ValueError | TypeError)
+            refused = isinstance(found, ValueError | TypeError) and (
+                "flat sequence of timesteps" in str(found)
+            )
         else:
             refused = (
                 isinstance(found, NetworkLoadError)
