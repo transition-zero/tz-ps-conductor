@@ -22,10 +22,19 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import { useChartLists } from "@/features/visualisation/use-chart-list";
 import {
 	act,
+	cleanup,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -894,6 +903,201 @@ test("the earlier-version route asks for that version", async () => {
 	expect(new Set(bodies.map(({ version }) => version))).toEqual(
 		new Set(["v6"]),
 	);
+});
+
+async function cardMenu(title: string) {
+	await userEvent.click(
+		within(await card(title)).getByRole("button", { name: `${title} actions` }),
+	);
+	return screen.findByRole("menu");
+}
+
+async function choose(title: string, action: string) {
+	await userEvent.click(
+		within(await cardMenu(title)).getByRole("menuitem", { name: action }),
+	);
+}
+
+test("Add chart appends a blank full-width card, scrolls to it and asks for nothing", async () => {
+	// Arrange
+	const scrolled = vi.fn();
+	Element.prototype.scrollIntoView = scrolled;
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
+
+	// Assert
+	expect(titles().at(-1)).toBe("New chart");
+	const added = await card("New chart");
+	expect(within(added).getByText("Set up this chart")).toBeVisible();
+	expect(scrolled.mock.contexts.at(-1)).toBe(added.parentElement);
+	expect(
+		within(await cardMenu("New chart")).getByRole("menuitem", {
+			name: "Half width",
+		}),
+	).toBeVisible();
+	await settle();
+	expect(sent("")).toEqual([]);
+	delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
+
+test("Duplicate, Move up, Move down and Half width change the list, and the change survives a reload", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+
+	// Act
+	await choose("Capacity by bus, coloured by carrier", "Duplicate");
+	await choose("Marginal cost by carrier", "Move up");
+	await choose("Installed capacity by carrier", "Move down");
+	await choose("Capital cost by carrier", "Full width");
+	const saved = localStorage.getItem("conductor:chart-lists");
+	cleanup();
+	act(() => useChartLists.setState(useChartLists.getInitialState(), true));
+	localStorage.setItem("conductor:chart-lists", saved ?? "");
+	await act(() => useChartLists.persist.rehydrate());
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	expect(titles()).toEqual([
+		"Capacity by bus, coloured by carrier",
+		"Installed capacity by carrier",
+		"Capacity by bus, coloured by carrier",
+		"Marginal cost by carrier",
+		"Availability over time by carrier",
+		"Capital cost by carrier",
+	]);
+	expect(
+		within(await cardMenu("Capital cost by carrier")).getByRole("menuitem", {
+			name: "Half width",
+		}),
+	).toBeVisible();
+});
+
+test("Move up is off on the first card and Move down on the last", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+
+	// Act
+	const first = await cardMenu("Installed capacity by carrier");
+
+	// Assert
+	expect(
+		within(first).getByRole("menuitem", { name: "Move up" }),
+	).toHaveAttribute("aria-disabled", "true");
+	await userEvent.keyboard("{Escape}");
+	expect(
+		within(await cardMenu("Capital cost by carrier")).getByRole("menuitem", {
+			name: "Move down",
+		}),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("Remove acts at once, and an empty list offers Restore default charts", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Demand over time" });
+
+	// Act
+	await choose("Demand over time", "Remove");
+
+	// Assert
+	expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+	expect(screen.getByRole("button", { name: "Add chart" })).toBeVisible();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Restore default charts" }),
+	);
+	expect(titles()).toEqual(["Demand over time"]);
+});
+
+test("two half-width cards share a row only where the list itself is wide enough", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	const half = await card("Installed capacity by carrier");
+	const full = await card("Availability over time by carrier");
+
+	// Assert
+	const grid = half.parentElement?.parentElement;
+	expect(grid).toHaveClass("@3xl:grid-cols-2");
+	expect(grid?.parentElement).toHaveClass("@container");
+	expect(half.parentElement).not.toHaveClass("@3xl:col-span-2");
+	expect(full.parentElement).toHaveClass("@3xl:col-span-2");
+});
+
+test("a card is moved by keyboard from its drag handle", async () => {
+	// Arrange
+	const stubbed = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function (this: Element) {
+		const items = [...document.querySelectorAll("[data-chart-id]")];
+		const index = items.indexOf(this);
+		if (index >= 0) return new DOMRect(0, index * 400, 600, 380);
+		return stubbed.call(this);
+	};
+	// jsdom has no Web Animations or IntersectionObserver, which dnd-kit reads.
+	document.getAnimations = () => [];
+	Element.prototype.getAnimations = () => [];
+	Element.prototype.animate = () =>
+		({ finished: Promise.resolve() }) as unknown as Animation;
+	onTestFinished(() => {
+		const animated: Partial<Pick<Document, "getAnimations">> = document;
+		delete animated.getAnimations;
+		const element: Partial<Element> = Element.prototype;
+		delete element.getAnimations;
+		delete element.animate;
+	});
+	vi.stubGlobal(
+		"IntersectionObserver",
+		class {
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		},
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const handle = within(await card("Installed capacity by carrier")).getByRole(
+		"button",
+		{
+			name: "Drag Installed capacity by carrier",
+		},
+	);
+
+	// Act
+	act(() => handle.focus());
+	await userEvent.keyboard(" ");
+	await userEvent.keyboard("{ArrowDown}");
+	await settle();
+	await userEvent.keyboard(" ");
+
+	// Assert
+	await waitFor(() =>
+		expect(titles().slice(0, 2)).toEqual([
+			"Capacity by bus, coloured by carrier",
+			"Installed capacity by carrier",
+		]),
+	);
+	expect(
+		within(await cardMenu("Installed capacity by carrier")).getByRole(
+			"menuitem",
+			{ name: "Move up" },
+		),
+	).not.toHaveAttribute("aria-disabled");
+});
+
+test("the ⋯ menu has no accessibility violations", async () => {
+	// Arrange
+	const { container } = await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const menu = await cardMenu("Installed capacity by carrier");
+
+	// Assert
+	expect((await axe.run(container)).violations).toEqual([]);
+	expect((await axe.run(menu)).violations).toEqual([]);
 });
 
 test("the tab has no accessibility violations", async () => {

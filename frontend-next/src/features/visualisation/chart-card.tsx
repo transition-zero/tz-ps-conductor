@@ -24,6 +24,7 @@ import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
 import { ZOOM_PAUSE } from "@/features/visualisation/constants";
+import { isBlankChart } from "@/features/visualisation/use-chart-list";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import {
 	type ChartSettings,
@@ -35,6 +36,7 @@ import {
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
+import { Badge } from "@/ui/badge";
 import {
 	Empty,
 	EmptyDescription,
@@ -65,6 +67,8 @@ export interface ChartCardProps {
 	settings: ChartSettings;
 	componentType?: { token: string; glyph: string };
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
+	handle?: ReactNode;
+	menu?: ReactNode;
 }
 
 export function ChartCard({
@@ -74,6 +78,8 @@ export function ChartCard({
 	settings,
 	componentType,
 	carriers,
+	handle,
+	menu,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
@@ -94,8 +100,9 @@ export function ChartCard({
 	}, [body]);
 
 	const [asked, setAsked] = useState<ChartWindow | null>(null);
+	const blank = isBlankChart(settings);
 	const noSnapshots = overTime && period.length === 0;
-	const ready = near && !noSnapshots && (!overTime || width > 0);
+	const ready = near && !blank && !noSnapshots && (!overTime || width > 0);
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			settings,
@@ -155,7 +162,13 @@ export function ChartCard({
 
 	const problem = problemOf(query.error);
 	let state: ReactNode = null;
-	if (noSnapshots)
+	if (blank)
+		state = (
+			<ChartCardState title={t`Set up this chart`}>
+				{t`Pick a component and a value to start.`}
+			</ChartCardState>
+		);
+	else if (noSnapshots)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
 				{t`This network has no snapshots.`}
@@ -209,6 +222,7 @@ export function ChartCard({
 			className="flex min-w-0 flex-col rounded-xl border bg-card"
 		>
 			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
+				{handle}
 				{componentType && (
 					<>
 						<ComponentGlyph glyph={componentType.glyph} />
@@ -228,6 +242,8 @@ export function ChartCard({
 				<h2 id={titleId} className="min-w-0 truncate font-medium">
 					{title}
 				</h2>
+				{blank && <Badge variant="secondary">{t`New`}</Badge>}
+				{menu && <div className="ms-auto shrink-0">{menu}</div>}
 			</header>
 			<div
 				ref={setBody}

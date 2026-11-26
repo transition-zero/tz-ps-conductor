@@ -7,8 +7,9 @@ const manifest = JSON.parse(
 ) as Record<"dependencies" | "devDependencies", Record<string, string>>;
 
 // The charting library pins exact D3 versions, and a newer D3 module beside them crashes
-// a zoomable chart, so it moves only by hand with its D3 tree checked.
-const EXACT = new Set(["@tanstack/charts"]);
+// a zoomable chart, so it moves only by hand with its D3 tree checked. @dnd-kit/react is
+// pre-1.0, and the epic that chose it (#2578, decision 5) pinned it exactly.
+const EXACT = new Set(["@tanstack/charts", "@dnd-kit/react"]);
 
 const dependencies = Object.entries({
 	...manifest.dependencies,

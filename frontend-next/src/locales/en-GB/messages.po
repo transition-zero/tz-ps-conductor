@@ -986,6 +986,10 @@ msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgid "{taken} is taken in {on}"
 msgstr "{taken} is taken in {on}"
 
+#: src/features/visualisation/chart-card-menu.tsx
+msgid "{title} actions"
+msgstr "{title} actions"
+
 #: src/components/chart/chart.tsx
 msgid "{title}: {facetTitle}"
 msgstr "{title}: {facetTitle}"
@@ -1202,6 +1206,10 @@ msgstr "Add a row"
 #: src/features/component-panel/names-field.tsx
 msgid "Add another name"
 msgstr "Add another name"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Add chart"
+msgstr "Add chart"
 
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
@@ -2301,6 +2309,10 @@ msgstr "Draft · saved value {text}"
 msgid "Draft discarded"
 msgstr "Draft discarded"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Drag {title}"
+msgstr "Drag {title}"
+
 #: src/features/map/map-pane.tsx
 msgid "Drag to resize · double-click to reset"
 msgstr "Drag to resize · double-click to reset"
@@ -2327,6 +2339,7 @@ msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
 
 #: src/features/components/components-page.tsx
+#: src/features/visualisation/chart-card-menu.tsx
 msgid "Duplicate"
 msgstr "Duplicate"
 
@@ -2655,6 +2668,10 @@ msgstr "From version"
 msgid "Full view"
 msgstr "Full view"
 
+#: src/features/visualisation/chart-card-menu.tsx
+msgid "Full width"
+msgstr "Full width"
+
 #: src/features/visualisation/constants.ts
 msgid "Generation share by carrier"
 msgstr "Generation share by carrier"
@@ -2762,6 +2779,10 @@ msgstr "Greater than or equal to"
 #: src/features/map/map-tooltip.tsx
 msgid "GW installed"
 msgstr "GW installed"
+
+#: src/features/visualisation/chart-card-menu.tsx
+msgid "Half width"
+msgstr "Half width"
 
 #. placeholder {0}: labels.header
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -3286,9 +3307,17 @@ msgstr "More ways to make a network"
 msgid "More ways to save"
 msgstr "More ways to save"
 
+#: src/features/visualisation/chart-card-menu.tsx
+msgid "Move down"
+msgstr "Move down"
+
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
 msgstr "Move to project…"
+
+#: src/features/visualisation/chart-card-menu.tsx
+msgid "Move up"
+msgstr "Move up"
 
 #: src/features/map/map-tooltip.tsx
 msgid "MW installed"
@@ -3390,6 +3419,7 @@ msgid "Networks you create or import appear here."
 msgstr "Networks you create or import appear here."
 
 #: src/features/components/import-dialog.tsx
+#: src/features/visualisation/chart-card.tsx
 msgid "New"
 msgstr "New"
 
@@ -3404,6 +3434,10 @@ msgstr "New {one}"
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "New blank network"
 msgstr "New blank network"
+
+#: src/features/visualisation/use-chart-list.ts
+msgid "New chart"
+msgstr "New chart"
 
 #: src/features/home/new-network-button.tsx
 #: src/features/palette/command-palette.tsx
@@ -3904,6 +3938,10 @@ msgstr "Pagination"
 msgid "Paste"
 msgstr "Paste"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "Pick a component and a value to start."
+msgstr "Pick a component and a value to start."
+
 #: src/features/history/compare-versions.tsx
 msgid "Pick again"
 msgstr "Pick again"
@@ -4118,6 +4156,10 @@ msgstr "Refused: {0}"
 msgid "Reload"
 msgstr "Reload"
 
+#: src/features/visualisation/chart-card-menu.tsx
+msgid "Remove"
+msgstr "Remove"
+
 #: src/features/component-panel/names-field.tsx
 msgid "Remove name {number}"
 msgstr "Remove name {number}"
@@ -4195,6 +4237,10 @@ msgstr "Resize table"
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Restore default charts"
+msgstr "Restore default charts"
 
 #: src/features/components/row-menu.tsx
 msgid "Restore row"
@@ -4498,6 +4544,10 @@ msgstr "Set selected cells"
 #: src/features/components/use-range-writes.tsx
 msgid "Set selected cells…"
 msgstr "Set selected cells…"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Set up this chart"
+msgstr "Set up this chart"
 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Set weightings"
