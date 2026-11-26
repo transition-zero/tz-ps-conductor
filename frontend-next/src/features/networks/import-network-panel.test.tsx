@@ -271,9 +271,7 @@ test("a file that is not .nc is refused on the file card", async () => {
 	const { dialog } = await openDialog();
 
 	// Act
-	fireEvent.drop(dialog.getByText("PyPSA netCDF (.nc)"), {
-		dataTransfer: { files: [ncFile("grid.csv")] },
-	});
+	fireEvent.change(fileInput(), { target: { files: [ncFile("grid.csv")] } });
 
 	// Assert
 	expect(dialog.getByRole("alert")).toHaveTextContent(
@@ -293,23 +291,6 @@ test("a file over 1 GiB is refused on the file card", async () => {
 	expect(dialog.getByRole("alert")).toHaveTextContent(
 		"The file is larger than 1 GiB, the most the server takes.",
 	);
-	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
-});
-
-test("several files dropped at once are refused", async () => {
-	// Arrange
-	const { dialog } = await openDialog();
-
-	// Act
-	fireEvent.drop(dialog.getByText("PyPSA netCDF (.nc)"), {
-		dataTransfer: { files: [ncFile("a.nc"), ncFile("b.nc")] },
-	});
-
-	// Assert
-	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"Drop one file at a time.",
-	);
-	expect(dialog.getByText("PyPSA netCDF (.nc)")).toBeVisible();
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
 });
 
