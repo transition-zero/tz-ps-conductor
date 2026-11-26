@@ -106,8 +106,8 @@ the order must leave no readable document naming code that is absent.
 - GIT: the same files reach disk in the same order, and the commit carries `workflow.json`,
   `workflow.py` and every `code/<hash>.py` the document names. The commit goes before the
   document on disk, which `GitJsonWorkflowWarehouse._write_document` already explains: a
-  git write that fails must leave the document as it was. **The document write is the one
-  hook the git adapter overrides**, so every call that writes a document commits, a project
+  git write that fails must leave the document as it was. **The document write is the
+  hook that commits**, so every call that writes a document commits, a project
   rename and a workflow rename included. The commit builds its tree from the parent
   commit's blobs and the files on disk that it lacks, so a save writes one new blob and a
   first commit under a new name reads every module the document names.

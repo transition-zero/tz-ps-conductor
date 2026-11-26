@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-
 from tz_ps_models import build_workflow_code_key, hash_workflow_code
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
@@ -26,9 +24,13 @@ def read_module_text(object_store: ObjectStore, code_hash: str) -> str:
         ) from None
     with stream:
         content = stream.read()
-    # The hash goes first, so bytes that are not UTF-8 are a changed module.
-    if hashlib.sha256(content).hexdigest() != code_hash:
-        raise StoredModuleChangedError(
-            f"the module stored under the run's code hash {code_hash!r} has another hash"
-        )
-    return content.decode("utf-8")
+    # A version's hash is taken over the UTF-8 of its text, so bytes that do not decode
+    # hash to nothing a version could name: they are a changed module, not a fault here.
+    message = f"the module stored under the run's code hash {code_hash!r} has another hash"
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        raise StoredModuleChangedError(message) from None
+    if hash_workflow_code(text) != code_hash:
+        raise StoredModuleChangedError(message)
+    return text
