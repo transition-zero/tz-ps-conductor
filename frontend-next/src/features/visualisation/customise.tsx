@@ -142,20 +142,28 @@ export function Customise(props: CustomiseProps) {
 	const [writing, setWriting] = useState<{ formula?: Formula }>();
 	const onApply = (written: Omit<Formula, "id">) => {
 		const formula = { ...written, id: `formula:${written.name}` };
-		onChange(
-			valueChange(
-				i18n,
-				settings,
-				catalogue.descriptions,
-				formulaChoice(formula, catalogue.descriptions, catalogue.measures) ?? {
-					label: formula.name,
-					formula,
-					result: readsResults(formula.expression, catalogue.descriptions),
-					types: [settings.componentType],
-					shape: { components: true, time: settings.x === "time" },
-				},
-			),
-		);
+		const choice = formulaChoice(
+			formula,
+			catalogue.descriptions,
+			catalogue.measures,
+		) ?? {
+			label: formula.name,
+			formula,
+			result: readsResults(formula.expression, catalogue.descriptions),
+			types: [settings.componentType],
+			shape: { components: true, time: settings.x === "time" },
+		};
+		// A formula over one other type the network holds moves the card to it.
+		const [only, ...more] = choice.types;
+		const moved =
+			only !== undefined &&
+			more.length === 0 &&
+			only !== settings.componentType &&
+			catalogue.types.some(({ component_type }) => component_type === only);
+		onChange({
+			...valueChange(i18n, settings, catalogue.descriptions, choice),
+			...(moved && { componentType: only }),
+		});
 	};
 	return (
 		<>
@@ -243,6 +251,7 @@ function CustomiseOptions({
 	onReset,
 	onWriteFormula,
 	onEditFormula,
+	readOnly = false,
 }: CustomiseOptionsProps) {
 	const { t, i18n } = useLingui();
 	const id = useId();
@@ -377,7 +386,7 @@ function CustomiseOptions({
 										className="shrink-0"
 										onClick={() => onEditFormula(value)}
 									>
-										{t`Edit formula`}
+										{readOnly ? t`View formula` : t`Edit formula`}
 									</Button>
 								</div>
 							)}

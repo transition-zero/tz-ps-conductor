@@ -35,15 +35,19 @@ const RUN_FIGURES = [
 	},
 ] as const;
 
-export function RunSummary({ network }: { network: Network }) {
+export function RunSummary({
+	network,
+	runId,
+}: {
+	network: Network;
+	// The run whose results the version holds.
+	runId: string;
+}) {
 	const { t, i18n } = useLingui();
 	const statuses = useRunStatusLabels();
 	const relative = useRelativeTime();
 	const duration = useDuration();
-	const read = useQuery({
-		...getGetRunQueryOptions(network.results_run_id ?? ""),
-		enabled: network.results_run_id != null,
-	});
+	const read = useQuery(getGetRunQueryOptions(runId));
 	const run = read.data;
 	const solver = run?.solve_params.solver;
 	const seconds = run?.solve_seconds;
@@ -141,24 +145,20 @@ function RunSummaryFormula({
 		}),
 	);
 	const value = answer.data?.series[0]?.values[0];
+	const reason =
+		problemOf(answer.error)?.detail ?? t`The figure could not be read.`;
 	if (answer.isError)
 		return (
 			<RunSummaryFigure label={label}>
 				<Tooltip>
 					<TooltipTrigger
 						render={
-							<button
-								type="button"
-								aria-label={t`${label} could not be worked out`}
-							/>
+							<button type="button" aria-label={t`${label}: ${reason}`} />
 						}
 					>
 						—
 					</TooltipTrigger>
-					<TooltipContent className="max-w-xs">
-						{problemOf(answer.error)?.detail ??
-							t`The figure could not be read.`}
-					</TooltipContent>
+					<TooltipContent className="max-w-xs">{reason}</TooltipContent>
 				</Tooltip>
 			</RunSummaryFigure>
 		);

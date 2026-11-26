@@ -78,7 +78,9 @@ export function VisualisationTab({
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
-			{network.results_run_id != null && <RunSummary network={network} />}
+			{network.results_run_id != null && (
+				<RunSummary network={network} runId={network.results_run_id} />
+			)}
 			{unsaved && (
 				<p className="rounded-lg border bg-card px-4 py-2.5 text-foreground-secondary text-sm">
 					{t`Charts show the saved version, not your unsaved changes.`}

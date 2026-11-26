@@ -48,6 +48,7 @@ const TYPES: Record<string, string> = {
 	lines: "Line",
 	buses: "Bus",
 	stores: "Store",
+	links: "Link",
 	carriers: "Carrier",
 };
 const EMISSIONS =
@@ -126,6 +127,14 @@ const FIELDS: Record<string, FieldDescription[]> = {
 		field("bus0", "Bus 0", { value_type: "string" }),
 	],
 	stores: [field("e_nom", "Energy capacity", { unit: "MWh" })],
+	links: [
+		field("p1", "Power 1", {
+			unit: "MW",
+			series_support: "required",
+			is_output: true,
+			group: "results",
+		}),
+	],
 	buses: [
 		field("marginal_price", "Marginal price", {
 			series_support: "required",
@@ -301,7 +310,19 @@ beforeEach(() => {
 					parent: null,
 				},
 				fields: FIELDS[token] ?? [],
-				port_families: [],
+				port_families:
+					token === "links"
+						? [
+								{
+									name: "p",
+									members: "p2, p3, …",
+									pattern: "^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+									base: "p1",
+									input: false,
+									references: null,
+								},
+							]
+						: [],
 				referenced_by: [],
 			};
 		}),
@@ -1537,7 +1558,7 @@ test("a written unit labels the chart, not the unit the server answers", async (
 	).toBe(true);
 });
 
-test("on an earlier version the Value list offers no Write a formula…, and Edit formula opens with no Apply", async () => {
+test("on an earlier version the Value list offers no Write a formula…, and View formula opens with no Apply", async () => {
 	// Arrange
 	solved();
 	await renderWithRouter({
@@ -1547,11 +1568,12 @@ test("on an earlier version the Value list offers no Write a formula…, and Edi
 	await userEvent.click(within(popover).getByLabelText("Value"));
 	await screen.findByRole("listbox");
 	expect(screen.queryByRole("button", { name: /Write a formula…/ })).toBeNull();
-	await userEvent.keyboard("{Escape}");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
 
 	// Act
 	await userEvent.click(
-		within(popover).getByRole("button", { name: "Edit formula" }),
+		within(popover).getByRole("button", { name: "View formula" }),
 	);
 
 	// Assert
@@ -1607,4 +1629,53 @@ test("a formula applied over another type heads its card with that type and its 
 	const chart = await card(heading?.textContent ?? "");
 	expect(await within(chart).findByText("Lines")).toBeTruthy();
 	expect(within(chart).getByText("852")).toBeTruthy();
+});
+
+test("on an unsolved version a port of an output family keeps Apply off", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, links: 3, carriers: 2 },
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Name" }),
+		"Port 2",
+	);
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		"Link.p2",
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByText("Reads results; solve this version first."),
+	).toBeTruthy();
+	expect(
+		within(panel).getByRole("button", { name: "Apply to chart" }),
+	).toBeDisabled();
+});
+
+test("a formula applied over one other type moves Component to that type", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(panel, "Line capacity", "Line.s_nom");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Installed capacity by carrier" }),
+		).toBeNull(),
+	);
+	const [heading] = screen.getAllByRole("heading", { level: 2 });
+	const popover = await customise(heading?.textContent ?? "");
+	expect(within(popover).getByLabelText("Component")).toHaveTextContent(
+		"Lines",
+	);
 });

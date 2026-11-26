@@ -753,10 +753,6 @@ msgstr "{label} ({numbered})"
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
 
-#: src/features/visualisation/run-summary.tsx
-msgid "{label} could not be worked out"
-msgstr "{label} could not be worked out"
-
 #: src/features/components/utils.ts
 msgid "{label} is required."
 msgstr "{label} is required."
@@ -771,6 +767,10 @@ msgstr "{label} of {component}"
 #: src/features/components/use-statistic-values.ts
 msgid "{label}: {0}"
 msgstr "{label}: {0}"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "{label}: {reason}"
+msgstr "{label}: {reason}"
 
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
@@ -5864,6 +5864,10 @@ msgstr "View"
 #: src/features/home/recent-projects.tsx
 msgid "View all"
 msgstr "View all"
+
+#: src/features/visualisation/customise.tsx
+msgid "View formula"
+msgstr "View formula"
 
 #: src/features/shell/crumbs.tsx
 msgid "viewing"

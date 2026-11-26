@@ -16,6 +16,7 @@ import type {
 	ComponentBody,
 	ComponentTypeDescription,
 	DerivedValue,
+	FieldDescription,
 	GroupedValues,
 	GroupKey,
 	MeasureDescription,
@@ -38,6 +39,7 @@ import {
 	isOffered,
 	measureLabel,
 } from "@/features/components/use-statistic-fields";
+import { familyMember } from "@/features/components/utils";
 import { calmColour, cssColour } from "@/features/networks/utils";
 import {
 	COLOUR_LIMIT,
@@ -604,6 +606,22 @@ export interface ValueGroup {
 	items: ValueChoice[];
 }
 
+// A declared field, or a port-family member such as `Link.p2`, which follows its base.
+function fieldIn(
+	descriptions: readonly ComponentTypeDescription[],
+	type: string,
+	attribute: string | undefined,
+): FieldDescription | undefined {
+	const description = descriptions.find(
+		({ component_type }) => component_type === type,
+	);
+	if (description === undefined || attribute === undefined) return undefined;
+	return (
+		description.fields.find(({ name }) => name === attribute) ??
+		familyMember(description, attribute)?.field
+	);
+}
+
 /** Whether a formula reads what only a solve writes: an output attribute or a measure. */
 export function readsResults(
 	expression: string,
@@ -611,9 +629,7 @@ export function readsResults(
 ): boolean {
 	const language = new Set(listLanguageFunctions());
 	const fieldOf = (type: string, attribute: string | undefined) =>
-		descriptions
-			.find(({ component_type }) => component_type === type)
-			?.fields.find(({ name }) => name === attribute);
+		fieldIn(descriptions, type, attribute);
 	return (
 		calledFunctions(expression).some((name) => {
 			const resolved = resolveAlias(name);
@@ -642,9 +658,7 @@ function shapeOf(
 	const checked = checkDerived(
 		expression,
 		(type, attribute) => {
-			const field = descriptions
-				.find(({ component_type }) => component_type === type)
-				?.fields.find(({ name }) => name === attribute);
+			const field = fieldIn(descriptions, type, attribute);
 			const targets = field?.references?.component_types ?? [];
 			return (
 				field && {

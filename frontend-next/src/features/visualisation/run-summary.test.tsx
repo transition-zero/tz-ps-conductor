@@ -95,7 +95,7 @@ const figure = (label: string) => screen.findByRole("figure", { name: label });
 
 test("a version with results shows its run and its four figures", async () => {
 	// Act
-	renderWithQuery(<RunSummary network={network} />);
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
 
 	// Assert
 	expect(await screen.findByText("Succeeded")).toBeInTheDocument();
@@ -127,7 +127,7 @@ test("a run that names no solver shows no solver", async () => {
 	run = { ...run, solve_params: {} };
 
 	// Act
-	renderWithQuery(<RunSummary network={network} />);
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
 
 	// Assert
 	await screen.findByText("Succeeded");
@@ -137,10 +137,10 @@ test("a run that names no solver shows no solver", async () => {
 test("a figure whose formula is refused shows a dash and the reason on hover, and the others still show", async () => {
 	// Arrange
 	figures[CURTAILMENT] = "refused";
-	renderWithQuery(<RunSummary network={network} />);
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
 	const curtailment = await figure("Curtailment");
 	const dash = await within(curtailment).findByRole("button", {
-		name: "Curtailment could not be worked out",
+		name: "Curtailment: This network has no curtailment to read.",
 	});
 
 	// Act
@@ -159,7 +159,9 @@ test("a figure whose formula is refused shows a dash and the reason on hover, an
 
 test("the run summary has no accessibility violations", async () => {
 	// Arrange
-	const { container } = renderWithQuery(<RunSummary network={network} />);
+	const { container } = renderWithQuery(
+		<RunSummary runId="run-1" network={network} />,
+	);
 	await waitFor(async () =>
 		expect(await figure("CO₂")).toHaveTextContent("221,640 t"),
 	);
@@ -171,7 +173,10 @@ test("the run summary has no accessibility violations", async () => {
 test("a network not on PyPSA shows Objective but none of the formula figures", async () => {
 	// Act
 	renderWithQuery(
-		<RunSummary network={{ ...network, framework: "calliope" }} />,
+		<RunSummary
+			runId="run-1"
+			network={{ ...network, framework: "calliope" }}
+		/>,
 	);
 
 	// Assert
@@ -196,7 +201,7 @@ test("Objective shows loading, not a dash, while the run is read", async () => {
 	);
 
 	// Act
-	renderWithQuery(<RunSummary network={network} />);
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
 
 	// Assert
 	const objective = await figure("Objective");
@@ -209,7 +214,7 @@ test("an objective whose leading figure rounds up to ten moves to the next power
 	run = { ...run, objective: 9_999_999 };
 
 	// Act
-	renderWithQuery(<RunSummary network={network} />);
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
 
 	// Assert
 	await waitFor(async () =>
@@ -222,7 +227,7 @@ test("an objective is rounded once, so 9,999,500 never shows as ten", async () =
 	run = { ...run, objective: 9_999_500 };
 
 	// Act
-	renderWithQuery(<RunSummary network={network} />);
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
 
 	// Assert
 	await waitFor(async () =>
