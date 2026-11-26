@@ -121,6 +121,36 @@ def _save(network: Network) -> VersionInfo:
     return network.save(title="edit")
 
 
+def test_a_save_does_not_ask_again_whether_the_project_exists(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read that answered this network asked already, and on the git backend each ask
+    starts a git process of its own."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.get_component_handle("Generator", "gas").set(p_nom=140.0)
+    asked = _count_project_exists_checks(monkeypatch)
+
+    # Act
+    _save(network)
+
+    # Assert
+    assert asked == []
+
+
+def _count_project_exists_checks(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    asked: list[str] = []
+    projects = get_warehouse().projects
+    real = projects.exists
+
+    def exists(name: str) -> bool:
+        asked.append(name)
+        return real(name)
+
+    monkeypatch.setattr(projects, "exists", exists)
+    return asked
+
+
 def test_each_series_is_a_stand_in_of_its_length_that_holds_no_memory(project: Project) -> None:
     # Act
     network = project.get_network_without_series_values("baseline")

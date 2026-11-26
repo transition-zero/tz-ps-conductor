@@ -601,6 +601,23 @@ class TestRecords:
         warehouse.update(KEY, _network(), "v2")
         assert warehouse.get_record(_network().network_key).created_at == v1.created_at
 
+    def test_a_later_version_keeps_a_creation_time_from_long_ago(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every commit of a one-second test carries the same date, so a record that took
+        its own commit's date passes the tests above. This dates the first version long
+        ago, where only the root commit answers it."""
+        # Arrange
+        monkeypatch.setenv("GIT_AUTHOR_DATE", "1600000000 +0000")
+        first = warehouse._create_the_first_version(_network(), title="v1")
+        monkeypatch.delenv("GIT_AUTHOR_DATE")
+
+        # Act
+        warehouse.update(KEY, _network(), "v2")
+
+        # Assert
+        assert warehouse.get_record(_network().network_key).created_at == first.created_at
+
     def test_a_branch_off_an_older_version_keeps_the_creation_time(
         self, warehouse: GitJsonNetworkWarehouse
     ) -> None:
@@ -1354,3 +1371,33 @@ def test_run_values_added_to_the_current_version_reach_the_json_mirror(
     assert [held.name for held in JsonNetworkWarehouse(tmp_path).list_run_value_names(KEY)] == [
         "revenue"
     ]
+
+
+class TestGitProcesses:
+    def test_a_save_starts_no_more_git_processes_than_it_needs(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One git process costs about 10 ms whatever it does, so their count is what a save
+        of a large network pays. Raise this bound only beside a measurement."""
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        warehouse.update(KEY, _network(), "a save that fills the caches a first one leaves cold")
+        counted = _count_git_processes(monkeypatch)
+
+        # Act
+        warehouse.update(KEY, _network(), "v3")
+
+        # Assert
+        assert len(counted) <= 10, f"a save now starts {len(counted)}: {sorted(counted)}"
+
+
+def _count_git_processes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    counted: list[str] = []
+    real = _git._run_git
+
+    def counting(args: list[str], **options: Any) -> bytes:
+        counted.append(args[0])
+        return real(args, **options)
+
+    monkeypatch.setattr(_git, "_run_git", counting)
+    return counted

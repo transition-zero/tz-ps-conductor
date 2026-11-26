@@ -871,6 +871,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             authoring_import_id=save.authoring_import_id,
             authoring_step=save.authoring_step,
         )
+        self._reads.set_commit_root(commit_sha, save.parent_sha)
         return _Committed(commit_sha, document, partitions)
 
     def _write_tree(
