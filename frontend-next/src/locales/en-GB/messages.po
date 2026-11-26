@@ -2517,6 +2517,7 @@ msgstr "Could not read the run."
 msgid "Could not read the series to save."
 msgstr "Could not read the series to save."
 
+#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "Could not read the series."
 msgstr "Could not read the series."

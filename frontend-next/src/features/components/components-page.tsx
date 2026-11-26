@@ -193,6 +193,9 @@ interface SeriesSource {
 interface PanelRequest {
 	source?: PanelSource;
 	series?: SeriesSource;
+	// Starts the series in the draft, from the data as it stands once the switch is
+	// accepted, and opens the panel when that is stored.
+	add?: boolean;
 }
 
 export interface ComponentsPageProps {
@@ -481,22 +484,6 @@ export function ComponentsPageCard({
 		() => withSeries(savedSeries, draftSeries),
 		[savedSeries, draftSeries],
 	);
-	const gridTimesteps = network.data?.timesteps;
-	const shownVersion = current?.version;
-	const hoverCard = useMemo(
-		(): SeriesCardContext | undefined =>
-			shownVersion === undefined
-				? undefined
-				: {
-						project,
-						network: name,
-						version: shownVersion,
-						earlier: version !== undefined,
-						type,
-						timesteps: gridTimesteps ?? NO_TIMESTEPS,
-					},
-		[shownVersion, project, name, version, type, gridTimesteps],
-	);
 	const fields = useMemo(
 		() =>
 			description.data === undefined
@@ -540,6 +527,25 @@ export function ComponentsPageCard({
 		atRows.data !== undefined && atRows.data.version_id === current?.version
 			? atRows.data
 			: undefined;
+	const axis = statisticSource?.timesteps ?? undefined;
+	const axisError =
+		statisticSource === undefined && atRows.isError ? atRows.error : undefined;
+	const shownVersion = current?.version;
+	const hoverCard = useMemo(
+		(): SeriesCardContext | undefined =>
+			shownVersion === undefined
+				? undefined
+				: {
+						project,
+						network: name,
+						version: shownVersion,
+						earlier: version !== undefined,
+						type,
+						timesteps: axis,
+						axisError,
+					},
+		[shownVersion, project, name, version, type, axis, axisError],
+	);
 	const [resultsShown, showResults] = useResultsShown(solved);
 	const globalResults = useGlobalConstraintResults({
 		project,
@@ -948,7 +954,41 @@ export function ComponentsPageCard({
 		if (shownRows === 0) addTrigger.current?.focus();
 		else grid.current?.focus();
 	};
-	const showPanel = (next: PanelRequest | undefined) => {
+	const requested = useRef(0);
+	const startSeries = (next: PanelRequest, token: number) => {
+		const target = next.series;
+		const latest =
+			target && draftRows.find((each) => tickId(each) === tickId(target.row));
+		if (target === undefined || latest === undefined || current === undefined)
+			return;
+		const reveal = () => {
+			if (requested.current === token) showPanel({ series: target }, false);
+		};
+		const value = fallbackOf(target.field, latest.body[target.field.name]);
+		if (
+			value === undefined ||
+			!axis?.length ||
+			stepsOf(series, target.field.name, latest.key) !== undefined
+		) {
+			reveal();
+			return;
+		}
+		addSeries(
+			project,
+			name,
+			current.version,
+			{ type, attribute: target.field.name, component: latest.key },
+			axis.length,
+			value,
+			reveal,
+		);
+	};
+	const showPanel = (next: PanelRequest | undefined, request = true) => {
+		const token = request ? ++requested.current : requested.current;
+		if (next?.add) {
+			startSeries(next, token);
+			return;
+		}
 		panelUnsaved.current = false;
 		if (next === undefined) {
 			if (askedToAdd) takeOff(["add"]);
@@ -961,6 +1001,7 @@ export function ComponentsPageCard({
 	};
 	const samePanel = (next: PanelRequest | undefined) =>
 		next !== undefined &&
+		!next.add &&
 		panel !== undefined &&
 		next.series?.field.name === panel.series?.field.name &&
 		(next.series === undefined ||
@@ -1280,23 +1321,10 @@ export function ComponentsPageCard({
 						}
 						seriesCard={hoverCard}
 						onAddSeries={
-							editing === undefined ||
-							current === undefined ||
-							timesteps === undefined
+							editing === undefined || current === undefined || !axis?.length
 								? undefined
-								: (row, field) => {
-										const value = fallbackOf(field, row.body[field.name]);
-										if (value === undefined) return;
-										addSeries(
-											project,
-											name,
-											current.version,
-											{ type, attribute: field.name, component: row.key },
-											timesteps,
-											value,
-										);
-										requestPanel({ series: { row, field } });
-									}
+								: (row, field) =>
+										requestPanel({ series: { row, field }, add: true })
 						}
 						opensSeries={opensSeries}
 						focusCell={focusCell}

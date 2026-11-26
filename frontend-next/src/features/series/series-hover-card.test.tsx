@@ -3,18 +3,36 @@ import type {
 	FieldDescription,
 	NetworkSeries,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkSeriesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import { editField } from "@/features/drafts/draft";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	updateDraft,
+	updateSeries,
+} from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	holdIndexedDbWrites,
+	releaseIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
@@ -175,10 +193,10 @@ test("leaving the chip closes the card", async () => {
 
 	// Act
 	await user.unhover(chip("Z2 wind"));
-	await pass(1000);
+	await pass(2000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	await waitFor(() => expect(screen.queryByText("Click to open")).toBeNull());
 });
 
 test("while the series reads, the card shows what it knows and skeletons for the rest", async () => {
@@ -235,6 +253,8 @@ test("opening the panel of a chip that was hovered sends no second read", async 
 	const panel = await screen.findByRole("region", { name: "Z2 wind" });
 	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
 	expect(reads).toHaveLength(1);
+	await pass(1000);
+	expect(screen.queryByText("Click to open")).toBeNull();
 });
 
 test("a series only the draft holds shows the draft's figures on its card and reads nothing", async () => {
@@ -307,7 +327,7 @@ test("Add series on an empty cell opens the panel on a series of the static valu
 	expect(reads).toHaveLength(0);
 });
 
-test("a cell with a series, a field that takes none and an earlier version offer no Add series", async () => {
+test("a cell that holds a series and a field that takes none offer no Add series", async () => {
 	// Arrange
 	countReads([0.2, "NaN", 0.8]);
 	await open();
@@ -373,4 +393,505 @@ test("a series only the draft holds counts in the header", async () => {
 
 	// Assert
 	expect(within(header).getByText("2 series")).toBeVisible();
+});
+
+const rightClick = async (
+	user: ReturnType<typeof userEvent.setup>,
+	row: string,
+	column = "p_max_pu",
+) => {
+	await user.pointer({ keys: "[MouseRight]", target: cell(row, column) });
+	return within(await screen.findByRole("menu"));
+};
+
+test("arrowing onto a series cell previews it, and moving on or Escape closes the card", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	const reads = countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+
+	// Act
+	await user.keyboard("{ArrowRight}");
+	await pass(350);
+
+	// Assert
+	await screen.findByText("Click to open");
+	expect(reads).toHaveLength(1);
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.queryByText("Click to open")).toBeNull();
+
+	// Act
+	await user.keyboard("{ArrowLeft}{ArrowRight}");
+	await pass(350);
+	await screen.findByText("Click to open");
+	await user.keyboard("{ArrowLeft}");
+	await pass(1000);
+
+	// Assert
+	expect(screen.queryByText("Click to open")).toBeNull();
+});
+
+test("Enter on an empty series-capable cell still edits it", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{ArrowRight}");
+
+	// Act
+	await user.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: /^P max pu of / }),
+	).toBeVisible();
+});
+
+test("the cell's menu offers Add series on an empty cell, and starts the series from the static value", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+
+	// Act
+	const menu = await rightClick(user, "Z1 gas");
+	await user.click(menu.getByRole("menuitem", { name: "Add series" }));
+
+	// Assert
+	const panel = await screen.findByRole("region", { name: "Z1 gas" });
+	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
+	expect(
+		within(panel).getByText("Length").nextElementSibling,
+	).toHaveTextContent("3");
+});
+
+test("the cell's menu offers no Add series on a cell that holds a series", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+
+	// Act
+	const menu = await rightClick(user, "Z2 wind");
+
+	// Assert
+	expect(menu.queryByRole("menuitem", { name: "Add series" })).toBeNull();
+});
+
+test("one Undo takes an added series back", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+	await screen.findByRole("region", { name: "Z1 gas" });
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await within(cell("Z1 gas")).findByRole("button", {
+		name: "Add series for p_max_pu of Z1 gas",
+	});
+	await act(() => draftsSettled());
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+
+	// Act
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+
+	// Assert
+	await screen.findByRole("region", { name: "Z1 gas" });
+	await act(() => draftsSettled());
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeDefined();
+});
+
+test("Add series keeps a series the draft already holds at that address", async () => {
+	// Arrange
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	const add = within(cell("Z1 gas")).getByRole("button", {
+		name: "Add series for p_max_pu of Z1 gas",
+	});
+
+	// Act
+	act(() => {
+		updateSeries(
+			"gb",
+			"zonal",
+			"v7",
+			{ type: "generators", attribute: "p_max_pu", component: "Z1 gas" },
+			(part, at) => ({
+				...part,
+				values: {
+					[at.type]: {
+						[at.attribute]: {
+							[at.component]: new Float64Array([0.1, 0.2, 0.3]),
+						},
+					},
+				},
+			}),
+		);
+		add.click();
+	});
+	await act(() => draftsSettled());
+
+	// Assert
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
+		values: { generators: { p_max_pu: { "Z1 gas": Float64Array } } };
+	};
+	expect(Array.from(stored.values.generators.p_max_pu["Z1 gas"])).toEqual([
+		0.1, 0.2, 0.3,
+	]);
+});
+
+test("Add series waits for the discard of unsaved panel input, and writes nothing if it is refused", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(
+		screen.getByRole("button", { name: "More ways to add generators" }),
+	);
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+	);
+	const form = await screen.findByRole("form", { name: /^Add generators/ });
+	await user.type(
+		within(form).getByLabelText("P nom", { exact: false, selector: "input" }),
+		"50",
+	);
+
+	// Act
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+
+	// Act
+	await user.click(within(dialog).getByRole("button", { name: /Keep|Cancel/ }));
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+});
+
+test("a failed read says so in the card", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	server.use(
+		getGetNetworkSeriesMockHandler(() => {
+			throw new Response(null, { status: 500 });
+		}),
+	);
+	await open();
+
+	// Act
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+
+	// Assert
+	expect(await screen.findByText("Could not read the series.")).toBeVisible();
+});
+
+test("a network with no timesteps offers no Add series", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: { "Z2 wind": 3 } } },
+		timesteps: [],
+	});
+	await open();
+
+	// Act
+	const offered = within(cell("Z1 gas")).queryByRole("button", {
+		name: /^Add series/,
+	});
+
+	// Assert
+	expect(offered).toBeNull();
+});
+
+test("a draft's edit made on another time axis is left out of the card's figures", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "9" } } } },
+		seriesBaseVersion: "v6",
+		seriesBaseAxis: {
+			count: 3,
+			first: "2018-01-07 00:00",
+			last: "2018-01-07 02:00",
+			digest: "other",
+		},
+	});
+	await open();
+
+	// Act
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+
+	// Assert
+	await screen.findByText("Click to open");
+	const shown = card() as HTMLElement;
+	await within(shown).findByText("Peak");
+	expect(
+		await within(shown).findByText("0.8", { selector: "dd" }),
+	).toBeVisible();
+});
+
+test("a series only the draft holds as typed cells shows the same figures the panel does", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z1 gas": { "1": "0.5" } } } },
+	});
+	await open();
+
+	// Act
+	await user.hover(chip("Z1 gas"));
+	await pass(350);
+
+	// Assert
+	await screen.findByText("Click to open");
+	const shown = card() as HTMLElement;
+	expect(within(shown).getByText("Mean").nextElementSibling).toHaveTextContent(
+		/^0\.833$/,
+	);
+	expect(within(shown).getByText("Peak").nextElementSibling).toHaveTextContent(
+		"1",
+	);
+});
+
+async function addPanelWithInput(user: ReturnType<typeof userEvent.setup>) {
+	await user.click(
+		screen.getByRole("button", { name: "More ways to add generators" }),
+	);
+	await user.click(
+		await screen.findByRole("menuitem", { name: "Add in a panel…" }),
+	);
+	const form = await screen.findByRole("form", { name: /^Add generators/ });
+	await user.type(
+		within(form).getByLabelText("P nom", { exact: false, selector: "input" }),
+		"50",
+	);
+	return form;
+}
+
+test("an Add series write that settles after another panel was opened does not replace it", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	holdIndexedDbWrites();
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+	const form = await addPanelWithInput(user);
+
+	// Act
+	releaseIndexedDbWrites();
+	await act(() => draftsSettled());
+	await pass(500);
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	expect(
+		within(form).getByLabelText("P nom", { exact: false, selector: "input" }),
+	).toHaveValue("50");
+});
+
+test("confirming the discard starts the series from the draft as it stands then, and keeps one another write added meanwhile", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await addPanelWithInput(user);
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	act(() => {
+		updateSeries(
+			"gb",
+			"zonal",
+			"v7",
+			{ type: "generators", attribute: "p_max_pu", component: "Z1 gas" },
+			(part, at) => ({
+				...part,
+				values: {
+					[at.type]: {
+						[at.attribute]: {
+							[at.component]: new Float64Array([0.1, 0.2, 0.3]),
+						},
+					},
+				},
+			}),
+		);
+	});
+	await act(() => draftsSettled());
+
+	// Act
+	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
+	await act(() => draftsSettled());
+
+	// Assert
+	const panel = await screen.findByRole("region", { name: "Z1 gas" });
+	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
+		values: { generators: { p_max_pu: { "Z1 gas": Float64Array } } };
+	};
+	expect(Array.from(stored.values.generators.p_max_pu["Z1 gas"])).toEqual([
+		0.1, 0.2, 0.3,
+	]);
+});
+
+test("a draft-only series whose time axis cannot be read says so in the card", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		values: {
+			generators: {
+				p_max_pu: { "Z1 gas": new Float64Array([0.5, 0.25, 0.75]) },
+			},
+		},
+	});
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.has("version"))
+				throw new Response(null, { status: 500 });
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				version_id: "v7",
+				timesteps: LABELS,
+			});
+		}),
+	);
+	await open();
+
+	// Act
+	await user.hover(chip("Z1 gas"));
+	await pass(350);
+
+	// Assert
+	expect(await screen.findByText("Could not read the series.")).toBeVisible();
+});
+
+test("a series the draft removes is not counted in the header", async () => {
+	// Arrange
+	countReads([0.2, "NaN", 0.8]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { "Z2 wind": true } } },
+	});
+	await open();
+
+	// Act
+	const header = await screen.findByRole("columnheader", {
+		name: /^p_max_pu/,
+	});
+
+	// Assert
+	expect(within(header).queryByText(/series$/)).toBeNull();
+});
+
+test("the cell's menu, opened as the context-menu key does, is chosen from with the keyboard", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{ArrowRight}");
+
+	// Act
+	fireEvent.contextMenu(cell("Z1 gas"));
+	await screen.findByRole("menu");
+	await user.keyboard("{End}{Enter}");
+
+	// Assert
+	const panel = await screen.findByRole("region", { name: "Z1 gas" });
+	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
+});
+
+test("confirming the discard seeds the series from the static value as it stands then", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await addPanelWithInput(user);
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard your input?",
+	});
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) =>
+			editField(
+				draft,
+				{ type: "generators", name: "Z1 gas" },
+				"p_max_pu",
+				0.7,
+				undefined,
+			),
+		);
+	});
+	await act(() => draftsSettled());
+
+	// Act
+	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
+	await act(() => draftsSettled());
+
+	// Assert
+	await screen.findByRole("region", { name: "Z1 gas" });
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
+		values: { generators: { p_max_pu: { "Z1 gas": Float64Array } } };
+	};
+	expect(Array.from(stored.values.generators.p_max_pu["Z1 gas"])).toEqual([
+		0.7, 0.7, 0.7,
+	]);
 });

@@ -15,6 +15,7 @@ import {
 	useState,
 } from "react";
 import {
+	type CellRange,
 	DataGrid,
 	type DataGridCellProps,
 	type DataGridColumn,
@@ -255,18 +256,20 @@ function SeriesChip({
 	field,
 	text,
 	onOpen,
+	card,
 }: {
 	row: DraftRow;
 	field: FieldDescription;
 	text: string;
 	onOpen: () => void;
+	card?: { context: SeriesCardContext; savedSteps: number | undefined };
 }) {
 	const opens = use(SeriesOpensContext);
 	if (opens !== undefined && !opens(row, field))
 		return (
 			<span className="min-w-0 truncate text-foreground-secondary">{text}</span>
 		);
-	return (
+	const chip = (
 		<button
 			type="button"
 			onClick={(event) => {
@@ -278,6 +281,18 @@ function SeriesChip({
 			<ChartLineIcon className="size-3.5 shrink-0" />
 			<span className="truncate">{text}</span>
 		</button>
+	);
+	return card === undefined ? (
+		chip
+	) : (
+		<SeriesHoverCard
+			context={card.context}
+			field={field}
+			row={row}
+			savedSteps={card.savedSteps}
+		>
+			{chip}
+		</SeriesHoverCard>
 	);
 }
 
@@ -359,9 +374,13 @@ const headerOf = (field: FieldDescription) =>
 
 // About 7px a character of the header's 12.5px type, plus padding, the filter button
 // and the ⓘ; a series label needs 190.
-function columnWidth(field: FieldDescription, series: TypeSeries): number {
+function columnWidth(
+	field: FieldDescription,
+	series: TypeSeries,
+	counted: boolean,
+): number {
 	return Math.max(
-		headerWidth(field, Object.hasOwn(series, field.name)),
+		headerWidth(field, counted),
 		Object.hasOwn(series, field.name) ? 190 : 136,
 	);
 }
@@ -669,6 +688,36 @@ export function ComponentGrid({
 	useLayoutEffect(() => {
 		openSeries.current = onOpenSeries;
 	}, [onOpenSeries]);
+	const menuItems = useMemo(() => {
+		const range = writes?.menuItems;
+		if (range === undefined) return undefined;
+		return (cells: CellRange) => {
+			const groups = range(cells);
+			const [rowId] = cells.rowIds;
+			const [colId] = cells.colIds;
+			const row = rows.find((each) => each.key === rowId);
+			const field = fields.find((each) => each.name === colId);
+			if (
+				onAddSeries === undefined ||
+				cells.rowIds.length !== 1 ||
+				cells.colIds.length !== 1 ||
+				row === undefined ||
+				field === undefined ||
+				stepsOf(series, field.name, row.key) !== undefined ||
+				!canStartSeries(field, row)
+			)
+				return groups;
+			return [
+				...groups,
+				[
+					{
+						label: t`Add series`,
+						onSelect: () => onAddSeries(row, field),
+					},
+				],
+			];
+		};
+	}, [writes, rows, fields, series, onAddSeries, t]);
 	const addSeries = useRef(onAddSeries);
 	useLayoutEffect(() => {
 		addSeries.current = onAddSeries;
@@ -679,6 +728,23 @@ export function ComponentGrid({
 		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
 		[rows, nameNote],
 	);
+	// Each field's series on a live row whose chip opens, as the header counts them.
+	const seriesCounts = useMemo(() => {
+		const counts = new Map<string, number>();
+		for (const field of fields) {
+			let count = 0;
+			for (const row of rows) {
+				if (
+					row.status !== "deleted" &&
+					stepsOf(series, field.name, row.key) !== undefined &&
+					chipOpens?.(row, field) !== false
+				)
+					count += 1;
+			}
+			if (count > 0) counts.set(field.name, count);
+		}
+		return counts;
+	}, [fields, rows, series, chipOpens]);
 	const columns = useMemo(() => {
 		const words: Words = {
 			series: seriesLabel,
@@ -723,9 +789,7 @@ export function ComponentGrid({
 			stepsOf(draftSeries, field.name, row.key) !== undefined;
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
-			const counted = Object.hasOwn(series, field.name)
-				? Object.keys(series[field.name] ?? {}).length
-				: 0;
+			const counted = seriesCounts.get(field.name) ?? 0;
 			const isBool = isTrueFalse(field);
 			return {
 				colId: field.name,
@@ -800,32 +864,21 @@ export function ComponentGrid({
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
 						) : cell.kind === "series" && opensSeries ? (
-							(() => {
-								const chip = (
-									<SeriesChip
-										row={data}
-										field={field}
-										text={cell.text}
-										onOpen={() => openSeries.current?.(data, field)}
-									/>
-								);
-								return seriesCard === undefined ? (
-									chip
-								) : (
-									<SeriesHoverCard
-										context={seriesCard}
-										field={field}
-										row={data}
-										savedSteps={
+							<SeriesChip
+								row={data}
+								field={field}
+								text={cell.text}
+								onOpen={() => openSeries.current?.(data, field)}
+								card={
+									seriesCard && {
+										context: seriesCard,
+										savedSteps:
 											stepsOf(draftSeries, field.name, data.key) === undefined
 												? stepsOf(seriesOf(field, data), field.name, data.key)
-												: undefined
-										}
-									>
-										{chip}
-									</SeriesHoverCard>
-								);
-							})()
+												: undefined,
+									}
+								}
+							/>
 						) : (
 							<span
 								className={cn(
@@ -896,7 +949,7 @@ export function ComponentGrid({
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(field, series),
+				initialWidth: columnWidth(field, series, counted > 0),
 				minWidth: headerWidth(field, counted > 0),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
@@ -1001,6 +1054,7 @@ export function ComponentGrid({
 		beside,
 		nameNote,
 		noted,
+		seriesCounts,
 		opensSeries,
 		addsSeries,
 		seriesCard,
@@ -1036,7 +1090,7 @@ export function ComponentGrid({
 							onCellRangeFillDown={writes?.fillDown}
 							onCellRangeSpace={writes?.space}
 							onPaste={writes?.paste}
-							menuItems={writes?.menuItems}
+							menuItems={menuItems}
 							onFocusCellUsed={onFocusCellUsed}
 						/>
 					</SetCellsContext>
