@@ -702,7 +702,7 @@ The draft of this epic proposed `WorkflowVersionRef`, with `key: WorkflowKey` an
   `WorkflowRunStore.create` refuses a second live run of one stored workflow with
   `WorkflowRunInProgressError`, which lives here because the store contract documents it as
   raised; `ExecutorHeartbeatStore.discard_beat` and its async form (decision 5); SQLite
-  revision 0021 and PostgreSQL revision 0016, which add the `workflow_version_id` column and
+  revision 0026 and PostgreSQL revision 0021, which add the `workflow_version_id` column and
   the partial unique index of decision 4. No new `APPLICATION_VERSION`, because no step of a
   DBOS workflow changes.
 - `backend/libs/tz_ps_durable_runner`: a clean stop discards its beat (decision 5).

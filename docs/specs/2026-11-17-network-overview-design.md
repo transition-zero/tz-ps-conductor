@@ -7,7 +7,7 @@ Epic: #2236. Its `## Decisions` section holds the settled decisions this design 
 In `frontend-next/`, a network's **Overview** tab (`/projects/$project/networks/$name`, and `versions/$version` for an earlier version) stops being a "Coming soon" placeholder. A modeller who opens a network sees, on one page:
 
 - its **name and description**, edited in place. The header has no actions: one ⋯ in the tab bar holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…;
-- a **Network** card with the bus and branch counts and Open map;
+- a **Network** card with a still preview of the network's map, the bus and branch counts, and Open map (epic #2489);
 - its **constraints**, custom and global, read-only;
 - its **version history**: the last 3 versions and a count, with Open history; on an earlier version, that version with up to two older and two newer around it;
 - a **side panel** with:
@@ -23,7 +23,7 @@ The design is the design prototype (tag `handover-2026-11-05`, settings `design-
 - `src/pages/net/overview/ProposedOverview.tsx`: `OverviewHeader`, rename in place;
 - `src/pages/net/OverviewPage.tsx`: the description, `ConstraintsCard`;
 - `src/pages/net/overview/VersionGraph.tsx`: the history card;
-- `src/pages/net/overview/MoreOverviews.tsx`: `MapHero`, of which this epic keeps only the card frame;
+- `src/pages/net/overview/MoreOverviews.tsx`: `MapHero`, of which this epic kept only the card frame; epic #2489 adds its map;
 - `src/pages/home/AxisSentence.tsx`: `SetTimeAxisDialog`.
 
 `style-lab.ts:1940` reads `sb:overview-layout-locked` and falls back to `side`, so `side` is what renders. The settings file's `sb:overview-layout: "timeline"` is a key no code reads (`latest.json:36`).
@@ -31,7 +31,7 @@ The design is the design prototype (tag `handover-2026-11-05`, settings `design-
 Read it for behaviour; nothing is ported from it. `frontend/src/features/networks/` is the reference implementation: `network-page.tsx`, `network-time-axis.tsx`, `edit-time-axis-dialog.tsx`, `time-axis-weightings.tsx`, `set-weightings-dialog.tsx`, `snapshot-weightings.ts`, `imported-summary.tsx`, `network-constraints.tsx` and `latest-run-card.tsx`.
 
 **Out of scope:**
-- **The map.** The Map tab's epic, not yet filed, owns the dependency, the tile source and the coordinate question.
+- **The map.** The Map tab's epic owns the dependency, the tile source and the coordinate question. Epic #2489 later put a preview of it on the Network card (Design change 1).
 - **Editing constraints.** The constraint editor comes over later.
 - **The results tile.**
 - **Compare versions,** the per-row Changes button and the copies count.
@@ -67,7 +67,21 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
 
 ## Design changes
 
-1. **No map.** The Network card keeps its frame, title and "Open map →". Its body is "{n} buses · {m} branches", where branches are lines + links + transformers. The design draws a 380px MapLibre canvas (`MoreOverviews.tsx:161-193`). With no buses the body reads "No buses yet." and "Add one in Components." A framework that declares no `buses`, such as Calliope, has no Network card (decision 17). The design also mentions placing a bus on the Map tab. Pictures 1, 4.
+1. **No map.** *Superseded by epic #2489:* the Network card previews the map, as the design draws it (`MoreOverviews.tsx:161-193`).
+   - **The preview is the Map tab's first frame.** The card mounts `MapCanvas` (`frontend-next/src/features/map/map-canvas.tsx`) with `useMapDrawing` given no selection, fade or table tab: the same layers, the same fit to bounds (`FIT_MAX_ZOOM`) and the same clustering, at any bus count. Nothing of `MapView` comes along: no URL selection, inspector, context menu or controls.
+   - **It is 380px tall, cannot be panned or zoomed, and is one link.** `MapCanvas` takes `interactive={false}`, and one full-size link, "Open the map", lies over it: focusable, opened with Enter, with a focus ring. It opens the Map tab through `tabLinks(...).map`, so on `versions/$version` it opens that version's Map tab. The header's "Open map →" stays.
+   - **The attribution sits bottom-right, above the link,** so its links stay clickable; `MapCanvas` takes the attribution's position. The "{n} buses · {m} branches" chip sits bottom-left, where branches are lines + links + transformers.
+   - **It draws the route's version, saved.** It reads `networkMapQueryOptions` for the version shown, the Map tab's query key, so the click lands on a cached response. Draft edits are not drawn, as on the Map tab. A new current version keeps the last map drawn until its own arrives.
+   - **The card fetches; the canvas is lazy.** The Overview's loader does not prefetch `/map`, and `MapCanvas` comes in through `React.lazy`, so the Overview's route chunk holds no MapLibre code. A 380px skeleton, "Loading the map", holds the space until both are ready.
+   - **When there is no map, text replaces it:**
+     - no buses: "No buses yet." and "Add one in Components.", not a link, and no `/map` request;
+     - buses but none with plausible coordinates: "This network's buses have no coordinates" and the counts line;
+     - a 422 `map-not-supported`, a failed `/map` request, a map chunk that fails to load, or no WebGL: the counts line alone, with no error.
+   - **A basemap that fails before the map loads leaves blank ground** (`BASEMAP_FALLBACK`), and the network is still drawn (owner, #2489).
+   - **A compact network can open as one bubble.** The fit stops at `FIT_MAX_ZOOM` (8) and bubbles form up to `CLUSTER_MAX_ZOOM` (9), so buses a few km apart gather rather than pile up (owner, #2489).
+   - A framework that declares no `buses`, such as Calliope, has no Network card (decision 17).
+   - There is no bus cap: a large network clusters as the Map tab does. Quick look on Home keeps its counts and "Open map", with no preview.
+   - Pictures 1 and 4 predate the preview.
 2. **No results tile** (Objective · Solve time). This follows D617's own comments (`SideOverview.tsx:300,360`) over its `SHOW_RESULT_TILE = true` flag, and matches #1684's Design change 1. Picture 1.
 3. **Facts wording follows #1684:**
    - "N snapshots" as a count alone (the design reads "24 hourly");
@@ -231,3 +245,5 @@ Every test renders through the Overview route with the SDK's MSW handlers. Every
 | An import opens the network with the Imported tile, from the dialog and from the background toast's Open; the tile shows every warning and the dropped-warnings notice; × dismisses it and a reload does not bring it back; a tile for another network is ignored | import dialog tests through to the Overview |
 | A card whose read fails shows the problem's detail and Try again, and the rest still renders | Overview test with one failing handler |
 | Decisions 13–17 | a test for each answer |
+| The Network card previews the map with the counts chip; it is one link to the version's Map tab; no buses, no coordinates, a failed or 422 `/map` and no WebGL each draw their text; a skeleton holds the space (Design change 1, epic #2489) | `network-facts.test.tsx` on the MapLibre double |
+| Clicking the preview opens the Map tab in a real browser | `e2e/network-tabs.spec.ts` |

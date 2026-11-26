@@ -546,7 +546,9 @@ def _open_projects(storage: StorageConfig) -> ProjectWarehouse:
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
-    workflows = JsonWorkflowWarehouse(root, partial(has_json_project, root))
+    workflows = JsonWorkflowWarehouse(
+        root, partial(has_json_project, root), networks.rename_every_pending_project
+    )
     projects = JsonProjectWarehouse(root, networks, workflows)
     return _Warehouses(
         networks,
@@ -591,7 +593,9 @@ def _commit_a_git_network_blob(root: Path, key: NetworkKey, blob: bytes) -> None
 
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJsonNetworkWarehouse(root)
-    workflows = GitJsonWorkflowWarehouse(root, partial(has_json_project, root))
+    workflows = GitJsonWorkflowWarehouse(
+        root, partial(has_json_project, root), networks.rename_every_pending_project
+    )
     projects = GitJsonProjectWarehouse(root, networks, workflows)
     return _Warehouses(
         networks,

@@ -58,9 +58,6 @@ jobs:
       - name: Typecheck
         run: make typecheck
 
-      - name: Test
-        run: make test
-
       # An import can resolve for tsc and vitest but not for the bundler.
       - name: Build
         run: make build
@@ -69,3 +66,38 @@ jobs:
       # whose regenerated tree was not committed, shows up here as a diff.
       - name: Check the committed route tree matches the routes
         run: git diff --exit-code -- src/routeTree.gen.ts
+
+  # A two-core runner takes over 20 minutes for the whole suite and a slow one
+  # passes 30, and one half alone has come within minutes of 30, so the suite runs
+  # in thirds side by side.
+  test:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: frontend-next/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/3

@@ -120,7 +120,6 @@ This sample shows the decisions 3, 4, 5 and 8. The workflow is the proving workf
 milestone 1, `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
 
 ```python
-from tz_ps_models import NetworkRef
 from tz_ps_workflow import LoopBody, LoopInput, Output, ProjectWorkflows, Var, Workflow
 from tz_ps_workflow.steps import (
     Add, ComponentId, OnInfeasible, check_predicate, load, save, solve, update_component,
@@ -128,7 +127,7 @@ from tz_ps_workflow.steps import (
 
 wf = (
     Workflow("raise-gas")
-    .add_variable("base", NetworkRef)
+    .add_network_variable("base", framework="pypsa")
     .add_variable("step_mw", float, default=20.0)
     .add_variable("max_passes", int, default=10)
     .add_step("load", load, Var("base"))
@@ -180,10 +179,16 @@ workflows.save(stored.workflow, title="Late edit", expected_version_id=second.ve
 > version's code now lives where the workflow lives, and the warehouse writes it. A run
 > still writes its own module to the object store, for the reasons that design gives.
 
-Each version names the hash of one module in the object store, at
-`workflow-code/<hash>.py` (`_stored_code.py:11`, `:19-25`, `:49-50`). The module is the
-text that a run writes for the same workflow (`_launch.py:45`, `:48`), so a run and a
-version share one code object.
+Each version names the hash of one module, and `code_hash` stays that identity on every
+backend. The module is the text that a run writes for the same workflow
+(`_launch.py:45`, `:48`).
+
+**Where a version's bytes sit changed after this design.** The later design moves them into
+the workflow's own directory on the file-backed backends, so a copy of a project directory
+carries the code of the workflows in it. A run keeps its own copy in the object store, at
+`workflow-code/<hash>.py` (`_stored_code.py`), because a finished run must stay readable
+after its workflow is gone. The later design controls each sentence below that puts a
+version's code in the object store.
 
 This is the text that `main` generates today, run on 2026-11-13 at `685c07c41`:
 
@@ -449,9 +454,11 @@ same Python code that the fluent API makes". A refusal names the fault instead.
 
 ### 3. #1998 — Where the versions of a workflow live — **Decided**
 
-This answers open question 6 of #817. The code stays in the object store under its hash
-(#956, decision 11). This decision is about the version records: the title, the author, the
-time, the hash and the current version.
+This answers open question 6 of #817. This decision is about the version records: the
+title, the author, the time, the hash and the current version. It put the code in the object
+store under its hash (#956, decision 11), which
+`docs/specs/2026-11-23-workflow-code-storage-design.md` later changed for the file-backed
+backends.
 
 - **Option A: a `WorkflowWarehouse` port in `tz_ps_datawarehouse`, with one adapter for
   each storage kind,** beside `NetworkWarehouse` and `ProjectWarehouse` in `Warehouse`.
@@ -489,9 +496,9 @@ The principle of #817 is "fluent API first". `Project` is in `tz_ps_composer`, b
   already names the project's workflows, as `Project.get` and `Project.get_network` are
   named apart. `restore_version` answers the `WorkflowRecord` alone and never parses the
   code: its write has already happened, so a step package that has gone since would
-  otherwise raise for a version that is stored. A notebook
-  and an HTTP route call the same methods. It reaches the warehouse and the object store
-  through the composition root, as `run_workflow` does (`_launch.py:10-16`).
+  otherwise raise for a version that is stored. A notebook and an HTTP route call the same
+  methods. It reaches the warehouse through the composition root, as `run_workflow` does
+  (`_launch.py:10-16`).
 - **Option B: text methods on `Project`,** with `Workflow.build_code()` and
   `Workflow.parse_code()` in `tz_ps_workflow`, joined by the route. A notebook then calls
   two objects for one save, and the check that the text is generated code sits in the
@@ -623,7 +630,8 @@ readable. This matches what milestone 1b already does for the graph of a run
 - **Option A: a workflow counts as content of the project.** A rename moves its workflows.
   A delete without cascade refuses a project with workflows, with a new 409
   `project-has-workflows`. A cascade deletes them, and the code objects stay (#956,
-  decision 11).
+  decision 11). A file-backed backend deletes the code in the workflow directory with the
+  directory, which `docs/specs/2026-11-23-workflow-code-storage-design.md` settles.
 - **Option B: the same slug, `project-has-networks`, for both.** The slug then says the
   wrong thing for a project with only workflows, and a slug must not change later.
 
@@ -654,12 +662,13 @@ recovery compares byte for byte (`_module_parser.py:45-49`), so the form must be
 before the first version is stored.
 
 - **Option A: the generator writes one form.** It binds each call to the step's signature:
-  the input parameter by position when the call gives it, the members of a `*` parameter by
-  position after it, every other named parameter by keyword in the order of the signature,
-  the entries of a `**` parameter by keyword sorted by name, then `id=`. A notebook, the
-  JSON form and a module read back with `load_module` then give one text for one workflow.
-  A workflow a modeller opens and saves with no change keeps its hash. The proving notebook
-  of milestone 1 prints the new text.
+  the input parameter and every positional-only parameter by position when the call gives
+  them, the members of a `*` parameter by position after it with every parameter before it
+  by position, every other named parameter by keyword in the order of the signature, the
+  entries of a `**` parameter by keyword sorted by name, then `id=`. A notebook, the JSON
+  form and a module read back with `load_module` then give one text for one workflow. A
+  workflow a modeller opens and saves with no change keeps its hash. The proving notebook of
+  milestone 1 prints the new text.
 - **Option B: the HTTP translation uses one fixed form, and the generator stays as it is.**
   A workflow built in a notebook in another form changes its text at its first save through
   the HTTP API, with no change of meaning, and that save makes a version with a new hash.
@@ -670,6 +679,15 @@ before the first version is stored.
 **Decided: A**, by Claude (ledger D14). B leaves a false change in the history, which the
 "Done when" line forbids. C re-opens a merged decision of milestone 1b and keeps the fault.
 A must merge before any server stores code, so it is sub-issue 1.
+
+A workflow run already stores code, so A alone would make every run stored before it
+unreadable: `read_run_graph` generates the module again and compares it, and `GET
+/workflow-runs/{id}/graph` and `/nodes` would answer 409 `workflow-run-unreadable` for the
+life of the run. The read path of a stored run therefore takes a shim, as it does for the
+package rename: `parse_stored_text` tries the one form, and then the form the generator
+wrote before this decision, so a run stored then still reads back and recovers. Nothing
+writes that form, and `Workflow.load_module` does not take the shim: a module on the disk is
+the person's to write again.
 
 ### 15. How the replay resolves a variable's type name — **Decided**
 
@@ -810,7 +828,8 @@ The spec travels with it, under the epic rule that no sub-issue is for the spec 
 - **Acceptance criteria:**
   - A rename moves each workflow and keeps every version id.
   - A delete without cascade raises `ProjectHasWorkflowsError`.
-  - A cascade deletes the workflows and leaves the code objects.
+  - A cascade deletes the workflows, the code in each workflow directory included, and
+    leaves the code objects of the runs.
   - A workflow rename takes the whole history to the new name and writes no version.
   - A workflow rename onto a name the project holds raises `WorkflowAlreadyExistsError`.
 - **Depends on:** #1997, #1998
@@ -819,8 +838,8 @@ The spec travels with it, under the epic rule that no sub-issue is for the spec 
 ### 5. #2000 — Save, open, list, restore and copy a workflow from Python
 
 - **Goal:** `ProjectWorkflows` and `StoredWorkflow` in `tz_ps_workflow`.
-- **Scope:** the calls of the notebook sample; the stored code through the object store,
-  with the text that a run writes. Not the JSON form.
+- **Scope:** the calls of the notebook sample; the stored code through the warehouse, with
+  the text that a run writes. Not the JSON form.
 - **Acceptance criteria:**
   - A stored workflow reads back as a `Workflow` that generates the same text.
   - The hash of a version equals the hash a run of the same workflow writes.
