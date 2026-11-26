@@ -1,6 +1,8 @@
 import { useLingui } from "@lingui/react";
+import type { ChartScene } from "@tanstack/charts";
+import { createChartCursor } from "@tanstack/charts/cursor";
 import { Chart } from "@tanstack/charts/react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatTick, formatValue } from "@/components/chart/format";
 import {
 	areaDefinition,
@@ -17,11 +19,22 @@ import {
 import type { ChartPanelProps, ChartType } from "@/components/chart/types";
 
 const HEIGHT = 280;
+const READOUT_GAP = 12;
+// The readout card's own width, `w-60`.
+const READOUT_WIDTH = 240;
+const DOT_RADIUS = 3.5;
+const CROSSHAIR_TYPES = new Set<ChartType>([
+	"line",
+	"area",
+	"stacked-area",
+	"stacked-line",
+]);
 
 interface Surface {
 	ariaLabel: string;
 	width?: number;
 	height: number;
+	onRender: (context: { scene: ChartScene }) => void;
 }
 
 // Each type's definition infers its own datum, so each is handed to <Chart> on its own.
@@ -64,8 +77,41 @@ export function ChartPanel({
 	yRange,
 	width,
 	height = HEIGHT,
+	hovered = null,
+	onHover,
+	readout,
 }: ChartPanelProps) {
 	const { i18n } = useLingui();
+	const [cursor] = useState(() => createChartCursor<number, number>());
+	const [scene, setScene] = useState<ChartScene | null>(null);
+	const horizontal = type === "bar" && positions.kind === "groups";
+	const axis = horizontal ? "y" : "x";
+
+	useEffect(
+		() =>
+			cursor.subscribe(() => {
+				const state = cursor.getState();
+				const position = state?.anchor === "value" ? state.value[axis] : null;
+				onHover?.(typeof position === "number" ? position : null);
+			}),
+		[cursor, axis, onHover],
+	);
+	useEffect(() => {
+		const state = cursor.getState();
+		const current = state?.anchor === "value" ? state.value[axis] : null;
+		if ((current ?? null) === hovered) return;
+		cursor.setState(
+			hovered === null
+				? null
+				: {
+						anchor: "value",
+						value: axis === "x" ? { x: hovered } : { y: hovered },
+						source: "programmatic",
+						pinned: false,
+					},
+		);
+	}, [cursor, axis, hovered]);
+
 	const input = useMemo<PanelInput>(
 		() => ({
 			entries,
@@ -77,8 +123,9 @@ export function ChartPanel({
 			yRange,
 			formatTick: (value, step) => formatTick(i18n, value, step),
 			formatValue: (value) => formatValue(i18n, value),
+			cursor,
 		}),
-		[entries, positions, unit, yRange, i18n],
+		[entries, positions, unit, yRange, i18n, cursor],
 	);
 	const overTime = positions.kind === "time";
 	const { chart, total } = useMemo(
@@ -87,6 +134,7 @@ export function ChartPanel({
 				ariaLabel: title,
 				width,
 				height,
+				onRender: (context) => setScene(context.scene),
 			}),
 			total:
 				type === "pie"
@@ -95,7 +143,11 @@ export function ChartPanel({
 		}),
 		[type, overTime, input, title, width, height],
 	);
-	const horizontal = type === "bar" && !overTime;
+	const anchor = readoutAnchor(scene, hovered, horizontal);
+	const dots =
+		CROSSHAIR_TYPES.has(type) && hovered !== null
+			? hoverDots(scene, hovered)
+			: [];
 
 	return (
 		<div className="relative text-muted-foreground text-xs" style={{ width }}>
@@ -111,6 +163,62 @@ export function ChartPanel({
 				unit &&
 				!horizontal && <span className="absolute top-0 start-0">{unit}</span>
 			)}
+			{dots.length > 0 && (
+				<svg
+					aria-hidden
+					className="pointer-events-none absolute inset-0 overflow-visible"
+				>
+					{dots.map((point) => (
+						<circle
+							key={String(point.group)}
+							cx={point.x}
+							cy={point.y}
+							r={DOT_RADIUS}
+							fill={point.color}
+						/>
+					))}
+				</svg>
+			)}
+			{readout && (
+				<div className="pointer-events-none absolute z-10" style={anchor}>
+					{readout}
+				</div>
+			)}
 		</div>
 	);
+}
+
+// Right of the hovered position, or left of it where the card would pass the edge.
+function readoutAnchor(
+	scene: ChartScene | null,
+	hovered: number | null,
+	horizontal: boolean,
+) {
+	if (!scene || hovered === null) return undefined;
+	const { chart, scales } = scene;
+	const scale = horizontal ? scales.y : scales.x;
+	if (!scale) return undefined;
+	const at = scale.map(hovered) + scale.bandwidth / 2;
+	if (horizontal) return { left: chart.x + READOUT_GAP, top: at + READOUT_GAP };
+	return at + READOUT_GAP + READOUT_WIDTH > scene.width
+		? { right: scene.width - at + READOUT_GAP, top: chart.y }
+		: { left: at + READOUT_GAP, top: chart.y };
+}
+
+// One dot per entry on the crosshair. The library's own focused dots would draw a
+// hidden circle at every point, which a year of hours cannot afford. A stacked layer's
+// dot sits on its far edge, and a layer with nothing at that position has none.
+function hoverDots(scene: ChartScene | null, hovered: number) {
+	const dots = new Map<unknown, { x: number; y: number; color: string }>();
+	for (const point of scene?.points ?? []) {
+		if (point.xValue !== hovered || dots.has(point.group)) continue;
+		const { y1Value: low, y2Value: high } = point;
+		if (typeof low !== "number" || typeof high !== "number") {
+			dots.set(point.group, point);
+		} else if (low !== high) {
+			const edge = Math.abs(low) > Math.abs(high) ? low : high;
+			dots.set(point.group, { ...point, y: scene?.scales.y?.map(edge) ?? 0 });
+		}
+	}
+	return [...dots.entries()].map(([group, dot]) => ({ group, ...dot }));
 }

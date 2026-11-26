@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 export type ChartType =
 	| "column"
 	| "stacked-column"
@@ -23,7 +25,7 @@ export type ChartPositions =
 	  }
 	| { kind: "groups"; names: readonly string[] };
 
-export interface ChartPanelProps {
+export interface ChartProps {
 	type: ChartType;
 	title: string;
 	entries: readonly ChartEntry[];
@@ -32,4 +34,12 @@ export interface ChartPanelProps {
 	yRange?: readonly [number, number];
 	width?: number;
 	height?: number;
+}
+
+export interface ChartPanelProps extends ChartProps {
+	/** The position under the pointer or chosen by key, as an index into `positions`. */
+	hovered?: number | null;
+	onHover?: (position: number | null) => void;
+	/** Drawn beside the hovered position. */
+	readout?: ReactNode;
 }

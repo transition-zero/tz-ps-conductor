@@ -322,6 +322,10 @@ msgstr "{added} added"
 msgid "{addedCount} added"
 msgstr "{addedCount} added"
 
+#: src/components/chart/readout.tsx
+msgid "{atZero} more at 0"
+msgstr "{atZero} more at 0"
+
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
 msgstr "{bus} bus"
@@ -1038,6 +1042,10 @@ msgstr "{word}, {side}, current version, {date}"
 #: src/features/networks/version-history.tsx
 msgid "{word}, current version, {date}"
 msgstr "{word}, current version, {date}"
+
+#: src/components/chart/readout.tsx
+msgid "+ {more} more"
+msgstr "+ {more} more"
 
 #. placeholder {0}: i18n.number(more)
 #: src/features/networks/edit-time-axis-dialog.tsx
@@ -4364,6 +4372,10 @@ msgstr "Show {name} (required)"
 msgid "Show advanced types"
 msgstr "Show advanced types"
 
+#: src/components/chart/legend.tsx
+msgid "Show all"
+msgstr "Show all"
+
 #. placeholder {0}: i18n.number(carriers.length)
 #: src/features/map/map-legend.tsx
 msgid "Show all {0}"
@@ -5037,6 +5049,10 @@ msgstr "To (inclusive)"
 #: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
+
+#: src/components/chart/readout.tsx
+msgid "Total"
+msgstr "Total"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"

@@ -1,0 +1,79 @@
+import { useLingui } from "@lingui/react/macro";
+import { formatValue } from "@/components/chart/format";
+import { useChartStore } from "@/components/chart/store";
+import type { ChartEntry, ChartPositions } from "@/components/chart/types";
+
+const MAX_ROWS = 10;
+
+export function ChartReadout({
+	entries,
+	positions,
+	unit,
+	total,
+}: {
+	entries: readonly ChartEntry[];
+	positions: ChartPositions;
+	unit: string | null;
+	total: boolean;
+}) {
+	const { t, i18n } = useLingui();
+	const hovered = useChartStore((state) => state.hovered);
+	const title =
+		hovered === null
+			? undefined
+			: positions.kind === "time"
+				? positions.snapshots[hovered]?.label
+				: positions.names[hovered];
+
+	const rows = entries
+		.map((entry) => ({
+			entry,
+			value:
+				hovered === null
+					? 0
+					: (entry.values[hovered] ?? 0) + (entry.negative[hovered] ?? 0),
+		}))
+		.filter((row) => row.value !== 0)
+		.sort((left, right) => right.value - left.value);
+	const more = rows.length - MAX_ROWS;
+	const atZero = entries.length - rows.length;
+	const sum = rows.reduce((sum, row) => sum + row.value, 0);
+
+	return (
+		<div role="status" aria-live="polite">
+			{title !== undefined && (
+				<div className="flex w-60 flex-col gap-1.5 rounded-lg border border-border-strong bg-popover p-3 text-popover-foreground text-xs shadow-float">
+					<span className="font-medium text-sm">{title}</span>
+					<ul className="flex flex-col gap-1">
+						{rows.slice(0, MAX_ROWS).map(({ entry, value }) => (
+							<li key={entry.label} className="flex items-center gap-2">
+								<span
+									className="size-2 shrink-0 rounded-full"
+									style={{ backgroundColor: entry.colour }}
+								/>
+								<span className="flex-1 truncate">{entry.label}</span>
+								<span className="tabular-nums">{formatValue(i18n, value)}</span>
+								{unit && <span className="text-muted-foreground">{unit}</span>}
+							</li>
+						))}
+					</ul>
+					{total && (
+						<div className="flex gap-2 border-t pt-1.5">
+							<span className="flex-1">{t`Total`}</span>
+							<span className="font-medium tabular-nums">
+								{formatValue(i18n, sum)}
+							</span>
+							{unit && <span className="text-muted-foreground">{unit}</span>}
+						</div>
+					)}
+					{more > 0 && (
+						<span className="text-muted-foreground">{t`+ ${more} more`}</span>
+					)}
+					{atZero > 0 && (
+						<span className="text-muted-foreground">{t`${atZero} more at 0`}</span>
+					)}
+				</div>
+			)}
+		</div>
+	);
+}

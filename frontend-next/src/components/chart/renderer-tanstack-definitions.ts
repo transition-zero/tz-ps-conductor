@@ -9,6 +9,11 @@ import {
 	stackRowsY,
 	text,
 } from "@tanstack/charts";
+import { crosshair } from "@tanstack/charts/crosshair";
+import {
+	type ChartCursorController,
+	cursorHost,
+} from "@tanstack/charts/cursor";
 import { pie, polar, radialArc } from "@tanstack/charts/polar";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
@@ -22,6 +27,7 @@ export interface PanelInput {
 	yRange?: readonly [number, number];
 	formatTick: (value: number, step?: number) => string;
 	formatValue: (value: number) => string;
+	cursor: ChartCursorController<number, number>;
 }
 
 interface Row {
@@ -43,8 +49,30 @@ const TICK_PADDING = 4;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const MAX_DOTS = 48;
+const DIMMED_OPACITY = 0.35;
 
 const positionsOf = ({ labels }: PanelInput) => labels.map((_, index) => index);
+
+// The shared cursor carries the hovered position, from the pointer or the arrow keys,
+// in and out of the chart. Our own readout and dots replace the focus ring.
+function interaction(input: PanelInput, axis: "x" | "y" = "x") {
+	return {
+		cursor: {
+			use: cursorHost,
+			controller: input.cursor,
+			mode: "focus",
+			match: axis,
+		},
+		focus: axis === "x" ? "group-x" : "group-y",
+		maxFocusDistance: Number.POSITIVE_INFINITY,
+		focusRing: false,
+	} as const;
+}
+
+// The columns away from the hovered position.
+const DIMMED = [
+	{ when: { focus: "unmatched" }, style: { fillOpacity: DIMMED_OPACITY } },
+] as const;
 
 function netRows({ entries }: PanelInput): Row[] {
 	return entries.flatMap((entry, index) =>
@@ -154,6 +182,7 @@ export function columnDefinition(input: PanelInput) {
 				y: "value",
 				z: "series",
 				fill: (row) => row.colour,
+				states: DIMMED,
 				layout: group({ padding: 0.1 }),
 			}),
 		],
@@ -165,6 +194,7 @@ export function columnDefinition(input: PanelInput) {
 			y: valueAxis(input),
 		},
 		margin: MARGIN,
+		...interaction(input),
 	});
 }
 
@@ -176,6 +206,7 @@ export function stackedColumnDefinition(input: PanelInput) {
 				y: "value",
 				z: "series",
 				fill: (row) => row.colour,
+				states: DIMMED,
 				layout: stack({ offset: "diverging" }),
 			}),
 		],
@@ -187,6 +218,7 @@ export function stackedColumnDefinition(input: PanelInput) {
 			y: valueAxis(input),
 		},
 		margin: MARGIN,
+		...interaction(input),
 	});
 }
 
@@ -220,6 +252,7 @@ export function barDefinition(input: PanelInput) {
 				y: "position",
 				z: "series",
 				fill: (row) => row.colour,
+				states: DIMMED,
 				layout: stack({ offset: "diverging" }),
 			}),
 			text(input.entries.length > 0 ? totals : [], {
@@ -241,6 +274,7 @@ export function barDefinition(input: PanelInput) {
 			},
 		},
 		margin: { top: MARGIN.top, right: Math.max(MARGIN.right, room(false)) },
+		...interaction(input, "y"),
 	});
 }
 
@@ -256,6 +290,7 @@ export function lineDefinition(input: PanelInput) {
 				strokeWidth: 2,
 				points: input.labels.length <= MAX_DOTS,
 			}),
+			crosshair({ y: false }),
 		],
 		scales: {
 			x: {
@@ -265,26 +300,29 @@ export function lineDefinition(input: PanelInput) {
 			y: valueAxis(input, extentOf(rows.map((row) => row.value))),
 		},
 		margin: POINT_MARGIN,
+		...interaction(input),
 	});
 }
 
 export function areaDefinition(input: PanelInput) {
+	const rows = netRows(input);
 	return defineChart({
 		marks: [
-			areaY(netRows(input), {
+			areaY(rows, {
 				x: "position",
 				y2: "value",
 				z: "series",
 				fill: (row) => row.colour,
 				fillOpacity: AREA_OPACITY,
 			}),
-			lineY(input.labels.length === 1 ? netRows(input) : [], {
+			lineY(input.labels.length === 1 ? rows : [], {
 				x: "position",
 				y: "value",
 				z: "series",
 				stroke: (row) => row.colour,
 				points: true,
 			}),
+			crosshair({ y: false }),
 		],
 		scales: {
 			x: {
@@ -294,10 +332,12 @@ export function areaDefinition(input: PanelInput) {
 			y: valueAxis(input),
 		},
 		margin: POINT_MARGIN,
+		...interaction(input),
 	});
 }
 
 export function stackedAreaDefinition(input: PanelInput) {
+	const edges = stackedEdges(input);
 	return defineChart({
 		marks: [
 			areaY(signedRows(input), {
@@ -308,13 +348,14 @@ export function stackedAreaDefinition(input: PanelInput) {
 				fillOpacity: STACKED_AREA_OPACITY,
 				layout: stack({ offset: "diverging" }),
 			}),
-			lineY(input.labels.length === 1 ? stackedEdges(input) : [], {
+			lineY(input.labels.length === 1 ? edges : [], {
 				x: "position",
 				y: "edge",
 				z: "series",
 				stroke: (row) => row.colour,
 				points: true,
 			}),
+			crosshair({ y: false }),
 		],
 		scales: {
 			x: {
@@ -324,6 +365,7 @@ export function stackedAreaDefinition(input: PanelInput) {
 			y: valueAxis(input),
 		},
 		margin: POINT_MARGIN,
+		...interaction(input),
 	});
 }
 
@@ -351,6 +393,7 @@ export function stackedLineDefinition(input: PanelInput) {
 				strokeWidth: 2,
 				points: input.labels.length === 1,
 			}),
+			crosshair({ y: false }),
 		],
 		scales: {
 			x: {
@@ -360,6 +403,7 @@ export function stackedLineDefinition(input: PanelInput) {
 			y: valueAxis(input, extent),
 		},
 		margin: POINT_MARGIN,
+		...interaction(input),
 	});
 }
 
@@ -398,5 +442,7 @@ export function pieDefinition(input: PanelInput) {
 		],
 		scales: { x: null, y: null },
 		guides: false,
+		pointer: false,
+		keyboard: false,
 	});
 }
