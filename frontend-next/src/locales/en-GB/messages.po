@@ -142,6 +142,11 @@ msgstr "{0, plural, one {# more component is deleted with it.} other {# more com
 msgid "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 msgstr "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 
+#. placeholder {0}: line.more
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0, plural, one {# more} other {# more}}"
+msgstr "{0, plural, one {# more} other {# more}}"
+
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "{0, plural, one {# network} other {# networks}}"
@@ -204,18 +209,34 @@ msgstr "{0, plural, one {Delete # {one}?} other {Delete # {many}?}}"
 msgid "{0, plural, one {Delete # component} other {Delete # components}}"
 msgstr "{0, plural, one {Delete # component} other {Delete # components}}"
 
+#. placeholder {0}: deleting.length
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0, plural, one {Delete # custom constraint} other {Delete # custom constraints}}"
+msgstr "{0, plural, one {Delete # custom constraint} other {Delete # custom constraints}}"
+
 #. placeholder {0}: liveTicked.length
 #: src/features/components/components-page.tsx
 msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
 msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+
+#. placeholder {0}: result.count
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0, plural, one {Filled # cell} other {Filled # cells}}"
+msgstr "{0, plural, one {Filled # cell} other {Filled # cells}}"
 
 #. placeholder {0}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 
+#. placeholder {0}: result.count
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
+msgstr "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
+
 #. placeholder {0}: reverted.length
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "{0, plural, one {Revert # cell} other {Revert # cells}}"
 msgstr "{0, plural, one {Revert # cell} other {Revert # cells}}"
 
@@ -228,6 +249,14 @@ msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 #: src/features/component-panel/grouped-fields.tsx
 msgid "{0, plural, one {Show all # field} other {Show all # fields}}"
 msgstr "{0, plural, one {Show all # field} other {Show all # fields}}"
+
+#. placeholder {0}: formatLabel(i18n, labelOf(start), { hour })
+#. placeholder {0}: formatLabel(i18n, labelOf(start), { year: !sameYear })
+#. placeholder {1}: formatLabel(i18n, labelOf(last))
+#. placeholder {1}: i18n.date( new Date(times[last] ?? 0), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC", }, )
+#: src/components/chart/time-window.tsx
+msgid "{0} – {1}"
+msgstr "{0} – {1}"
 
 #. placeholder {0}: member.bus
 #. placeholder {1}: power(member.value)
@@ -245,6 +274,12 @@ msgstr "{0} · {1} kV"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "{0} · copy"
 msgstr "{0} · copy"
+
+#. placeholder {0}: line.cell.component
+#. placeholder {0}: row.line.cell.component
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0} ({componentType})"
+msgstr "{0} ({componentType})"
 
 #. placeholder {0}: i18n.number(group.added.length)
 #. placeholder {0}: i18n.number(n)
@@ -319,6 +354,11 @@ msgstr "{0} more"
 msgid "{0} more · {total, plural, one {# version} other {# versions}}"
 msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
 
+#. placeholder {0}: i18n.number(atZero)
+#: src/components/chart/readout.tsx
+msgid "{0} more at 0"
+msgstr "{0} more at 0"
+
 #. placeholder {0}: number(branch.capacity)
 #. placeholder {0}: number(mva)
 #: src/features/map/map-tooltip.tsx
@@ -372,6 +412,10 @@ msgstr "{attribute} of {subject}"
 msgid "{attribute} of the {step} of {subject}"
 msgstr "{attribute} of the {step} of {subject}"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "{binds} of {of}"
+msgstr "{binds} of {of}"
+
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
 msgstr "{bus} bus"
@@ -415,6 +459,10 @@ msgstr "{changes} on v{draftedOn}"
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "{component} · {timestep}"
+msgstr "{component} · {timestep}"
 
 #: src/features/drafts/utils.ts
 msgid "{component} {attribute} has no value at {at}."
@@ -465,9 +513,13 @@ msgstr "{count, plural, one {# {one}} other {# {other}}}"
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
 
-#: src/features/components/use-range-writes.tsx
+#: src/features/components/utils.ts
 msgid "{count, plural, one {# cell not written} other {# cells not written}}"
 msgstr "{count, plural, one {# cell not written} other {# cells not written}}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "{count, plural, one {# cell} other {# cells}}"
+msgstr "{count, plural, one {# cell} other {# cells}}"
 
 #: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
@@ -598,6 +650,10 @@ msgstr "{count, plural, one {month} other {months}}"
 msgid "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 msgstr "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "{count, plural, one {Saves your change as v{saving}, then solves v{saving}.} other {Saves your changes as v{saving}, then solves v{saving}.}}"
+msgstr "{count, plural, one {Saves your change as v{saving}, then solves v{saving}.} other {Saves your changes as v{saving}, then solves v{saving}.}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {week} other {weeks}}"
 msgstr "{count, plural, one {week} other {weeks}}"
@@ -605,6 +661,14 @@ msgstr "{count, plural, one {week} other {weeks}}"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
+
+#: src/features/runs/solve-form.tsx
+msgid "{count, plural, one {Your # change is saved as a new version first, then that version is solved.} other {Your # changes are saved as a new version first, then that version is solved.}}"
+msgstr "{count, plural, one {Your # change is saved as a new version first, then that version is solved.} other {Your # changes are saved as a new version first, then that version is solved.}}"
+
+#: src/features/runs/solve-form.tsx
+msgid "{count, plural, one {Your # change is saved as v{next} first, then v{next} is solved.} other {Your # changes are saved as v{next} first, then v{next} is solved.}}"
+msgstr "{count, plural, one {Your # change is saved as v{next} first, then v{next} is solved.} other {Your # changes are saved as v{next} first, then v{next} is solved.}}"
 
 #: src/features/drafts/use-stale-words.ts
 msgid "{count, plural, one {Your # change sits on {was}.} other {Your # changes sit on {was}.}}"
@@ -639,6 +703,10 @@ msgstr "{count} columns match no field and are ignored: {listed}."
 msgid "{count} columns name units other than their fields' and are ignored: {listed}."
 msgstr "{count} columns name units other than their fields' and are ignored: {listed}."
 
+#: src/features/solve/power-flow-convergence.tsx
+msgid "{count} of {total} timesteps converged"
+msgstr "{count} of {total} timesteps converged"
+
 #: src/features/components/column-chooser.tsx
 msgid "{counted} of {of}"
 msgstr "{counted} of {of}"
@@ -660,6 +728,7 @@ msgid "{dropped, plural, one {# more warning was not kept; the server log holds 
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
 msgstr "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
 
@@ -682,6 +751,10 @@ msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
 #: src/features/networks/import-tray.tsx
 msgid "{failedCount} failed"
 msgstr "{failedCount} failed"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "{field} is read-only"
+msgstr "{field} is read-only"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field} names {dangling}, which is not in {on}"
@@ -712,7 +785,12 @@ msgstr "{from} to {to}, {0, plural, one {# value} other {# values}}"
 msgid "{from}–{to} of {count}"
 msgstr "{from}–{to} of {count}"
 
+#: src/features/solve/power-flow-convergence.tsx
+msgid "{full} MW"
+msgstr "{full} MW"
+
 #: src/components/elapsed.tsx
+#: src/features/runs/utils.ts
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
@@ -723,6 +801,12 @@ msgstr "{head} and {last}"
 #: src/features/expressions/reading.ts
 msgid "{held} and {next}"
 msgstr "{held} and {next}"
+
+#: src/features/constraints/constraint-draft.ts
+#: src/features/constraints/constraint-panel.tsx
+#: src/features/constraints/custom-constraints.tsx
+msgid "{held} is already in use."
+msgstr "{held} is already in use."
 
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
@@ -839,6 +923,7 @@ msgid "{listed} names a unit other than its field's and is ignored."
 msgstr "{listed} names a unit other than its field's and is ignored."
 
 #: src/components/elapsed.tsx
+#: src/features/runs/utils.ts
 msgid "{m}m {s}s"
 msgstr "{m}m {s}s"
 
@@ -919,6 +1004,15 @@ msgstr "{name} changed to v{now} while you were editing."
 msgid "{name} created"
 msgstr "{name} created"
 
+#: src/features/runs/solve-form.tsx
+msgid "{name} gained a version just now, so nothing was solved."
+msgstr "{name} gained a version just now, so nothing was solved."
+
+#. placeholder {0}: i18n.number(now)
+#: src/features/runs/solve-form.tsx
+msgid "{name} gained a version just now, so nothing was solved. Solve again to solve v{0}."
+msgstr "{name} gained a version just now, so nothing was solved. Solve again to solve v{0}."
+
 #: src/features/components/utils.ts
 msgid "{name} is a curve"
 msgstr "{name} is a curve"
@@ -976,6 +1070,18 @@ msgstr "{name}: {error}"
 msgid "{name}'s {step}"
 msgstr "{name}'s {step}"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "{named} was not added: {why}"
+msgstr "{named} was not added: {why}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "{named} was not changed: {why}"
+msgstr "{named} was not changed: {why}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "{named} was not deleted: {why}"
+msgstr "{named} was not deleted: {why}"
+
 #: src/features/drafts/move-on-rename.ts
 msgid "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
 msgstr "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
@@ -1018,8 +1124,13 @@ msgid "{runningCount} running"
 msgstr "{runningCount} running"
 
 #: src/components/elapsed.tsx
+#: src/features/runs/utils.ts
 msgid "{s}s"
 msgstr "{s}s"
+
+#: src/features/solve/solver-log.tsx
+msgid "{seconds}s"
+msgstr "{seconds}s"
 
 #: src/components/selection-bar.tsx
 msgid "{selected} selected"
@@ -1028,6 +1139,10 @@ msgstr "{selected} selected"
 #: src/features/component-panel/grouped-fields.tsx
 msgid "{set} of {total} set"
 msgstr "{set} of {total} set"
+
+#: src/features/components/utils.ts
+msgid "{shown, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
+msgstr "{shown, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{shown} and {more} more"
@@ -1044,10 +1159,6 @@ msgstr "{shown} is no longer in the draft, so nothing was applied."
 #: src/features/components/column-chooser.tsx
 msgid "{shownCount} of {total} shown"
 msgstr "{shownCount} of {total} shown"
-
-#: src/features/components/components-page.tsx
-msgid "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
-msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
@@ -1068,6 +1179,10 @@ msgstr "{taken} is taken in {on}"
 #: src/features/expressions/reading.ts
 msgid "{text}, at each timestep"
 msgstr "{text}, at each timestep"
+
+#: src/components/chart/chart.tsx
+msgid "{title}: {facetTitle}"
+msgstr "{title}: {facetTitle}"
 
 #: src/features/drafts/move-on-rename.ts
 msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
@@ -1168,6 +1283,11 @@ msgid "{written} is not an attribute."
 msgstr "{written} is not an attribute."
 
 #. placeholder {0}: i18n.number(more)
+#: src/components/chart/readout.tsx
+msgid "+ {0} more"
+msgstr "+ {0} more"
+
+#. placeholder {0}: i18n.number(more)
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "+{0} more"
 msgstr "+{0} more"
@@ -1197,9 +1317,17 @@ msgstr "A component cannot be named {name}."
 msgid "A copy you can change without touching the original."
 msgstr "A copy you can change without touching the original."
 
+#: src/features/constraints/constraint-draft.ts
+msgid "A description cannot hold the NUL character"
+msgstr "A description cannot hold the NUL character"
+
 #: src/features/drafts/store.ts
 msgid "A larger draft can slow this tab. Save it soon."
 msgstr "A larger draft can slow this tab. Save it soon."
+
+#: src/features/solve/run-outcome.tsx
+msgid "A later edit replaced this version."
+msgstr "A later edit replaced this version."
 
 #: src/features/forms/names.ts
 msgid "A name cannot be . or .."
@@ -1212,6 +1340,10 @@ msgstr "A name cannot contain /, ? or #"
 #: src/features/forms/names.ts
 msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
+
+#: src/features/constraints/constraint-draft.ts
+msgid "A name cannot hold the NUL character"
+msgstr "A name cannot hold the NUL character"
 
 #: src/features/components/utils.ts
 msgid "A name is required."
@@ -1317,6 +1449,10 @@ msgstr "Add a row"
 msgid "Add another name"
 msgstr "Add another name"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Add constraint"
+msgstr "Add constraint"
+
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/new-network-fields.tsx
 msgid "Add description"
@@ -1353,6 +1489,7 @@ msgstr "Added in the draft; edit it in Components"
 
 #: src/features/components/component-grid.tsx
 #: src/features/components/delete-dialog.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/map/map-table.tsx
 msgid "Added in your draft"
 msgstr "Added in your draft"
@@ -1381,6 +1518,10 @@ msgstr "Advanced fields"
 msgid "After"
 msgstr "After"
 
+#: src/features/solve/solver-log.tsx
+msgid "All"
+msgstr "All"
+
 #. placeholder {0}: i18n.number(total)
 #: src/features/networks/constraints-card.tsx
 msgid "All {0}"
@@ -1405,6 +1546,16 @@ msgstr "already deleted in {on}"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "already so in {on}"
 msgstr "already so in {on}"
+
+#. placeholder {0}: i18n.number(shown)
+#. placeholder {1}: i18n.number(newest)
+#: src/features/solve/earlier-run.tsx
+msgid "An earlier run, of v{0}. The latest run is of v{1}."
+msgstr "An earlier run, of v{0}. The latest run is of v{1}."
+
+#: src/features/solve/earlier-run.tsx
+msgid "An earlier run."
+msgstr "An earlier run."
 
 #: src/features/drafts/use-stale-words.ts
 msgid "an earlier version"
@@ -1431,7 +1582,7 @@ msgstr "AND"
 msgid "and {0} more"
 msgstr "and {0} more"
 
-#: src/features/components/use-range-writes.tsx
+#: src/features/components/skipped-list.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "and {more} more"
@@ -1454,12 +1605,17 @@ msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
 
 #: src/features/component-panel/form-panel.tsx
+#: src/features/constraints/constraint-panel.tsx
 msgid "Apply to draft"
 msgstr "Apply to draft"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "Applying to draft…"
 msgstr "Applying to draft…"
+
+#: src/components/chart/time.ts
+msgid "As modelled"
+msgstr "As modelled"
 
 #: src/features/map/map-legend.tsx
 msgid "At each bus"
@@ -1483,6 +1639,22 @@ msgstr "At most {0} timesteps; the file has {1}."
 #: src/features/expressions/expression-reference.tsx
 msgid "At the cursor"
 msgstr "At the cursor"
+
+#: src/components/chart/time.ts
+msgid "Automatic (as modelled)"
+msgstr "Automatic (as modelled)"
+
+#: src/components/chart/time.ts
+msgid "Automatic (daily)"
+msgstr "Automatic (daily)"
+
+#: src/components/chart/time.ts
+msgid "Automatic (monthly)"
+msgstr "Automatic (monthly)"
+
+#: src/components/chart/time.ts
+msgid "Automatic (weekly)"
+msgstr "Automatic (weekly)"
 
 #: src/features/map/map-tooltip.tsx
 msgid "Avg load"
@@ -1519,6 +1691,11 @@ msgstr "Begins with"
 #: src/components/data-grid/locale-text.ts
 msgid "Between"
 msgstr "Between"
+
+#: src/features/constraints/custom-constraints.tsx
+#: src/features/constraints/use-global-constraint-results.ts
+msgid "Binding"
+msgstr "Binding"
 
 #: src/components/data-grid/locale-text.ts
 #: src/features/networks/new-network-dialog.tsx
@@ -1587,6 +1764,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/components/delete-dialog.tsx
 #: src/features/components/import-dialog.tsx
 #: src/features/components/set-cells-dialog.tsx
+#: src/features/constraints/constraint-panel.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/copy-network-panel.tsx
@@ -1611,11 +1789,13 @@ msgstr "Cancel import"
 #: src/features/runs/cancel-solve.tsx
 #: src/features/runs/run-controls.tsx
 #: src/features/shell/network-menu.tsx
+#: src/features/solve/run-card.tsx
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
 #: src/features/networks/import-tray.tsx
 #: src/features/runs/use-run-status-labels.ts
+#: src/features/solve/run-timeline.tsx
 msgid "Cancelled"
 msgstr "Cancelled"
 
@@ -1730,6 +1910,7 @@ msgid "Clear finished"
 msgstr "Clear finished"
 
 #: src/features/projects/projects-page.tsx
+#: src/features/solve/solver-log.tsx
 msgid "Clear search"
 msgstr "Clear search"
 
@@ -1763,6 +1944,10 @@ msgstr "Close inspector"
 #: src/features/map/map-table.tsx
 msgid "Close table"
 msgstr "Close table"
+
+#: src/features/solve/logs-sheet.tsx
+msgid "Close the solver logs"
+msgstr "Close the solver logs"
 
 #: src/ui/toast.tsx
 msgid "Close toast"
@@ -1876,6 +2061,10 @@ msgstr "Components removed"
 msgid "Conductor"
 msgstr "Conductor"
 
+#: src/features/solve/run-card.tsx
+msgid "Configure the solver and press Solve."
+msgstr "Configure the solver and press Solve."
+
 #: src/features/components/use-statistic-fields.ts
 msgid "Congestion rent"
 msgstr "Congestion rent"
@@ -1915,6 +2104,8 @@ msgid "Copied from"
 msgstr "Copied from"
 
 #: src/components/copy-button.tsx
+#: src/features/solve/copy-button.tsx
+#: src/features/solve/solver-log.tsx
 msgid "Copied."
 msgstr "Copied."
 
@@ -1953,6 +2144,18 @@ msgstr "Copy saved"
 msgid "Copy tab"
 msgstr "Copy tab"
 
+#: src/features/solve/failure-card.tsx
+msgid "Copy the error"
+msgstr "Copy the error"
+
+#: src/features/solve/solver-log.tsx
+msgid "Copy the log"
+msgstr "Copy the log"
+
+#: src/features/solve/run-card.tsx
+msgid "Copy the run id"
+msgstr "Copy the run id"
+
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Costs"
@@ -1982,6 +2185,11 @@ msgstr "Could not copy the cells."
 #: src/components/copy-button.tsx
 msgid "Could not copy the text."
 msgstr "Could not copy the text."
+
+#: src/features/solve/copy-button.tsx
+#: src/features/solve/solver-log.tsx
+msgid "Could not copy. Select the text instead."
+msgstr "Could not copy. Select the text instead."
 
 #: src/features/networks/blank-network-panel.tsx
 msgid "Could not create the network. Try again."
@@ -2019,6 +2227,10 @@ msgstr "Could not delete the network. Try again."
 #: src/features/projects/project-menu.tsx
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
+
+#: src/features/solve/solver-log.tsx
+msgid "Could not download the log."
+msgstr "Could not download the log."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not finish storing your draft. Nothing was saved, and your draft is kept."
@@ -2067,10 +2279,18 @@ msgstr "Could not make the copy. Try again."
 msgid "Could not read the current version."
 msgstr "Could not read the current version."
 
+#: src/features/solve/run-card.tsx
+msgid "Could not read the latest run."
+msgstr "Could not read the latest run."
+
 #: src/features/networks/use-guarded-edit.ts
 #: src/features/networks/use-stale-reload.ts
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
+
+#: src/features/solve/run-card.tsx
+msgid "Could not read the run."
+msgstr "Could not read the run."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not read the series to save."
@@ -2079,6 +2299,18 @@ msgstr "Could not read the series to save."
 #: src/features/runs/solve-form.tsx
 msgid "Could not read the solve options. Solve with the defaults."
 msgstr "Could not read the solve options. Solve with the defaults."
+
+#: src/features/runs/cancel-solve.tsx
+msgid "Could not read the solve's status, so nothing was cancelled. Try again."
+msgstr "Could not read the solve's status, so nothing was cancelled. Try again."
+
+#: src/features/solve/solver-log.tsx
+msgid "Could not read the solver's output."
+msgstr "Could not read the solver's output."
+
+#: src/features/solve/solver-log.tsx
+msgid "Could not refresh the solver's output."
+msgstr "Could not refresh the solver's output."
 
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
@@ -2244,14 +2476,31 @@ msgctxt "constraints"
 msgid "Custom"
 msgstr "Custom"
 
+#: src/features/constraints/constraint-panel.tsx
+#: src/features/networks/utils.ts
+msgid "Custom constraint"
+msgstr "Custom constraint"
+
+#: src/features/constraints/custom-constraints.tsx
+msgctxt "inside a sentence"
+msgid "custom constraints"
+msgstr "custom constraints"
+
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/history/compare-table.tsx
+#: src/features/networks/utils.ts
 msgid "Custom constraints"
 msgstr "Custom constraints"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Custom constraints could not be read"
+msgstr "Custom constraints could not be read"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "daily"
 msgstr "daily"
 
+#: src/components/chart/time.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Daily"
 msgstr "Daily"
@@ -2274,6 +2523,7 @@ msgstr "Default"
 
 #: src/features/component-panel/panel-control.tsx
 #: src/features/components/value-editor.tsx
+#: src/features/runs/option-control.tsx
 msgid "default {defaultText}"
 msgstr "default {defaultText}"
 
@@ -2289,6 +2539,7 @@ msgstr "Define"
 #: src/components/data-grid/range-menu.tsx
 #: src/features/components/components-page.tsx
 #: src/features/components/row-menu.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
@@ -2326,6 +2577,8 @@ msgid "Delete…"
 msgstr "Delete…"
 
 #: src/features/components/utils.ts
+#: src/features/constraints/constraint-draft.ts
+#: src/features/constraints/custom-constraints.tsx
 msgid "Deleted"
 msgstr "Deleted"
 
@@ -2375,6 +2628,8 @@ msgstr "Derived values added"
 msgid "Derived values removed"
 msgstr "Derived values removed"
 
+#: src/features/constraints/constraint-panel.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/networks/new-network-fields.tsx
@@ -2384,6 +2639,15 @@ msgstr "Derived values removed"
 #: src/features/projects/projects-table.tsx
 msgid "Description"
 msgstr "Description"
+
+#. placeholder {0}: row.key
+#: src/features/constraints/custom-constraints.tsx
+msgid "Description of {0}"
+msgstr "Description of {0}"
+
+#: src/features/solve/run-timeline.tsx
+msgid "Did not start"
+msgstr "Did not start"
 
 #: src/features/networks/network-facts.tsx
 msgid "Differ by kind"
@@ -2421,6 +2685,14 @@ msgstr "Dislike"
 msgid "Dismiss"
 msgstr "Dismiss"
 
+#: src/features/runs/use-failure-words.ts
+msgid "dispatch error"
+msgstr "dispatch error"
+
+#: src/features/runs/use-failure-words.ts
+msgid "Dispatch error"
+msgstr "Dispatch error"
+
 #: src/features/shell/help-menu.tsx
 msgid "Documentation"
 msgstr "Documentation"
@@ -2441,6 +2713,14 @@ msgstr "Done"
 msgid "Download template"
 msgstr "Download template"
 
+#: src/features/solve/solver-log.tsx
+msgid "Download the log"
+msgstr "Download the log"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Draft · saved value {saved}"
+msgstr "Draft · saved value {saved}"
+
 #: src/features/components/component-grid.tsx
 msgid "Draft · saved value {savedName}"
 msgstr "Draft · saved value {savedName}"
@@ -2456,6 +2736,10 @@ msgstr "Draft discarded"
 #: src/features/map/map-pane.tsx
 msgid "Drag to resize · double-click to reset"
 msgstr "Drag to resize · double-click to reset"
+
+#: src/features/solve/logs-sheet.tsx
+msgid "Drag to resize, double-click to reset"
+msgstr "Drag to resize, double-click to reset"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Drop"
@@ -2493,7 +2777,16 @@ msgstr "Drop to import"
 msgid "Drop to import a network"
 msgstr "Drop to import a network"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Dual"
+msgstr "Dual"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Duals not stored"
+msgstr "Duals not stored"
+
 #: src/features/components/components-page.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Duplicate"
 msgstr "Duplicate"
 
@@ -2504,6 +2797,7 @@ msgstr "Duplicate {0}"
 
 #: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Duplicate…"
 msgstr "Duplicate…"
 
@@ -2527,12 +2821,18 @@ msgstr "Each is deleted with every version. Their runs are kept. This cannot be 
 msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 
+#: src/features/solve/solver-log.tsx
+msgid "Earlier lines are hidden. Download the log to read all of it."
+msgstr "Earlier lines are hidden. Download the log to read all of it."
+
 #: src/features/component-panel/component-panel.tsx
 msgid "Edit"
 msgstr "Edit"
 
+#. placeholder {0}: constraint.name
 #. placeholder {0}: row.body.name
 #: src/features/component-panel/form-panel.tsx
+#: src/features/constraints/constraint-panel.tsx
 msgid "Edit {0}"
 msgstr "Edit {0}"
 
@@ -2563,11 +2863,13 @@ msgstr "Edit time axis"
 
 #: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Edit…"
 msgstr "Edit…"
 
 #: src/features/component-panel/component-panel.tsx
 #: src/features/components/component-grid.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/map/map-table.tsx
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
@@ -2594,6 +2896,10 @@ msgstr "Empty network"
 msgid "End"
 msgstr "End"
 
+#: src/components/chart/overview-strip.tsx
+msgid "End of the time window"
+msgstr "End of the time window"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Ends with"
 msgstr "Ends with"
@@ -2606,6 +2912,7 @@ msgstr "Energy"
 msgid "Enter 1, 5, 10, 15, 20 or 30 minutes."
 msgstr "Enter 1, 5, 10, 15, 20 or 30 minutes."
 
+#: src/features/constraints/constraint-draft.ts
 #: src/features/forms/names.ts
 msgid "Enter a name"
 msgstr "Enter a name"
@@ -2652,6 +2959,14 @@ msgstr "Enter a whole number of years of at least 1."
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Enter hides its cells"
+msgstr "Enter hides its cells"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Enter shows its cells"
+msgstr "Enter shows its cells"
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter the end date."
 msgstr "Enter the end date."
@@ -2671,6 +2986,10 @@ msgstr "Enter true or false."
 #: src/components/data-grid/locale-text.ts
 msgid "Equals"
 msgstr "Equals"
+
+#: src/features/solve/solver-log.tsx
+msgid "Error"
+msgstr "Error"
 
 #: src/features/expressions/expression-problems.tsx
 msgid "Error at {token}:"
@@ -2722,8 +3041,13 @@ msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
 
 #: src/features/components/export-menu.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Export"
 msgstr "Export"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Export cells"
+msgstr "Export cells"
 
 #: src/features/shell/network-menu.tsx
 msgid "Export netCDF"
@@ -2733,9 +3057,15 @@ msgstr "Export netCDF"
 msgid "Export selected"
 msgstr "Export selected"
 
+#: src/features/constraints/constraint-panel.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/history/compare-table.tsx
 msgid "Expression"
 msgstr "Expression"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "expression is written in its panel"
+msgstr "expression is written in its panel"
 
 #: src/features/networks/network-facts.tsx
 msgid "Facts"
@@ -2743,8 +3073,13 @@ msgstr "Facts"
 
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
+#: src/features/solve/run-timeline.tsx
 msgid "Failed"
 msgstr "Failed"
+
+#: src/features/runs/run-status-label.tsx
+msgid "Failed · {reason}"
+msgstr "Failed · {reason}"
 
 #: src/features/history/compare-table.tsx
 msgid "false"
@@ -2774,7 +3109,7 @@ msgstr "Fill in the required fields to save."
 msgid "Filter input"
 msgstr "Filter input"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/type-card.tsx
 msgid "Filter rows"
 msgstr "Filter rows"
 
@@ -2786,7 +3121,7 @@ msgstr "Filter versions"
 msgid "Filter…"
 msgstr "Filter…"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/utils.ts
 msgid "Filtered view: {count} of {of} {lower}"
 msgstr "Filtered view: {count} of {of} {lower}"
 
@@ -2797,6 +3132,10 @@ msgstr "Filtering operator"
 #: src/features/components/reference-editor.tsx
 msgid "Find a name…"
 msgstr "Find a name…"
+
+#: src/features/solve/run-timeline.tsx
+msgid "Finished"
+msgstr "Finished"
 
 #. placeholder {0}: i18n.number(PREVIEW_ROWS)
 #. placeholder {1}: i18n.number(total)
@@ -2832,6 +3171,7 @@ msgstr "Framework"
 msgid "Framework, snapshots and time axis come from the file."
 msgstr "Framework, snapshots and time axis come from the file."
 
+#: src/components/chart/time-window.tsx
 #: src/components/data-grid/locale-text.ts
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "From"
@@ -2971,9 +3311,13 @@ msgstr "Hide advanced fields"
 msgid "Hide advanced types"
 msgstr "Hide advanced types"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/type-card.tsx
 msgid "Hide components list"
 msgstr "Hide components list"
+
+#: src/features/runs/run-controls.tsx
+msgid "Hide the solver log"
+msgstr "Hide the solver log"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -3092,9 +3436,18 @@ msgstr "In {project}"
 msgid "In progress"
 msgstr "In progress"
 
+#: src/features/runs/use-failure-words.ts
+msgid "infeasible"
+msgstr "infeasible"
+
 #: src/features/networks/use-network-status-labels.ts
+#: src/features/runs/use-failure-words.ts
 msgid "Infeasible"
 msgstr "Infeasible"
+
+#: src/features/solve/solver-log.tsx
+msgid "Info"
+msgstr "Info"
 
 #: src/features/expressions/expression-editor.tsx
 msgctxt "an attribute's kind"
@@ -3126,6 +3479,14 @@ msgstr "into {project}"
 msgid "Invalid"
 msgstr "Invalid"
 
+#: src/features/runs/use-failure-words.ts
+msgid "invalid network"
+msgstr "invalid network"
+
+#: src/features/runs/use-failure-words.ts
+msgid "Invalid network"
+msgstr "Invalid network"
+
 #. placeholder {0}: place.project
 #: src/features/networks/network-file-drop.tsx
 msgid "It becomes a new network in <0><1/>{0}</0>"
@@ -3155,6 +3516,10 @@ msgstr "It stays in this browser under the old name, {from}."
 msgid "It was deleted while the components that name it were read."
 msgstr "It was deleted while the components that name it were read."
 
+#: src/features/constraints/constraint-draft.ts
+msgid "It was removed in another tab."
+msgstr "It was removed in another tab."
+
 #: src/features/components/use-type-edit-scope.ts
 msgid "It was removed while the components that name it were read."
 msgstr "It was removed while the components that name it were read."
@@ -3166,6 +3531,10 @@ msgstr "It was renamed again while the components that name it were read."
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
+
+#: src/features/solve/solver-log.tsx
+msgid "Jump to latest"
+msgstr "Jump to latest"
 
 #: src/lib/relative-time.ts
 msgid "just now"
@@ -3218,6 +3587,10 @@ msgstr "Labels differ"
 #: src/features/networks/version-history.tsx
 msgid "lane {place}"
 msgstr "lane {place}"
+
+#: src/features/solve/power-flow-convergence.tsx
+msgid "Largest error where converged: {error} MW"
+msgstr "Largest error where converged: {error} MW"
 
 #: src/features/networks/import-tray.tsx
 msgid "Last seen reading the file, {ago}"
@@ -3283,6 +3656,10 @@ msgstr "Less than"
 #: src/components/data-grid/locale-text.ts
 msgid "Less than or equal to"
 msgstr "Less than or equal to"
+
+#: src/features/solve/solver-log.tsx
+msgid "Level"
+msgstr "Level"
 
 #: src/components/theme-toggle.tsx
 msgid "Light"
@@ -3374,6 +3751,10 @@ msgstr "Load-weighted price"
 #: src/features/networks/constraints-card.tsx
 msgid "Loading constraints"
 msgstr "Loading constraints"
+
+#: src/features/networks/constraints-card.tsx
+msgid "Loading custom constraints"
+msgstr "Loading custom constraints"
 
 #: src/features/networks/constraints-card.tsx
 msgid "Loading global constraints"
@@ -3472,6 +3853,11 @@ msgstr "Mention the page you're on"
 msgid "Method"
 msgstr "Method"
 
+#. placeholder {0}: shownNumber(i18n, least)
+#: src/features/constraints/custom-constraints.tsx
+msgid "min {0}"
+msgstr "min {0}"
+
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Model settings"
@@ -3481,6 +3867,7 @@ msgstr "Model settings"
 msgid "monthly"
 msgstr "monthly"
 
+#: src/components/chart/time.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Monthly"
 msgstr "Monthly"
@@ -3519,6 +3906,8 @@ msgstr "MW installed"
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/components/name-editor.tsx
+#: src/features/constraints/constraint-panel.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/new-network-fields.tsx
@@ -3544,6 +3933,11 @@ msgstr "Name each option once."
 #: src/features/runs/utils.ts
 msgid "Name each option."
 msgstr "Name each option."
+
+#. placeholder {0}: row.key
+#: src/features/constraints/custom-constraints.tsx
+msgid "Name of {0}"
+msgstr "Name of {0}"
 
 #: src/features/component-panel/names-field.tsx
 msgid "Names"
@@ -3618,6 +4012,14 @@ msgstr "New {base}"
 msgid "New {one}"
 msgstr "New {one}"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "New constraint"
+msgstr "New constraint"
+
+#: src/features/constraints/constraint-panel.tsx
+msgid "New custom constraint"
+msgstr "New custom constraint"
+
 #: src/features/home/new-network-button.tsx
 #: src/features/networks/new-network-dialog.tsx
 #: src/features/palette/command-palette.tsx
@@ -3647,6 +4049,12 @@ msgstr "Newest versions"
 #: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
+
+#: src/features/constraints/custom-constraints.tsx
+#: src/features/constraints/global-constraint-figure.tsx
+#: src/features/constraints/use-global-constraint-results.ts
+msgid "No"
+msgstr "No"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "No {kinds} named {name}; saving will warn, not refuse."
@@ -3681,6 +4089,10 @@ msgstr "No column matches “{needle}”."
 msgid "No constraints."
 msgstr "No constraints."
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "No custom constraints"
+msgstr "No custom constraints"
+
 #: src/features/networks/constraints-card.tsx
 msgid "No custom constraints."
 msgstr "No custom constraints."
@@ -3712,6 +4124,10 @@ msgstr "no header"
 #: src/features/map/map-table.tsx
 msgid "No lines at {filter} bus."
 msgstr "No lines at {filter} bus."
+
+#: src/features/solve/solver-log.tsx
+msgid "No lines match"
+msgstr "No lines match"
 
 #: src/features/map/map-table.tsx
 msgid "No lines yet."
@@ -3798,9 +4214,25 @@ msgstr "No results found."
 msgid "No rows to show"
 msgstr "No rows to show"
 
+#: src/features/solve/run-card.tsx
+msgid "No runs yet"
+msgstr "No runs yet"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "No snapshot matches."
 msgstr "No snapshot matches."
+
+#: src/features/runs/use-failure-words.ts
+msgid "no solver found"
+msgstr "no solver found"
+
+#: src/features/runs/use-failure-words.ts
+msgid "No solver found"
+msgstr "No solver found"
+
+#: src/features/runs/use-failure-words.ts
+msgid "No solver that can run this method was found."
+msgstr "No solver that can run this method was found."
 
 #: src/features/map/map-table.tsx
 msgid "No storage units at {filter} bus."
@@ -3863,9 +4295,21 @@ msgstr "none"
 msgid "None"
 msgstr "None"
 
+#: src/features/solve/run-outcome.tsx
+msgid "None for this method"
+msgstr "None for this method"
+
+#: src/features/runs/utils.ts
+msgid "not a number"
+msgstr "not a number"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Not a snapshot on this axis."
 msgstr "Not a snapshot on this axis."
+
+#: src/features/constraints/not-applied.tsx
+msgid "Not applied"
+msgstr "Not applied"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Not blank"
@@ -3877,6 +4321,7 @@ msgstr "Not picked"
 
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/projects/project-details.tsx
+#: src/features/runs/run-controls.tsx
 msgid "Not run"
 msgstr "Not run"
 
@@ -3889,11 +4334,20 @@ msgstr "Not set"
 msgid "Not started"
 msgstr "Not started"
 
+#: src/features/solve/earlier-run.tsx
+msgid "Not the run in progress."
+msgstr "Not the run in progress."
+
+#. placeholder {0}: i18n.number(newest)
+#: src/features/solve/earlier-run.tsx
+msgid "Not the run in progress. The run in progress is of v{0}."
+msgstr "Not the run in progress. The run in progress is of v{0}."
+
 #: src/components/data-grid/locale-text.ts
 msgid "not ticked"
 msgstr "not ticked"
 
-#: src/features/components/use-range-writes.tsx
+#: src/features/components/skipped-list.tsx
 msgid "Not written"
 msgstr "Not written"
 
@@ -3924,6 +4378,10 @@ msgstr "Nothing was saved. Your draft is kept."
 #: src/features/networks/overview-header.tsx
 msgid "Now reads: {reads}"
 msgstr "Now reads: {reads}"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Objective"
+msgstr "Objective"
 
 #: src/features/networks/utils.ts
 msgctxt "snapshot weighting"
@@ -3978,6 +4436,7 @@ msgstr "Only {onlyCount} {lower}"
 #: src/features/networks/import-tray.tsx
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
+#: src/features/runs/use-open-solve-action.ts
 msgid "Open"
 msgstr "Open"
 
@@ -4044,6 +4503,15 @@ msgstr "Open table for {label}"
 msgid "Open the map"
 msgstr "Open the map"
 
+#: src/features/solve/run-card.tsx
+msgid "Open the version it wrote"
+msgstr "Open the version it wrote"
+
+#. placeholder {0}: i18n.number(next.number)
+#: src/features/solve/run-card.tsx
+msgid "Open v{0}"
+msgstr "Open v{0}"
+
 #: src/features/components/results-banner.tsx
 msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
@@ -4064,6 +4532,10 @@ msgstr "Optimal capacity"
 #: src/features/components/use-statistic-fields.ts
 msgid "Optimal energy capacity"
 msgstr "Optimal energy capacity"
+
+#: src/features/runs/solve-advanced.tsx
+msgid "Option group"
+msgstr "Option group"
 
 #: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
@@ -4086,6 +4558,18 @@ msgstr "Other"
 #: src/features/palette/command-palette.tsx
 msgid "Other projects"
 msgstr "Other projects"
+
+#: src/features/runs/use-failure-words.ts
+msgid "out of memory"
+msgstr "out of memory"
+
+#: src/features/runs/use-failure-words.ts
+msgid "Out of memory"
+msgstr "Out of memory"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Outcome"
+msgstr "Outcome"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "over the {limit} limit"
@@ -4227,6 +4711,7 @@ msgstr "Quarterly"
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/use-run-status-labels.ts
+#: src/features/solve/run-timeline.tsx
 msgid "Queued"
 msgstr "Queued"
 
@@ -4268,6 +4753,10 @@ msgstr "Re-apply on v{now}…"
 #: src/features/shell/crumbs.tsx
 msgid "Re-apply on v{number}"
 msgstr "Re-apply on v{number}"
+
+#: src/features/runs/solve-form.tsx
+msgid "Re-apply or discard the draft before you solve."
+msgstr "Re-apply or discard the draft before you solve."
 
 #: src/features/shell/crumbs.tsx
 msgid "Re-apply them on the newer version, or discard them."
@@ -4323,6 +4812,10 @@ msgstr "Refused changes"
 #: src/features/components/component-grid.tsx
 msgid "Refused: {0}"
 msgstr "Refused: {0}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Refused: {message}"
+msgstr "Refused: {message}"
 
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
@@ -4405,9 +4898,17 @@ msgstr "Reset to default"
 msgid "Reset to default ({shown})"
 msgstr "Reset to default ({shown})"
 
+#: src/components/chart/chart.tsx
+msgid "Reset zoom"
+msgstr "Reset zoom"
+
 #: src/features/map/map-pane.tsx
 msgid "Resize table"
 msgstr "Resize table"
+
+#: src/features/solve/logs-sheet.tsx
+msgid "Resize the solver log"
+msgstr "Resize the solver log"
 
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
@@ -4449,6 +4950,30 @@ msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v
 msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 
+#: src/features/components/components-page.tsx
+#: src/features/constraints/custom-constraints.tsx
+msgid "Results could not be read."
+msgstr "Results could not be read."
+
+#. placeholder {0}: failure.detail
+#. placeholder {0}: globals.failure.detail
+#: src/features/components/components-page.tsx
+#: src/features/constraints/custom-constraints.tsx
+msgid "Results could not be read. {0}"
+msgstr "Results could not be read. {0}"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Results in"
+msgstr "Results in"
+
+#: src/features/runs/use-failure-words.ts
+msgid "retries exhausted"
+msgstr "retries exhausted"
+
+#: src/features/runs/use-failure-words.ts
+msgid "Retries exhausted"
+msgstr "Retries exhausted"
+
 #: src/features/map/map-status.tsx
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
@@ -4466,6 +4991,10 @@ msgstr "Revenue"
 #: src/features/components/component-grid.tsx
 msgid "Revert {label} of {component}"
 msgstr "Revert {label} of {component}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Revert {label} of {name}"
+msgstr "Revert {label} of {name}"
 
 #. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts
@@ -4513,14 +5042,30 @@ msgstr "Row actions"
 msgid "Rows to import"
 msgstr "Rows to import"
 
-#. placeholder {0}: shortId(repeated.id)
+#: src/features/solve/run-card.tsx
+msgid "Run"
+msgstr "Run"
+
+#. placeholder {0}: shortId(shownRepeat.id)
 #: src/features/runs/solve-form.tsx
-msgid "Run {0} already solved this version with these options."
-msgstr "Run {0} already solved this version with these options."
+msgid "Run {0} already solved this network's inputs with these options."
+msgstr "Run {0} already solved this network's inputs with these options."
+
+#. placeholder {0}: shortId(shownRepeat.id)
+#. placeholder {1}: i18n.number(solvedNumber)
+#: src/features/runs/solve-form.tsx
+msgid "Run {0} already solved v{1} with these options."
+msgstr "Run {0} already solved v{1} with these options."
+
+#. placeholder {0}: i18n.number(restartedAs)
+#: src/features/solve/solver-log.tsx
+msgid "Run restarted on a new worker (attempt {0})"
+msgstr "Run restarted on a new worker (attempt {0})"
 
 #: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/run-status-label.tsx
 #: src/features/runs/use-run-status-labels.ts
+#: src/features/solve/run-timeline.tsx
 msgid "Running"
 msgstr "Running"
 
@@ -4600,6 +5145,14 @@ msgstr "Search columns"
 #: src/features/palette/command-palette.tsx
 msgid "Search failed. Keep typing to retry."
 msgstr "Search failed. Keep typing to retry."
+
+#: src/features/solve/solver-log.tsx
+msgid "Search log"
+msgstr "Search log"
+
+#: src/features/solve/solver-log.tsx
+msgid "Search logs"
+msgstr "Search logs"
 
 #: src/components/search-box.tsx
 #: src/features/networks/copy-network-panel.tsx
@@ -4737,6 +5290,10 @@ msgstr "shapes"
 msgid "Shapes"
 msgstr "Shapes"
 
+#: src/components/chart/share-y-axis.tsx
+msgid "Share y-axis"
+msgstr "Share y-axis"
+
 #: src/features/networks/new-network-dialog.tsx
 msgid "Show"
 msgstr "Show"
@@ -4757,6 +5314,10 @@ msgstr "Show {name} (required)"
 msgid "Show advanced types"
 msgstr "Show advanced types"
 
+#: src/components/chart/legend.tsx
+msgid "Show all"
+msgstr "Show all"
+
 #. placeholder {0}: i18n.number(carriers.length)
 #: src/features/map/map-legend.tsx
 msgid "Show all {0}"
@@ -4770,7 +5331,7 @@ msgstr "Show all {label} columns"
 msgid "Show all types"
 msgstr "Show all types"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/type-card.tsx
 msgid "Show components list"
 msgstr "Show components list"
 
@@ -4803,9 +5364,29 @@ msgstr "Show on the map"
 msgid "Show table"
 msgstr "Show table"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Show the cells of {name}"
+msgstr "Show the cells of {name}"
+
+#: src/features/solve/earlier-run.tsx
+msgid "Show the latest run"
+msgstr "Show the latest run"
+
+#: src/features/solve/earlier-run.tsx
+msgid "Show the run in progress"
+msgstr "Show the run in progress"
+
+#: src/features/runs/run-controls.tsx
+msgid "Show the solver log"
+msgstr "Show the solver log"
+
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"
 msgstr "Showing {shown} of {of}"
+
+#: src/components/chart/chart.tsx
+msgid "Showing {shown} of {of} · open full view for all"
+msgstr "Showing {shown} of {of} · open full view for all"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -4845,6 +5426,11 @@ msgstr "Single value for {display}"
 msgid "Skip"
 msgstr "Skip"
 
+#: src/features/constraints/custom-constraints.tsx
+#: src/features/constraints/use-global-constraint-results.ts
+msgid "Slack"
+msgstr "Slack"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Slice to a range"
 msgstr "Slice to a range"
@@ -4863,9 +5449,13 @@ msgstr "Snapshot weightings"
 msgid "Snapshots"
 msgstr "Snapshots"
 
+#: src/features/solve/run-timeline.tsx
+msgid "so far"
+msgstr "so far"
+
 #: src/features/runs/run-controls.tsx
 #: src/features/runs/solve-form.tsx
-#: src/features/shell/placeholder.tsx
+#: src/features/solve/solve-page.tsx
 msgid "Solve"
 msgstr "Solve"
 
@@ -4874,12 +5464,90 @@ msgid "Solve {name}?"
 msgstr "Solve {name}?"
 
 #: src/features/runs/cancel-solve.tsx
+#: src/features/runs/use-landing-toast.ts
 msgid "Solve cancelled."
 msgstr "Solve cancelled."
 
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve failed"
+msgstr "Solve failed"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve failed · {reason}"
+msgstr "Solve failed · {reason}"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve finished"
+msgstr "Solve finished"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve finished · objective {objective}"
+msgstr "Solve finished · objective {objective}"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve finished · partly converged"
+msgstr "Solve finished · partly converged"
+
 #: src/features/runs/solve-form.tsx
+#: src/features/solve/run-card.tsx
 msgid "Solve options"
 msgstr "Solve options"
+
+#: src/features/solve/run-card.tsx
+msgid "Solve options:"
+msgstr "Solve options:"
+
+#: src/features/solve/run-card.tsx
+msgid "Solve options: Defaults"
+msgstr "Solve options: Defaults"
+
+#: src/features/solve/logs-sheet.tsx
+msgid "Solve settings"
+msgstr "Solve settings"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Solve time"
+msgstr "Solve time"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Solved"
+msgstr "Solved"
+
+#: src/features/solve/solve-page.tsx
+msgid "Solver"
+msgstr "Solver"
+
+#: src/features/runs/use-failure-words.ts
+msgid "solver error"
+msgstr "solver error"
+
+#: src/features/runs/use-failure-words.ts
+msgid "Solver error"
+msgstr "Solver error"
+
+#: src/features/solve/solver-log.tsx
+msgid "Solver log"
+msgstr "Solver log"
+
+#: src/features/solve/logs-sheet.tsx
+msgid "Solver logs"
+msgstr "Solver logs"
+
+#: src/features/runs/use-failure-words.ts
+msgid "solver not provisioned"
+msgstr "solver not provisioned"
+
+#: src/features/runs/use-failure-words.ts
+msgid "Solver not provisioned"
+msgstr "Solver not provisioned"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Solves v{solving}."
+msgstr "Solves v{solving}."
+
+#: src/features/runs/solve-form.tsx
+msgid "Solving…"
+msgstr "Solving…"
 
 #: src/components/data-grid/locale-text.ts
 msgid "some ticked"
@@ -4922,9 +5590,17 @@ msgstr "Stale draft."
 msgid "Start"
 msgstr "Start"
 
+#: src/components/chart/overview-strip.tsx
+msgid "Start of the time window"
+msgstr "Start of the time window"
+
 #: src/features/components/use-statistic-fields.ts
 msgid "Start-up opex"
 msgstr "Start-up opex"
+
+#: src/features/solve/run-timeline.tsx
+msgid "Started"
+msgstr "Started"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Starts"
@@ -4952,6 +5628,14 @@ msgstr "Stopped"
 #: src/features/components/use-group-labels.ts
 msgid "Storage"
 msgstr "Storage"
+
+#: src/features/runs/use-failure-words.ts
+msgid "storage error"
+msgstr "storage error"
+
+#: src/features/runs/use-failure-words.ts
+msgid "Storage error"
+msgstr "Storage error"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -5012,10 +5696,27 @@ msgstr "Stores"
 msgid "Stores at their bus"
 msgstr "Stores at their bus"
 
+#: src/features/solve/solver-log.tsx
+msgid "Streaming"
+msgstr "Streaming"
+
+#: src/features/solve/run-timeline.tsx
+msgid "Submitted"
+msgstr "Submitted"
+
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
 msgstr "Succeeded"
+
+#: src/features/runs/run-status-label.tsx
+msgid "Succeeded · {value}"
+msgstr "Succeeded · {value}"
+
+#: src/features/home/recent-runs.tsx
+#: src/features/runs/run-status-label.tsx
+msgid "Succeeded · partly converged"
+msgstr "Succeeded · partly converged"
 
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
@@ -5239,9 +5940,17 @@ msgstr "The map didn't refresh"
 msgid "The map shows the saved version until you save."
 msgstr "The map shows the saved version until you save."
 
+#: src/features/runs/use-failure-words.ts
+msgid "The network cannot be solved as it stands."
+msgstr "The network cannot be solved as it stands."
+
 #: src/features/components/use-delete-components.ts
 msgid "The network moved to another version while the delete was read. Delete again."
 msgstr "The network moved to another version while the delete was read. Delete again."
+
+#: src/features/runs/use-failure-words.ts
+msgid "The network or its results could not be read or written."
+msgstr "The network or its results could not be read or written."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "the new version"
@@ -5251,18 +5960,42 @@ msgstr "the new version"
 msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
 
+#: src/features/runs/solve-options-summary.tsx
+msgid "The options set on the Solve page. Change them there."
+msgstr "The options set on the Solve page. Change them there."
+
 #: src/features/component-panel/names-field.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 msgstr "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
+
+#: src/features/runs/use-failure-words.ts
+msgid "The run could not be handed to a solver."
+msgstr "The run could not be handed to a solver."
+
+#: src/features/solve/failure-card.tsx
+msgid "The run failed"
+msgstr "The run failed"
+
+#: src/features/runs/use-failure-words.ts
+msgid "The run failed on every attempt it was allowed."
+msgstr "The run failed on every attempt it was allowed."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
 
+#: src/features/runs/use-failure-words.ts
+msgid "The server could not say why the run failed."
+msgstr "The server could not say why the run failed."
+
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/use-import-failure-action.ts
 msgid "The server did not take the file. Try again."
 msgstr "The server did not take the file. Try again."
+
+#: src/features/runs/use-failure-words.ts
+msgid "The server has no way set up to send a run to a solver."
+msgstr "The server has no way set up to send a run to a solver."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "The server said your draft is out of date, but {on} is still the latest version."
@@ -5283,6 +6016,38 @@ msgstr "The solve had finished, so it was not cancelled."
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve is writing its results, so it was not cancelled."
 msgstr "The solve is writing its results, so it was not cancelled."
+
+#: src/features/runs/use-failure-words.ts
+msgid "The solve ran out of memory."
+msgstr "The solve ran out of memory."
+
+#: src/features/runs/use-failure-words.ts
+msgid "The solve ran past its time limit and was stopped."
+msgstr "The solve ran past its time limit and was stopped."
+
+#: src/features/runs/use-failure-words.ts
+msgid "The solver found no dispatch that meets every constraint."
+msgstr "The solver found no dispatch that meets every constraint."
+
+#: src/features/runs/use-failure-words.ts
+msgid "The solver stopped with an error."
+msgstr "The solver stopped with an error."
+
+#: src/features/runs/use-failure-words.ts
+msgid "The solver this run asked for is not installed where it ran."
+msgstr "The solver this run asked for is not installed where it ran."
+
+#: src/features/solve/solver-log.tsx
+msgid "The solver wrote no output."
+msgstr "The solver wrote no output."
+
+#: src/features/solve/run-card.tsx
+msgid "The status could not be refreshed. It shows the last answer."
+msgstr "The status could not be refreshed. It shows the last answer."
+
+#: src/features/solve/run-outcome.tsx
+msgid "the version it wrote"
+msgstr "the version it wrote"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The version saved, but this browser kept the old draft. Discard it if it comes back."
@@ -5381,6 +6146,10 @@ msgstr "This network's buses have no coordinates"
 msgid "This row cannot be ticked"
 msgstr "This row cannot be ticked"
 
+#: src/components/data-grid/data-grid.tsx
+msgid "This row takes no paste."
+msgstr "This row takes no paste."
+
 #: src/features/networks/import-network-panel.tsx
 msgid "This server does not import {framework} files."
 msgstr "This server does not import {framework} files."
@@ -5420,6 +6189,22 @@ msgstr "Time axis sliced"
 msgid "Time series"
 msgstr "Time series"
 
+#: src/components/chart/time-window.tsx
+msgid "Time window"
+msgstr "Time window"
+
+#: src/features/runs/use-failure-words.ts
+msgid "timed out"
+msgstr "timed out"
+
+#: src/features/runs/use-failure-words.ts
+msgid "Timed out"
+msgstr "Timed out"
+
+#: src/features/solve/run-timeline.tsx
+msgid "Timeline"
+msgstr "Timeline"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Timestep labels"
 msgstr "Timestep labels"
@@ -5432,6 +6217,7 @@ msgstr "Timestep labels file"
 msgid "Title"
 msgstr "Title"
 
+#: src/components/chart/time-window.tsx
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
@@ -5443,6 +6229,10 @@ msgstr "To (inclusive)"
 #: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
+
+#: src/components/chart/readout.tsx
+msgid "Total"
+msgstr "Total"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -5486,6 +6276,14 @@ msgstr "Transformers"
 msgid "Transformers between voltage levels"
 msgstr "Transformers between voltage levels"
 
+#: src/features/runs/use-failure-words.ts
+msgid "transport not configured"
+msgstr "transport not configured"
+
+#: src/features/runs/use-failure-words.ts
+msgid "Transport not configured"
+msgstr "Transport not configured"
+
 #: src/features/components/import-dialog.tsx
 msgid "Trimmed"
 msgstr "Trimmed"
@@ -5513,6 +6311,7 @@ msgstr "Try a different name."
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/read-failed.tsx
+#: src/features/solve/solver-log.tsx
 msgid "Try again"
 msgstr "Try again"
 
@@ -5542,6 +6341,7 @@ msgid "Type to search."
 msgstr "Type to search."
 
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Undo"
 msgstr "Undo"
 
@@ -5562,6 +6362,14 @@ msgstr "Unit"
 #: src/features/components/use-group-labels.ts
 msgid "Unit commitment"
 msgstr "Unit commitment"
+
+#: src/features/runs/use-failure-words.ts
+msgid "unknown failure"
+msgstr "unknown failure"
+
+#: src/features/runs/use-failure-words.ts
+msgid "Unknown failure"
+msgstr "Unknown failure"
 
 #: src/features/components/use-range-writes.tsx
 msgid "Untick"
@@ -5622,6 +6430,8 @@ msgstr "Use a length"
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/version-history.tsx
 #: src/features/runs/cancel-solve.tsx
+#: src/features/solve/logs-sheet.tsx
+#: src/features/solve/run-outcome.tsx
 msgid "v{0}"
 msgstr "v{0}"
 
@@ -5677,6 +6487,8 @@ msgid "V{staleOn} · Stale"
 msgstr "V{staleOn} · Stale"
 
 #: src/features/components/set-cells-dialog.tsx
+#: src/features/constraints/custom-constraints.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 #: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"
@@ -5737,6 +6549,14 @@ msgstr "View"
 msgid "View all"
 msgstr "View all"
 
+#: src/features/solve/run-card.tsx
+msgid "View log"
+msgstr "View log"
+
+#: src/features/solve/run-card.tsx
+msgid "View results"
+msgstr "View results"
+
 #: src/features/shell/crumbs.tsx
 msgid "viewing"
 msgstr "viewing"
@@ -5760,6 +6580,18 @@ msgstr "Wait for the table to load, then drop the file again."
 msgid "Waiting"
 msgstr "Waiting"
 
+#: src/features/solve/solver-log.tsx
+msgid "Waiting for output…"
+msgstr "Waiting for output…"
+
+#: src/features/solve/solver-log.tsx
+msgid "Waiting for the solver to start."
+msgstr "Waiting for the solver to start."
+
+#: src/features/solve/solver-log.tsx
+msgid "Warn"
+msgstr "Warn"
+
 #: src/features/expressions/expression-problems.tsx
 msgid "Warning at {token}:"
 msgstr "Warning at {token}:"
@@ -5772,6 +6604,7 @@ msgstr "Warning:"
 msgid "weekly"
 msgstr "weekly"
 
+#: src/components/chart/time.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Weekly"
 msgstr "Weekly"
@@ -5821,6 +6654,10 @@ msgstr "What's working, or what isn't?"
 msgid "Whether the solve started could not be confirmed."
 msgstr "Whether the solve started could not be confirmed."
 
+#: src/components/chart/time-window.tsx
+msgid "Whole period"
+msgstr "Whole period"
+
 #: src/features/component-panel/form-panel.tsx
 msgid "With == the total is held at the constant for {warnedNames}; a cap needs <=."
 msgstr "With == the total is held at the constant for {warnedNames}; a cap needs <=."
@@ -5841,9 +6678,21 @@ msgstr "Workflow run"
 msgid "Workspace"
 msgstr "Workspace"
 
+#: src/features/solve/solver-log.tsx
+msgid "Wrap lines"
+msgstr "Wrap lines"
+
 #: src/features/components/import-dialog.tsx
 msgid "Write the file's values over {other} already in the table"
 msgstr "Write the file's values over {other} already in the table"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Wrote"
+msgstr "Wrote"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Wrote inputs to"
+msgstr "Wrote inputs to"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"
@@ -5852,6 +6701,12 @@ msgstr "yearly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Yearly"
 msgstr "Yearly"
+
+#: src/features/constraints/custom-constraints.tsx
+#: src/features/constraints/global-constraint-figure.tsx
+#: src/features/constraints/use-global-constraint-results.ts
+msgid "Yes"
+msgstr "Yes"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "You can close this. The import carries on and you will be told when it is done."
@@ -5862,8 +6717,20 @@ msgid "You choose its name and project next"
 msgstr "You choose its name and project next"
 
 #: src/features/drafts/use-stale-words.ts
-msgid "Your component edits sit on {componentsWere}."
-msgstr "Your component edits sit on {componentsWere}."
+msgid "Your component and constraint edits sit on {was}."
+msgstr "Your component and constraint edits sit on {was}."
+
+#: src/features/drafts/use-stale-words.ts
+msgid "Your component edits sit on {was}."
+msgstr "Your component edits sit on {was}."
+
+#: src/features/drafts/use-stale-words.ts
+msgid "Your constraint edits sit on {was}."
+msgstr "Your constraint edits sit on {was}."
+
+#: src/features/constraints/constraint-draft.ts
+msgid "Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft."
+msgstr "Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft changed in another tab, so check it again."

@@ -453,7 +453,9 @@ test("Copy shows no Framework, since the copy keeps the source's", async () => {
 	await userEvent.click(dialog.getByRole("tab", { name: "Copy existing" }));
 
 	// Assert
-	expect(dialog.queryByRole("combobox", { name: "Framework" })).toBeNull();
+	await waitFor(() =>
+		expect(dialog.queryByRole("combobox", { name: "Framework" })).toBeNull(),
+	);
 });
 
 test("the menu leaves out Copy a network when there are no networks", async () => {

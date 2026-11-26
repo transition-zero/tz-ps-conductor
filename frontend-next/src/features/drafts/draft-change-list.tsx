@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import type { DraftEntry } from "@/features/drafts/draft";
 import { useFieldValue } from "@/features/drafts/use-field-value";
 import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
@@ -66,7 +67,9 @@ export function DraftChangeList({
 	rows: readonly DraftChangeListRow[];
 	series?: { label: string; rows: readonly DraftChangeListSeries[] };
 }) {
-	const types = [...new Set(rows.map(({ entry }) => entry.type))];
+	const types = [...new Set(rows.map(({ entry }) => entry.type))].filter(
+		(type) => type !== CUSTOM_CONSTRAINTS,
+	);
 	const detailOf = useEntryDetail(project, name, types);
 	const withSeries = series !== undefined && series.rows.length > 0;
 	return (

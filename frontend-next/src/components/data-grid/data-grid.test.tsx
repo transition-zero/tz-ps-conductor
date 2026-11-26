@@ -195,6 +195,59 @@ test("Enter on a cell opens its row", async () => {
 	expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]);
 });
 
+test("a column's own opener takes a double-click and Enter on its cells, and a click there opens nothing", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	const onOpen = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[COLUMNS[0] as DataGridColumn<Plant>, { ...COLUMNS[1], onOpen }]}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+		/>,
+	);
+	const cell = (await screen.findByText("90")).closest(".ag-cell");
+
+	// Act
+	await userEvent.dblClick(cell as HTMLElement);
+	(cell as HTMLElement).focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(onOpen).toHaveBeenCalledTimes(2);
+	expect(onOpen).toHaveBeenCalledWith(PLANTS[2]);
+	expect(onRowOpen).not.toHaveBeenCalled();
+});
+
+test("a click on a cell whose column id holds an apostrophe leaves the row to the column's opener", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					colId: "A'Chruach",
+					headerName: "A'Chruach",
+					valueGetter: ({ data }) => data?.name,
+					onOpen: vi.fn(),
+				},
+			]}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+		/>,
+	);
+
+	// Act
+	await userEvent.click(await screen.findByText("Tarifa"));
+
+	// Assert
+	expect(onRowOpen).not.toHaveBeenCalled();
+});
+
 test("Enter on a cell holding a link follows the link, not the row", async () => {
 	// Arrange
 	const onRowOpen = vi.fn();
@@ -227,6 +280,147 @@ test("Enter on a cell holding a link follows the link, not the row", async () =>
 	// Assert
 	expect(window.location.hash).toBe("#Cestas");
 	expect(onRowOpen).not.toHaveBeenCalled();
+});
+
+function NameEditor({ row }: DataGridEditorProps<Plant>) {
+	return <input aria-label={`Name of ${row.name}`} defaultValue={row.name} />;
+}
+
+test("Enter on an editable cell holding a button presses the button and opens no editor", async () => {
+	// Arrange
+	const pressed = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					field: "name",
+					headerName: "Name",
+					editable: true,
+					editor: NameEditor,
+					cellRenderer: ({ value }: { value: string }) => (
+						<button type="button" onClick={() => pressed(value)}>
+							{value}
+						</button>
+					),
+				},
+			]}
+			rows={PLANTS}
+		/>,
+	);
+	const cell = (await screen.findByRole("button", { name: "Cestas" })).closest(
+		".ag-cell",
+	);
+
+	// Act
+	(cell as HTMLElement).focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(pressed).toHaveBeenCalledWith("Cestas");
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(screen.queryByRole("textbox", { name: "Name of Cestas" })).toBeNull();
+});
+
+test("Enter on an editable cell holding an input in a label moves focus into the input and opens no editor", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					field: "name",
+					headerName: "Name",
+					editable: true,
+					editor: NameEditor,
+					cellRenderer: ({ value }: { value: string }) => (
+						<label>
+							{value}
+							<input aria-label={`Note on ${value}`} />
+						</label>
+					),
+				},
+			]}
+			rows={PLANTS}
+		/>,
+	);
+	const input = await screen.findByRole("textbox", { name: "Note on Cestas" });
+	const cell = input.closest(".ag-cell");
+
+	// Act
+	(cell as HTMLElement).focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() => expect(input).toHaveFocus());
+	expect(screen.queryByRole("textbox", { name: "Name of Cestas" })).toBeNull();
+});
+
+test("Enter on an editable cell whose only control is disabled opens its editor", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					field: "name",
+					headerName: "Name",
+					editable: true,
+					editor: NameEditor,
+					cellRenderer: ({ value }: { value: string }) => (
+						<button type="button" disabled>
+							{value}
+						</button>
+					),
+				},
+			]}
+			rows={PLANTS}
+		/>,
+	);
+	const cell = (await screen.findByRole("button", { name: "Cestas" })).closest(
+		".ag-cell",
+	);
+
+	// Act
+	(cell as HTMLElement).focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "Name of Cestas" }),
+	).toBeVisible();
+});
+
+test("Enter on an editable cell with no control opens its editor", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					field: "name",
+					headerName: "Name",
+					editable: true,
+					editor: NameEditor,
+				},
+			]}
+			rows={PLANTS}
+		/>,
+	);
+	const cell = await screen.findByTestId(gridTestId.cell("p2", "name"));
+
+	// Act
+	cell.focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "Name of Cestas" }),
+	).toBeVisible();
 });
 
 test("the grid is named by its label", async () => {

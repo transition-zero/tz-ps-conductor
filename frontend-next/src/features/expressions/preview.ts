@@ -1,5 +1,8 @@
 import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentDraft,
+	Network,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getPreviewNetworkExpressionMutationKey,
 	previewNetworkExpression,
@@ -9,13 +12,14 @@ import type { ExpressionPreviewSource } from "@/features/expressions/expression-
 const PREVIEW_LIMIT = 5;
 
 /**
- * Previews a reference against the network's current version, which
- * `network.version_id` names so a new version asks again. An earlier version is read-only
- * and takes no preview.
+ * Previews a reference against the network's saved version, which
+ * `network.version_id` names so a new version asks again, or `draft`'s component
+ * operations applied to it. An earlier version is read-only and takes no preview.
  */
 export function networkPreview(
 	network: Pick<Network, "project" | "name" | "version_id">,
 	mode: ExpressionMode,
+	draft?: ComponentDraft,
 ): ExpressionPreviewSource {
 	const { project, name, version_id } = network;
 	return {
@@ -25,12 +29,18 @@ export function networkPreview(
 			name,
 			version_id,
 			mode,
+			draft ?? null,
 		],
 		read: (reference, signal) =>
 			previewNetworkExpression(
 				project,
 				name,
-				{ mode, reference, limit: PREVIEW_LIMIT },
+				{
+					mode,
+					reference,
+					limit: PREVIEW_LIMIT,
+					...(draft === undefined ? {} : { draft }),
+				},
 				{ signal },
 			),
 	};

@@ -1,12 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 
-type Page = "visualisation" | "solve";
+type Page = "visualisation";
 
 export function Placeholder({ page }: { page: Page }) {
 	const { t } = useLingui();
 	const titles: Record<Page, string> = {
 		visualisation: t`Visualisation`,
-		solve: t`Solve`,
 	};
 	return (
 		<section className="flex flex-col gap-2 p-6">
