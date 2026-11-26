@@ -248,6 +248,80 @@ If any fails, the epic closes after sub-issue 4 with the new style for new featu
 
 **Decided:** deferred to sub-issue 25, which chooses from the converted DSL's method count and the dependency cost of each option. Decided by @jed72 on 2026-11-16.
 
+#### Evidence for Decision 13
+
+Sub-issue 25 gathered this evidence for the owner to choose between A and B. The choice between them is still open. Counts are as at `1efc94c18`, the head of #2389, where the converted suite is complete. No driver was built.
+
+**Fewer than half the journeys state an outcome that a shared specification could hold.** `frontend/e2e` has 12 spec files with 87 `test(...)` declarations; loops make them 95 tests. Each journey is one of two kinds:
+
+- **shared:** its outcome is a fact the `http` or `python` driver can also check, such as a renamed project, a restored version or a solved objective;
+- **browser-only:** its outcome exists only in the browser: layout, theme, keyboard and clipboard, the rail and the tree, a client-side draft or check, a visual snapshot, or an HTTP failure that `page.route` injects.
+
+| Spec file | Journeys | Shared | Browser-only | DSL methods the shared journeys reuse | DSL methods they need that do not exist |
+| --- | --- | --- | --- | --- | --- |
+| `shell.spec.ts` | 11 | 0 | 11 | - | - |
+| `failures.spec.ts` | 4 | 0 | 4 | - | - |
+| `projects.spec.ts` | 12 | 8 | 4 | `project.has_named_project`, `has_other_network`, `confirm_listed_order`, `confirm_counts`, `rename`; `network.confirm_listed`, `confirm_listed_status` | `project.create`, `confirm_create_refused`, `describe`, `confirm_description`, `confirm_rename_refused`, `confirm_describe_refused`, `delete`, `confirm_not_listed` |
+| `networks.spec.ts` | 16 | 13 | 3 | `network.describe`, `confirm_description`, `delete`, `confirm_not_listed`, `replace_time_axis`, `slice_to`, `confirm_timesteps`, `confirm_series_cut`, `confirm_new_version`, `compare`, `confirm_comparison_counts`, `restore`, `confirm_restored_from`, `copy`; `import_.has_pypsa_file`, `import_file`, `confirm_imported`, `confirm_warnings`; `run.solve`, `confirm_succeeded`, `confirm_log_lines`, `confirm_results_readable` | `network.create`, `confirm_create_refused`, `confirm_versions_listed` |
+| `component-browse.spec.ts` | 3 | 0 | 3 | - | - |
+| `component-draft.spec.ts` | 14 | 7 | 7 | `component.rename`, `confirm_connected`, `plan_change`, `plan_add`, `plan_series`, `plan_rename`, `save_planned`, `confirm_value`; `network.confirm_current_version_titled`; `series.sets`, `confirm_new_version` | `series.upload_sheet`, `import_sheet`, `copy_from`; `save_planned` takes a version title |
+| `component-rebase.spec.ts` | 2 | 0 | 2 | - | - |
+| `component-structure.spec.ts` | 6 | 3 | 3 | `component.plan_add`, `plan_remove`, `save_planned`, `confirm_present`, `confirm_absent`, `read_referrers`, `confirm_dependents`, `remove` | - |
+| `expression-editor.spec.ts` | 6 | 0 | 6 | - | - |
+| `series.spec.ts` | 4 | 3 | 1 | `network.remove_series`, `confirm_no_series`; `series.confirm_values`, `confirm_new_version` | `series.copy_from` (counted above) |
+| `quickstarts.spec.ts` | 4 | 4 | 0 | `component.add`; `run.solve`, `confirm_succeeded`, `confirm_dispatch`, `confirm_output`, `confirm_objective_matches_reference`, `confirm_prices_match_reference` | three quickstart templates in `dsl/templates.py` |
+| `workflow-runs.spec.ts` | 5 | 3 | 2 | `workflow.has_proving_network`, `run_to_end`, `confirm_status`, `confirm_step_status`, `confirm_step_not_run`, `confirm_step_failed`, `confirm_pass_solves`, `confirm_infeasible_reasons` | - |
+| **Total** | **87** | **41** | **46** | **62 distinct methods** | **14 new methods, 1 changed method, 4 templates** |
+
+The four templates are the journeys' Iberia network (`frontend/e2e/support/seed.ts:230`) and the three PyPSA quickstarts. The one changed method is `save_planned`, which takes no title now (`dsl/component.py:305`). The split between shared and browser-only is a judgement from each journey's title and body; another reader can move a journey or two between them.
+
+The DSL now has 541 methods in 12 modules, 501 of them public (`grep -c "    def " backend/tests/acceptance/dsl/*.py`, without the `test_*.py` modules):
+
+| DSL module | Methods | Public |
+| --- | --- | --- |
+| `network.py` | 135 | 130 |
+| `run.py` | 116 | 112 |
+| `component.py` | 65 | 62 |
+| `network_object.py` | 46 | 43 |
+| `framework.py` | 44 | 42 |
+| `import_.py` | 36 | 33 |
+| `series.py` | 32 | 24 |
+| `project.py` | 28 | 23 |
+| `workflow.py` | 24 | 20 |
+| `capability.py` | 8 | 6 |
+| `root.py` | 6 | 5 |
+| `templates.py` | 1 | 1 |
+
+A web driver under Option A implements the 10 Protocols in `drivers/interfaces.py`, which declare 366 methods (`grep -c "^    def " drivers/interfaces.py`). It raises `NotImplementedError` for each method the UI cannot answer, as `drivers/http/workflow.py` does for its 19 and `drivers/http/network_object.py` for its 38.
+
+**What playwright-python adds to the backend `dev` group (Option A).**
+
+- **Packages:** `playwright==1.65.2`, and `greenlet`, which `backend/uv.lock:922` already holds (3.5.4). `pytest-playwright==0.10.0` adds `python-slugify` and `text-unidecode` as well; the existing fixtures can start the browser without it. Checked with `uv pip compile` on a scratch requirements file for Python 3.13, compared with `backend/uv.lock`.
+- **Wheel:** 42.7 MB (Windows) to 53.5 MB (Linux x86-64), because it bundles Node.js and the Playwright driver; 159 MB installed on macOS arm64. Every `uv sync --all-groups` installs it: `backend-tests.yml` runs that sync in 7 jobs (lines 90 to 299), and `backend.yml` calls it for Linux, Windows and macOS. A group of its own, excluded as `registry` is with `--no-group`, keeps it out of those jobs.
+- **Browser:** `playwright install chromium` downloads Chrome for Testing 159.0.8154.6 (revision 1255): 209 MB for Linux, with a 132 MB headless shell and 2.3 MB of FFmpeg. These are the `content-length` of the CDN files that `playwright install --dry-run chromium` names. Only the job that runs the web driver downloads them.
+- **CI:** a new `bdd-web` job, Linux only as `bdd-python` is (`backend-tests.yml:147-153`). It needs the frontend built and copied into the backend first (`Makefile:58-62`, `make bundle`), so Node and pnpm as well as uv. The `e2e` job's container (`frontend/e2e/Dockerfile`, `mcr.microsoft.com/playwright:v1.65.1-noble`) already holds revision 1255, the same revision that `playwright-core@1.65.1` names, so the job can run there. Dependabot then updates the npm and pip packages separately, and the two must keep the same browser revision.
+- **Beside `http` and `python`:** `AcceptanceProtocol` in `drivers/factory.py` gains `WEB`, and `drivers/web/` implements the Protocols. The shared server fixture (`support/server.py:72`) already starts `tz-ps-composer serve` on a free port per worker, which is what a browser needs. A new `@web_only` tag would mark the browser-only scenarios, beside `@http_only` and `@python_only`. The API starts no workflow run (`drivers/http/workflow.py:10`), so the web driver starts one through the library, as `frontend/e2e/support/workflow-run.ts` does today.
+
+**What a TypeScript specification layer adds to `frontend/e2e` (Option B).**
+
+- **What exists:** `frontend/playwright.config.ts`; a worker-scoped server fixture with an `isolatedServer` option (`e2e/support/fixtures.ts`); HTTP seeding (`support/seed.ts`), which is a set-up driver; UI helpers (`support/build.ts`: `newProject`, `newNetwork`, `addComponent`, `saveVersion`, `runToResults`), which are the start of a web driver; and `support/grid.ts`, `visual.ts` and `workflow-run.ts`. There are no page-object classes other than `WorkflowRuns`, and no layer between a test and the page.
+- **What a specification and DSL layer needs:** a DSL module per area in TypeScript, with business verbs and no `expect`; a driver interface for each area, with one implementation (the browser); and tests that call only the DSL. Without a Gherkin runner the specifications are Playwright tests, and nothing new is installed. The 41 shared journeys would need TypeScript versions of the 62 Python methods they reuse and of the 14 they lack.
+- **With a Gherkin runner:** `playwright-bdd@9.2.1`, which turns `.feature` files into Playwright tests, adds 36 packages and about 23 MB to `node_modules` (installed in a scratch folder with `npm install`, less the `playwright` packages already present). None of its 9 `@cucumber/*` packages is in `frontend/pnpm-lock.yaml` now.
+- **The redesign:** `frontend-next/e2e` has 6 spec files of its own. Under B each frontend keeps its own layers; under A both frontends could be web drivers under one DSL.
+
+| Consequence | Option A: playwright-python under the Python DSL | Option B: TypeScript journeys with their own layers |
+| --- | --- | --- |
+| Journeys that run the same specification as `http` and `python` | up to 41 of 87 | none |
+| The 46 browser-only journeys | stay in TypeScript, or become `@web_only` scenarios with DSL methods that only the web driver implements | stay in TypeScript, behind the new DSL |
+| New DSL methods | 14 new, 1 changed, 4 templates | a TypeScript DSL for all 87 journeys, about 76 methods for the 41 shared ones |
+| New driver | one of 366 Protocol methods, many of them `NotImplementedError` | one per area, for the browser only |
+| New dependencies | `playwright` wheel of 43 to 54 MB in the backend, unless it gets its own group; 209 MB browser in one CI job | none; or 36 npm packages (23 MB) for Gherkin |
+| Browser suites | two (Python and TypeScript) while any journey stays in TypeScript | one |
+| Version pins to keep in step | the npm and pip Playwright packages, on the same browser revision | none new |
+| `frontend-next` | a second web driver under the same DSL | its own layers again |
+
+**Recommendation (sub-issue 25, for the owner to accept or reject):** B, with the specifications written as Playwright tests over a TypeScript DSL and no Gherkin runner. Under A, more than half of the journeys (46 of 87) still need a browser suite and DSL methods that only one driver implements, so the cost of A buys a shared specification for 41 journeys, and the `http` and `python` drivers already check most of their domain outcomes. B adds no dependency and keeps one browser suite. A is the better choice if the owner wants `frontend` and `frontend-next` held to the same scenarios as the API.
+
 ## Changes by package
 
 - `backend/tests/acceptance/`: exists; gains `ProjectDriver` (sub-issue 1), then `ComponentDriver`, `SeriesDriver` and `FrameworkDriver` with the DSL parts and drivers that first use them, and the converted features.

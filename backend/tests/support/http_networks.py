@@ -19,6 +19,7 @@ _URL_TOKENS = {
     "Bus": "buses",
     "Carrier": "carriers",
     "Generator": "generators",
+    "GlobalConstraint": "global_constraints",
     "Link": "links",
     "Load": "loads",
     "Store": "stores",

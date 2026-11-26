@@ -21,7 +21,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
 )
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH, SINGLE_SNAPSHOT_EXPANSION
-from tests.steps.api_client import (
+from tests.support.api_client import (
     add_components,
     build_client_on,
     build_component_bodies,

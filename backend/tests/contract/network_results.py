@@ -95,6 +95,35 @@ def test_results_without_series_keep_the_whole_results_with_a_one_value_series_a
     assert gas == {"p_nom_opt": pytest.approx(40.0), "p": pytest.approx(30.0)}
 
 
+def test_a_solved_networks_results_report_the_constraints_and_global_constraints_of_its_run(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    path = create_network(
+        client,
+        create_project(client, aliases, "gas-carrier"),
+        "baseline",
+        ["t0"],
+        build_template_components("gas-carrier expansion"),
+    )
+    constraints = [_GAS_FLOOR, {"name": "each_gas", "expression": "Generator.p_nom >= 40"}]
+    constrained = client.put(f"{path}/constraints", json={"constraints": constraints})
+    assert constrained.status_code == httpx.codes.OK, constrained.text
+    run_id = solve(client, path)
+    response = client.get(f"/runs/{run_id}/results")
+    assert response.status_code == httpx.codes.OK, response.text
+    of_run = response.json()
+
+    # Act
+    of_network = _read_results(client, path)
+
+    # Assert
+    assert [held["name"] for held in of_run["constraints"]] == ["gas_floor", "each_gas"]
+    assert [held["name"] for held in of_run["global_constraints"]] == ["gas_max", "gas_min"]
+    assert of_network["constraints"] == of_run["constraints"]
+    assert of_network["global_constraints"] == of_run["global_constraints"]
+
+
 def test_results_without_series_leave_out_a_series_of_more_than_one_value(
     client: httpx.Client, aliases: Aliases
 ) -> None:

@@ -13,7 +13,11 @@ def _confirm_succeeded(dsl: Dsl) -> None:
     dsl.run.confirm_succeeded()
 
 
-@then(parsers.re(r'the objective is PyPSA\'s objective for the "(?P<template>[^"]+)" network'))
+@then(
+    parsers.re(
+        r'the objective is (?:PyPSA|Calliope)\'s objective for the "(?P<template>[^"]+)" network'
+    )
+)
 def _confirm_objective_matches_reference(dsl: Dsl, template: str) -> None:
     dsl.run.confirm_objective_matches_reference(template)
 

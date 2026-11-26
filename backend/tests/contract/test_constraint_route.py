@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from tz_ps_models import ComponentType, NetworkKey
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
-from tests.steps.api_client import (
+from tests.support.api_client import (
     NETWORK,
     PROJECT,
     add_components,

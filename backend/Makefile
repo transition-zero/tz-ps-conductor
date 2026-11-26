@@ -32,11 +32,11 @@ test:
 # traceback for that. Serial, not -n auto: interleaved worker output would make
 # the Given/When/Then report unreadable.
 test-bdd:
-	uv run pytest tests/test_features.py tests/acceptance -vv --gherkin-terminal-reporter
+	uv run pytest tests/acceptance -vv --gherkin-terminal-reporter
 
 # The acceptance scenarios on PostgreSQL, as the `bdd-postgresql` CI job runs them.
 test-bdd-postgresql:
-	uv run pytest tests/test_features.py tests/acceptance --versioned-warehouse=postgresql -n auto
+	uv run pytest tests/acceptance --versioned-warehouse=postgresql -n auto
 
 # tests/acceptance twice in one session, so both passes share one server and one
 # warehouse: a scenario that meets its own data from the first pass fails the second.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -132,3 +133,41 @@ def _match(found: Sequence[float | None], expected: Sequence[float]) -> bool:
         left is not None and math.isclose(left, right, rel_tol=TOLERANCE, abs_tol=TOLERANCE)
         for left, right in zip(found, expected, strict=True)
     )
+
+
+_NODE_LABEL = re.compile(r"[\[,]nodes=([^,\]]+)")
+
+
+def confirm_differ(described: str, first: Sequence[float], second: Sequence[float]) -> None:
+    if _match(first, second):
+        raise AssertionError(f"expected {described} to differ, found {list(first)} for both")
+
+
+def confirm_node_labels(described: str, attributes: Sequence[str], nodes: frozenset[str]) -> None:
+    """``attributes`` are the names of the outputs, as ``flow_out[carriers=power,nodes=a]``."""
+    found = {match.group(1) for name in attributes for match in _NODE_LABEL.finditer(name)}
+    if found != nodes:
+        raise AssertionError(
+            f"expected the outputs of {described} to name the nodes {sorted(nodes)}, found "
+            f"{sorted(found)} in {sorted(attributes)}"
+        )
+
+
+def confirm_exceeds(described: str, values: Sequence[float], floor: float) -> None:
+    if not any(value > floor for value in values):
+        raise AssertionError(
+            f"expected {described} above {floor!r} somewhere, found {list(values)}"
+        )
+
+
+def confirm_number(described: str, value: object) -> None:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise AssertionError(f"expected {described} to be a finite number, found {value!r}")
+
+
+def confirm_counts_kept(read: Mapping[str, int], saved: Mapping[str, int]) -> None:
+    if dict(read) != dict(saved):
+        raise AssertionError(
+            f"expected the version the run saved to hold the components of the version it "
+            f"read, {dict(read)}, found {dict(saved)}"
+        )

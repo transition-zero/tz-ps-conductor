@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.acceptance.dsl.templates import TEMPLATES, BuiltTemplate
-from tests.steps.api_client import (
+from tests.support.api_client import (
     add_components,
     build_client,
     build_client_on,

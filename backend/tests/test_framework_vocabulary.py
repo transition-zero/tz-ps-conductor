@@ -13,7 +13,7 @@ from tz_ps_models import (
 from tz_ps_solver_pypsa.statics import SolveMeasurements, build_solved_network
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
-from tests.steps.api_client import build_component_bodies
+from tests.support.api_client import build_component_bodies
 
 
 def test_the_plural_url_spelling_is_not_the_data_models_spelling() -> None:

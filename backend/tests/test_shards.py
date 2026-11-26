@@ -133,16 +133,3 @@ def test_every_test_in_a_file_named_for_calliope_is_a_calliope_test() -> None:
     named = [test for test in others if "calliope" in test.partition("::")[0]]
     assert others
     assert named == []
-
-
-def test_every_calliope_feature_is_tagged_as_a_calliope_test() -> None:
-    features = sorted((BACKEND / "tests" / "features").glob("*calliope*.feature"))
-
-    untagged = [
-        path.name
-        for path in features
-        if not re.search(r"^@calliope\nFeature:", path.read_text(encoding="utf-8"), re.MULTILINE)
-    ]
-
-    assert features
-    assert untagged == []

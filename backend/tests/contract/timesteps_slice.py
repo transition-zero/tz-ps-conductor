@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     SNAPSHOTS,
     add_components,
     build_client_on,

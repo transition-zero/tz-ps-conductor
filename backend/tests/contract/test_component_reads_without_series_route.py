@@ -21,7 +21,7 @@ from tz_ps_models import (
     VersionId,
 )
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     JSON_MEDIA_TYPE,
     add_components,
     build_client_on,

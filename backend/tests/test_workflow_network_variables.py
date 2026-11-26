@@ -121,7 +121,8 @@ def test_a_run_refuses_a_network_of_another_framework_before_any_step(
     given: Callable[[], object],
 ) -> None:
     # Arrange
-    _save_two_versions()
+    project = _save_two_versions()
+    versions = project.list_versions("baseline")
 
     # Act
     with pytest.raises(
@@ -134,6 +135,7 @@ def test_a_run_refuses_a_network_of_another_framework_before_any_step(
         "the variable 'base' must be a pypsa network; 'baseline' is acme-fw",
         [],
     )
+    assert project.list_versions("baseline") == versions
 
 
 def test_a_run_takes_a_network_whose_framework_differs_in_case_alone() -> None:

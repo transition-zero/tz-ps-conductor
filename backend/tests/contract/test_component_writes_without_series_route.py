@@ -18,7 +18,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
 
-from tests.steps.api_client import (
+from tests.support.api_client import (
     JSON_MEDIA_TYPE,
     add_components,
     build_client_on,

@@ -20,16 +20,16 @@ test_a_calliope_runs_measures_group_and_filter_by_each_components_tech_and_node
 test_a_derived_value_reads_a_measure_and_a_reference_one_step_away
 test_components_of_different_types_that_share_a_name_are_counted_apart
 test_the_builtins_give_pypsas_own_numbers
-test_a_cell_a_component_leaves_at_one_timestep_is_a_gap_in_that_timesteps_place
+test_a_cell_a_component_leaves_at_one_snapshot_is_a_gap_in_that_snapshots_place
 test_a_constraint_with_a_row_per_component_reports_each_components_dual_and_whether_it_binds
-test_a_constraint_with_a_row_per_timestep_reports_a_dual_and_whether_it_binds_at_each_one
+test_a_constraint_with_a_row_per_snapshot_reports_a_dual_and_whether_it_binds_at_each_one
 test_a_measure_over_time_holds_each_groups_value_in_each_snapshot
 test_a_measure_is_summed_over_the_components_of_each_carrier_and_bus
 test_a_capacity_holds_one_value_for_the_whole_run_and_none_in_each_snapshot
 test_a_measure_narrowed_to_one_carrier_holds_only_that_carriers_components
 test_a_link_supplies_the_bus_it_delivers_into_and_withdraws_from_the_bus_it_draws_on
-test_a_constraints_value_is_its_left_side_as_written_case[a row per component, a constant beside a variable-Generator.p_nom + 5 >= 45-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 45.0, "values": null}]}-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 0.0, "values": null}]}]
-test_a_constraints_value_is_its_left_side_as_written_case[a row per component, a constant alone on the left-45 <= Generator.p_nom + 5-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 45.0, "values": null}]}-{"dimensions": ["components"], "rows": [{"component_type": "Generator", "component": "gas", "total": 0.0, "values": null}]}]
+test_a_constraint_with_a_row_per_component_keeps_its_left_side_as_written_case[a constant beside a variable-Generator.p_nom + 5 >= 45]
+test_a_constraint_with_a_row_per_component_keeps_its_left_side_as_written_case[a constant alone on the left-45 <= Generator.p_nom + 5]
 test_a_sum_over_time_of_a_power_is_an_energy
 test_a_sum_over_time_of_an_energy_times_a_price_is_counted_once
 test_the_total_of_a_powers_row_is_an_energy
