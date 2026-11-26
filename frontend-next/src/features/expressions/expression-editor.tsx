@@ -458,11 +458,16 @@ function accepted(
 			completion.quote === undefined && (quote === '"' || quote === "'");
 		const held = atQuote ? { ...completion, quote } : completion;
 		const from = atQuote ? cursor + 1 : cursor;
-		// An unclosed quote runs to the end of the text, so only the word after it goes.
+		// An unclosed quote runs to the end of the text, so the value is taken to end
+		// where its filter does, or else with the word at the cursor.
 		if (inOpenString(text, from)) {
-			const word = WORDS.exec(text.slice(from))?.[0].length ?? 0;
-			const head = accept(text.slice(0, from + word), from, held, offer.text);
-			return { text: head.text + text.slice(from + word), cursor: head.cursor };
+			const closer = text.indexOf("]", from);
+			const end =
+				closer < 0
+					? from + (WORDS.exec(text.slice(from))?.[0].length ?? 0)
+					: closer;
+			const head = accept(text.slice(0, end), from, held, offer.text);
+			return { text: head.text + text.slice(end), cursor: head.cursor };
 		}
 		return accept(text, from, held, offer.text);
 	}
