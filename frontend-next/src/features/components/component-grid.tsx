@@ -856,6 +856,7 @@ export function ComponentGrid({
 										{plain}
 										<button
 											type="button"
+											tabIndex={-1}
 											aria-label={t`Add series for ${field.name} of ${data.body.name}`}
 											onClick={(event) => {
 												event.stopPropagation();
