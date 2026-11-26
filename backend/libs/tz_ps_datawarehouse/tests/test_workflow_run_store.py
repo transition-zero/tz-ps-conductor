@@ -754,6 +754,29 @@ def test_one_save_written_twice_is_one_row(store: WorkflowRunStore) -> None:
     assert store.list_saved_step_outputs() == [saved]
 
 
+def test_a_save_that_answers_another_version_moves_the_row_to_it(
+    store: WorkflowRunStore,
+) -> None:
+    """The warehouse answers a new version for one output and one name after a delete and a
+    second save, and on a NON_VERSIONED warehouse, and the list must answer the live one."""
+    # Arrange
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(saved)
+    again = saved.model_copy(
+        update={
+            "network": saved.network.model_copy(update={"version_id": VersionId("9d1b")}),
+            "saved_at": _ENDED,
+        }
+    )
+
+    # Act
+    store.record_saved_step_output(again)
+
+    # Assert
+    assert store.list_saved_step_outputs() == [again]
+
+
 def test_a_save_of_a_run_that_nobody_created_is_refused(store: WorkflowRunStore) -> None:
     with pytest.raises(WorkflowRunNotFoundError):
         store.record_saved_step_output(_build_save("solve", "data-centre-160"))

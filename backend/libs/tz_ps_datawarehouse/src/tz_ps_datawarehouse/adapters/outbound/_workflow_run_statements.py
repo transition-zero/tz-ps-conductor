@@ -19,6 +19,7 @@ from sqlalchemy import (
     delete,
     exists,
     func,
+    literal,
     or_,
     select,
 )
@@ -206,15 +207,30 @@ class WorkflowRunStatements:
         )
 
     def build_save_upsert(self, saved: SavedStepOutput) -> Insert:
-        """A replay of the save writes the same row, so the key refuses a second one."""
-        statement = self._build_upsert(self._saves).values(self._build_save_row(saved))
-        return statement.on_conflict_do_nothing(
+        """The row is selected from the run it names, so a save of a run the store does not
+        hold writes nothing and the caller needs no read before the write. A replay of the
+        save writes the same row, which the ``where`` leaves as it is. The warehouse can
+        answer another version for one output and one name, after a save as a new network and
+        then as a new version of it, after a delete and a second save, and on a NON_VERSIONED
+        warehouse, so a row that names another version takes the new one."""
+        row = self._build_save_row(saved)
+        saves = self._saves
+        source = select(
+            *[literal(value, saves.c[name].type).label(name) for name, value in row.items()]
+        ).where(self._runs.c.run_id == saved.workflow_run_id)
+        statement = self._build_upsert(saves).from_select(list(row), source)
+        return statement.on_conflict_do_update(
             index_elements=[
                 self._saves.c.run_id,
                 self._saves.c.step_key,
                 self._saves.c.network_project,
                 self._saves.c.network_name,
-            ]
+            ],
+            set_={
+                "version_id": statement.excluded.version_id,
+                "saved_at": statement.excluded.saved_at,
+            },
+            where=self._saves.c.version_id != statement.excluded.version_id,
         )
 
     def build_saves_query(self, filter: SavedStepOutputFilter | None) -> Select[Any]:

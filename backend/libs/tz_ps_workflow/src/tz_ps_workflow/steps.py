@@ -11,7 +11,7 @@ from enum import StrEnum
 from typing import Annotated, ClassVar, Final
 
 from pydantic import BaseModel, ConfigDict, JsonValue
-from tz_ps_datawarehouse import IdempotencyConflictError
+from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunStore
 from tz_ps_models import (
     AuthoringStep,
     ComponentModel,
@@ -24,7 +24,6 @@ from tz_ps_models import (
 from tz_ps_models.values import is_series_value
 
 from tz_ps_conductor import ComponentHandle, Network, Project
-from tz_ps_conductor.dependencies import get_workflow_run_store
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._constraints import (
     ConstraintBound,
@@ -44,7 +43,7 @@ from tz_ps_workflow._solve_handovers import (
 )
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
-from tz_ps_workflow._step_saves import SaveTarget, save_step_network
+from tz_ps_workflow._step_saves import SaveTarget, record_step_save, save_step_network
 from tz_ps_workflow.errors import (
     AttributeHasSeriesError,
     CheckFailedError,
@@ -307,7 +306,26 @@ def save(
     current = get_current_step()
     authored_by = AuthoringStep(workflow_run_id=current.workflow_run_id, step_key=current.step_key)
     target = SaveTarget(as_new_version_of, as_new_network, title)
-    return save_step_network(net, target, authored_by, get_workflow_run_store())
+    saved = save_step_network(net, target, authored_by)
+    _record_the_save_of_a_step(saved, authored_by, current.workflow_run_store)
+    return saved
+
+
+def _record_the_save_of_a_step(
+    saved: NetworkRef, authored_by: AuthoringStep, store: WorkflowRunStore
+) -> None:
+    """A row that cannot be written is logged, never raised: the version is already in the
+    warehouse, and a failed step would leave that version with a save that nothing can
+    record afterwards."""
+    try:
+        record_step_save(saved, authored_by, store)
+    except Exception as error:
+        logger.warning(
+            "the workflow run %s saved %r with no recorded save: %s",
+            authored_by.workflow_run_id,
+            saved.name,
+            error,
+        )
 
 
 def _build_solve_result(
