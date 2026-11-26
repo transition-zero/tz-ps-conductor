@@ -52,3 +52,6 @@ Feature: The running API matches the published contract
     And the display's glyphs, visibilities and required fields are the app's
     And the display's section is a slug and a rank, in the contract and in the app
     And the display's parent is a string or null, in the contract and in the app
+
+  Scenario: A solve option's group is described as the app serves it
+    Then a solve option requires its group, a slug and a label, in the contract and in the app

@@ -7,7 +7,11 @@ from tz_ps_models import HandoverKeys, ObjectKey
 from tz_ps_ports import ObjectStore
 
 from tz_ps_workflow._engine import CurrentStep
-from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
+from tz_ps_workflow._step_objects import (
+    build_handover_keys,
+    build_handover_keys_with_run_values,
+    build_step_prefix,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +21,10 @@ class SolveHandovers:
     input: HandoverKeys
     target: HandoverKeys
     idempotency_key: str
+
+    @property
+    def target_without_run_values(self) -> HandoverKeys:
+        return self.target.model_copy(update={"run_values": None})
 
 
 def discard_solve_handover(keys: HandoverKeys, object_store: ObjectStore) -> None:
@@ -38,6 +46,6 @@ def build_solve_handovers(current: CurrentStep) -> SolveHandovers:
     prefix = build_step_prefix(current.workflow_run_id, current.step_key)
     return SolveHandovers(
         input=build_handover_keys(f"{prefix}/input"),
-        target=build_handover_keys(f"{prefix}/output"),
+        target=build_handover_keys_with_run_values(f"{prefix}/output"),
         idempotency_key=f"workflow:{current.workflow_run_id}:{current.step_key}",
     )

@@ -29,6 +29,7 @@ from typing import Any, Protocol, TypeAlias
 
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentKey,
     ComponentModel,
     ComponentSelection,
@@ -197,6 +198,8 @@ class ComponentsChange:
     removed_components: frozenset[ComponentKey] = frozenset()
     put_components: tuple[PutComponent, ...] = ()
     network_description: str | None = None
+    """None keeps the parent's."""
+    constraints: tuple[CustomConstraint, ...] | None = None
     """None keeps the parent's."""
 
 
@@ -515,8 +518,9 @@ class NetworkWarehouse(Protocol):
         written. A ``ComponentsChange`` is the
         parent's document with its outputs dropped, each component it removes taken out with
         its series, each component it puts written in place of any the parent holds under
-        that key, and the network description it names; a put component holds the input
-        series ``kept_series`` names, renamed to its key, and no other. No series number is
+        that key, and the network description and the custom constraints it names; a put
+        component holds the input series ``kept_series`` names, renamed to its key, and no
+        other. No series number is
         read or written: the kept series are copied inside storage. The change is built
         against ``parent_version_id``, so a backend that keeps one version raises
         VersionConflictError when the stored version is not that one. A change that does not
@@ -749,7 +753,7 @@ class NetworkWarehouse(Protocol):
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
         """One stored version's document as written, with that version's record and the
         input series it holds, read in one step.
@@ -762,6 +766,9 @@ class NetworkWarehouse(Protocol):
         its order, and only their parameter entries; ``series`` lists only their series,
         ``component_total`` counts what the selection matched, and the record is unchanged. A
         backend that stores components as rows must not read the other components' rows.
+        A ``ColumnSelection`` also keeps, of each component and of its parameter entries,
+        only the attributes it selects, and a backend that stores values as rows must not
+        read the other attributes' rows.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -1105,7 +1112,7 @@ class AsyncNetworkWarehouse(Protocol):
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument: ...
 
     async def get_version(

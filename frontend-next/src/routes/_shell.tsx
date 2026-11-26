@@ -1,8 +1,10 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
-import { CopyNetworkPicker } from "@/features/networks/copy-network-picker";
-import { ImportNetworkDialog } from "@/features/networks/import-network-dialog";
+import { DiscardDraftDialog } from "@/features/drafts/discard-draft-dialog";
+import { ReapplyDraftDialog } from "@/features/drafts/reapply-draft-dialog";
+import { SaveVersionDialog } from "@/features/drafts/save-version-dialog";
+import { ComponentInspector } from "@/features/inspector/component-inspector";
 import { MakeCopyDialog } from "@/features/networks/make-copy-dialog";
-import { NewBlankNetworkDialog } from "@/features/networks/new-blank-network-dialog";
+import { NewNetworkDialog } from "@/features/networks/new-network-dialog";
 import { NewProjectDialog } from "@/features/projects/new-project-dialog";
 import { ProjectMenuDialogs } from "@/features/projects/project-menu";
 import { ShellFrame } from "@/features/shell/shell-frame";
@@ -15,16 +17,20 @@ export const Route = createFileRoute("/_shell")({
 		<ShellFrame>
 			<Outlet />
 			<MakeCopyDialog />
-			<NewBlankNetworkDialog />
-			<CopyNetworkPicker />
-			<ImportNetworkDialog />
+			<DiscardDraftDialog />
+			<SaveVersionDialog />
+			<ReapplyDraftDialog />
+			<NewNetworkDialog />
 			<NewProjectDialog />
 			<ProjectMenuDialogs />
+			<ComponentInspector />
 		</ShellFrame>
 	),
 	notFoundComponent: () => (
 		<ShellFrame>
 			<ShellNotFound />
+			<NewNetworkDialog />
+			<NewProjectDialog />
 		</ShellFrame>
 	),
 });

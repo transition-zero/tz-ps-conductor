@@ -34,6 +34,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     ComponentType,
+    CustomConstraint,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -63,6 +64,8 @@ WIND = ComponentKey(name="wind", component_type="Generator")
 CAPABLE = frozenset({"p", "p_max_pu", "p_nom"})
 
 LONG = 600
+
+CAP = CustomConstraint(name="cap", expression="sum(Generator.p_nom) <= 500")
 
 
 def _parameter_type(name: str, *, is_output: bool, support: SeriesSupport) -> ParameterType:
@@ -352,6 +355,41 @@ class TestAComponentsChange:
         # Assert
         assert changed.description == "a new grid"
         assert warehouse.get_record(KEY).description == "a new grid"
+
+    def test_it_replaces_the_constraints(self, warehouse: NetworkWarehouse) -> None:
+        # Act
+        changed = _change(warehouse, ComponentsChange(constraints=(CAP,)))
+
+        # Assert
+        assert changed.constraints == (CAP,)
+        assert warehouse.get_record(KEY).constraints == (CAP,)
+
+    def test_a_change_that_names_no_constraints_keeps_the_parent_s(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        warehouse.update(KEY, ComponentsChange(constraints=(CAP,)), "add a constraint")
+
+        # Act
+        changed = _change(warehouse, ComponentsChange(network_description="a new grid"))
+
+        # Assert
+        assert changed.constraints == (CAP,)
+
+    def test_a_change_of_constraints_alone_writes_a_version(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        warehouse.update(KEY, ComponentsChange(constraints=(CAP,)), "add a constraint")
+        before = warehouse.get_record(KEY).version.version_id
+
+        # Act
+        info = warehouse.update(KEY, ComponentsChange(constraints=()), "remove every constraint")
+
+        # Assert
+        assert info.version_id != before
+        assert warehouse.get_record(KEY).constraints == ()
+        assert warehouse.get_version(KEY, version_id=info.version_id).network.constraints == ()
 
     @pytest.mark.usefixtures("needs_series")
     def test_it_reaches_where_non_versioned_reads_the_network(

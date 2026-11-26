@@ -137,8 +137,9 @@ class WorkflowRunRequest(BaseModel):
 
 
 class WorkflowRunState(BaseModel):
-    """``note`` says why a run failed before any step could, for example because its stored
-    code is not generated code, or what a live run waits for."""
+    """``note`` says why a run failed where no step's row says it, for example because its
+    stored code is not generated code or a condition divides by zero, or what a live run waits
+    for."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -163,8 +164,9 @@ class WorkflowRunRecord(BaseModel):
     """The durable executor that runs the run, one for each process."""
     is_cancel_requested: bool = False
     outputs_used_at: datetime | None = None
-    """When the run's step outputs were last used: the end of the run, a read of a preview or
-    an output, or a save. ``None`` while the run has not ended."""
+    """When the run's step outputs were last used: the end of the run, or a read of a preview
+    or an output. A live run that was read has one too, so it does not say that the run has
+    ended."""
     outputs_deleted_at: datetime | None = None
     """When the sweep deleted the run's step outputs. ``None`` while they are there."""
 

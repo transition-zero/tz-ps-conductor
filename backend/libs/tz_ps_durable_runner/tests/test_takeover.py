@@ -170,7 +170,9 @@ def test_the_cycle_sweeps_unused_step_outputs_once_in_each_interval(
     # Arrange
     monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
     swept = _SweptRuns()
-    sweep = OutputSweep(interval_seconds=3600.0, step_output_seconds=_A_WEEK)
+    sweep = OutputSweep(
+        interval_seconds=3600.0, step_output_seconds=_A_WEEK, swept_at=time.time() - 3600.0
+    )
     take_over = _build_sweeping_take_over(swept, sweep)
 
     # Act
@@ -182,6 +184,25 @@ def test_the_cycle_sweeps_unused_step_outputs_once_in_each_interval(
     # Assert
     assert len(swept.limits) == 1
     assert datetime.now(UTC) - swept.limits[0] >= timedelta(seconds=_A_WEEK)
+
+
+def test_the_first_cycle_after_a_launch_sweeps_no_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A process that stops soon after launch must leave no run marked deleted with its
+    objects still there, so the first sweep comes one interval after launch."""
+    # Arrange
+    monkeypatch.setattr(takeover, "_list_executors_with_pending_workflows", set)
+    swept = _SweptRuns()
+    sweep = OutputSweep(interval_seconds=3600.0, step_output_seconds=_A_WEEK)
+    take_over = _build_sweeping_take_over(swept, sweep)
+
+    # Act
+    take_over.run_cycle()
+
+    # Assert
+    assert sweep.has_finished(timeout=5.0) is True
+    assert swept.limits == []
 
 
 def test_a_cycle_after_the_interval_sweeps_again(monkeypatch: pytest.MonkeyPatch) -> None:

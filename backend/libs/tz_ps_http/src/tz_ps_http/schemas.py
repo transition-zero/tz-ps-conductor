@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
@@ -8,11 +9,13 @@ from typing import Annotated, Any
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     JsonValue,
     RootModel,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -31,10 +34,12 @@ from tz_ps_models import (
     ImportFailureReason,
     ImportPhase,
     ImportStatus,
+    InvalidObjectKeyError,
     MethodPrecondition,
     MethodWrites,
     NetworkRef,
     NetworkStatus,
+    ObjectKey,
     ParameterGroup,
     ProblemSeverity,
     ReferenceKind,
@@ -42,6 +47,7 @@ from tz_ps_models import (
     RunLogLine,
     RunWarning,
     SeriesSupport,
+    SolveOptionGroup,
     StepStatus,
     StorableText,
     TypeGlyph,
@@ -57,6 +63,7 @@ from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
@@ -255,6 +262,9 @@ def _validate_distinct_constraints(constraints: list[Constraint]) -> list[Constr
     return constraints
 
 
+ConstraintList = Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+
+
 class DerivedValue(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -329,7 +339,7 @@ class NetworkSnapshotWeightings(BaseModel):
 class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+    constraints: ConstraintList
     title: VersionTitle | None = None
 
 
@@ -616,10 +626,63 @@ VersionTitle = Annotated[
 """One line, because a version keeps only the first line of its title."""
 
 
+# Not SkipJsonSchema[None]: its union tags each list error's location with the branch.
+def _remove_null_choice(schema: dict[str, Any]) -> None:
+    (choice,) = [held for held in schema.pop("anyOf") if held.get("type") != "null"]
+    schema.update(choice)
+    schema.pop("default", None)
+
+
 class ComponentBatch(BaseModel):
-    operations: list[ComponentOperation] = Field(min_length=1)
+    model_config = ConfigDict(
+        json_schema_extra={
+            "anyOf": [
+                {"required": ["constraints"]},
+                {"properties": {"operations": {"minItems": 1}}},
+            ]
+        }
+    )
+
+    constraints: Annotated[ConstraintList | None, Field(json_schema_extra=_remove_null_choice)] = (
+        None
+    )
+    """Ahead of ``operations``, whose check reads it."""
+    operations: list[ComponentOperation]
     title: VersionTitle | None = None
     description: StorableText | None = None
+
+    @field_validator("constraints", mode="before")
+    @classmethod
+    def _validate_constraints_not_null(cls, constraints: object) -> object:
+        if constraints is None:
+            raise ValueError("constraints may be left out, but not sent as null")
+        return constraints
+
+    @field_validator("operations")
+    @classmethod
+    def _validate_operations_or_constraints(
+        cls, operations: list[ComponentOperation], info: ValidationInfo
+    ) -> list[ComponentOperation]:
+        # A list that failed its own check is absent from `info.data`, and refused already.
+        if not operations and "constraints" in info.data and info.data["constraints"] is None:
+            raise PydanticCustomError(
+                "too_short",
+                "List should have at least {min_length} item after validation, not {actual_length}",
+                {"field_type": "List", "min_length": 1, "actual_length": 0},
+            )
+        return operations
+
+
+class ComponentDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: Annotated[str, Field(min_length=1, pattern=r"^[^@]")]
+    """A stored version: a leading `@` is a reserved name such as `@latest`."""
+    operations: list[ComponentOperation]
+
+
+class ConstraintCheckRequest(NetworkConstraints):
+    draft: ComponentDraft | None = None
 
 
 class VersionRestore(BaseModel):
@@ -654,6 +717,96 @@ class ComponentPage(BaseModel):
     outputs: Annotated[
         ComponentOutputs | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
     ] = None
+
+
+def _as_finite_or_none(value: object) -> float | None:
+    held = normalise_metadata_value(value)
+    if isinstance(held, bool | str):
+        return None
+    try:
+        number = float(held)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _as_text_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+MapNumbers = list[Annotated[float | None, BeforeValidator(_as_finite_or_none)]]
+MapTexts = list[Annotated[str | None, BeforeValidator(_as_text_or_none)]]
+
+
+class MapBuses(BaseModel):
+    name: list[str]
+    x: MapNumbers
+    y: MapNumbers
+    carrier: MapTexts
+    v_nom: MapNumbers
+
+
+class MapLines(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    s_nom: MapNumbers
+    length: MapNumbers
+
+
+class MapTransformers(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    s_nom: MapNumbers
+
+
+class MapLinks(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    carrier: MapTexts
+    p_nom: MapNumbers
+    ports: dict[str, MapTexts]
+
+
+class MapUnits(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    carrier: MapTexts
+    p_nom: MapNumbers
+
+
+class MapLoads(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    p_set: MapNumbers
+
+
+class MapStores(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    carrier: MapTexts
+    e_nom: MapNumbers
+
+
+class MapCarriers(BaseModel):
+    name: list[str]
+    color: MapTexts
+    nice_name: MapTexts
+
+
+class NetworkMap(BaseModel):
+    version_id: str
+    buses: MapBuses
+    lines: MapLines
+    transformers: MapTransformers
+    links: MapLinks
+    generators: MapUnits
+    loads: MapLoads
+    storage_units: MapUnits
+    stores: MapStores
+    carriers: MapCarriers
 
 
 class WriteWarning(BaseModel):
@@ -772,6 +925,7 @@ class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
+    mcp_server: Capability
 
 
 class NewerRelease(BaseModel):
@@ -822,6 +976,7 @@ class StandardTypePage(BaseModel):
 
 class SolveOption(ModelSolveOption):
     description: OptInDescription = None  # type: ignore[assignment]
+    group: SolveOptionGroup
 
 
 class SolveOptionPage(BaseModel):
@@ -1324,6 +1479,7 @@ class ExpressionPreviewRequest(BaseModel):
     mode: ExpressionMode
     reference: Annotated[StorableText, Field(min_length=1)]
     limit: Annotated[int, Field(ge=1, le=100)] = 5
+    draft: ComponentDraft | None = None
 
 
 class PreviewedComponent(BaseModel):
@@ -1333,8 +1489,8 @@ class PreviewedComponent(BaseModel):
 
 class ExpressionPreview(BaseModel):
     version_id: str
-    """The version read: in the derived mode, the one holding the latest results where
-    there is one."""
+    """The version read: with a draft, the version it names; otherwise, in the derived
+    mode, the one holding the latest results where there is one."""
     timesteps: list[str]
     matched: int
     components: list[PreviewedComponent]
@@ -1458,19 +1614,35 @@ class StepPreview(BaseModel):
     tables: list[PreviewTable]
 
 
+def _validate_step_key(step_key: str) -> str:
+    """A step key becomes the segments of an object key, so a key no object store can hold
+    answers 422 at the field rather than 500 from the reader."""
+    try:
+        ObjectKey(step_key)
+    except InvalidObjectKeyError as error:
+        raise ValueError(str(error)) from error
+    return step_key
+
+
+StepKey = Annotated[str, Field(min_length=1), AfterValidator(_validate_step_key)]
+"""One step of a run, as `<loop key>/<pass>/` for each loop around it and then the step id."""
+
+
 class NetworkReference(BaseModel):
-    project: str
-    name: str
+    # AddressableName, not ProjectName: the reference carries the reserved token for the
+    # unassigned project, which a project name may not be.
+    project: AddressableName
+    name: AddressableName
     version_id: str | None = None
 
 
 class SaveStepOutputRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    step_key: Annotated[str, Field(min_length=1)]
+    step_key: StepKey
     as_new_version_of: NetworkReference | None = None
     as_new_network: NetworkReference | None = None
-    title: Annotated[str, Field(min_length=1)] = SAVE_TITLE
+    title: Annotated[StorableText, Field(min_length=1)] = SAVE_TITLE
 
     @model_validator(mode="after")
     def _validate_exactly_one_target(self) -> SaveStepOutputRequest:

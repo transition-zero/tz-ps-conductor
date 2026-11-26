@@ -317,9 +317,11 @@ RUNS = Table(
     Column("input_framework", Text, nullable=True),
     Column("input_topology_key", Text, nullable=True),
     Column("input_series_key", Text, nullable=True),
+    Column("input_run_values_key", Text, nullable=True),
     Column("target_kind", Text, nullable=False),
     Column("target_topology_key", Text, nullable=True),
     Column("target_series_key", Text, nullable=True),
+    Column("target_run_values_key", Text, nullable=True),
     Column("solve_params_json", Text, nullable=False),
     # A run stored before methods ran its framework's default method; revision 0007 says
     # which.
@@ -391,6 +393,7 @@ IMPORTS = Table(
     Column("staged_file", Text, nullable=False),
     Column("title", Text, nullable=True),
     Column("description", Text, nullable=True),
+    Column("network_description", Text, nullable=True),
     Column("status", Text, nullable=False),
     Column("phase", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),

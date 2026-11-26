@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
 from tz_ps_http.routes import get_runner_dependency
@@ -828,6 +828,9 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
 @then(parsers.parse('the problem is a "{slug}"'))
 def _(lifecycle_context: LifecycleContext, slug: str) -> None:
     assert _body(lifecycle_context)["type"] == f"/problems/{slug}", _body(lifecycle_context)
+    assert lifecycle_context.response is not None
+    media_type = lifecycle_context.response.headers["content-type"]
+    assert media_type.startswith("application/problem+json"), media_type
 
 
 @then("the results name the run that wrote them")
