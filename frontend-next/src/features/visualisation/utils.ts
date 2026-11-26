@@ -15,6 +15,7 @@ import type {
 	ValueQueryOverTime,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	bucketStarts,
 	type ChartEntry,
 	type ChartProps,
 	entryColours,
@@ -154,6 +155,22 @@ export function carrierLooks(
 	);
 }
 
+/** The resolution an answer's buckets are at; as modelled for one point per snapshot. */
+export function answeredResolution(
+	period: readonly string[],
+	time: GroupedValues["time"] | undefined,
+): Resolution {
+	if (!time?.starts || time.starts.length === time.limit) return "as-modelled";
+	const window = { offset: time.offset, length: time.limit };
+	const starts = JSON.stringify(time.starts);
+	return (
+		(["daily", "weekly", "monthly"] as const).find(
+			(resolution) =>
+				JSON.stringify(bucketStarts(period, window, resolution)) === starts,
+		) ?? "as-modelled"
+	);
+}
+
 export interface ChartView {
 	props: Pick<ChartProps, "entries" | "positions" | "unit" | "facets">;
 	keys: GroupKey[];
@@ -190,7 +207,7 @@ export function chartView(
 				: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
 					value),
 		);
-		return [
+		const named = [
 			...labels.map((label, index) => {
 				const value = key.values[index];
 				return value != null &&
@@ -201,6 +218,9 @@ export function chartView(
 			}),
 			...(key.has_other ? [other] : []),
 		];
+		return named.map((label, index) =>
+			named.indexOf(label) === index ? label : `${label} (${index + 1})`,
+		);
 	};
 	const coloursOf = (key: GroupKey | undefined) => {
 		const count = key ? key.values.length + (key.has_other ? 1 : 0) : 1;

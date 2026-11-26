@@ -197,3 +197,27 @@ test("a group named like the roll-up carries its own name beside Other", () => {
 		"Other",
 	]);
 });
+
+test("a label still shared once groups carry their names is numbered", () => {
+	// Arrange
+	const carriers = carrierLooks([
+		{ component_type: "Carrier", name: "ocgt", nice_name: "Gas" },
+		{ component_type: "Carrier", name: "ccgt", nice_name: "Gas" },
+		{ component_type: "Carrier", name: "x", nice_name: "Gas (ocgt)" },
+	]);
+
+	// Act
+	const { props } = view(
+		answer(
+			[key("carrier", ["ocgt", "ccgt", "x"])],
+			[0, 1, 2].map((index) => series([index], [1, 2])),
+		),
+		preset("availability"),
+		carriers,
+	);
+
+	// Assert
+	const labels = props.entries.map(({ label }) => label);
+	expect(new Set(labels).size).toBe(3);
+	expect(labels).toEqual(["Gas (ocgt)", "Gas (ccgt)", "Gas (ocgt) (3)"]);
+});

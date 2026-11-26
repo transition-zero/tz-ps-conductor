@@ -18,6 +18,7 @@ import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { ChartCard } from "@/features/visualisation/chart-card";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
 import { RunSummary } from "@/features/visualisation/run-summary";
+import { useRefreshRetired } from "@/features/visualisation/use-refresh-retired";
 import {
 	availableCharts,
 	type ChartSettings,
@@ -57,7 +58,7 @@ export function VisualisationTab({
 			)}
 			<VisualisationTabCharts
 				network={network}
-				readOnly={version !== undefined}
+				current={version === undefined}
 			/>
 		</div>
 	);
@@ -65,10 +66,10 @@ export function VisualisationTab({
 
 function VisualisationTabCharts({
 	network,
-	readOnly,
+	current,
 }: {
 	network: Network;
-	readOnly: boolean;
+	current: boolean;
 }) {
 	const { t } = useLingui();
 	const { project, name, framework } = network;
@@ -105,6 +106,7 @@ function VisualisationTabCharts({
 		),
 		enabled: (counts.carriers ?? 0) > 0,
 	});
+	useRefreshRetired(project, name, current, carriers.error);
 	const looks = useMemo(
 		() => carrierLooks(carriers.data?.items ?? []),
 		[carriers.data],
@@ -167,7 +169,7 @@ function VisualisationTabCharts({
 					settings={settings}
 					componentType={typeOf(settings.componentType)}
 					carriers={looks}
-					readOnly={readOnly}
+					current={current}
 				/>
 			))}
 			{hidden > 0 && (
