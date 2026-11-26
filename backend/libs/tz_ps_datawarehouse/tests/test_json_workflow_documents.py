@@ -58,6 +58,29 @@ def test_a_stored_document_with_no_version_reads_as_a_corrupt_record(
         workflows.get(WorkflowKey("Demo", "empty"))
 
 
+def test_a_document_naming_another_key_reads_as_a_corrupt_record(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """Every write builds its path from the document's own key, so a save onto a document
+    that names another workflow would write into that other workflow's directory."""
+    # Arrange
+    other = WorkflowKey("Demo", "other")
+    kept = workflows.add(WorkflowSave(key=other, code=_SECOND_CODE, title="Other"))
+    stored = workflows.add(_build_save())
+    other_document = build_workflow_record_path(tmp_path, *other).read_text(encoding="utf-8")
+    build_workflow_record_path(tmp_path, *_STORED).write_text(other_document, encoding="utf-8")
+
+    # Act and assert
+    with pytest.raises(CorruptRecordError):
+        workflows.save(
+            _build_save(code="# late\n", title="Late"),
+            expected_version_id=stored.version.version_id,
+        )
+
+    assert workflows.get(other).version.version_id == kept.version.version_id
+    assert workflows.read_code(other) == _SECOND_CODE
+
+
 def test_a_save_writes_the_module_in_the_workflow_s_own_directory(
     tmp_path: Path, workflows: JsonWorkflowWarehouse
 ) -> None:
@@ -314,7 +337,7 @@ def test_a_stored_document_that_is_not_utf_8_reads_as_a_corrupt_record(
 def test_a_stored_document_whose_identity_holds_the_nul_character_reads_as_corrupt(
     tmp_path: Path, workflows: JsonWorkflowWarehouse
 ) -> None:
-    """The sibling identity models refuse a NUL, so this one must too. `_parse` turns the
+    """The sibling identity models refuse a NUL, so this one must too. `_load_document` turns the
     validation error into a corrupt record, as it does for every other malformed document."""
     workflows.add(_build_save())
     path = build_workflow_record_path(tmp_path, *_STORED)

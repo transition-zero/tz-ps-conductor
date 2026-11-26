@@ -996,7 +996,7 @@ test skips it (owner, 2026-10-23).
 | `record_` | Write a fact about work that already ran | reports a disposition | a path where a repeat is a fault |
 | `mark_` | Advance a stored record to a named state | raises | an in-memory flag |
 | `validate_` | A guard. Raises when the thing it names is not valid, and answers that thing or nothing | no absent case | a read whose absence is a fault, which is `get_` |
-| `exists` | A storage port's question form: whether the record a key names is there. Side-effect free | answers `False` | an in-memory container, which is `has_` |
+| `exists` | A storage port's question form: whether the record a key names is there. It creates and changes no record | answers `False` | an in-memory container, which is `has_` |
 | `is_` / `has_` / `can_` / `holds_` | A predicate, returning `bool` | answers `False` | anything that raises |
 | `normalise_` | The canonical form of a value | raises | a check that returns nothing |
 | `serialize_` | A model into its wire or storage shape | no absent case | reading one back, which is `parse_` |
@@ -1242,7 +1242,6 @@ which existing verb you rejected and why it does not fit.
 A rule with no written exception gets broken quietly. These cases disagree with the rules
 above and stand as they are.
 
-- **A storage contract keeps `exists`** as its question form, rather than `has_...`.
 - **An HTTP route function is named by its `operation_id`.**
   `contracts/openapi/core-api.yaml` publishes that name, so the table does not reach it. A
   `list_...` route answering a page envelope rather than a `list` is correct.
