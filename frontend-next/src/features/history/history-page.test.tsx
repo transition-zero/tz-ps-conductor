@@ -70,6 +70,9 @@ function problem(status: number, type: string, detail: string) {
 }
 
 beforeEach(() => {
+	// A row from today shows a time rather than its date, so no fixture may fall on today.
+	vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+	vi.setSystemTime(new Date(2027, 0, 15, 12));
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
