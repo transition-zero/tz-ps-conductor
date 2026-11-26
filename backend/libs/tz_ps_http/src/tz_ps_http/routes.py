@@ -167,7 +167,6 @@ from tz_ps_conductor.dependencies import (
 from tz_ps_conductor.errors import NetworkNotSolvedError
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
-from tz_ps_conductor.network_map import get_map_description
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.project import run_in_project
 from tz_ps_conductor.release import get_release
@@ -2598,41 +2597,6 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
             if (index := written_by.get((problem.component_type, problem.name))) is not None
         }
         raise BatchRefusedError(refused, relocated=relocated) from refused
-
-
-@router.get(
-    "/projects/{project}/networks/{name}/map",
-    operation_id="get_network_map",
-    response_model=schemas.NetworkMap,
-    responses={**schemas.build_problem_responses(404, 422, 503), **_NOT_MODIFIED},
-    tags=["networks"],
-    description=(
-        "What a geographic map of the network draws and hovers, one section per component "
-        "type keyed by url token, each a column per attribute with one entry per "
-        "component, by name. An attribute held as a series answers the series' mean. "
-        "A network whose framework has no map answers 422 `map-not-supported`."
-    ),
-)
-def get_network_map(
-    project: ProjectSegment,
-    name: NetworkNameSegment,
-    projects: ProjectsDep,
-    response: Response,
-    version: VersionQuery = None,
-    if_none_match: IfNoneMatch = None,
-) -> schemas.NetworkMap | Response:
-    holder = projects.get(project)
-    record = holder.get_network_record(name, version_id=version)
-    description = get_map_description(name, record.framework_name)
-    version_id = record.version.version_id
-    etag = _build_etag(version_id)
-    if _is_unchanged(etag, if_none_match):
-        return _build_not_modified(etag)
-    network_map = holder.read_network_map(record, description)
-    response.headers.update(_build_validators(etag))
-    return schemas.NetworkMap.model_validate(
-        {"version_id": network_map.version_id, **network_map.sections}
-    )
 
 
 @router.get(

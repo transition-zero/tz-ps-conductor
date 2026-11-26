@@ -70,10 +70,18 @@ server took 0.85 s while a map read ran.
 
 ## Decisions
 
-### 1. Two general reads replace one view-shaped read
+### 1. One general read replaces one view-shaped read
 
-`GET …/components:columns` answers stored values. `GET …/series:aggregates` answers numbers
-worked out from series. The map read goes.
+> **Amended during the build.** The design gave this to two reads: `GET …/components:columns`
+> for stored values and `GET …/series:aggregates` for numbers worked out from series. One
+> read now answers both, because every request parses the whole stored document under the
+> network's record lock. The amendments to decisions 3 and 7 record it.
+> `GET …/series:aggregates` is not published.
+> `NetworkWarehouse.read_series_aggregates` and `Project.read_series_aggregates` stay, so a
+> later caller can have that read.
+
+`GET …/components:columns` answers stored values, and with `aggregate` the numbers worked out
+from the series among them. The map read goes.
 
 Rejected: keeping `GET …/map` and making it faster. It answers the page in one request, but
 it leaves five view decisions in the API, listed under **What the leak is** below, and
@@ -89,7 +97,7 @@ segment, so a verb in a path segment can also match a token that holds that verb
 `components:referrers` already takes this form, so this follows the house rule rather than
 making a new one.
 
-### 3. One component type for each columns request
+### 3. One request answers every component type
 
 A repeated `type` beside a repeated `attribute` cannot say which attribute belongs to which
 type. The alternatives are worse. A compound value such as `columns=buses:x,y` invents a
@@ -99,6 +107,13 @@ Each type therefore has its own request, its own ETag and its own cache entry. T
 nine of them, and the page gains from that: today the 1.33 MB generators section travels in
 the same body as the 0.24 MB buses section, so the buses cannot draw until the generators
 arrive.
+
+> **Amended during the build (owner).** One request answers every type instead. Each
+> attribute names its type, as `buses.x` and `lines.bus0` do, so a repeated `type` beside a
+> repeated `attribute` says which attribute belongs to which type, and `port_family` names
+> its type the same way. Nine requests measured 2.2 s against 0.3 s for one on a network of
+> 5,392 buses, because every request parses the whole stored document under the network's
+> record lock. The page loses the per-type draw this decision bought.
 
 ### 4. `columns` is a map of attribute name to values
 
@@ -128,7 +143,11 @@ is, and it is cheap.
 holds `bus0` and `bus1` as plain keys. The map response's separate `ports` object goes, and
 with it a special case in the schema.
 
-### 7. The aggregate read takes a repeatable `aggregate`, defaulting to `mean`
+### 7. `aggregate` is repeatable
+
+> **Amended during the build.** `aggregate` is a parameter of the columns read, and the body
+> carries `aggregates` only when a request names one. The design made it a parameter of a
+> separate read that answered the mean when the request named no aggregate.
 
 One request can ask for several aggregates, and one DuckDB pass over the stored values
 answers them all. A map that sizes a marker by average demand and shows peak demand in a
@@ -233,6 +252,10 @@ Without `limit` the read answers every component it keeps, as `list_components` 
 
 ## The aggregates read
 
+> **Amended during the build.** This read is not published. Its `aggregate`, its narrowing
+> parameters and its body's nesting are part of `GET …/components:columns`, which answers
+> `aggregates` beside `types`. Every rule below stands; only the route went.
+
 ```
 GET /api/projects/demo/networks/model/series:aggregates
       ?type=loads&attribute=p_set&aggregate=mean&aggregate=max
@@ -271,11 +294,11 @@ GET /api/projects/demo/networks/model/series:aggregates
 
 ## Caching
 
-Both reads answer an `ETag` and 304 to a matching `If-None-Match`, as the map read does. The
+The read answers an `ETag` and 304 to a matching `If-None-Match`, as the map read does. The
 validator digests the version id together with the request's selection, because the body
 moves with it, and a digest for the absent form of a parameter differs from its present form.
 
-Both answer `Cache-Control: private, max-age=31536000, immutable` when the client names an
+It answers `Cache-Control: private, max-age=31536000, immutable` when the client names an
 explicit version and the warehouse gives unique version ids, which is the rule
 `_is_cacheable_for_good` already applies to the series read.
 
@@ -331,8 +354,8 @@ reads anyway for each attribute's value type.
 
 ### `tz_ps_http`
 
-- Add the routes `get_component_columns` and `get_network_series_aggregates`.
-- Add the generic schemas for both bodies.
+- Add the route `get_component_columns`, which answers the columns and the aggregates.
+- Add the generic schemas for its body.
 - Delete `NetworkMap`, `MapBuses`, `MapLines`, `MapTransformers`, `MapLinks`, `MapUnits`,
   `MapLoads`, `MapStores`, `MapCarriers`, `MapNumbers` and `MapTexts`.
 - Map `UnknownAttributeError` to 422 `unknown-attribute` in `_PROBLEM_BY_ERROR`.
@@ -340,7 +363,7 @@ reads anyway for each attribute's value type.
 
 ### `contracts/openapi`
 
-- Add both reads and their schemas. Delete `GET …/map` and the eleven map schemas.
+- Add the read and its schemas. Delete `GET …/map` and the eleven map schemas.
 
 ### `frontend-sdk`
 
@@ -349,9 +372,8 @@ reads anyway for each attribute's value type.
 ### `frontend-next`
 
 - Hold the attribute list in the map feature, beside `drawNetwork`.
-- Read the nine types in parallel, and the aggregates in a tenth request.
+- Read every type and the aggregates in one request.
 - Read each framework's component types once for the attributes' value types.
-- Draw as each type arrives, rather than waiting for one body.
 
 ## Performance
 
@@ -381,12 +403,12 @@ features in 94 ms.
 
 ## Test plan
 
-- **Contract tests**, plain pytest under `tests/contract/`, for each read: the body's shape,
+- **Contract tests**, plain pytest under `tests/contract/`, for the read: the body's shape,
   the narrowing parameters, paging, the non-finite rule, the port family, the ETag and its
   304, the immutable header, and each refusal with its slug.
 - **The warehouse contract suite** proves `read_series_aggregates` on every backend and
   through both wrappers, including a series of all `NaN` and a series holding one value.
-- **A memory test** holds the aggregates read to a cost for each value, as
+- **A memory test** holds the aggregates to a cost for each value, as
   `tests/contract/test_series_read_memory.py` holds the series read, so no implementation
   makes a Python float for each stored number.
 - **An acceptance scenario** in `tests/features/` for a user reading a network's columns and

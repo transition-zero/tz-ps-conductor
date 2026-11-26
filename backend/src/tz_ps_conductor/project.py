@@ -39,7 +39,6 @@ from tz_ps_models import (
     DerivedValueResults,
     ExpressionMode,
     FloatArray,
-    MapDescription,
     NetworkDocument,
     NetworkExport,
     NetworkKey,
@@ -108,7 +107,6 @@ from tz_ps_conductor.expression_checks import (
     validate_derived_values,
 )
 from tz_ps_conductor.network import Network
-from tz_ps_conductor.network_map import NetworkMap, build_network_map
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
@@ -476,33 +474,6 @@ class Project:
         return self._warehouse.networks.read_series_aggregates(
             key, aggregates, version_id=version_id, selection=selection
         )
-
-    def read_network_map(self, record: NetworkRecord, description: MapDescription) -> NetworkMap:
-        key = record.key
-        framework_name = record.framework_name
-        document = self._warehouse.networks.get_document(
-            key,
-            version_id=record.version.version_id,
-            components=ColumnSelection(description.layers),
-        )
-        spellings = ComponentTypeSpellings.build_for_framework(framework_name)
-        means: dict[SeriesIdentity, float | None] = {}
-        if document.series:
-            means = self._read_series_through_staging(
-                key,
-                framework_name,
-                record.version.version_id,
-                url_tokens={
-                    spellings.get_declared_type(series.identity.component_type).url_token
-                    for series in document.series
-                },
-                attributes={series.identity.attribute for series in document.series},
-                component_names={series.identity.component_name for series in document.series},
-                offset=0,
-                limit=None,
-                staging_id=None,
-            ).read_means()
-        return build_network_map(description, spellings, document, means)
 
     def get_results_no_series(
         self, name: str, *, version_id: VersionId | None = None

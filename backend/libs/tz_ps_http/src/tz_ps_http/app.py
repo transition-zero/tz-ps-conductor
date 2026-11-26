@@ -69,7 +69,6 @@ from tz_ps_conductor import (
     InvalidComponentAttributesError,
     LastVersionError,
     MalformedSeriesChangeError,
-    MapNotSupportedError,
     NetworkNotFoundError,
     ProjectMismatchError,
     ProjectNotFoundError,
@@ -559,7 +558,6 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     UnknownAttributeError: Problem(422, "unknown-attribute", "Unknown attribute"),
-    MapNotSupportedError: Problem(422, "map-not-supported", "Network has no map"),
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, a curve it cannot build a model from, or a
     # required reference naming nothing. Reported per value, so all share one type.

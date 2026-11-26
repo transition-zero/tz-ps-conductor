@@ -95,7 +95,6 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
-from tz_ps_models.map_description import MapDescription
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -263,7 +262,6 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
-    "MapDescription",
     "ExtendedFloat",
     "FloatArray",
     "NamedModel",

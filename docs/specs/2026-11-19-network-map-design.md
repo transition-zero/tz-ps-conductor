@@ -231,7 +231,20 @@ Nothing is guessed or reprojected. Longitudes are passed to `supercluster` as th
 
 ## The map payload
 
-`GET /projects/{project}/networks/{name}/map?version=<version_id>` returns `200` with `NetworkMap`:
+> **Superseded by `docs/specs/2026-11-26-component-columns-and-series-aggregates-design.md`.**
+> That design deletes `GET …/map`, `MapDescription`, `Framework.map_description` and the
+> problem `map-not-supported`. The map now reads `GET …/components:columns` once, which
+> answers every component type it draws and the mean of each series among them, and the list
+> of attributes below lives in the frontend's map feature. The column payload, the value rules
+> and the two-spellings rule in this section all stand; only their reads changed.
+>
+> This section's choice to answer the mean of `loads.p_set` in the payload was measured on a
+> network of 1,024 buses, where the whole read took a warm p95 of 1,873 ms. On a network of
+> 5,392 buses and 3,000 hourly loads it took 1.2 s, of which 0.9 s was that mean, so the
+> later design works each aggregate out where the warehouse keeps the values and leaves the
+> marker sizing to the view.
+
+`GET /projects/{project}/networks/{name}/map?version=<version_id>` returned `200` with `NetworkMap`:
 
 ```json
 {

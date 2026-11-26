@@ -3,16 +3,14 @@ import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
 import { useInspector } from "@/features/inspector/use-inspector";
+import { networkMapQueryOptions } from "@/features/map/map-reads";
 import { MapView } from "@/features/map/map-view";
-import {
-	drawNetwork,
-	type Network,
-	networkMapQueryOptions,
-} from "@/features/map/network";
+import { drawNetwork, type Network } from "@/features/map/network";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { isApiNotFound, problemOf } from "@/lib/errors";
+import { isApiNotFound } from "@/lib/errors";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 
 export function MapPage({
@@ -29,10 +27,18 @@ export function MapPage({
 	onSelect: (selected: string | undefined) => void;
 }) {
 	const { t, i18n } = useLingui();
-	const network = useQuery({
-		...getGetNetworkQueryOptions(project, name),
-		enabled: version === undefined,
+	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	// A framework declaring no buses has nothing for a map to draw, which the read itself
+	// can only report as an unknown component type.
+	const types = useQuery({
+		...getListFrameworkComponentTypesQueryOptions(
+			network.data?.framework ?? "",
+		),
+		enabled: network.data !== undefined,
 	});
+	const drawsBuses = types.data?.items.some(
+		(type) => type.url_token === "buses",
+	);
 	const at = version ?? network.data?.version_id ?? undefined;
 	const options = networkMapQueryOptions(project, name, at);
 	const map = useQuery({
@@ -80,7 +86,8 @@ export function MapPage({
 	const unsaved = useInspector((state) => state.unsaved);
 	const kept = drawable === null && unsaved && last?.view === view;
 	const shown = drawable ?? (kept ? last : undefined);
-	if (!kept && isApiNotFound(map.error)) throw notFound();
+	if (!kept && (isApiNotFound(map.error) || isApiNotFound(network.error)))
+		throw notFound();
 	if (shown !== undefined)
 		return (
 			<MapView
@@ -97,22 +104,21 @@ export function MapPage({
 				}
 			/>
 		);
-	if (version === undefined && network.data === undefined) {
+	if (network.data === undefined) {
 		if (network.error === null) return null;
 		return (
 			<MapPageFailed error={network.error} onRetry={() => network.refetch()} />
 		);
 	}
+	if (drawsBuses === false)
+		return (
+			<MapPageEmpty
+				title={t`Maps are available for PyPSA networks`}
+				detail={t`This network's framework describes no buses to draw.`}
+			/>
+		);
 	if (map.data === undefined || drawn === null) {
 		if (map.error === null) return null;
-		const problem = problemOf(map.error);
-		if (problem?.type === "/problems/map-not-supported")
-			return (
-				<MapPageEmpty
-					title={t`Maps are available for PyPSA networks`}
-					detail={problem.detail}
-				/>
-			);
 		return <MapPageFailed error={map.error} onRetry={() => map.refetch()} />;
 	}
 	if (map.data.buses.name.length === 0)

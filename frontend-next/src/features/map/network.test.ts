@@ -1,7 +1,7 @@
-import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { describe, expect, test } from "vitest";
 import { MAX_ZOOM } from "@/features/map/constants";
 import { clusterIndex, drawZoom } from "@/features/map/draw-zoom";
+import type { MapData } from "@/features/map/map-reads";
 import {
 	atBuses,
 	drawNetwork,
@@ -15,7 +15,7 @@ const FORMAT = {
 	buses: (count: number) => `${count} buses`,
 };
 
-function draw(map: NetworkMap, format = FORMAT) {
+function draw(map: MapData, format = FORMAT) {
 	return drawZoom(drawNetwork(map, format), MAX_ZOOM, null);
 }
 

@@ -1,6 +1,5 @@
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
@@ -13,7 +12,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { networkMap } from "@/test/network-map";
+import { mapHandlers, networkMap } from "@/test/network-map";
 import {
 	act,
 	renderWithRouter,
@@ -68,9 +67,7 @@ beforeEach(() => {
 				version_id: "v2",
 			}),
 		),
-		getGetNetworkMapMockHandler(
-			networkMap({ buses: [{ name: "a", x: 1, y: 50 }] }),
-		),
+		...mapHandlers(networkMap({ buses: [{ name: "a", x: 1, y: 50 }] })),
 		getGetNetworkVersionMockHandler(({ params }) =>
 			getGetNetworkVersionResponseMock({
 				version_id: String(params.versionId),
