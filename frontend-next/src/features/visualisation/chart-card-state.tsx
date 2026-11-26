@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
 	Empty,
+	EmptyContent,
 	EmptyDescription,
 	EmptyHeader,
 	EmptyMedia,
@@ -11,9 +12,11 @@ import { ChartColumn } from "@/ui/icons";
 export function ChartCardState({
 	title,
 	children,
+	action,
 }: {
-	title: string;
+	title?: string;
 	children: ReactNode;
+	action?: ReactNode;
 }) {
 	return (
 		<Empty className="min-h-64">
@@ -21,9 +24,10 @@ export function ChartCardState({
 				<EmptyMedia>
 					<ChartColumn className="size-5 text-muted-foreground" />
 				</EmptyMedia>
-				<EmptyTitle>{title}</EmptyTitle>
+				{title && <EmptyTitle>{title}</EmptyTitle>}
 				<EmptyDescription>{children}</EmptyDescription>
 			</EmptyHeader>
+			{action && <EmptyContent>{action}</EmptyContent>}
 		</Empty>
 	);
 }

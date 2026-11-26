@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type {
 	GroupedValues,
 	Network,
+	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type ReactNode,
@@ -23,7 +24,19 @@ import { RunControls } from "@/features/runs/run-controls";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { ChartData } from "@/features/visualisation/chart-data";
-import { FACET_LIMIT, ZOOM_PAUSE } from "@/features/visualisation/constants";
+import {
+	FACET_LIMIT,
+	X_LIMIT,
+	ZOOM_PAUSE,
+} from "@/features/visualisation/constants";
+import {
+	Customise,
+	type CustomiseCatalogue,
+} from "@/features/visualisation/customise";
+import {
+	resetChart,
+	updateChart,
+} from "@/features/visualisation/use-chart-lists";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import {
 	answeredResolution,
@@ -32,10 +45,12 @@ import {
 	captionOf,
 	chartView,
 	limitTexts,
+	titleOf,
 	valueQuery,
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
+import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -54,6 +69,9 @@ const FULL_PANEL_HEIGHT = 240;
 // shortcut: room under a full view's plot for its header, legend, overview strip and
 // caption, fixed; measure the chart's own parts if a wrapped legend pushes the strip off.
 const FULL_CHROME = 200;
+
+// The request but its window: two answers to it draw the same chart.
+const chartOf = ({ time: _, ...rest }: ValueQuery) => JSON.stringify(rest);
 
 // Whether the answer already holds one point per snapshot across the window.
 function covers(answer: GroupedValues | undefined, window: ChartWindow) {
@@ -75,6 +93,11 @@ export interface ChartCardProps {
 	/** The current version rather than an earlier one, which a retirement moves on. */
 	current: boolean;
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
+	catalogue: CustomiseCatalogue;
+	onWriteFormula?: () => void;
+	handle?: ReactNode;
+	menu?: (onReset: () => void) => ReactNode;
+	defaultOpen?: boolean;
 	/** The height a full view gives the card; left out, the card sits in the list. */
 	fullHeight?: number;
 }
@@ -86,14 +109,20 @@ export function ChartCard({
 	settings,
 	componentType,
 	carriers,
+	catalogue,
+	onWriteFormula,
 	current,
+	handle,
+	menu,
+	defaultOpen = false,
 	fullHeight,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
 	const dataId = useId();
 	const [showData, setShowData] = useState(false);
-	const title = i18n._(settings.title);
+	const title = titleOf(i18n, settings);
+	const { id } = settings;
 	const period = network.timesteps ?? [];
 	const overTime = settings.x === "time";
 	const [cardRef, near] = useNearViewport<HTMLElement>();
@@ -110,8 +139,19 @@ export function ChartCard({
 
 	const [asked, setAsked] = useState<ChartWindow | null>(null);
 	const [shown, setShown] = useState<ChartWindow | null>(null);
+	// Reset to preset starts the chart over, with no zoom and no hidden entries.
+	const [resets, setResets] = useState(0);
+	const customiseRef = useRef<HTMLButtonElement>(null);
+	const onReset = () => {
+		clearTimeout(pause.current);
+		resetChart(network, id);
+		setAsked(null);
+		setShown(null);
+		setResets((count) => count + 1);
+	};
 	const noSnapshots = overTime && period.length === 0;
-	const ready = near && !noSnapshots && (!overTime || width > 0);
+	const ready =
+		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			settings,
@@ -120,15 +160,20 @@ export function ChartCard({
 				: undefined,
 			fullHeight === undefined ? FACET_LIMIT : FULL_PANELS,
 		);
+	const asking = request(asked);
 	const query = useQuery({
-		...valuesQueryOptions(project, name, network, request(asked)),
+		...valuesQueryOptions(project, name, network, asking),
 		enabled: ready,
-		placeholderData: keepPreviousData,
+		placeholderData: (previous, previousQuery) =>
+			previousQuery && chartOf(previousQuery.queryKey[3]) === chartOf(asking)
+				? previous
+				: undefined,
 	});
 	// The whole period, for the overview strip; the same query until a zoom.
 	const whole = useQuery({
 		...valuesQueryOptions(project, name, network, request(null)),
 		enabled: ready && overTime,
+		placeholderData: keepPreviousData,
 	});
 
 	const held = useRef(query.data);
@@ -156,9 +201,13 @@ export function ChartCard({
 
 	const drawn = view && error === null && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
-	const last = useRef<ChartView>(undefined);
-	if (drawn) last.current = drawn;
-	const kept = drawn ?? (asked === null ? undefined : last.current);
+	const last = useRef<{ view: ChartView; chart: string }>(undefined);
+	if (drawn) last.current = { view: drawn, chart: chartOf(asking) };
+	const kept =
+		drawn ??
+		(asked !== null && last.current?.chart === chartOf(asking)
+			? last.current.view
+			: undefined);
 	// A window beyond the slice held draws from the whole period until its own slice lands.
 	const target = shown ?? { offset: 0, length: period.length };
 	const slice = kept?.time;
@@ -172,9 +221,24 @@ export function ChartCard({
 		[period, chart?.time],
 	);
 
+	const caption =
+		settings.value && captionOf(i18n, settings, settings.value, resolution);
 	const problem = problemOf(error);
 	let state: ReactNode = null;
-	if (!near) state = <ChartCardLoading title={title} />;
+	if (settings.value === null)
+		state = (
+			<ChartCardState
+				title={t`Set up this chart`}
+				action={
+					<Button variant="ghost" onClick={() => customiseRef.current?.click()}>
+						{t`Customise`}
+					</Button>
+				}
+			>
+				{t`Pick a component and a value to start.`}
+			</ChartCardState>
+		);
+	else if (!near) state = <ChartCardLoading title={title} />;
 	else if (noSnapshots)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
@@ -190,7 +254,8 @@ export function ChartCard({
 	else if (problem?.type === "/problems/query-too-large")
 		state = (
 			<ChartCardState title={t`Too much data`}>
-				{problem.detail} {t`Narrow the formula with a selection.`}
+				<p>{problem.detail}</p>
+				<p>{t`Narrow the formula with a selection.`}</p>
 			</ChartCardState>
 		);
 	else if (problem?.type === "/problems/invalid-derived-values")
@@ -201,13 +266,13 @@ export function ChartCard({
 		);
 	else if (error !== null)
 		state = (
-			<div className="flex min-h-64 items-center justify-center">
+			<ChartCardState>
 				<ReadFailed
 					error={error}
 					onRetry={() => void query.refetch()}
-					className="items-center text-center"
+					className="items-center"
 				/>
-			</div>
+			</ChartCardState>
 		);
 	else if (!chart) state = <ChartCardLoading title={title} />;
 
@@ -217,6 +282,36 @@ export function ChartCard({
 		height = fullHeight === undefined ? undefined : FULL_PANEL_HEIGHT;
 	else if (fullHeight !== undefined)
 		height = Math.max(HEIGHT, fullHeight - FULL_CHROME);
+	const answered = query.isPlaceholderData ? undefined : query.data;
+	const several = (answered?.component_types.length ?? 0) > 1;
+	const along = overTime ? undefined : chart?.keys[0];
+	const xLimit = (choice: "all" | "other") =>
+		updateChart(network, id, {
+			xLimit: settings.xLimit === choice ? "largest" : choice,
+		});
+	// A failed Show all keeps its way back to the largest groups.
+	const limits = settings.x !== "time" &&
+		settings.x !== "" &&
+		((along?.total ?? 0) > X_LIMIT || settings.xLimit !== "largest") && (
+			<div className="flex gap-1 text-muted-foreground text-xs">
+				<Button
+					variant="ghost"
+					size="xs"
+					aria-pressed={settings.xLimit === "all"}
+					onClick={() => xLimit("all")}
+				>
+					{along ? t`Show all ${i18n.number(along.total)}` : t`Show all`}
+				</Button>
+				<Button
+					variant="ghost"
+					size="xs"
+					aria-pressed={settings.xLimit === "other"}
+					onClick={() => xLimit("other")}
+				>
+					{t`Others as one bar`}
+				</Button>
+			</div>
+		);
 	return (
 		<section
 			ref={cardRef}
@@ -224,47 +319,75 @@ export function ChartCard({
 			className="flex min-w-0 flex-col rounded-xl border bg-card"
 		>
 			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
-				{componentType && (
-					<>
-						<ComponentGlyph glyph={componentType.glyph} />
-						<span className="shrink-0 font-medium">
-							{typeLabel(componentType.token)}
-						</span>
-						{count !== undefined && (
-							<span className="shrink-0 text-muted-foreground tabular-nums">
-								{i18n.number(count)}
+				{handle}
+				{several ? (
+					<span className="shrink-0 font-medium">{t`Several types`}</span>
+				) : (
+					componentType && (
+						<>
+							<ComponentGlyph glyph={componentType.glyph} />
+							<span className="shrink-0 font-medium">
+								{typeLabel(componentType.token)}
 							</span>
-						)}
-						<span aria-hidden className="text-muted-foreground">
-							/
-						</span>
-					</>
+							{count !== undefined && (
+								<span className="shrink-0 text-muted-foreground tabular-nums">
+									{i18n.number(count)}
+								</span>
+							)}
+						</>
+					)
 				)}
-				<h2 id={titleId} className="min-w-0 flex-1 truncate font-medium">
+				{(several || componentType) && (
+					<span aria-hidden className="text-muted-foreground">
+						/
+					</span>
+				)}
+				<h2 id={titleId} className="min-w-0 truncate font-medium">
 					{title}
 				</h2>
-				<Button
-					variant="ghost"
-					size="sm"
-					disabled={noSnapshots}
-					aria-expanded={showData}
-					aria-controls={showData ? dataId : undefined}
-					onClick={() => setShowData(!showData)}
-				>
-					<Table2Icon />
-					{t`Show data`}
-				</Button>
-				{fullHeight === undefined && (
-					<ChartCardFullView
-						project={project}
-						name={name}
-						network={network}
-						settings={settings}
-						componentType={componentType}
-						current={current}
-						carriers={carriers}
-					/>
+				{settings.preset === null && settings.value === null && (
+					<Badge variant="secondary">{t`New`}</Badge>
 				)}
+				<div className="ms-auto flex shrink-0 items-center">
+					<Customise
+						settings={settings}
+						catalogue={catalogue}
+						network={network}
+						window={asked}
+						answer={answered}
+						onChange={(change) => updateChart(network, id, change)}
+						onReset={onReset}
+						onWriteFormula={onWriteFormula}
+						defaultOpen={defaultOpen}
+						triggerRef={customiseRef}
+					/>
+					<Button
+						variant="ghost"
+						size="sm"
+						disabled={settings.value === null || noSnapshots}
+						aria-expanded={showData}
+						aria-controls={showData ? dataId : undefined}
+						onClick={() => setShowData(!showData)}
+					>
+						<Table2Icon />
+						{t`Show data`}
+					</Button>
+					{menu?.(onReset)}
+					{fullHeight === undefined && (
+						<ChartCardFullView
+							project={project}
+							name={name}
+							network={network}
+							settings={settings}
+							componentType={componentType}
+							current={current}
+							carriers={carriers}
+							catalogue={catalogue}
+							onWriteFormula={onWriteFormula}
+							menu={menu}
+						/>
+					)}
+				</div>
 			</header>
 			<div
 				ref={setBody}
@@ -273,6 +396,7 @@ export function ChartCard({
 			>
 				{chart ? (
 					<Chart
+						key={resets}
 						type={settings.type}
 						title={title}
 						{...chart.props}
@@ -285,18 +409,18 @@ export function ChartCard({
 					state
 				)}
 				{chart && state}
-				{chart && (
+				{chart ? (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
 						{limitTexts(i18n, chart.keys).map((line) => (
 							<span key={line}>{line}</span>
 						))}
-						<p
-							className="truncate"
-							title={captionOf(i18n, settings, resolution)}
-						>
-							{captionOf(i18n, settings, resolution)}
+						{limits}
+						<p className="truncate" title={caption ?? undefined}>
+							{caption}
 						</p>
 					</div>
+				) : (
+					limits
 				)}
 				{showData && ready && (
 					<div id={dataId}>
@@ -304,7 +428,7 @@ export function ChartCard({
 							project={project}
 							name={name}
 							network={network}
-							request={request(asked)}
+							request={asking}
 							settings={settings}
 							window={shown}
 							period={period}
@@ -331,7 +455,10 @@ function ChartCardLoading({ title }: { title: string }) {
 	);
 }
 
-function ChartCardFullView(props: Omit<ChartCardProps, "fullHeight">) {
+// `settings` is the list card's, read from the store, so a change in full view shows in the list.
+function ChartCardFullView(
+	props: Omit<ChartCardProps, "fullHeight" | "handle" | "defaultOpen">,
+) {
 	const { t, i18n } = useLingui();
 	const readOnly = useReadOnlyVersion();
 	const [area, setArea] = useState<HTMLDivElement | null>(null);
@@ -345,7 +472,7 @@ function ChartCardFullView(props: Omit<ChartCardProps, "fullHeight">) {
 		observer.observe(area);
 		return () => observer.disconnect();
 	}, [area]);
-	const title = i18n._(props.settings.title);
+	const title = titleOf(i18n, props.settings);
 	const type = props.componentType && typeLabel(props.componentType.token);
 	return (
 		<Dialog>

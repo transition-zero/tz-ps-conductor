@@ -53,7 +53,8 @@ export function ChartData({
 	if (problem?.type === "/problems/query-too-large")
 		return (
 			<ChartCardState title={t`Too much data`}>
-				{problem.detail} {t`Narrow the formula with a selection.`}
+				<p>{problem.detail}</p>
+				<p>{t`Narrow the formula with a selection.`}</p>
 			</ChartCardState>
 		);
 	if (query.isError)

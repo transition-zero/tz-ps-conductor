@@ -1,3 +1,12 @@
+import {
+	Accessibility,
+	type DragEndEvent,
+	type Draggable,
+	type DragOverEvent,
+	type DragStartEvent,
+} from "@dnd-kit/dom";
+import { DragDropProvider } from "@dnd-kit/react";
+import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
@@ -9,18 +18,38 @@ import {
 	getGetFrameworkMeasuresQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
-import { ChartCard } from "@/features/visualisation/chart-card";
-import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import {
+	ChartCard,
+	type ChartCardProps,
+} from "@/features/visualisation/chart-card";
+import {
+	ChartCardMenu,
+	type ChartCardMenuProps,
+} from "@/features/visualisation/chart-card-menu";
+import {
+	addChart,
+	defaultsFor,
+	duplicateChart,
+	moveChart,
+	removeChart,
+	restoreDefaultCharts,
+	updateChart,
+	useChartList,
+} from "@/features/visualisation/use-chart-lists";
 import {
 	availableCharts,
-	type ChartSettings,
 	carrierLooks,
+	isCustomised,
+	titleOf,
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { GripVerticalIcon, PlusIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 export function VisualisationTab({
@@ -59,11 +88,25 @@ function VisualisationTabCharts({
 	network: Network;
 	current: boolean;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { project, name, framework } = network;
 	const counts = network.component_counts ?? {};
-	const charts: readonly ChartSettings[] =
-		framework.toLowerCase() === "pypsa" ? DEFAULT_CHARTS : [];
+	const charts = useChartList(network);
+	const [added, setAdded] = useState<string>();
+	// The card whose ⋯ menu takes focus after a Remove; null for Add chart.
+	const [focus, setFocus] = useState<string | null>();
+	const addRef = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (focus === undefined) return;
+		const target =
+			focus === null
+				? addRef.current
+				: document.querySelector<HTMLElement>(
+						`[data-chart-id="${focus}"] [aria-haspopup="menu"]`,
+					);
+		target?.focus();
+		setFocus(undefined);
+	});
 	const solved = network.results_run_id != null;
 	const holdsCarriers = charts.length > 0 && (counts.carriers ?? 0) > 0;
 	const summaries = useQuery({
@@ -108,7 +151,21 @@ function VisualisationTabCharts({
 		...(holdsCarriers ? [carriers] : []),
 	];
 	const failed = refreshing ? [] : reads.filter((read) => read.isError);
-	if (charts.length === 0) return null;
+	const add = () => setAdded(addChart(network));
+	const empty = (
+		<div className="flex flex-wrap items-center gap-2">
+			<Button ref={addRef} variant="outline" onClick={add}>
+				<PlusIcon />
+				{t`Add chart`}
+			</Button>
+			{defaultsFor(framework).length > 0 && (
+				<Button variant="ghost" onClick={() => restoreDefaultCharts(network)}>
+					{t`Restore default charts`}
+				</Button>
+			)}
+		</div>
+	);
+	if (charts.length === 0) return empty;
 	if (failed.length > 0)
 		return (
 			<ReadFailed
@@ -125,18 +182,23 @@ function VisualisationTabCharts({
 			</div>
 		);
 
+	const kept =
+		(capabilities.data?.run_measures.is_available && measures.data?.measures) ||
+		[];
+	const catalogue = {
+		types: (summaries.data?.items ?? []).filter(
+			({ url_token }) => (counts[url_token] ?? 0) > 0,
+		),
+		descriptions: descriptions.flatMap((description) =>
+			description.data ? [description.data] : [],
+		),
+		measures: [...kept, ...(measures.data?.built_ins ?? [])],
+	};
 	const shown = availableCharts(
 		charts,
 		solved,
-		descriptions.flatMap((description) =>
-			description.data ? [description.data] : [],
-		),
-		[
-			...((capabilities.data?.run_measures.is_available &&
-				measures.data?.measures) ||
-				[]),
-			...(measures.data?.built_ins ?? []),
-		].map((measure) => measure.name),
+		catalogue.descriptions,
+		catalogue.measures.map((measure) => measure.name),
 	);
 	const typeOf = (componentType: string) => {
 		const summary = summaries.data?.items.find(
@@ -146,16 +208,156 @@ function VisualisationTabCharts({
 			summary && { token: summary.url_token, glyph: summary.display.glyph }
 		);
 	};
-	return shown.map((settings) => (
-		<ChartCard
-			key={`${network.version_id}/${settings.id}`}
-			project={project}
-			name={name}
-			network={network}
-			settings={settings}
-			componentType={typeOf(settings.componentType)}
-			carriers={looks}
-			current={current}
-		/>
-	));
+	if (shown.length === 0) return empty;
+	const total = shown.length;
+	const said = (
+		source: Draggable | null,
+		say: (title: string, at: number) => string,
+	) => {
+		if (!isSortable(source)) return undefined;
+		const settings = shown.find(({ id }) => id === source.id);
+		return settings && say(titleOf(i18n, settings), source.index + 1);
+	};
+	const accessibility = Accessibility.configure({
+		screenReaderInstructions: {
+			draggable: t`To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel.`,
+		},
+		announcements: {
+			dragstart: ({ operation: { source } }: DragStartEvent) =>
+				said(
+					source,
+					(title, at) => t`Picked up ${title}, at position ${at} of ${total}.`,
+				),
+			// Over itself, as at the start of a drag, says nothing, as dnd-kit's own does.
+			dragover: ({ operation: { source, target } }: DragOverEvent) =>
+				target?.id === source?.id
+					? undefined
+					: said(
+							source,
+							(title, at) => t`${title} is at position ${at} of ${total}.`,
+						),
+			dragend: ({ operation: { source }, canceled }: DragEndEvent) =>
+				said(source, (title, at) =>
+					canceled
+						? t`${title} was put back at position ${at} of ${total}.`
+						: t`${title} dropped at position ${at} of ${total}.`,
+				),
+		},
+	});
+	return (
+		<>
+			<DragDropProvider
+				plugins={(defaults) => [...defaults, accessibility]}
+				onDragEnd={({ operation: { source }, canceled }) => {
+					if (canceled || !isSortable(source)) return;
+					const from = shown[source.initialIndex];
+					const to = shown[source.index];
+					if (from && to && from !== to) moveChart(network, from.id, to.id);
+				}}
+			>
+				<div className="@container">
+					<div className="grid grid-cols-1 gap-5 @3xl:grid-cols-2">
+						{shown.map((settings, index) => {
+							const previous = shown[index - 1];
+							const next = shown[index + 1];
+							return (
+								<VisualisationTabChart
+									key={`${network.version_id}/${settings.id}`}
+									index={index}
+									added={settings.id === added}
+									onOpened={() => setAdded(undefined)}
+									project={project}
+									name={name}
+									network={network}
+									settings={settings}
+									componentType={typeOf(settings.componentType)}
+									carriers={looks}
+									catalogue={catalogue}
+									current={current}
+									actions={{
+										width: settings.width,
+										onWidth: (width) =>
+											updateChart(network, settings.id, { width }),
+										onMoveUp:
+											previous &&
+											(() => moveChart(network, settings.id, previous.id)),
+										onMoveDown:
+											next && (() => moveChart(network, settings.id, next.id)),
+										onDuplicate: () => duplicateChart(network, settings.id),
+										onRemove: () => {
+											removeChart(network, settings.id);
+											setFocus((next ?? previous)?.id ?? null);
+										},
+									}}
+								/>
+							);
+						})}
+					</div>
+				</div>
+			</DragDropProvider>
+			<div>
+				<Button ref={addRef} variant="outline" onClick={add}>
+					<PlusIcon />
+					{t`Add chart`}
+				</Button>
+			</div>
+		</>
+	);
+}
+
+function VisualisationTabChart({
+	index,
+	added,
+	onOpened,
+	actions,
+	...props
+}: Omit<ChartCardProps, "handle" | "menu" | "defaultOpen"> & {
+	index: number;
+	added: boolean;
+	onOpened: () => void;
+	actions: Omit<ChartCardMenuProps, "title" | "onReset">;
+}) {
+	const { t, i18n } = useLingui();
+	const { id, width } = props.settings;
+	const title = titleOf(i18n, props.settings);
+	const element = useRef<HTMLDivElement | null>(null);
+	const { ref, handleRef } = useSortable({ id, index });
+	useEffect(() => {
+		if (!added) return;
+		element.current?.scrollIntoView({ block: "nearest" });
+		onOpened();
+	}, [added, onOpened]);
+	return (
+		<div
+			ref={(node) => {
+				element.current = node;
+				ref(node);
+			}}
+			data-chart-id={id}
+			className={cn("min-w-0", width === "full" && "@3xl:col-span-2")}
+		>
+			<ChartCard
+				{...props}
+				defaultOpen={added}
+				handle={
+					<Button
+						ref={handleRef}
+						variant="ghost"
+						size="icon-xs"
+						aria-label={t`Drag ${title}`}
+						className="-ms-1.5 cursor-grab text-muted-foreground"
+					>
+						<GripVerticalIcon />
+					</Button>
+				}
+				menu={(onReset) => (
+					<ChartCardMenu
+						title={title}
+						{...actions}
+						onReset={isCustomised(props.settings) ? onReset : undefined}
+					/>
+				)}
+			/>
+		</div>
+	);
 }
