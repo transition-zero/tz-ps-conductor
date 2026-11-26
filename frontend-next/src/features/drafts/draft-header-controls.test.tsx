@@ -11,7 +11,7 @@ import {
 	updateDraft,
 } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
-import { arrange, NETWORK } from "@/test/components";
+import { arrange, field, NETWORK } from "@/test/components";
 import {
 	abortIndexedDbCommits,
 	failIndexedDbReads,
@@ -291,6 +291,44 @@ test("Discard lists a draft's changes and its series", async () => {
 	expect(
 		within(dialog).getByRole("list", { name: "Series to discard" }),
 	).toHaveTextContent("Generatorg1p_max_pu");
+});
+
+test("Discard shows a number field's unbounded value as ∞ and a text field's as typed", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_nom_max"),
+				field("p_min_pu"),
+				field("carrier", { value_type: "string" }),
+			],
+		},
+	});
+	storeDraft([
+		update("g1", "p_nom_max", 100, "Infinity"),
+		update("g2", "p_min_pu", "-Infinity", 0),
+		update("g3", "carrier", "gas", "Infinity"),
+	]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+
+	// Assert
+	const list = within(
+		await screen.findByRole("list", { name: "Changes to discard" }),
+	);
+	await waitFor(() =>
+		expect(list.getAllByRole("listitem").map((row) => row.textContent)).toEqual(
+			[
+				"Generatorg1p_nom_max: 100 → ∞",
+				"Generatorg2p_min_pu: -∞ → 0",
+				"Generatorg3carrier: gas → Infinity",
+			],
+		),
+	);
 });
 
 test("Discard shows each value as the grid does, under its type's singular name", async () => {

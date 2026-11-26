@@ -32,7 +32,7 @@ test.describe("a type opened from the tree", () => {
 			main.getByText("12 components", { exact: true }),
 		).toBeVisible();
 		await expect(
-			main.getByRole("columnheader", { name: "P Nom MW" }),
+			main.getByRole("columnheader", { name: /^Capacity MW/ }),
 		).toBeVisible();
 		await expect(cell(page, "es-gas", "p_nom")).toHaveText("26,000");
 		await expect(
@@ -127,9 +127,9 @@ test("the quick filter, a column sort and the CSV export work on the rows shown"
 	await expect(main.locator("[row-id]")).toHaveCount(2);
 
 	// Act
-	const header = main.getByRole("columnheader", { name: "P Nom MW" });
-	await header.getByText("P Nom").click();
-	await header.getByText("P Nom").click();
+	const header = main.locator('[role="columnheader"][col-id="p_nom"]');
+	await header.getByText("Capacity", { exact: true }).click();
+	await header.getByText("Capacity", { exact: true }).click();
 
 	// Assert
 	await expect(main.locator('[row-id="fr-nuclear"]')).toHaveAttribute(

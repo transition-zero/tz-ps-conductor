@@ -109,6 +109,8 @@ function DiscardDraftDialogBody({
 				</DialogDescription>
 			</DialogHeader>
 			<DraftChangeList
+				project={project}
+				name={name}
 				label={t`Changes to discard`}
 				rows={entries.map((entry) => ({ entry }))}
 				series={{ label: t`Series to discard`, rows: series }}
