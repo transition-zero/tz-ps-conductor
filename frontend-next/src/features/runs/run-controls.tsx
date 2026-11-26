@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
 import { readDraftRecord } from "@/features/drafts/store";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
@@ -19,7 +19,6 @@ import {
 	runQueryOptions,
 } from "@/features/runs/utils";
 import { LogsSheet } from "@/features/solve/logs-sheet";
-import { closeOnEscape } from "@/features/solve/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import { CustomSavePlay, PlayIcon, SaveIcon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
@@ -43,9 +42,6 @@ export function RunControls({
 		enabled: logsFor !== null && data !== undefined && listed === undefined,
 	});
 	const logsRun = listed ?? read.data ?? logsFor;
-	const closeOnPillEscape = (event: KeyboardEvent<HTMLElement>) => {
-		if (logsFor !== null) closeOnEscape(event, closeLogs);
-	};
 	const pill = useRef<HTMLElement | null>(null);
 	const holdPill = (element: HTMLElement | null) => {
 		pill.current = element;
@@ -54,6 +50,17 @@ export function RunControls({
 		setLogsFor(null);
 		pill.current?.focus();
 	};
+	// Marks the Escape handled, so History's window-wide Escape-to-Back leaves it alone.
+	useEffect(() => {
+		if (logsFor === null) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			event.preventDefault();
+			closeLogs();
+		};
+		document.addEventListener("keydown", onKey);
+		return () => document.removeEventListener("keydown", onKey);
+	});
 	const { drafted, stale, openSave } = useSolveGate(project, name);
 	useSaveShortcut(
 		() => openSave(false),
@@ -74,7 +81,6 @@ export function RunControls({
 								: t`Show the solver log`
 						}
 						onClick={() => setLogsFor(logsFor?.id === run.id ? null : run)}
-						onKeyDown={closeOnPillEscape}
 					>
 						<RunStatusDot status={run.status} partly={isPartlyConverged(run)} />
 						<RunStatusLabel run={run} objective />
@@ -82,7 +88,6 @@ export function RunControls({
 				) : (
 					<Link
 						ref={holdPill}
-						onKeyDown={closeOnPillEscape}
 						to="/projects/$project/networks/$name/solve"
 						params={{ project, name }}
 						className={buttonVariants({

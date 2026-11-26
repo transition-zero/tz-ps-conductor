@@ -1,6 +1,5 @@
 import type { RunLogAttempt } from "@tz-ps-conductor/sdk/generated/model";
 import { getRunLog } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import type { KeyboardEvent } from "react";
 
 export interface SolveSearch {
 	run?: string;
@@ -43,17 +42,4 @@ export async function readWholeLog(id: string): Promise<string> {
 		if (page.lines.length < DOWNLOAD_PAGE) return texts.join("\n");
 		after = page.next_after ?? after;
 	}
-}
-
-/**
- * Closes on an Escape no control inside has handled, and marks it handled, so a
- * window-wide Escape (History's Back) leaves it alone.
- */
-export function closeOnEscape(
-	event: KeyboardEvent<HTMLElement>,
-	close: () => void,
-) {
-	if (event.key !== "Escape" || event.defaultPrevented) return;
-	event.preventDefault();
-	close();
 }

@@ -8,7 +8,6 @@ import { TooltipButton } from "@/components/tooltip-button";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { SolverLog } from "@/features/solve/solver-log";
 import { useLogsSheetHeight } from "@/features/solve/use-logs-sheet-height";
-import { closeOnEscape } from "@/features/solve/utils";
 import { Badge } from "@/ui/badge";
 import { buttonVariants } from "@/ui/button";
 import { ArrowRightIcon, XIcon } from "@/ui/icons";
@@ -101,7 +100,6 @@ export function LogsSheet({
 		<section
 			aria-label={t`Solver logs`}
 			style={{ height }}
-			onKeyDown={(event) => closeOnEscape(event, onClose)}
 			className="fixed inset-x-0 bottom-0 z-40 flex animate-in flex-col rounded-t-xl border-t border-border-strong bg-card text-card-foreground shadow-float duration-200 slide-in-from-bottom motion-reduce:animate-none"
 		>
 			<LogsSheetResizeEdge height={height} viewport={viewport} />

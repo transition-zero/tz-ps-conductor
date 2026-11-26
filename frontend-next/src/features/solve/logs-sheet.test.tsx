@@ -186,6 +186,65 @@ test("Escape closes the sheet, and so does its close button", async () => {
 	expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull();
 });
 
+test("Escape with focus on the page behind closes the sheet", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await pill());
+	await screen.findByRole("region", { name: "Solver logs" });
+	act(() => (document.activeElement as HTMLElement).blur());
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull();
+});
+
+test("Escape another handler on the page has handled leaves the sheet open", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await pill());
+	const sheet = await screen.findByRole("region", { name: "Solver logs" });
+	act(() => (document.activeElement as HTMLElement).blur());
+	const handled = (event: KeyboardEvent) => event.preventDefault();
+	document.body.addEventListener("keydown", handled);
+
+	// Act
+	try {
+		await userEvent.keyboard("{Escape}");
+	} finally {
+		document.body.removeEventListener("keydown", handled);
+	}
+
+	// Assert
+	expect(sheet).toBeInTheDocument();
+});
+
+test("Escape in a dialog opened over the sheet closes the dialog, not the sheet", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await pill());
+	const sheet = await screen.findByRole("region", { name: "Solver logs" });
+	runs = [run("running", { id: "r2" }), run("succeeded")];
+	await act(() => queryClient.invalidateQueries());
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Cancel solve" });
+	await waitFor(() =>
+		expect(dialog.contains(document.activeElement)).toBe(true),
+	);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(sheet).toBeInTheDocument();
+});
+
 test("Solve settings closes the sheet and opens the Solve page on the run it showed", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
