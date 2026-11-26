@@ -5,9 +5,10 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from pytest_bdd import given, parsers, when
+from pytest_bdd import given, parsers, then, when
 from tz_ps_models import CustomConstraint, VersionId
 
+from tests.steps.api_lifecycle import LifecycleContext, _body
 from tests.steps.network_versions import VersionsContext
 from tz_ps_conductor import Project
 
@@ -87,3 +88,9 @@ def _(
     monkeypatch.setattr(
         Project, "get_network_without_series_values", get_network_without_series_values
     )
+
+
+@then(parsers.parse('the problem detail names version "{label}" as the If-Match'))
+def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
+    detail: str = _body(lifecycle_context)["detail"]
+    assert f"the If-Match names version {versions_context.by_label[label]!r}" in detail, detail

@@ -289,6 +289,7 @@ Feature: Custom constraints in a component batch
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "old"
     Then the API answers 412
     And the problem is a "precondition-failed"
+    And the problem detail names version "old" as the If-Match
     When "generators/gas" of "acme"/"baseline" is looked up in its type's list
     Then the listed component carries "p_nom" as 100.0
 
@@ -300,6 +301,37 @@ Feature: Custom constraints in a component batch
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": "unreadable"}}}, if it is still at version "read"
     Then the API answers 422
     And the problem is a "malformed-series-change"
+
+  Scenario: A batch without constraints that leaves a held constraint naming nothing is refused at it whatever If-Match names
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "create", "type": "carriers", "name": "gas"}, {"op": "update", "type": "generators", "name": "gas", "body": {"carrier": "gas"}}], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
+    And the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    And the refusal locates "body.constraints.0.expression" from 17 to 24
+
+  Scenario: A form without constraints that leaves a held constraint naming nothing is refused at it whatever If-Match names
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "create", "type": "carriers", "name": "gas"}, {"op": "update", "type": "generators", "name": "gas", "body": {"carrier": "gas"}}], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
+    And the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "read"
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    And the refusal locates "body.constraints.0.expression" from 17 to 24
+
+  Scenario: A form without constraints whose required reference names nothing answers 412 to a stale If-Match, as before constraints
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "read"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
 
   Scenario Outline: A constraint with an error refuses the whole batch, located at the constraint, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse

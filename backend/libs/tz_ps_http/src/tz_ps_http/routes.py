@@ -15,7 +15,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from functools import partial
 from operator import attrgetter
 from typing import Annotated, Any, Final, TypeVar, override
@@ -2343,12 +2343,9 @@ def _write_batch_form(
         version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
         return version_id, _build_batch_write(network, edits, version_id)
     read = VersionId(_get_version_id(network)) if batch.constraints is not None else None
-    with (
-        _validate_if_match(if_match),
-        _locate_network_values_problems(edits.written_by),
-        _refuse_a_stale_read_before_a_refusal(network, if_match),
-        _validate_base_version_after_a_write_refusal(holder, name, read or if_match),
-    ):
+    with ExitStack() as guards:
+        for guard in _list_form_write_guards(holder, network, batch, edits, read, if_match):
+            guards.enter_context(guard)
         expected = _build_form_write_guard(network, batch, if_match)
         written = holder.write_series(
             name,
@@ -2363,6 +2360,44 @@ def _write_batch_form(
         _validate_no_change_at_read_version(network, batch, written)
     version_id = written.version.version_id
     return version_id, _build_batch_write(network, edits, version_id)
+
+
+def _list_form_write_guards(
+    holder: Project,
+    network: Network,
+    batch: schemas.ComponentBatch,
+    edits: _ComponentEdits,
+    read: VersionId | None,
+    if_match: VersionId | None,
+) -> list[AbstractContextManager[None]]:
+    """A form without constraints keeps the order it had before them, so a value problem
+    under a stale If-Match is answered 412 there; one with constraints answers it 422, as
+    the JSON route does."""
+    if batch.constraints is None:
+        return [
+            _validate_if_match(if_match),
+            _refuse_a_stale_read_before_a_refusal(network, if_match),
+            _validate_base_version_after_a_write_refusal(holder, network.name, if_match),
+            _locate_network_values_problems(edits.written_by),
+        ]
+    return [
+        _validate_if_match(if_match),
+        _locate_network_values_problems(edits.written_by),
+        _refuse_a_stale_read_before_a_refusal(
+            network,
+            if_match,
+            (BatchRefusedError, SeriesChangeRefusedError, *_list_constraint_refusals(batch)),
+        ),
+        _validate_base_version_after_a_write_refusal(holder, network.name, read),
+    ]
+
+
+def _list_constraint_refusals(batch: schemas.ComponentBatch) -> tuple[type[Exception], ...]:
+    """Answered 412 under a stale If-Match only for a batch that sends constraints, since
+    one that does not reads the version's own and refuses them as it always has."""
+    if batch.constraints is None:
+        return ()
+    return (InvalidConstraintsError, ConstraintsNotSupportedError)
 
 
 def _validate_no_change_at_read_version(
@@ -2431,11 +2466,10 @@ def _save_edits(
 ) -> str:
     if not (changes_constraints or edits.has_changed):
         return _get_version_id(network)
-    # Innermost, so a value problem is answered 422 whatever If-Match names, as published.
     with (
         _validate_if_match(if_match),
         _locate_network_values_problems(edits.written_by),
-        _refuse_a_stale_read_before_a_refusal(network, if_match),
+        _refuse_a_stale_read_before_a_refusal(network, if_match, _list_constraint_refusals(batch)),
     ):
         _validate_if_match_names_read(network, batch, if_match)
         return network.save(
@@ -2466,7 +2500,8 @@ def _validate_if_match_names_read(
     read = VersionId(_get_version_id(network))
     if if_match != read:
         network.validate()
-        raise PreconditionFailedError(if_match, read)
+        current = network.project.get_network_record(network.name).version.version_id
+        raise PreconditionFailedError(if_match, current)
 
 
 # A guard naming no stored version, which no write passes and a write that changes nothing
@@ -2663,17 +2698,14 @@ def _locate_operation(index: int) -> Iterator[None]:
 
 @contextmanager
 def _refuse_a_stale_read_before_a_refusal(
-    network: Network, if_match: VersionId | None
+    network: Network,
+    if_match: VersionId | None,
+    refusals: tuple[type[Exception], ...] = (BatchRefusedError, SeriesChangeRefusedError),
 ) -> Iterator[None]:
     """Only on a refusal: a batch that changes nothing answers 200 whatever If-Match says."""
     try:
         yield
-    except (
-        BatchRefusedError,
-        SeriesChangeRefusedError,
-        InvalidConstraintsError,
-        ConstraintsNotSupportedError,
-    ) as refusal:
+    except refusals as refusal:
         if if_match is not None and if_match != _get_version_id(network):
             raise PreconditionFailedError(if_match, _get_version_id(network)) from refusal
         raise
@@ -4690,7 +4722,7 @@ def _validate_if_match(if_match: VersionId | None) -> Iterator[None]:
     except VersionConflictError as conflict:
         if if_match is None:
             raise
-        raise PreconditionFailedError(conflict.expected, conflict.found) from conflict
+        raise PreconditionFailedError(if_match, conflict.found) from conflict
 
 
 def _set_etag(response: Response, version_id: str) -> None:
