@@ -1,21 +1,27 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import ExitStack
+from typing import Any
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 from tz_ps_models import ComponentType, NetworkKey
 
+from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
 from tests.support.api_client import (
     NETWORK,
     PROJECT,
     add_components,
     build_client,
+    build_client_on,
+    build_component_bodies,
     create_network,
     create_project,
     get,
     network_url,
+    poll_until_terminal,
     post,
     put,
 )
@@ -171,3 +177,115 @@ def test_a_check_refuses_a_link_whose_bus_names_nothing_the_network_holds(
             "end": end,
         }
     ]
+
+
+_CAP = {"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}
+_DISPATCH_CAP = {"name": "cap", "expression": "sum(Generator.p) <= 500"}
+
+
+@pytest.fixture
+def unversioned_client(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> Iterator[TestClient]:
+    with ExitStack() as stack:
+        yield build_client_on(stack, monkeypatch, storage_by_backend["unversioned"])
+
+
+def _create_dispatch(client: TestClient) -> None:
+    assert create_project(client).status_code == 201
+    created = create_network(client, timesteps=["t0", "t1"])
+    assert created.status_code == 201, created.text
+    added = add_components(client, build_component_bodies(SINGLE_SNAPSHOT_DISPATCH))
+    assert all(response.status_code == 201 for response in added), [
+        response.text for response in added
+    ]
+    written = put(client, f"{network_url()}/series/loads/p_set/demand", {"values": [30.0, 20.0]})
+    assert written.status_code == 200, written.text
+
+
+def _write_constraints(
+    client: TestClient, constraints: list[dict[str, str]], headers: dict[str, str] | None = None
+) -> httpx.Response:
+    response: httpx.Response = client.put(
+        f"{network_url()}/constraints", json={"constraints": constraints}, headers=headers or {}
+    )
+    return response
+
+
+def _solve(client: TestClient) -> dict[str, Any]:
+    submitted = post(client, f"{network_url()}/runs")
+    assert submitted.status_code == 202, submitted.text
+    finished: dict[str, Any] = poll_until_terminal(client, submitted.json()["id"]).json()
+    assert finished["status"] == "succeeded", finished
+    return finished
+
+
+def test_the_constraints_already_held_write_nothing_on_an_unversioned_warehouse(
+    unversioned_client: TestClient,
+) -> None:
+    # Arrange
+    _create_dispatch(unversioned_client)
+    held = _write_constraints(unversioned_client, [_CAP]).json()["version_id"]
+
+    # Act
+    response = _write_constraints(unversioned_client, [{**_CAP, "description": ""}])
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["version_id"] == held
+    assert response.headers["ETag"] == f'"{held}"'
+    assert _read_version(unversioned_client) == held
+
+
+def test_a_constraints_write_with_a_stale_if_match_is_412_on_an_unversioned_warehouse(
+    unversioned_client: TestClient,
+) -> None:
+    # Arrange
+    _create_dispatch(unversioned_client)
+    read = f'"{_read_version(unversioned_client)}"'
+    assert _write_constraints(unversioned_client, [_CAP], {"If-Match": read}).status_code == 200
+
+    # Act
+    response = _write_constraints(
+        unversioned_client,
+        [{"name": "second", "expression": "sum(Generator.p_nom) <= 6"}],
+        {"If-Match": read},
+    )
+
+    # Assert
+    assert response.status_code == 412, response.text
+    assert response.json()["type"] == "/problems/precondition-failed"
+    held = get(unversioned_client, network_url()).json()["constraints"]
+    assert [constraint["name"] for constraint in held] == ["cap"]
+
+
+def test_a_change_of_the_constraints_drops_the_results_on_an_unversioned_warehouse(
+    unversioned_client: TestClient,
+) -> None:
+    # Arrange
+    _create_dispatch(unversioned_client)
+    _solve(unversioned_client)
+
+    # Act
+    response = _write_constraints(unversioned_client, [_CAP])
+
+    # Assert
+    assert response.status_code == 200, response.text
+    network = get(unversioned_client, network_url()).json()
+    assert (network["status"], network["metadata"]) == ("not_run", {}), network
+
+
+def test_the_version_a_run_authors_keeps_the_constraints_on_an_unversioned_warehouse(
+    unversioned_client: TestClient,
+) -> None:
+    # Arrange
+    _create_dispatch(unversioned_client)
+    assert _write_constraints(unversioned_client, [_DISPATCH_CAP]).status_code == 200
+
+    # Act
+    run = _solve(unversioned_client)
+
+    # Assert
+    authored = get(unversioned_client, f"{network_url()}?version={run['output_version_id']}").json()
+    assert authored["status"] == "succeeded", authored
+    assert authored["constraints"] == [{**_DISPATCH_CAP, "description": ""}], authored

@@ -71,6 +71,7 @@ def confirm_binding_in(result: ConstraintResult, binding: int, snapshots: int) -
         and len(flags) == snapshots
         and all(flag in (0, 1) for flag in flags)
         and sum(flags) == binding
+        and cells["rows"][0]["total"] == binding
         and len(duals) == snapshots
         and all(_is_finite(dual) for dual in duals)
     ):

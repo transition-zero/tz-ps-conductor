@@ -42,6 +42,11 @@ _LOAD_FAILURES: dict[ImportRefusal, str | None] = {
     "snapshots not one list": None,
     "not representable": "unreadable_content",
 }
+# Any other ValueError or TypeError ends an import the same way, so only the text tells a
+# multi-period time axis apart.
+_REFUSAL_TEXTS: dict[ImportRefusal, tuple[str, ...]] = {
+    "snapshots not one list": ("flat sequence of timesteps",),
+}
 _HELD_APART = ("name", "component_type", "unmapped")
 _VALUE_LEFT_OUT = "network-file-value-left-out"
 
@@ -159,9 +164,10 @@ class HttpImportDriver(HttpDriver):
         )
         expected = ("failed", _UNREADABLE, _LOAD_FAILURES[refusal], None)
         error = self._ended.get("error") or ""
-        if found != expected or not all(text in error for text in texts):
+        named = (*_REFUSAL_TEXTS.get(refusal, ()), *texts)
+        if found != expected or not all(text in error for text in named):
             raise AssertionError(
-                f"expected the import to end {expected}, naming {list(texts)}, found {self._ended}"
+                f"expected the import to end {expected}, naming {list(named)}, found {self._ended}"
             )
 
     def confirm_warnings(self, warnings: Sequence[FileWarning]) -> None:

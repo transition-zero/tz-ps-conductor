@@ -32,7 +32,8 @@ Feature: A network's derived values
     And the network holds generator "gas" on bus "electricity"
     And the network holds the derived value "out" of "sum(Generator.p)"
     When the modeller sets the derived value "out" to "sum(Generator.p)"
-    Then the network has no new version
+    Then the change is not refused
+    And the network has no new version
 
   Scenario: A change of the derived values after another modeller's change is refused
     Given a project with a PyPSA network over 2 snapshots
