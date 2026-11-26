@@ -443,18 +443,21 @@ class Project:
         version_id: VersionId | None = None,
         title: str | None = None,
         description: str = "",
+        network_description: str | None = None,
     ) -> VersionInfo:
         """``version_id`` None copies the current version. The copy holds no results, its
         first version names the source as ``copied_from``, and ``title`` defaults to
-        ``Copy of <name> v<n>``. Raises ProjectNotFoundError for ``to_project`` other than
-        the empty name, which is created, and NetworkAlreadyExistsError for ``to_name``
-        there."""
+        ``Copy of <name> v<n>``. ``network_description`` None keeps the source's. Raises
+        ProjectNotFoundError for ``to_project`` other than the empty name, which is
+        created, and NetworkAlreadyExistsError for ``to_name`` there."""
         stored = self._warehouse.networks.get_version(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
         copy = stored.network
         copy.clear_results()
         copy.name = to_name
+        if network_description is not None:
+            copy.description = network_description
         copy.project_name = to_project
         return run_in_project(
             self._projects,

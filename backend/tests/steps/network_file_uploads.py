@@ -257,10 +257,13 @@ def _upload(
     file_name: str,
     body: bytes,
     title: str | None = None,
+    description: str | None = None,
 ) -> None:
     params = {"name": network, "format": file_format}
     if title is not None:
         params["title"] = title
+    if description is not None:
+        params["description"] = description
     response: Response = _client(context).post(
         _imports_url(project),
         params=params,
@@ -442,6 +445,49 @@ def _(
 ) -> None:
     body = read_upload(file_name)
     _upload(lifecycle_context, project, network, PYPSA_NETCDF, file_name, body, title)
+
+
+@when(
+    parsers.re(
+        r'"(?P<file_name>[^"]+)" is uploaded to project "(?P<project>[^"]+)" as network '
+        r'"(?P<network>[^"]+)" described as "(?P<description>[^"]*)"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    file_name: str,
+    project: str,
+    network: str,
+    description: str,
+) -> None:
+    body = read_upload(file_name)
+    _upload(
+        lifecycle_context, project, network, PYPSA_NETCDF, file_name, body, description=description
+    )
+
+
+@then(
+    parsers.re(
+        r'network "(?P<network>[^"]+)" of "(?P<project>[^"]+)" reads back described as '
+        r'"(?P<description>[^"]*)"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, network: str, project: str, description: str) -> None:
+    response = get(_client(lifecycle_context), network_url(project, network))
+    assert response.status_code == 200, response.text
+    assert response.json()["description"] == description, response.json()
+
+
+@then(
+    parsers.re(
+        r'the only version of network "(?P<network>[^"]+)" of "(?P<project>[^"]+)" is '
+        r'described as "(?P<description>[^"]*)"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, network: str, project: str, description: str) -> None:
+    response = get(_client(lifecycle_context), f"{network_url(project, network)}/versions")
+    versions = response.json()["items"]
+    assert [version["description"] for version in versions] == [description], versions
 
 
 @when(parsers.parse('project "{project}" gains an empty network "{network}"'))

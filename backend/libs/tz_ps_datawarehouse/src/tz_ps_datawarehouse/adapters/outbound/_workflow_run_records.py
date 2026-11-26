@@ -62,6 +62,8 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         note=row.note,
         executor_id=row.executor_id,
         is_cancel_requested=row.is_cancel_requested,
+        outputs_used_at=parse_timestamp(row.outputs_used_at),
+        outputs_deleted_at=parse_timestamp(row.outputs_deleted_at),
     )
 
 

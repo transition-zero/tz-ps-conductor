@@ -97,6 +97,7 @@ class NetworkImports:
         max_bytes: int,
         title: str | None = None,
         description: str | None = None,
+        network_description: str | None = None,
     ) -> NetworkImport:
         """Refuses what can be refused before a byte is staged: a format the server cannot
         import over HTTP, a format whose framework has no registration, a file name that
@@ -121,6 +122,7 @@ class NetworkImports:
                 staged_file=staged_file,
                 title=title,
                 description=description,
+                network_description=network_description,
             )
             submitted = self.store.submit(request)
         except BaseException:
@@ -222,6 +224,8 @@ class NetworkImports:
     def _add_imported_network(
         self, project: Project, import_id: str, request: ImportRequest, network: Network
     ) -> VersionId:
+        if request.network_description:
+            network.description = request.network_description
         try:
             return project.add_imported_network(
                 network,
