@@ -16,8 +16,10 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, ExitStack, contextmanager
+from dataclasses import asdict
 from functools import partial
 from operator import attrgetter
+from threading import Lock
 from typing import Annotated, Any, Final, TypeVar, override
 from urllib.parse import quote
 
@@ -65,6 +67,7 @@ from tz_ps_models import (
     FailureReason,
     FieldReference,
     Framework,
+    GroupLimit,
     HeldSeries,
     ImportOutcome,
     InvalidConstraintsError,
@@ -97,9 +100,11 @@ from tz_ps_models import (
     StepRecord,
     StorableText,
     StoredVersionInput,
+    TimeWindow,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueKind,
+    ValueQuery,
     ValueShapeError,
     VersionId,
     VersionInfo,
@@ -165,6 +170,7 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
+    get_evaluation_lock,
     get_export_executor,
     get_object_store,
     get_workflow_run_store,
@@ -313,9 +319,11 @@ SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging
 
 
 def build_projects_dependency(
-    warehouse: WarehouseDep, staging_space: SeriesStagingSpaceDep
+    warehouse: WarehouseDep,
+    staging_space: SeriesStagingSpaceDep,
+    evaluation_lock: Annotated[Lock, Depends(get_evaluation_lock)],
 ) -> ProjectFactory:
-    return Project.build_factory(warehouse, staging_space)
+    return Project.build_factory(warehouse, staging_space, evaluation_lock)
 
 
 ProjectsDep = Annotated[ProjectFactory, Depends(build_projects_dependency)]
@@ -1047,6 +1055,46 @@ def _build_draft_network(
         with _locate_network_values_problems(edits.written_by):
             network.validate(constraints=False)
     return network
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/values:query",
+    operation_id="query_network_values",
+    response_model=schemas.GroupedValues,
+    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    tags=["networks"],
+    description=(
+        "Works `expression` out on the version, combines the components of each group inside "
+        "each time step by `aggregate`, then reduces the time steps of each bucket, or of the "
+        "whole window, by `over_time`. Answers only the numbers that grouping leaves. A "
+        "formula of inputs alone answers on any version. Writes nothing."
+    ),
+)
+def query_network_values(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.ValueQuery,
+    projects: ProjectsDep,
+    response: Response,
+    version: VersionQuery = None,
+) -> schemas.GroupedValues:
+    window = body.time or schemas.TimeWindow()
+    query = ValueQuery(
+        expression=body.expression,
+        group_by=tuple(body.group_by),
+        aggregate=body.aggregate,
+        over_time=body.over_time,
+        time=TimeWindow(
+            window.offset,
+            window.limit,
+            None if window.bucket_starts is None else tuple(window.bucket_starts),
+        ),
+        limits={key: GroupLimit(held.count, held.other) for key, held in body.limits.items()},
+        split_by_sign=body.split_by_sign,
+    )
+    grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
+    _set_etag(response, grouped.version_id)
+    return schemas.GroupedValues.model_validate(asdict(grouped))
 
 
 @router.post(

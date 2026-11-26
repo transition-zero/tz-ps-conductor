@@ -1,5 +1,6 @@
 export { Chart } from "@/components/chart/chart";
 export { entryColours } from "@/components/chart/colours";
+export { STACKED } from "@/components/chart/range";
 export { ChartPanel } from "@/components/chart/renderer-tanstack";
 export {
 	AUTOMATIC_NAMES,
