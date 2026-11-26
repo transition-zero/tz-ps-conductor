@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import (
     AttachmentsTooLargeError,
     ConstraintsChange,
+    CorruptRecordError,
     StepSave,
     StorageConfig,
     TimestepsChange,
@@ -192,3 +194,17 @@ def test_a_deleted_json_network_leaves_no_attachments(tmp_path: Path) -> None:
 
     # Assert
     assert not any(directory.exists() for directory in directories)
+
+
+def test_a_json_record_whose_attachments_directory_is_missing_is_corrupt(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    warehouse = _build(tmp_path, WarehouseKind.NON_VERSIONED)
+    _save_with_attachments(warehouse)
+    for directory in (tmp_path / "projects").rglob("attachments-*"):
+        shutil.rmtree(directory)
+
+    # Act / Assert
+    with pytest.raises(CorruptRecordError):
+        warehouse.networks.get_version(KEY)
