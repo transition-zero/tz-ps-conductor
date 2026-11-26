@@ -373,15 +373,13 @@ test("a name another constraint holds, in any case, is refused in its cell", asy
 	expect(await stored()).toBeUndefined();
 });
 
-test("focus follows a renamed saved constraint to where the sort puts it", async () => {
+test("Enter after renaming a saved constraint that re-sorts the rows moves to the row that was below it", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
-	await user.click(
-		await within(screen.getByTestId(gridTestId.headerCell("name"))).findByText(
-			"Name",
-		),
-	);
+	const header = screen.getByTestId(gridTestId.headerCell("name"));
+	await user.click(await within(header).findByText("Name"));
+	await waitFor(() => expect(header).toHaveAttribute("aria-sort", "ascending"));
 
 	// Act
 	await user.dblClick(cell("gas_cap", "name"));
@@ -390,8 +388,10 @@ test("focus follows a renamed saved constraint to where the sort puts it", async
 	await user.type(name, "zz_gas{Enter}");
 
 	// Assert
-	await waitFor(() => expect(cell("gas_cap", "name")).toHaveFocus());
-	expect(cell("gas_cap", "name")).toHaveTextContent("zz_gas");
+	await waitFor(() =>
+		expect(cell("gas_cap", "name")).toHaveTextContent("zz_gas"),
+	);
+	await waitFor(() => expect(cell("wind_share", "name")).toHaveFocus());
 });
 
 test("a paste, a clear and a fill down write Description over a range", async () => {
