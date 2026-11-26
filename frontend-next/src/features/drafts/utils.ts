@@ -186,7 +186,7 @@ function byTypeAndName(
 
 // `sources[n]` is the entry operation n came from, as `toBatch` returns them; `tokens`
 // maps each `component_type` to its url token. `series` is the series sent, keyed by
-// the draft's keys. `constraints[n]` is the grid's key of the constraint sent at n.
+// the draft's keys. `constraints[n]` is the name of the constraint sent at n.
 export function mapBatchProblem(
 	problem: Partial<Problem>,
 	sources: readonly EntryKey[],

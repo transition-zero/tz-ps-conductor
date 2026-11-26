@@ -382,6 +382,12 @@ export function CustomConstraints({
 		aimed.type === CUSTOM_CONSTRAINTS
 			? aimed
 			: undefined;
+	// Go to cell shows its row, as the component grid's clears what hides it.
+	const [seenTarget, setSeenTarget] = useState(target);
+	if (target !== seenTarget) {
+		setSeenTarget(target);
+		if (target !== undefined) setQuickFilter("");
+	}
 	const recordKey = draftKey(project, name);
 	const held = useSaveVersion(
 		(state) => state.refused[recordKey] ?? NO_REFUSALS,
@@ -471,12 +477,36 @@ export function CustomConstraints({
 		[t],
 	);
 	const editable = base !== undefined;
+	// The last save's marks on the cells a stored write changed, a field each, as the
+	// component grid clears its own; `undefined` clears every field of the row.
 	const settled = useCallback(
-		(row: DraftRow) =>
-			useSaveVersion
-				.getState()
-				.clearRefusal(recordKey, CUSTOM_CONSTRAINTS, asText(row.body.name)),
+		(cells: readonly { row: DraftRow; field?: string }[]) => {
+			const state = useSaveVersion.getState();
+			const named = (row: DraftRow) => asText(row.body.name);
+			state.clearRefusals(
+				recordKey,
+				CUSTOM_CONSTRAINTS,
+				cells.flatMap(({ row, field }) =>
+					field === undefined ? [] : [{ name: named(row), field }],
+				),
+			);
+			for (const { row, field } of cells)
+				if (field === undefined)
+					state.clearRefusal(recordKey, CUSTOM_CONSTRAINTS, named(row));
+		},
 		[recordKey],
+	);
+	// Once stored: the refusals said, the marks of what landed cleared.
+	const landed = useCallback(
+		(
+			said: (refused: string[]) => void,
+			cells: { row: DraftRow; field?: string }[],
+		) =>
+			(refused: string[]) => {
+				said(refused);
+				if (refused.length === 0) settled(cells);
+			},
+		[settled],
 	);
 	const live = rows.filter((row) => !isDeleted(row));
 	const rowOf = (key: string | undefined) =>
@@ -495,16 +525,14 @@ export function CustomConstraints({
 			editable
 				? {
 						rename: (row, to) => {
-							settled(row);
 							void write(
 								(part, refuse) =>
 									editConstraint(part, row, {}, to, takenIn(row), refuse),
 								false,
-								told(row),
+								landed(told(row), [{ row, field: "name" }]),
 							);
 						},
 						describe: (row, text) => {
-							settled(row);
 							void write(
 								(part, refuse) =>
 									editConstraint(
@@ -516,15 +544,19 @@ export function CustomConstraints({
 										refuse,
 									),
 								false,
-								told(row),
+								landed(told(row), [{ row, field: "description" }]),
 							);
 						},
 						revert: (row, field) =>
-							void write((part) => revertConstraintField(part, row, field)),
+							void write(
+								(part) => revertConstraintField(part, row, field),
+								false,
+								landed(() => {}, [{ row, field }]),
+							),
 						taken: (row) => namesTaken(rows, row),
 					}
 				: undefined,
-		[editable, write, rows, settled, takenIn, told],
+		[editable, write, rows, landed, takenIn, told],
 	);
 	// The control that opened the panel, focused again when no cell can take focus; and
 	// a count of panel openings and filter edits, for `applied`.
@@ -544,15 +576,24 @@ export function CustomConstraints({
 			mode === "add" ? { mode, source: row } : { mode, key: tickId(row) },
 		);
 	const remove = (chosen: readonly DraftRow[]) => {
+		let refusedNames: string[] = [];
 		write(
-			(part, refuse) =>
-				deleteConstraints(part, chosen, (row, why) => {
+			(part, refuse) => {
+				refusedNames = [];
+				return deleteConstraints(part, chosen, (row, why) => {
 					const named = asText(row.body.name);
+					refusedNames.push(named);
 					refuse(t`${named} was not deleted: ${why}`);
-				}),
+				});
+			},
 			true,
 			(refused) => {
 				for (const title of refused) toast.add({ title, type: "error" });
+				settled(
+					chosen
+						.filter((row) => !refusedNames.includes(asText(row.body.name)))
+						.map((row) => ({ row })),
+				);
 			},
 		);
 		setTicked(NO_KEYS);
@@ -720,6 +761,7 @@ export function CustomConstraints({
 		// What the last replay did with each cell: refused it, with why, or changed it.
 		let refusedRows: DraftRow[] = [];
 		let changed = 0;
+		let changedCells: { row: DraftRow; field: string }[] = [];
 		const step = write(
 			(part, refuse) => {
 				refusedRows = [];
@@ -728,8 +770,16 @@ export function CustomConstraints({
 					refusedRows.push(row);
 					refuse(why);
 				};
-				const counted = (before: Draft, after: Draft) => {
-					if (after !== before) changed += 1;
+				changedCells = [];
+				const counted = (
+					before: Draft,
+					after: Draft,
+					cell: { row: DraftRow; field: string },
+				) => {
+					if (after !== before) {
+						changed += 1;
+						changedCells.push(cell);
+					}
 					return after;
 				};
 				const described = descriptions.reduce(
@@ -744,6 +794,7 @@ export function CustomConstraints({
 								undefined,
 								each(row),
 							),
+							{ row, field: "description" },
 						),
 					part,
 				);
@@ -752,6 +803,7 @@ export function CustomConstraints({
 						counted(
 							next,
 							editConstraint(next, row, {}, to, takenIn(row), each(row)),
+							{ row, field: "name" },
 						),
 					described,
 				);
@@ -763,6 +815,7 @@ export function CustomConstraints({
 					const row = refusedRows[at];
 					if (row !== undefined) skip(row, why, later);
 				});
+				settled(changedCells);
 				report({
 					count: changed,
 					skipped: later,
@@ -926,7 +979,11 @@ export function CustomConstraints({
 									other: "Revert # cells",
 								}),
 								onSelect: () =>
-									void write((part) => revertConstraintCells(part, reverted)),
+									void write(
+										(part) => revertConstraintCells(part, reverted),
+										false,
+										landed(() => {}, reverted),
+									),
 							},
 						]),
 				...(deleting.length === 0
@@ -1044,7 +1101,6 @@ export function CustomConstraints({
 				taken: namesTaken(rows, row),
 				draft,
 				onApply: (_, changed) => {
-					settled(row);
 					write(
 						(part, refuse) =>
 							editConstraint(
@@ -1063,7 +1119,14 @@ export function CustomConstraints({
 								refuse,
 							),
 						true,
-						applied(told(row), tickId(row), "expression"),
+						applied(
+							landed(
+								told(row),
+								Object.keys(changed).map((field) => ({ row, field })),
+							),
+							tickId(row),
+							"expression",
+						),
 					);
 				},
 			},

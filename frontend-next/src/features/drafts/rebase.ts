@@ -334,10 +334,11 @@ function planUpdate(
 	renamedFrom: readonly Renamed[],
 	drafted: ComponentBody | undefined,
 	suggest: (name: string) => string,
+	holds: (name: string, self?: string) => boolean,
 ): RebaseItem {
 	const name = currentName(entry);
 	const taken =
-		name !== entry.name && saved.has(name)
+		name !== entry.name && holds(name, entry.name)
 			? { name, suggestion: suggest(name) }
 			: undefined;
 	const body = saved.get(entry.name);
@@ -843,14 +844,33 @@ export function planRebase(
 	const renamedFrom = renamedFromOf(record.entries, atVersion.componentTypes);
 	const landingById = new Map(landing.map((entry) => [entryId(entry), entry]));
 	const claimed = new Map<string, string[]>();
+	// Custom constraints clash ignoring case, as the API compares their names; a
+	// component's name is exact. `self` is the saved name a rename leaves, which a
+	// rename of its case alone may take.
+	const folded = (type: string) => type === CUSTOM_CONSTRAINTS;
+	const holdsFor =
+		(type: string) =>
+		(name: string, self?: string): boolean => {
+			if (!folded(type)) return savedOf(type).has(name);
+			const wanted = name.toLowerCase();
+			return [...savedOf(type).keys()].some(
+				(each) => each !== self && each.toLowerCase() === wanted,
+			);
+		};
 	const suggestFor = (type: string) => (name: string) => {
-		const free = nextFreeName(name, [
+		const held = [
 			...savedOf(type).keys(),
 			...record.entries
 				.filter((each) => each.type === type)
 				.flatMap((each) => [each.name, currentName(each)]),
 			...(claimed.get(type) ?? []),
-		]);
+		];
+		const free = folded(type)
+			? `${name}${nextFreeName(
+					name.toLowerCase(),
+					held.map((each) => each.toLowerCase()),
+				).slice(name.length)}`
+			: nextFreeName(name, held);
 		claimed.set(type, [...(claimed.get(type) ?? []), free]);
 		return free;
 	};
@@ -878,7 +898,7 @@ export function planRebase(
 		if (entry.op === "create") {
 			const scope = atVersion.scopes.get(entryId(entry));
 			return noted(
-				saved.has(entry.name)
+				holdsFor(entry.type)(entry.name)
 					? {
 							entry,
 							outcome: "flagged",
@@ -901,6 +921,7 @@ export function planRebase(
 			renamedFrom,
 			draftedOf(entry.type, entry.name),
 			suggestFor(entry.type),
+			holdsFor(entry.type),
 		);
 		const scope = atVersion.scopes.get(entryId(entry));
 		return noted(

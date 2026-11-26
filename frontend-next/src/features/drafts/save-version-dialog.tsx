@@ -912,7 +912,16 @@ function SaveVersionDialogBody({
 			// read at this version.
 			queryClient.setQueryData<Network>(
 				getGetNetworkQueryKey(project, name),
-				(was) => was && { ...was, version_id: written.version_id },
+				(was) =>
+					was && {
+						...was,
+						version_id: written.version_id,
+						// The list the version holds, so no constraint of the last one is edited
+						// against it while the network is read again.
+						...(batch.constraints !== undefined && {
+							constraints: batch.constraints,
+						}),
+					},
 			);
 			return saved.current;
 		} catch (error) {

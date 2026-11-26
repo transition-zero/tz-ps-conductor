@@ -6,6 +6,7 @@ import {
 	deletedBy,
 	type EntryKey,
 	findEntry,
+	sameValue,
 } from "@/features/drafts/draft";
 import {
 	type AxisFingerprint,
@@ -434,6 +435,70 @@ export function sameArray(
 	);
 }
 
+// A field's value as the save left it: the sent patch's, or else the saved one before.
+const valueAfter = (
+	sent: DraftEntry,
+	field: string,
+	or: unknown,
+): { has: boolean; value: unknown } => {
+	const held =
+		sent.op === "create"
+			? field === "name"
+				? sent.name
+				: sent.body[field]
+			: sent.op === "update" && Object.hasOwn(sent.patch, field)
+				? sent.patch[field]
+				: undefined;
+	return held === undefined && !(sent.op === "update" && field in sent.patch)
+		? { has: false, value: or }
+		: { has: true, value: held ?? null };
+};
+
+/**
+ * The constraint changes the draft holds that the save of `sent` did not land: an entry
+ * another tab changed while the save was in flight keeps only the fields it changed
+ * since, as an update of the constraint the save wrote, under the name it wrote.
+ */
+function constraintsLeft(
+	current: readonly DraftEntry[] | undefined,
+	sent: readonly DraftEntry[] | undefined,
+): DraftEntry[] {
+	const landed = sent ?? [];
+	const exactly = new Set(landed.map((entry) => JSON.stringify(entry)));
+	return (current ?? []).flatMap((entry): DraftEntry[] => {
+		if (exactly.has(JSON.stringify(entry))) return [];
+		const was = landed.find((each) =>
+			entry.op === "create" || each.op === "create"
+				? entry.op === "create" &&
+					each.op === "create" &&
+					entry.id !== undefined &&
+					each.id === entry.id
+				: each.name === entry.name && each.type === entry.type,
+		);
+		if (was === undefined || was.op === "delete" || entry.op === "delete")
+			return [entry];
+		const writtenAs = was.op === "create" ? was.name : currentName(was);
+		const mine: Record<string, unknown> =
+			entry.op === "create" ? { ...entry.body, name: entry.name } : entry.patch;
+		const patch: Record<string, unknown> = {};
+		const before: Record<string, unknown> = {};
+		for (const [field, value] of Object.entries(mine)) {
+			const after = valueAfter(
+				was,
+				field,
+				entry.op === "update" ? entry.before[field] : null,
+			);
+			if (after.has && sameValue(after.value, value)) continue;
+			if (field === "name" && value === writtenAs) continue;
+			patch[field] = value;
+			before[field] = after.value ?? null;
+		}
+		return Object.keys(patch).length === 0
+			? []
+			: [{ op: "update", type: entry.type, name: writtenAs, patch, before }];
+	});
+}
+
 // What the draft holds that the save of `saved` did not send: an entry, a series cell
 // or a whole series another tab changed while the save was in flight. Compared by
 // value, since a record another tab wrote is read back as new objects. A sent cell is
@@ -478,9 +543,6 @@ export function withoutSaved(
 	}
 	const changes: SeriesChanges = byComponent(keptCells);
 	const values: SeriesValues = byComponent(keptValues);
-	const sentConstraints = new Set(
-		(saved.constraints ?? []).map((entry) => JSON.stringify(entry)),
-	);
 	return recordOf(
 		{ baseVersion: current.baseVersion, entries },
 		series &&
@@ -500,9 +562,7 @@ export function withoutSaved(
 			),
 		{
 			baseVersion: current.baseVersion,
-			entries: (current.constraints ?? []).filter(
-				(entry) => !sentConstraints.has(JSON.stringify(entry)),
-			),
+			entries: constraintsLeft(current.constraints, saved.constraints),
 		},
 	);
 }

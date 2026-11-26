@@ -56,3 +56,81 @@ test("a created component is matched across a rename by its id, even with anothe
 		]),
 	);
 });
+
+test("a constraint edited in another tab while its rename was saved keeps only that edit, under the name the save wrote", () => {
+	// Arrange
+	const sent = {
+		op: "update" as const,
+		type: "custom_constraints",
+		name: "gas_cap",
+		patch: { name: "thermal_cap" },
+		before: { name: "gas_cap" },
+	};
+	const saved: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [sent],
+		series: {},
+	};
+	const current: DraftRecord = {
+		...saved,
+		constraints: [
+			{
+				...sent,
+				patch: { name: "thermal_cap", description: "Cap" },
+				before: { name: "gas_cap", description: "" },
+			},
+		],
+	};
+
+	// Act
+	const kept = withoutSaved(current, saved);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		{
+			op: "update",
+			type: "custom_constraints",
+			name: "thermal_cap",
+			patch: { description: "Cap" },
+			before: { description: "" },
+		},
+	]);
+});
+
+test("a constraint added and then edited in another tab while the add was saved becomes an edit of the constraint the save added", () => {
+	// Arrange
+	const sent = {
+		op: "create" as const,
+		type: "custom_constraints",
+		name: "coal_out",
+		id: "c1",
+		body: { expression: "x == 0" },
+	};
+	const saved: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [sent],
+		series: {},
+	};
+	const current: DraftRecord = {
+		...saved,
+		constraints: [
+			{ ...sent, body: { expression: "x == 0", description: "No coal" } },
+		],
+	};
+
+	// Act
+	const kept = withoutSaved(current, saved);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		{
+			op: "update",
+			type: "custom_constraints",
+			name: "coal_out",
+			patch: { description: "No coal" },
+			before: { description: null },
+		},
+	]);
+});

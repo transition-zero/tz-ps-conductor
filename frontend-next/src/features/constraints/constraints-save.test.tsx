@@ -7,12 +7,15 @@ import type {
 	Constraint,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getCheckNetworkConstraintsMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesMockHandler,
+	getPreviewNetworkExpressionMockHandler,
 	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { HttpResponse } from "msw";
+import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
@@ -21,6 +24,7 @@ import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import { installMultipartFormData } from "@/test/multipart-form-data";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -82,14 +86,12 @@ const ADD_COAL = {
 let current: string;
 let atCurrent: Constraint[];
 let batches: ComponentBatch[];
-let multipart: ComponentBatch[];
 let seriesPatches: number;
 
 beforeEach(() => {
 	current = "v7";
 	atCurrent = [WIND, GAS];
 	batches = [];
-	multipart = [];
 	seriesPatches = 0;
 	arrange({
 		supportsConstraints: true,
@@ -244,16 +246,19 @@ test("a draft of constraint changes alone saves as a JSON batch with no operatio
 	]);
 });
 
-test("a draft of series and constraint changes saves through the multipart batch, never the series route", async () => {
+test("a draft of component, series and constraint changes saves as one multipart batch, never the series route", async () => {
 	// Arrange
-	storeDraft([], [EDIT_GAS], {
+	storeDraft([RAISE_Z1], [EDIT_GAS, ADD_COAL], {
 		generators: { p_max_pu: { "Z1 gas": { "0": "0.5" } } },
 	});
+	const sent: { parts: Record<string, string>; ifMatch: string | null }[] = [];
 	// Ahead of the JSON handler, which would read the form as JSON.
 	server.use(
 		getEditComponentsWithFormDataMockHandler(async ({ request }) => {
-			const parts = await partsOf(request);
-			multipart.push(JSON.parse(parts.batch ?? "") as ComponentBatch);
+			sent.push({
+				parts: await partsOf(request),
+				ifMatch: request.headers.get("If-Match"),
+			});
 			current = "v8";
 			return { version_id: "v8", components: [], warnings: [], removed: [] };
 		}),
@@ -265,11 +270,73 @@ test("a draft of series and constraint changes saves through the multipart batch
 	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
 
 	// Assert
-	await waitFor(() => expect(multipart).toHaveLength(1));
-	expect(multipart[0]?.operations).toEqual([]);
-	expect(multipart[0]?.constraints).toHaveLength(2);
+	await waitFor(() => expect(sent).toHaveLength(1));
+	const [only] = sent;
+	expect(only?.ifMatch).toBe('"v7"');
+	const batch = JSON.parse(only?.parts.batch ?? "") as ComponentBatch;
+	expect(batch.operations).toEqual([
+		{ op: "update", type: "generators", name: "Z1 gas", body: { p_nom: 1800 } },
+	]);
+	expect(batch.constraints).toEqual([
+		WIND,
+		{
+			name: "gas_cap",
+			expression: "sum(Generator.p_nom) <= 2500",
+			description: "",
+		},
+		{
+			name: "coal_out",
+			expression: "sum(Generator.p) == 0",
+			description: "No coal",
+		},
+	]);
+	expect(JSON.parse(only?.parts.series ?? "")).toEqual({
+		generators: { p_max_pu: { "Z1 gas": [0.5, 1] } },
+	});
 	expect(batches).toEqual([]);
 	expect(seriesPatches).toBe(0);
+});
+
+test("a multipart save refused at a constraint lists it", async () => {
+	// Arrange
+	storeDraft([], [ADD_COAL], {
+		generators: { p_max_pu: { "Z1 gas": { "0": "0.5" } } },
+	});
+	server.use(
+		getEditComponentsWithFormDataMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-constraints",
+					title: "Invalid constraints",
+					status: 422,
+					detail: "A constraint does not parse.",
+					errors: [
+						{
+							location: "body.constraints.2.expression",
+							message: "Expected an expression.",
+							position: 3,
+							end: 4,
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	expect(refusals.getByText("coal_out")).toBeVisible();
+	expect(
+		refusals.getByText("expression: Expected an expression."),
+	).toBeVisible();
 });
 
 test("a refused constraint is listed in the Save dialog, and Go to cell opens it in the grid", async () => {
@@ -372,4 +439,233 @@ test("the stale band names the version a draft of constraint changes alone sits 
 	expect(
 		await screen.findByRole("region", { name: "Stale draft" }),
 	).toHaveTextContent("Your 1 change sits on v3.");
+});
+
+async function openReapply() {
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		within(
+			await screen.findByRole("region", { name: "Stale draft" }),
+		).getByRole("button", { name: /^Re-apply on/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: /^Re-apply your changes on/ }),
+	);
+	return {
+		dialog,
+		changes: within(
+			await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		),
+	};
+}
+
+test("Re-apply takes an add whose name the new version holds in another case as taken, and Use stores the suggested name", async () => {
+	// Arrange
+	current = "v8";
+	atCurrent = [WIND, GAS, { ...COAL, name: "coal_out" }];
+	storeDraft([], [{ ...ADD_COAL, name: "Coal_Out" }]);
+	const { dialog, changes } = await openReapply();
+
+	// Act
+	await userEvent.click(
+		await changes.findByRole("button", { name: "Use Coal_Out 2 for Coal_Out" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: /^Re-apply on/ }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			baseVersion: "v8",
+			constraints: [{ op: "create", id: "c1", name: "Coal_Out 2" }],
+		}),
+	);
+});
+
+test("Re-apply takes a rename onto a name the new version holds in another case as taken", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft(
+		[],
+		[
+			{
+				op: "update",
+				type: "custom_constraints",
+				name: "gas_cap",
+				patch: { name: "WIND_SHARE" },
+				before: { name: "gas_cap" },
+			},
+		],
+	);
+
+	// Act
+	const { changes } = await openReapply();
+
+	// Assert
+	expect(
+		await changes.findByRole("button", {
+			name: "Keep the old name of gas_cap",
+		}),
+	).toBeVisible();
+});
+
+test("after a save the grid shows the list the new version holds while the network is read again", async () => {
+	// Arrange
+	storeDraft([], [EDIT_GAS]);
+	server.use(
+		getGetNetworkMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === null && current === "v8") await delay("infinite");
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: asked ?? current,
+				status: "not_run",
+				timesteps: ["2026-01-01T00:00:00Z", "2026-01-01T01:00:00Z"],
+				component_counts: { generators: 1 },
+				derived_values: [],
+				results_run_id: null,
+				constraints: [WIND, GAS],
+			});
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	const expression = screen.getByTestId(
+		gridTestId.cell("gas_cap", "expression"),
+	);
+	await waitFor(() =>
+		expect(expression).toHaveTextContent("sum(Generator.p_nom) <= 2500"),
+	);
+	expect(expression).not.toHaveTextContent("Edited in your draft");
+});
+
+async function refusedAtCoal() {
+	server.use(
+		getEditComponentsWithJsonMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-constraints",
+					title: "Invalid constraints",
+					status: 422,
+					detail: "A constraint does not parse.",
+					errors: [
+						{
+							location: "body.constraints.2.expression",
+							message: "Expected an expression.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
+test("Go to cell clears a filter that hides the refused constraint", async () => {
+	// Arrange
+	storeDraft([], [ADD_COAL]);
+	await open();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"wind",
+	);
+
+	// Act
+	await refusedAtCoal();
+
+	// Assert
+	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+		"",
+	);
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("c1", "expression")),
+		).toHaveFocus(),
+	);
+});
+
+test("a refusal's mark goes once a stored write changes that field, and not for another field", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft([], [ADD_COAL]);
+	server.use(
+		getGetFrameworkConstraintVocabularyMockHandler({
+			quantities: [],
+			filter_keys: [],
+			measure_keys: [],
+		}),
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as { constraints: Constraint[] };
+			return {
+				constraints: body.constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			};
+		}),
+		getPreviewNetworkExpressionMockHandler({
+			version_id: "v7",
+			timesteps: [],
+			matched: 0,
+			components: [],
+			value: null,
+			problem: null,
+		}),
+	);
+	await open();
+	await refusedAtCoal();
+	const expression = () =>
+		screen.getByTestId(gridTestId.cell("c1", "expression"));
+	expect(
+		within(expression()).getByTitle("Expected an expression."),
+	).toBeVisible();
+
+	// Act
+	await user.dblClick(screen.getByTestId(gridTestId.cell("c1", "description")));
+	const description = await screen.findByRole("textbox", {
+		name: "Description of coal_out",
+	});
+	await user.clear(description);
+	await user.type(description, "Coal{Enter}");
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(
+		within(expression()).getByTitle("Expected an expression."),
+	).toBeVisible();
+	await user.click(
+		within(screen.getByTestId(gridTestId.cell("c1", "name"))).getByRole(
+			"button",
+			{ name: "coal_out row actions" },
+		),
+	);
+	await user.click(await screen.findByRole("menuitem", { name: "Edit…" }));
+	fireEvent.change(
+		within(
+			screen.getByRole("region", { name: "Edit coal_out" }),
+		).getByLabelText("Expression"),
+		{ target: { value: "sum(Generator.p) <= 0" } },
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	await user.click(screen.getByRole("button", { name: "Apply to draft" }));
+	await waitFor(() =>
+		expect(
+			within(expression()).queryByTitle("Expected an expression."),
+		).toBeNull(),
+	);
 });
