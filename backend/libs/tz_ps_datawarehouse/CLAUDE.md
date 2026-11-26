@@ -35,7 +35,8 @@ storage rules other packages can break.
   parent's directory whole,** which holds the parent's results.
 - **Every content form but a whole model carries the parent's attachments unread:** git
   by blob sha, JSON by keeping the `attachments-<hex>` directory the record names. A new
-  content form, the mirror and a project rename must do the same, or a save drops them.
+  content form, the mirror, a project rename and a network rename must do the same, or a
+  save drops them.
 
 ## The JSON adapters
 

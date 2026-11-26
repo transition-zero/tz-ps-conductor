@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import sys
 import threading
 import time
@@ -229,6 +230,14 @@ def list_series_directories(record: Path) -> list[Path]:
     return sorted(
         directory for directory in record.parent.glob(f"{SERIES_DIRECTORY}*") if directory.is_dir()
     )
+
+
+def move_directory(source: Path, new_path: Path) -> None:
+    """``source`` to the directory of the record at ``new_path``, under its own name. Moved
+    already when a rename runs again."""
+    if source.is_dir():
+        new_path.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(source, new_path.parent / source.name)
 
 
 def discard_series_except(record: Path, keep: str | None) -> None:
