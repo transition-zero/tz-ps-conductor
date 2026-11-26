@@ -309,6 +309,17 @@ class ComponentReferenceRule(NamedTuple):
     strength: ReferenceStrength
 
 
+class ComponentFamilyMatch(NamedTuple):
+    """One port family: where it sits in its type's declaration order, the pattern its
+    members match, and which rule of ``ComponentReferenceRules.grown`` it carries, or None
+    for a family that names no component."""
+
+    referrer_key: str
+    position: int
+    pattern: str
+    rule_index: int | None
+
+
 class ComponentReferenceRules(NamedTuple):
     """Every attribute of every declared type that can name a component, and the catalogue
     names a value may name instead of a component.
@@ -325,6 +336,10 @@ class ComponentReferenceRules(NamedTuple):
     """Every attribute each type declares, by normalised type name, whether or not it names
     a component: ``ComponentType.find_reference`` answers a declared field before it tries a
     port family, so a pattern must not reach an attribute the type declares."""
+    families: tuple[ComponentFamilyMatch, ...]
+    """Every port family of every type, in declaration order. A reader takes the first whose
+    pattern matches an attribute, whether or not that family names a component, because a
+    later family does not answer an attribute an earlier one owns."""
 
     @property
     def is_empty(self) -> bool:
@@ -336,12 +351,30 @@ def build_component_reference_rules(
 ) -> ComponentReferenceRules:
     """The rules a caller passes to a warehouse with a question about references.
 
-    A reference with no strength is left out, because no caller asks about one.
+    A reference with no strength is left out, because no caller asks about one. A port
+    family is kept whether or not it names a component: a reader takes the first family
+    whose pattern matches an attribute, and a family that names nothing leaves that
+    attribute unchecked.
     """
     held = list(declared)
+    grown: list[ComponentReferenceRule] = []
+    families: list[ComponentFamilyMatch] = []
+    for component_type in held:
+        for position, family in enumerate(component_type.port_families):
+            rule = _build_rule(component_type, family.pattern, family.references)
+            if rule is not None:
+                grown.append(rule)
+            families.append(
+                ComponentFamilyMatch(
+                    normalise_type_name(component_type.name),
+                    position,
+                    family.pattern,
+                    None if rule is None else len(grown) - 1,
+                )
+            )
     return ComponentReferenceRules(
         tuple(rule for component_type in held for rule in _iterate_declared_rules(component_type)),
-        tuple(rule for component_type in held for rule in _iterate_grown_rules(component_type)),
+        tuple(grown),
         frozenset(
             (normalise_type_name(type_name), name)
             for type_name, names in standard_types.items()
@@ -352,19 +385,13 @@ def build_component_reference_rules(
             for component_type in held
             for parameter_type in component_type.parameter_types
         ),
+        tuple(families),
     )
 
 
 def _iterate_declared_rules(component_type: ComponentType) -> Iterator[ComponentReferenceRule]:
     for parameter_type in component_type.parameter_types:
         rule = _build_rule(component_type, parameter_type.name, parameter_type.references)
-        if rule is not None:
-            yield rule
-
-
-def _iterate_grown_rules(component_type: ComponentType) -> Iterator[ComponentReferenceRule]:
-    for family in component_type.port_families:
-        rule = _build_rule(component_type, family.pattern, family.references)
         if rule is not None:
             yield rule
 

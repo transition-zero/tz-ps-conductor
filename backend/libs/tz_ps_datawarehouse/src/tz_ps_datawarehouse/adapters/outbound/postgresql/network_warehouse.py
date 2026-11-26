@@ -782,7 +782,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         strength: ReferenceStrength | None,
         build_query: _UnresolvedQueryBuilder,
     ) -> list[UnresolvedReference]:
-        if not held:
+        if not any(rule.target_keys for rule in held):
+            # Every rule of this group takes its target type from another field, and a rule
+            # table of no rows is a `VALUES ()` that PostgreSQL refuses.
             return []
         answered = await connection.execute(build_query(lineage, rules, strength))
         return [

@@ -96,6 +96,21 @@ DECLARED = (
     # Two families match `busN`, and `bus2` is declared with no reference of its own:
     # `ComponentType.find_reference` answers the declared field first, then the first
     # family, so a backend must do the same.
+    # The first family names nothing, so no attribute it matches is checked, and the second
+    # family never answers one.
+    _type(
+        "Hub",
+        families=(
+            PortFamily(name="link", base="link1", input=True, pattern=r"^link\d+(?![\s\S])"),
+            PortFamily(
+                name="feed",
+                base="link1",
+                input=True,
+                pattern=r"^link\d+(?![\s\S])",
+                references=_NAMES_A_BUS,
+            ),
+        ),
+    ),
     _type(
         "Port",
         _field("bus1", _NAMES_A_BUS),
@@ -158,6 +173,12 @@ HELD_COMPONENTS = (
     # A blank reference names nothing and is not checked.
     _component("Generator", "blank", bus="", carrier="wind"),
     _component("Port", "joint", bus1="north", bus2="void", bus3="void"),
+    # The first family resolves this, so a reader that filtered before it chose the family
+    # would answer the second family's rule instead.
+    _component("Port", "covered", bus1="north", bus3="north"),
+    # The first family of this type names nothing, so the attribute it owns is not checked,
+    # whatever the second family says.
+    _component("Hub", "quiet", link2="void"),
 )
 
 
@@ -266,3 +287,19 @@ def test_a_question_about_a_network_nothing_holds_is_refused(
         warehouse.list_unresolved_references(absent, rules)
     with pytest.raises(NetworkNotFoundError):
         warehouse.list_unresolved_references(absent, empty)
+
+
+def test_a_rule_set_of_chosen_types_alone_is_answered(warehouse: NetworkWarehouse) -> None:
+    """A rule whose target type comes from another field names no type of its own, so the
+    query over fixed targets has no rule to read. It must be skipped: a rule table of no
+    rows is a ``VALUES ()``, which PostgreSQL refuses."""
+    # Arrange
+    chosen_only = build_component_reference_rules(
+        (_type("Shape", _field("component"), _field("idx", _NAMES_THE_CHOSEN_TYPE)),), {}
+    )
+
+    # Act
+    stored = warehouse.list_unresolved_references(KEY, chosen_only)
+
+    # Assert
+    assert [each.location for each in stored] == ["Shape.on_line.idx"]

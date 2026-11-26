@@ -252,10 +252,14 @@ class NetworkWithoutSeriesValues(Network):
             return []
         read = self._version_info
         assert read is not None
+        # A type a caller wrote may be blank, as a Shape's `component` field can be: no
+        # component holds a blank type, so the reference stays unresolved and storage is not
+        # asked, where a selection of a blank type would raise.
         named = {
             ComponentKey(name=unresolved.value, component_type=target)
             for unresolved in walked
             for target in unresolved.target_types
+            if target.strip()
         }
         resolved = self._list_held_targets(named)
         return [

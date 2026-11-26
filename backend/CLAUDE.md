@@ -451,8 +451,8 @@ section keeps only what none of them states.
   - `tests/features/component_batches.feature`: "A value problem of a component the batch
     did not write keeps its own location".
 - **A caller that must know which references of a stored version name nothing asks the
-  warehouse, never a parsed network** (`NetworkWarehouse.list_unresolved_references` and
-  `list_referrers`, designed in
+  warehouse, never a parsed network** (`NetworkWarehouse.list_unresolved_references`,
+  designed in
   `docs/specs/2026-11-26-reference-checks-in-the-warehouse-design.md`). The warehouse holds
   no framework, so the caller passes the rules with the question
   (`NetworkModel.build_reference_rules`). Every backend's answer equals the model layer's,

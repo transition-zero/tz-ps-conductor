@@ -709,3 +709,22 @@ def test_a_write_whose_version_another_write_replaced_is_a_conflict(project: Pro
         return
     with pytest.raises(VersionConflictError):
         _save(network)
+
+
+def test_a_target_type_of_only_spaces_is_unresolved_and_asks_storage_nothing(
+    project: Project,
+) -> None:
+    """A Shape's ``component`` field holds whatever text a caller wrote, and PyPSA accepts
+    spaces. No component holds a blank type, so the reference stays unresolved; a read of a
+    selection of that type would refuse the name."""
+    # Arrange
+    whole = project.get_network_without_series_values("baseline")
+    whole.add_component("Shape", "blank_shape", component=" ", idx="zone_1")
+    whole.save(title="a shape naming a blank type")
+    network = project.get_components_to_edit("baseline", "Shape", ["blank_shape"])
+
+    # Act
+    unresolved = network.list_unresolved_references()
+
+    # Assert
+    assert [each.location for each in unresolved] == ["Shape.blank_shape.idx"]

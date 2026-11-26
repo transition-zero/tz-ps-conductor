@@ -88,22 +88,26 @@ def _iterate_named_references(
 def _iterate_grown_attributes(
     body: Mapping[str, Any], rules: ComponentReferenceRules, held: str
 ) -> Iterator[tuple[str, ComponentReferenceRule]]:
-    """Each attribute of ``body`` that a port family of its type grows, with the first
-    family whose pattern matches it.
+    """Each attribute of ``body`` that a port family of its type grows, with that family's
+    rule.
 
-    An attribute the type declares is not one of these, and neither is a second family that
-    also matches: ``ComponentType.find_reference`` answers the declared field first and then
-    the first matching family.
+    The first family whose pattern matches owns the attribute, whether or not it names a
+    component, and an attribute the type declares is grown by none:
+    ``ComponentType.find_reference`` answers the declared field first, then the first
+    matching family, then that family's own reference.
     """
-    grown = [rule for rule in rules.grown if rule.referrer_key == held]
-    if not grown:
+    families = sorted(
+        (family.position, family) for family in rules.families if family.referrer_key == held
+    )
+    if not families:
         return
     for attribute in body:
         if (held, attribute) in rules.declared:
             continue
-        for rule in grown:
-            if _build_pattern(rule.attribute).fullmatch(attribute):
-                yield attribute, rule
+        for _, family in families:
+            if _build_pattern(family.pattern).fullmatch(attribute):
+                if family.rule_index is not None:
+                    yield attribute, rules.grown[family.rule_index]
                 break
 
 

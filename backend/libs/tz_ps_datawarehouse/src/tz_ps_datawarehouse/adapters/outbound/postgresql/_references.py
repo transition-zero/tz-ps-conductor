@@ -34,7 +34,13 @@ caller's component name into SQL text.
 
 
 _WHITESPACE = " \t\n\r\x0b\x0c"
-"""What Python's ``str.strip`` removes, which ``normalise_type_name`` calls."""
+"""The ASCII whitespace ``str.strip`` removes.
+
+``str.strip`` removes every Unicode space as well, and PostgreSQL's ``lower`` differs from
+Python's for a few letters, so a type name holding either is matched here and not there. A
+framework declares its type names, and `PortFamily.pattern` already requires a pattern that
+reads the same in Python and in ECMAScript, so neither reaches a stored network.
+"""
 
 
 def _normalise(column: Any) -> Any:
@@ -92,62 +98,115 @@ def build_grown_unresolved_query(
     """The attributes a port family grows, matched by the family's pattern, because the name
     it grows is not declared.
 
-    An attribute the type declares is left out, and where two families match one attribute
-    only the first answers, as ``ComponentType.find_reference`` does.
+    Two statements, because SQL filters before it reduces: the inner one chooses the family
+    that owns each attribute, and the outer one reads that family's rule. One statement
+    would let a later family answer an attribute whose first family the strength filter or
+    the anti-join had already removed, where the model layer reads the first family and
+    nothing else.
     """
-    in_values = _build_values_in_version(lineage)
+    chosen = _build_chosen_family_query(lineage, rules).subquery("chosen_family")
     rows = list(iterate_rule_rows(rules.grown))
     held = _build_rule_table(rows)
-    statement = _build_unresolved_query(
-        lineage,
-        in_values,
-        held,
-        rows,
-        rules.catalogue,
-        lambda values_in_version, held: values_in_version.c.attribute.op("~")(held.c.attribute),
-        _list_wanted_indexes(rules.grown, strength),
+    targets = _build_target_table(rows)
+    in_components = build_rows_in_version_query(COMPONENTS, lineage).subquery(
+        "components_in_version"
+    )
+    names_a_component = (
+        select(literal_column("1"))
+        .select_from(targets)
+        .join(in_components, _normalise(in_components.c.component_type) == targets.c.target_key)
+        .where(
+            targets.c.rule_index == held.c.rule_index,
+            in_components.c.name == chosen.c.text_value,
+        )
+        .exists()
+    )
+    statement = (
+        select(
+            chosen.c.component_type,
+            chosen.c.component_name,
+            chosen.c.attribute,
+            chosen.c.text_value,
+            held.c.rule_index,
+        )
+        # A family that names no component answers nothing, so its rows hold no rule.
+        .join(held, held.c.rule_index == chosen.c.rule_index)
+        .where(held.c.rule_index.in_(_list_wanted_indexes(rules.grown, strength)))
+        .where(~names_a_component)
+    )
+    if rules.catalogue:
+        statement = statement.where(
+            ~_build_catalogue_condition(chosen, held, targets, rules.catalogue)
+        )
+    return statement.distinct()
+
+
+def _build_chosen_family_query(lineage: Lineage, rules: ComponentReferenceRules) -> Select[Any]:
+    """For each attribute a port family grows, the pattern of the first family that matches
+    it, whether or not that family names a component.
+
+    An attribute the type declares is grown by no family, as
+    ``ComponentType.find_reference`` reads the declared field first.
+    """
+    in_values = _build_values_in_version(lineage)
+    families = values(
+        column("referrer_key", Text),
+        column("position", Integer),
+        column("pattern", Text),
+        column("rule_index", Integer),
+        name="port_families",
+    ).data([tuple(family) for family in sorted(rules.families)])
+    statement = (
+        select(
+            in_values.c.component_type,
+            in_values.c.component_name,
+            in_values.c.attribute,
+            in_values.c.text_value,
+            families.c.rule_index,
+        )
+        .join(
+            families,
+            (families.c.referrer_key == _normalise(in_values.c.component_type))
+            & _build_pattern_condition(in_values, families.c.pattern),
+        )
+        .distinct(in_values.c.component_type, in_values.c.component_name, in_values.c.attribute)
+        .order_by(
+            in_values.c.component_type,
+            in_values.c.component_name,
+            in_values.c.attribute,
+            families.c.position,
+        )
     )
     overlapping = _list_declared_matches(rules)
     if overlapping:
-        statement = statement.where(~_build_declared_condition(in_values, held, overlapping))
-    return statement.distinct(
-        in_values.c.component_type, in_values.c.component_name, in_values.c.attribute
-    ).order_by(
-        in_values.c.component_type,
-        in_values.c.component_name,
-        in_values.c.attribute,
-        literal_column("rule_index"),
-    )
+        statement = statement.where(~_build_declared_condition(in_values, overlapping))
+    return statement
 
 
-def _list_declared_matches(rules: ComponentReferenceRules) -> list[tuple[int, str]]:
-    """Each rule and attribute where a port family's pattern matches an attribute the type
-    declares.
-
-    The model layer answers such an attribute from the declared field, so no pattern may
-    reach it. Usually empty: a framework writes its patterns to miss the fields it declares.
-    """
+def _list_declared_matches(rules: ComponentReferenceRules) -> list[tuple[str, str]]:
+    """Each type and attribute where a port family's pattern matches an attribute that type
+    declares. The model layer answers such an attribute from the declared field, so no
+    pattern may reach it. Usually empty: a framework writes its patterns to miss the fields
+    it declares."""
     return sorted(
         {
-            (rule_index, attribute)
-            for rule_index, rule in enumerate(rules.grown)
+            (referrer_key, attribute)
+            for family in rules.families
             for referrer_key, attribute in rules.declared
-            if referrer_key == rule.referrer_key and re.fullmatch(rule.attribute, attribute)
+            if referrer_key == family.referrer_key and re.fullmatch(family.pattern, attribute)
         }
     )
 
 
-def _build_declared_condition(
-    in_values: Any, held: Any, overlapping: Sequence[tuple[int, str]]
-) -> Any:
+def _build_declared_condition(in_values: Any, overlapping: Sequence[tuple[str, str]]) -> Any:
     declared = values(
-        column("rule_index", Integer), column("attribute", Text), name="declared_attributes"
+        column("referrer_key", Text), column("attribute", Text), name="declared_attributes"
     ).data(list(overlapping))
     return (
         select(literal_column("1"))
         .select_from(declared)
         .where(
-            declared.c.rule_index == held.c.rule_index,
+            declared.c.referrer_key == _normalise(in_values.c.component_type),
             declared.c.attribute == in_values.c.attribute,
         )
         .exists()
@@ -319,6 +378,16 @@ def _build_target_table(rows: Sequence[RuleRow]) -> Any:
         column("target_key", Text),
         name="reference_targets",
     ).data(sorted({(row.rule_index, row.target_key) for row in rows}))
+
+
+def _build_pattern_condition(in_values: Any, pattern: Any) -> Any:
+    """A port family's pattern, anchored: PostgreSQL's ``~`` matches a substring where
+    Python's ``fullmatch`` matches the whole attribute.
+
+    ``concat`` rather than ``||``, which shares a precedence class with ``~``: written with
+    ``||`` the match binds first and the whole expression reads as text.
+    """
+    return in_values.c.attribute.op("~", is_comparison=True)(func.concat("^(?:", pattern, ")$"))
 
 
 def _build_referrer_condition(in_values: Any, held: Any) -> Any:
