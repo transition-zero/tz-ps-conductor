@@ -56,14 +56,9 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 
-// Only the server's cap steps a chart's resolution down, so a test lowers it.
-const answerCap = vi.hoisted(() => ({ numbers: 200_000 }));
-vi.mock("@/features/visualisation/constants", async (importOriginal) => ({
-	...(await importOriginal<object>()),
-	get MAX_ANSWER_NUMBERS() {
-		return answerCap.numbers;
-	},
-}));
+// The most positions over time the server answers; only its refusal steps a
+// chart's resolution down.
+let answerCap = Number.POSITIVE_INFINITY;
 
 const PAGE = "/projects/gb/networks/zonal/visualisation";
 const LABELS = HOURS.snapshots.map(({ label }) => label);
@@ -300,7 +295,7 @@ function card(title: string | RegExp) {
 }
 
 beforeEach(() => {
-	answerCap.numbers = 200_000;
+	answerCap = Number.POSITIVE_INFINITY;
 	useChartLists.setState(useChartLists.getInitialState(), true);
 	current = getGetNetworkResponseMock({
 		project: "gb",
@@ -414,6 +409,14 @@ beforeEach(() => {
 			const body = (await request.clone().json()) as ValueQuery;
 			const version = new URL(request.url).searchParams.get("version");
 			bodies.push({ body, version });
+			if (
+				(body.time?.bucket_starts?.length ?? body.time?.limit ?? 0) > answerCap
+			)
+				throw problem(
+					422,
+					"/problems/query-too-large",
+					"This formula reads too many values.",
+				);
 			const result = await respond(body);
 			return version === null ? result : { ...result, version_id: version };
 		}),
@@ -882,7 +885,7 @@ test("a chart over time asks for its window in buckets that fit the card", async
 	]);
 });
 
-test("a stacked, coloured, faceted chart steps down to ask for no more numbers than one answer may hold", async () => {
+test("a chart over time asks as modelled first, and steps down only once the server refuses it", async () => {
 	// Arrange
 	current = {
 		...current,
@@ -890,7 +893,7 @@ test("a stacked, coloured, faceted chart steps down to ask for no more numbers t
 			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
 		),
 	};
-	cardWidth = 1000;
+	answerCap = 100;
 	const [chart] = DEFAULT_CHARTS.filter(({ id }) => id === "availability");
 	useChartLists.setState({
 		lists: {
@@ -899,8 +902,6 @@ test("a stacked, coloured, faceted chart steps down to ask for no more numbers t
 					{
 						...(chart as ChartSettings),
 						type: "stacked-area",
-						aggregate: "sum",
-						facet: "bus",
 						resolution: "as-modelled",
 					},
 				],
@@ -910,13 +911,16 @@ test("a stacked, coloured, faceted chart steps down to ask for no more numbers t
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
-	await waitFor(() => expect(sent("Generator.p_max_pu")).not.toEqual([]));
 
 	// Assert
-	for (const { body } of sent("Generator.p_max_pu")) {
-		const points = body.time?.bucket_starts?.length ?? body.time?.limit ?? 0;
-		expect(13 * 12 * 2 * points).toBeLessThanOrEqual(200_000);
-	}
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_max_pu").map(
+				({ body }) => body.time?.bucket_starts?.length ?? body.time?.limit,
+			),
+		).toEqual([720, 30]),
+	);
+	expect(screen.queryByText("Too much data")).toBeNull();
 });
 
 test("a chart over time whose labels are not dates captions the resolution it was answered at", async () => {
@@ -1062,7 +1066,7 @@ test("a window change sends one request after the pause, and keeps the old chart
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	answerCap.numbers = 13 * 40;
+	answerCap = 40;
 	let release = () => {};
 	respond = async (body) => {
 		if (body.time?.offset === 2)
@@ -1116,7 +1120,7 @@ test("a failed zoom keeps the chart, and after Try again Reset zoom returns to t
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	answerCap.numbers = 13 * 40;
+	answerCap = 40;
 	let failures = 1;
 	respond = (body) => {
 		if (body.time?.offset === 2 && failures-- > 0)
@@ -1175,7 +1179,7 @@ test("a window is checked against the answer it holds, not one shown while anoth
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	answerCap.numbers = 13 * 40;
+	answerCap = 40;
 	let release = () => {};
 	respond = async (body) => {
 		if (body.time?.offset === 24)
@@ -1758,7 +1762,7 @@ test("a Customise change in full view starts the card in the list over", async (
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	answerCap.numbers = 13 * 40;
+	answerCap = 40;
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Nodal prices over time by bus");
 	await within(chart).findByRole("img", {
@@ -1853,7 +1857,7 @@ test("a zoom the drawn answer covers keeps the table at the drawn resolution whi
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	answerCap.numbers = 13 * 40;
+	answerCap = 40;
 	let release = () => {};
 	respond = async (body) => {
 		if (body.time?.offset === 2)

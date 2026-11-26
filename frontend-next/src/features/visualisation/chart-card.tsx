@@ -31,7 +31,6 @@ import {
 	FOLDED_CARD,
 	HEADER_LABEL,
 	HEADER_TOGGLE,
-	MAX_ANSWER_NUMBERS,
 	NARROW_CARD,
 	X_LIMIT,
 	ZOOM_PAUSE,
@@ -91,13 +90,13 @@ const FULL_CHROME = 230;
 // What a narrow card moves into its menu.
 const MOVED = "@max-md:hidden";
 
-// The series an answer to the query can hold: each limited key's groups, Other
-// included, and each sign apart when split.
-const seriesOf = ({ limits, split_by_sign }: ValueQuery) =>
-	Object.values(limits ?? {}).reduce(
-		(count, { count: kept, other }) => count * (kept + (other ? 1 : 0)),
-		split_by_sign ? 2 : 1,
-	);
+// The positions over time a request the server refused as too large asked for.
+const refusedPositions = (error: unknown, sent: ValueQuery) =>
+	sent.time && problemOf(error)?.type === "/problems/query-too-large"
+		? (sent.time.bucket_starts?.length ??
+			sent.time.limit ??
+			Number.POSITIVE_INFINITY)
+		: Number.POSITIVE_INFINITY;
 
 // The request but its window, and the resolution: two answers to it draw the same chart.
 const chartOf = ({ time: _, ...rest }: ValueQuery, resolution: string) =>
@@ -191,10 +190,11 @@ export function ChartCard({
 	const ready =
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
-	// A resolution steps down where every series at it would overflow one answer.
-	const points = Math.floor(
-		MAX_ANSWER_NUMBERS / seriesOf(valueQuery(settings, undefined, panels)),
-	);
+	// A resolution steps down only once the server refuses it: the series an answer
+	// holds are known only to the server.
+	const shape = JSON.stringify(valueQuery(settings, undefined, panels));
+	const [cap, setCap] = useState<{ shape: string; points: number }>();
+	const points = cap?.shape === shape ? cap.points : Number.POSITIVE_INFINITY;
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			settings,
@@ -228,6 +228,13 @@ export function ChartCard({
 	const wholeBy = useRef<ValueQuery>(undefined);
 	if (whole.data !== undefined && !whole.isPlaceholderData)
 		wholeBy.current = wholeRequest;
+	const refused = Math.min(
+		refusedPositions(query.error, asking),
+		refusedPositions(whole.error, wholeRequest),
+	);
+	// Set while rendering, so the refusal never shows before the coarser request.
+	if (Number.isFinite(refused) && refused <= points)
+		setCap({ shape, points: refused - 1 });
 	const wholeDrawn =
 		wholeBy.current &&
 		chartOf(wholeBy.current, settings.resolution) ===

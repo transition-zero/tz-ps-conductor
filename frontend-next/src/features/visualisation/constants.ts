@@ -297,6 +297,3 @@ export const DEFAULT_CHARTS: readonly (ChartSettings & { value: Formula })[] =
 		...preset,
 		width: preset.x === "time" ? "full" : "half",
 	}));
-
-// The server refuses an answer of more numbers than this.
-export const MAX_ANSWER_NUMBERS = 200_000;
