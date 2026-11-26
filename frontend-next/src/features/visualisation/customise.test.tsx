@@ -307,7 +307,7 @@ beforeEach(() => {
 		class {
 			constructor(public callback: ResizeObserverCallback) {}
 			observe(target: Element) {
-				if (target.matches('[data-slot="chart-card-body"]'))
+				if (target.matches('[data-slot="chart-card"]'))
 					this.callback(
 						[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
 						this as unknown as ResizeObserver,
@@ -1848,7 +1848,7 @@ async function apply(popover: HTMLElement, expression: string) {
 	await userEvent.click(button);
 }
 
-test("Write a formula… at the foot of the Value list opens an empty expression under it, in Customise", async () => {
+test("Write a formula… at the foot of the Value list opens an empty expression in the drawer", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 
@@ -1861,7 +1861,7 @@ test("Write a formula… at the foot of the Value list opens an empty expression
 	).toHaveValue("");
 });
 
-test("Edit formula on the formula line opens the card's formula under the Value list", async () => {
+test("Edit formula under the Value list opens the card's formula in the formula view", async () => {
 	// Arrange
 	solved();
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1873,9 +1873,9 @@ test("Edit formula on the formula line opens the card's formula under the Value 
 	);
 
 	// Assert
-	const panel = popover;
+	expect(screen.getByRole("dialog", { name: "Edit formula" })).toBe(popover);
 	expect(
-		within(panel).getByRole("textbox", { name: "Expression" }),
+		within(popover).getByRole("textbox", { name: "Expression" }),
 	).toHaveValue("curtailment(Generator)");
 });
 
@@ -2119,6 +2119,7 @@ test("on an earlier version the Value list offers no Write a formula…, and Vie
 	);
 
 	// Assert
+	expect(screen.getByRole("dialog", { name: "View formula" })).toBe(popover);
 	expect(
 		within(popover).getByRole("textbox", { name: "Expression" }),
 	).toHaveAttribute("readonly");
@@ -2260,21 +2261,70 @@ test("a formula over several lines keeps its line breaks in the editor, and an u
 	).toBe(multiline);
 });
 
-test("writing a formula keeps Customise open, with the Value list closed and the expression focused", async () => {
+test("Write a formula… swaps the drawer to the formula view, with the expression focused and no other option", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
-	const popover = await writeFormula("Installed capacity by carrier");
+	const drawer = await writeFormula("Installed capacity by carrier");
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(popover);
+	expect(screen.getByRole("dialog", { name: "Write a formula" })).toBe(drawer);
 	expect(screen.queryByRole("listbox")).toBeNull();
+	expect(within(drawer).queryByLabelText("Value")).toBeNull();
+	expect(
+		within(drawer).getByRole("button", { name: "Back to Customise" }),
+	).toBeTruthy();
 	await waitFor(() =>
 		expect(
-			within(popover).getByRole("textbox", { name: "Expression" }),
+			within(drawer).getByRole("textbox", { name: "Expression" }),
 		).toHaveFocus(),
 	);
+});
+
+test("Back discards the formula and returns to the form, focusing the Value list", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(drawer).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 3",
+	);
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Back to Customise" }),
+	);
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(drawer);
+	expect(
+		within(drawer).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	await waitFor(() =>
+		expect(within(drawer).getByLabelText("Value")).toHaveFocus(),
+	);
+	expect(sent("Generator.p_nom * 3")).toEqual([]);
+});
+
+test("Apply returns to the form, focuses the Value list and tints its row", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Dispatch over time by carrier");
+
+	// Act
+	await apply(drawer, "Generator.p_nom * 2");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(drawer);
+	const value = within(drawer).getByLabelText("Value");
+	await waitFor(() => expect(value).toHaveFocus());
+	expect(value.closest(".bg-brand-soft")).not.toBeNull();
+	expect(within(drawer).getByTitle("Generator.p_nom * 2")).toBeVisible();
+	expect(
+		within(drawer).getByRole("button", { name: "Edit formula" }),
+	).toBeTruthy();
 });
 
 test("a formula the server's check finds an error in keeps Apply off and says what is wrong", async () => {
@@ -2379,7 +2429,7 @@ test("a check that fails says why and keeps Apply off", async () => {
 	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
 });
 
-test("Escape in the formula closes only the formula", async () => {
+test("Escape in the formula view returns to the form, not out of Customise", async () => {
 	// Arrange
 	solved();
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2401,25 +2451,6 @@ test("Escape in the formula closes only the formula", async () => {
 			within(popover).getByRole("button", { name: "Edit formula" }),
 		).toHaveFocus(),
 	);
-});
-
-test("picking another value closes an open formula", async () => {
-	// Arrange
-	solved();
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Curtailment by carrier");
-	await userEvent.click(
-		within(popover).getByRole("button", { name: "Edit formula" }),
-	);
-
-	// Act
-	await userEvent.click(within(popover).getByLabelText("Value"));
-	await pick(/Capacity \(p_nom\)/);
-
-	// Assert
-	expect(
-		within(popover).queryByRole("textbox", { name: "Expression" }),
-	).toBeNull();
 });
 
 test("Customise with a formula open has no accessibility violations", async () => {
@@ -2448,6 +2479,9 @@ test("a second Write a formula… in a row starts from an empty box again", asyn
 	);
 
 	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Back to Customise" }),
+	);
 	await userEvent.click(within(popover).getByLabelText("Value"));
 	await userEvent.click(
 		await screen.findByRole("button", { name: /Write a formula…/ }),
@@ -2468,48 +2502,15 @@ test("Apply stays off in a new formula until something is written", async () => 
 	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
 });
 
-test("Reset to preset drops an open formula", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Installed capacity by carrier");
-	await choose(popover, "Aggregation", "Average");
-	await userEvent.click(within(popover).getByLabelText("Value"));
-	await userEvent.click(
-		await screen.findByRole("button", { name: /Write a formula…/ }),
-	);
-	await userEvent.type(
-		within(popover).getByRole("textbox", { name: "Expression" }),
-		"Generator.p_nom",
-	);
-
+test("the formula view's footer holds Cancel and Apply alone", async () => {
 	// Act
-	await userEvent.click(
-		within(popover).getByRole("button", { name: "Reset to preset" }),
-	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Installed capacity by carrier");
 
 	// Assert
 	expect(
-		within(popover).queryByRole("textbox", { name: "Expression" }),
+		within(drawer).queryByRole("button", { name: "Reset to preset" }),
 	).toBeNull();
-});
-
-test("changing Component drops an open formula and leaves the focus on Component", async () => {
-	// Arrange
-	solved();
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Curtailment by carrier");
-	await userEvent.click(
-		within(popover).getByRole("button", { name: "Edit formula" }),
-	);
-
-	// Act
-	await choose(popover, "Component", "Lines");
-
-	// Assert
-	expect(
-		within(popover).queryByRole("textbox", { name: "Expression" }),
-	).toBeNull();
-	await waitFor(() =>
-		expect(within(popover).getByLabelText("Component")).toHaveFocus(),
-	);
+	expect(within(drawer).getByRole("button", { name: "Cancel" })).toBeTruthy();
+	expect(within(drawer).getByRole("button", { name: "Apply" })).toBeTruthy();
 });

@@ -100,10 +100,11 @@ So time is acceptable and memory is the cost. A formula over every generator for
 - **Caption** under the chart: the method in words ("Sum of p across components, daily"). A formula that is not one plain reference prints after an ƒ, on one line and whole on hover.
 - **⋯ menu:** Half width or Full width, Move up, Move down, Duplicate, Reset to preset (on a changed default), Remove.
 - **Show data** opens a table under the chart in the same card. **Full view** fills the window with one card.
+- **The header folds by the card's own width,** a container query on the card, never the viewport or the card's grid span. From 640px Customise and Show data carry their labels. From 420px to 639px they are icons with a tooltip, and the changed-from-preset dot sits on the Customise icon's corner ("Customise · changed from preset"). Below 420px the component's name and count leave the header, its glyph's tooltip gives them, and Show data and Full view move to the top of the ⋯ menu. The title truncates last, whole on hover.
 
 ### Customise
 
-One popover anchored to the Customise button. Every change applies at once.
+A drawer on the right, 426px wide and not modal, so the chart stays in view and redraws as an option changes. Every change applies at once; there is no Done. The footer holds Reset to preset on a default chart. The drawer closes on ✕, Escape, the card's Customise or a click outside it.
 
 | Option | Choices |
 | --- | --- |
@@ -116,7 +117,7 @@ One popover anchored to the Customise button. Every change applies at once.
 | Time resolution | As modelled (the default), Daily, Weekly, Monthly where the window allows |
 | Chart type | Bar, Column, Stacked column, Pie, Line, Area, Stacked area, Stacked line |
 
-Every entry in the Value list is a formula underneath: picking Capacity on Generators sends `Generator.p_nom`. **Write a formula…** and **Edit formula** open the expression editor under the Value list, in Customise, checked by the server as it is typed, with Apply and Cancel. A written formula is named by its expression and takes the unit the server answers; a reduction over time is written in the expression, as `mean(Generator.p, over=time)`.
+Every entry in the Value list is a formula underneath: picking Capacity on Generators sends `Generator.p_nom`. **Write a formula…** at the foot of the Value list, and **Edit formula** under the Value once a formula is the value, swap the drawer's body to a formula view in the same drawer: a back button, "Write a formula" or "Edit formula", and ✕; the expression editor, focused, checked by the server as it is typed, with its problems, At the cursor and Matches below it; and a pinned footer with Cancel and Apply. Apply is enabled only when the check is current and holds no error, a results refusal on an unsolved version included. It returns to the form, focuses the Value and tints its row for about a second. Back, Cancel and Escape return without changes. On an earlier version the view is "View formula", read-only, with no footer. A written formula is named by its expression and takes the unit the server answers; a reduction over time is written in the expression, as `mean(Generator.p, over=time)`. Applying keeps the options the formula still offers and resets the rest.
 
 <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/phase-1/value-list.png?raw=true" alt="Mock-up: the Value list and the request" width="420">
 

@@ -1755,6 +1755,10 @@ msgid "Back"
 msgstr "Back"
 
 #: src/features/visualisation/customise.tsx
+msgid "Back to Customise"
+msgstr "Back to Customise"
+
+#: src/features/visualisation/customise.tsx
 msgid "Bar"
 msgstr "Bar"
 
@@ -2639,6 +2643,10 @@ msgstr "Custom statistics"
 #: src/features/visualisation/customise.tsx
 msgid "Customise"
 msgstr "Customise"
+
+#: src/features/visualisation/customise.tsx
+msgid "Customise · changed from preset"
+msgstr "Customise · changed from preset"
 
 #: src/features/visualisation/customise.tsx
 msgid "Customise, changed from its preset"
@@ -7136,6 +7144,10 @@ msgstr "Workspace"
 #: src/features/solve/solver-log.tsx
 msgid "Wrap lines"
 msgstr "Wrap lines"
+
+#: src/features/visualisation/customise.tsx
+msgid "Write a formula"
+msgstr "Write a formula"
 
 #: src/features/visualisation/customise.tsx
 msgid "Write a formula…"

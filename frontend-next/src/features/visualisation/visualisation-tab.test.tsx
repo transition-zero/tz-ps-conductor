@@ -291,6 +291,7 @@ function windowsSent(expression: string) {
 function titles() {
 	return screen
 		.getAllByRole("heading", { level: 2 })
+		.filter((heading) => !heading.closest('[role="dialog"]'))
 		.map((heading) => heading.textContent);
 }
 
@@ -344,7 +345,7 @@ beforeEach(() => {
 			constructor(public callback: ResizeObserverCallback) {}
 			observe(target: Element) {
 				resizers.push({ callback: this.callback, target });
-				if (target.matches('[data-slot="chart-card-body"]'))
+				if (target.matches('[data-slot="chart-card"]'))
 					this.callback(
 						[
 							{
@@ -2713,4 +2714,100 @@ test("in full view the page scrolls Show data's table, which has no height of it
 	expect(table.closest('[data-slot="scroll-area-viewport"]')).not.toHaveClass(
 		"max-h-90",
 	);
+});
+
+test("a card under 420px wide moves Show data and Full view into its menu, and its glyph names the type and count", async () => {
+	// Arrange
+	cardWidth = 400;
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+
+	// Act
+	await user.click(
+		within(await cardMenu("Installed capacity by carrier")).getByRole(
+			"menuitem",
+			{ name: "Show data" },
+		),
+	);
+
+	// Assert
+	expect(await within(chart).findByRole("table")).toBeTruthy();
+	expect(
+		within(await cardMenu("Installed capacity by carrier")).getByRole(
+			"menuitem",
+			{ name: "Full view" },
+		),
+	).toBeVisible();
+	await user.keyboard("{Escape}");
+	await user.hover(
+		chart.querySelector("header [data-slot=tooltip-trigger]") as Element,
+	);
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Generators · 1,423"),
+	);
+});
+
+test("a card 420px wide or more keeps Show data and Full view in its header, not its menu", async () => {
+	// Arrange
+	cardWidth = 420;
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const menu = await cardMenu("Installed capacity by carrier");
+
+	// Assert
+	expect(
+		within(menu).queryByRole("menuitem", { name: "Show data" }),
+	).toBeNull();
+	expect(
+		within(menu).queryByRole("menuitem", { name: "Full view" }),
+	).toBeNull();
+});
+
+test("a card under 640px wide names its icon-only Customise in a tooltip, with its change from the preset", async () => {
+	// Arrange
+	cardWidth = 600;
+	const [chart] = DEFAULT_CHARTS.filter(
+		({ id }) => id === "installed-capacity",
+	);
+	useChartLists.setState({
+		lists: {
+			gb: { zonal: [{ ...(chart as ChartSettings), aggregate: "mean" }] },
+		},
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const customise = await screen.findByRole("button", {
+		name: "Customise, changed from its preset",
+	});
+
+	// Act
+	await user.hover(customise);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Customise · changed from preset"),
+	);
+});
+
+test("a card 640px wide or more gives its labelled Customise no tooltip", async () => {
+	// Arrange
+	cardWidth = 640;
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const customise = within(
+		await card("Installed capacity by carrier"),
+	).getByRole("button", { name: "Customise" });
+
+	// Act
+	await user.hover(customise);
+
+	// Assert
+	await settle();
+	expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
 });

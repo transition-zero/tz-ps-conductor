@@ -28,8 +28,11 @@ import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { ChartData } from "@/features/visualisation/chart-data";
 import {
 	FACET_LIMIT,
+	FOLDED_CARD,
+	HEADER_LABEL,
 	HEADER_TOGGLE,
 	MAX_ANSWER_NUMBERS,
+	NARROW_CARD,
 	X_LIMIT,
 	ZOOM_PAUSE,
 } from "@/features/visualisation/constants";
@@ -56,6 +59,7 @@ import {
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import {
@@ -65,6 +69,7 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/ui/dialog";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu";
 import {
 	Maximize2Icon,
 	Minimize2Icon,
@@ -73,6 +78,7 @@ import {
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 // A horizontal bar chart grows by this much a row, and scrolls past MAX_HEIGHT in the list.
 const ROW_HEIGHT = 18;
@@ -82,6 +88,10 @@ const FULL_PANEL_HEIGHT = 240;
 // shortcut: room under a full view's plot for its header, legend, overview strip and
 // caption, fixed; measure the chart's own parts if a wrapped legend pushes the strip off.
 const FULL_CHROME = 230;
+// Screen readers keep the component's name and count where a narrow card hides them.
+const NARROW_HIDDEN = "@max-[26.25rem]:sr-only";
+// What a narrow card moves into its menu.
+const MOVED = "@max-[26.25rem]:hidden";
 
 // The series an answer to the query can hold: each limited key's groups, Other
 // included, and each sign apart when split.
@@ -116,7 +126,8 @@ export interface ChartCardProps {
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 	catalogue: CustomiseCatalogue;
 	handle?: ReactNode;
-	menu?: (onReset: () => void) => ReactNode;
+	/** The card's menu, given Reset to preset and the header's actions a narrow card moves into it. */
+	menu?: (onReset: () => void, moved: ReactNode) => ReactNode;
 	defaultOpen?: boolean;
 	/** The height a full view gives the card; left out, the card sits in the list. */
 	fullHeight?: number;
@@ -146,16 +157,27 @@ export function ChartCard({
 	const period = network.timesteps ?? [];
 	const overTime = settings.x === "time";
 	const [cardRef, near] = useNearViewport<HTMLElement>();
-	const [body, setBody] = useState<HTMLDivElement | null>(null);
+	const [card, setCard] = useState<HTMLElement | null>(null);
+	const ref = useCallback(
+		(node: HTMLElement | null) => {
+			cardRef(node);
+			setCard(node);
+		},
+		[cardRef],
+	);
 	const [width, setWidth] = useState(0);
 	useLayoutEffect(() => {
-		if (body === null) return;
+		if (card === null) return;
 		const observer = new ResizeObserver(([entry]) => {
 			if (entry) setWidth(entry.contentRect.width);
 		});
-		observer.observe(body);
+		observer.observe(card);
 		return () => observer.disconnect();
-	}, [body]);
+	}, [card]);
+	const folded = width < FOLDED_CARD;
+	// The full view's card has no menu to take Show data, so it keeps it in the header.
+	const narrow = width < NARROW_CARD && menu !== undefined;
+	const [fullView, setFullView] = useState(false);
 
 	const [asked, setAsked] = useState<ChartWindow | null>(null);
 	const [shown, setShown] = useState<ChartWindow | null>(null);
@@ -417,25 +439,49 @@ export function ChartCard({
 			)}
 		</div>
 	);
+	const typeName = componentType && typeLabel(componentType.url_token);
+	const glyph = componentType && (
+		<ComponentGlyph glyph={componentType.display.glyph} />
+	);
+	const dataDisabled = settings.value === null || noSnapshots;
 	return (
 		<section
-			ref={cardRef}
+			ref={ref}
+			data-slot="chart-card"
 			aria-labelledby={titleId}
 			className="@container flex min-w-0 flex-col rounded-lg border bg-card"
 		>
-			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm @max-lg:flex-wrap">
+			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
 				{handle}
 				{several ? (
 					<span className="shrink-0 font-medium">{t`Several types`}</span>
 				) : (
 					componentType && (
 						<>
-							<ComponentGlyph glyph={componentType.display.glyph} />
-							<span className="shrink-0 font-medium">
-								{typeLabel(componentType.url_token)}
+							{narrow ? (
+								<Tooltip>
+									<TooltipTrigger render={<span className="flex shrink-0" />}>
+										{glyph}
+									</TooltipTrigger>
+									<TooltipContent>
+										{count === undefined
+											? typeName
+											: `${typeName} · ${i18n.number(count)}`}
+									</TooltipContent>
+								</Tooltip>
+							) : (
+								glyph
+							)}
+							<span className={cn("shrink-0 font-medium", NARROW_HIDDEN)}>
+								{typeName}
 							</span>
 							{count !== undefined && (
-								<span className="shrink-0 text-muted-foreground tabular-nums">
+								<span
+									className={cn(
+										"shrink-0 text-muted-foreground tabular-nums",
+										NARROW_HIDDEN,
+									)}
+								>
 									{i18n.number(count)}
 								</span>
 							)}
@@ -443,7 +489,10 @@ export function ChartCard({
 					)
 				)}
 				{(several || componentType) && (
-					<span aria-hidden className="text-muted-foreground">
+					<span
+						aria-hidden
+						className={cn("text-muted-foreground", !several && NARROW_HIDDEN)}
+					>
 						/
 					</span>
 				)}
@@ -457,7 +506,7 @@ export function ChartCard({
 				{settings.preset === null && settings.value === null && (
 					<Badge variant="secondary">{t`New`}</Badge>
 				)}
-				<div className="ms-auto flex shrink-0 items-center gap-3 @max-lg:w-full @max-lg:justify-end">
+				<div className="ms-auto flex shrink-0 items-center gap-3 @max-[40rem]:gap-1">
 					<Customise
 						settings={settings}
 						catalogue={catalogue}
@@ -472,18 +521,30 @@ export function ChartCard({
 						readOnly={!current}
 						defaultOpen={defaultOpen}
 						triggerRef={customiseRef}
+						folded={folded}
 					/>
-					<button
-						type="button"
-						className={HEADER_TOGGLE}
-						disabled={settings.value === null || noSnapshots}
-						aria-expanded={showData}
-						aria-controls={showData ? dataId : undefined}
-						onClick={() => setShowData(!showData)}
-					>
-						<Table2Icon />
-						{showData ? t`Hide data` : t`Show data`}
-					</button>
+					<Tooltip disabled={!folded}>
+						<TooltipTrigger
+							render={
+								<button
+									type="button"
+									className={cn(HEADER_TOGGLE, menu && MOVED)}
+									disabled={dataDisabled}
+									aria-expanded={showData}
+									aria-controls={showData ? dataId : undefined}
+									onClick={() => setShowData(!showData)}
+								/>
+							}
+						>
+							<Table2Icon />
+							<span className={HEADER_LABEL}>
+								{showData ? t`Hide data` : t`Show data`}
+							</span>
+						</TooltipTrigger>
+						<TooltipContent>
+							{showData ? t`Hide data` : t`Show data`}
+						</TooltipContent>
+					</Tooltip>
 					{fullHeight === undefined && (
 						<ChartCardFullView
 							project={project}
@@ -494,21 +555,32 @@ export function ChartCard({
 							carriers={carriers}
 							catalogue={catalogue}
 							onStartOver={startOver}
-							type={
-								several
-									? t`Several types`
-									: componentType && typeLabel(componentType.url_token)
-							}
+							open={fullView}
+							onOpenChange={setFullView}
+							className={menu && MOVED}
+							type={several ? t`Several types` : typeName}
 						/>
 					)}
-					{menu?.(onReset)}
+					{menu?.(
+						onReset,
+						narrow && (
+							<>
+								<DropdownMenuItem
+									disabled={dataDisabled}
+									onClick={() => setShowData(!showData)}
+								>
+									{showData ? t`Hide data` : t`Show data`}
+								</DropdownMenuItem>
+								<DropdownMenuItem onClick={() => setFullView(true)}>
+									{t`Full view`}
+								</DropdownMenuItem>
+								<DropdownMenuSeparator />
+							</>
+						),
+					)}
 				</div>
 			</header>
-			<div
-				ref={setBody}
-				data-slot="chart-card-body"
-				className="flex min-w-0 flex-col gap-2 p-4"
-			>
+			<div className="flex min-w-0 flex-col gap-2 p-4">
 				{chart ? (
 					<Chart
 						key={resets}
@@ -609,9 +681,15 @@ function ChartCardLoading({ title }: { title: string }) {
 // `settings` is the list card's, read from the store, so a change in full view shows in the list.
 function ChartCardFullView({
 	type,
+	open,
+	onOpenChange,
+	className,
 	...props
 }: Omit<ChartCardProps, "fullHeight" | "handle" | "defaultOpen" | "menu"> & {
 	type?: string;
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	className?: string;
 }) {
 	const { t, i18n } = useLingui();
 	const readOnly = useReadOnlyVersion();
@@ -627,10 +705,15 @@ function ChartCardFullView({
 	}, [area]);
 	const title = titleOf(i18n, props.settings);
 	return (
-		<Dialog>
+		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogTrigger
 				render={
-					<Button variant="ghost" size="icon-sm" aria-label={t`Full view`} />
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label={t`Full view`}
+						className={className}
+					/>
 				}
 			>
 				<Maximize2Icon />

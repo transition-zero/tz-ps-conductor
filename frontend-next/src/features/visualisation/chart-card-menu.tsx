@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ReactNode } from "react";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { Button } from "@/ui/button";
 import {
@@ -19,6 +20,8 @@ export interface ChartCardMenuProps {
 	onDuplicate: () => void;
 	onReset?: () => void;
 	onRemove: () => void;
+	// The header's actions a narrow card moves to the top of its menu.
+	moved?: ReactNode;
 }
 
 export function ChartCardMenu({
@@ -30,6 +33,7 @@ export function ChartCardMenu({
 	onDuplicate,
 	onReset,
 	onRemove,
+	moved,
 }: ChartCardMenuProps) {
 	const { t } = useLingui();
 	return (
@@ -46,6 +50,7 @@ export function ChartCardMenu({
 				<EllipsisIcon />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-50">
+				{moved}
 				<DropdownMenuItem
 					onClick={() => onWidth(width === "full" ? "half" : "full")}
 				>

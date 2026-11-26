@@ -31,7 +31,11 @@ import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { networkPreview } from "@/features/expressions/preview";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
-import { HEADER_TOGGLE } from "@/features/visualisation/constants";
+import {
+	APPLIED_TINT,
+	HEADER_LABEL,
+	HEADER_TOGGLE,
+} from "@/features/visualisation/constants";
 import { useFormulaCheck } from "@/features/visualisation/use-formula-check";
 import {
 	AGGREGATES,
@@ -50,6 +54,7 @@ import {
 	type ValueGroup,
 	valueChoices,
 } from "@/features/visualisation/utils";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	Combobox,
@@ -64,12 +69,23 @@ import {
 	ComboboxTrigger,
 } from "@/ui/combobox";
 import {
+	Drawer,
+	DrawerClose,
+	DrawerContent,
+	DrawerFooter,
+	DrawerHeader,
+	DrawerTitle,
+	DrawerTrigger,
+} from "@/ui/drawer";
+import {
 	AreaChart,
 	BarChart3,
 	BarChartHorizontal,
 	Blocks,
 	ChartColumnStacked,
 	ChartPie,
+	ChevronLeftIcon,
+	ChevronRightIcon,
 	Clock3,
 	CustomAxisIcon,
 	CustomSwatchesIcon,
@@ -79,9 +95,9 @@ import {
 	RotateCcw,
 	Sigma,
 	SlidersHorizontal,
+	XIcon,
 } from "@/ui/icons";
 import { Label } from "@/ui/label";
-import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
 import {
 	Select,
@@ -90,6 +106,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface CustomiseCatalogue {
 	types: readonly ComponentTypeSummary[];
@@ -112,6 +129,8 @@ export interface CustomiseProps {
 	readOnly?: boolean;
 	defaultOpen?: boolean;
 	triggerRef?: RefObject<HTMLButtonElement | null>;
+	// The card is too narrow for the trigger's label, so its tooltip names it.
+	folded?: boolean;
 }
 
 const NONE = "";
@@ -204,7 +223,7 @@ export function Customise(props: CustomiseProps) {
 			? t`Reads results; solve this version first.`
 			: undefined;
 	return (
-		<CustomisePopover
+		<CustomiseDrawer
 			{...props}
 			open={open}
 			onOpenChange={setOpen}
@@ -214,9 +233,10 @@ export function Customise(props: CustomiseProps) {
 	);
 }
 
-function CustomisePopover({
+function CustomiseDrawer({
 	open,
 	onOpenChange,
+	folded = false,
 	...props
 }: CustomiseOptionsProps & {
 	open: boolean;
@@ -225,28 +245,41 @@ function CustomisePopover({
 	const { t } = useLingui();
 	const customised = isCustomised(props.settings);
 	return (
-		<Popover open={open} onOpenChange={onOpenChange}>
-			<PopoverTrigger
-				ref={props.triggerRef}
-				aria-label={
-					customised ? t`Customise, changed from its preset` : undefined
-				}
-				className={HEADER_TOGGLE}
-			>
-				<SlidersHorizontal />
-				{t`Customise`}
-				{customised && (
-					<span aria-hidden className="size-1.5 rounded-full bg-primary" />
-				)}
-			</PopoverTrigger>
-			<PopoverContent
-				align="end"
-				className="w-100 max-w-(--available-width) gap-3 border-0 bg-card p-3"
-				aria-label={t`Customise`}
-			>
+		<Drawer
+			open={open}
+			onOpenChange={onOpenChange}
+			swipeDirection="right"
+			modal={false}
+		>
+			<Tooltip disabled={!folded}>
+				<TooltipTrigger
+					render={
+						<DrawerTrigger
+							ref={props.triggerRef}
+							aria-label={
+								customised ? t`Customise, changed from its preset` : undefined
+							}
+							className={HEADER_TOGGLE}
+						/>
+					}
+				>
+					<SlidersHorizontal />
+					<span className={HEADER_LABEL}>{t`Customise`}</span>
+					{customised && (
+						<span
+							aria-hidden
+							className="size-1.5 rounded-full bg-primary @max-[40rem]:absolute @max-[40rem]:end-0.5 @max-[40rem]:top-0.5 @max-[40rem]:ring-2 @max-[40rem]:ring-card"
+						/>
+					)}
+				</TooltipTrigger>
+				<TooltipContent>
+					{customised ? t`Customise · changed from preset` : t`Customise`}
+				</TooltipContent>
+			</Tooltip>
+			<DrawerContent>
 				<CustomiseOptions {...props} />
-			</PopoverContent>
-		</Popover>
+			</DrawerContent>
+		</Drawer>
 	);
 }
 
@@ -293,6 +326,13 @@ function CustomiseOptions({
 		closing.current = false;
 		document.getElementById(opener.current)?.focus();
 	}, [writing]);
+	// Apply tints the Value row for a moment, to show where the formula landed.
+	const [applied, setApplied] = useState(false);
+	useEffect(() => {
+		if (!applied) return;
+		const timer = setTimeout(() => setApplied(false), APPLIED_TINT);
+		return () => clearTimeout(timer);
+	}, [applied]);
 	const groupLabels = useGroupLabels();
 	const { value, x, colour, facet } = settings;
 	// A draft belongs to the value it opened on; another component or a reset drops it.
@@ -373,10 +413,37 @@ function CustomiseOptions({
 			valueChange(i18n, settings, catalogue.descriptions, solved, choice),
 		);
 
+	if (writing !== undefined)
+		return (
+			<CustomiseFormula
+				key={session}
+				network={network}
+				initial={writing}
+				refusal={refusal}
+				onApply={
+					onApplyFormula &&
+					((expression) => {
+						opener.current = `${id}-value`;
+						closeFormula();
+						if (expression !== writing) onApplyFormula(expression);
+						setApplied(true);
+					})
+				}
+				onClose={closeFormula}
+			/>
+		);
 	return (
 		<>
+			<DrawerHeader>
+				<DrawerTitle>{t`Customise`}</DrawerTitle>
+				<DrawerClose
+					render={<Button variant="ghost" size="icon" aria-label={t`Close`} />}
+				>
+					<XIcon />
+				</DrawerClose>
+			</DrawerHeader>
 			<ScrollArea className="min-h-0 flex-1">
-				<div className="flex flex-col gap-3">
+				<div className="flex flex-col gap-3.5 p-4">
 					<CustomiseSelect
 						id={`${id}-component`}
 						icon={<Blocks />}
@@ -402,7 +469,15 @@ function CustomiseOptions({
 							})
 						}
 					/>
-					<CustomiseOption id={`${id}-value`} icon={<Hash />} label={t`Value`}>
+					<CustomiseOption
+						id={`${id}-value`}
+						icon={<Hash />}
+						label={t`Value`}
+						className={cn(
+							"-mx-2 -my-1.5 rounded-lg px-2 py-1.5 transition-colors duration-300",
+							applied && "bg-brand-soft",
+						)}
+					>
 						<CustomiseValue
 							id={`${id}-value`}
 							choices={choices}
@@ -417,7 +492,19 @@ function CustomiseOptions({
 									{plainAttribute(value.expression) === undefined && (
 										<span className="text-primary italic">{FORMULA}</span>
 									)}
-									<span className="truncate">
+									<span
+										className={cn(
+											"truncate",
+											!current &&
+												plainAttribute(value.expression) === undefined &&
+												"font-mono text-xs",
+										)}
+										title={
+											plainAttribute(value.expression) === undefined
+												? value.expression
+												: undefined
+										}
+									>
 										{current?.label ?? nameOf(i18n, value)}
 									</span>
 									{(value.unit ?? current?.formula.unit ?? answer?.unit) && (
@@ -428,44 +515,20 @@ function CustomiseOptions({
 								</>
 							)}
 						</CustomiseValue>
-						{writing !== undefined ? (
-							<CustomiseFormula
-								key={session}
-								network={network}
-								initial={writing}
-								refusal={refusal}
-								onApply={
-									onApplyFormula &&
-									((expression) => {
-										closeFormula();
-										onApplyFormula(expression);
-									})
-								}
-								onClose={closeFormula}
-							/>
-						) : (
-							value &&
+						{value &&
 							(plainAttribute(value.expression) === undefined ||
 								authored(value)) && (
-								<div className="flex min-w-0 items-center gap-1">
-									<p
-										className="min-w-0 flex-1 truncate font-mono text-muted-foreground text-xs"
-										title={value.expression}
-									>
-										{value.expression}
-									</p>
-									<Button
-										variant="ghost"
-										size="xs"
-										className="shrink-0"
-										id={`${id}-edit`}
-										onClick={() => openFormula(value.expression, `${id}-edit`)}
-									>
-										{readOnly ? t`View formula` : t`Edit formula`}
-									</Button>
-								</div>
-							)
-						)}
+								<Button
+									variant="ghost"
+									size="xs"
+									className="self-end"
+									id={`${id}-edit`}
+									onClick={() => openFormula(value.expression, `${id}-edit`)}
+								>
+									{readOnly ? t`View formula` : t`Edit formula`}
+									<ChevronRightIcon data-icon="inline-end" />
+								</Button>
+							)}
 					</CustomiseOption>
 					{value && (
 						<>
@@ -602,19 +665,12 @@ function CustomiseOptions({
 				</div>
 			</ScrollArea>
 			{settings.preset !== null && (
-				<div className="-mx-3 -mb-3 flex justify-end border-t px-3 py-2">
-					<Button
-						variant="ghost"
-						size="sm"
-						onClick={() => {
-							setWriting(undefined);
-							onReset();
-						}}
-					>
+				<DrawerFooter className="flex-row justify-end border-t px-4 py-3">
+					<Button variant="ghost" onClick={onReset}>
 						<RotateCcw />
 						{t`Reset to preset`}
 					</Button>
-				</div>
+				</DrawerFooter>
 			)}
 		</>
 	);
@@ -637,6 +693,30 @@ function CustomiseFormula({
 	const { t } = useLingui();
 	const box = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => box.current?.focus(), []);
+	const header = (
+		<DrawerHeader className="ps-2.5">
+			<Button
+				variant="ghost"
+				size="icon"
+				aria-label={t`Back to Customise`}
+				onClick={onClose}
+			>
+				<ChevronLeftIcon />
+			</Button>
+			<DrawerTitle className="ms-1">
+				{!onApply
+					? t`View formula`
+					: initial === ""
+						? t`Write a formula`
+						: t`Edit formula`}
+			</DrawerTitle>
+			<DrawerClose
+				render={<Button variant="ghost" size="icon" aria-label={t`Close`} />}
+			>
+				<XIcon />
+			</DrawerClose>
+		</DrawerHeader>
+	);
 	return onApply ? (
 		<CustomiseFormulaWrite
 			network={network}
@@ -645,29 +725,32 @@ function CustomiseFormula({
 			onApply={onApply}
 			onClose={onClose}
 			box={box}
+			header={header}
 		/>
 	) : (
 		<fieldset
 			aria-label={t`Formula`}
-			className="flex min-w-0 flex-col gap-2"
+			className="flex min-h-0 min-w-0 flex-1 flex-col"
 			onKeyDown={closeOnEscape(onClose)}
 		>
-			<ExpressionEditor
-				ref={box}
-				network={network}
-				mode="derived"
-				label={t`Expression`}
-				value={initial}
-				readOnly
-			/>
-			<Button variant="ghost" size="sm" className="self-end" onClick={onClose}>
-				{t`Close`}
-			</Button>
+			{header}
+			<ScrollArea className="min-h-0 flex-1">
+				<div className="p-4">
+					<ExpressionEditor
+						ref={box}
+						network={network}
+						mode="derived"
+						label={t`Expression`}
+						value={initial}
+						readOnly
+					/>
+				</div>
+			</ScrollArea>
 		</fieldset>
 	);
 }
 
-// Escape closes only the formula, not Customise around it.
+// Escape goes back to the form, not out of Customise.
 const closeOnEscape = (onClose: () => void) => (event: KeyboardEvent) => {
 	if (event.key !== "Escape") return;
 	event.preventDefault();
@@ -682,6 +765,7 @@ function CustomiseFormulaWrite({
 	onApply,
 	onClose,
 	box,
+	header,
 }: {
 	network: Network;
 	initial: string;
@@ -689,52 +773,57 @@ function CustomiseFormulaWrite({
 	onApply: (expression: string) => void;
 	onClose: () => void;
 	box: RefObject<HTMLTextAreaElement | null>;
+	header: ReactNode;
 }) {
 	const { t } = useLingui();
 	const form = useForm({
 		defaultValues: { expression: initial },
-		// An unchanged formula keeps the value it opened on, with its name and unit.
-		onSubmit: ({ value }) =>
-			value.expression === initial ? onClose() : onApply(value.expression),
+		onSubmit: ({ value }) => onApply(value.expression),
 	});
 	const expression = useStore(form.store, (state) => state.values.expression);
 	const preview = useMemo(() => networkPreview(network, "derived"), [network]);
 	const { check, canApply } = useFormulaCheck(network, expression, refusal);
+	// An unchanged formula keeps the value it opened on, with its name and unit.
 	const unchanged = initial !== "" && expression === initial;
 	return (
 		<form
 			noValidate
-			className="flex flex-col gap-2"
+			className="flex min-h-0 flex-1 flex-col"
 			onSubmit={(event) => {
 				event.preventDefault();
 				if (canApply || unchanged) void form.handleSubmit();
 			}}
 			onKeyDown={closeOnEscape(onClose)}
 		>
-			<form.Field name="expression">
-				{(field) => (
-					<ExpressionEditor
-						ref={box}
-						network={network}
-						mode="derived"
-						label={t`Expression`}
-						required
-						value={field.state.value}
-						onChange={field.handleChange}
-						onBlur={field.handleBlur}
-						check={check}
-						preview={preview}
-					/>
-				)}
-			</form.Field>
-			<div className="flex justify-end gap-2">
-				<Button type="button" variant="ghost" size="sm" onClick={onClose}>
+			{header}
+			<ScrollArea className="min-h-0 flex-1">
+				<div className="p-4">
+					<form.Field name="expression">
+						{(field) => (
+							<ExpressionEditor
+								ref={box}
+								network={network}
+								mode="derived"
+								label={t`Expression`}
+								required
+								value={field.state.value}
+								onChange={field.handleChange}
+								onBlur={field.handleBlur}
+								check={check}
+								preview={preview}
+							/>
+						)}
+					</form.Field>
+				</div>
+			</ScrollArea>
+			<DrawerFooter className="flex-row justify-end border-t px-4 py-3">
+				<Button type="button" variant="ghost" onClick={onClose}>
 					{t`Cancel`}
 				</Button>
-				<Button type="submit" size="sm" disabled={!canApply && !unchanged}>
+				<Button type="submit" disabled={!canApply && !unchanged}>
 					{t`Apply`}
 				</Button>
-			</div>
+			</DrawerFooter>
 		</form>
 	);
 }
@@ -743,15 +832,17 @@ function CustomiseOption({
 	id,
 	icon,
 	label,
+	className,
 	children,
 }: {
 	id: string;
 	icon: ReactNode;
 	label: string;
+	className?: string;
 	children: ReactNode;
 }) {
 	return (
-		<div className="flex flex-col gap-1.5">
+		<div className={cn("flex flex-col gap-1.5", className)}>
 			<Label
 				htmlFor={id}
 				className="flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:text-muted-foreground"
