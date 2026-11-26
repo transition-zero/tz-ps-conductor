@@ -6,7 +6,7 @@ import { problemOf } from "@/lib/errors";
 export interface NetworkResultsRead {
 	// Undefined until read, and while the last read failed.
 	data?: NetworkResults;
-	// While the first read is under way.
+	// While a read is under way, a retry after a failure among them.
 	loading: boolean;
 	// Where the read failed other than for want of a solve, with the problem's detail
 	// when it has one.
@@ -29,7 +29,7 @@ export function useNetworkResults(
 	});
 	const problem = problemOf(query.error);
 	return {
-		loading: query.isLoading,
+		loading: query.isFetching,
 		// A read that fails after one that answered keeps that answer, which is no longer
 		// the version's to show.
 		...(!query.isError && query.data !== undefined && { data: query.data }),

@@ -207,6 +207,18 @@ export function toColDef<TRow>(
 					suppressKeyboardEvent: ({ editing, event, data }) => {
 						// The editor commits on Enter itself; the grid would only close it.
 						if (editing) return editor !== undefined && event.key === "Enter";
+						// Enter on a cell that holds a control presses the control (`DataGrid`'s
+						// onCellKeyDown), and does not also open the editor.
+						if (
+							editor !== undefined &&
+							event.key === "Enter" &&
+							event.target instanceof Element &&
+							onCellItself(event.target) &&
+							[...event.target.querySelectorAll("a, button")].some(
+								(control) => control.getAttribute("tabindex") !== "-1",
+							)
+						)
+							return true;
 						const handler =
 							event.key === " "
 								? onSpace

@@ -3,13 +3,12 @@ import type {
 	FieldDescription,
 	GlobalConstraintResult,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useMemo } from "react";
+import { createElement, type ReactNode, useMemo } from "react";
 import type { DataGridCellProps, DataGridColumn } from "@/components/data-grid";
+import { GlobalConstraintFigure } from "@/features/constraints/global-constraint-figure";
+import { NotApplied } from "@/features/constraints/not-applied";
 import { useNetworkResults } from "@/features/constraints/use-network-results";
 import { type DraftRow, isDrafted } from "@/features/drafts/draft";
-import { shownNumber } from "@/lib/format-number";
-import { Badge } from "@/ui/badge";
-import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
 type Figure = "value" | "slack" | "binding";
 
@@ -38,28 +37,6 @@ function figureOf(result: GlobalConstraintResult | undefined, field: Figure) {
 	return result?.is_applied === true ? result[field] : null;
 }
 
-function NotApplied({ detail }: { detail: string | null }) {
-	const { t } = useLingui();
-	const label = t`Not applied`;
-	if (detail === null) return <Badge variant="outline">{label}</Badge>;
-	return (
-		<Popover>
-			<PopoverTrigger
-				openOnHover
-				render={
-					<button
-						type="button"
-						className="flex shrink-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-					/>
-				}
-			>
-				<Badge variant="outline">{label}</Badge>
-			</PopoverTrigger>
-			<PopoverContent className="max-w-xs text-sm">{detail}</PopoverContent>
-		</Popover>
-	);
-}
-
 export interface GlobalConstraintResultsOptions {
 	project: string;
 	name: string;
@@ -77,7 +54,7 @@ export function useGlobalConstraintResults({
 	solved,
 	shown,
 }: GlobalConstraintResultsOptions): GlobalConstraintResults {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const read = shown && solved;
 	const { data, loading, failure } = useNetworkResults(
 		project,
@@ -118,14 +95,15 @@ export function useGlobalConstraintResults({
 					if (typeof figure !== "boolean") return figure;
 					return figure ? t`Yes` : t`No`;
 				},
-				cellRenderer: ({ data: row }: DataGridCellProps<DraftRow>) => {
+				cellRenderer: ({ data: row }: DataGridCellProps<DraftRow>) =>
+					createElement(GlobalConstraintFigure, {
+						figure: figureOf(ownResult(row), field),
+					}),
+				// A spreadsheet reads 1 and 0, as the custom constraints' export writes binding.
+				exportValue: (row) => {
 					const figure = figureOf(ownResult(row), field);
-					if (figure === null)
-						return <span className="text-foreground-faint">—</span>;
-					if (typeof figure === "number") return shownNumber(i18n, figure);
-					return figure ? <span className="text-brand">{t`Yes`}</span> : t`No`;
+					return typeof figure === "boolean" ? (figure ? 1 : 0) : figure;
 				},
-				exportValue: (row) => figureOf(ownResult(row), field),
 				equals: () => false,
 				filter: field === "binding" ? "text" : "number",
 				numeric: field !== "binding",
@@ -135,7 +113,7 @@ export function useGlobalConstraintResults({
 			}),
 		);
 		return { [BESIDE]: columns };
-	}, [t, i18n, ownResult, hints]);
+	}, [t, ownResult, hints]);
 	const besideFields = useMemo(
 		() =>
 			FIGURES.map(
@@ -162,9 +140,9 @@ export function useGlobalConstraintResults({
 		() => (row: DraftRow) => {
 			if (!shown) return null;
 			const result = ownResult(row);
-			return result === undefined || result.is_applied ? null : (
-				<NotApplied detail={result.detail} />
-			);
+			return result === undefined || result.is_applied
+				? null
+				: createElement(NotApplied, { detail: result.detail });
 		},
 		[ownResult, shown],
 	);

@@ -88,7 +88,6 @@ import { useGlobalConstraintResults } from "@/features/constraints/use-global-co
 import {
 	type DraftRow,
 	findEntry,
-	isDrafted,
 	overlayRows,
 	sameValue,
 } from "@/features/drafts/draft";
@@ -372,7 +371,9 @@ export function ComponentsPageCard({
 	);
 	const drafted = useMemo(
 		() =>
-			new Set(draftRows.flatMap((row) => (isDrafted(row) ? [row.key] : []))),
+			new Set(
+				draftRows.flatMap((row) => (row.status === undefined ? [] : [row.key])),
+			),
 		[draftRows],
 	);
 	const bodies = useMemo(

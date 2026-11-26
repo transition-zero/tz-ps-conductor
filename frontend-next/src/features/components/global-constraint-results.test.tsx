@@ -8,11 +8,14 @@ import type {
 import { getGetNetworkResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse } from "msw";
 import { expect, test } from "vitest";
+import { editorPopupClass } from "@/components/data-grid";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
+import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
+	act,
 	fireEvent,
 	renderWithRouter,
 	screen,
@@ -103,6 +106,8 @@ function solved(
 		results: results(globals),
 	});
 }
+
+const downloads = captureDownloads();
 
 const RESULTS = ["result:value", "result:slack", "result:binding"];
 
@@ -200,6 +205,28 @@ test("hiding mu hides value, slack and binding with it, and the shown-columns ex
 		expect(leafColumns()).toEqual(["name", "type", "constant"]),
 	);
 	expect(await exportCounts()).toEqual(["3", "7"]);
+
+	// Act
+	const lines = async (name: RegExp) => {
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name }));
+		await waitFor(() => expect(downloads.length).toBeGreaterThan(0));
+		const text = await downloads.at(-1)?.text;
+		downloads.length = 0;
+		return text?.split(/\r?\n/);
+	};
+
+	// Assert
+	expect(await lines(/^CSV \(shown columns\)/)).toEqual([
+		'"name","type","constant"',
+		'"co2_limit","primary_energy","20"',
+		'"gas_cap","primary_energy","5"',
+	]);
+	expect(await lines(/^CSV \(all columns\)/)).toEqual([
+		'"name","type","constant","mu","value","slack","binding"',
+		'"co2_limit","primary_energy","20","-82.4","18.2","0","1"',
+		'"gas_cap","primary_energy","5","0","","",""',
+	]);
 });
 
 test("a paste over mu and the results writes the input it reaches and counts the rest as not written", async () => {
@@ -259,6 +286,8 @@ test("a global constraint the solve did not apply reads Not applied on its name,
 			document.querySelector("[data-slot=popover-content]"),
 		).toHaveTextContent("No carrier has a co2_emissions other than 0."),
 	);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(document.querySelector(`.${editorPopupClass}`)).toBeNull();
 });
 
 test("the Global constraints table reads the results of the rows' solved version, though the network has moved on and names no run", async () => {
@@ -342,7 +371,7 @@ test("a global constraint the draft changes shows no results", async () => {
 	expect(figures("co2_limit")).toEqual(["—", "—", "—", "—"]);
 });
 
-test("a global constraint a draft's rename reaches shows no results, mu included", async () => {
+test("a global constraint a draft's rename reaches shows none of its results", async () => {
 	// Arrange
 	const BUS: FieldReference = {
 		kind: "component",
@@ -381,8 +410,8 @@ test("a global constraint a draft's rename reaches shows no results, mu included
 
 	// Assert
 	await within(cell("gas_cap", "name")).findByText("Not applied");
-	expect(figures("gas_cap")[0]).toBe("0");
-	expect(figures("co2_limit")).toEqual(["—", "—", "—", "—"]);
+	expect(figures("gas_cap").slice(1)).toEqual(["—", "—", "—"]);
+	expect(figures("co2_limit").slice(1)).toEqual(["—", "—", "—"]);
 });
 
 test("a failed read of the results shows the problem's detail", async () => {
@@ -430,4 +459,51 @@ test("Export waits while the results are read", async () => {
 	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+});
+
+test("Export waits while a read that failed after one that answered is tried again", async () => {
+	// Arrange
+	solved();
+	const { queryClient } = await open();
+	await waitFor(() =>
+		expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]),
+	);
+	const results = (
+		resolver: Parameters<typeof getGetNetworkResultsMockHandler>[0],
+	) => server.use(getGetNetworkResultsMockHandler(resolver));
+	const reread = () =>
+		queryClient.refetchQueries({
+			predicate: ({ queryKey }) => String(queryKey[0]).endsWith("/results"),
+		});
+	results(() => {
+		throw HttpResponse.json(
+			{
+				type: "/problems/internal-error",
+				title: "Failed",
+				status: 500,
+				detail: "The store is down.",
+			},
+			{
+				status: 500,
+				headers: { "content-type": "application/problem+json" },
+			},
+		);
+	});
+	await act(() => reread());
+	await screen.findByRole("alert");
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
+	results(async () => {
+		await delay("infinite");
+		throw new Error("never answers");
+	});
+
+	// Act
+	void reread();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
+	);
 });

@@ -1547,7 +1547,7 @@ msgid "Between"
 msgstr "Between"
 
 #: src/features/constraints/custom-constraints.tsx
-#: src/features/constraints/use-global-constraint-results.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 msgid "Binding"
 msgstr "Binding"
 
@@ -3680,7 +3680,8 @@ msgid "Next"
 msgstr "Next"
 
 #: src/features/constraints/custom-constraints.tsx
-#: src/features/constraints/use-global-constraint-results.tsx
+#: src/features/constraints/global-constraint-figure.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 msgid "No"
 msgstr "No"
 
@@ -3907,7 +3908,7 @@ msgstr "None"
 msgid "Not a snapshot on this axis."
 msgstr "Not a snapshot on this axis."
 
-#: src/features/constraints/use-global-constraint-results.tsx
+#: src/features/constraints/not-applied.tsx
 msgid "Not applied"
 msgstr "Not applied"
 
@@ -4905,7 +4906,7 @@ msgid "Skip"
 msgstr "Skip"
 
 #: src/features/constraints/custom-constraints.tsx
-#: src/features/constraints/use-global-constraint-results.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 msgid "Slack"
 msgstr "Slack"
 
@@ -5738,7 +5739,7 @@ msgstr "V{staleOn} · Stale"
 
 #: src/features/components/set-cells-dialog.tsx
 #: src/features/constraints/custom-constraints.tsx
-#: src/features/constraints/use-global-constraint-results.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 #: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"
@@ -5915,7 +5916,8 @@ msgid "Yearly"
 msgstr "Yearly"
 
 #: src/features/constraints/custom-constraints.tsx
-#: src/features/constraints/use-global-constraint-results.tsx
+#: src/features/constraints/global-constraint-figure.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 msgid "Yes"
 msgstr "Yes"
 
