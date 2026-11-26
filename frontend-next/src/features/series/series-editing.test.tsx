@@ -1,0 +1,384 @@
+import type {
+	ComponentBody,
+	FieldDescription,
+	NetworkSeries,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import axe from "axe-core";
+import { beforeEach, expect, test } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import { arrange, field, NETWORK } from "@/test/components";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const KEY = draftKey("gb", "zonal");
+
+const FIELDS: FieldDescription[] = [
+	field("bus", { value_type: "string", required: true, rank: 1 }),
+	field("p_max_pu", {
+		group: "operation",
+		unit: "p.u.",
+		default: 1,
+		series: "optional",
+		rank: 3,
+	}),
+];
+
+const generator = (name: string, body: Record<string, unknown>) =>
+	({ component_type: "Generator", name, ...body }) as ComponentBody;
+
+const LABELS = ["2019-01-07 00:00", "2019-01-07 01:00", "2019-01-07 02:00"];
+
+beforeEach(() => {
+	localStorage.clear();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [
+				generator("Z1 gas", { bus: "Z1" }),
+				generator("Z2 wind", { bus: "Z2" }),
+			],
+		},
+		series: { generators: { p_max_pu: { "Z2 wind": 3 } } },
+		timesteps: LABELS,
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(
+			(): NetworkSeries => ({
+				version_id: "v7",
+				timesteps: LABELS,
+				series: { generators: { p_max_pu: { "Z2 wind": [0.2, 0.4, 0.8] } } },
+			}),
+		),
+	);
+});
+
+function storeCells(cells: Record<string, string>) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": cells } } },
+	});
+}
+
+async function stored() {
+	await act(() => draftsSettled());
+	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
+		| { series?: unknown }
+		| undefined;
+}
+
+const storedCells = async () => (await stored())?.series;
+
+const cellsOf = (cells: Record<string, string>) => ({
+	generators: { p_max_pu: { "Z2 wind": cells } },
+});
+
+async function openPanel() {
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await userEvent.click(
+		within(
+			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
+		).getByRole("button", { name: /^Series · \d+ steps$/ }),
+	);
+	const panel = await screen.findByRole("region", { name: "Z2 wind" });
+	const values = await within(panel).findByRole("grid", {
+		name: "Values of p_max_pu",
+	});
+	return { panel, values };
+}
+
+const valueCell = (values: HTMLElement, step: number) =>
+	within(values).getByTestId(gridTestId.cell(String(step), "value"));
+
+const statistic = (panel: HTMLElement, term: string) =>
+	within(panel).getByText(term, { selector: "dt" }).nextElementSibling
+		?.textContent;
+
+async function typeInto(
+	user: ReturnType<typeof userEvent.setup>,
+	values: HTMLElement,
+	step: number,
+	text: string,
+) {
+	await user.dblClick(valueCell(values, step));
+	const input = await screen.findByRole("textbox", {
+		name: `p_max_pu at ${LABELS[step]}`,
+	});
+	await user.clear(input);
+	await user.type(input, `${text}{Enter}`);
+}
+
+async function selectSteps(
+	user: ReturnType<typeof userEvent.setup>,
+	values: HTMLElement,
+	from: number,
+	to: number,
+) {
+	await user.click(valueCell(values, from));
+	await user.keyboard("{Shift>}");
+	await user.click(valueCell(values, to));
+	await user.keyboard("{/Shift}");
+}
+
+async function rangeMenu(
+	user: ReturnType<typeof userEvent.setup>,
+	values: HTMLElement,
+	step: number,
+) {
+	await user.pointer({ keys: "[MouseRight]", target: valueCell(values, step) });
+	return screen.findByRole("menu");
+}
+
+const undo = (user: ReturnType<typeof userEvent.setup>) =>
+	user.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+test("a typed value lands in the draft, marked as an edit over the saved line", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { panel, values } = await openPanel();
+
+	// Act
+	await typeInto(user, values, 1, "0.5");
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.5" }));
+	await waitFor(() => expect(valueCell(values, 1)).toHaveTextContent("0.5"));
+	expect(
+		within(valueCell(values, 1)).getByText("Edited in your draft"),
+	).toBeInTheDocument();
+	expect(
+		within(valueCell(values, 0)).queryByText("Edited in your draft"),
+	).toBeNull();
+	expect(statistic(panel, "Mean")).toBe("0.5");
+	expect(within(panel).getByText("Edited")).toBeInTheDocument();
+	expect(within(panel).getByText("Saved")).toBeInTheDocument();
+	expect((await axe.run(panel)).violations).toEqual([]);
+});
+
+test("one Undo takes back a typed value", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await typeInto(user, values, 1, "0.5");
+	await waitFor(() => expect(valueCell(values, 1)).toHaveTextContent("0.5"));
+
+	// Act
+	await undo(user);
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	await waitFor(() => expect(valueCell(values, 1)).toHaveTextContent("0.4"));
+});
+
+test("a paste writes down from the focused cell as one Undo step", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await typeInto(user, values, 0, "0.9");
+	await user.click(valueCell(values, 1));
+
+	// Act
+	await user.paste("0.1\n0.2\n0.3");
+
+	// Assert
+	expect(await storedCells()).toEqual(
+		cellsOf({ "0": "0.9", "1": "0.1", "2": "0.2" }),
+	);
+
+	// Act
+	await undo(user);
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "0": "0.9" }));
+	await waitFor(() => expect(valueCell(values, 2)).toHaveTextContent("0.8"));
+});
+
+test("Fill down writes the range's top value into the steps below it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await selectSteps(user, values, 0, 2);
+
+	// Act
+	await user.keyboard("{Control>}d{/Control}");
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.2", "2": "0.2" }));
+	await waitFor(() => expect(valueCell(values, 2)).toHaveTextContent("0.2"));
+});
+
+test("the range menu offers Set selected cells, Fill down, Clear to the static value and Revert", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeCells({ "0": "0.5", "1": "0.6" });
+	const { values } = await openPanel();
+	await selectSteps(user, values, 0, 2);
+
+	// Act
+	const menu = await rangeMenu(user, values, 2);
+
+	// Assert
+	expect(
+		within(menu)
+			.getAllByRole("menuitem")
+			.map((item) => item.firstChild?.textContent),
+	).toEqual([
+		"Copy",
+		"Paste",
+		"Set selected cells…",
+		"Fill down",
+		"Clear to the static value",
+		"Revert 2 cells",
+	]);
+});
+
+test("Set selected cells writes one value into every selected step", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await selectSteps(user, values, 0, 1);
+	const menu = await rangeMenu(user, values, 1);
+
+	// Act
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Set selected cells…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	await user.type(
+		within(dialog).getByRole("textbox", { name: "Value" }),
+		"0.7",
+	);
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "0": "0.7", "1": "0.7" }));
+});
+
+test("Clear sets the selected steps to the static value", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await selectSteps(user, values, 1, 2);
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "1": "1", "2": "1" }));
+	await waitFor(() => expect(valueCell(values, 2)).toHaveTextContent("1"));
+});
+
+test("Revert puts back the saved values of the selected steps", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeCells({ "0": "0.5", "1": "0.6", "2": "0.7" });
+	const { values } = await openPanel();
+	await selectSteps(user, values, 0, 1);
+	const menu = await rangeMenu(user, values, 1);
+
+	// Act
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Revert 2 cells" }),
+	);
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "2": "0.7" }));
+	await waitFor(() => expect(valueCell(values, 0)).toHaveTextContent("0.2"));
+	expect(valueCell(values, 1)).toHaveTextContent("0.4");
+	expect(
+		within(valueCell(values, 1)).queryByText("Edited in your draft"),
+	).toBeNull();
+});
+
+test("a cell that is not a number turns red, is listed with Go to, and keeps Save off", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { panel, values } = await openPanel();
+
+	// Act
+	await typeInto(user, values, 2, "0.3o");
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "2": "0.3o" }));
+	const bad = valueCell(values, 2);
+	await waitFor(() => expect(bad).toHaveTextContent("0.3o"));
+	expect(within(bad).getByText("Not a number")).toBeInTheDocument();
+	const problem = within(panel).getByRole("alert");
+	expect(problem).toHaveTextContent("1 cell is not a number");
+	expect(problem).toHaveTextContent(
+		"Z2 wind at 2019-01-07 02:00: “0.3o”. Save stays off until it is fixed.",
+	);
+	expect(screen.getByRole("button", { name: "Save version" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Save and solve" })).toBeDisabled();
+
+	// Act
+	await user.click(valueCell(values, 0));
+	await user.click(within(problem).getByRole("button", { name: "Go to" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(document.activeElement).toBe(valueCell(values, 2)),
+	);
+
+	// Act
+	await typeInto(user, values, 2, "0.3");
+
+	// Assert
+	await waitFor(() => expect(within(panel).queryByRole("alert")).toBeNull());
+	expect(screen.getByRole("button", { name: "Save version" })).toBeEnabled();
+});
+
+test("a cell that is not a number in another series is counted, and still keeps Save off", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z1 gas": { "0": "x" } } } },
+	});
+
+	// Act
+	const { panel } = await openPanel();
+
+	// Assert
+	const problem = within(panel).getByRole("alert");
+	expect(problem).toHaveTextContent("1 cell is not a number");
+	expect(problem).toHaveTextContent(
+		"1 cell in other series of the draft. Save stays off until it is fixed.",
+	);
+	expect(within(problem).queryByRole("button", { name: "Go to" })).toBeNull();
+	expect(screen.getByRole("button", { name: "Save version" })).toBeDisabled();
+});
+
+test("Escape in a cell's editor leaves the panel open and the cell as it was", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await user.dblClick(valueCell(values, 0));
+	const input = await screen.findByRole("textbox", {
+		name: `p_max_pu at ${LABELS[0]}`,
+	});
+	await user.type(input, "9");
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+	expect(screen.getByRole("region", { name: "Z2 wind" })).toBeInTheDocument();
+	expect(await stored()).toBeUndefined();
+});

@@ -2412,6 +2412,21 @@ async function openSeriesSave() {
 	return openSave();
 }
 
+// Save version is off while a series cell is not a number, so the dialog is opened as
+// it is when such a cell arrives from another tab after it opened.
+async function openSeriesSaveAnyway() {
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "Save version" });
+	act(() =>
+		useSaveVersion.getState().open({ project: "gb", name: "zonal" }, false),
+	);
+	return within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+}
+
 // Re-apply opens over the Stale band; a band drawn while it is open is hidden from
 // the accessibility tree until it closes.
 async function expectReapply() {
@@ -2977,7 +2992,7 @@ test("a series cell that is no number keeps the dialog open, naming the cell's t
 	storeDraft([], {
 		series: { generators: { p_max_pu: { "Z2 wind": { "1": "lots" } } } },
 	});
-	const dialog = await openSeriesSave();
+	const dialog = await openSeriesSaveAnyway();
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
@@ -3058,7 +3073,7 @@ test("a series cell left empty keeps the dialog open, naming its timestep", asyn
 	storeDraft([], {
 		series: { generators: { p_max_pu: { "Z2 wind": { "2": "" } } } },
 	});
-	const dialog = await openSeriesSave();
+	const dialog = await openSeriesSaveAnyway();
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));

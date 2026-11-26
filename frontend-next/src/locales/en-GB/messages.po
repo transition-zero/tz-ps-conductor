@@ -240,6 +240,7 @@ msgstr "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 #. placeholder {0}: reverted.length
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/series/series-panel.tsx
 msgid "{0, plural, one {Revert # cell} other {Revert # cells}}"
 msgstr "{0, plural, one {Revert # cell} other {Revert # cells}}"
 
@@ -438,6 +439,10 @@ msgstr "{aggregate} of {what} by {x}"
 msgid "{aggregate} of {what}, {shown}"
 msgstr "{aggregate} of {what}, {shown}"
 
+#: src/features/series/series-value-editor.tsx
+msgid "{attribute} at {label}"
+msgstr "{attribute} at {label}"
+
 #: src/features/expressions/reading.ts
 msgid "{attribute} of {subject}"
 msgstr "{attribute} of {subject}"
@@ -522,6 +527,10 @@ msgstr "{component} {attribute} has no value at {at}."
 msgid "{component} {attribute}: \"{typed}\" is not a number at {at}."
 msgstr "{component} {attribute}: \"{typed}\" is not a number at {at}."
 
+#: src/features/series/series-problems.tsx
+msgid "{component} at <0>{label}</0>: “{text}”."
+msgstr "{component} at <0>{label}</0>: “{text}”."
+
 #: src/features/drafts/utils.ts
 msgid "{component} is no longer in {name}."
 msgstr "{component} is no longer in {name}."
@@ -562,6 +571,10 @@ msgstr "{count, plural, one {# {one}} other {# {other}}}"
 #: src/features/networks/network-card.tsx
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
+
+#: src/features/series/series-problems.tsx
+msgid "{count, plural, one {# cell is not a number} other {# cells are not numbers}}"
+msgstr "{count, plural, one {# cell is not a number} other {# cells are not numbers}}"
 
 #: src/features/components/utils.ts
 msgid "{count, plural, one {# cell not written} other {# cells not written}}"
@@ -789,6 +802,10 @@ msgstr "{dropped, plural, one {# pasted cell past the grid's edge left out.} oth
 #: src/features/components/type-list.tsx
 msgid "{edited} edited in your draft"
 msgstr "{edited} edited in your draft"
+
+#: src/features/series/series-problems.tsx
+msgid "{elsewhere, plural, one {# cell in other series of the draft.} other {# cells in other series of the draft.}}"
+msgstr "{elsewhere, plural, one {# cell in other series of the draft.} other {# cells in other series of the draft.}}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{entryName}.{field} names {dangling}, which is not in {on}."
@@ -2070,6 +2087,10 @@ msgstr "Clear search"
 msgid "Clear selection"
 msgstr "Clear selection"
 
+#: src/features/series/series-panel.tsx
+msgid "Clear to the static value"
+msgstr "Clear to the static value"
+
 #: src/features/history/compare-versions.tsx
 msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
@@ -3103,6 +3124,7 @@ msgstr "Edited"
 #: src/features/components/component-grid.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/map/map-table.tsx
+#: src/features/series/series-panel.tsx
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
 
@@ -3526,6 +3548,10 @@ msgstr "globals"
 #: src/features/networks/utils.ts
 msgid "Globals"
 msgstr "Globals"
+
+#: src/features/series/series-problems.tsx
+msgid "Go to"
+msgstr "Go to"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Go to cell"
@@ -4673,6 +4699,10 @@ msgstr "None for this method"
 msgid "not a number"
 msgstr "not a number"
 
+#: src/features/series/series-panel.tsx
+msgid "Not a number"
+msgstr "Not a number"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Not a snapshot on this axis."
 msgstr "Not a snapshot on this axis."
@@ -5537,6 +5567,14 @@ msgstr "Save and solve"
 msgid "Save only"
 msgstr "Save only"
 
+#: src/features/series/series-problems.tsx
+msgid "Save stays off until it is fixed."
+msgstr "Save stays off until it is fixed."
+
+#: src/features/series/series-problems.tsx
+msgid "Save stays off until they are fixed."
+msgstr "Save stays off until they are fixed."
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Save time axis"
 msgstr "Save time axis"
@@ -5724,6 +5762,7 @@ msgid "Set selected cells"
 msgstr "Set selected cells"
 
 #: src/features/components/use-range-writes.tsx
+#: src/features/series/series-panel.tsx
 msgid "Set selected cells…"
 msgstr "Set selected cells…"
 

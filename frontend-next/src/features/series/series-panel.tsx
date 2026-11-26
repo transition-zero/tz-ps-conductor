@@ -8,12 +8,18 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { type Ref, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+	type CellRange,
 	DataGrid,
+	type DataGridCellProps,
 	type DataGridColumn,
 	type DataGridHandle,
+	type DataGridMenuItem,
+	type DataGridOwnMenuItems,
+	type PastedCell,
 } from "@/components/data-grid";
 import { PanelHeader } from "@/features/component-panel/panel-header";
 import { useTypeName } from "@/features/component-panel/use-type-name";
+import { SetCellsDialog } from "@/features/components/set-cells-dialog";
 import type { DraftRow } from "@/features/drafts/draft";
 import { seriesPart } from "@/features/drafts/record";
 import {
@@ -21,8 +27,11 @@ import {
 	editedSeries,
 	extendedFloat,
 	fallbackOf,
+	invalidCells,
 	matchAxis,
+	readValue,
 	type SeriesAddress,
+	type SeriesCells,
 	seriesAt,
 } from "@/features/drafts/series-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -30,14 +39,29 @@ import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { shortId } from "@/features/runs/utils";
+import { cellText } from "@/features/series/cell-edits";
 import { SeriesChart } from "@/features/series/series-chart";
+import {
+	type BadCell,
+	SeriesProblems,
+} from "@/features/series/series-problems";
 import {
 	type SeriesStatistics,
 	seriesQueryOptions,
 	seriesStatistics,
 } from "@/features/series/series-read";
+import {
+	SeriesValueEditingContext,
+	SeriesValueEditor,
+	type SeriesValueRow,
+} from "@/features/series/series-value-editor";
+import {
+	type SeriesWrites,
+	useSeriesWrites,
+} from "@/features/series/use-series-writes";
 import { problemOf } from "@/lib/errors";
 import { shownNumber } from "@/lib/format-number";
+import { unguardFormula } from "@/lib/formula-guard";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -77,11 +101,7 @@ export interface SeriesPanelProps {
 	onClose: () => void;
 }
 
-interface ValueRow {
-	id: string;
-	label: string;
-	value: ExtendedFloat | undefined;
-}
+const NO_LABELS: readonly string[] = [];
 
 // About six rows of values under their header.
 const MIN_GRID_HEIGHT = 240;
@@ -136,25 +156,29 @@ export function SeriesPanel({
 		enabled: savedSteps !== undefined,
 	});
 	const record = useDraftRecord(project, network, !readOnly);
-	const draft = useMemo(() => {
-		const part = seriesPart(record);
-		const at: SeriesAddress = {
+	const address = useMemo(
+		(): SeriesAddress => ({
 			type: description.url_token,
 			attribute: field.name,
 			component,
-		};
-		const cells = seriesAt(part?.changes, at);
-		const values = seriesAt(part?.values, at);
+		}),
+		[description.url_token, field.name, component],
+	);
+	const part = seriesPart(record);
+	const draft = useMemo(() => {
+		const cells = seriesAt(part?.changes, address);
+		const values = seriesAt(part?.values, address);
 		return part === undefined || (cells === undefined && values === undefined)
 			? undefined
 			: { cells, values, base: part.baseVersion, axis: part.baseAxis };
-	}, [record, description.url_token, field.name, component]);
+	}, [part, address]);
 	const number = useVersionNumber(
 		project,
 		network,
 		readOnly ? version : undefined,
 	);
 	const saved = read.data?.values;
+	const fallback = fallbackOf(field, (row.saved ?? row.body)[field.name]);
 	const labels =
 		read.data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
 	// A draft's edits are by position, so they hold only on the axis they were made on.
@@ -177,10 +201,10 @@ export function SeriesPanel({
 		return editedSeries(
 			under,
 			under?.length ?? labels.length,
-			fallbackOf(field, (row.saved ?? row.body)[field.name]),
+			fallback,
 			draft.cells ?? {},
 		);
-	}, [labels, draft, applies, saved, field, row]);
+	}, [labels, draft, applies, saved, fallback]);
 	const statistics = useMemo(
 		() => (shown === undefined ? undefined : seriesStatistics(shown)),
 		[shown],
@@ -200,6 +224,22 @@ export function SeriesPanel({
 		],
 		[field.name, saved, shown],
 	);
+
+	const writes = useSeriesWrites({
+		project,
+		network,
+		baseVersion: version,
+		address,
+		labels: labels ?? timesteps ?? NO_LABELS,
+	});
+	const bad = useMemo(
+		(): BadCell[] =>
+			Object.entries(draft?.cells ?? {})
+				.filter(([, text]) => readValue(text) === undefined)
+				.map(([index, text]) => ({ index: Number(index), text })),
+		[draft],
+	);
+	const elsewhere = readOnly ? 0 : invalidCells(part) - bad.length;
 
 	const unitPart = field.unit === null ? [] : [field.unit];
 	const steps = shown?.length ?? savedSteps ?? timesteps?.length ?? 0;
@@ -286,9 +326,15 @@ export function SeriesPanel({
 				) : (
 					<SeriesPanelBody
 						title={t`${field.name} of ${row.body.name}`}
+						component={row.body.name}
 						field={field}
 						labels={labels}
 						values={shown}
+						cells={draft?.cells}
+						fallback={fallback}
+						bad={bad}
+						elsewhere={elsewhere}
+						writes={readOnly ? undefined : writes}
 						statistics={statistics}
 						chartSeries={chartSeries}
 						fileName={`${component}-${field.name}`}
@@ -303,9 +349,15 @@ export function SeriesPanel({
 
 function SeriesPanelBody({
 	title,
+	component,
 	field,
 	labels,
 	values,
+	cells,
+	fallback,
+	bad,
+	elsewhere,
+	writes,
 	statistics,
 	chartSeries,
 	fileName,
@@ -313,9 +365,16 @@ function SeriesPanelBody({
 	earlier,
 }: {
 	title: string;
+	component: string;
 	field: FieldDescription;
 	labels: readonly string[];
 	values: readonly (ExtendedFloat | undefined)[];
+	cells: SeriesCells | undefined;
+	fallback: ExtendedFloat | undefined;
+	bad: readonly BadCell[];
+	elsewhere: number;
+	// Absent where the series is read-only.
+	writes: SeriesWrites | undefined;
 	statistics: SeriesStatistics;
 	chartSeries: Parameters<typeof SeriesChart>[0]["series"];
 	fileName: string;
@@ -324,6 +383,7 @@ function SeriesPanelBody({
 }) {
 	const { t } = useLingui();
 	const grid = useRef<DataGridHandle>(null);
+	const [goTo, setGoTo] = useState<{ rowId: string; colId: string }>();
 	const viewport = useRef<HTMLDivElement>(null);
 	const above = useRef<HTMLDivElement>(null);
 	const [gridHeight, setGridHeight] = useState(MIN_GRID_HEIGHT);
@@ -351,6 +411,17 @@ function SeriesPanelBody({
 			<ScrollArea viewportRef={viewport} className="min-h-0 flex-1">
 				<div className="flex flex-col gap-3 px-4 py-3.5">
 					<div ref={above} className="flex flex-col gap-3">
+						{writes !== undefined && (
+							<SeriesProblems
+								component={component}
+								cells={bad}
+								labels={labels}
+								elsewhere={elsewhere}
+								onGoTo={({ index }) =>
+									setGoTo({ rowId: String(index), colId: VALUE })
+								}
+							/>
+						)}
 						<SeriesPanelStatistics statistics={statistics} />
 						<SeriesChart
 							title={title}
@@ -369,6 +440,11 @@ function SeriesPanelBody({
 							field={field}
 							labels={labels}
 							values={values}
+							cells={cells}
+							fallback={fallback}
+							writes={writes}
+							focusCell={goTo}
+							onFocusCellUsed={() => setGoTo(undefined)}
 						/>
 					</div>
 				</div>
@@ -434,31 +510,91 @@ export function SeriesPanelStatistics({
 	);
 }
 
+const VALUE = "value";
+
+const NO_CELLS: SeriesCells = {};
+
 export function SeriesPanelValues({
 	field,
 	labels,
 	values,
+	cells = NO_CELLS,
+	fallback,
+	writes,
+	focusCell,
+	onFocusCellUsed,
 	ref,
 }: {
 	field: FieldDescription;
 	labels: readonly string[];
 	values: readonly (ExtendedFloat | undefined)[];
+	// The draft's typed cells, by timestep index.
+	cells?: SeriesCells;
+	// What Clear writes: the static value.
+	fallback?: ExtendedFloat;
+	// Absent where the series is read-only.
+	writes?: SeriesWrites;
+	focusCell?: { rowId: string; colId: string };
+	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
 }) {
 	const { t, i18n } = useLingui();
 	const rows = useMemo(
 		() =>
-			values.map(
-				(value, index): ValueRow => ({
+			values.map((value, index): SeriesValueRow => {
+				const typed = cells[String(index)];
+				return {
 					id: String(index),
 					label: labels[index] ?? "",
 					value,
-				}),
-			),
-		[labels, values],
+					text: typed ?? (value === undefined ? "" : String(value)),
+					state:
+						typed === undefined
+							? "held"
+							: readValue(typed) === undefined
+								? "invalid"
+								: "edited",
+				};
+			}),
+		[labels, values, cells],
 	);
+	// Read through a ref, so a write does not rebuild the columns and close an editor.
+	const shown = useRef(rows);
+	useLayoutEffect(() => {
+		shown.current = rows;
+	});
+	const [setting, setSetting] = useState<string[]>();
+	const editable = writes !== undefined;
+	const editing = useMemo(() => {
+		if (writes === undefined) return undefined;
+		const write = (typed: Readonly<Record<string, string>>) => {
+			const changed: Record<string, string> = {};
+			for (const [id, text] of Object.entries(typed)) {
+				const next = cellText(text);
+				const at = shown.current[Number(id)];
+				if (at !== undefined && at.text !== next) changed[id] = next;
+			}
+			writes.write(changed);
+			return changed;
+		};
+		const steps = (range: CellRange) =>
+			range.colIds.includes(VALUE) ? range.rowIds : [];
+		const fill = (ids: readonly string[], text: string) =>
+			write(Object.fromEntries(ids.map((id) => [id, text])));
+		return {
+			attribute: field.name,
+			write,
+			retry: writes.retry,
+			set: (range: CellRange, text: string) => fill(steps(range), text),
+			steps,
+			fill,
+			reverted: (range: CellRange) =>
+				steps(range).filter((id) => Object.hasOwn(cells, id)),
+			revert: writes.revert,
+		};
+	}, [writes, field.name, cells]);
 	const columns = useMemo(
-		(): DataGridColumn<ValueRow>[] => [
+		(): DataGridColumn<SeriesValueRow>[] => [
 			{
 				colId: "timestep",
 				headerName: t`timestep`,
@@ -470,45 +606,149 @@ export function SeriesPanelValues({
 				flex: 1,
 			},
 			{
-				colId: "value",
+				colId: VALUE,
 				headerName: field.name,
 				exportHeader:
 					field.unit === null ? field.name : `${field.name} [${field.unit}]`,
-				valueGetter: ({ data }) => data?.value,
-				valueFormatter: ({ value }) =>
-					typeof value === "number"
-						? shownNumber(i18n, value)
-						: typeof value === "string"
-							? value === "NaN"
-								? value
-								: shownNumber(i18n, Number(value))
-							: "",
+				valueGetter: ({ data }) =>
+					data?.state === "invalid" ? data.text : data?.value,
+				valueFormatter: ({ value, data }) =>
+					data?.state === "invalid"
+						? data.text
+						: typeof value === "number"
+							? shownNumber(i18n, value)
+							: typeof value === "string"
+								? value === "NaN"
+									? value
+									: shownNumber(i18n, Number(value))
+								: "",
+				cellRenderer: SeriesPanelValueCell,
 				exportValue: (row) =>
 					row.value === undefined ? null : Number(row.value),
+				cellClass: (row) =>
+					row?.state === "edited"
+						? "bg-warning/15"
+						: row?.state === "invalid"
+							? "bg-destructive/7 text-destructive"
+							: undefined,
 				numeric: true,
 				sortable: false,
 				filter: false,
 				flex: 1,
+				...(editable && { editable: true, editor: SeriesValueEditor }),
 			},
 		],
-		[field.name, field.unit, t, i18n],
+		[field.name, field.unit, t, i18n, editable],
 	);
+	const clearText = fallback === undefined ? "" : String(fallback);
+	const menu =
+		editing &&
+		((own: DataGridOwnMenuItems, range: CellRange | undefined) => {
+			const reverted = range === undefined ? [] : editing.reverted(range);
+			const set: DataGridMenuItem = {
+				label: t`Set selected cells…`,
+				disabled: range === undefined || editing.steps(range).length === 0,
+				onSelect: () => range && setSetting(editing.steps(range)),
+			};
+			return [
+				[own.copy, own.paste, set, own.fillDown].filter(
+					(item) => item !== undefined,
+				),
+				[
+					...(own.clear === undefined
+						? []
+						: [{ ...own.clear, label: t`Clear to the static value` }]),
+					...(reverted.length === 0
+						? []
+						: [
+								{
+									label: plural(reverted.length, {
+										one: "Revert # cell",
+										other: "Revert # cells",
+									}),
+									onSelect: () => editing.revert(reverted),
+								},
+							]),
+				],
+			];
+		});
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<DataGrid<ValueRow>
-				ref={ref}
-				aria-label={t`Values of ${field.name}`}
-				look="sheet"
-				compact
-				columns={columns}
-				rows={rows}
-				rowId={rowIdOf}
-			/>
+			<SeriesValueEditingContext value={editing}>
+				<DataGrid<SeriesValueRow>
+					ref={ref}
+					aria-label={t`Values of ${field.name}`}
+					look="sheet"
+					compact
+					columns={columns}
+					rows={rows}
+					rowId={rowIdOf}
+					focusCell={focusCell}
+					onFocusCellUsed={onFocusCellUsed}
+					{...(editing && {
+						cellRange: true,
+						onCellRangeClear: (range: CellRange) =>
+							editing.fill(editing.steps(range), clearText),
+						onCellRangeFillDown: (range: CellRange) => {
+							const [first, ...below] = editing.steps(range);
+							const top =
+								first === undefined ? undefined : shown.current[Number(first)];
+							if (top !== undefined) editing.fill(below, top.text);
+						},
+						onPaste: (pasted: PastedCell[]) => {
+							const taken = pasted.filter(({ colId }) => colId === VALUE);
+							const changed = editing.write(
+								Object.fromEntries(
+									taken.map(({ rowId, text }) => [rowId, unguardFormula(text)]),
+								),
+							);
+							return {
+								cells: taken.map(({ rowId, colId }) => ({ rowId, colId })),
+								wrote: Object.keys(changed).length > 0,
+							};
+						},
+						menu,
+					})}
+				/>
+			</SeriesValueEditingContext>
+			{editing && (
+				<SetCellsDialog
+					cells={setting?.length}
+					onClose={() => setSetting(undefined)}
+					onSet={(text) => {
+						if (setting !== undefined) editing.fill(setting, text);
+					}}
+				/>
+			)}
 		</div>
 	);
 }
 
-const rowIdOf = (row: ValueRow) => row.id;
+function SeriesPanelValueCell({
+	data,
+	valueFormatted,
+}: DataGridCellProps<SeriesValueRow>) {
+	const { t } = useLingui();
+	if (data === undefined) return null;
+	return (
+		<>
+			{data.state === "invalid" && (
+				<span
+					aria-hidden
+					className="pointer-events-none absolute inset-y-0 start-0 w-0.5 bg-destructive"
+				/>
+			)}
+			{valueFormatted}
+			{data.state !== "held" && (
+				<span className="sr-only">
+					{data.state === "invalid" ? t`Not a number` : t`Edited in your draft`}
+				</span>
+			)}
+		</>
+	);
+}
+
+const rowIdOf = (row: SeriesValueRow) => row.id;
 
 function SeriesPanelLoading() {
 	return (

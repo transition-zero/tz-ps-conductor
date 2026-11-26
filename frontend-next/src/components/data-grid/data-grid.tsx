@@ -51,6 +51,7 @@ import {
 } from "@/components/data-grid/paste";
 import {
 	type DataGridMenuItem,
+	type DataGridOwnMenuItems,
 	RangeMenu,
 } from "@/components/data-grid/range-menu";
 import { gridEdition } from "@/components/data-grid/register";
@@ -212,6 +213,12 @@ export interface DataGridProps<TRow> {
 		| undefined;
 	// The page's groups of items in the range's right-click menu, after the grid's own.
 	menuItems?: (range: CellRange) => DataGridMenuItem[][];
+	// The range's whole right-click menu, in place of the grid's own items and
+	// `menuItems`; `range` is what a write reaches of the range.
+	menu?: (
+		own: DataGridOwnMenuItems,
+		range: CellRange | undefined,
+	) => DataGridMenuItem[][];
 	onFocusCellUsed?: () => void;
 	selectOnArrival?: string | null;
 	scrollTo?: string | null;
@@ -297,6 +304,7 @@ export function DataGrid<TRow>({
 	onCellRangeSpace,
 	onPaste,
 	menuItems,
+	menu,
 	onFocusCellUsed,
 	selectOnArrival,
 	scrollTo,
@@ -937,6 +945,7 @@ export function DataGrid<TRow>({
 			onClear={onCellRangeClear}
 			onFillDown={onCellRangeFillDown}
 			groups={menuItems}
+			layout={menu}
 		/>
 	) : (
 		area
