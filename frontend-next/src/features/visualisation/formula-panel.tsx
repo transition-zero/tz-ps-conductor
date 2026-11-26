@@ -12,7 +12,6 @@ import {
 import { useEffect, useId, useState } from "react";
 import { BOXED } from "@/features/component-panel/constants";
 import { FloatingField } from "@/features/forms/floating-field";
-import { CHECK_PAUSE } from "@/features/visualisation/constants";
 import type { Formula } from "@/features/visualisation/utils";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -28,11 +27,15 @@ import {
 } from "@/ui/drawer";
 import { CheckIcon, SquareFunctionIcon, XIcon } from "@/ui/icons";
 import { InputGroup, InputGroupInput } from "@/ui/input-group";
+import { ScrollArea } from "@/ui/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
+
+const CHECK_PAUSE = 350;
 
 export interface FormulaPanelProps {
 	project: string;
 	name: string;
+	version: string | null;
 	open: boolean;
 	// Undefined opens the panel empty, for Write a formula….
 	formula?: Formula;
@@ -60,6 +63,7 @@ export function FormulaPanel({
 function FormulaPanelForm({
 	project,
 	name,
+	version,
 	formula,
 	readOnly,
 	onApply,
@@ -96,7 +100,11 @@ function FormulaPanelForm({
 		return () => clearTimeout(pause);
 	}, [expression]);
 	const check = useQuery({
-		queryKey: [getCheckNetworkDerivedValuesUrl(project, name), checking],
+		queryKey: [
+			getCheckNetworkDerivedValuesUrl(project, name),
+			version,
+			checking,
+		],
 		queryFn: ({ signal }) =>
 			checkNetworkDerivedValues(
 				project,
@@ -108,7 +116,7 @@ function FormulaPanelForm({
 		enabled: !readOnly && checking.trim() !== "",
 		staleTime: "static",
 	});
-	const current = checking === expression && check.isSuccess;
+	const current = !readOnly && checking === expression && check.isSuccess;
 	const problems = current
 		? (check.data.derived_values[0]?.problems ?? [])
 		: [];
@@ -143,57 +151,21 @@ function FormulaPanelForm({
 					<XIcon />
 				</DrawerClose>
 			</DrawerHeader>
-			<div className="flex flex-col gap-5 overflow-y-auto p-4">
-				<form.Field name="name">
-					{(field) => (
-						<FloatingField
-							label={t`Name`}
-							htmlFor={`${id}-name`}
-							required={!readOnly}
-							invalid={false}
-						>
-							<InputGroup className={BOXED}>
-								<InputGroupInput
-									id={`${id}-name`}
-									readOnly={readOnly}
-									value={field.state.value}
-									onChange={(event) => field.handleChange(event.target.value)}
-									className="px-3"
-								/>
-							</InputGroup>
-						</FloatingField>
-					)}
-				</form.Field>
-				<form.Field name="expression">
-					{(field) => (
-						<FormulaPanelExpression
-							id={`${id}-expression`}
-							value={field.state.value}
-							readOnly={readOnly}
-							onChange={field.handleChange}
-							problems={problems}
-							failed={
-								check.isError && checking === expression
-									? (problemOf(check.error)?.detail ??
-										t`The formula could not be checked.`)
-									: undefined
-							}
-							checksOut={current && problems.length === 0}
-						/>
-					)}
-				</form.Field>
-				<div className="flex gap-3 *:min-w-0 *:flex-1">
-					<form.Field name="unit">
+			<ScrollArea className="min-h-0 flex-1">
+				<div className="flex flex-col gap-5 p-4">
+					<form.Field name="name">
 						{(field) => (
 							<FloatingField
-								label={t`Unit`}
-								htmlFor={`${id}-unit`}
+								label={t`Name`}
+								htmlFor={`${id}-name`}
+								required={!readOnly}
 								invalid={false}
 							>
 								<InputGroup className={BOXED}>
 									<InputGroupInput
-										id={`${id}-unit`}
+										id={`${id}-name`}
 										readOnly={readOnly}
+										aria-required={!readOnly || undefined}
 										value={field.state.value}
 										onChange={(event) => field.handleChange(event.target.value)}
 										className="px-3"
@@ -202,39 +174,80 @@ function FormulaPanelForm({
 							</FloatingField>
 						)}
 					</form.Field>
-					<form.Field name="overTime">
+					<form.Field name="expression">
 						{(field) => (
-							<FloatingField
-								label={t`Over time`}
-								labelId={`${id}-over-time`}
-								plain
-								invalid={false}
-							>
-								<div
-									className={cn(
-										BOXED,
-										"flex items-center border border-input px-2",
-									)}
-								>
-									<ToggleGroup
-										aria-labelledby={`${id}-over-time`}
-										disabled={readOnly}
-										value={field.state.value ? [field.state.value] : []}
-										onValueChange={([next]) =>
-											field.handleChange(
-												next === "sum" || next === "mean" ? next : null,
-											)
-										}
-									>
-										<ToggleGroupItem value="sum">{t`Sum`}</ToggleGroupItem>
-										<ToggleGroupItem value="mean">{t`Average`}</ToggleGroupItem>
-									</ToggleGroup>
-								</div>
-							</FloatingField>
+							<FormulaPanelExpression
+								id={`${id}-expression`}
+								value={field.state.value}
+								readOnly={readOnly}
+								onChange={field.handleChange}
+								problems={problems}
+								failed={
+									!readOnly && check.isError && checking === expression
+										? (problemOf(check.error)?.detail ??
+											t`The formula could not be checked.`)
+										: undefined
+								}
+								checksOut={current && problems.length === 0}
+							/>
 						)}
 					</form.Field>
+					<div className="flex gap-3 *:min-w-0 *:flex-1">
+						<form.Field name="unit">
+							{(field) => (
+								<FloatingField
+									label={t`Unit`}
+									htmlFor={`${id}-unit`}
+									invalid={false}
+								>
+									<InputGroup className={BOXED}>
+										<InputGroupInput
+											id={`${id}-unit`}
+											readOnly={readOnly}
+											value={field.state.value}
+											onChange={(event) =>
+												field.handleChange(event.target.value)
+											}
+											className="px-3"
+										/>
+									</InputGroup>
+								</FloatingField>
+							)}
+						</form.Field>
+						<form.Field name="overTime">
+							{(field) => (
+								<FloatingField
+									label={t`Over time`}
+									labelId={`${id}-over-time`}
+									plain
+									invalid={false}
+								>
+									<div
+										className={cn(
+											BOXED,
+											"flex items-center border border-input px-2",
+										)}
+									>
+										<ToggleGroup
+											aria-labelledby={`${id}-over-time`}
+											disabled={readOnly}
+											value={field.state.value ? [field.state.value] : []}
+											onValueChange={([next]) =>
+												field.handleChange(
+													next === "sum" || next === "mean" ? next : null,
+												)
+											}
+										>
+											<ToggleGroupItem value="sum">{t`Sum`}</ToggleGroupItem>
+											<ToggleGroupItem value="mean">{t`Average`}</ToggleGroupItem>
+										</ToggleGroup>
+									</div>
+								</FloatingField>
+							)}
+						</form.Field>
+					</div>
 				</div>
-			</div>
+			</ScrollArea>
 			{!readOnly && (
 				<DrawerFooter className="flex-row justify-end pt-4">
 					<DrawerClose render={<Button type="button" variant="outline" />}>
@@ -249,7 +262,6 @@ function FormulaPanelForm({
 	);
 }
 
-// The one place the expression editor of #2549 replaces.
 function FormulaPanelExpression({
 	id,
 	value,
@@ -277,7 +289,12 @@ function FormulaPanelExpression({
 			required={!readOnly}
 			invalid={invalid}
 			below={
-				<div id={`${id}-check`} className="flex flex-col gap-1 text-xs">
+				<div
+					id={`${id}-check`}
+					role="status"
+					aria-live="polite"
+					className="flex flex-col gap-1 text-xs"
+				>
 					{failed !== undefined && <p className="text-destructive">{failed}</p>}
 					{checksOut && (
 						<p className="flex items-center gap-1 text-success">
@@ -294,7 +311,7 @@ function FormulaPanelExpression({
 						>
 							<p>{message}</p>
 							{position !== null && (
-								<p className="truncate font-mono text-foreground-secondary">
+								<p className="whitespace-pre-wrap break-all font-mono text-foreground-secondary">
 									{points.slice(0, position).join("")}
 									<mark className="rounded-xs bg-destructive/15 text-inherit">
 										{points
@@ -319,6 +336,7 @@ function FormulaPanelExpression({
 					spellCheck={false}
 					autoComplete="off"
 					aria-invalid={invalid}
+					aria-required={!readOnly || undefined}
 					aria-describedby={`${id}-check`}
 					onChange={(event) => onChange(event.target.value)}
 					className="px-3 font-mono"

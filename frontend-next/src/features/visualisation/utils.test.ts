@@ -10,6 +10,7 @@ import {
 	type ChartSettings,
 	carrierLooks,
 	chartView,
+	dataTable,
 } from "@/features/visualisation/utils";
 import { i18n } from "@/i18n";
 
@@ -198,6 +199,89 @@ test("a group named like the roll-up carries its own name beside Other", () => {
 	]);
 });
 
+test("a hidden legend entry has no column in the table", () => {
+	// Act
+	const table = dataTable(
+		i18n,
+		answer(
+			[key("carrier", ["wind", "gas"])],
+			[series([0], [1, 2]), { groups: [1], values: [3, 0], negative: [0, -4] }],
+		),
+		preset("availability"),
+		PERIOD,
+		carrierLooks([]),
+		null,
+		new Set(["wind"]),
+	);
+
+	// Assert
+	expect(table).toEqual({
+		columns: ["Time", "gas MW"],
+		rows: [
+			{ labels: ["2011-01-01 00:00"], values: [3] },
+			{ labels: ["2011-01-01 01:00"], values: [-4] },
+		],
+	});
+});
+
+test("a missing value stays missing beside a measured 0, and a row with no value is left out", () => {
+	// Act
+	const table = dataTable(
+		i18n,
+		answer(
+			[key("carrier", ["wind", "gas"])],
+			[
+				{ groups: [0], values: [0, null], negative: null },
+				{ groups: [1], values: [null, null], negative: null },
+			],
+		),
+		preset("availability"),
+		PERIOD,
+		carrierLooks([]),
+	);
+
+	// Assert
+	expect(table).toEqual({
+		columns: ["Time", "wind MW", "gas MW"],
+		rows: [{ labels: ["2011-01-01 00:00"], values: [0, null] }],
+	});
+});
+
+test("the table holds only the positions in the chart's window", () => {
+	// Act
+	const table = dataTable(
+		i18n,
+		answer([key("carrier", ["wind"])], [series([0], [1, 2])]),
+		preset("availability"),
+		PERIOD,
+		carrierLooks([]),
+		{ offset: 1, length: 1 },
+	);
+
+	// Assert
+	expect(table.rows).toEqual([{ labels: ["2011-01-01 01:00"], values: [2] }]);
+});
+
+test("a pie's table has a row per slice and one column of the value", () => {
+	// Act
+	const table = dataTable(
+		i18n,
+		answer([key("carrier", ["wind", "gas"])], [series([], [3, 5])], false),
+		preset("generation-share"),
+		PERIOD,
+		carrierLooks([]),
+	);
+
+	// Assert
+	expect(table).toEqual({
+		columns: ["carrier", "Sum Supply MW"],
+		rows: [
+			{ labels: ["wind"], values: [3] },
+			{ labels: ["gas"], values: [5] },
+		],
+	});
+});
+
 test("a label still shared once groups carry their names is numbered", () => {
 	// Arrange
 	const carriers = carrierLooks([
@@ -219,5 +303,29 @@ test("a label still shared once groups carry their names is numbered", () => {
 	// Assert
 	const labels = props.entries.map(({ label }) => label);
 	expect(new Set(labels).size).toBe(3);
-	expect(labels).toEqual(["Gas (ocgt)", "Gas (ccgt)", "Gas (ocgt) (3)"]);
+	expect(labels).toEqual(["Gas (ocgt)", "Gas (ccgt)", "Gas (ocgt) (2)"]);
+});
+
+test("a numbered label is never one another group already has", () => {
+	// Arrange
+	const carriers = carrierLooks([
+		{ component_type: "Carrier", name: "ocgt", nice_name: "Gas" },
+		{ component_type: "Carrier", name: "ccgt", nice_name: "Gas" },
+		{ component_type: "Carrier", name: "x", nice_name: "Gas (ocgt)" },
+		{ component_type: "Carrier", name: "y", nice_name: "Gas (ocgt) (3)" },
+	]);
+
+	// Act
+	const { props } = view(
+		answer(
+			[key("carrier", ["ocgt", "ccgt", "x", "y"])],
+			[0, 1, 2, 3].map((index) => series([index], [1, 2])),
+		),
+		preset("availability"),
+		carriers,
+	);
+
+	// Assert
+	const labels = props.entries.map(({ label }) => label);
+	expect(new Set(labels).size).toBe(4);
 });

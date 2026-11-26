@@ -7,7 +7,13 @@ import axe from "axe-core";
 import { beforeEach, expect, test, vi } from "vitest";
 import { FormulaPanel } from "@/features/visualisation/formula-panel";
 import type { Formula } from "@/features/visualisation/utils";
-import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
+import {
+	renderWithQuery,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
 import { server } from "@/test/server";
 
 let checked: string[];
@@ -41,6 +47,7 @@ function open(formula?: Formula, readOnly = false) {
 		<FormulaPanel
 			project="gb"
 			name="zonal"
+			version="v7"
 			open
 			formula={formula}
 			readOnly={readOnly}
@@ -125,6 +132,7 @@ test("an error keeps Apply to chart off, and shows the language's message with i
 	).toBeInTheDocument();
 	const mark = document.querySelector("mark");
 	expect(mark).toHaveTextContent(/^p_nomm$/);
+	expect(mark?.parentElement).not.toHaveClass("truncate");
 	expect(apply()).toBeDisabled();
 });
 
@@ -186,4 +194,63 @@ test("the formula panel has no accessibility violations", async () => {
 
 	// Assert
 	expect((await axe.run(document.body)).violations).toEqual([]);
+});
+
+test("the check is asked again for another version, and a read-only panel shows no verdict it holds", async () => {
+	// Arrange
+	const props = {
+		project: "gb",
+		name: "zonal",
+		open: true,
+		formula: CURTAILMENT,
+		onOpenChange: () => {},
+		onApply: () => {},
+	};
+	const { rerender } = renderWithQuery(
+		<FormulaPanel {...props} version="v7" readOnly={false} />,
+	);
+	await screen.findByText("Checks out");
+
+	// Act
+	rerender(<FormulaPanel {...props} version="v8" readOnly={false} />);
+	await waitFor(() => expect(checked).toHaveLength(2));
+	rerender(<FormulaPanel {...props} version="v8" readOnly />);
+
+	// Assert
+	expect(screen.queryByText("Checks out")).toBeNull();
+});
+
+test("the check's verdict is announced in one polite region, and the editable fields are required", async () => {
+	// Arrange
+	open(CURTAILMENT);
+	const region = await screen.findByRole("status");
+
+	// Assert
+	expect(region).toHaveAttribute("aria-live", "polite");
+	await within(region).findByText("Checks out");
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute(
+		"aria-required",
+		"true",
+	);
+	expect(expression()).toHaveAttribute("aria-required", "true");
+});
+
+test("a read-only panel requires nothing", async () => {
+	// Act
+	open(CURTAILMENT, true);
+
+	// Assert
+	await screen.findByRole("dialog", { name: "Formula" });
+	expect(expression()).not.toHaveAttribute("aria-required");
+});
+
+test("the panel's fields scroll inside a scroll area", async () => {
+	// Act
+	open(CURTAILMENT);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", { name: "Edit formula" });
+	expect(
+		dialog.querySelector('[data-slot="scroll-area"]')?.contains(expression()),
+	).toBe(true);
 });

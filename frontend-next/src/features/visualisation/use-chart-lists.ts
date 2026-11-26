@@ -1,0 +1,157 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import type { ChartSettings } from "@/features/visualisation/utils";
+
+type Lists = Record<string, Record<string, ChartSettings[]>>;
+
+export const useChartLists = create<{ lists: Lists }>()(
+	persist(() => ({ lists: {} as Lists }), {
+		name: "conductor:chart-lists",
+		version: 1,
+	}),
+);
+
+const NO_CHARTS: readonly ChartSettings[] = [];
+
+const own = <T>(record: Record<string, T> | undefined, key: string) =>
+	record && Object.hasOwn(record, key) ? record[key] : undefined;
+
+export const defaultsFor = (framework: string) =>
+	framework.toLowerCase() === "pypsa" ? DEFAULT_CHARTS : NO_CHARTS;
+
+interface Owner {
+	project: string;
+	name: string;
+	framework: string;
+}
+
+/** A network's card list: the one saved in this browser, or its framework's defaults. */
+export function useChartList({
+	project,
+	name,
+	framework,
+}: Owner): readonly ChartSettings[] {
+	return useChartLists(
+		(state) => own(own(state.lists, project), name) ?? defaultsFor(framework),
+	);
+}
+
+function write(
+	{ project, name, framework }: Owner,
+	change: (charts: readonly ChartSettings[]) => ChartSettings[],
+) {
+	useChartLists.setState(({ lists }) => {
+		const networks = own(lists, project);
+		return {
+			lists: {
+				...lists,
+				[project]: {
+					...networks,
+					[name]: change(own(networks, name) ?? defaultsFor(framework)),
+				},
+			},
+		};
+	});
+}
+
+export function updateChart(
+	owner: Owner,
+	id: string,
+	change: Partial<ChartSettings>,
+) {
+	write(owner, (charts) =>
+		charts.map((chart) => (chart.id === id ? { ...chart, ...change } : chart)),
+	);
+}
+
+const BLANK: Omit<ChartSettings, "id"> = {
+	preset: null,
+	result: false,
+	componentType: "",
+	value: null,
+	x: "component",
+	colour: null,
+	facet: null,
+	aggregate: "sum",
+	resolution: "automatic",
+	type: "column",
+	width: "full",
+	xLimit: "largest",
+};
+
+/** Ends the list with a blank card, and returns its id. */
+export function addChart(owner: Owner): string {
+	const id = crypto.randomUUID();
+	write(owner, (charts) => [...charts, { ...BLANK, id }]);
+	return id;
+}
+
+/** Inserts a copy directly below, with no preset behind it. */
+export function duplicateChart(owner: Owner, id: string) {
+	write(owner, (charts) =>
+		charts.flatMap((chart) =>
+			chart.id === id
+				? [chart, { ...chart, id: crypto.randomUUID(), preset: null }]
+				: [chart],
+		),
+	);
+}
+
+export function removeChart(owner: Owner, id: string) {
+	write(owner, (charts) => charts.filter((chart) => chart.id !== id));
+}
+
+/** Puts `id` where `to` is, so a card hidden between them keeps its place. */
+export function moveChart(owner: Owner, id: string, to: string) {
+	write(owner, (charts) => {
+		const from = charts.findIndex((chart) => chart.id === id);
+		const index = charts.findIndex((chart) => chart.id === to);
+		const moved = charts[from];
+		if (!moved || index < 0) return [...charts];
+		const next = charts.filter((chart) => chart.id !== id);
+		next.splice(index, 0, moved);
+		return next;
+	});
+}
+
+/** Adds back each default chart the list no longer holds, and keeps every other card. */
+export function restoreDefaultCharts(owner: Owner) {
+	write(owner, (charts) => [
+		...charts,
+		...defaultsFor(owner.framework).filter(
+			({ id }) => !charts.some((chart) => chart.id === id),
+		),
+	]);
+}
+
+/** Puts a default chart's options and long x axis back; its width stays. */
+export function resetChart(owner: Owner, id: string) {
+	write(owner, (charts) =>
+		charts.map((chart) => {
+			const preset = DEFAULT_CHARTS.find(({ id }) => id === chart.preset);
+			return chart.id === id && preset
+				? { ...preset, id: chart.id, width: chart.width }
+				: chart;
+		}),
+	);
+}
+
+export function moveChartList(project: string, from: string, to: string) {
+	useChartLists.setState(({ lists }) => {
+		const networks = own(lists, project);
+		const list = own(networks, from);
+		if (!networks || !list) return { lists };
+		const { [from]: _, ...rest } = networks;
+		return { lists: { ...lists, [project]: { ...rest, [to]: list } } };
+	});
+}
+
+export function moveProjectChartLists(from: string, to: string) {
+	useChartLists.setState(({ lists }) => {
+		const networks = own(lists, from);
+		if (!networks) return { lists };
+		const { [from]: _, ...rest } = lists;
+		return { lists: { ...rest, [to]: networks } };
+	});
+}

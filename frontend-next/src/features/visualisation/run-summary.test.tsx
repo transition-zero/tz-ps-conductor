@@ -11,7 +11,7 @@ import {
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import axe from "axe-core";
-import { HttpResponse } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import {
@@ -24,7 +24,7 @@ import {
 import { server } from "@/test/server";
 
 const CO2 =
-	"sum(supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";
+	"sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))";
 const CURTAILMENT = "sum(curtailment(Generator))";
 const PEAK = "max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))";
 
@@ -35,6 +35,7 @@ let bodies: ValueQuery[];
 const network: Network = getGetNetworkResponseMock({
 	project: "gb",
 	name: "zonal",
+	framework: "pypsa",
 	version_id: "v8",
 	results_run_id: "run-1",
 	timesteps: Array.from({ length: 24 }, (_, hour) => `2011-01-01T${hour}:00`),
@@ -165,4 +166,53 @@ test("the run summary has no accessibility violations", async () => {
 
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
+});
+
+test("a network not on PyPSA shows Objective but none of the formula figures", async () => {
+	// Act
+	renderWithQuery(
+		<RunSummary network={{ ...network, framework: "calliope" }} />,
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),
+	);
+	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
+	expect(screen.queryByRole("figure", { name: "Curtailment" })).toBeNull();
+	expect(
+		screen.queryByRole("figure", { name: "Peak line loading" }),
+	).toBeNull();
+	expect(bodies).toEqual([]);
+});
+
+test("Objective shows loading, not a dash, while the run is read", async () => {
+	// Arrange
+	server.use(
+		getGetRunMockHandler(async () => {
+			await delay("infinite");
+			return run;
+		}),
+	);
+
+	// Act
+	renderWithQuery(<RunSummary network={network} />);
+
+	// Assert
+	const objective = await figure("Objective");
+	expect(objective.querySelector('[data-slot="skeleton"]')).not.toBeNull();
+	expect(objective).not.toHaveTextContent("—");
+});
+
+test("an objective whose leading figure rounds up to ten moves to the next power", async () => {
+	// Arrange
+	run = { ...run, objective: 9_999_999 };
+
+	// Act
+	renderWithQuery(<RunSummary network={network} />);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Objective")).toHaveTextContent(/^Objective1 × 107$/),
+	);
 });

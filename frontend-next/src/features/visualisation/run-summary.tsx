@@ -1,11 +1,12 @@
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useId } from "react";
+import { useDuration } from "@/features/runs/use-duration";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { RUN_FIGURES } from "@/features/visualisation/constants";
+import { defaultsFor } from "@/features/visualisation/use-chart-lists";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -13,39 +14,54 @@ import { Badge } from "@/ui/badge";
 import { Skeleton } from "@/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
+const RUN_FIGURES = [
+	{
+		label: msg`CO₂`,
+		expression:
+			"sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))",
+		unit: "t",
+		scale: 1,
+	},
+	{
+		label: msg`Curtailment`,
+		expression: "sum(curtailment(Generator))",
+		unit: "MWh",
+		scale: 1,
+	},
+	{
+		label: msg`Peak line loading`,
+		expression: "max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
+		unit: "%",
+		scale: 100,
+	},
+] as const;
+
 export function RunSummary({ network }: { network: Network }) {
 	const { t, i18n } = useLingui();
 	const statuses = useRunStatusLabels();
 	const relative = useRelativeTime();
-	// The words of `RunStatusLabel`'s elapsed time.
-	const duration = (seconds: number) => {
-		const whole = Math.round(seconds);
-		const h = i18n.number(Math.floor(whole / 3600));
-		const m = i18n.number(Math.floor((whole % 3600) / 60));
-		const s = i18n.number(whole % 60);
-		return whole >= 3600
-			? t`${h}h ${m}m`
-			: whole >= 60
-				? t`${m}m ${s}s`
-				: t`${s}s`;
-	};
-	const run = useQuery({
+	const duration = useDuration();
+	const read = useQuery({
 		...getGetRunQueryOptions(network.results_run_id ?? ""),
 		enabled: network.results_run_id != null,
-	}).data;
+	});
+	const run = read.data;
 	const solver = run?.solve_params.solver;
 	const seconds = run?.solve_seconds;
 	const snapshots = network.timesteps?.length ?? 0;
 	const objective = run?.objective;
-	// 4,716,000 as 4.716 × 10⁶; anything under a hundred thousand as it is.
-	const power =
+	// 4,716,000 as 4.716 × 10⁶, and 9,999,999 as 1 × 10⁷; under 100,000 as it is.
+	let power =
 		typeof objective === "number" && objective !== 0
 			? Math.floor(Math.log10(Math.abs(objective)))
 			: 0;
-	const mantissa =
-		typeof objective === "number"
-			? i18n.number(objective / 10 ** power, { maximumFractionDigits: 3 })
-			: "";
+	let leading = typeof objective === "number" ? objective / 10 ** power : 0;
+	if (Math.abs(Number(leading.toFixed(3))) >= 10) {
+		power += 1;
+		leading /= 10;
+	}
+	const mantissa = i18n.number(leading, { maximumFractionDigits: 3 });
+	const exponent = i18n.number(power);
 	return (
 		<section aria-label={t`Run summary`} className="flex flex-col gap-3">
 			<div className="flex flex-wrap gap-1.5">
@@ -79,23 +95,28 @@ export function RunSummary({ network }: { network: Network }) {
 				)}
 			</div>
 			<div className="flex flex-wrap gap-5 rounded-xl border bg-card p-5 *:min-w-40 *:flex-1">
-				<RunSummaryFigure label={t`Objective`}>
+				<RunSummaryFigure label={t`Objective`} pending={read.isPending}>
 					{typeof objective !== "number" ? undefined : power < 5 ? (
 						i18n.number(objective, { maximumFractionDigits: 2 })
 					) : (
 						<>
-							{t`${mantissa} × 10`}
-							<sup>{i18n.number(power)}</sup>
+							{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+							<Trans>
+								{mantissa} × 10<sup>{exponent}</sup>
+							</Trans>
+							{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
 						</>
 					)}
 				</RunSummaryFigure>
-				{RUN_FIGURES.map((figure) => (
-					<RunSummaryFormula
-						key={figure.expression}
-						network={network}
-						figure={figure}
-					/>
-				))}
+				{(defaultsFor(network.framework).length > 0 ? RUN_FIGURES : []).map(
+					(figure) => (
+						<RunSummaryFormula
+							key={figure.expression}
+							network={network}
+							figure={figure}
+						/>
+					),
+				)}
 			</div>
 		</section>
 	);

@@ -1,5 +1,6 @@
+import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import type { ChartSettings } from "@/features/visualisation/utils";
+import type { ChartSettings, Formula } from "@/features/visualisation/utils";
 
 export const COLOUR_LIMIT = 12;
 export const FACET_LIMIT = 12;
@@ -7,8 +8,14 @@ export const X_LIMIT = 20;
 export const ZOOM_PAUSE = 350;
 export const RUNNING_CHARTS = 2;
 
-type Preset = Omit<ChartSettings, "width" | "resolution" | "facet"> &
-	Partial<Pick<ChartSettings, "resolution">>;
+type Preset = Omit<
+	ChartSettings,
+	"preset" | "width" | "resolution" | "facet" | "xLimit" | "value"
+> &
+	Partial<Pick<ChartSettings, "resolution">> & {
+		title: MessageDescriptor;
+		value: Formula;
+	};
 
 const plain = (
 	expression: string,
@@ -250,33 +257,16 @@ const PYPSA: readonly Preset[] = [
 	},
 ];
 
-export const DEFAULT_CHARTS: readonly ChartSettings[] = PYPSA.map((preset) => ({
-	facet: null,
-	resolution: "automatic",
-	...preset,
-	width: preset.x === "time" ? "full" : "half",
-}));
+export const PRESET_TITLES: ReadonlyMap<string, MessageDescriptor> = new Map(
+	PYPSA.map(({ id, title }) => [id, title]),
+);
 
-export const CHECK_PAUSE = 350;
-
-export const RUN_FIGURES = [
-	{
-		label: msg`CO₂`,
-		expression:
-			"sum(supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)",
-		unit: "t",
-		scale: 1,
-	},
-	{
-		label: msg`Curtailment`,
-		expression: "sum(curtailment(Generator))",
-		unit: "MWh",
-		scale: 1,
-	},
-	{
-		label: msg`Peak line loading`,
-		expression: "max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
-		unit: "%",
-		scale: 100,
-	},
-] as const;
+export const DEFAULT_CHARTS: readonly (ChartSettings & { value: Formula })[] =
+	PYPSA.map(({ title: _, ...preset }) => ({
+		preset: preset.id,
+		facet: null,
+		resolution: "automatic",
+		xLimit: "largest",
+		...preset,
+		width: preset.x === "time" ? "full" : "half",
+	}));

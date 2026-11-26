@@ -1,0 +1,121 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import type { Network, ValueQuery } from "@tz-ps-conductor/sdk/generated/model";
+import { useMemo } from "react";
+import type { ChartWindow } from "@/components/chart";
+import { ReadFailed } from "@/features/networks/read-failed";
+import { ChartCardState } from "@/features/visualisation/chart-card-state";
+import { type ChartSettings, dataTable } from "@/features/visualisation/utils";
+import { valuesQueryOptions } from "@/features/visualisation/values-query";
+import { problemOf } from "@/lib/errors";
+import { ScrollArea } from "@/ui/scroll-area";
+import { Skeleton } from "@/ui/skeleton";
+
+export interface ChartDataProps {
+	project: string;
+	name: string;
+	network: Network;
+	/** The chart's own request; the table keeps only its limit on the colour. */
+	request: ValueQuery;
+	settings: ChartSettings;
+	window: ChartWindow | null;
+	period: readonly string[];
+	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
+}
+
+export function ChartData({
+	project,
+	name,
+	network,
+	request,
+	settings,
+	window,
+	period,
+	carriers,
+}: ChartDataProps) {
+	const { t, i18n } = useLingui();
+	const limits = Object.fromEntries(
+		Object.entries(request.limits ?? {}).filter(
+			([key]) => key === settings.colour,
+		),
+	);
+	const query = useQuery(
+		valuesQueryOptions(project, name, network, { ...request, limits }),
+	);
+	const table = useMemo(
+		() =>
+			query.data &&
+			dataTable(i18n, query.data, settings, period, carriers, window),
+		[i18n, query.data, settings, period, carriers, window],
+	);
+
+	const problem = problemOf(query.error);
+	if (problem?.type === "/problems/query-too-large")
+		return (
+			<ChartCardState title={t`Too much data`}>
+				<p>{problem.detail}</p>
+				<p>{t`Narrow the formula with a selection.`}</p>
+			</ChartCardState>
+		);
+	if (query.isError)
+		return (
+			<ReadFailed
+				error={query.error}
+				onRetry={() => void query.refetch()}
+				className="items-center py-8 text-center"
+			/>
+		);
+	if (!table)
+		return (
+			<div role="status" aria-label={t`Loading data`}>
+				<Skeleton className="h-40 w-full bg-foreground/8" />
+			</div>
+		);
+	const leading = table.rows[0]?.labels.length ?? 0;
+	return (
+		<ScrollArea className="rounded-lg border" viewportClassName="max-h-90">
+			<table className="w-full text-sm tabular-nums">
+				<thead className="sticky top-0 bg-muted">
+					<tr>
+						{table.columns.map((column, index) => (
+							<th
+								key={column}
+								scope="col"
+								className={
+									index < leading
+										? "px-3 py-2 text-start font-medium"
+										: "px-3 py-2 text-end font-medium"
+								}
+							>
+								{column}
+							</th>
+						))}
+					</tr>
+				</thead>
+				<tbody>
+					{table.rows.map(({ labels, values }) => (
+						<tr key={labels.join("\u0000")} className="border-t">
+							{labels.map((label, index) => (
+								<th
+									key={table.columns[index]}
+									scope="row"
+									className="px-3 py-1.5 text-start font-normal"
+								>
+									{label}
+								</th>
+							))}
+							{values.map((value, index) => (
+								<td
+									key={table.columns[leading + index]}
+									className="px-3 py-1.5 text-end"
+								>
+									{value === null ? "—" : i18n.number(value)}
+								</td>
+							))}
+						</tr>
+					))}
+				</tbody>
+			</table>
+		</ScrollArea>
+	);
+}
