@@ -76,14 +76,15 @@ function signedRows({ entries }: PanelInput): Row[] {
 	});
 }
 
-function extentOf(values: Iterable<number>): [number, number] {
+// Undefined when every value is zero, so the scale keeps its own domain.
+function extentOf(values: Iterable<number>): [number, number] | undefined {
 	let low = 0;
 	let high = 0;
 	for (const value of values) {
 		if (value < low) low = value;
 		if (value > high) high = value;
 	}
-	return [low, high];
+	return low === high ? undefined : [low, high];
 }
 
 type LinearScale = ReturnType<typeof scaleLinear>;
@@ -188,19 +189,19 @@ export function stackedColumnDefinition(input: PanelInput) {
 
 export function barDefinition(input: PanelInput) {
 	const rows = signedRows(input);
+	const above = input.labels.map(() => 0);
+	const below = input.labels.map(() => 0);
+	for (const row of rows) {
+		const sums = row.value > 0 ? above : below;
+		sums[row.position] = (sums[row.position] ?? 0) + row.value;
+	}
 	const totals = positionsOf(input).map((position) => {
-		const at = rows.filter((row) => row.position === position);
-		const total = at.reduce((sum, row) => sum + row.value, 0);
-		const edge = total < 0 ? Math.min : Math.max;
-		return {
-			position,
-			total,
-			end: at.reduce((sum, row) => sum + edge(row.value, 0), 0),
-		};
+		const total = (above[position] ?? 0) + (below[position] ?? 0);
+		const end = total < 0 ? below[position] : above[position];
+		return { position, total, end: end ?? 0 };
 	});
-	const [low, high] = extentOf(totals.map((row) => row.end));
-	const extent =
-		rows.length > 0 ? ([low * BAR_HEADROOM, high] as const) : undefined;
+	const reach = extentOf([...above, ...below]);
+	const extent = reach && ([reach[0] * BAR_HEADROOM, reach[1]] as const);
 	return defineChart({
 		marks: [
 			barX(rows, {
@@ -232,9 +233,10 @@ export function barDefinition(input: PanelInput) {
 }
 
 export function lineDefinition(input: PanelInput) {
+	const rows = netRows(input);
 	return defineChart({
 		marks: [
-			lineY(netRows(input), {
+			lineY(rows, {
 				x: "position",
 				y: "value",
 				z: "series",
@@ -248,7 +250,7 @@ export function lineDefinition(input: PanelInput) {
 				scale: scalePoint<number>().domain(positionsOf(input)),
 				axis: positionAxis(input),
 			},
-			y: valueAxis(input),
+			y: valueAxis(input, extentOf(rows.map((row) => row.value))),
 		},
 		margin: POINT_MARGIN,
 	});
@@ -326,8 +328,7 @@ function stackedEdges(input: PanelInput) {
 export function stackedLineDefinition(input: PanelInput) {
 	const edges = stackedEdges(input);
 	// A line has no baseline of its own to put zero in the domain.
-	const extent =
-		edges.length > 0 ? extentOf(edges.map((row) => row.edge)) : undefined;
+	const extent = extentOf(edges.map((row) => row.edge));
 	return defineChart({
 		marks: [
 			lineY(edges, {
@@ -352,8 +353,8 @@ export function stackedLineDefinition(input: PanelInput) {
 
 export function pieTotals({ entries }: PanelInput) {
 	return entries
-		.map((entry) => ({
-			label: entry.label,
+		.map((entry, index) => ({
+			entry: index,
 			colour: entry.colour,
 			value: Math.max(
 				0,
@@ -377,7 +378,7 @@ export function pieDefinition(input: PanelInput) {
 					radialArc(slices, {
 						innerRadius: ({ radius }) => radius * 0.55,
 						fill: (slice) => slice.colour,
-						key: "label",
+						key: "entry",
 					}),
 				],
 				scales: { angle: null, radius: null },

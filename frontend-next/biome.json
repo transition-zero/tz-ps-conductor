@@ -45,7 +45,11 @@
 		},
 		{
 			"path": "./lint/no-charts-library.grit",
-			"includes": ["**", "!**/src/components/chart/renderer-tanstack*"]
+			"includes": [
+				"**",
+				"!**/src/components/chart/renderer-tanstack.tsx",
+				"!**/src/components/chart/renderer-tanstack-definitions.ts"
+			]
 		},
 		{
 			"path": "./lint/no-devtools.grit",

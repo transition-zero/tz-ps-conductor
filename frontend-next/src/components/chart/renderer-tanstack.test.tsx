@@ -516,6 +516,81 @@ test.each(["column", "bar", "line"])(
 	},
 );
 
+test.each([
+	[1000, -300],
+	[100, -500],
+])("a bar row of %d and %d stays inside the plot", (above, below) => {
+	// Act
+	const { container } = renderPanel({
+		type: "bar",
+		positions: { kind: "groups", names: ["A"] },
+		entries: [
+			{ ...WIND, values: [above], negative: [0] },
+			{ ...STORAGE, values: [0], negative: [below] },
+		],
+	});
+
+	// Assert
+	const xs = [...plot(container).querySelectorAll("line")].map((line) =>
+		Number(line.getAttribute("x1")),
+	);
+	const [left, right] = [Math.min(...xs), Math.max(...xs)];
+	const bars = [
+		...rectsOf(container, WIND.colour),
+		...rectsOf(container, STORAGE.colour),
+	].filter((rect) => rect.width > 0);
+	expect(bars).toHaveLength(2);
+	for (const bar of bars) {
+		expect(bar.x).toBeGreaterThanOrEqual(left - 0.5);
+		expect(bar.x + bar.width).toBeLessThanOrEqual(right + 0.5);
+	}
+});
+
+test.each(["bar", "stacked-line"])(
+	"a %s chart of zeros draws a value axis",
+	(type) => {
+		// Act
+		const { container } = renderPanel({
+			type: type as ChartType,
+			positions: type === "bar" ? CARRIERS : HOURS,
+			entries: [{ ...WIND, values: [0, 0, 0] }],
+		});
+
+		// Assert
+		expect(tickTexts(container)).toEqual(expect.arrayContaining(["0", "1"]));
+	},
+);
+
+test("a line chart's value axis starts at zero", () => {
+	// Act
+	const { container } = renderPanel({ type: "line", entries: [WIND] });
+
+	// Assert
+	expect(tickTexts(container)).toEqual(expect.arrayContaining(["0", "6k"]));
+});
+
+test("a pie draws entries that share a label after a resize", () => {
+	// Arrange
+	const entries = [WIND, { ...GAS, label: WIND.label }];
+	const { container, rerender } = renderPanel({ type: "pie", entries });
+
+	// Act
+	rerender(
+		<ChartPanel
+			type="pie"
+			title="Dispatch"
+			entries={entries}
+			positions={HOURS}
+			unit="MW"
+			width={500}
+		/>,
+	);
+
+	// Assert
+	expect(pathsOf(container, WIND.colour)).toHaveLength(1);
+	expect(pathsOf(container, GAS.colour)).toHaveLength(1);
+});
+
 test("one entry takes the accent and Other the faint colour", () => {
 	// Act
 	const single = entryColours(1);
@@ -542,6 +617,7 @@ test.each([
 	const { container } = renderPanel({
 		type: type as ChartType,
 		entries: [WIND, STORAGE],
+		positions: type === "bar" ? CARRIERS : HOURS,
 	});
 
 	// Assert
