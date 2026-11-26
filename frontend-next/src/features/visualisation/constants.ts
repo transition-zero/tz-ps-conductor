@@ -264,6 +264,13 @@ const PYPSA: readonly Preset[] = [
 	},
 ];
 
+// The words of the preset formulas the app names itself, by formula id.
+export const FORMULA_NAMES: ReadonlyMap<string, MessageDescriptor> = new Map([
+	["calculated:emissions", msg`Emissions`],
+	["calculated:line-loading", msg`Line loading`],
+	["calculated:storage-energy", msg`Energy capacity`],
+]);
+
 export const PRESET_TITLES: ReadonlyMap<string, MessageDescriptor> = new Map(
 	PYPSA.map(({ id, title }) => [id, title]),
 );

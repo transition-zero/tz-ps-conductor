@@ -2478,6 +2478,7 @@ msgstr "Electrical"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
+#: src/features/visualisation/constants.ts
 msgid "Emissions"
 msgstr "Emissions"
 
@@ -2508,6 +2509,10 @@ msgstr "Ends with"
 #: src/features/map/map-tooltip.tsx
 msgid "Energy"
 msgstr "Energy"
+
+#: src/features/visualisation/constants.ts
+msgid "Energy capacity"
+msgstr "Energy capacity"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter 1, 5, 10, 15, 20 or 30 minutes."

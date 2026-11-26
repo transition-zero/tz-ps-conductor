@@ -319,7 +319,7 @@ export function ChartCard({
 						settings={settings}
 						catalogue={catalogue}
 						network={network}
-						window={asked}
+						window={shown}
 						answer={answered}
 						onChange={(change) => {
 							startOver();
