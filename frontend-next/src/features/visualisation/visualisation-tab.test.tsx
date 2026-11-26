@@ -303,7 +303,6 @@ beforeEach(() => {
 		carriers: ["co2_emissions"],
 	};
 	carriers = [];
-	useChartLists.setState(useChartLists.getInitialState(), true);
 	bodies = [];
 	respond = answer;
 	cardWidth = 600;
