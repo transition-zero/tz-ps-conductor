@@ -67,7 +67,7 @@ class _TypeWalk(NamedTuple):
     references: ComponentReferences
 
 
-def _index_declared(declared: Iterable[ComponentType]) -> dict[str, _TypeWalk]:
+def _build_walks_by_type(declared: Iterable[ComponentType]) -> dict[str, _TypeWalk]:
     return {
         _normalise_type_name(component_type.name): _TypeWalk(
             component_type, component_type.list_component_references()
@@ -116,7 +116,7 @@ def list_referrers(
     """Every attribute of ``components`` whose value names ``target``, by the references
     ``declared`` states, sorted. A component of a type ``declared`` does not hold names
     nothing. Type names match lowercased, as a network matches them."""
-    by_type = _index_declared(declared)
+    by_type = _build_walks_by_type(declared)
     target_type = _normalise_type_name(target.component_type)
     return sorted(
         referrer
@@ -142,7 +142,7 @@ def list_dependents(
 ) -> list[ComponentKey]:
     """Every component of ``components`` that holds a required reference to ``target``, or
     to another such component, sorted by type and name. ``target`` is not one of them."""
-    required_by = _index_required_referrers(components, declared)
+    required_by = _build_required_referrers(components, declared)
     found: set[ComponentKey] = set()
     pending = [target]
     while pending:
@@ -154,10 +154,10 @@ def list_dependents(
     return sorted(found, key=lambda key: (key.component_type, key.name))
 
 
-def _index_required_referrers(
+def _build_required_referrers(
     components: Iterable[ComponentModel], declared: Iterable[ComponentType]
 ) -> dict[tuple[str, str], list[ComponentKey]]:
-    by_type = _index_declared(declared)
+    by_type = _build_walks_by_type(declared)
     required_by: dict[tuple[str, str], list[ComponentKey]] = {}
     for component in components:
         held = by_type.get(_normalise_type_name(component.component_type))
@@ -229,7 +229,9 @@ class _ResolvingKeys(NamedTuple):
             },
         )
 
-    def resolve(self, reference: FieldReference, value: str, targets: tuple[str, ...]) -> bool:
+    def holds_any_target(
+        self, reference: FieldReference, value: str, targets: tuple[str, ...]
+    ) -> bool:
         return any(
             (_normalise_type_name(target), value) in self.held
             or (
@@ -254,7 +256,7 @@ def list_unresolved_references(
     reference may name instead. A reference with no strength and an empty value are not
     checked."""
     held = list(components)
-    by_type = _index_declared(declared)
+    by_type = _build_walks_by_type(declared)
     keys = _ResolvingKeys.read(held if resolved_by is None else resolved_by, standard_types)
     return sorted(
         unresolved
@@ -271,7 +273,7 @@ def _iterate_unresolved_references(
         if not isinstance(value, str) or not value or reference.strength is None:
             continue
         targets = _list_target_types(reference, component)
-        if targets and not keys.resolve(reference, value, targets):
+        if targets and not keys.holds_any_target(reference, value, targets):
             yield UnresolvedReference(
                 held.component_type.name,
                 component.name,
