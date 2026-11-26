@@ -970,6 +970,10 @@ msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgid "{taken} is taken in {on}"
 msgstr "{taken} is taken in {on}"
 
+#: src/components/chart/chart.tsx
+msgid "{title}: {facetTitle}"
+msgstr "{title}: {facetTitle}"
+
 #: src/features/drafts/move-on-rename.ts
 msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 msgstr "{to} already had a draft in this browser, so the draft made on {from} was not moved."

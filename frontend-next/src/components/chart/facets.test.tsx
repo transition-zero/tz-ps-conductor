@@ -60,7 +60,19 @@ function renderFacets(props: Partial<ChartProps> = {}) {
 	);
 }
 
-const panel = (title: string) => screen.getByRole("img", { name: title });
+const panel = (title: string) =>
+	screen.getByRole("img", { name: `Dispatch: ${title}` });
+
+// The plot's top and bottom edges in a 180px panel.
+const PLOT_TOP = 24;
+const PLOT_BOTTOM = 150;
+
+function valueTickEdges(title: string) {
+	const ys = [
+		...panel(title).querySelectorAll('[data-ts-key^="y-tick-label"]'),
+	].map((text) => Number(text.getAttribute("y")));
+	return [Math.min(...ys), Math.max(...ys)];
+}
 
 function ticks(title: string) {
 	return [...panel(title).querySelectorAll("text")]
@@ -131,25 +143,101 @@ test("Share y-axis off gives each panel its own range, and on gives them one", a
 	expect(ticks("South")).toEqual(ticks("North"));
 });
 
-test("with Share y-axis off, a stacked panel below zero fits its own data", async () => {
+test("the shared range ends on the top and bottom ticks", () => {
+	// Arrange
+	const low: ChartEntry = {
+		...WIND,
+		values: WIND.values.map((value) => value + 5000),
+		negative: WIND.values.map(() => -1300),
+	};
+
+	// Act
+	renderFacets({
+		type: "stacked-column",
+		entries: [low],
+		facets: { panels: [{ title: "North", entries: [low] }], total: 1 },
+	});
+
+	// Assert
+	expect(valueTickEdges("North")).toEqual([PLOT_TOP, PLOT_BOTTOM]);
+});
+
+test("bars over groups share a range that holds each row's stack", () => {
+	// Arrange
+	const groups = { kind: "groups", names: ["Gen 1", "Gen 2"] } as const;
+	const solar: ChartEntry = { ...GAS, values: [7000, 0], negative: [0, 0] };
+	const wind: ChartEntry = { ...WIND, values: [6000, 0], negative: [0, 0] };
+
+	// Act
+	renderFacets({
+		type: "bar",
+		positions: groups,
+		entries: [solar, wind],
+		facets: { panels: [{ title: "North", entries: [solar, wind] }], total: 1 },
+	});
+
+	// Assert
+	const top = Math.max(
+		...[...panel("North").querySelectorAll('[data-ts-key^="x-tick-label"]')]
+			.map((text) => Number.parseFloat(text.textContent ?? ""))
+			.filter(Number.isFinite),
+	);
+	expect(top).toBeGreaterThanOrEqual(13);
+});
+
+test("a panel whose entries are all hidden still hovers and takes the arrow keys", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	const storage: ChartEntry = {
-		...WIND,
-		values: WIND.values.map(() => 1000),
-		negative: WIND.values.map(() => -200),
-	};
 	renderFacets({
-		type: "stacked-area",
-		entries: [storage],
-		facets: { panels: [{ title: "North", entries: [storage] }], total: 1 },
+		facets: {
+			panels: [
+				{ title: "North", entries: [WIND] },
+				{ title: "South", entries: [GAS] },
+			],
+			total: 2,
+		},
+	});
+	await user.click(screen.getByRole("button", { name: "Gas" }));
+
+	// Act
+	fireEvent.pointerMove(panel("South"), { clientX: centre(3), clientY: Y });
+
+	// Assert
+	expect(readoutTitles()).toEqual(Array(2).fill("2011-01-01 03:00"));
+
+	// Act
+	panel("South").focus();
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(readoutTitles()).toEqual(Array(2).fill("2011-01-01 04:00"));
+});
+
+test("a readout in a panel lists only the rows that fit, then Total and how many more", () => {
+	// Arrange
+	const many = Array.from(
+		{ length: 12 },
+		(_, index): ChartEntry => ({
+			label: `Unit ${index + 1}`,
+			colour: `#0000${(index + 16).toString(16)}`,
+			values: WIND.values.map(() => (index + 1) * 100),
+			negative: WIND.values.map(() => 0),
+		}),
+	);
+	renderFacets({
+		type: "stacked-column",
+		entries: many,
+		facets: { panels: [{ title: "North", entries: many }], total: 1 },
 	});
 
 	// Act
-	await user.click(screen.getByRole("switch", { name: "Share y-axis" }));
+	fireEvent.pointerMove(panel("North"), { clientX: centre(3), clientY: Y });
 
 	// Assert
-	expect(ticks("North")).toEqual(["0", "500", "1k"]);
+	const readout = screen.getByRole("status");
+	expect(within(readout).getAllByRole("listitem")).toHaveLength(1);
+	expect(within(readout).getByText("+ 11 more")).toBeInTheDocument();
+	expect(within(readout).getByText("Total")).toBeInTheDocument();
 });
 
 test("hovering one panel shows a readout on every panel at that position, and arrow keys move them all", async () => {

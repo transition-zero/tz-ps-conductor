@@ -193,7 +193,7 @@ function valueAxis(
 	};
 	return {
 		scale: domain ? scale() : scale,
-		nice: !input.yRange,
+		nice: true,
 		grid: true,
 		axis: {
 			line: false,

@@ -2,8 +2,8 @@ import { useLingui } from "@lingui/react/macro";
 import { useEffect, useMemo, useState } from "react";
 import { ChartLegend } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
-import { sharedRange } from "@/components/chart/range";
-import { ChartReadout } from "@/components/chart/readout";
+import { STACKED, valueRange } from "@/components/chart/range";
+import { ChartReadout, rowsThatFit } from "@/components/chart/readout";
 import { ChartPanel } from "@/components/chart/renderer-tanstack";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
@@ -28,8 +28,6 @@ import { ChartZoom } from "@/components/chart/zoom";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 
-const STACKED = new Set(["stacked-column", "stacked-area", "stacked-line"]);
-
 export function Chart({ onWindowChange, ...props }: ChartProps) {
 	const [store] = useState(createChartStore);
 	useEffect(
@@ -47,6 +45,8 @@ export function Chart({ onWindowChange, ...props }: ChartProps) {
 }
 
 const FACET_HEIGHT = 180;
+// The renderer's top margin, where a readout starts.
+const PLOT_TOP = 24;
 
 function ChartLayout({
 	entries,
@@ -106,18 +106,34 @@ function ChartLayout({
 			})),
 		[panels, hidden, snapshots, start, end],
 	);
-	// Each panel's own range is ours too: the library's domain for a stack split by sign
-	// runs as far below zero as above.
-	const ranges = useMemo(() => {
-		if (!facets || pie) return undefined;
-		if (!shareY)
-			return shown.map((facet) => sharedRange(type, [facet.entries]));
-		const range = sharedRange(
-			type,
-			shown.map((facet) => facet.entries),
-		);
-		return shown.map(() => range);
-	}, [facets, pie, shareY, type, shown]);
+	// A bar chart over groups stacks its entries in each row.
+	const stacked =
+		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
+	const range = useMemo(
+		() =>
+			facets && shareY && !pie
+				? valueRange(
+						shown.map((facet) => facet.entries),
+						stacked,
+					)
+				: undefined,
+		[facets, shareY, pie, shown, stacked],
+	);
+	const blank = useMemo(
+		() => [
+			{
+				label: "",
+				colour: "transparent",
+				values:
+					shownPositions.kind === "time"
+						? shownPositions.snapshots.map(() => 0)
+						: shownPositions.names.map(() => 0),
+				negative: [],
+			},
+		],
+		[shownPositions],
+	);
+	const height = facets ? (panel.height ?? FACET_HEIGHT) : panel.height;
 
 	const zoomTo = (from: number, to: number) => {
 		const index = snapshots?.[start + from]?.index;
@@ -133,13 +149,15 @@ function ChartLayout({
 
 	const shownCount = i18n.number(facets?.panels.length ?? 1);
 	const totalCount = i18n.number(facets?.total ?? 1);
-	const draw = (facet: ChartFacet, index: number) => {
+	const draw = (facet: ChartFacet) => {
+		const facetTitle = facet.title;
 		const props = {
 			...panel,
-			title: facet.title,
-			entries: facet.entries,
-			yRange: ranges ? ranges[index] : panel.yRange,
-			height: facets ? (panel.height ?? FACET_HEIGHT) : panel.height,
+			title: facets ? t`${title}: ${facetTitle}` : title,
+			// A panel with every entry hidden keeps its positions, so hover and keys still work.
+			entries: facet.entries.length > 0 || pie ? facet.entries : blank,
+			yRange: facets ? range : panel.yRange,
+			height,
 		};
 		const readout = (
 			<ChartReadout
@@ -147,6 +165,11 @@ function ChartLayout({
 				positions={shownPositions}
 				unit={unit}
 				total={STACKED.has(type)}
+				maxRows={
+					facets && height !== undefined
+						? rowsThatFit(height - PLOT_TOP, STACKED.has(type))
+						: undefined
+				}
 			/>
 		);
 		return pie ? (
@@ -183,20 +206,21 @@ function ChartLayout({
 				<div
 					className="grid gap-4"
 					style={{
-						gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+						gridTemplateColumns:
+							"repeat(auto-fill, minmax(min(280px, 100%), 1fr))",
 					}}
 				>
-					{shown.map((facet, index) => (
+					{shown.map((facet) => (
 						<div key={facet.title} className="flex min-w-0 flex-col gap-1">
 							<span className="truncate font-medium text-sm">
 								{facet.title}
 							</span>
-							{draw(facet, index)}
+							{draw(facet)}
 						</div>
 					))}
 				</div>
 			) : (
-				shown[0] && draw(shown[0], 0)
+				shown[0] && draw(shown[0])
 			)}
 			{facets && facets.total > facets.panels.length && (
 				<span className="text-muted-foreground text-xs">

@@ -4,17 +4,37 @@ import { useChartStore } from "@/components/chart/store";
 import type { ChartEntry, ChartPositions } from "@/components/chart/types";
 
 const MAX_ROWS = 10;
+// The card's sizes in pixels: its padding, border, title and gap; the Total row; each
+// line after the rows ("+ N more", "N more at 0"); and each row.
+const CARD = 52;
+const TOTAL_ROW = 29;
+const TRAILING_LINE = 22;
+const ROW = 20;
+
+/** How many rows a readout can list and stay within `height` pixels, at least one. */
+export const rowsThatFit = (height: number, total: boolean) =>
+	Math.max(
+		1,
+		Math.min(
+			MAX_ROWS,
+			Math.floor(
+				(height - CARD - (total ? TOTAL_ROW : 0) - 2 * TRAILING_LINE) / ROW,
+			),
+		),
+	);
 
 export function ChartReadout({
 	entries,
 	positions,
 	unit,
 	total,
+	maxRows = MAX_ROWS,
 }: {
 	entries: readonly ChartEntry[];
 	positions: ChartPositions;
 	unit: string | null;
 	total: boolean;
+	maxRows?: number;
 }) {
 	const { t, i18n } = useLingui();
 	const hovered = useChartStore((state) => state.hovered);
@@ -35,7 +55,7 @@ export function ChartReadout({
 		}))
 		.filter((row) => row.value !== 0)
 		.sort((left, right) => right.value - left.value);
-	const more = rows.length - MAX_ROWS;
+	const more = rows.length - maxRows;
 	const atZero = entries.length - rows.length;
 	const sum = rows.reduce((sum, row) => sum + row.value, 0);
 
@@ -45,7 +65,7 @@ export function ChartReadout({
 				<div className="flex w-full flex-col gap-1.5 rounded-lg border border-border-strong bg-popover p-3 text-popover-foreground text-xs shadow-float">
 					<span className="font-medium text-sm">{title}</span>
 					<ul className="flex flex-col gap-1">
-						{rows.slice(0, MAX_ROWS).map(({ entry, value }) => (
+						{rows.slice(0, maxRows).map(({ entry, value }) => (
 							<li key={entry.label} className="flex items-center gap-2">
 								<span
 									className="size-2 shrink-0 rounded-full"

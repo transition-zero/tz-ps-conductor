@@ -1,35 +1,19 @@
 import type { ChartEntry, ChartType } from "@/components/chart/types";
 
-const STACKED = new Set<ChartType>([
+export const STACKED: ReadonlySet<ChartType> = new Set([
 	"stacked-column",
 	"stacked-area",
 	"stacked-line",
 ]);
-const TICKS = 5;
-
-// The nearest of 1, 2 and 5 times a power of ten, as d3's ticks choose.
-function roundStep(span: number) {
-	const power = 10 ** Math.floor(Math.log10(span));
-	const ratio = span / power;
-	return (
-		power *
-		(ratio >= Math.sqrt(50)
-			? 10
-			: ratio >= Math.sqrt(10)
-				? 5
-				: ratio >= Math.sqrt(2)
-					? 2
-					: 1)
-	);
-}
 
 /**
- * One value range for every panel, holding zero and rounded out to a round step.
- * Undefined when every value is zero.
+ * The value range over the given panels, holding zero: from the lowest stack below
+ * zero to the highest above it when `stacked`, else from the lowest value to the
+ * highest. Undefined when every value is zero.
  */
-export function sharedRange(
-	type: ChartType,
+export function valueRange(
 	panels: readonly (readonly ChartEntry[])[],
+	stacked: boolean,
 ): readonly [number, number] | undefined {
 	let low = 0;
 	let high = 0;
@@ -41,7 +25,7 @@ export function sharedRange(
 			for (const entry of entries) {
 				const up = entry.values[position] ?? 0;
 				const down = entry.negative[position] ?? 0;
-				if (STACKED.has(type)) {
+				if (stacked) {
 					above += up;
 					below += down;
 				} else {
@@ -53,7 +37,5 @@ export function sharedRange(
 			low = Math.min(low, below);
 		}
 	}
-	if (low === high) return undefined;
-	const step = roundStep((high - low) / TICKS);
-	return [Math.floor(low / step) * step, Math.ceil(high / step) * step];
+	return low === high ? undefined : [low, high];
 }
