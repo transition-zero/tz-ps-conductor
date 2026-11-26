@@ -466,8 +466,10 @@ const sameChange = (a: DraftEntry, b: DraftEntry) =>
  * a change of the constraint the save wrote, under the name it wrote: the fields an
  * entry another tab changed while the save was in flight set otherwise, a field it no
  * longer sets going back to its saved value; an edit it took back whole, undone; an add
- * it took back, deleted; a delete, under the saved constraint's new name. A delete
- * another tab took back stays sent, as the draft holds nothing to restore it from.
+ * it took back, deleted; a delete, under the saved constraint's new name. A take-back
+ * holds only while the draft keeps another change: one that empties the draft deletes
+ * the record, as a Discard does. A delete another tab took back stays sent, as the
+ * draft holds nothing to restore it from.
  */
 function constraintsLeft(
 	current: readonly DraftEntry[] | undefined,
@@ -507,7 +509,7 @@ function constraintsLeft(
 			},
 		];
 	});
-	return [...left, ...undone];
+	return [...undone, ...left];
 }
 
 // The fields `entry` sets otherwise than `was` landed them, as an update of the

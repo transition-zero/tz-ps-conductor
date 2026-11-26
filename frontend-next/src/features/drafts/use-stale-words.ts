@@ -69,9 +69,18 @@ export function useStaleWords(
 		};
 	}
 	const componentsWere = named(componentNumber);
+	// Constraint changes rest on the components' base, so they share its sentence.
+	const withComponents = (record?.entries.length ?? 0) > 0;
+	const withConstraints = record?.constraints !== undefined;
+	const edited = (was: string) =>
+		withComponents && withConstraints
+			? t`Your component and constraint edits sit on ${was}.`
+			: withConstraints
+				? t`Your constraint edits sit on ${was}.`
+				: t`Your component edits sit on ${was}.`;
 	const seriesWere = named(seriesNumber);
 	const behind = [
-		componentsBehind ? t`Your component edits sit on ${componentsWere}.` : "",
+		componentsBehind ? edited(componentsWere) : "",
 		seriesBehind ? t`Your series edits sit on ${seriesWere}.` : "",
 	]
 		.filter((sentence) => sentence !== "")

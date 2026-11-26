@@ -5826,8 +5826,16 @@ msgid "You can close this. The import carries on and you will be told when it is
 msgstr "You can close this. The import carries on and you will be told when it is done."
 
 #: src/features/drafts/use-stale-words.ts
-msgid "Your component edits sit on {componentsWere}."
-msgstr "Your component edits sit on {componentsWere}."
+msgid "Your component and constraint edits sit on {was}."
+msgstr "Your component and constraint edits sit on {was}."
+
+#: src/features/drafts/use-stale-words.ts
+msgid "Your component edits sit on {was}."
+msgstr "Your component edits sit on {was}."
+
+#: src/features/drafts/use-stale-words.ts
+msgid "Your constraint edits sit on {was}."
+msgstr "Your constraint edits sit on {was}."
 
 #: src/features/constraints/constraint-draft.ts
 msgid "Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft."

@@ -63,14 +63,14 @@ import { own } from "@/lib/own";
 
 type Place = { project: string; name: string };
 
-// The rows read again after a version retired under the read: on storage that keeps
-// one version, a newer save retires the one just read.
 const NO_REFERENCES: RenameScope = {
 	incoming: [],
 	componentType: "",
 	savedOf: () => undefined,
 };
 
+// The rows read again after a version retired under the read: on storage that keeps
+// one version, a newer save retires the one just read.
 const READS = 3;
 
 // Attributes read at once; each reads two versions, so twice this many requests are in

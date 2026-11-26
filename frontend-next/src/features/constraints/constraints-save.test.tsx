@@ -801,15 +801,33 @@ test("a refusal's mark stays on its constraint through a rename, and no constrai
 	await act(() => draftsSettled());
 
 	// Assert
+	expect(screen.getByTestId(gridTestId.cell("c1", "name"))).toHaveTextContent(
+		"coal_x",
+	);
 	expect(
 		within(screen.getByTestId(gridTestId.cell("c1", "expression"))).getByTitle(
 			"Expected an expression.",
 		),
 	).toBeVisible();
-	const titled = [
-		...document.querySelectorAll('[title="Expected an expression."]'),
-	];
-	expect(titled).toHaveLength(1);
+	const second = await waitFor(() => {
+		const row = screen
+			.getAllByRole("gridcell")
+			.find(
+				(each) =>
+					each.getAttribute("col-id") === "name" &&
+					each.textContent?.includes("coal_out"),
+			)
+			?.closest("[row-id]")
+			?.getAttribute("row-id");
+		if (row === undefined || row === null || row === "c1")
+			throw new Error("No added coal_out row");
+		return row;
+	});
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell(second, "expression")),
+		).queryByTitle("Expected an expression."),
+	).toBeNull();
 });
 
 test("Re-apply suggests a free name for an add whose name lower-cases longer, İ_cap", async () => {
@@ -852,4 +870,46 @@ test("Re-apply finds no clash in a rename of a constraint's own saved name to an
 		changes.queryByRole("button", { name: "Keep the old name of gas_cap" }),
 	).not.toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: /^Re-apply on/ })).toBeEnabled();
+});
+
+test("Re-apply suggests a free name past a suffix too large for a number to hold exactly", async () => {
+	// Arrange
+	current = "v8";
+	atCurrent = [
+		WIND,
+		GAS,
+		{ ...COAL, name: "CAP" },
+		{ ...COAL, name: "CAP 9007199254740992" },
+	];
+	storeDraft([], [{ ...ADD_COAL, name: "cap" }]);
+
+	// Act
+	const { changes } = await openReapply();
+
+	// Assert
+	expect(
+		await changes.findByRole("button", {
+			name: "Use cap 9007199254740993 for cap",
+		}),
+	).toBeVisible();
+});
+
+test("the stale band names constraint edits as such when they sit on another version than the series", async () => {
+	// Arrange
+	current = "v9";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [EDIT_GAS],
+		series: { generators: { p_max_pu: { "Z1 gas": { "0": "0.5" } } } },
+		seriesBaseVersion: "v8",
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const band = await screen.findByRole("region", { name: "Stale draft" });
+	expect(band).toHaveTextContent("Your constraint edits sit on");
+	expect(band).not.toHaveTextContent("component edits");
 });

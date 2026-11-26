@@ -253,6 +253,28 @@ const renamedFromOf = (
 			: [];
 	});
 
+/**
+ * One past the highest `<name> N` held, ignoring case as the API compares constraint
+ * names, counted in BigInt, as a Number past 2^53 rounds back onto a name held.
+ */
+function freeIgnoringCase(name: string, held: readonly string[]): string {
+	const base = name.toLowerCase();
+	const taken = new Set(held.map((each) => each.toLowerCase()));
+	let highest = 0n;
+	for (const each of taken) {
+		const rest = each === base ? "1" : each.slice(base.length + 1);
+		if (
+			(each === base || each.startsWith(`${base} `)) &&
+			/^\d+$/.test(rest) &&
+			BigInt(rest) > highest
+		)
+			highest = BigInt(rest);
+	}
+	let next = highest + 1n;
+	while (taken.has(`${base} ${next}`)) next += 1n;
+	return `${name} ${next}`;
+}
+
 // A constraint's description is the same blank whether none or empty, as the API holds it.
 const sameIn = (entry: DraftEntry, field: string) =>
 	entry.type === CUSTOM_CONSTRAINTS && field === "description"
@@ -874,10 +896,7 @@ export function planRebase(
 			...(claimed.get(type) ?? []),
 		];
 		const free = folded(type)
-			? `${name}${nextFreeName(
-					name.toLowerCase(),
-					held.map((each) => each.toLowerCase()),
-				).slice(name.toLowerCase().length)}`
+			? freeIgnoringCase(name, held)
 			: nextFreeName(name, held);
 		claimed.set(type, [...(claimed.get(type) ?? []), free]);
 		return free;
