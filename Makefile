@@ -55,12 +55,13 @@ check: lint test
 	$(MAKE) -C desktop build
 
 # The built frontend, copied into tz_ps_app so it serves the app and the API from one
-# origin.
+# origin. The desktop app carries frontend-next: `make bundle FRONTEND=frontend-next`.
+FRONTEND ?= frontend
 bundle:
-	$(MAKE) -C frontend build
+	$(MAKE) -C $(FRONTEND) build
 	rm -rf $(STATIC_DIR)
 	mkdir -p $(STATIC_DIR)
-	cp -R frontend/dist/. $(STATIC_DIR)/
+	cp -R $(FRONTEND)/dist/. $(STATIC_DIR)/
 
 # Not part of `check`: it needs a browser and starts a backend per worker.
 e2e: bundle
