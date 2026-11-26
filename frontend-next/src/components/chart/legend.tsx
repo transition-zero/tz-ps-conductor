@@ -7,7 +7,10 @@ import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
 const sum = (values: readonly number[]) =>
-	values.reduce((total, value) => total + value, 0);
+	values.reduce(
+		(total, value) => (Number.isFinite(value) ? total + value : total),
+		0,
+	);
 
 export const ChartLegend = memo(function ChartLegend({
 	entries,
@@ -112,13 +115,24 @@ export const ChartLegend = memo(function ChartLegend({
 									highlight(pointed.current);
 								}}
 							>
-								<span
-									className="size-2.5 shrink-0 rounded-xs border-2"
-									style={{
-										borderColor: entry.colour,
-										backgroundColor: shown ? entry.colour : "transparent",
-									}}
-								/>
+								{entry.dashed ? (
+									<span
+										data-dashed
+										className="h-0 w-3 shrink-0 border-t-2 border-dashed"
+										style={{
+											borderColor: entry.colour,
+											opacity: shown ? 1 : 0.5,
+										}}
+									/>
+								) : (
+									<span
+										className="size-2.5 shrink-0 rounded-xs border-2"
+										style={{
+											borderColor: entry.colour,
+											backgroundColor: shown ? entry.colour : "transparent",
+										}}
+									/>
+								)}
 								<span
 									className={cn(
 										"truncate",

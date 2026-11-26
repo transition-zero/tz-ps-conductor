@@ -66,6 +66,9 @@ export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
+const BAND_OPACITY = 0.17;
+const DASH = "3 3";
+const DASHED_WIDTH = 1.5;
 const MAX_DOTS = 48;
 const DIMMED_OPACITY = 0.35;
 /** Above this many bars, a column chart paints its bars on a canvas; its axes stay SVG. */
@@ -408,18 +411,49 @@ export function barDefinition(input: PanelInput) {
 	});
 }
 
+// No `value`, so the hover dots pass a band by.
+function bandRows({ entries }: PanelInput) {
+	return entries.flatMap((entry, index) =>
+		(entry.band?.lower ?? []).map((lower, position) => ({
+			position,
+			series: String(index),
+			lower,
+			upper: entry.band?.upper[position] ?? lower,
+			colour: entry.colour,
+		})),
+	);
+}
+
 export function lineDefinition(input: PanelInput) {
 	const rows = netRows(input);
+	const thinned = thinnedEach(rows, input.columns);
+	const bands = bandRows(input);
+	const isDashed = (row: Row) => input.entries[row.entry]?.dashed === true;
+	const line = (lines: readonly Row[], dashed: boolean) =>
+		lineY(lines, {
+			x: "position",
+			y: "value",
+			z: "series",
+			stroke: (row) => row.colour,
+			strokeWidth: dashed ? DASHED_WIDTH : 2,
+			strokeDasharray: dashed ? DASH : undefined,
+			points: input.labels.length <= MAX_DOTS,
+		});
 	return defineChart({
 		marks: [
-			lineY(thinnedEach(rows, input.columns), {
+			areaY(bands, {
 				x: "position",
-				y: "value",
+				y1: "lower",
+				y2: "upper",
 				z: "series",
-				stroke: (row) => row.colour,
-				strokeWidth: 2,
-				points: input.labels.length <= MAX_DOTS,
+				fill: (row) => row.colour,
+				fillOpacity: BAND_OPACITY,
 			}),
+			line(
+				thinned.filter((row) => !isDashed(row)),
+				false,
+			),
+			line(thinned.filter(isDashed), true),
 			crosshair({ y: false }),
 		],
 		scales: {
@@ -427,7 +461,13 @@ export function lineDefinition(input: PanelInput) {
 				scale: scalePoint<number>().domain(positionsOf(input)),
 				axis: positionAxis(input),
 			},
-			y: valueAxis(input, extentOf(rows.map((row) => row.value))),
+			y: valueAxis(
+				input,
+				extentOf([
+					...rows.map((row) => row.value),
+					...bands.flatMap((band) => [band.lower, band.upper]),
+				]),
+			),
 		},
 		margin: POINT_MARGIN,
 		...interaction(input),

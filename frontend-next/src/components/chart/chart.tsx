@@ -5,6 +5,7 @@ import {
 	useContext,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { formatValue } from "@/components/chart/format";
@@ -33,6 +34,7 @@ import {
 } from "@/components/chart/time";
 import { ChartTimeWindow } from "@/components/chart/time-window";
 import type {
+	ChartEntry,
 	ChartFacet,
 	ChartPositions,
 	ChartProps,
@@ -43,8 +45,10 @@ import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
+/** Shares the store of a `ChartStoreContext` above it, so controls placed outside it drive it. */
 export function Chart({ onWindowChange, ...props }: ChartProps) {
-	const [store] = useState(createChartStore);
+	const [own] = useState(createChartStore);
+	const store = useContext(ChartStoreContext) ?? own;
 	useEffect(
 		() =>
 			store.subscribe((state, previous) => {
@@ -70,12 +74,26 @@ const MAX_ACROSS_TICKS = 8;
 // Two steps on a short panel can round a range out to twice its size.
 const MIN_TICKS = 3;
 
+function sliceEntry(entry: ChartEntry, start: number, end: number): ChartEntry {
+	return {
+		...entry,
+		colours: entry.colours?.slice(start, end),
+		values: entry.values.slice(start, end),
+		negative: entry.negative.slice(start, end),
+		band: entry.band && {
+			lower: entry.band.lower.slice(start, end),
+			upper: entry.band.upper.slice(start, end),
+		},
+	};
+}
+
 function ChartLayout({
 	entries,
 	silhouette,
 	period,
 	facets,
 	maxHeight,
+	onHover,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -160,17 +178,11 @@ function ChartLayout({
 							lit === null || lit === entry.label
 								? colour
 								: `color-mix(in srgb, ${colour} ${DIMMED_SHARE}, transparent)`;
+						const sliced = snapshots ? sliceEntry(entry, start, end) : entry;
 						return {
-							...entry,
+							...sliced,
 							colour: dim(entry.colour),
-							colours: (snapshots
-								? entry.colours?.slice(start, end)
-								: entry.colours
-							)?.map(dim),
-							...(snapshots && {
-								values: entry.values.slice(start, end),
-								negative: entry.negative.slice(start, end),
-							}),
+							colours: sliced.colours?.map(dim),
 						};
 					}),
 			})),
@@ -180,14 +192,17 @@ function ChartLayout({
 	const legendEntries = useMemo(
 		() =>
 			pie && snapshots
-				? entries.map((entry) => ({
-						...entry,
-						values: entry.values.slice(start, end),
-						negative: entry.negative.slice(start, end),
-					}))
+				? entries.map((entry) => sliceEntry(entry, start, end))
 				: entries,
 		[pie, snapshots, entries, start, end],
 	);
+	const hoveredPosition = hovered === null ? null : start + hovered;
+	const reported = useRef<number | null>(null);
+	useEffect(() => {
+		if (hoveredPosition === reported.current) return;
+		reported.current = hoveredPosition;
+		onHover?.(hoveredPosition);
+	}, [hoveredPosition, onHover]);
 	// A bar chart over groups stacks its entries in each row.
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");

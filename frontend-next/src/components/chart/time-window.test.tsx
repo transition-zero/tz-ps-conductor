@@ -1,7 +1,13 @@
 import axe from "axe-core";
 import { expect, test, vi } from "vitest";
 import type { ChartWindow } from "@/components/chart";
-import { Chart, type ChartProps } from "@/components/chart";
+import {
+	Chart,
+	type ChartProps,
+	ChartStoreContext,
+	ChartTimeWindow,
+	createChartStore,
+} from "@/components/chart";
 import {
 	CHART,
 	COUNT,
@@ -281,6 +287,29 @@ test("a pie over time gives each entry's share of the window", async () => {
 		screen.getByRole("button", { name: "Wind", description: "100%" }),
 	).toBeInTheDocument();
 	expect(screen.getByRole("slider", { name: /start/i })).toBeInTheDocument();
+});
+
+test("a time window control placed beside a chart under one store sets the chart's window", async () => {
+	// Arrange
+	stubPlotRect(WIDTH, HEIGHT);
+	const store = createChartStore();
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	render(
+		<ChartStoreContext value={store}>
+			<ChartTimeWindow labels={HOURS.snapshots.map(({ label }) => label)} />
+			<Chart {...CHART} onWindowChange={onWindowChange} />
+		</ChartStoreContext>,
+	);
+	const [beside] = screen.getAllByRole("button", { name: /^Time window/ });
+	await userEvent.click(beside as HTMLElement);
+
+	// Act
+	setDate("To", "2011-01-02T11:00");
+	setDate("From", "2011-01-01T02:00");
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 2, length: 34 });
+	expect(columns()).toBe(34);
 });
 
 test("a zoomed chart with its popover open has no accessibility violations", async () => {

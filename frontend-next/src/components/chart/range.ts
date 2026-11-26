@@ -6,6 +6,9 @@ export const STACKED: ReadonlySet<ChartType> = new Set([
 	"stacked-line",
 ]);
 
+const finite = (value: number | undefined) =>
+	value !== undefined && Number.isFinite(value) ? value : 0;
+
 /**
  * Stacked: from the lowest stack below zero to the highest above it; otherwise from the
  * lowest value to the highest. Undefined when every value is zero.
@@ -27,14 +30,22 @@ export function valueRange(
 			let below = 0;
 			let above = 0;
 			for (const entry of entries) {
-				const up = entry.values[position] ?? 0;
-				const down = entry.negative[position] ?? 0;
+				const up = finite(entry.values[position]);
+				const down = finite(entry.negative[position]);
 				if (stacked) {
 					above += up;
 					below += down;
 				} else {
-					above = Math.max(above, up + down);
-					below = Math.min(below, up + down);
+					above = Math.max(
+						above,
+						up + down,
+						finite(entry.band?.upper[position]),
+					);
+					below = Math.min(
+						below,
+						up + down,
+						finite(entry.band?.lower[position]),
+					);
 				}
 			}
 			high = Math.max(high, above);

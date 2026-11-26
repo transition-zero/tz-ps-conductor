@@ -10,7 +10,11 @@ export type ChartType =
 	| "stacked-line"
 	| "pie";
 
-/** One legend entry; its `label` is its identity, unique across the chart's entries and facets. `values` holds what is at or above zero, `negative` what is below it. */
+/**
+ * One legend entry; its `label` is its identity, unique across the chart's entries and
+ * facets. `values` holds what is at or above zero, `negative` what is below it. A value
+ * that is not finite leaves a gap in a line and no row in the readout.
+ */
 export interface ChartEntry {
 	label: string;
 	colour: string;
@@ -18,6 +22,10 @@ export interface ChartEntry {
 	colours?: readonly string[];
 	values: readonly number[];
 	negative: readonly number[];
+	/** A line chart shades each position from `lower` to `upper` behind the line. */
+	band?: { lower: readonly number[]; upper: readonly number[] };
+	/** A line chart draws the entry's line dashed. */
+	dashed?: boolean;
 }
 
 export type ChartPositions =
@@ -75,6 +83,8 @@ export interface ChartProps extends PanelProps {
 	onWindowChange?: (window: ChartWindow | null) => void;
 	/** A chart of one panel taller than this scrolls inside it. */
 	maxHeight?: number;
+	/** The position under the pointer or chosen by key, as an index into `positions`. */
+	onHover?: (position: number | null) => void;
 	/**
 	 * Splits the chart into one panel per facet group, all on the chart's positions,
 	 * each filling its grid cell and `height` tall (180 by default). `entries` is then

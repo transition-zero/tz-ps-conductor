@@ -37,7 +37,7 @@ export function ChartReadout({
 				? timeLabel(i18n, positions.snapshots, hovered)
 				: positions.names[hovered];
 
-	const rows = entries
+	const values = entries
 		.map((entry) => ({
 			entry,
 			value:
@@ -45,9 +45,11 @@ export function ChartReadout({
 					? 0
 					: (entry.values[hovered] ?? 0) + (entry.negative[hovered] ?? 0),
 		}))
+		.filter((row) => Number.isFinite(row.value));
+	const rows = values
 		.filter((row) => row.value !== 0)
 		.sort((left, right) => right.value - left.value);
-	const atZero = entries.length - rows.length;
+	const atZero = values.length - rows.length;
 	const rowsFor = (lines: number) =>
 		room === undefined
 			? MAX_ROWS
