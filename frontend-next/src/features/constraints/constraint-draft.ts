@@ -107,10 +107,23 @@ function targetOf(part: Draft, row: DraftRow): EntryKey | { refused: string } {
 	const entry = findEntry(part, key);
 	if (entry?.op === "create")
 		return {
-			refused: t`Your draft adds another constraint of this name. Re-apply it first.`,
+			refused: t`Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft.`,
 		};
 	if (entry?.op === "delete") return { refused: t`Deleted` };
 	return key;
+}
+
+/**
+ * Why a saved row takes no edit while a stale draft adds another of its name, which
+ * only one entry can hold; none otherwise.
+ */
+export function clashOf(
+	part: Draft | undefined,
+	row: DraftRow,
+): string | undefined {
+	if (part === undefined || row.status !== undefined) return undefined;
+	const target = targetOf(part, row);
+	return refusedBy(target) ? target.refused : undefined;
 }
 
 const refusedBy = (

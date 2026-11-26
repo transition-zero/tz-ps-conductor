@@ -5826,8 +5826,8 @@ msgid "Your component edits sit on {componentsWere}."
 msgstr "Your component edits sit on {componentsWere}."
 
 #: src/features/constraints/constraint-draft.ts
-msgid "Your draft adds another constraint of this name. Re-apply it first."
-msgstr "Your draft adds another constraint of this name. Re-apply it first."
+msgid "Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft."
+msgstr "Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft changed in another tab, so check it again."

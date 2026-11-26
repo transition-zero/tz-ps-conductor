@@ -45,6 +45,7 @@ export function ConstraintPanel({
 	headingId,
 	onClose,
 	editing,
+	readOnlyBecause,
 }: {
 	network: ExpressionNetwork;
 	constraint: Constraint;
@@ -52,6 +53,8 @@ export function ConstraintPanel({
 	onClose: () => void;
 	// Absent on an earlier version, which reads the constraint only.
 	editing?: ConstraintPanelEditing;
+	// Why a constraint of the current version is read only, shown above its fields.
+	readOnlyBecause?: string;
 }) {
 	return editing === undefined ? (
 		<ReadPanel
@@ -59,6 +62,7 @@ export function ConstraintPanel({
 			constraint={constraint}
 			headingId={headingId}
 			onClose={onClose}
+			because={readOnlyBecause}
 		/>
 	) : (
 		<EditPanel
@@ -76,11 +80,13 @@ function ReadPanel({
 	constraint,
 	headingId,
 	onClose,
+	because,
 }: {
 	network: ExpressionNetwork;
 	constraint: Constraint;
 	headingId: string;
 	onClose: () => void;
+	because?: string;
 }) {
 	const { t } = useLingui();
 	const ids = useId();
@@ -97,6 +103,11 @@ function ReadPanel({
 			/>
 			<ScrollArea className="min-h-0 flex-1">
 				<div className="flex flex-col gap-4 px-4 pt-5 pb-20">
+					{because !== undefined && (
+						<p role="note" className="text-muted-foreground text-sm">
+							{because}
+						</p>
+					)}
 					<PanelRow
 						id={`${ids}-name`}
 						label={t`Name`}

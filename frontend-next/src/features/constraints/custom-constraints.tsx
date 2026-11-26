@@ -48,6 +48,7 @@ import {
 import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	addConstraint,
+	clashOf,
 	constraintNameInUse,
 	constraintNameProblem,
 	constraintNameTaken,
@@ -450,6 +451,9 @@ export function CustomConstraints({
 		);
 		setTicked(NO_KEYS);
 	};
+	// Read by the columns' `editable`, which the grid asks as it opens an editor.
+	const clash = useRef<(row: DraftRow) => string | undefined>(() => undefined);
+	clash.current = (row) => clashOf(part, row);
 	const actions = useRef<RowMenuActions | undefined>(undefined);
 	useLayoutEffect(() => {
 		actions.current = editable
@@ -492,7 +496,8 @@ export function CustomConstraints({
 				minWidth: 160,
 				cellClass: "font-medium",
 				...(editable && {
-					editable: (row: DraftRow) => !isDeleted(row),
+					editable: (row: DraftRow) =>
+						!isDeleted(row) && clash.current(row) === undefined,
 					editor: NameEditor,
 				}),
 			},
@@ -525,7 +530,8 @@ export function CustomConstraints({
 				flex: 1,
 				minWidth: 200,
 				...(editable && {
-					editable: (row: DraftRow) => !isDeleted(row),
+					editable: (row: DraftRow) =>
+						!isDeleted(row) && clash.current(row) === undefined,
 					editor: DescriptionEditor,
 				}),
 			},
@@ -872,6 +878,7 @@ export function CustomConstraints({
 		| {
 				constraint: Constraint;
 				editing?: ConstraintPanelEditing;
+				because?: string;
 		  }
 		| undefined => {
 		if (opened === undefined) return undefined;
@@ -912,6 +919,8 @@ export function CustomConstraints({
 		}
 		if (shownRow === undefined) return undefined;
 		const constraint = rowConstraint(shownRow);
+		const blocked = clashOf(part, shownRow);
+		if (blocked !== undefined) return { constraint, because: blocked };
 		if (opened.mode === "read" || !editable || isDeleted(shownRow))
 			return { constraint };
 		const row = shownRow;
@@ -1097,6 +1106,9 @@ export function CustomConstraints({
 						headingId={panelHeading}
 						onClose={close}
 						{...(panel.editing && { editing: panel.editing })}
+						{...(panel.because !== undefined && {
+							readOnlyBecause: panel.because,
+						})}
 					/>
 				</Card>
 			)}
