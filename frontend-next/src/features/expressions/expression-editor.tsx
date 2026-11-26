@@ -30,7 +30,7 @@ import {
 	componentTypeQueryOptions,
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
-import { ON_MAC } from "@/features/expressions/constants";
+import { ON_MAC } from "@/features/drafts/constants";
 import { ExpressionText } from "@/features/expressions/expression-text";
 import { type Offer, offersOf } from "@/features/expressions/offers";
 import {
