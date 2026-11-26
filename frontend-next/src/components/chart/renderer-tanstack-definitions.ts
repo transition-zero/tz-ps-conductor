@@ -416,15 +416,19 @@ export function barDefinition(input: PanelInput) {
 }
 
 // No `value`, so the hover dots pass a band by.
-function bandRows({ entries }: PanelInput) {
+// A value past the last position has nowhere to draw, so it is left out of the marks and
+// the value axis alike.
+function bandRows({ entries, labels }: PanelInput) {
 	return entries.flatMap((entry, index) =>
-		(entry.band?.lower ?? []).map((lower, position) => ({
-			position,
-			series: String(index),
-			lower,
-			upper: entry.band?.upper[position] ?? lower,
-			colour: entry.colour,
-		})),
+		(entry.band?.lower ?? [])
+			.slice(0, labels.length)
+			.map((lower, position) => ({
+				position,
+				series: String(index),
+				lower,
+				upper: entry.band?.upper[position] ?? lower,
+				colour: entry.colour,
+			})),
 	);
 }
 
@@ -450,14 +454,16 @@ function isolatedBands(bands: readonly BandRow[]) {
 }
 
 // No `value`, so the hover dots pass a reference by.
-function referenceRows({ entries }: PanelInput) {
+function referenceRows({ entries, labels }: PanelInput) {
 	return entries.flatMap((entry, index) =>
-		(entry.reference ?? []).map((reference, position) => ({
-			position,
-			series: `${index}:reference`,
-			reference,
-			colour: entry.colour,
-		})),
+		(entry.reference ?? [])
+			.slice(0, labels.length)
+			.map((reference, position) => ({
+				position,
+				series: `${index}:reference`,
+				reference,
+				colour: entry.colour,
+			})),
 	);
 }
 

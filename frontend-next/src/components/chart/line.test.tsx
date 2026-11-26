@@ -172,6 +172,29 @@ test("a value whose part below zero is not a number leaves the shared y-axis alo
 	).not.toContain("1M");
 });
 
+test("band and reference values past the last position are left out", () => {
+	// Act
+	renderLine({
+		positions: { kind: "groups", names: ["a", "b", "c"] },
+		entries: [
+			{
+				...SAVED,
+				values: [1, 2, 3],
+				band: { lower: [0, 0, 0, 0], upper: [5, 5, 5, 900] },
+				reference: [1, 1, 1, 800],
+			},
+		],
+	});
+
+	// Assert
+	expect(ticks()).not.toContain("800");
+	expect(
+		linesOf(SAVED.colour)
+			.concat(bandOf(SAVED.colour) ?? [])
+			.some((path) => path.getAttribute("d")?.includes("NaN")),
+	).toBe(false);
+});
+
 test("a band follows the time window", () => {
 	// Arrange
 	let rect: PlotRect | undefined;
