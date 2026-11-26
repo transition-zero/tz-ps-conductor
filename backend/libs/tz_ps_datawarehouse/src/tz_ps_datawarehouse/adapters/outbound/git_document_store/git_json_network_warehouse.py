@@ -41,6 +41,8 @@ from pydantic import ValidationError
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
+    ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
     FloatArray,
@@ -57,6 +59,7 @@ from tz_ps_models import (
     NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
+    Referrer,
     RunAttempt,
     RunValueName,
     RunValuesQuery,
@@ -64,16 +67,19 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     build_document_with_constraints,
     build_document_with_derived_values,
     document_without_results,
 )
+from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound import _document_references
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
@@ -1394,6 +1400,50 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
             write_selected_series(target, selected, stored, self._limits)
         return record if record.key == key else record.model_copy(update={"key": key})
+
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        rules: ComponentReferenceRules,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        document = self._read_document_mapping(key, version_id)
+        found = _document_references.list_unresolved_references(document, rules, strength)
+        logger.debug(
+            "read %d unresolved reference(s) of network %r (project %r)",
+            len(found),
+            key.name,
+            key.project,
+        )
+        return found
+
+    def list_referrers(
+        self,
+        key: NetworkKey,
+        rules: ComponentReferenceRules,
+        target: ComponentKey,
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[Referrer]:
+        document = self._read_document_mapping(key, version_id)
+        found = _document_references.list_referrers(document, rules, target)
+        logger.debug(
+            "read %d referrer(s) of %s %r in network %r (project %r)",
+            len(found),
+            target.component_type,
+            target.name,
+            key.name,
+            key.project,
+        )
+        return found
+
+    def _read_document_mapping(
+        self, key: NetworkKey, version_id: VersionId | None
+    ) -> dict[str, Any]:
+        _, name = _build_segments(key)
+        return self._read_document_at_commit(name, self._get_commit_sha(key, version_id))
 
     def get_document(
         self,

@@ -6,6 +6,8 @@ from datetime import datetime
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
+    ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -36,6 +38,7 @@ from tz_ps_models import (
     ProjectModel,
     ProjectRecord,
     RecordResult,
+    Referrer,
     Run,
     RunLog,
     RunMeasurements,
@@ -47,12 +50,14 @@ from tz_ps_models import (
     SeriesIndex,
     SeriesSelection,
     StepRecord,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
+from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
@@ -281,6 +286,32 @@ class SyncNetworkWarehouse:
     def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord:
         return self._loop_thread.run_until_complete(
             self._networks.get_record(key, version_id=version_id)
+        )
+
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        rules: ComponentReferenceRules,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_unresolved_references(
+                key, rules, version_id=version_id, strength=strength
+            )
+        )
+
+    def list_referrers(
+        self,
+        key: NetworkKey,
+        rules: ComponentReferenceRules,
+        target: ComponentKey,
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[Referrer]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_referrers(key, rules, target, version_id=version_id)
         )
 
     def list_run_value_names(

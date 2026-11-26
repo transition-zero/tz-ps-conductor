@@ -69,7 +69,7 @@ class _TypeWalk(NamedTuple):
 
 def _build_walks_by_type(declared: Iterable[ComponentType]) -> dict[str, _TypeWalk]:
     return {
-        _normalise_type_name(component_type.name): _TypeWalk(
+        normalise_type_name(component_type.name): _TypeWalk(
             component_type, component_type.list_component_references()
         )
         for component_type in declared
@@ -117,12 +117,12 @@ def list_referrers(
     ``declared`` states, sorted. A component of a type ``declared`` does not hold names
     nothing. Type names match lowercased, as a network matches them."""
     by_type = _build_walks_by_type(declared)
-    target_type = _normalise_type_name(target.component_type)
+    target_type = normalise_type_name(target.component_type)
     return sorted(
         referrer
         for component in components
         if component.component_key != target
-        and (held := by_type.get(_normalise_type_name(component.component_type))) is not None
+        and (held := by_type.get(normalise_type_name(component.component_type))) is not None
         for referrer in _iterate_referrers(component, held, target.name, target_type)
     )
 
@@ -133,7 +133,7 @@ def _iterate_referrers(
     for attribute, reference, value in _iterate_held_references(component, held):
         if value != name:
             continue
-        if target_type in map(_normalise_type_name, _list_target_types(reference, component)):
+        if target_type in map(normalise_type_name, _list_target_types(reference, component)):
             yield Referrer(held.component_type.name, component.name, attribute, reference.strength)
 
 
@@ -147,7 +147,7 @@ def list_dependents(
     pending = [target]
     while pending:
         key = pending.pop()
-        for dependent in required_by.get((_normalise_type_name(key.component_type), key.name), []):
+        for dependent in required_by.get((normalise_type_name(key.component_type), key.name), []):
             if dependent != target and dependent not in found:
                 found.add(dependent)
                 pending.append(dependent)
@@ -160,7 +160,7 @@ def _build_required_referrers(
     by_type = _build_walks_by_type(declared)
     required_by: dict[tuple[str, str], list[ComponentKey]] = {}
     for component in components:
-        held = by_type.get(_normalise_type_name(component.component_type))
+        held = by_type.get(normalise_type_name(component.component_type))
         if held is None:
             continue
         for named in _iterate_required_targets(component, held):
@@ -177,10 +177,12 @@ def _iterate_required_targets(
         if reference.strength is not ReferenceStrength.REQUIRED:
             continue
         for target in _list_target_types(reference, component):
-            yield _normalise_type_name(target), value
+            yield normalise_type_name(target), value
 
 
-def _normalise_type_name(name: str) -> str:
+def normalise_type_name(name: str) -> str:
+    """A stored component names its type in whatever case it was written with, so every
+    match of a type name goes through this."""
     return name.strip().lower()
 
 
@@ -219,11 +221,11 @@ class _ResolvingKeys(NamedTuple):
     ) -> _ResolvingKeys:
         return cls(
             {
-                (_normalise_type_name(component.component_type), component.name)
+                (normalise_type_name(component.component_type), component.name)
                 for component in components
             },
             {
-                (_normalise_type_name(type_name), name)
+                (normalise_type_name(type_name), name)
                 for type_name, names in standard_types.items()
                 for name in names
             },
@@ -233,10 +235,8 @@ class _ResolvingKeys(NamedTuple):
         self, reference: FieldReference, value: str, targets: tuple[str, ...]
     ) -> bool:
         return any(
-            (_normalise_type_name(target), value) in self.held
-            or (
-                reference.also_catalogue and (_normalise_type_name(target), value) in self.catalogue
-            )
+            (normalise_type_name(target), value) in self.held
+            or (reference.also_catalogue and (normalise_type_name(target), value) in self.catalogue)
             for target in targets
         )
 
@@ -261,7 +261,7 @@ def list_unresolved_references(
     return sorted(
         unresolved
         for component in held
-        if (walk := by_type.get(_normalise_type_name(component.component_type))) is not None
+        if (walk := by_type.get(normalise_type_name(component.component_type))) is not None
         for unresolved in _iterate_unresolved_references(component, walk, keys)
     )
 
@@ -289,3 +289,94 @@ def _list_target_types(reference: FieldReference, component: ComponentModel) -> 
         return reference.component_types
     chosen = component.find_metadata_value(reference.type_from_field)
     return (chosen,) if isinstance(chosen, str) and chosen else ()
+
+
+class ComponentReferenceRule(NamedTuple):
+    """One attribute that can name another component, as a storage backend needs it: no
+    framework, no registry, only names.
+
+    ``referrer_key`` and ``target_keys`` are normalised, because a stored component names
+    its type in whatever case it was written with. ``referrer_type`` and ``target_types``
+    are as the framework declares them, because they go into the answer.
+    """
+
+    referrer_type: str
+    referrer_key: str
+    attribute: str
+    target_types: tuple[str, ...]
+    target_keys: tuple[str, ...]
+    type_from_field: str | None
+    also_catalogue: bool
+    strength: ReferenceStrength
+
+
+class ComponentReferenceRules(NamedTuple):
+    """Every attribute of every declared type that can name a component, and the catalogue
+    names a value may name instead of a component.
+
+    ``named`` holds the attributes a type declares. ``grown`` holds the port families,
+    whose members a backend matches by the pattern rather than by name, because the name a
+    family grows is not declared.
+    """
+
+    named: tuple[ComponentReferenceRule, ...]
+    grown: tuple[ComponentReferenceRule, ...]
+    catalogue: frozenset[tuple[str, str]]
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.named and not self.grown
+
+
+def build_component_reference_rules(
+    declared: Iterable[ComponentType], standard_types: Mapping[str, Iterable[str]]
+) -> ComponentReferenceRules:
+    """The rules a caller passes to a warehouse with a question about references.
+
+    A reference with no strength is left out, because no caller asks about one.
+    """
+    held = list(declared)
+    return ComponentReferenceRules(
+        tuple(rule for component_type in held for rule in _iterate_declared_rules(component_type)),
+        tuple(rule for component_type in held for rule in _iterate_grown_rules(component_type)),
+        frozenset(
+            (normalise_type_name(type_name), name)
+            for type_name, names in standard_types.items()
+            for name in names
+        ),
+    )
+
+
+def _iterate_declared_rules(component_type: ComponentType) -> Iterator[ComponentReferenceRule]:
+    for parameter_type in component_type.parameter_types:
+        rule = _build_rule(component_type, parameter_type.name, parameter_type.references)
+        if rule is not None:
+            yield rule
+
+
+def _iterate_grown_rules(component_type: ComponentType) -> Iterator[ComponentReferenceRule]:
+    for family in component_type.port_families:
+        rule = _build_rule(component_type, family.pattern, family.references)
+        if rule is not None:
+            yield rule
+
+
+def _build_rule(
+    component_type: ComponentType, attribute: str, reference: FieldReference | None
+) -> ComponentReferenceRule | None:
+    if (
+        reference is None
+        or reference.kind is not ReferenceKind.COMPONENT
+        or reference.strength is None
+    ):
+        return None
+    return ComponentReferenceRule(
+        component_type.name,
+        normalise_type_name(component_type.name),
+        attribute,
+        reference.component_types,
+        tuple(normalise_type_name(target) for target in reference.component_types),
+        reference.type_from_field,
+        reference.also_catalogue,
+        reference.strength,
+    )

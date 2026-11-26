@@ -160,9 +160,12 @@ from tz_ps_models.project import (
     validate_project_name,
 )
 from tz_ps_models.references import (
+    ComponentReferenceRule,
+    ComponentReferenceRules,
     IncomingReference,
     Referrer,
     UnresolvedReference,
+    build_component_reference_rules,
     list_dependents,
     list_incoming_references,
     list_referrers,
@@ -393,7 +396,10 @@ __all__ = [
     "TypeVisibility",
     "IncomingReference",
     "ReferenceKind",
+    "ComponentReferenceRule",
+    "ComponentReferenceRules",
     "Referrer",
+    "build_component_reference_rules",
     "UnresolvedReference",
     "ReferenceStrength",
     "SeriesSupport",

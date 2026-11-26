@@ -32,6 +32,7 @@ from tz_ps_models import (
     ColumnSelection,
     ComponentKey,
     ComponentModel,
+    ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
     CustomConstraint,
@@ -51,6 +52,7 @@ from tz_ps_models import (
     ProjectAlias,
     ProjectModel,
     ProjectRecord,
+    Referrer,
     RunAttempt,
     RunValueName,
     RunValuesQuery,
@@ -64,6 +66,8 @@ from tz_ps_models import (
     validate_project_name,
     validate_storable_text,
 )
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.references import UnresolvedReference
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -816,6 +820,50 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        rules: ComponentReferenceRules,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        """Every reference of every component one stored version holds that names no
+        component it holds, by the rules given, sorted. With ``strength``, only the
+        references of that strength.
+
+        The warehouse holds no framework, so ``rules`` carries every attribute that can
+        name a component, and the catalogue names a value may name instead
+        (``build_component_reference_rules``). An implementer must not build a ``NetworkModel``: a
+        backend that stores components as rows answers with one query, and a backend that
+        stores a document reads that document's component bodies.
+
+        The answer is what ``NetworkModel.list_unresolved_references`` answers for the same
+        version, so a caller holding one component can refuse what a caller holding the
+        whole network refuses.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def list_referrers(
+        self,
+        key: NetworkKey,
+        rules: ComponentReferenceRules,
+        target: ComponentKey,
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[Referrer]:
+        """Every attribute of every component one stored version holds whose value names
+        ``target``, by the rules given, sorted. ``target`` itself is never one of them.
+
+        ``rules`` and the implementer's duty are ``list_unresolved_references``'s.
+
+        Raises what ``list_unresolved_references`` raises.
+        """
+        ...
+
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -1126,6 +1174,24 @@ class AsyncNetworkWarehouse(Protocol):
     async def get_record(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkRecord: ...
+
+    async def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        rules: ComponentReferenceRules,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]: ...
+
+    async def list_referrers(
+        self,
+        key: NetworkKey,
+        rules: ComponentReferenceRules,
+        target: ComponentKey,
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[Referrer]: ...
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

@@ -1,0 +1,215 @@
+"""The reference questions, on every warehouse kind.
+
+Each test compares the warehouse's answer against the one the model layer gives for the same
+components, because a caller that reads one component must refuse exactly what a caller
+holding the whole network refuses.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse
+from tz_ps_models import (
+    ComponentKey,
+    ComponentModel,
+    ComponentReferenceRules,
+    NetworkKey,
+    NetworkModel,
+    ProjectModel,
+    build_component_reference_rules,
+)
+from tz_ps_models.component import ComponentType, PortFamily
+from tz_ps_models.expressions import AttributeKind
+from tz_ps_models.parameter import (
+    FieldReference,
+    ParameterType,
+    ReferenceKind,
+    ReferenceStrength,
+    ValueType,
+)
+from tz_ps_models.references import list_referrers, list_unresolved_references
+
+KEY = NetworkKey(project="acme", name="baseline")
+
+_NAMES_A_BUS = FieldReference(
+    kind=ReferenceKind.COMPONENT,
+    component_types=("Bus",),
+    strength=ReferenceStrength.REQUIRED,
+)
+_NAMES_A_CARRIER = FieldReference(
+    kind=ReferenceKind.COMPONENT,
+    component_types=("Carrier",),
+    strength=ReferenceStrength.ADVISORY,
+)
+_NAMES_A_LINE_TYPE = FieldReference(
+    kind=ReferenceKind.COMPONENT,
+    component_types=("LineType",),
+    strength=ReferenceStrength.REQUIRED,
+    also_catalogue=True,
+)
+_NAMES_THE_CHOSEN_TYPE = FieldReference(
+    kind=ReferenceKind.COMPONENT,
+    type_from_field="component",
+    strength=ReferenceStrength.ADVISORY,
+)
+
+
+def _field(name: str, references: FieldReference | None = None) -> ParameterType:
+    return ParameterType(
+        name=name,
+        framework_name="test_fw",
+        value_type=ValueType.STRING,
+        display_name=name,
+        is_output_field=False,
+        kind=AttributeKind.INPUT,
+        references=references,
+    )
+
+
+def _type(
+    name: str, *fields: ParameterType, families: tuple[PortFamily, ...] = ()
+) -> ComponentType:
+    return ComponentType(
+        name=name,
+        framework_name="test_fw",
+        url_token=f"{name.lower()}s",
+        parameter_types=fields,
+        port_families=families,
+    )
+
+
+DECLARED = (
+    _type("Bus"),
+    _type("Carrier"),
+    _type("LineType"),
+    _type("Generator", _field("bus", _NAMES_A_BUS), _field("carrier", _NAMES_A_CARRIER)),
+    _type("Line", _field("type", _NAMES_A_LINE_TYPE)),
+    _type("Shape", _field("component"), _field("idx", _NAMES_THE_CHOSEN_TYPE)),
+    _type(
+        "Link",
+        _field("bus1", _NAMES_A_BUS),
+        families=(
+            PortFamily(
+                name="bus",
+                base="bus1",
+                input=True,
+                pattern=r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])",
+                references=_NAMES_A_BUS,
+            ),
+        ),
+    ),
+)
+
+STANDARD_TYPES = {"LineType": ["shipped-240"]}
+
+
+def _component(component_type: str, name: str, **values: Any) -> ComponentModel:
+    return ComponentModel(component_type=component_type, name=name, **values)
+
+
+HELD_COMPONENTS = (
+    _component("Bus", "north"),
+    _component("Carrier", "wind"),
+    # Every awkward shape at once: a required reference that resolves and one that does not,
+    # an advisory one, a catalogue name, a grown port, and a type chosen by another field.
+    _component("Generator", "gas", bus="north", carrier="coal"),
+    _component("Generator", "orphan", bus="nowhere", carrier="wind"),
+    _component("Line", "shipped", type="shipped-240"),
+    _component("Line", "invented", type="invented-240"),
+    _component("Link", "join", bus1="north", bus2="nowhere", bus3="north"),
+    _component("Shape", "on_bus", component="Bus", idx="north"),
+    _component("Shape", "on_line", component="Line", idx="north"),
+)
+
+
+@pytest.fixture()
+def rules() -> ComponentReferenceRules:
+    return build_component_reference_rules(DECLARED, STANDARD_TYPES)
+
+
+@pytest.fixture()
+def warehouse(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkWarehouse:
+    projects.create(ProjectModel(name=KEY.project))
+    network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="test_fw")
+    for component in HELD_COMPONENTS:
+        network.add_or_replace(component)
+    networks.add(network, "create network")
+    return networks
+
+
+def test_the_warehouse_answers_what_the_model_layer_answers(
+    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+) -> None:
+    # Act
+    stored = warehouse.list_unresolved_references(KEY, rules)
+
+    # Assert
+    assert stored == list_unresolved_references(HELD_COMPONENTS, DECLARED, STANDARD_TYPES)
+    assert [each.location for each in stored] == [
+        "Generator.gas.carrier",
+        "Generator.orphan.bus",
+        "Line.invented.type",
+        "Link.join.bus2",
+        "Shape.on_line.idx",
+    ]
+
+
+def test_only_the_required_references_are_answered_for_a_strength(
+    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+) -> None:
+    # Act
+    stored = warehouse.list_unresolved_references(KEY, rules, strength=ReferenceStrength.REQUIRED)
+
+    # Assert
+    assert [each.location for each in stored] == [
+        "Generator.orphan.bus",
+        "Line.invented.type",
+        "Link.join.bus2",
+    ]
+
+
+def test_a_network_whose_references_all_resolve_answers_none(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, rules: ComponentReferenceRules
+) -> None:
+    # Arrange
+    projects.create(ProjectModel(name=KEY.project))
+    network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="test_fw")
+    network.add_or_replace(_component("Bus", "north"))
+    network.add_or_replace(_component("Generator", "gas", bus="north"))
+    networks.add(network, "create network")
+
+    # Act / Assert
+    assert networks.list_unresolved_references(KEY, rules) == []
+
+
+def test_the_referrers_of_a_component_are_what_the_model_layer_answers(
+    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+) -> None:
+    # Arrange
+    target = ComponentKey(name="north", component_type="Bus")
+
+    # Act
+    stored = warehouse.list_referrers(KEY, rules, target)
+
+    # Assert
+    assert stored == list_referrers(HELD_COMPONENTS, DECLARED, target)
+    assert [each.location for each in stored] == [
+        "Generator.gas.bus",
+        "Link.join.bus1",
+        "Link.join.bus3",
+        "Shape.on_bus.idx",
+    ]
+
+
+def test_a_component_nothing_names_has_no_referrers(
+    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+) -> None:
+    # Act
+    stored = warehouse.list_referrers(
+        KEY, rules, ComponentKey(name="wind", component_type="Carrier")
+    )
+
+    # Assert
+    assert [each.location for each in stored] == ["Generator.orphan.carrier"]
