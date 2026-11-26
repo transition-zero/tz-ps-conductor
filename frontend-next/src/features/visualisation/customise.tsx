@@ -165,7 +165,8 @@ export function Customise(props: CustomiseProps) {
 	const solved = network.results_run_id != null;
 	const [open, setOpen] = useState(props.defaultOpen ?? false);
 	const onApplyFormula = (expression: string) => {
-		const name = expression.replace(/\s+/g, " ").trim();
+		// Line breaks only: spaces inside a quoted name tell components apart.
+		const name = expression.replace(/\s*\n\s*/g, " ").trim();
 		const formula = { id: `formula:${name}`, name, expression, unit: null };
 		const choice = formulaChoice(
 			formula,
@@ -649,6 +650,7 @@ function CustomiseFormula({
 		/>
 	) : (
 		<fieldset
+			aria-label={t`Formula`}
 			className="flex min-w-0 flex-col gap-2"
 			onKeyDown={closeOnEscape(onClose)}
 		>

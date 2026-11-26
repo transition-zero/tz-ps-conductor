@@ -6,6 +6,7 @@ import {
 	type ChartProps,
 	type ChartType,
 } from "@/components/chart";
+import { CANVAS_BARS } from "@/components/chart/renderer-tanstack-definitions";
 import { stubPlotRect } from "@/components/chart/testing";
 import {
 	fireEvent,
@@ -785,6 +786,32 @@ test("clicking one entry, then hovering another, dims the others", async () => {
 
 	// Assert
 	expect(rectsOf(dimmed(WIND.colour))).toHaveLength(3);
+});
+
+test("a line chart of more points than a canvas column chart holds still dims on hover", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const many = (entry: ChartEntry) => ({
+		...entry,
+		values: Array.from({ length: CANVAS_BARS }, (_, index) => index),
+		negative: Array.from({ length: CANVAS_BARS }, () => 0),
+	});
+	renderChart({
+		type: "line",
+		entries: [many(WIND), many(GAS)],
+		positions: {
+			kind: "groups",
+			names: Array.from({ length: CANVAS_BARS }, (_, index) => `${index}`),
+		},
+	});
+
+	// Act
+	await user.hover(legendEntry("Gas"));
+
+	// Assert
+	expect(
+		plot().querySelector(`[stroke="${dimmed(WIND.colour)}"]`),
+	).not.toBeNull();
 });
 
 test("hiding the entry under the pointer leaves the rest at full colour", async () => {

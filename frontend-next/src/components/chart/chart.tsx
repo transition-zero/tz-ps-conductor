@@ -119,11 +119,29 @@ function ChartLayout({
 		() => facets?.panels ?? [{ title, entries }],
 		[facets, title, entries],
 	);
-	// shortcut: a canvas chart redraws every bar to dim, so it does not; dim on the canvas alone if wanted.
+	// shortcut: a column chart on a canvas redraws every bar to dim, so it does not; dim on
+	// the canvas alone if wanted. A stacked entry counts twice once it has a value below zero.
+	const canvas =
+		(type === "column" || type === "stacked-column") &&
+		panels.some(
+			(facet) =>
+				facet.entries.reduce(
+					(rows, entry) =>
+						hidden.has(entry.label)
+							? rows
+							: rows +
+								(Math.min(end, entry.values.length) - start) *
+									(type === "stacked-column" &&
+									entry.negative.some((value) => value !== 0)
+										? 2
+										: 1),
+					0,
+				) > CANVAS_BARS,
+		);
 	const lit =
 		highlighted !== null &&
 		!hidden.has(highlighted) &&
-		entries.length * (entries[0]?.values.length ?? 0) <= CANVAS_BARS &&
+		!canvas &&
 		entries.some((entry) => entry.label === highlighted)
 			? highlighted
 			: null;
