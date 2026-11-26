@@ -1,36 +1,89 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, when
-from tz_ps_models import CustomConstraint
+from tz_ps_models import CustomConstraint, VersionId
 
+from tests.steps.network_versions import VersionsContext
 from tz_ps_conductor import Project
 
-_LANDS_BEFORE_THE_BATCH = parsers.re(
+_CONSTRAINTS_LAND_BEFORE_THE_BATCH = parsers.re(
     r'the constraints of "(?P<project>[^"]+)"/"(?P<network>[^"]+)" become '
     r"(?P<constraints>\[.*\]) just before the next batch writes$"
 )
 
+_DELETE_LANDS_BEFORE_THE_BATCH = parsers.re(
+    r'generator "(?P<generator>[^"]+)" of "(?P<project>[^"]+)"/"(?P<network>[^"]+)" is '
+    r"deleted just before the next batch writes$"
+)
 
-@given(_LANDS_BEFORE_THE_BATCH)
-@when(_LANDS_BEFORE_THE_BATCH)
-def _(monkeypatch: pytest.MonkeyPatch, project: str, network: str, constraints: str) -> None:
-    theirs = [CustomConstraint.model_validate(held) for held in json.loads(constraints)]
+
+def _land_before_the_next_write(
+    monkeypatch: pytest.MonkeyPatch, land: Callable[[], object]
+) -> None:
     pending = [True]
 
-    def land_theirs() -> None:
+    def land_once() -> None:
         if pending:
             pending.clear()
-            Project.get(project).update_constraints(network, theirs, title="theirs")
+            land()
 
     for method in ("update_components", "write_series"):
         original = getattr(Project, method)
 
         def write(self: Project, *args: Any, __original: Any = original, **kwargs: Any) -> Any:
-            land_theirs()
+            land_once()
             return __original(self, *args, **kwargs)
 
         monkeypatch.setattr(Project, method, write)
+
+
+@given(_CONSTRAINTS_LAND_BEFORE_THE_BATCH)
+@when(_CONSTRAINTS_LAND_BEFORE_THE_BATCH)
+def _(monkeypatch: pytest.MonkeyPatch, project: str, network: str, constraints: str) -> None:
+    theirs = [CustomConstraint.model_validate(held) for held in json.loads(constraints)]
+    _land_before_the_next_write(
+        monkeypatch,
+        lambda: Project.get(project).update_constraints(network, theirs, title="theirs"),
+    )
+
+
+@given(_DELETE_LANDS_BEFORE_THE_BATCH)
+@when(_DELETE_LANDS_BEFORE_THE_BATCH)
+def _(monkeypatch: pytest.MonkeyPatch, generator: str, project: str, network: str) -> None:
+    def delete() -> None:
+        held = Project.get(project).get_network_without_series_values(network)
+        held.remove_component("Generator", generator)
+        held.save(title="theirs")
+
+    _land_before_the_next_write(monkeypatch, delete)
+
+
+@when(
+    parsers.parse(
+        'the next batch reads version "{label}" of "{project}"/"{network}" as the current one'
+    )
+)
+def _(
+    monkeypatch: pytest.MonkeyPatch,
+    versions_context: VersionsContext,
+    label: str,
+    project: str,
+    network: str,
+) -> None:
+    """Another save overtakes the batch's read before it writes."""
+    original = Project.get_network_without_series_values
+    read = VersionId(versions_context.by_label[label])
+
+    def get_network_without_series_values(
+        self: Project, name: str, *, version_id: VersionId | None = None
+    ) -> Any:
+        return original(self, name, version_id=read if version_id is None else version_id)
+
+    monkeypatch.setattr(
+        Project, "get_network_without_series_values", get_network_without_series_values
+    )

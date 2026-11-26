@@ -166,6 +166,55 @@ Feature: Custom constraints in a component batch
       | versioned   |
       | unversioned |
 
+  Scenario Outline: A batch sent with series loses to a delete that lands while it is applied, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When generator "gas" of "acme"/"baseline" is deleted just before the next batch writes
+    And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
+    Then the API answers 409
+    And the problem is a "version-conflict"
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: A form that changes nothing, sent with the If-Match it read, answers 412 when a save has landed since
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_max_pu of 0.25 then 0.75 is uploaded for generator "gas"
+    And the current version of network "baseline" of "acme" is remembered as "read"
+    And the constraints of "acme"/"baseline" become [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400"}] just before the next batch writes
+    And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "read"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+
+  Scenario: A batch with constraints whose read another save overtook is refused, though its If-Match names the current version
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "old"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And the current version of network "baseline" of "acme" is remembered as "now"
+    And the next batch reads version "old" of "acme"/"baseline" as the current one
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]} is sent as a batch to "acme"/"baseline", if it is still at version "now"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "marginal_cost" as 40.0
+
+  Scenario: A form with constraints whose read another save overtook is refused, though its If-Match names the current version
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "old"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And the current version of network "baseline" of "acme" is remembered as "now"
+    And the next batch reads version "old" of "acme"/"baseline" as the current one
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "now"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "marginal_cost" as 40.0
+
   Scenario Outline: A constraint with an error refuses the whole batch, located at the constraint, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" over 2 timesteps

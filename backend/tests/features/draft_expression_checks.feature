@@ -84,6 +84,21 @@ Feature: Check and preview an expression against a draft
     Then the API answers 422
     And the problem is a "invalid-derived-values"
 
+  Scenario: A draft that leaves a saved constraint naming nothing is refused for a preview as its save is
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "create", "type": "carriers", "name": "gas"}, {"op": "update", "type": "generators", "name": "gas", "body": {"carrier": "gas"}}], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
+    And the current version of network "baseline" of "acme" is remembered as "base"
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    When "Generator.p_nom" is previewed as a constraint in the draft [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}] on version "base"
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    When the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) >= 0"}] are checked against the draft [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}] on version "base"
+    Then the API answers 200
+    And the check finds no problem
+
   Scenario: A draft names a stored version, never the latest
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps

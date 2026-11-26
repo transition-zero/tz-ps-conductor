@@ -376,7 +376,7 @@ class Network:
         """Dump this Network model into a dictionary."""
         return self._model.model_dump()
 
-    def validate(self) -> None:
+    def validate(self, *, constraints: bool = True) -> None:
         """Raise InvalidNetworkValuesError listing every problem, or return if there is none.
 
         Checks that each required reference names a component the network holds, that
@@ -388,21 +388,16 @@ class Network:
 
         Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
         custom constraints, raising InvalidConstraintsError, or
-        ConstraintsNotSupportedError for a framework that takes none, and then the derived
-        values, raising InvalidDerivedValuesError.
+        ConstraintsNotSupportedError for a framework that takes none, unless ``constraints``
+        is False, and then the derived values, raising InvalidDerivedValuesError.
         """
         self._model.validate_values()
         self._model.validate_snapshot_weightings()
-        validate_constraints(self._model)
+        if constraints:
+            validate_constraints(self._model)
         validate_derived_values(self._model)
 
-    def validate_except_constraints(self) -> None:
-        """What ``validate`` checks, in its order, but the custom constraints."""
-        self._model.validate_values()
-        self._model.validate_snapshot_weightings()
-        validate_derived_values(self._model)
-
-    def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
+    def build_constraint_check(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
         """Check ``constraints`` against this network as it stands, as a save would, warnings
         included, and write nothing. No series is read. Raises ConstraintsNotSupportedError
         for a framework that takes none."""

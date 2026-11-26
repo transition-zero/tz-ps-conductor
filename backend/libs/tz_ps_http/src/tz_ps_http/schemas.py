@@ -616,6 +616,7 @@ VersionTitle = Annotated[
 """One line, because a version keeps only the first line of its title."""
 
 
+# Not SkipJsonSchema[None]: its union tags each list error's location with the branch.
 def _remove_null_choice(schema: dict[str, Any]) -> None:
     (choice,) = [held for held in schema.pop("anyOf") if held.get("type") != "null"]
     schema.update(choice)
@@ -635,7 +636,7 @@ class ComponentBatch(BaseModel):
     constraints: Annotated[ConstraintList | None, Field(json_schema_extra=_remove_null_choice)] = (
         None
     )
-    """Ahead of ``operations``, whose check reads it. May be left out, never sent as null."""
+    """Ahead of ``operations``, whose check reads it."""
     operations: list[ComponentOperation]
     title: VersionTitle | None = None
     description: StorableText | None = None

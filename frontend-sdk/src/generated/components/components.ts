@@ -426,7 +426,8 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * last operation as `PUT /projects/{project}/networks/{name}/constraints`
  * checks them. A batch that sends `constraints` is guarded on the version
  * it read, as that route is: another save landing meanwhile is answered
- * 409 `version-conflict`, or 412 with an `If-Match`.
+ * 409 `version-conflict`, or 412 with an `If-Match`, which must name the
+ * version the batch read.
  *
  * With a stale `If-Match`, an operation the network refuses, or a delete
  * still required, is answered 412, so the client re-reads first. An
@@ -551,7 +552,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * last operation as `PUT /projects/{project}/networks/{name}/constraints`
  * checks them. A batch that sends `constraints` is guarded on the version
  * it read, as that route is: another save landing meanwhile is answered
- * 409 `version-conflict`, or 412 with an `If-Match`.
+ * 409 `version-conflict`, or 412 with an `If-Match`, which must name the
+ * version the batch read.
  *
  * With a stale `If-Match`, an operation the network refuses, or a delete
  * still required, is answered 412, so the client re-reads first. An
@@ -644,7 +646,8 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * last operation as `PUT /projects/{project}/networks/{name}/constraints`
  * checks them. A batch that sends `constraints` is guarded on the version
  * it read, as that route is: another save landing meanwhile is answered
- * 409 `version-conflict`, or 412 with an `If-Match`.
+ * 409 `version-conflict`, or 412 with an `If-Match`, which must name the
+ * version the batch read.
  *
  * With a stale `If-Match`, an operation the network refuses, or a delete
  * still required, is answered 412, so the client re-reads first. An
@@ -769,7 +772,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * last operation as `PUT /projects/{project}/networks/{name}/constraints`
  * checks them. A batch that sends `constraints` is guarded on the version
  * it read, as that route is: another save landing meanwhile is answered
- * 409 `version-conflict`, or 412 with an `If-Match`.
+ * 409 `version-conflict`, or 412 with an `If-Match`, which must name the
+ * version the batch read.
  *
  * With a stale `If-Match`, an operation the network refuses, or a delete
  * still required, is answered 412, so the client re-reads first. An
