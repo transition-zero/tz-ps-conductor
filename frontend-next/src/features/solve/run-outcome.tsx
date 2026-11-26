@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Run } from "@tz-ps-conductor/sdk/generated/model";
+import type { Run, RunMethod } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
@@ -34,12 +34,12 @@ function VersionLink({
 	project,
 	name,
 	versionId,
-	results = false,
+	kind,
 }: {
 	project: string;
 	name: string;
 	versionId: string | null | undefined;
-	results?: boolean;
+	kind: "solved" | "results" | "written";
 }) {
 	const { t, i18n } = useLingui();
 	const current = useQuery(getGetNetworkQueryOptions(project, name)).data
@@ -48,17 +48,22 @@ function VersionLink({
 		...getGetNetworkVersionQueryOptions(project, name, versionId ?? ""),
 		enabled: versionId != null,
 	}).data?.version_number;
-	if (versionId == null || number === undefined) return "—";
+	if (versionId == null || (kind === "solved" && number === undefined))
+		return "—";
+	const links = tabLinks(
+		project,
+		name,
+		kind === "solved" && versionId === current ? null : versionId,
+	);
 	return (
 		<Link
-			{...(results
-				? tabLinks(project, name, versionId).components
-				: tabLinks(project, name, versionId === current ? null : versionId)
-						.overview)}
+			{...(kind === "results" ? links.components : links.overview)}
 			className="inline-flex items-center gap-1 text-primary hover:underline"
 		>
-			{t`v${i18n.number(number)}`}
-			{results && <ArrowRightIcon aria-hidden className="size-3.5" />}
+			{number === undefined
+				? t`the version it wrote`
+				: t`v${i18n.number(number)}`}
+			{kind !== "solved" && <ArrowRightIcon aria-hidden className="size-3.5" />}
 		</Link>
 	);
 }
@@ -68,20 +73,30 @@ export function RunOutcome({
 	project,
 	name,
 	replaced,
+	method,
 }: {
 	run: Run;
 	project: string;
 	name: string;
 	replaced: boolean;
+	method: RunMethod | undefined;
 }) {
 	const { t, i18n } = useLingui();
+	// A method not yet known is taken at the run's word.
+	const noObjective =
+		method === undefined
+			? run.objective == null
+			: method.has_objective === false;
+	const none = <span className="font-normal">{t`None for this method`}</span>;
 	return (
 		<section
 			aria-label={t`Outcome`}
 			className="flex flex-wrap gap-x-6 gap-y-2 rounded-lg border px-4 py-2.5"
 		>
 			<RunOutcomeCell label={t`Objective`}>
-				{run.objective == null ? (
+				{noObjective ? (
+					none
+				) : run.objective == null ? (
 					"—"
 				) : (
 					<span title={fullObjective(run.objective, i18n)}>
@@ -90,18 +105,29 @@ export function RunOutcome({
 				)}
 			</RunOutcomeCell>
 			<RunOutcomeCell label={t`Solve time`}>
-				{run.solve_seconds == null
-					? "—"
-					: formatSolveTime(run.solve_seconds, i18n)}
+				{run.solve_seconds != null
+					? formatSolveTime(run.solve_seconds, i18n)
+					: noObjective
+						? none
+						: "—"}
 			</RunOutcomeCell>
 			<RunOutcomeCell label={t`Solved`}>
 				<VersionLink
 					project={project}
 					name={name}
 					versionId={run.network?.version_id}
+					kind="solved"
 				/>
 			</RunOutcomeCell>
-			<RunOutcomeCell label={t`Results in`}>
+			<RunOutcomeCell
+				label={
+					method === undefined
+						? t`Wrote`
+						: method.writes === "inputs"
+							? t`Wrote inputs to`
+							: t`Results in`
+				}
+			>
 				{replaced ? (
 					<span className="font-normal text-muted-foreground">
 						{t`A later edit replaced this version.`}
@@ -111,7 +137,7 @@ export function RunOutcome({
 						project={project}
 						name={name}
 						versionId={run.output_version_id}
-						results
+						kind={method?.writes === "results" ? "results" : "written"}
 					/>
 				)}
 			</RunOutcomeCell>

@@ -1,30 +1,29 @@
 import type { I18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useRef } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
-import { useFailureWords } from "@/features/runs/use-failure-words";
 import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
+import { useRunMethod } from "@/features/runs/use-run-method";
+import type { useRunNextStep } from "@/features/runs/use-run-next-step";
 import {
-	frameworkMethodsQueryOptions,
 	fullNumber,
 	isInFlight,
-	liveOrLatest,
-	recentRunsQueryOptions,
+	isPartlyConverged,
 	shortId,
 } from "@/features/runs/utils";
 import { tabLinks } from "@/features/shell/tab-links";
 import { CopyButton } from "@/features/solve/copy-button";
 import { FailureCard } from "@/features/solve/failure-card";
+import { PowerFlowConvergence } from "@/features/solve/power-flow-convergence";
 import { RunOutcome } from "@/features/solve/run-outcome";
 import { RunTimeline } from "@/features/solve/run-timeline";
-import { useResultsReplaced } from "@/features/solve/use-results-replaced";
+import { SolverLog } from "@/features/solve/solver-log";
+import type { ShownRun } from "@/features/solve/use-shown-run";
 import { Button, buttonVariants } from "@/ui/button";
 import {
 	Empty,
@@ -34,6 +33,7 @@ import {
 	EmptyTitle,
 } from "@/ui/empty";
 import {
+	ArrowRightIcon,
 	CustomResults,
 	PlayIcon,
 	ScrollTextIcon,
@@ -81,12 +81,7 @@ function RunCardOptions({
 	name: string;
 }) {
 	const { t, i18n } = useLingui();
-	const framework = useQuery(getGetNetworkQueryOptions(project, name)).data
-		?.framework;
-	const method = useQuery({
-		...frameworkMethodsQueryOptions(framework ?? ""),
-		enabled: framework !== undefined,
-	}).data?.items.find((each) => each.name === run.method);
+	const method = useRunMethod(run, project, name);
 	const valueLabel = useOptionValueLabel();
 	const solver = method?.options.find((option) => option.name === "solver");
 	const solverValue = run.solve_params.solver ?? solver?.default;
@@ -139,16 +134,16 @@ function RunCardBody({
 	project,
 	name,
 	stale,
+	step: { method, replaced, next },
 }: {
 	run: Run;
 	project: string;
 	name: string;
 	stale: boolean;
+	step: RunCardStep;
 }) {
-	const { t } = useLingui();
-	const failureWords = useFailureWords();
+	const { t, i18n } = useLingui();
 	const logSlot = useRef<HTMLDivElement>(null);
-	const replaced = useResultsReplaced(run, project, name);
 	const failed = run.status === "failed";
 	return (
 		<>
@@ -158,12 +153,9 @@ function RunCardBody({
 						{t`Run`}
 					</h2>
 					<span className="flex items-center gap-1.5 text-sm font-medium text-foreground-secondary">
-						<RunStatusDot status={run.status} />
+						<RunStatusDot status={run.status} partly={isPartlyConverged(run)} />
 						<span id="run-card-status">
 							<RunStatusLabel run={run} />
-							{failed && run.failure_reason != null && (
-								<> · {failureWords[run.failure_reason].short}</>
-							)}
 						</span>
 					</span>
 					<span className="ms-auto flex items-center gap-1 text-sm text-muted-foreground tabular-nums">
@@ -180,17 +172,24 @@ function RunCardBody({
 						>
 							{t`Cancel solve`}
 						</Button>
-					) : run.status === "succeeded" ? (
-						run.output_version_id != null &&
-						!replaced && (
-							<Link
-								{...tabLinks(project, name, run.output_version_id).components}
-								className={buttonVariants()}
-							>
-								<CustomResults />
-								{t`View results`}
-							</Link>
-						)
+					) : next?.kind === "open" ? (
+						<Link
+							{...tabLinks(project, name, next.versionId).overview}
+							className={buttonVariants()}
+						>
+							{next.number === undefined
+								? t`Open the version it wrote`
+								: t`Open v${i18n.number(next.number)}`}
+							<ArrowRightIcon aria-hidden />
+						</Link>
+					) : next !== undefined ? (
+						<Link
+							{...tabLinks(project, name, next.versionId).components}
+							className={buttonVariants()}
+						>
+							<CustomResults />
+							{t`View results`}
+						</Link>
 					) : failed ? (
 						<Button
 							variant="outline"
@@ -209,36 +208,48 @@ function RunCardBody({
 				<RunCardOptions run={run} project={project} name={name} />
 			</div>
 			{stale && <RunCardStale />}
+			<PowerFlowConvergence run={run} project={project} name={name} />
 			{run.status === "succeeded" && (
 				<RunOutcome
 					run={run}
 					project={project}
 					name={name}
 					replaced={replaced}
+					method={method}
 				/>
 			)}
 			<RunTimeline run={run} />
-			<div ref={logSlot} data-slot="run-log" />
+			<SolverLog key={run.id} run={run} ref={logSlot} />
 		</>
 	);
 }
 
-export function RunCard({ project, name }: { project: string; name: string }) {
+export type RunCardStep = ReturnType<typeof useRunNextStep>;
+
+export function RunCard({
+	project,
+	name,
+	step,
+	shown: { run, read, none, named },
+}: {
+	project: string;
+	name: string;
+	step: RunCardStep;
+	shown: ShownRun;
+}) {
 	const { t } = useLingui();
-	const latest = useQuery(recentRunsQueryOptions(project, name));
-	const run = liveOrLatest(latest.data?.items);
 	const title = (
 		<h2 id="run-card-title" className="flex min-h-8 items-center font-semibold">
 			{t`Run`}
 		</h2>
 	);
-	if (latest.data !== undefined && run === undefined)
+	if (none)
 		return (
 			<section
 				aria-label={t`Run`}
 				className="flex flex-col gap-4 rounded-xl border bg-card px-4 py-16"
 			>
-				{latest.isRefetchError && <RunCardStale />}
+				{read.isRefetchError && <RunCardStale />}
 				<Empty className="p-0">
 					<EmptyHeader>
 						<EmptyMedia variant="icon">
@@ -257,7 +268,7 @@ export function RunCard({ project, name }: { project: string; name: string }) {
 			<section
 				aria-labelledby="run-card-title"
 				aria-describedby={run === undefined ? undefined : "run-card-status"}
-				aria-busy={latest.isPending || undefined}
+				aria-busy={read.isPending || undefined}
 				className="flex flex-col gap-4 rounded-xl border bg-card px-4 pt-3.5 pb-4"
 			>
 				{run !== undefined ? (
@@ -265,15 +276,20 @@ export function RunCard({ project, name }: { project: string; name: string }) {
 						run={run}
 						project={project}
 						name={name}
-						stale={latest.isRefetchError}
+						stale={read.isRefetchError}
+						step={step}
 					/>
-				) : latest.isError ? (
+				) : read.isError ? (
 					<>
 						{title}
 						<ReadFailed
-							title={t`Could not read the latest run.`}
-							error={latest.error}
-							onRetry={() => void latest.refetch()}
+							title={
+								named
+									? t`Could not read the run.`
+									: t`Could not read the latest run.`
+							}
+							error={read.error}
+							onRetry={() => void read.refetch()}
 						/>
 					</>
 				) : (

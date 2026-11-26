@@ -14,7 +14,9 @@ import { getListAllNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/netwo
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { getListFrameworkMethodsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
+	getGetRunQueryOptions,
 	getListRunsQueryKey,
+	getListRunsQueryOptions,
 	listRuns,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
@@ -31,6 +33,28 @@ export function isInFlight(
 	return run?.status === "queued" || run?.status === "running";
 }
 
+export const isPartlyConverged = (run: Run) =>
+	run.status === "succeeded" &&
+	run.warnings.some(({ type }) => type === "pf-not-converged");
+
+/** The one toast a run's ending shows, however many places announce it. */
+export const solveToastId = (runId: string) => `solve-${runId}`;
+
+// Kept per query client, so a fresh client (each test) starts with none announced.
+const announcedRuns = new WeakMap<QueryClient, Set<string>>();
+
+/**
+ * Claims the announcement of a run's ending: true the first time it is asked for a
+ * run, so its toast shows once though it was closed before another place saw it end.
+ */
+export function claimAnnouncement(queryClient: QueryClient, runId: string) {
+	const announced = announcedRuns.get(queryClient) ?? new Set<string>();
+	announcedRuns.set(queryClient, announced);
+	if (announced.has(runId)) return false;
+	announced.add(runId);
+	return true;
+}
+
 export const refreshAfterRun = (queryClient: QueryClient) =>
 	Promise.all(
 		[getListProjectsQueryKey()[0], getListAllNetworksQueryKey()[0]].map(
@@ -45,12 +69,36 @@ export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
 			!now.some((each) => each.id === run.id && isInFlight(each)),
 	);
 
-export const latestRunQueryOptions = (
-	project: string,
-	network: string,
-	limit = 1,
-) => {
-	const params = { project, network, limit };
+const runsRefetchInterval = ({
+	state,
+}: {
+	state: { data?: RunPage; error: unknown };
+}) =>
+	state.data?.items.some(isInFlight) === true && !isClientError(state.error)
+		? RUN_POLL_MS
+		: false;
+
+export const runQueryOptions = (id: string) =>
+	queryOptions({
+		...getGetRunQueryOptions(id),
+		refetchInterval: ({ state }) =>
+			isInFlight(state.data) && !isClientError(state.error)
+				? RUN_POLL_MS
+				: false,
+	});
+
+export const latestRunQueryOptions = (project: string, network: string) =>
+	queryOptions({
+		...getListRunsQueryOptions({ project, network, limit: 1 }),
+		refetchInterval: runsRefetchInterval,
+	});
+
+/**
+ * The network's newest runs, read often enough to find one still live among them.
+ * Only this read refreshes what a landing changed, so it does so once.
+ */
+export const recentRunsQueryOptions = (project: string, network: string) => {
+	const params = { project, network, limit: RECENT_RUNS };
 	return queryOptions({
 		queryKey: getListRunsQueryKey(params),
 		queryFn: async ({ client, queryKey, signal }) => {
@@ -61,16 +109,9 @@ export const latestRunQueryOptions = (
 			}
 			return page;
 		},
-		refetchInterval: ({ state }) =>
-			state.data?.items.some(isInFlight) === true && !isClientError(state.error)
-				? RUN_POLL_MS
-				: false,
+		refetchInterval: runsRefetchInterval,
 	});
 };
-
-/** The network's newest runs, read often enough to find one still live among them. */
-export const recentRunsQueryOptions = (project: string, network: string) =>
-	latestRunQueryOptions(project, network, RECENT_RUNS);
 
 // Runs may overlap, and the list is newest first.
 export const liveOrLatest = (runs: readonly Run[] = []) =>
