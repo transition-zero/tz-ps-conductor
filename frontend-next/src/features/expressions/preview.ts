@@ -8,7 +8,11 @@ import type { ExpressionPreviewSource } from "@/features/expressions/expression-
 
 const PREVIEW_LIMIT = 5;
 
-/** Previews a reference against the network's saved version. */
+/**
+ * Previews a reference against the network's current version, which
+ * `network.version_id` names so a new version asks again. An earlier version is read-only
+ * and takes no preview.
+ */
 export function networkPreview(
 	network: Pick<Network, "project" | "name" | "version_id">,
 	mode: ExpressionMode,
