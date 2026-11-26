@@ -10,18 +10,25 @@ test("a custom constraint added in the draft, saved and solved, reads its bindin
 	page,
 	request,
 }) => {
+	// Setup, a solve and a reload outlast the default 30 s.
+	test.setTimeout(120_000);
+
 	// Arrange
 	const project = `constraints-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-	await request.post("/api/projects", { data: { name: project } });
-	await request.post(`/api/projects/${project}/networks`, {
+	expect(
+		(await request.post("/api/projects", { data: { name: project } })).ok(),
+	).toBe(true);
+	const created = await request.post(`/api/projects/${project}/networks`, {
 		data: {
 			name: "zonal",
 			framework: "PyPSA",
 			timesteps: ["2030-01-01T00:00", "2030-01-01T01:00", "2030-01-01T02:00"],
 		},
 	});
+	expect(created.ok()).toBe(true);
 	// Wind is free and gas is not, so a cap on wind's output binds, and each MWh more of
-	// it would save gas's marginal cost.
+	// it would save gas's marginal cost: a dual of -50, the sign linopy and PyPSA give a
+	// binding `<=` row in a minimisation.
 	const seeded = await request.post(
 		`/api/projects/${project}/networks/zonal/components:batch`,
 		{
@@ -52,7 +59,11 @@ test("a custom constraint added in the draft, saved and solved, reads its bindin
 	const network = `/projects/${project}/networks/zonal`;
 	await page.goto(`${network}/components/custom_constraints`);
 	const main = page.getByRole("main");
-	await main.getByRole("button", { name: "Add constraint" }).click();
+	await main
+		.getByText("No custom constraints", { exact: true })
+		.locator("..")
+		.getByRole("button", { name: "Add constraint" })
+		.click();
 	const panel = page.getByRole("region", { name: "New custom constraint" });
 	await panel.getByLabel("Name").fill("wind_cap");
 	await panel
@@ -70,7 +81,7 @@ test("a custom constraint added in the draft, saved and solved, reads its bindin
 	await solve.getByRole("button", { name: "Solve", exact: true }).click();
 	await expect(solve).toBeHidden();
 	await expect(
-		page.getByRole("link", { name: "Succeeded", exact: true }),
+		main.getByRole("link", { name: "Succeeded", exact: true }),
 	).toBeVisible({ timeout: 60_000 });
 
 	// Act

@@ -86,7 +86,16 @@ function CustomRows({
 				>
 					<Link
 						{...link}
-						onClick={() =>
+						onClick={(event) => {
+							// A click that opens elsewhere would leave the target for a later visit.
+							if (
+								event.button !== 0 ||
+								event.metaKey ||
+								event.ctrlKey ||
+								event.shiftKey ||
+								event.altKey
+							)
+								return;
 							useSaveVersion.getState().goTo({
 								project,
 								name,
@@ -94,8 +103,8 @@ function CustomRows({
 								type: CUSTOM_CONSTRAINTS,
 								key: constraint.name,
 								field: "name",
-							})
-						}
+							});
+						}}
 						className="flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-3"
 					>
 						<span className="min-w-0 flex-1 font-medium wrap-anywhere text-foreground">
@@ -104,7 +113,9 @@ function CustomRows({
 						<ChevronRight className="size-3.5 shrink-0 text-foreground-faint opacity-0 transition-opacity group-hover:opacity-100" />
 					</Link>
 					<FieldHelp label={constraint.name}>
-						<code className="font-mono text-xs">{constraint.expression}</code>
+						<code className="font-mono text-xs whitespace-pre-wrap">
+							{constraint.expression}
+						</code>
 					</FieldHelp>
 				</li>
 			))}
@@ -248,9 +259,13 @@ export function ConstraintsCard({
 		problemOf(globals.error)?.type === "/problems/network-not-found"
 	)
 		throw notFound();
-	const custom = network.constraints ?? [];
-	// Only a framework that takes custom constraints can have saved one.
-	const takesCustom = custom.length > 0 || framework.data?.supports_constraints;
+	const saved = network.constraints ?? [];
+	// Only a framework that takes custom constraints can have saved one, so while its
+	// read is missing a saved one says it does.
+	const takesCustom =
+		framework.data?.supports_constraints ??
+		(saved.length > 0 ? true : undefined);
+	const custom = takesCustom === false ? [] : saved;
 	const customFailed = takesCustom === undefined && framework.isError;
 	const customPending = takesCustom === undefined && !customFailed;
 	const link = componentTypeLink(

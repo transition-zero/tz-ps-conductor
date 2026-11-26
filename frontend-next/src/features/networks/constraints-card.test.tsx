@@ -318,12 +318,12 @@ test("the ⓘ opens from the keyboard", async () => {
 	// Arrange
 	current.constraints = [custom("Limit", "x <= 1")];
 	await renderWithRouter({ initialLocation: NETWORK });
-	const about = (await section("Custom")).getByRole("button", {
-		name: "About Limit",
-	});
-	about.focus();
+	const customs = await section("Custom");
+	customs.getByRole("link", { name: "Limit" }).focus();
 
 	// Act
+	await userEvent.tab();
+	expect(customs.getByRole("button", { name: "About Limit" })).toHaveFocus();
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
@@ -350,6 +350,67 @@ test("an expression shows as written, its backticks and tildes kept", async () =
 	expect(
 		within(help).getByText('Generator[carrier="`a`~b~"].p_nom <= 1'),
 	).toBeVisible();
+});
+
+test("an expression keeps its spaces and line breaks in the ⓘ", async () => {
+	// Arrange
+	const expression = 'Generator[carrier="offshore  wind"].p_nom\n  <= 1';
+	current.constraints = [custom("Spaced", expression)];
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.click(
+		(await section("Custom")).getByRole("button", { name: "About Spaced" }),
+	);
+
+	// Assert
+	const help = await screen.findByRole("dialog", { name: "Spaced" });
+	const shown = within(help).getByText(expression, {
+		normalizer: (text) => text,
+	});
+	expect(shown).toHaveClass("whitespace-pre-wrap");
+});
+
+test("a modified click on a row leaves no focus behind for a later visit to the list", async () => {
+	// Arrange
+	current.constraints = Array.from({ length: 6 }, (_, index) =>
+		custom(`Limit ${index + 1}`, `x${index + 1} <= 1`),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	const customs = await section("Custom");
+	const user = userEvent.setup();
+	await user.keyboard("{Control>}");
+	await user.click(customs.getByRole("link", { name: "Limit 2" }));
+	await user.keyboard("{/Control}");
+
+	// Act
+	await user.click(customs.getByRole("link", { name: "1 more" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`${NETWORK}/components/custom_constraints`,
+		),
+	);
+	const name = await screen.findByTestId(gridTestId.cell("Limit 2", "name"));
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	expect(name).not.toHaveFocus();
+});
+
+test("a framework that takes no custom constraints shows no Custom part, even for a network that holds some", async () => {
+	// Arrange
+	supports = false;
+	current.constraints = [custom("Limit", "x <= 1")];
+	globals = [global("CO2 cap")];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await card();
+	expect(await body.findByRole("list", { name: "Global" })).toBeVisible();
+	expect(body.queryByRole("heading", { name: "Custom" })).toBeNull();
+	expect(body.queryByText("Limit")).toBeNull();
 });
 
 test("a custom constraint's row opens Components › Custom constraints focused at it", async () => {
