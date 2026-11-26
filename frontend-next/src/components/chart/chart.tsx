@@ -287,17 +287,15 @@ function ChartLayout({
 				</div>
 			)}
 			{facets ? (
-				<div className="@container">
-					<div className="grid grid-cols-1 gap-4 @md:grid-cols-2">
-						{drawn.map((facet, index) => (
-							<div key={facet.title} className="flex min-w-0 flex-col gap-1">
-								<span className="truncate font-medium text-sm">
-									{facet.title}
-								</span>
-								{draw(facet, index)}
-							</div>
-						))}
-					</div>
+				<div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+					{drawn.map((facet, index) => (
+						<div key={facet.title} className="flex min-w-0 flex-col gap-1">
+							<span className="truncate font-medium text-sm">
+								{facet.title}
+							</span>
+							{draw(facet, index)}
+						</div>
+					))}
 				</div>
 			) : (
 				drawn[0] && draw(drawn[0], 0)
