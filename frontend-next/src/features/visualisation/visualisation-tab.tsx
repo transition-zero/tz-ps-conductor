@@ -138,14 +138,6 @@ function VisualisationTabCharts({
 		catalogue.descriptions,
 		catalogue.measures.map((measure) => measure.name),
 	);
-	const typeOf = (componentType: string) => {
-		const summary = summaries.data?.items.find(
-			(each) => each.component_type === componentType,
-		);
-		return (
-			summary && { token: summary.url_token, glyph: summary.display.glyph }
-		);
-	};
 	return shown.map((settings) => (
 		<ChartCard
 			key={`${network.version_id}/${settings.id}`}
@@ -153,7 +145,6 @@ function VisualisationTabCharts({
 			name={name}
 			network={network}
 			settings={settings}
-			componentType={typeOf(settings.componentType)}
 			carriers={looks}
 			catalogue={catalogue}
 			current={current}

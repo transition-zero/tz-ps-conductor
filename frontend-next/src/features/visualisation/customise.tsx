@@ -144,10 +144,10 @@ function CustomiseOptions({
 	);
 	const picked = choices
 		.flatMap(({ items }) => items)
-		.find(({ formula }) => formula.expression === value?.expression);
+		.find(({ formula }) => formula.id === value?.id);
 	const none = { value: NONE, label: t`None` };
 	const pie = settings.type === "pie";
-	const axesOf = (shape: Shape, types: readonly string[]) => {
+	const axesOf = (shape: Shape, types: readonly string[], asPie = pie) => {
 		const groupings = shape.components
 			? groupingsOf(i18n, types, catalogue.descriptions).map(
 					({ key, label }) => ({ value: key, label }),
@@ -155,7 +155,7 @@ function CustomiseOptions({
 			: [];
 		return {
 			// The chart system draws a pie's slices from a grouping on its x axis alone.
-			x: pie
+			x: asPie
 				? groupings
 				: [
 						...(shape.time ? [{ value: "time", label: t`Time` }] : []),
@@ -187,13 +187,15 @@ function CustomiseOptions({
 			facet: facet === next ? null : facet,
 		});
 	const onValue = (choice: ValueChoice) => {
-		const offered = axesOf(choice.shape, choice.types);
+		// A pie needs a grouping; without one the value takes its shape's own chart.
+		const asPie = pie && choice.shape.components;
+		const offered = axesOf(choice.shape, choice.types, asPie);
 		const groups = new Set(offered.groupings.map((item) => item.value));
 		const nextX = offered.x.some((item) => item.value === x)
 			? x
 			: groups.has("component")
 				? "component"
-				: NONE;
+				: (offered.x[0]?.value ?? NONE);
 		const kept = (key: string | null) =>
 			key !== null && key !== nextX && groups.has(key) ? key : null;
 		onChange({
@@ -202,6 +204,7 @@ function CustomiseOptions({
 			x: nextX,
 			colour: kept(colour),
 			facet: kept(facet),
+			...(pie && !asPie && { type: choice.shape.time ? "line" : "column" }),
 		});
 	};
 
@@ -352,7 +355,11 @@ function CustomiseOptions({
 									{ value: "bar", label: t`Bar` },
 									{ value: "column", label: t`Column` },
 									{ value: "stacked-column", label: t`Stacked column` },
-									{ value: "pie", label: t`Pie` },
+									{
+										value: "pie",
+										label: t`Pie`,
+										disabled: axes.groupings.length === 0,
+									},
 									{ value: "line", label: t`Line` },
 									{ value: "area", label: t`Area` },
 									{ value: "stacked-area", label: t`Stacked area` },
@@ -362,11 +369,9 @@ function CustomiseOptions({
 									onChange({
 										type: next as ChartSettings["type"],
 										...(next === "pie" && {
-											x:
-												axes.groupings.length === 0 ||
-												axes.groupings.some((item) => item.value === x)
-													? x
-													: "component",
+											x: axes.groupings.some((item) => item.value === x)
+												? x
+												: "component",
 											colour: null,
 											facet: null,
 										}),
@@ -427,7 +432,12 @@ function CustomiseSelect({
 	icon: ReactNode;
 	label: string;
 	value: string;
-	items: readonly { value: string; label: string; glyph?: string }[];
+	items: readonly {
+		value: string;
+		label: string;
+		glyph?: string;
+		disabled?: boolean;
+	}[];
 	onChange: (value: string) => void;
 	children?: ReactNode;
 }) {
@@ -456,7 +466,11 @@ function CustomiseSelect({
 				</SelectTrigger>
 				<SelectContent>
 					{items.map((item) => (
-						<SelectItem key={item.value} value={item.value}>
+						<SelectItem
+							key={item.value}
+							value={item.value}
+							disabled={item.disabled}
+						>
 							{shown(item)}
 						</SelectItem>
 					))}
@@ -488,9 +502,7 @@ function CustomiseValue({
 			items={choices}
 			value={picked ?? null}
 			itemToStringLabel={(choice) => choice.label}
-			isItemEqualToValue={(a, b) =>
-				a.formula.expression === b.formula.expression
-			}
+			isItemEqualToValue={(a, b) => a.formula.id === b.formula.id}
 			onValueChange={(choice) => {
 				if (choice) onPick(choice);
 			}}
@@ -514,7 +526,7 @@ function CustomiseValue({
 							<ComboboxLabel>{group.value}</ComboboxLabel>
 							<ComboboxCollection>
 								{(choice: ValueChoice) => (
-									<ComboboxItem key={choice.formula.expression} value={choice}>
+									<ComboboxItem key={choice.formula.id} value={choice}>
 										<span className="truncate">{choice.label}</span>
 										{choice.formula.unit && (
 											<span className="text-muted-foreground">

@@ -20,7 +20,10 @@ import axe from "axe-core";
 import { HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
-import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
+import {
+	moveDraftOnRename,
+	moveProjectDraftsOnRename,
+} from "@/features/drafts/move-on-rename";
 import { useChartLists } from "@/features/visualisation/use-chart-lists";
 import {
 	act,
@@ -39,6 +42,7 @@ const TYPES: Record<string, string> = {
 	generators: "Generator",
 	lines: "Line",
 	buses: "Bus",
+	stores: "Store",
 	carriers: "Carrier",
 };
 const EMISSIONS =
@@ -116,6 +120,7 @@ const FIELDS: Record<string, FieldDescription[]> = {
 		field("s_nom", "Capacity", { unit: "MVA", group: "capacity" }),
 		field("bus0", "Bus 0", { value_type: "string" }),
 	],
+	stores: [field("e_nom", "Energy capacity", { unit: "MWh" })],
 	buses: [
 		field("marginal_price", "Marginal price", {
 			series_support: "required",
@@ -296,7 +301,13 @@ beforeEach(() => {
 			};
 		}),
 		getGetFrameworkMeasuresMockHandler({
-			measures: ["supply", "capex", "opex"].map(measure),
+			measures: [
+				"supply",
+				"capex",
+				"opex",
+				"installed_capacity",
+				"optimal_capacity",
+			].map(measure),
 			built_ins: [
 				measure("curtailment"),
 				{ ...measure("objective"), dimensions: [] },
@@ -780,6 +791,11 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
+	respond = (body) => ({
+		...answer(body),
+		component_types:
+			body.expression === "Line.s_nom * 2" ? ["Line"] : ["Generator"],
+	});
 	await renderWithRouter({ initialLocation: PAGE });
 	const popover = await customise("Capacity by bus, coloured by carrier");
 
@@ -789,6 +805,11 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 
 	// Assert
 	expect(values).not.toContain("Double supply");
+	const header = within(await card("Double rating by component")).getByRole(
+		"banner",
+	);
+	expect(header).toHaveTextContent("Lines");
+	expect(header).toHaveTextContent("852");
 	await waitFor(() =>
 		expect(sent("Line.s_nom * 2")).toContainEqual(
 			expect.objectContaining({ group_by: ["component"] }),
@@ -1043,6 +1064,15 @@ test("before a solve a statistic that reads a result through a step or a run-lev
 	expect(values).toContain("Weighted capacity");
 	expect(values).not.toContain("Objective");
 	expect(values).not.toContain("Bus price");
+
+	// Act
+	await pick("Weighted capacity");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom * hours()")).not.toEqual([]),
+	);
+	expect(await card("Weighted capacity by carrier")).toBeTruthy();
 });
 
 test("a reference with a selection is not taken for a plain one", async () => {
@@ -1067,4 +1097,115 @@ test("a reference with a selection is not taken for a plain one", async () => {
 	await within(await card("Gas capacity by carrier")).findByText(
 		'Sum of ƒ Generator[carrier="gas"].p_nom by carrier',
 	);
+});
+
+test("a value with no component axis turns a pie into the chart its shape takes, and offers no pie", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Total availability",
+				expression: "sum(Generator.p_max_pu, over=components)",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await choose(popover, "Chart type", "Pie");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Total availability/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("sum(Generator.p_max_pu, over=components)")).toContainEqual(
+			expect.objectContaining({ group_by: ["time"] }),
+		),
+	);
+	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
+		expect.objectContaining({ id: "installed-capacity", type: "line" }),
+	);
+	await userEvent.click(within(popover).getByLabelText("Chart type"));
+	expect(await screen.findByRole("option", { name: "Pie" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+});
+
+test("a statistic with a list value's formula is its own choice", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [{ name: "Capacity copy", expression: "Generator.p_nom" }],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	const selected = within(await screen.findByRole("listbox"))
+		.getAllByRole("option")
+		.filter((option) => option.getAttribute("aria-selected") === "true")
+		.map((option) => option.textContent);
+	await pick("Capacity copy");
+
+	// Assert
+	expect(selected).toEqual(["Capacity (p_nom)· MW"]);
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	expect(
+		within(await screen.findByRole("listbox"))
+			.getAllByRole("option")
+			.filter((option) => option.getAttribute("aria-selected") === "true")
+			.map((option) => option.textContent),
+	).toEqual(["Capacity copy"]);
+	await pick("Capacity copy");
+	const changed = await card("Capacity copy by carrier");
+	expect(
+		within(changed).getByRole("button", {
+			name: "Customise, changed from its preset",
+		}),
+	).toBeTruthy();
+});
+
+test("a store is not offered the capacity measures a solve never writes for it", async () => {
+	// Arrange
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		component_counts: { generators: 1423, stores: 4, carriers: 2 },
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await choose(popover, "Component", "Stores");
+
+	// Act
+	const values = await valueOptions(popover);
+
+	// Assert
+	expect(values).toContain("Supply· MWh");
+	expect(values).not.toContain("Installed capacity· MWh");
+	expect(values).not.toContain("Optimal capacity· MWh");
+});
+
+test("a project rename moves its networks' lists", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await choose(
+		await customise("Installed capacity by carrier"),
+		"Chart type",
+		"Bar",
+	);
+	await card("p_nom by carrier");
+
+	// Act
+	await moveProjectDraftsOnRename("gb", "renamed");
+
+	// Assert
+	expect(useChartLists.getState().lists.renamed?.zonal).toContainEqual(
+		expect.objectContaining({ id: "installed-capacity", type: "bar" }),
+	);
+	expect(useChartLists.getState().lists.gb).toBeUndefined();
 });
