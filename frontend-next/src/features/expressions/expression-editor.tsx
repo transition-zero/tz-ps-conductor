@@ -170,7 +170,12 @@ export function ExpressionEditor({
 	const invalid =
 		problems?.some(({ severity }) => severity === "error") ?? false;
 	// The marks follow every keystroke; the status speaks only once the text holds still.
-	const still = useDebounced(value, LIST_DELAY_MS) === value;
+	// Every edit restarts the quiet, even one that brings back the text before it.
+	const [edit, setEdit] = useState({ value, revision: 0 });
+	if (edit.value !== value) {
+		setEdit({ value, revision: edit.revision + 1 });
+	}
+	const still = useDebounced(edit.revision, LIST_DELAY_MS) === edit.revision;
 	const failure = check?.failure;
 	const [listed, setListed] = useState({ text: value, problems, failure });
 	useEffect(() => {
@@ -361,6 +366,7 @@ export function ExpressionEditor({
 						text={value}
 						cursor={cursor}
 						preview={preview}
+						listed={listed.text === value ? listed.problems : undefined}
 					/>
 				</>
 			}

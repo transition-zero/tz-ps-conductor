@@ -118,7 +118,8 @@ export function useConstraintCheck({
 	}, [refusal, answered, local, failed, detail]);
 }
 
-// One problem for each span: the browser's checks can each find the same fault.
+// One problem for each span, the first found: the browser's checks can each find the
+// same fault, and a problem is listed once.
 function distinct(
 	problems: readonly ConstraintCheckProblem[],
 ): ConstraintCheckProblem[] {

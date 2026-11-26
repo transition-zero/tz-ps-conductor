@@ -965,10 +965,6 @@ msgstr "{only}: {before} → {after}"
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
-#: src/features/expressions/use-local-check.ts
-msgid "{owner} has no attribute {name}."
-msgstr "{owner} has no attribute {name}."
-
 #: src/features/components/import-dialog.tsx
 msgid "{planRows} · {planColumns}"
 msgstr "{planRows} · {planColumns}"
@@ -1131,6 +1127,10 @@ msgstr "{written} is not a quantity a constraint can use. {owner} has no quantit
 #: src/features/expressions/use-local-check.ts
 msgid "{written} is not a quantity a constraint can use. {owner}'s quantities are {list}."
 msgstr "{written} is not a quantity a constraint can use. {owner}'s quantities are {list}."
+
+#: src/features/expressions/use-local-check.ts
+msgid "{written} is not an attribute."
+msgstr "{written} is not an attribute."
 
 #. placeholder {0}: i18n.number(more)
 #: src/features/networks/edit-time-axis-dialog.tsx
