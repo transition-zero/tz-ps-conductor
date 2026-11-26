@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, NamedTuple, overload
 
 import numpy as np
@@ -59,6 +60,7 @@ from tz_ps_models.derived_values import (
 from tz_ps_models.errors import (
     ConstraintsNotSupportedError,
     Inconsistency,
+    InvalidAttachmentNameError,
     InvalidConstraintsError,
     InvalidDerivedValuesError,
     InvalidNetworkValuesError,
@@ -91,6 +93,7 @@ from tz_ps_models.types import (
     NetworkStatus,
     StorableText,
     validate_addressable_name,
+    validate_attachment_name,
     validate_storable_text,
 )
 from tz_ps_models.values import (
@@ -148,6 +151,19 @@ def normalise_timesteps(value: Any) -> tuple[str, ...]:
     if duplicates:
         raise ValueError(f"timesteps are not unique after canonicalisation: {duplicates}")
     return tuple(timesteps)
+
+
+def _validate_no_attachment_under_another(names: Set[str]) -> None:
+    """Storage writes each name as a path, so a name that is the directory of another
+    cannot be stored beside it."""
+    for name in names:
+        segments = name.split("/")
+        for end in range(1, len(segments)):
+            directory = "/".join(segments[:end])
+            if directory in names:
+                raise InvalidAttachmentNameError(
+                    f"attachment name {name!r} is under {directory!r}, which is also an attachment"
+                )
 
 
 def _build_problem(key: ComponentKey, parameter: Parameter, message: str) -> Inconsistency:
@@ -318,6 +334,20 @@ class NetworkModel(NamedModel):
         return serialize_derived_values(data)
 
     _components: dict[ComponentKey, ComponentModel] = PrivateAttr(default_factory=dict)
+
+    _attachments: dict[str, bytes] = PrivateAttr(default_factory=dict)
+
+    @property
+    def attachments(self) -> Mapping[str, bytes]:
+        """Named byte blobs of this version. No dump holds them and equality ignores them:
+        the warehouse stores each beside the document."""
+        return MappingProxyType(self._attachments)
+
+    @attachments.setter
+    def attachments(self, attachments: Mapping[str, bytes]) -> None:
+        validated = {validate_attachment_name(name): data for name, data in attachments.items()}
+        _validate_no_attachment_under_another(validated.keys())
+        self._attachments = validated
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, NetworkModel):
@@ -602,13 +632,17 @@ class NetworkModel(NamedModel):
 
     def hash_content(self) -> str:
         """A SHA-256 of everything the dump holds, with each parameter's numbers read as
-        their bytes, so that no series becomes text."""
+        their bytes, so that no series becomes text, and of the attachments, which no dump
+        holds."""
         digest = hashlib.sha256(self.model_dump_json(context=_PARAMETERS_LEFT_OUT).encode())
         for key, component in self._components_by_key():
             for parameter in component.parameters:
                 digest.update(_build_parameter_header(key, parameter))
                 digest.update(np.ascontiguousarray(parameter.x_values))
                 digest.update(np.ascontiguousarray(parameter.values))
+        for name, data in sorted(self._attachments.items()):
+            digest.update(f"{name}\0{len(data)}\0".encode())
+            digest.update(data)
         return digest.hexdigest()
 
     def find_component(self, key: ComponentKey) -> ComponentModel | None:

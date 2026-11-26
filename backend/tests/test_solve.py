@@ -232,6 +232,24 @@ def test_an_unedited_network_is_solved_at_the_version_it_already_has(
     assert _solved_ref(runner, first) == _solved_ref(runner, second)
 
 
+def test_a_changed_attachment_is_stored_before_it_is_solved(
+    build_durable_runner: BuildDurableRunner,
+) -> None:
+    runner = _durable_runner(build_durable_runner)
+    network = _network()
+    network.model.attachments = {"stub/blob.bin": b"first"}
+    first = _solved_ref(runner, _settled(network.solve(runner=runner)))
+
+    network.model.attachments = {"stub/blob.bin": b"second"}
+    second = _solved_ref(runner, _settled(network.solve(runner=runner)))
+
+    solved = get_warehouse().networks.get_version(
+        network.model.network_key, version_id=second.version_id
+    )
+    assert dict(solved.network.attachments) == {"stub/blob.bin": b"second"}
+    assert first.version_id != second.version_id
+
+
 def test_solve_does_not_change_what_the_network_holds(
     build_durable_runner: BuildDurableRunner,
 ) -> None:

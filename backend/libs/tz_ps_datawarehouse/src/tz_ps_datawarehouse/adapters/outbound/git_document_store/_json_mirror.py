@@ -29,6 +29,7 @@ from typing import Any
 
 from tz_ps_models import AuthoringStep, NetworkKey, SeriesIdentity
 
+from tz_ps_datawarehouse.adapters.outbound._attachments import copy_fresh_attachments
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
 from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -42,7 +43,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import StoredNetwork
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    ATTACHMENTS_KEY,
+    StoredNetwork,
+)
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     NetworkNotFoundError,
@@ -82,6 +86,7 @@ class NetworkMirror:
         removed_series: frozenset[SeriesIdentity] = frozenset(),
         kept_timesteps: tuple[int, ...] | None = None,
         authoring_import_id: str | None = None,
+        attachments_from: Path | None = None,
         run_values: Path | None = None,
         authoring_step: AuthoringStep | None = None,
     ) -> int:
@@ -93,7 +98,9 @@ class NetworkMirror:
         A document and not a `NetworkModel`, because a version built from a solve or from
         a series change never builds one. ``reader``, ``carried_from``,
         ``removed_series`` and ``kept_timesteps`` say where that version's numbers are, as
-        `build_split_record` reads them. ``run_values`` is the version's run values file.
+        `build_split_record` reads them. ``attachments_from`` is a directory holding the
+        version's attachments as files, copied in. ``run_values`` is the version's run
+        values file.
 
         Returns the mirror's resulting mtime, for the caller to record as this write's
         publish marker.
@@ -110,6 +117,7 @@ class NetworkMirror:
                 removed_series,
                 kept_timesteps,
                 authoring_import_id,
+                attachments=copy_fresh_attachments(path, attachments_from),
                 run_values=run_values,
                 authoring_step=authoring_step,
             )
@@ -123,21 +131,32 @@ class NetworkMirror:
         *,
         created_at: datetime,
         authoring_import_id: str | None = None,
+        attachments_from: Path | None = None,
+        keeps_held_attachments: bool = False,
         run_values: Path | None = None,
         authoring_step: AuthoringStep | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``document`` and ``partitions`` are what a commit
         holds: the mirror copies the files, so it holds the commit's bytes rather than a
-        second write of the same rows. Returns as ``save_network`` does."""
+        second write of the same rows. ``attachments_from`` is as ``save_network`` takes
+        it. ``keeps_held_attachments`` keeps the directory the record names instead, and
+        is only for a record that holds the commit's parent with the same attachments.
+        Returns as ``save_network`` does."""
         path = build_network_record_path(self._root, key.project, key.name)
         with record_lock(path):
             held = StoredNetwork.created_at_in(path) if path.exists() else created_at
+            attachments = (
+                _find_held_attachments(path)
+                if keeps_held_attachments
+                else copy_fresh_attachments(path, attachments_from)
+            )
             self._warehouse._write_document_over_partitions(
                 path,
                 document,
                 held,
                 partitions,
                 authoring_import_id,
+                attachments=attachments,
                 run_values=run_values,
                 authoring_step=authoring_step,
             )
@@ -200,3 +219,8 @@ class ProjectMirror:
         """Call under ``hold(name)``. See ``NetworkMirror.discard_network``."""
         with suppress(ProjectNotFoundError):
             self._warehouse.delete(name)
+
+
+def _find_held_attachments(path: Path) -> str | None:
+    held = StoredNetwork.payload_in(path).get(ATTACHMENTS_KEY)
+    return None if held is None else str(held)

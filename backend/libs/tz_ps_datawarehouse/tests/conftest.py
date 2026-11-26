@@ -388,6 +388,8 @@ class _Warehouses(NamedTuple):
     """False for a backend whose stored document holds every series apart, as its length,
     however short."""
 
+    stores_attachments: bool = True
+    """False for a backend that drops a network's attachments on a save."""
     keeps_run_values: bool = True
     """False for a backend that keeps no run values, which the run values tests assert."""
 
@@ -473,6 +475,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         renames_networks=False,
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
+        stores_attachments=False,
         keeps_run_values=False,
     )
 
@@ -584,6 +587,12 @@ def update_index(_both_warehouses: _Warehouses) -> Callable[[], None]:
 def needs_series(_both_warehouses: _Warehouses) -> None:
     if not _both_warehouses.stores_series:
         pytest.skip("this backend stores no series yet")
+
+
+@pytest.fixture()
+def needs_attachments(_both_warehouses: _Warehouses) -> None:
+    if not _both_warehouses.stores_attachments:
+        pytest.skip("this backend stores no attachments")
 
 
 @dataclass(frozen=True)

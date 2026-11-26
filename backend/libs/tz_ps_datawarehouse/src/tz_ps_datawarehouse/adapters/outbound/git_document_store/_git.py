@@ -49,6 +49,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._attachments import ATTACHMENTS_DIRECTORY
 from tz_ps_datawarehouse.adapters.outbound._run_values import RUN_VALUES_FILE
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
@@ -573,12 +574,13 @@ def write_network_tree(
     dataset: StoredSeries,
     carried_from: StoredSeries | None = None,
     kept_timesteps: tuple[int, ...] | None = None,
+    attachments: Mapping[str, str] | None = None,
     sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
     run_values: Path | None = None,
 ) -> str:
-    """A version's document and every partition it names, as one tree, with its run
-    values file when it has one. The partitions are written to ``dataset`` and left there
-    for the caller.
+    """A version's document, every partition it names and ``attachments``, a blob sha by
+    tree path, as one tree, with its run values file when it has one. The partitions are
+    written to ``dataset`` and left there for the caller.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -608,6 +610,7 @@ def write_network_tree(
         names.append(RUN_VALUES_FILE)
         files.append(run_values)
     entries.update(zip(names, write_objects_from_files(root, files), strict=True))
+    entries.update(attachments or {})
     return write_tree(root, entries)
 
 
@@ -616,6 +619,7 @@ def write_network_tree_over_partitions(
     name_segment: str,
     document: dict[str, Any],
     partitions_from: str,
+    attachments: Mapping[str, str] | None = None,
     *,
     keeps_run_values: bool = False,
 ) -> str:
@@ -632,7 +636,37 @@ def write_network_tree_over_partitions(
         held = find_run_values_sha(root, partitions_from)
         if held is not None:
             entries[RUN_VALUES_FILE] = held
-    return write_tree(root, entries)
+    return write_tree(root, {**entries, **(attachments or {})})
+
+
+def write_attachment_blobs(root: Path, attachments: Mapping[str, bytes]) -> dict[str, str]:
+    """Each attachment's blob sha, by its path in a version's tree."""
+    return {
+        f"{ATTACHMENTS_DIRECTORY}/{name}": write_object(root, data)
+        for name, data in attachments.items()
+    }
+
+
+def list_attachment_blobs(root: Path, commit_sha: str) -> dict[str, str]:
+    return dict(list_blobs_under(root, commit_sha, ATTACHMENTS_DIRECTORY))
+
+
+def read_attachments(root: Path, commit_sha: str) -> dict[str, bytes]:
+    return {
+        path[len(ATTACHMENTS_DIRECTORY) + 1 :]: read_blob(root, blob_sha)
+        for path, blob_sha in list_blobs_under(root, commit_sha, ATTACHMENTS_DIRECTORY)
+    }
+
+
+def extract_attachments(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+    """The commit's attachments as files under a directory in ``scratch``, or None when it
+    holds none."""
+    paths = list_paths_under(root, commit_sha, ATTACHMENTS_DIRECTORY)
+    if not paths:
+        return None
+    for path in paths:
+        extract_blob(root, commit_sha, path, scratch / path)
+    return scratch / ATTACHMENTS_DIRECTORY
 
 
 def _serialize_document(document: dict[str, Any]) -> bytes:
@@ -990,10 +1024,13 @@ def load_network_from_commit(
     """The segments in a ref are one-way, so names come from the stored network."""
     document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
     if not holds_a_partition(document):
-        return parse_stored_network(document, {})
-    with tempfile.TemporaryDirectory() as scratch:
-        dataset = extract_series(reads.root, commit_sha, Path(scratch), limits)
-        return parse_stored_network(document, dataset.read())
+        network = parse_stored_network(document, {})
+    else:
+        with tempfile.TemporaryDirectory() as scratch:
+            dataset = extract_series(reads.root, commit_sha, Path(scratch), limits)
+            network = parse_stored_network(document, dataset.read())
+    network.attachments = read_attachments(reads.root, commit_sha)
+    return network
 
 
 def extract_series(
@@ -1698,6 +1735,7 @@ def _commit_network(
             name_segment,
             version_to_write,
             StoredSeries(Path(scratch) / SERIES_DIRECTORY, DuckdbLimits.build_default(root)),
+            attachments=write_attachment_blobs(root, network.attachments),
             run_values=run_values,
         )
     return _commit_tree(

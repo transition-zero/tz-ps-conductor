@@ -710,6 +710,9 @@ lines; a cancel ends the run `cancelled`; `is_provisioned()` false before the ru
   change the format before a release; a bump that changes the schema version is refused
   at import with `unsupported-schema-version` until the pin of `power-openapi-models`
   moves with it.
+- **Unreachable objects after a refused save (accepted):** the git warehouse writes a
+  version's attachment blobs before it compares them with the cap, so a save refused over
+  the cap can leave unreachable objects in the repository. `git gc` removes them.
 - **Shared changes:** attachments, the ending of a solve's processes and preflight each
   land in their own rung, so a Sienna PR never carries a core change.
 
@@ -965,8 +968,11 @@ contract (decision 24), so these replace the bullets above where they differ:
 - `NetworkModel.attachments` is left out of `model_dump` and of equality, so the stored
   document never holds the bytes.
 - The git warehouse stores each attachment as a blob at `attachments/<name>` in the
-  version's tree. The JSON warehouse stores it as a file at `attachments/<name>` in the
-  network's directory, beside `network.json`.
+  version's tree. The JSON warehouse stores each as a file at `<name>` in an
+  `attachments-<hex>` directory beside `network.json`, and `network.json` has an
+  `attachments` key that names the directory. A save writes a fresh directory, then the
+  document that names it, then removes the previous directory, as it does for series
+  partitions, so a failed save leaves the previous version whole.
 - A write of a whole model writes the model's bytes, and git stores equal bytes as one
   blob. Every other write path (solve publish, series change, time-axis change, constraint
   change) copies the parent commit's `attachments/` entries by blob sha and reads no
@@ -976,13 +982,16 @@ contract (decision 24), so these replace the bullets above where they differ:
 - `Network.solve` saves before it solves when the model differs from the saved document.
   That check also compares a digest of the attachments, because `model_dump_json()` no
   longer sees them.
-- An attachment name is lower-case segments separated by `/`. An empty, `.` or `..`
-  segment and a leading `/` are refused with a `ModelsError` naming the name.
+- An attachment name is segments separated by `/`. Each segment starts and ends with
+  `a-z` or `0-9` and holds only `a-z`, `0-9`, `.`, `_` and `-`. An empty segment, `.`,
+  `..`, a leading `/` and any other character are refused with an
+  `InvalidAttachmentNameError`, a `ModelsError`, naming the name.
 - The cap is `storage.attachment_cap_bytes`, read by the composition root and passed to each
   adapter as a constructor argument. It applies to the total bytes of a version's
   attachments. The warehouse checks it only when a save adds or changes an attachment, by
   name and blob sha, so a lowered cap never makes an existing network unsavable. An import
-  is checked when its first version is written. A MB in a scenario is 1,000,000 bytes.
+  is checked when its first version is written. A copy into another project is a first
+  version and is checked as an import is. A MB in a scenario is 1,000,000 bytes.
 - The cap's default is 256 MB (256,000,000 bytes), set after the spike measured
   RTS-GMLC's carried size.
 
@@ -2112,7 +2121,7 @@ On the previous build, after this build has written data:
 | Change | What the previous build does | How you would know |
 |---|---|---|
 | A version document with a `resolution` key or an `id_counters` key | `NetworkModel` inherits `extra="forbid"` from `NamedModel` (`backend/libs/tz_ps_models/src/tz_ps_models/types.py`), so loading that version raises `CorruptRecordError`. That covers every imported Sienna network with series, and any PyPSA or Calliope network a client gave a resolution. | Opening the network fails, and the server logs the corrupt record. |
-| Attachments at `attachments/<name>` in a version's tree, or in the JSON network directory | Not read. A save by the previous build writes a version without them, so the carried data is missing from that new version. Older versions keep it. | The next Sienna write after a roll-forward lacks carried data, unless the modeller restores an older version. |
+| Attachments at `attachments/<name>` in a version's tree, or in an `attachments-<hex>` directory beside the JSON network file | Not read. A save by the previous build writes a version without them, so the carried data is missing from that new version. Older versions keep it. | The next Sienna write after a roll-forward lacks carried data, unless the modeller restores an older version. |
 | The Sienna revision on `<root>/state/jobs.sqlite` (git and JSON warehouses) | The previous build's revisions end at the Sienna revision's parent. Not checked: Alembic refuses to upgrade from a revision it cannot find, so the store would fail at construction. | The process does not start, and the log names the unknown revision. |
 | The Sienna revision on the PostgreSQL warehouse (`storage.warehouse_url`), which holds that deployment's runs and imports | The same as for the jobs database, in the PostgreSQL store's own revision chain. Not checked. | The process does not start, and the log names the unknown revision. |
 | The `tz-ps-composer:<version>-sienna` image | Separate from the main image, which this build does not change. | none |

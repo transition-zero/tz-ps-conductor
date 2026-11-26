@@ -73,6 +73,7 @@ from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weight
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._attachments import validate_attachments_within_cap
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
@@ -158,7 +159,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
     write_selected_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
-from tz_ps_datawarehouse.config import STATE_DIRECTORY
+from tz_ps_datawarehouse.config import DEFAULT_ATTACHMENT_CAP_BYTES, STATE_DIRECTORY
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
@@ -285,6 +286,8 @@ class _Save:
 
     authoring_import_id: str | None = None
 
+    attachments: Mapping[str, str] = field(default_factory=dict)
+    """The version's attachment blobs, a sha by tree path, already written."""
     run_values: Path | None = None
     """The version's run values file, unpacked from the handover, or None when it holds
     none."""
@@ -474,6 +477,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         max_inline_length: int | None = None,
         limits: DuckdbLimits | None = None,
         index_path: Path | None = None,
+        *,
+        attachment_cap_bytes: int = DEFAULT_ATTACHMENT_CAP_BYTES,
     ) -> None:
         _git.validate_git_installed()
         self._root = root
@@ -488,6 +493,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self._records = RecordCache()
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
+        self._attachment_cap_bytes = attachment_cap_bytes
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
         self.write_packed_refs()
         self._reconcile_a_missing_mirror()
@@ -610,6 +616,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     self._root, commit_sha, Path(scratch), self._limits
                 ),
                 authoring_import_id=metadata.authoring_import_id,
+                attachments_from=_git.extract_attachments(self._root, commit_sha, Path(scratch)),
                 run_values=_git.find_run_values(self._root, commit_sha, Path(scratch)),
                 authoring_step=_find_step_the_mirror_keeps(
                     metadata.authoring_step, metadata.parent_sha
@@ -695,15 +702,21 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _publish_committed(self, key: NetworkKey, save: _Save, committed: _Committed) -> None:
         """Call under ``self._mirror.hold(key)``."""
         project, name = _build_segments(key)
-        mtime_ns = self._mirror.save_network_over_partitions(
-            key,
-            committed.document,
-            committed.partitions,
-            created_at=self._reads.read_root_commit_date(committed.commit_sha),
-            authoring_import_id=save.authoring_import_id,
-            run_values=save.run_values,
-            authoring_step=_find_step_the_mirror_keeps(save.authoring_step, save.parent_sha),
-        )
+        keeps_attachments = self._can_mirror_keep_its_attachments(key, save)
+        with TemporaryDirectory() as scratch:
+            mtime_ns = self._mirror.save_network_over_partitions(
+                key,
+                committed.document,
+                committed.partitions,
+                created_at=self._reads.read_root_commit_date(committed.commit_sha),
+                authoring_import_id=save.authoring_import_id,
+                attachments_from=None
+                if keeps_attachments
+                else _git.extract_attachments(self._root, committed.commit_sha, Path(scratch)),
+                keeps_held_attachments=keeps_attachments,
+                run_values=save.run_values,
+                authoring_step=_find_step_the_mirror_keeps(save.authoring_step, save.parent_sha),
+            )
         _git.record_mirror_publish(
             self._root, _git.build_network_mirror_ref(project, name), mtime_ns, committed.commit_sha
         )
@@ -713,21 +726,42 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         while it holds the parent: one a failed publish left behind holds other numbers,
         so it takes the whole commit instead."""
         project, name = _build_segments(key)
-        ref = _git.build_network_mirror_ref(project, name)
-        published = _git.find_mirror_publish(self._root, ref)
-        path = build_network_record_path_from_segments(self._root, project, name)
-        if (
-            published is None
-            or published.commit_sha != save.parent_sha
-            or not path.exists()
-            or path.stat().st_mtime_ns != published.mtime_ns
-        ):
+        if save.parent_sha is None or not self._is_mirror_at(key, save.parent_sha):
             self._publish_version(key, project, name, commit_sha)
             return
         mtime_ns = self._mirror.save_network_onto_held_partitions(
             key, save.document, keeps_run_values=save.keeps_parent_run_values
         )
-        _git.record_mirror_publish(self._root, ref, mtime_ns, commit_sha)
+        _git.record_mirror_publish(
+            self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
+        )
+
+    def _is_mirror_at(self, key: NetworkKey, commit_sha: str) -> bool:
+        """Whether the mirror record is the one published for ``commit_sha``, unwritten
+        since."""
+        project, name = _build_segments(key)
+        published = _git.find_mirror_publish(
+            self._root, _git.build_network_mirror_ref(project, name)
+        )
+        path = build_network_record_path_from_segments(self._root, project, name)
+        return (
+            published is not None
+            and published.commit_sha == commit_sha
+            and path.exists()
+            and path.stat().st_mtime_ns == published.mtime_ns
+        )
+
+    def _can_mirror_keep_its_attachments(self, key: NetworkKey, save: _Save) -> bool:
+        """Call under ``self._mirror.hold(key)``. True when the version holds its parent's
+        attachment blobs and the mirror holds the parent, so a publish reads none of their
+        bytes out of git. False with no attachments, which cost nothing to extract, so a
+        save without them reads no more refs."""
+        return (
+            bool(save.attachments)
+            and save.parent_sha is not None
+            and dict(save.attachments) == _git.list_attachment_blobs(self._root, save.parent_sha)
+            and self._is_mirror_at(key, save.parent_sha)
+        )
 
     def _read_refs_of(
         self, key: NetworkKey, *versions: VersionId | str | None, also: Sequence[str] = ()
@@ -882,6 +916,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 name_segment,
                 save.document,
                 save.parent_sha,
+                save.attachments,
                 keeps_run_values=save.keeps_parent_run_values,
             )
             return tree_sha, save.document
@@ -899,8 +934,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             partitions,
             save.carried_from,
             save.kept_timesteps,
-            save.series_sources,
-            save.run_values,
+            attachments=save.attachments,
+            sources=save.series_sources,
+            run_values=save.run_values,
         )
         return tree_sha, version_to_write.document
 
@@ -1007,6 +1043,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 series_values=dict(network.iterate_series_values()),
                 copied_from=copied_from,
                 authoring_import_id=authoring_import_id,
+                attachments=self._write_attachment_blobs(key, network, parent_sha=None),
                 authoring_step=authoring_step,
             ),
         ).info
@@ -1108,6 +1145,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 reader=reader.build_narrowed(comparison.changed),
                 carried_from=carried,
                 removed_series=change.removed_series & comparison.changed,
+                attachments=_git.list_attachment_blobs(self._root, guard.expected),
                 series_sources=write_request.series_sources,
             )
             written = self._write_version(key, save)
@@ -1206,12 +1244,38 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 else self._build_carried_series(write_request, document, parent_sha, Path(scratch)),
                 removed_series=write_request.removed_series,
                 kept_timesteps=write_request.kept_timesteps,
+                attachments=self._build_attachment_blobs(write_request, parent_sha),
                 series_sources=write_request.series_sources,
                 keeps_parent_partitions=keeps_parent_partitions,
                 keeps_parent_run_values=isinstance(write_request.content, DerivedValuesChange),
                 run_values=_find_run_values(write_request, Path(scratch)),
             )
             return self._write_version(write_request.key, save)
+
+    def _build_attachment_blobs(
+        self, write_request: _WriteRequest, parent_sha: str
+    ) -> dict[str, str]:
+        """A whole model's attachments are written; every other form carries the parent's
+        blobs by their sha, reading none of their bytes."""
+        network = write_request.whole_network
+        if network is not None:
+            return self._write_attachment_blobs(write_request.key, network, parent_sha)
+        return _git.list_attachment_blobs(self._root, parent_sha)
+
+    def _write_attachment_blobs(
+        self, key: NetworkKey, network: NetworkModel, parent_sha: str | None
+    ) -> dict[str, str]:
+        blobs = _git.write_attachment_blobs(self._root, network.attachments)
+        validate_attachments_within_cap(
+            key,
+            network.attachments,
+            self._attachment_cap_bytes,
+            lambda: (
+                parent_sha is not None
+                and blobs == _git.list_attachment_blobs(self._root, parent_sha)
+            ),
+        )
+        return blobs
 
     def _can_keep_parent_partitions(
         self,

@@ -126,6 +126,7 @@ class GitBackend(_FileWarehouseBackend):
             storage.max_inline_series_length,
             storage.duckdb_limits,
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
+            attachment_cap_bytes=storage.attachment_cap_bytes,
         )
         projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks)
         return Warehouse(networks=networks, projects=projects)
@@ -156,6 +157,9 @@ class NonVersionedBackend(_FileWarehouseBackend):
 
         root = storage.resolved_root_path
         networks = JsonNetworkWarehouse(
-            root, storage.max_inline_series_length, storage.duckdb_limits
+            root,
+            storage.max_inline_series_length,
+            storage.duckdb_limits,
+            attachment_cap_bytes=storage.attachment_cap_bytes,
         )
         return Warehouse(networks=networks, projects=JsonProjectWarehouse(root, networks))

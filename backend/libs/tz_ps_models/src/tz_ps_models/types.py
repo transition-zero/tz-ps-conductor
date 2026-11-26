@@ -1,11 +1,12 @@
 """Hand-written value types shared by the generated component models."""
 
+import re
 from enum import StrEnum
 from typing import Annotated, Literal, TypeAlias
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
-from tz_ps_models.errors import NulCharacterError
+from tz_ps_models.errors import InvalidAttachmentNameError, NulCharacterError
 
 ExtendedFloat: TypeAlias = float | Literal["Infinity", "-Infinity", "NaN"]
 """A numeric field that can also carry an unbounded or unset sentinel.
@@ -50,6 +51,21 @@ def validate_addressable_name(name: str) -> str:
     _validate_name_characters(name)
     if name in _RELATIVE_PATH_NAMES:
         raise ValueError(f"name {name!r} reads as a relative path rather than as a name")
+    return name
+
+
+_ATTACHMENT_NAME_SEGMENT = re.compile(r"[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?")
+
+
+def validate_attachment_name(name: str) -> str:
+    """Lower-case segments separated by ``/``. Each becomes a directory or file name in
+    storage, so a segment holds no other character and starts and ends with a letter or
+    digit, which refuses ``.``, ``..`` and a name such as ``.git``."""
+    if not all(_ATTACHMENT_NAME_SEGMENT.fullmatch(segment) for segment in name.split("/")):
+        raise InvalidAttachmentNameError(
+            f"attachment name {name!r} must be segments of a-z, 0-9, '.', '_' and '-', "
+            "separated by '/', each starting and ending with a-z or 0-9"
+        )
     return name
 
 

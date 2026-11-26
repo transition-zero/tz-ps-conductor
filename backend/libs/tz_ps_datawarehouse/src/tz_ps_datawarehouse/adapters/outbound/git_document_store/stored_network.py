@@ -23,6 +23,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import StoredObject
 
+from tz_ps_datawarehouse.adapters.outbound._attachments import read_attachment_files
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesReader,
     SeriesToCopy,
@@ -49,6 +50,10 @@ VERSION_KEY = "version_id"
 existed has none."""
 
 AUTHORING_IMPORT_KEY = "authoring_import_id"
+
+ATTACHMENTS_KEY = "attachments"
+"""The record key naming the directory its attachments sit in. A record with no
+attachments has none."""
 
 RUN_VALUES_KEY = "run_values"
 """The record key naming its run values file. A record with none holds no run values."""
@@ -79,13 +84,20 @@ class SplitRecord:
     holds."""
 
     def serialize(
-        self, series_name: str, version_id: str, run_values_name: str | None = None
+        self,
+        series_name: str,
+        version_id: str,
+        run_values_name: str | None = None,
+        attachments_name: str | None = None,
     ) -> str:
-        """The document as it is written, naming the directory that holds its
-        partitions, its run values file when it has one, and the version it is."""
+        """The document as it is written, naming the directories that hold its
+        partitions and its attachments, its run values file when it has one, and the
+        version it is."""
         record = {**self.payload, SERIES_KEY: series_name, VERSION_KEY: version_id}
         if run_values_name is not None:
             record[RUN_VALUES_KEY] = run_values_name
+        if attachments_name is not None:
+            record[ATTACHMENTS_KEY] = attachments_name
         return json.dumps(record, indent=2) + "\n"
 
 
@@ -195,10 +207,9 @@ class StoredNetwork:
         if holds_a_partition(document):
             name = str(raw.get(SERIES_KEY, SERIES_DIRECTORY))
             series_values = StoredSeries(build_series_directory(record, name), limits).read()
-        return StoredNetwork(
-            created_at=datetime.fromisoformat(raw["created_at"]),
-            network=parse_stored_network(document, series_values),
-        )
+        network = parse_stored_network(document, series_values)
+        network.attachments = read_attachment_files(record, raw.get(ATTACHMENTS_KEY))
+        return StoredNetwork(created_at=datetime.fromisoformat(raw["created_at"]), network=network)
 
 
 def build_record(

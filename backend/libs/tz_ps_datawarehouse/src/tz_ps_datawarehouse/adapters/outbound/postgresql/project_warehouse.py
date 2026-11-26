@@ -89,7 +89,7 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
             validate_renameable(logger, old, new_name, description)
             if old == new_name:
                 return await _update_description(connection, project_id, description)
-            record = await _move_project(connection, project_id, old, new_name, description)
+            record = await _rename_project_row(connection, project_id, old, new_name, description)
         logger.info("renamed project %r to %r", old, new_name)
         return record
 
@@ -180,7 +180,7 @@ async def _update_description(
     return await _read_project_record(connection, project_id)
 
 
-async def _move_project(
+async def _rename_project_row(
     connection: AsyncConnection, project_id: int, old: str, new_name: str, description: str | None
 ) -> ProjectRecord:
     """Call with the project's row locked: ``renamed_at`` is taken after the lock, so a

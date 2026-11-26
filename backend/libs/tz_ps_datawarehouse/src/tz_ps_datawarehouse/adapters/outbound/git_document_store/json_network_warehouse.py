@@ -69,6 +69,12 @@ from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weight
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound._attachments import (
+    discard_attachments_except,
+    read_attachment_files,
+    validate_attachments_within_cap,
+    write_fresh_attachments,
+)
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
@@ -151,6 +157,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
     JsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    ATTACHMENTS_KEY,
     AUTHORING_IMPORT_KEY,
     AUTHORING_STEP_KEY,
     RUN_VALUES_KEY,
@@ -165,6 +172,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     parse_authoring_step,
     read_network_document,
 )
+from tz_ps_datawarehouse.config import DEFAULT_ATTACHMENT_CAP_BYTES
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
@@ -277,10 +285,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         root: Path,
         max_inline_length: int | None = None,
         limits: DuckdbLimits | None = None,
+        *,
+        attachment_cap_bytes: int = DEFAULT_ATTACHMENT_CAP_BYTES,
     ) -> None:
         self._root = root
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
+        self._attachment_cap_bytes = attachment_cap_bytes
         self.rename_every_pending_network()
 
     def rename_every_pending_network(self, project: str | None = None) -> None:
@@ -355,8 +366,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         created_at: datetime,
         authors: _FirstVersionAuthors,
     ) -> None:
+        validate_attachments_within_cap(
+            network.network_key, network.attachments, self._attachment_cap_bytes
+        )
         record = StoredNetwork(network, created_at).serialize(self._max_inline_length)
-        self._write_record(path, authors.build_record_with_authors(record))
+        attachments = write_fresh_attachments(path, network.attachments)
+        self._write_record(path, authors.build_record_with_authors(record), attachments=attachments)
 
     def _write_document(
         self,
@@ -368,13 +383,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         removed_series: frozenset[SeriesIdentity] = frozenset(),
         kept_timesteps: tuple[int, ...] | None = None,
         authoring_import_id: str | None = None,
+        attachments: str | None = None,
         series_values: Mapping[SeriesIdentity, FloatArray] | None = None,
         authoring_step: AuthoringStep | None = None,
         series_sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
         run_values: StoredObject | Path | None = None,
     ) -> None:
         """The same write, for a caller that holds a document and not a NetworkModel.
-        ``run_values`` is where the version's run values are, when it has any."""
+        ``attachments`` names the directory beside ``path`` the version's attachments are
+        already in. ``run_values`` is where the version's run values are, when it has
+        any."""
         record = build_split_record(
             document,
             created_at,
@@ -387,7 +405,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             series_sources,
         )
         authors = _FirstVersionAuthors(authoring_import_id, authoring_step)
-        self._write_record(path, authors.build_record_with_authors(record), run_values)
+        self._write_record(
+            path, authors.build_record_with_authors(record), run_values, attachments=attachments
+        )
 
     def _write_document_onto_held_partitions(
         self,
@@ -397,18 +417,18 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         keeps_run_values: bool = False,
     ) -> None:
-        """``document`` over the partitions the record already holds, none of them read or
-        written again. ``document`` must name no partition the record does not hold, so it
-        is the record's own document with fields other than its series changed. A partition
-        it no longer names, such as a dropped output's, is removed once it is written, and
-        so are the run values unless ``keeps_run_values``."""
+        """``document`` over the partitions and attachments the record already holds, none
+        of them read or written again. ``document`` must name no partition the record does
+        not hold, so it is the record's own document with fields other than its series
+        changed. A partition it no longer names, such as a dropped output's, is removed once
+        it is written, and so are the run values unless ``keeps_run_values``."""
         payload = StoredNetwork.payload_in(path)
         held = self._build_stored_series(payload, path)
         run_values = find_run_values_name(payload) if keeps_run_values else None
         write_atomically(
             path,
             build_unsplit_record(document, created_at).serialize(
-                held.location.name, uuid4().hex, run_values
+                held.location.name, uuid4().hex, run_values, payload.get(ATTACHMENTS_KEY)
             ),
         )
         held.discard_partitions_except(parse_partition_pairs(document))
@@ -422,19 +442,26 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         created_at: datetime,
         partitions: StoredSeries,
         authoring_import_id: str | None = None,
+        attachments: str | None = None,
         run_values: StoredObject | Path | None = None,
         authoring_step: AuthoringStep | None = None,
     ) -> None:
         """``document`` is already split, and ``partitions`` holds every partition it
-        names. The record takes a copy of those files, so it holds the same bytes."""
+        names. The record takes a copy of those files, so it holds the same bytes.
+        ``attachments`` is as ``_write_document`` takes it."""
         fresh = build_fresh_series_name()
         partitions.write_copy(build_series_directory(path, fresh))
         authors = _FirstVersionAuthors(authoring_import_id, authoring_step)
         record = authors.build_record_with_authors(build_unsplit_record(document, created_at))
-        self._publish_series(path, record, fresh, _copy_run_values(path, run_values))
+        self._publish_series(path, record, fresh, _copy_run_values(path, run_values), attachments)
 
     def _write_record(
-        self, path: Path, record: SplitRecord, run_values: StoredObject | Path | None = None
+        self,
+        path: Path,
+        record: SplitRecord,
+        run_values: StoredObject | Path | None = None,
+        *,
+        attachments: str | None = None,
     ) -> None:
         fresh = build_fresh_series_name()
         StoredSeries(build_series_directory(path, fresh), self._limits).write(
@@ -442,18 +469,23 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             record.series_to_copy_from_update,
             record.series_to_copy_from_previous_version,
         )
-        self._publish_series(path, record, fresh, _copy_run_values(path, run_values))
+        self._publish_series(path, record, fresh, _copy_run_values(path, run_values), attachments)
 
     @staticmethod
     def _publish_series(
-        path: Path, record: SplitRecord, fresh: str, run_values_name: str | None = None
+        path: Path,
+        record: SplitRecord,
+        fresh: str,
+        run_values_name: str | None = None,
+        attachments: str | None = None,
     ) -> None:
         # The document names its partitions, so writing it is the only step that can
         # publish them: until it lands, the previous document still names the previous
         # set and nothing has removed those.
-        write_atomically(path, record.serialize(fresh, uuid4().hex, run_values_name))
+        write_atomically(path, record.serialize(fresh, uuid4().hex, run_values_name, attachments))
         discard_series_except(path, keep=fresh)
         discard_run_values_except(path, keep=run_values_name)
+        discard_attachments_except(path, keep=attachments)
 
     def add(
         self,
@@ -591,6 +623,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             reader.build_narrowed(comparison.changed),
             carried,
             change.removed_series & comparison.changed,
+            attachments=self._write_attachments(payload, path, new),
             series_sources=new.series_sources,
         )
         version = self._build_version_info(path, created_at, NetworkStatus(document["status"]))
@@ -617,11 +650,30 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 self._build_carried_series(payload, path, new),
                 new.removed_series,
                 new.kept_timesteps,
+                attachments=self._write_attachments(payload, path, new),
                 series_values=new.series_values,
                 series_sources=new.series_sources,
                 run_values=new.run_values,
             )
         return self._build_version_info(path, created_at, NetworkStatus(document["status"]))
+
+    def _write_attachments(
+        self, payload: dict[str, Any], path: Path, new: _NewVersion
+    ) -> str | None:
+        """A whole model's attachments go to a fresh directory; every other form keeps the
+        directory the record already names."""
+        network = new.whole_network
+        if network is not None:
+            attachments = network.attachments
+            validate_attachments_within_cap(
+                new.key,
+                attachments,
+                self._attachment_cap_bytes,
+                lambda: read_attachment_files(path, payload.get(ATTACHMENTS_KEY)) == attachments,
+            )
+            return write_fresh_attachments(path, attachments)
+        held = payload.get(ATTACHMENTS_KEY)
+        return None if held is None else str(held)
 
     def _can_keep_held_partitions(
         self, payload: dict[str, Any], path: Path, new: _NewVersion, document: dict[str, Any]
@@ -943,6 +995,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with self._hold_existing_record(key) as path:
             path.unlink()
             discard_series_except(path, keep=None)
+            discard_attachments_except(path, keep=None)
             discard_run_values_except(path, keep=None)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 

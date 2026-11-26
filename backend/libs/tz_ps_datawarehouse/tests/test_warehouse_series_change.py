@@ -671,3 +671,20 @@ class TestASeriesChangeComparedWithWhatIsHeld:
             before,
             frozenset({GAS_P}),
         )
+
+
+@pytest.mark.usefixtures("needs_attachments")
+def test_a_series_change_keeps_the_attachments(
+    networks: NetworkWarehouse, projects: ProjectWarehouse
+) -> None:
+    # Arrange
+    projects.create(ProjectModel(name=KEY.project))
+    network = _solved_network()
+    network.attachments = {"notes/held.bin": b"\x00\x01\x02"}
+    networks.add(network, "create network")
+
+    # Act
+    info = _update_with_series(networks, {GAS_MAX: (0.5, 0.6, 0.7)})
+
+    # Assert
+    assert dict(_read(networks, info).attachments) == {"notes/held.bin": b"\x00\x01\x02"}

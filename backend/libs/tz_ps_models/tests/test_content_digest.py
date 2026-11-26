@@ -63,12 +63,17 @@ def _replace_the_nan_with_a_number(network: NetworkModel) -> None:
     _find_generator(network).p_max_pu = [0.5, 0.5, 1.0]
 
 
+def _add_an_attachment(network: NetworkModel) -> None:
+    network.attachments = {"notes.txt": b"one"}
+
+
 _EDITS: dict[str, Callable[[NetworkModel], None]] = {
     "one series value": _change_one_series_value,
     "a constant": _change_the_constant,
     "a scalar": _change_a_scalar,
     "the metadata": _change_the_metadata,
     "nan to a number": _replace_the_nan_with_a_number,
+    "an attachment": _add_an_attachment,
 }
 
 
@@ -82,6 +87,15 @@ class TestTheContentDigest:
         loaded = NetworkModel.model_validate(network.model_dump(mode="json"))
 
         assert loaded.hash_content() == network.hash_content()
+
+    def test_a_change_to_an_attachments_bytes_changes_the_digest(self) -> None:
+        network = _build_network()
+        network.attachments = {"notes.txt": b"one"}
+        before = network.hash_content()
+
+        network.attachments = {"notes.txt": b"two"}
+
+        assert network.hash_content() != before
 
     @pytest.mark.parametrize("edit", _EDITS.values(), ids=_EDITS.keys())
     def test_an_edit_changes_the_digest(self, edit: Callable[[NetworkModel], None]) -> None:

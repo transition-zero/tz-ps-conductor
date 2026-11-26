@@ -436,3 +436,9 @@ def test_the_deleted_networks_are_removed_each_hour_by_default() -> None:
 
     # Assert
     assert settings.deleted_networks_cron == "0 0 * * * *"
+
+
+def test_a_negative_attachment_cap_is_refused() -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError, match="attachment_cap_bytes"):
+        StorageConfig(attachment_cap_bytes=-1)

@@ -13,6 +13,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from tz_ps_models import NetworkAlias, NetworkKey
 
+from tz_ps_datawarehouse.adapters.outbound._attachments import build_attachments_directory
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
     build_network_aliases_path,
@@ -21,11 +22,13 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_run_values_path,
     build_series_directory,
     list_network_rename_intent_paths,
+    move_directory,
     record_lock,
     record_lock_if_present,
     write_atomically,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
+    ATTACHMENTS_KEY,
     SERIES_KEY,
     StoredNetwork,
     find_run_values_name,
@@ -143,10 +146,10 @@ def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
     payload = StoredNetwork.payload_in(old_path)
     new_path = build_network_record_path(root, intent.project, intent.new)
     series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
-    source = build_series_directory(old_path, series)
     new_path.parent.mkdir(parents=True, exist_ok=True)
-    if source.is_dir():
-        os.replace(source, build_series_directory(new_path, series))
+    move_directory(build_series_directory(old_path, series), new_path)
+    if (attachments := payload.get(ATTACHMENTS_KEY)) is not None:
+        move_directory(build_attachments_directory(old_path, attachments), new_path)
     run_values = find_run_values_name(payload)
     if run_values is not None and build_run_values_path(old_path, run_values).is_file():
         os.replace(
