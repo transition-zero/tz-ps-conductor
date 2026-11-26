@@ -6,16 +6,20 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import (
+    SavedStepOutputFilter,
     WorkflowRunAlreadyExistsError,
     WorkflowRunFilter,
     WorkflowRunNotFoundError,
     WorkflowRunStore,
 )
 from tz_ps_models import (
+    NetworkRef,
     NulCharacterError,
     RecordResult,
+    SavedStepOutput,
     StepRecord,
     StepStatus,
+    VersionId,
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
@@ -714,3 +718,65 @@ def test_the_end_of_a_run_leaves_a_later_use_that_a_read_already_wrote(
     store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
 
     assert store.get(_RUN).outputs_used_at == later
+
+
+def _build_save(step_key: str, name: str, run_id: str = _RUN) -> SavedStepOutput:
+    return SavedStepOutput(
+        workflow_run_id=run_id,
+        step_key=step_key,
+        project="Demo",
+        workflow_name="grid-price-sweep",
+        network=NetworkRef(project="Demo", name=name, version_id=VersionId("3f2c")),
+        saved_at=_STARTED,
+    )
+
+
+def test_a_recorded_save_reads_back_with_its_run_its_step_and_its_version(
+    store: WorkflowRunStore,
+) -> None:
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+
+    store.record_saved_step_output(saved)
+
+    assert store.list_saved_step_outputs(SavedStepOutputFilter(workflow_run_id=_RUN)) == [saved]
+
+
+def test_one_save_written_twice_is_one_row(store: WorkflowRunStore) -> None:
+    """A replay of the ``save`` step, or a second ``save_step_output`` of one output to one
+    name, writes the row again."""
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(saved)
+
+    store.record_saved_step_output(saved.model_copy(update={"saved_at": _ENDED}))
+
+    assert store.list_saved_step_outputs() == [saved]
+
+
+def test_a_save_that_answers_another_version_moves_the_row_to_it(
+    store: WorkflowRunStore,
+) -> None:
+    """The warehouse answers a new version for one output and one name after a delete and a
+    second save, and on a NON_VERSIONED warehouse, and the list must answer the live one."""
+    # Arrange
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(saved)
+    again = saved.model_copy(
+        update={
+            "network": saved.network.model_copy(update={"version_id": VersionId("9d1b")}),
+            "saved_at": _ENDED,
+        }
+    )
+
+    # Act
+    store.record_saved_step_output(again)
+
+    # Assert
+    assert store.list_saved_step_outputs() == [again]
+
+
+def test_a_save_of_a_run_that_nobody_created_is_refused(store: WorkflowRunStore) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.record_saved_step_output(_build_save("solve", "data-centre-160"))

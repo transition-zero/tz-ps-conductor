@@ -223,6 +223,7 @@ from tz_ps_models.run_values import (
     RunValueTable,
 )
 from tz_ps_models.run_warning import RunWarning, RunWarningType, build_run_warnings
+from tz_ps_models.saved_step_output import SavedStepOutput
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
@@ -403,6 +404,7 @@ __all__ = [
     "WorkflowRunRequest",
     "WorkflowRunState",
     "StepStatus",
+    "SavedStepOutput",
     "StepRecord",
     "StepPreview",
     "PreviewTable",

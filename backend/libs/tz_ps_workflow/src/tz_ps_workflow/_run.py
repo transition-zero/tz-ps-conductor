@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
 
-from pydantic import JsonValue
+from pydantic import BaseModel, JsonValue
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import (
+    AuthoringStep,
+    NetworkRef,
     RecordResult,
     StepPreview,
     StepRecord,
@@ -18,13 +20,23 @@ from tz_ps_models import (
     WorkflowRunStatus,
 )
 
+from tz_ps_conductor import Network
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._step_previews import StepPreviews
+from tz_ps_workflow._step_saves import (
+    SAVE_TITLE,
+    SaveTarget,
+    build_pinned_reference,
+    record_step_save,
+    save_step_network,
+    validate_save_target,
+)
 from tz_ps_workflow.errors import (
+    NetworkNotInOutputError,
     StepOutputExpiredError,
     StepOutputNotKeptError,
     StepOutputNotRecordedError,
@@ -43,6 +55,28 @@ class RunContents:
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     outputs: StepOutputs
+
+
+def _find_the_one_network(output: object, step_key: str) -> Network:
+    networks = list(_iterate_networks(output))
+    if len(networks) != 1:
+        raise NetworkNotInOutputError(
+            f"the output of the step {step_key!r} holds {len(networks)} networks, and a save "
+            "takes the one network of an output"
+        )
+    return networks[0]
+
+
+def _iterate_networks(value: object) -> Iterator[Network]:
+    if isinstance(value, Network):
+        yield value
+    elif isinstance(value, BaseModel):
+        for name in type(value).model_fields:
+            yield from _iterate_networks(getattr(value, name))
+
+
+def _as_pinned_reference(base: NetworkRef | None) -> NetworkRef | None:
+    return None if base is None else build_pinned_reference(base)
 
 
 class WorkflowRun:
@@ -138,6 +172,28 @@ class WorkflowRun:
         itself, so an object is gone rather than never written."""
         if self._store.get(self._run_id).outputs_deleted_at is not None:
             raise self._build_expired_error()
+
+    def save_step_output(
+        self,
+        step_key: str,
+        *,
+        as_new_version_of: NetworkRef | None = None,
+        as_new_network: NetworkRef | None = None,
+        title: str = SAVE_TITLE,
+    ) -> NetworkRef:
+        """Saves the ``Network`` of the step's output to the warehouse, and answers the
+        version it saved, which records this run and this step. An unpinned
+        ``as_new_version_of`` takes the version that is current when the save starts. A
+        second save of one output to one name answers the first version. Raises
+        SaveTargetError, NetworkNotInOutputError, StepOutputExpiredError or
+        StepOutputNotKeptError."""
+        target = SaveTarget(_as_pinned_reference(as_new_version_of), as_new_network, title)
+        validate_save_target(target)
+        network = _find_the_one_network(self.get_step_output(step_key), step_key)
+        authored_by = AuthoringStep(workflow_run_id=self._run_id, step_key=step_key)
+        saved = save_step_network(network, target, authored_by)
+        record_step_save(saved, authored_by, self._store)
+        return saved
 
     def _record_outputs_used(self) -> None:
         """A read keeps the run's outputs another cache time, or learns that they are
