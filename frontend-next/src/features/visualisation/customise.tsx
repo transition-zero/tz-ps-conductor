@@ -363,12 +363,10 @@ function CustomiseOptions({
 			colour: colour === next ? null : colour,
 			facet: facet === next ? null : facet,
 		});
-	const onValue = (choice: ValueChoice) => {
-		setWriting(undefined);
+	const onValue = (choice: ValueChoice) =>
 		onChange(
 			valueChange(i18n, settings, catalogue.descriptions, solved, choice),
 		);
-	};
 
 	return (
 		<>

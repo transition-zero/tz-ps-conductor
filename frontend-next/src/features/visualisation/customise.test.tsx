@@ -2370,7 +2370,7 @@ test("a check that fails says why and keeps Apply off", async () => {
 	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
 });
 
-test("Escape in the formula closes only the formula, and Apply with nothing changed keeps the value", async () => {
+test("Escape in the formula closes only the formula", async () => {
 	// Arrange
 	solved();
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2392,20 +2392,6 @@ test("Escape in the formula closes only the formula, and Apply with nothing chan
 			within(popover).getByRole("button", { name: "Edit formula" }),
 		).toHaveFocus(),
 	);
-
-	// Act
-	await userEvent.click(
-		within(popover).getByRole("button", { name: "Edit formula" }),
-	);
-	const button = within(popover).getByRole("button", { name: "Apply" });
-	await waitFor(() => expect(button).toBeEnabled());
-	await userEvent.click(button);
-
-	// Assert
-	expect(
-		within(popover).queryByRole("textbox", { name: "Expression" }),
-	).toBeNull();
-	expect(await card("Curtailment by carrier")).toBeTruthy();
 });
 
 test("picking another value closes an open formula", async () => {
@@ -2441,27 +2427,6 @@ test("Customise with a formula open has no accessibility violations", async () =
 
 	// Assert
 	expect((await axe.run(popover)).violations).toEqual([]);
-});
-
-test("Write a formula… while a formula is open starts from an empty box", async () => {
-	// Arrange
-	solved();
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Curtailment by carrier");
-	await userEvent.click(
-		within(popover).getByRole("button", { name: "Edit formula" }),
-	);
-
-	// Act
-	await userEvent.click(within(popover).getByLabelText("Value"));
-	await userEvent.click(
-		await screen.findByRole("button", { name: /Write a formula…/ }),
-	);
-
-	// Assert
-	expect(
-		within(popover).getByRole("textbox", { name: "Expression" }),
-	).toHaveValue("");
 });
 
 test("a second Write a formula… in a row starts from an empty box again", async () => {

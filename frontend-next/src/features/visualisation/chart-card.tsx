@@ -21,6 +21,7 @@ import {
 	bucketStarts,
 	Chart,
 	type ChartWindow,
+	HEIGHT,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -79,7 +80,6 @@ import {
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
-const HEIGHT = 280;
 // A horizontal bar chart grows by this much a row, and scrolls past MAX_HEIGHT in the list.
 const ROW_HEIGHT = 18;
 const MAX_HEIGHT = 560;
