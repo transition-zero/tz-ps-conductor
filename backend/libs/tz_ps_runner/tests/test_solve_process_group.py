@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import multiprocessing
 import os
+import sys
 
 import pytest
 from tz_ps_runner import solve_process_group
@@ -31,3 +32,26 @@ def test_a_closed_windows_group_has_ended_and_takes_no_signal(
     # Assert
     assert group.has_ended()
     assert terminated == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a process group exists only on POSIX")
+def test_a_closed_posix_group_has_ended_and_takes_no_signal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange: once joined, the solve process's id may name another process's group.
+    signalled: list[tuple[int, int]] = []
+    process = multiprocessing.get_context("spawn").Process(target=int)
+    process.start()
+    group = SolveProcessGroup(process)
+    process.join()
+    group.close()
+    monkeypatch.setattr(os, "killpg", lambda pgid, signum: signalled.append((pgid, signum)))
+
+    # Act
+    group.terminate()
+    group.kill()
+    has_ended = group.has_ended()
+
+    # Assert
+    assert has_ended
+    assert signalled == []
