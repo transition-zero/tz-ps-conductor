@@ -206,7 +206,7 @@ export interface ChartView {
 	empty: boolean;
 }
 
-// The answer's keys by role; over time, the X axis is the time window, not a key.
+// The answer's keys by role; over time or with no X axis, no key is the X axis.
 function keyRoles(answer: GroupedValues, settings: ChartSettings) {
 	const grouped = settings.x !== "time" && settings.x !== "";
 	const rest = grouped ? answer.keys.slice(1) : answer.keys;
@@ -395,6 +395,7 @@ export interface DataTable {
 	rows: { labels: string[]; values: (number | null)[] }[];
 }
 
+/** Rows whose bucket overlaps the window, none left all empty, values net of `negative`. */
 export function dataTable(
 	i18n: I18n,
 	answer: GroupedValues,

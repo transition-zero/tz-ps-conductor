@@ -4773,6 +4773,10 @@ msgstr "Show fewer"
 msgid "Show in table"
 msgstr "Show in table"
 
+#: src/features/visualisation/chart-data.tsx
+msgid "Show more"
+msgstr "Show more"
+
 #: src/features/components/column-chooser.tsx
 msgid "Show Name (required)"
 msgstr "Show Name (required)"

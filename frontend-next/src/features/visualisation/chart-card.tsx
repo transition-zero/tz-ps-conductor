@@ -158,14 +158,18 @@ export function ChartCard({
 	const asking = request(asked);
 	const identity = chartOf(asking, settings.resolution);
 	const answeredFor = useRef<string>(undefined);
+	// The request behind the answer held, which a placeholder still draws.
+	const answeredBy = useRef<ValueQuery>(undefined);
 	const query = useQuery({
 		...valuesQueryOptions(project, name, network, asking),
 		enabled: ready,
 		placeholderData: (previous) =>
 			answeredFor.current === identity ? previous : undefined,
 	});
-	if (query.data !== undefined && !query.isPlaceholderData)
+	if (query.data !== undefined && !query.isPlaceholderData) {
 		answeredFor.current = identity;
+		answeredBy.current = asking;
+	}
 	// The whole period, for the overview strip; the same query until a zoom.
 	const whole = useQuery({
 		...valuesQueryOptions(project, name, network, request(null)),
@@ -210,8 +214,15 @@ export function ChartCard({
 
 	const drawn = view && error === null && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
-	const last = useRef<{ view: ChartView; chart: string }>(undefined);
-	if (drawn) last.current = { view: drawn, chart: identity };
+	const last = useRef<{ view: ChartView; chart: string; request: ValueQuery }>(
+		undefined,
+	);
+	if (drawn)
+		last.current = {
+			view: drawn,
+			chart: identity,
+			request: answeredBy.current ?? asking,
+		};
 	const kept =
 		drawn ??
 		(asked !== null && last.current?.chart === identity
@@ -447,11 +458,14 @@ export function ChartCard({
 								name={name}
 								network={network}
 								current={current}
-								request={beyond ? request(null) : asking}
+								request={
+									beyond ? request(null) : (last.current?.request ?? asking)
+								}
 								settings={settings}
 								window={shown}
 								period={period}
 								carriers={carriers}
+								labelledBy={titleId}
 							/>
 						)}
 					</div>

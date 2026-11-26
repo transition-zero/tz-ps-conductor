@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { Network, ValueQuery } from "@tz-ps-conductor/sdk/generated/model";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { ChartWindow } from "@/components/chart";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
@@ -9,6 +9,7 @@ import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { type ChartSettings, dataTable } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
+import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
@@ -23,7 +24,11 @@ export interface ChartDataProps {
 	window: ChartWindow | null;
 	period: readonly string[];
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
+	labelledBy: string;
 }
+
+// A page of rows: a year of hourly values by twenty groups mounts no more than this.
+const PAGE = 500;
 
 export function ChartData({
 	project,
@@ -35,8 +40,10 @@ export function ChartData({
 	window,
 	period,
 	carriers,
+	labelledBy,
 }: ChartDataProps) {
 	const { t, i18n } = useLingui();
+	const [count, setCount] = useState(PAGE);
 	const limits = Object.fromEntries(
 		Object.entries(request.limits ?? {}).filter(
 			([key]) => key === settings.colour,
@@ -78,51 +85,69 @@ export function ChartData({
 		);
 	const leading = table.rows[0]?.labels.length ?? 0;
 	return (
-		<ScrollArea className="rounded-lg border" viewportClassName="max-h-90">
-			<table className="w-full text-sm tabular-nums">
-				<thead className="sticky top-0 bg-muted">
-					<tr>
-						{table.columns.map((column, index) => (
-							<th
-								key={column}
-								scope="col"
-								className={
-									index < leading
-										? "px-3 py-2 text-start font-medium"
-										: "px-3 py-2 text-end font-medium"
-								}
-							>
-								{column}
-							</th>
-						))}
-					</tr>
-				</thead>
-				<tbody>
-					{table.rows.map(({ labels, values }) => (
-						<tr key={labels.join("\u0000")} className="border-t">
-							{labels.map((label, index) => (
+		<div className="flex flex-col items-start gap-2">
+			<ScrollArea
+				orientation="both"
+				className="w-full rounded-lg border"
+				viewportClassName="max-h-90"
+			>
+				<table
+					aria-labelledby={labelledBy}
+					className="w-full text-sm tabular-nums"
+				>
+					<thead className="sticky top-0 bg-muted">
+						<tr>
+							{table.columns.map((column, index) => (
 								<th
-									key={table.columns[index]}
-									scope="row"
-									className="px-3 py-1.5 text-start font-normal"
+									key={column}
+									scope="col"
+									className={
+										index < leading
+											? "px-3 py-2 text-start font-medium"
+											: "px-3 py-2 text-end font-medium"
+									}
 								>
-									{label}
+									{column}
 								</th>
 							))}
-							{values.map((value, index) => (
-								<td
-									key={table.columns[leading + index]}
-									className="px-3 py-1.5 text-end"
-								>
-									{value === null
-										? "—"
-										: i18n.number(value, { maximumSignificantDigits: 15 })}
-								</td>
-							))}
 						</tr>
-					))}
-				</tbody>
-			</table>
-		</ScrollArea>
+					</thead>
+					<tbody>
+						{table.rows.slice(0, count).map(({ labels, values }) => (
+							<tr key={labels.join("\u0000")} className="border-t">
+								{labels.map((label, index) => (
+									<th
+										key={table.columns[index]}
+										scope="row"
+										className="px-3 py-1.5 text-start font-normal"
+									>
+										{label}
+									</th>
+								))}
+								{values.map((value, index) => (
+									<td
+										key={table.columns[leading + index]}
+										className="px-3 py-1.5 text-end"
+									>
+										{value === null
+											? "—"
+											: i18n.number(value, { maximumSignificantDigits: 15 })}
+									</td>
+								))}
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</ScrollArea>
+			{table.rows.length > count && (
+				<Button
+					variant="ghost"
+					size="sm"
+					onClick={() => setCount(count + PAGE)}
+				>
+					{t`Show more`}
+				</Button>
+			)}
+		</div>
 	);
 }

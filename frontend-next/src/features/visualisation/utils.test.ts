@@ -125,6 +125,25 @@ test("panels follow the facet key's values and then Other, and a panel with no s
 	expect(props.entries[0]?.values).toEqual([3, 6]);
 });
 
+test("with no X axis, one position holds an entry per colour group", () => {
+	// Act
+	const { props } = view(
+		answer(
+			[key("carrier", ["wind", "gas"])],
+			[series([0], [3]), series([1], [5])],
+			false,
+		),
+		preset("installed-capacity", { x: "", colour: "carrier" }),
+	);
+
+	// Assert
+	expect(props.positions).toEqual({ kind: "groups", names: [""] });
+	expect(props.entries.map(({ label, values }) => [label, values])).toEqual([
+		["wind", [3]],
+		["gas", [5]],
+	]);
+});
+
 test("a pie's slices are its X axis groups", () => {
 	// Act
 	const { props } = view(

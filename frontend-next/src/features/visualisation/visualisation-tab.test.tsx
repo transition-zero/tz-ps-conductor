@@ -1306,7 +1306,9 @@ test("Show data lists every group, from its own request sent only when opened", 
 	);
 
 	// Assert
-	const table = await within(chart).findByRole("table");
+	const table = await within(chart).findByRole("table", {
+		name: "Capacity by bus, coloured by carrier",
+	});
 	expect(tableRequests().map(({ body }) => body)).toEqual([
 		{
 			expression: "Generator.p_nom",
@@ -1687,6 +1689,81 @@ test("a Customise change in full view starts the card in the list over", async (
 			.filter(({ body }) => body.aggregate === "max")
 			.map(({ body }) => body.time?.offset),
 	).not.toContain(2);
+});
+
+test("a long table shows 500 rows at a time, and Show more reaches the rest", async () => {
+	// Arrange
+	respond = (body) => {
+		if (body.group_by?.[0] !== "bus" || body.limits?.bus) return byBus(body);
+		const buses = Array.from({ length: 600 }, (_, bus) => `bus ${bus}`);
+		return {
+			...answer(body),
+			keys: [
+				{ by: "bus", values: buses, total: 600, has_other: false },
+				{ by: "carrier", values: ["c0"], total: 1, has_other: false },
+			],
+			series: [
+				{ groups: [0], values: buses.map((_, bus) => bus), negative: null },
+			],
+		};
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	const table = await within(chart).findByRole("table");
+	expect(within(table).getAllByRole("row")).toHaveLength(501);
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show more" }),
+	);
+
+	// Assert
+	expect(within(table).getAllByRole("row")).toHaveLength(601);
+	expect(within(chart).queryByRole("button", { name: "Show more" })).toBeNull();
+});
+
+test("a zoom the drawn answer covers keeps the table at the drawn resolution while the finer answer is asked for", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	cardWidth = 40;
+	let release = () => {};
+	respond = async (body) => {
+		if (body.time?.offset === 2)
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	await within(chart).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	await within(chart).findByRole("table");
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+
+	// Act
+	setDate("To", "2011-01-01T11:00");
+	setDate("From", "2011-01-01T02:00");
+	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+
+	// Assert
+	expect(
+		texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
+	).toEqual(["2011-01-01 00:00"]);
+	await act(async () => release());
 });
 
 test("a faceted chart in full view asks for up to 40 panels", async () => {
