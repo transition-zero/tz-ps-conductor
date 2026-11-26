@@ -781,7 +781,7 @@ test("a component edit after a constraint change keeps the constraint change and
 	});
 	expect(typeListCount()).toBe("1 edited in your draft");
 	expect(
-		await screen.findByRole("button", { name: /draft with 2 changes/ }),
+		await screen.findByRole("button", { name: /Draft · 2 changes/ }),
 	).toBeVisible();
 });
 
@@ -1139,7 +1139,7 @@ test("a record written back without its constraints field reads as a draft of co
 	// Assert
 	expect(typeListCount()).toBeUndefined();
 	expect(
-		await screen.findByRole("button", { name: /draft with 1 change/ }),
+		await screen.findByRole("button", { name: /Draft · 1 change/ }),
 	).toBeVisible();
 });
 
