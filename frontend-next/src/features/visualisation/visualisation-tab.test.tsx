@@ -214,7 +214,7 @@ async function settle() {
 }
 
 // jsdom lays nothing out and has no Web Animations or IntersectionObserver, which dnd-kit
-// reads: each card is 400px below the last.
+// reads: each card is 400px below the last, and none comes near the viewport.
 function stubDrag() {
 	const stubbed = Element.prototype.getBoundingClientRect;
 	Element.prototype.getBoundingClientRect = function (this: Element) {
@@ -226,14 +226,7 @@ function stubDrag() {
 	document.getAnimations = () => [];
 	Element.prototype.animate = () =>
 		({ finished: Promise.resolve() }) as unknown as Animation;
-	vi.stubGlobal(
-		"IntersectionObserver",
-		class {
-			observe() {}
-			unobserve() {}
-			disconnect() {}
-		},
-	);
+	stubIntersection();
 	onTestFinished(() => {
 		Element.prototype.getBoundingClientRect = stubbed;
 		delete (document as Partial<Pick<Document, "getAnimations">>).getAnimations;
@@ -1246,7 +1239,12 @@ const PER_BUS: ChartSettings = {
 	preset: null,
 	result: false,
 	componentType: "Generator",
-	value: { name: "p_nom", expression: "Generator.p_nom", unit: null },
+	value: {
+		id: "attribute:Generator.p_nom",
+		name: "p_nom",
+		expression: "Generator.p_nom",
+		unit: null,
+	},
 	x: "carrier",
 	colour: null,
 	facet: "bus",
@@ -1321,7 +1319,9 @@ test("Show data lists every group, from its own request sent only when opened", 
 	);
 
 	// Assert
-	const table = await within(chart).findByRole("table");
+	const table = await within(chart).findByRole("table", {
+		name: "Capacity by bus, coloured by carrier",
+	});
 	expect(tableRequests().map(({ body }) => body)).toEqual([
 		{
 			expression: "Generator.p_nom",
@@ -1704,6 +1704,118 @@ test("a Customise change in full view starts the card in the list over", async (
 	).not.toContain(2);
 });
 
+test("a long table shows 500 rows at a time, and Show more reaches the rest", async () => {
+	// Arrange
+	respond = (body) => {
+		if (body.group_by?.[0] !== "bus" || body.limits?.bus) return byBus(body);
+		const buses = Array.from({ length: 600 }, (_, bus) => `bus ${bus}`);
+		return {
+			...answer(body),
+			keys: [
+				{ by: "bus", values: buses, total: 600, has_other: false },
+				{ by: "carrier", values: ["c0"], total: 1, has_other: false },
+			],
+			series: [
+				{ groups: [0], values: buses.map((_, bus) => bus), negative: null },
+			],
+		};
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	const table = await within(chart).findByRole("table");
+	expect(within(table).getAllByRole("row")).toHaveLength(501);
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show more" }),
+	);
+
+	// Assert
+	const rows = within(table).getAllByRole("row");
+	expect(rows).toHaveLength(601);
+	expect(within(chart).queryByRole("button", { name: "Show more" })).toBeNull();
+	expect(rows[501]).toHaveFocus();
+});
+
+test("a zoom the drawn answer covers keeps the table at the drawn resolution while the finer answer is asked for", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	cardWidth = 40;
+	let release = () => {};
+	respond = async (body) => {
+		if (body.time?.offset === 2)
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	await within(chart).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	await within(chart).findByRole("table");
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+
+	// Act
+	setDate("To", "2011-01-01T11:00");
+	setDate("From", "2011-01-01T02:00");
+	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+
+	// Assert
+	expect(
+		texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
+	).toEqual(["2011-01-01 00:00"]);
+	await act(async () => release());
+});
+
+test("a Customise change asks the table for the new chart, and shows none of the old values", async () => {
+	// Arrange
+	respond = (body) =>
+		body.aggregate === "max" ? { ...answer(body), series: [] } : answer(body);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	const table = await within(chart).findByRole("table");
+	expect(texts(within(table).getAllByRole("cell"))).toEqual(["10"]);
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Customise/ }),
+	);
+	const popover = await screen.findByRole("dialog", { name: "Customise" });
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Aggregation"));
+	await userEvent.click(await screen.findByRole("option", { name: "Maximum" }));
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_nom").map(({ body }) => [body.aggregate, body.limits]),
+		).toContainEqual(["max", {}]),
+	);
+	const changed = await card("p_nom by carrier");
+	await waitFor(() =>
+		expect(within(changed).queryAllByRole("cell", { hidden: true })).toEqual(
+			[],
+		),
+	);
+});
+
 test("a faceted chart in full view asks for up to 40 panels", async () => {
 	// Arrange
 	withPerBus();
@@ -1953,6 +2065,11 @@ test("Remove acts at once, and an empty list offers Restore default charts", asy
 		screen.getByRole("button", { name: "Restore default charts" }),
 	);
 	expect(titles()).toEqual(["Demand over time"]);
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Demand over time actions" }),
+		).toHaveFocus(),
+	);
 });
 
 test("Remove moves focus to the next card's menu", async () => {

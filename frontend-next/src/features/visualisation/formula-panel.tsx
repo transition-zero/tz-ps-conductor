@@ -45,7 +45,7 @@ export interface FormulaPanelProps {
 	// Where focus goes on close, as the control that opened the panel may be gone.
 	finalFocus?: RefObject<HTMLElement | null>;
 	onOpenChange: (open: boolean) => void;
-	onApply: (formula: Formula) => void;
+	onApply: (formula: Omit<Formula, "id">) => void;
 }
 
 export function FormulaPanel({

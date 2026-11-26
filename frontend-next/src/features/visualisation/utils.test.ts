@@ -125,6 +125,18 @@ test("panels follow the facet key's values and then Other, and a panel with no s
 	expect(props.entries[0]?.values).toEqual([3, 6]);
 });
 
+test("with no X axis, the one value is the one position", () => {
+	// Act
+	const { props } = view(
+		answer([], [series([], [3])], false),
+		preset("installed-capacity", { x: "" }),
+	);
+
+	// Assert
+	expect(props.positions).toEqual({ kind: "groups", names: [""] });
+	expect(props.entries.map(({ values }) => values)).toEqual([[3]]);
+});
+
 test("a pie's slices are its X axis groups", () => {
 	// Act
 	const { props } = view(
@@ -252,24 +264,20 @@ test("the last bucket ends where the answer does, so a window past it holds no r
 	expect(table.rows).toEqual([]);
 });
 
-test("a chart with no X axis has no X column, and one row of values", () => {
+test("a chart with no X axis has no X column, and one row of its value", () => {
 	// Act
 	const table = dataTable(
 		i18n,
-		answer(
-			[key("carrier", ["wind", "gas"])],
-			[series([0], [3]), series([1], [5])],
-			false,
-		),
-		preset("installed-capacity", { x: "", colour: "carrier" }),
+		answer([], [series([], [3])], false),
+		preset("installed-capacity", { x: "" }),
 		PERIOD,
 		carrierLooks([]),
 	);
 
 	// Assert
 	expect(table).toEqual({
-		columns: ["wind MW", "gas MW"],
-		rows: [{ labels: [], values: [3, 5] }],
+		columns: ["Sum p_nom MW"],
+		rows: [{ labels: [], values: [3] }],
 	});
 });
 

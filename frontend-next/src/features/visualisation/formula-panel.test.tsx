@@ -35,6 +35,7 @@ beforeEach(() => {
 });
 
 const CURTAILMENT: Formula = {
+	id: "calculated:curtailment",
 	name: "Curtailment",
 	expression: "curtailment(Generator)",
 	unit: "MWh",

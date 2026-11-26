@@ -103,18 +103,25 @@ function valueChange(
 	choice: ValueChoice,
 ): Partial<ChartSettings> {
 	const { x, colour, facet } = settings;
-	const groups = new Set(
-		choice.shape.components
-			? groupingsOf(i18n, choice.types, descriptions).map(({ key }) => key)
-			: [],
-	);
-	const nextX =
-		(settings.type !== "pie" && choice.shape.time && x === "time") ||
-		groups.has(x)
-			? x
-			: groups.has("component")
-				? "component"
-				: NONE;
+	const pie = settings.type === "pie";
+	// A pie needs a grouping; without one the value takes its shape's own chart.
+	const asPie = pie && choice.shape.components;
+	const groupings = choice.shape.components
+		? groupingsOf(i18n, choice.types, descriptions).map(({ key }) => key)
+		: [];
+	const groups = new Set(groupings);
+	// The chart system draws a pie's slices from a grouping on its x axis alone.
+	const offered = asPie
+		? groupings
+		: [
+				...(choice.shape.time ? ["time"] : []),
+				...(choice.shape.components ? groupings : [NONE]),
+			];
+	const nextX = offered.includes(x)
+		? x
+		: groups.has("component")
+			? "component"
+			: (offered[0] ?? NONE);
 	const kept = (key: string | null) =>
 		key !== null && key !== nextX && groups.has(key) ? key : null;
 	return {
@@ -123,6 +130,7 @@ function valueChange(
 		x: nextX,
 		colour: kept(colour),
 		facet: kept(facet),
+		...(pie && !asPie && { type: choice.shape.time ? "line" : "column" }),
 	};
 }
 
@@ -132,7 +140,7 @@ export function Customise(props: CustomiseProps) {
 	const solved = network.results_run_id != null;
 	// Undefined while the formula panel is closed; `formula` undefined writes a new one.
 	const [writing, setWriting] = useState<{ formula?: Formula }>();
-	const onApply = (written: Formula) => {
+	const onApply = (written: Omit<Formula, "id">) => {
 		const formula = { ...written, id: `formula:${written.name}` };
 		onChange(
 			valueChange(
@@ -252,10 +260,10 @@ function CustomiseOptions({
 	);
 	const picked = choices
 		.flatMap(({ items }) => items)
-		.find(({ formula }) => formula.expression === value?.expression);
+		.find(({ formula }) => formula.id === value?.id);
 	const none = { value: NONE, label: t`None` };
 	const pie = settings.type === "pie";
-	const axesOf = (shape: Shape, types: readonly string[]) => {
+	const axesOf = (shape: Shape, types: readonly string[], asPie = pie) => {
 		const groupings = shape.components
 			? groupingsOf(i18n, types, catalogue.descriptions).map(
 					({ key, label }) => ({ value: key, label }),
@@ -263,7 +271,7 @@ function CustomiseOptions({
 			: [];
 		return {
 			// The chart system draws a pie's slices from a grouping on its x axis alone.
-			x: pie
+			x: asPie
 				? groupings
 				: [
 						...(shape.time ? [{ value: "time", label: t`Time` }] : []),
@@ -461,7 +469,11 @@ function CustomiseOptions({
 									{ value: "bar", label: t`Bar` },
 									{ value: "column", label: t`Column` },
 									{ value: "stacked-column", label: t`Stacked column` },
-									{ value: "pie", label: t`Pie` },
+									{
+										value: "pie",
+										label: t`Pie`,
+										disabled: axes.groupings.length === 0,
+									},
 									{ value: "line", label: t`Line` },
 									{ value: "area", label: t`Area` },
 									{ value: "stacked-area", label: t`Stacked area` },
@@ -471,11 +483,9 @@ function CustomiseOptions({
 									onChange({
 										type: next as ChartSettings["type"],
 										...(next === "pie" && {
-											x:
-												axes.groupings.length === 0 ||
-												axes.groupings.some((item) => item.value === x)
-													? x
-													: "component",
+											x: axes.groupings.some((item) => item.value === x)
+												? x
+												: "component",
 											colour: null,
 											facet: null,
 										}),
@@ -536,7 +546,12 @@ function CustomiseSelect({
 	icon: ReactNode;
 	label: string;
 	value: string;
-	items: readonly { value: string; label: string; glyph?: string }[];
+	items: readonly {
+		value: string;
+		label: string;
+		glyph?: string;
+		disabled?: boolean;
+	}[];
 	onChange: (value: string) => void;
 	children?: ReactNode;
 }) {
@@ -565,7 +580,11 @@ function CustomiseSelect({
 				</SelectTrigger>
 				<SelectContent>
 					{items.map((item) => (
-						<SelectItem key={item.value} value={item.value}>
+						<SelectItem
+							key={item.value}
+							value={item.value}
+							disabled={item.disabled}
+						>
 							{shown(item)}
 						</SelectItem>
 					))}
@@ -597,9 +616,7 @@ function CustomiseValue({
 			items={choices}
 			value={picked ?? null}
 			itemToStringLabel={(choice) => choice.label}
-			isItemEqualToValue={(a, b) =>
-				a.formula.expression === b.formula.expression
-			}
+			isItemEqualToValue={(a, b) => a.formula.id === b.formula.id}
 			onValueChange={(choice) => {
 				if (choice) onPick(choice);
 			}}
@@ -623,7 +640,7 @@ function CustomiseValue({
 							<ComboboxLabel>{group.value}</ComboboxLabel>
 							<ComboboxCollection>
 								{(choice: ValueChoice) => (
-									<ComboboxItem key={choice.formula.expression} value={choice}>
+									<ComboboxItem key={choice.formula.id} value={choice}>
 										<span className="truncate">{choice.label}</span>
 										{choice.formula.unit && (
 											<span className="text-muted-foreground">
