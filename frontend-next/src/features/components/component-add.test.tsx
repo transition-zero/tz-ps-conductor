@@ -54,10 +54,7 @@ beforeEach(() => {
 
 async function openSave() {
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	return within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -234,10 +231,7 @@ test("a required field an added row leaves empty shows on its cell and blocks Sa
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -364,10 +358,7 @@ test("filling the required field lets Save through", async () => {
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -389,6 +380,7 @@ test("an earlier version offers no Add", async () => {
 	expect(
 		screen.queryByRole("button", { name: "More ways to add generators" }),
 	).toBeNull();
+	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
 });
 
 test("N is one past the highest taken", async () => {
@@ -471,7 +463,25 @@ test("the new row takes focus at once, while its write is slow", async () => {
 	expect(cell("Z1 gas", "p_nom")).toHaveFocus();
 });
 
-test("an empty type offers Add a row under its header", async () => {
+test("Add a row at the foot of the grid appends a row and focuses its name", async () => {
+	// Arrange
+	await open();
+	const add = screen.getByRole("button", { name: "Add a row" });
+
+	// Act
+	await userEvent.click(add);
+
+	// Assert
+	expect(
+		screen
+			.getByRole("grid", { name: "Generators" })
+			.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(await stored()).toMatchObject({ entries: [ADDED] });
+	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
+});
+
+test("an empty type offers Add a row at the foot of its grid", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 	const add = await screen.findByRole("button", { name: "Add a row" });
@@ -683,7 +693,7 @@ test("a failed read of the network leaves Save enabled for a draft that adds not
 		series: {},
 	});
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	server.use(
 		getGetNetworkMockHandler(() => {
 			throw HttpResponse.json(
@@ -718,7 +728,7 @@ test("a failed read of the network blocks Save with the error and Try again", as
 	// Arrange
 	storeCreate({ bus: "Z1" });
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	server.use(
 		getGetNetworkMockHandler(() => {
 			throw HttpResponse.json(

@@ -1239,7 +1239,7 @@ test("closing a ?add panel replaces the address and keeps the rest as typed", as
 	expect(router.history.length).toBe(steps);
 });
 
-test("an empty type's Add a row makes the main click add a row", async () => {
+test("an empty type's foot Add a row leaves the main click opening the panel", async () => {
 	// Arrange
 	act(() => useAddWay.setState({ way: "panel" }));
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
@@ -1252,8 +1252,27 @@ test("an empty type's Add a row makes the main click add a row", async () => {
 	await userEvent.click(screen.getByRole("button", { name: "Add store" }));
 
 	// Assert
-	await screen.findByTestId(gridTestId.cell("New store 2", "name"));
-	expect(screen.queryByRole("form", { name: "Add stores" })).toBeNull();
+	expect(await screen.findByRole("form", { name: "Add stores" })).toBeVisible();
+	expect(
+		screen.queryByTestId(gridTestId.cell("New store 2", "name")),
+	).toBeNull();
+});
+
+test("the foot's Add a row leaves the remembered way alone", async () => {
+	// Arrange
+	act(() => useAddWay.setState({ way: "panel" }));
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+	await screen.findByTestId(gridTestId.cell("New generator 1", "name"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("form", { name: "Add generators" }),
+	).toBeVisible();
+	expect(useAddWay.getState().way).toBe("panel");
 });
 
 test("the name selects its text only the first time it takes focus", async () => {

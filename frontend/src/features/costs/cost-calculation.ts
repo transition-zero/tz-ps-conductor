@@ -7,7 +7,7 @@ export interface CostPart {
 	// From the amount entered to the field's unit: the scale (thousands, millions)
 	// times the per-unit conversion (1000 from per kW to per MW).
 	unitFactor: number;
-	// The amount is per energy unit, so the row's Max Hours turns it into per power.
+	// The amount is per energy unit, so the row's `max_hours` turns it into per power.
 	byMaxHours?: boolean;
 	lifetime: number;
 	fom: { percent: number } | { amount: number };
@@ -91,7 +91,7 @@ export function unitChoices(
 		? [
 				...choices,
 				...choices.map(({ label, factor }) => ({
-					label: `${label}h × Max Hours`,
+					label: `${label}h × Duration`,
 					factor,
 					unit: `${label}h`,
 					byMaxHours: true as const,
@@ -113,7 +113,7 @@ export function calculateCost(inputs: CostInputs): CostResult {
 			return { error: LIFETIME_NOT_POSITIVE };
 		}
 		if (part.byMaxHours === true && !((inputs.maxHours ?? 0) > 0)) {
-			return { error: "Max Hours must be more than 0." };
+			return { error: "Duration must be more than 0." };
 		}
 		const unitFactor =
 			part.unitFactor * (part.byMaxHours === true ? (inputs.maxHours ?? 1) : 1);

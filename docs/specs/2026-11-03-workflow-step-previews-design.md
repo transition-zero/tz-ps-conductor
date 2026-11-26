@@ -463,11 +463,14 @@ and the editor of milestone 8.
 
 **Decided:** option C, narrowed. The solve step deletes its input handover, and the record
 of a `Network` names an existing handover in place of a second copy **only when those keys
-are under the same run's own prefix**, `workflow-run/<this run id>/`. Without that rule a
-run from a step would record its output as a reference into the earlier run's objects, and
-the deletion of the earlier run would break it. Decided by Claude on the owner's
-instruction of 2026-11-13, not by the owner. Ledger entry D4 in
-`.context/super-epic-817/epic-1441-ledger.md`.
+are under the same step's own prefix**, `workflow-run/<this run id>/<this step key>/`.
+Without that rule a run from a step would record its output as a reference into the earlier
+run's objects, and the deletion of the earlier run would break it. The step's prefix, and
+not the run's, because the end of the run deletes the handovers of each step that is not a
+solve: under the run's prefix a later step could record the handover of an earlier step of
+the same run, and the end of the run would then delete a handover its record still names.
+Decided by Claude on the owner's instruction of 2026-11-13, not by the owner. Ledger entry
+D4 in `.context/super-epic-817/epic-1441-ledger.md`.
 
 A solve keeps its input handover, its target handover and a second copy of the solved
 network in its record (`_solve_handovers.py:18-25`, `_step_outputs.py:91-105`, milestone 1
@@ -489,6 +492,13 @@ stack, #1169).
 
 **Recommendation:** C, because a solved network is the largest object that a run keeps,
 and C keeps one copy of it with no loss.
+
+**A solve step that reaches no outcome leaves both handovers for the sweep of decision 6.**
+The step frees its input once the solve run has an outcome, and its target when the solve
+failed. Until the run has an outcome, the solve process may still read the input
+(`network.py:1323`), and a replay of the step gets that same solve run through its
+idempotency key and writes neither handover again. So a step that a store error or a cancel
+stops before the outcome must leave both objects rather than delete what a replay needs.
 
 ### 5. What one cache entry is, and what counts as a use: **Decided**
 
@@ -717,6 +727,11 @@ This assumes that milestone 5 records the workflow on each workflow run.
   - a rename leaves the row on the old name. The list reads the name through the alias
     that a rename records (`warehouse.py:768-776`). A deleted network leaves its row, and
     a read of it answers `NetworkNotFoundError`.
+  - the row's `saved_at` is taken after the warehouse write answers, so a rename that lands
+    between the write and the row reads as earlier than the save and does not apply to it.
+    The list then answers that one save under the name it had before the rename. This window
+    is accepted: it is as long as one row write, and the version's own creation time, which
+    would close it, is not on the warehouse's write result.
 - **Option C: read the outputs of each `save` step.** A `save` step answers the
   `NetworkRef` that it saved (`steps.py:145-161`, milestone 1 stack, #1169). Consequences:
   no new table. It misses each save by `save_step_output`, and it ends when the cache
@@ -828,7 +843,7 @@ then says "#<n>" and not "Closes #<n>". Milestone 2 set that pattern in pull req
 | Sub-issue | Built now | Blocked, and by what |
 | --- | --- | --- |
 | 1 | all of it | nothing |
-| 2 | the end-of-run deletion, the solve's input handover, the shared handover, `StepOutputNotKeptError` | the keep rule for a pass and a loop output, and the run from a step: #1436 |
+| 2 | the end-of-run deletion, the solve's input handover, the shared handover, `StepOutputNotKeptError` | the keep rule for a pass and a loop output, and the run from a step: #1436. A loop records no output yet, so the test of a loop whose pass is not a solve waits for #1436; `_Place.holds` already refuses a handover of a pass. |
 | 3 | the two columns, the revisions, the guarded writes, the port method, the sweep call, the settings | the rule that keeps an earlier run while a later run names it: `StepRecord.reused_from_run_id` of #1436 |
 | 4 | all of it | nothing |
 | 5 | the store read of the saves of one workflow | `list_saved_versions` on a `StoredWorkflow`: #1438 |
