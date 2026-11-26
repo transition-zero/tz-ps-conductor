@@ -1,0 +1,319 @@
+import { useLingui } from "@lingui/react/macro";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { formatValue } from "@/components/chart/format";
+import { ChartLegend } from "@/components/chart/legend";
+import { ChartOverviewStrip } from "@/components/chart/overview-strip";
+import { roundTicks, STACKED, valueRange } from "@/components/chart/range";
+import { ChartReadout } from "@/components/chart/readout";
+import { ChartPanel } from "@/components/chart/renderer-tanstack";
+import {
+	barLabelRoom,
+	MARGIN,
+} from "@/components/chart/renderer-tanstack-definitions";
+import { ChartShareYAxis } from "@/components/chart/share-y-axis";
+import {
+	ChartStoreContext,
+	createChartStore,
+	useChartStore,
+} from "@/components/chart/store";
+import {
+	MIN_ZOOM,
+	positionEnd,
+	positionRange,
+	spanWindow,
+	windowBounds,
+} from "@/components/chart/time";
+import { ChartTimeWindow } from "@/components/chart/time-window";
+import type {
+	ChartFacet,
+	ChartPositions,
+	ChartProps,
+	PlotRect,
+} from "@/components/chart/types";
+import { ChartZoom } from "@/components/chart/zoom";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+
+export function Chart({ onWindowChange, ...props }: ChartProps) {
+	const [store] = useState(createChartStore);
+	useEffect(
+		() =>
+			store.subscribe((state, previous) => {
+				if (state.window !== previous.window) onWindowChange?.(state.window);
+			}),
+		[store, onWindowChange],
+	);
+	return (
+		<ChartStoreContext value={store}>
+			<ChartLayout {...props} />
+		</ChartStoreContext>
+	);
+}
+
+const FACET_HEIGHT = 180;
+// The library's defaults: a value tick every 48px up a plot, at most 7, and every 92px
+// across one, at most 8.
+const TICK_SPACING = 48;
+const MAX_TICKS = 7;
+const ACROSS_TICK_SPACING = 92;
+const MAX_ACROSS_TICKS = 8;
+
+function ChartLayout({
+	entries,
+	silhouette,
+	period,
+	facets,
+	...panel
+}: ChartProps) {
+	const { t, i18n } = useLingui();
+	const { type, positions, unit, title } = panel;
+	const hidden = useChartStore((state) => state.hidden);
+	const hovered = useChartStore((state) => state.hovered);
+	const hover = useChartStore((state) => state.hover);
+	const timeWindow = useChartStore((state) => state.window);
+	const zoom = useChartStore((state) => state.zoom);
+	const shareY = useChartStore((state) => state.shareY);
+	const pie = type === "pie";
+	const snapshots =
+		positions.kind === "time" && !pie ? positions.snapshots : undefined;
+	// Without the period, a snapshot no position starts is labelled "".
+	const labels = useMemo(() => {
+		if (period || !snapshots) return period ?? [];
+		const named = new Map(snapshots.map(({ index, label }) => [index, label]));
+		const count = (snapshots.at(-1)?.index ?? -1) + 1;
+		return Array.from({ length: count }, (_, index) => named.get(index) ?? "");
+	}, [period, snapshots]);
+	const [start, end] = snapshots
+		? positionRange(snapshots, timeWindow, labels.length)
+		: [0, Number.POSITIVE_INFINITY];
+	const shownTime = useMemo(
+		() =>
+			snapshots
+				? { kind: "time" as const, snapshots: snapshots.slice(start, end) }
+				: undefined,
+		[snapshots, start, end],
+	);
+	const shownPositions: ChartPositions = shownTime ?? positions;
+	const panels = useMemo(
+		() => facets?.panels ?? [{ title, entries }],
+		[facets, title, entries],
+	);
+	const drawn = useMemo(
+		() =>
+			panels.map((facet) => ({
+				title: facet.title,
+				entries: facet.entries
+					.filter((entry) => !hidden.has(entry.label))
+					.map((entry) =>
+						snapshots
+							? {
+									...entry,
+									values: entry.values.slice(start, end),
+									negative: entry.negative.slice(start, end),
+								}
+							: entry,
+					),
+			})),
+		[panels, hidden, snapshots, start, end],
+	);
+	// A bar chart over groups stacks its entries in each row.
+	const stacked =
+		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
+	const [plotWidth, setPlotWidth] = useState<number>();
+	const { onPlot } = panel;
+	const firstPlot = useCallback(
+		(plot: PlotRect) => {
+			setPlotWidth(plot.width);
+			onPlot?.(plot);
+		},
+		[onPlot],
+	);
+	const facetHeight = panel.height ?? FACET_HEIGHT;
+	const height = facets ? facetHeight : panel.height;
+	// Every panel takes the same ticks, so a panel's own tick count cannot round the
+	// shared range differently.
+	const yTicks = useMemo(() => {
+		const range =
+			facets && shareY && !pie
+				? valueRange(
+						drawn.map((facet) => facet.entries),
+						stacked,
+					)
+				: undefined;
+		if (!range) return undefined;
+		const plot = facetHeight - MARGIN.top - MARGIN.bottom;
+		// A bar chart over groups runs its values across the plot, whose width the first
+		// panel reports.
+		const count =
+			stacked && type === "bar" && plotWidth !== undefined
+				? Math.max(
+						2,
+						Math.min(
+							MAX_ACROSS_TICKS,
+							Math.floor(plotWidth / ACROSS_TICK_SPACING),
+						),
+					)
+				: Math.max(2, Math.min(MAX_TICKS, Math.floor(plot / TICK_SPACING)));
+		return roundTicks(range, count);
+	}, [facets, shareY, pie, drawn, stacked, type, plotWidth, facetHeight]);
+	// Under one axis, bar panels leave the same room for their totals, so a value draws
+	// at one length in every panel.
+	const labelRoom = useMemo(() => {
+		if (!facets || !shareY || type !== "bar" || positions.kind !== "groups")
+			return undefined;
+		const rooms = drawn.map((facet) =>
+			barLabelRoom({
+				entries: facet.entries,
+				labels: positions.names,
+				formatValue: (value) => formatValue(i18n, value),
+			}),
+		);
+		return [
+			Math.max(0, ...rooms.map(([left]) => left)),
+			Math.max(0, ...rooms.map(([, right]) => right)),
+		] as const;
+	}, [facets, shareY, type, positions, drawn, i18n]);
+	const blank = useMemo(
+		() => [
+			{
+				label: "",
+				colour: "transparent",
+				values:
+					shownPositions.kind === "time"
+						? shownPositions.snapshots.map(() => 0)
+						: shownPositions.names.map(() => 0),
+				negative: [],
+			},
+		],
+		[shownPositions],
+	);
+
+	const zoomTo = (from: number, to: number) => {
+		const index = snapshots?.[start + from]?.index;
+		if (!snapshots || index === undefined) return;
+		const [low, high] = windowBounds(timeWindow, labels.length);
+		const first = Math.max(low, index);
+		const last = Math.min(
+			high,
+			positionEnd(snapshots, start + to, labels.length),
+		);
+		if (last - first >= MIN_ZOOM) zoom(spanWindow(first, last, labels.length));
+	};
+
+	const shown = i18n.number(facets?.panels.length ?? 1);
+	const of = i18n.number(facets?.total ?? 1);
+	const draw = (facet: ChartFacet, index: number) => {
+		const facetTitle = facet.title;
+		const props = {
+			...panel,
+			title: facets ? t`${title}: ${facetTitle}` : title,
+			// A panel with every entry hidden keeps its positions, so hover and keys still work.
+			entries:
+				facet.entries.length > 0 || pie || !facets ? facet.entries : blank,
+			yRange: facets ? undefined : panel.yRange,
+			width: facets ? undefined : panel.width,
+			onPlot: index === 0 ? firstPlot : undefined,
+			yTicks,
+			labelRoom,
+			height,
+		};
+		const readout = (
+			<ChartReadout
+				entries={facet.entries}
+				positions={shownPositions}
+				unit={unit}
+				total={STACKED.has(type)}
+				announce={index === 0}
+				room={facets ? facetHeight - MARGIN.top - MARGIN.bottom : undefined}
+			/>
+		);
+		return pie ? (
+			<ChartPanel {...props} />
+		) : shownTime ? (
+			<ChartZoom
+				{...props}
+				positions={shownTime}
+				hovered={hovered}
+				onHover={hover}
+				readout={readout}
+				onZoom={zoomTo}
+				onReset={() => zoom(null)}
+			/>
+		) : (
+			<ChartPanel
+				{...props}
+				hovered={hovered}
+				onHover={hover}
+				readout={readout}
+			/>
+		);
+	};
+
+	return (
+		<div
+			className={cn(
+				"flex flex-col gap-2",
+				pie && !facets && "flex-row items-center",
+			)}
+		>
+			{(snapshots || (facets && !pie)) && (
+				<div className="flex items-center justify-end gap-3 empty:hidden">
+					{facets && !pie && <ChartShareYAxis />}
+					{snapshots && <ChartTimeWindow labels={labels} />}
+				</div>
+			)}
+			{facets ? (
+				<div
+					className="grid gap-4"
+					style={{
+						gridTemplateColumns:
+							"repeat(auto-fill, minmax(min(280px, 100%), 1fr))",
+					}}
+				>
+					{drawn.map((facet, index) => (
+						<div key={facet.title} className="flex min-w-0 flex-col gap-1">
+							<span className="truncate font-medium text-sm">
+								{facet.title}
+							</span>
+							{draw(facet, index)}
+						</div>
+					))}
+				</div>
+			) : (
+				drawn[0] && draw(drawn[0], 0)
+			)}
+			{facets && facets.total > facets.panels.length && (
+				<span className="text-muted-foreground text-xs">
+					{t`Showing ${shown} of ${of} · open full view for all`}
+				</span>
+			)}
+			{snapshots && (silhouette || timeWindow) && (
+				<div className="flex items-center gap-3">
+					{silhouette && (
+						<ChartOverviewStrip labels={labels} silhouette={silhouette} />
+					)}
+					{/* A fixed slot, so Reset zoom appearing mid-drag cannot narrow the strip. */}
+					<div
+						data-slot="chart-reset-zoom"
+						className="ms-auto flex w-22 shrink-0 justify-end"
+					>
+						{timeWindow && (
+							<Button variant="link" size="xs" onClick={() => zoom(null)}>
+								{t`Reset zoom`}
+							</Button>
+						)}
+					</div>
+				</div>
+			)}
+			{(entries.length > 1 ||
+				entries.some((entry) => hidden.has(entry.label))) &&
+				(pie ? (
+					<div className="@container min-w-0 flex-1">
+						<ChartLegend entries={entries} pie />
+					</div>
+				) : (
+					<ChartLegend entries={entries} pie={false} />
+				))}
+		</div>
+	);
+}

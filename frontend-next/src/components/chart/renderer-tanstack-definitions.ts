@@ -1,0 +1,527 @@
+import type {
+	ChartFocusGroupContext,
+	ChartFocusResolveContext,
+	ChartPoint,
+	ChartValue,
+} from "@tanstack/charts";
+import {
+	areaY,
+	barX,
+	barY,
+	defineChart,
+	group,
+	lineY,
+	stack,
+	stackRowsY,
+	text,
+} from "@tanstack/charts";
+import { crosshair } from "@tanstack/charts/crosshair";
+import {
+	type ChartCursorController,
+	cursorHost,
+} from "@tanstack/charts/cursor";
+import { focusGroupX, focusGroupY } from "@tanstack/charts/focus";
+import { pie, polar, radialArc } from "@tanstack/charts/polar";
+import { scaleBand } from "@tanstack/charts/scales/band";
+import { scaleLinear } from "@tanstack/charts/scales/linear";
+import { scalePoint } from "@tanstack/charts/scales/point";
+import type { ChartEntry } from "@/components/chart/types";
+
+export interface PanelInput {
+	entries: readonly ChartEntry[];
+	labels: readonly string[];
+	unit: string | null;
+	yRange?: readonly [number, number];
+	yTicks?: readonly number[];
+	labelRoom?: readonly [number, number];
+	formatTick: (value: number, step?: number) => string;
+	formatValue: (value: number) => string;
+	cursor: ChartCursorController<number, number>;
+}
+
+interface Row {
+	position: number;
+	entry: number;
+	series: string;
+	value: number;
+	colour: string;
+}
+
+export const MARGIN = { left: 48, right: 12, top: 24, bottom: 30 };
+// A point scale centres its last label on the plot's edge, so the right margin is
+// measured to fit it.
+const POINT_MARGIN = { left: 48, top: 24, bottom: 30 };
+// shortcut: a bar's value label is taken as this many pixels per character at 11px,
+// to leave room for it on either side; measure the text if a label still overlaps.
+const LABEL_GLYPH_WIDTH = 6.6;
+const LABEL_GAP = 6;
+/** A band scale's padding over time, as a fraction of a step, before, between and after the bands. */
+export const BAND_PADDING = 0.2;
+const TICK_PADDING = 4;
+const AREA_OPACITY = 0.35;
+const STACKED_AREA_OPACITY = 0.85;
+const MAX_DOTS = 48;
+const DIMMED_OPACITY = 0.35;
+
+const positionsOf = ({ labels }: PanelInput) => labels.map((_, index) => index);
+
+// The arrow keys step from the point each position leads with in navigation order, and
+// start over from the first position when the focused point is another one. So the
+// pointer focuses that same point, whichever entry is nearest.
+function leadingWithNavigation(strategy: typeof focusGroupX) {
+	function lead<D, X extends ChartValue, Y extends ChartValue>(
+		group: ChartPoint<D, X, Y>[],
+	) {
+		const [first] = strategy.navigation(group);
+		return first ? [first, ...group.filter((point) => point !== first)] : group;
+	}
+	return {
+		resolve<D, X extends ChartValue, Y extends ChartValue>(
+			points: readonly ChartPoint<D, X, Y>[],
+			context: ChartFocusResolveContext,
+		) {
+			return lead(strategy.resolve(points, context));
+		},
+		group<D, X extends ChartValue, Y extends ChartValue>(
+			points: readonly ChartPoint<D, X, Y>[],
+			context: ChartFocusGroupContext<D, X, Y>,
+		) {
+			return lead(strategy.group(points, context));
+		},
+		navigation: strategy.navigation,
+	};
+}
+
+const FOCUS_X = leadingWithNavigation(focusGroupX);
+const FOCUS_Y = leadingWithNavigation(focusGroupY);
+
+// The shared cursor carries the hovered position, from the pointer or the arrow keys,
+// in and out of the chart. Our own readout and dots replace the focus ring.
+function interaction(input: PanelInput, axis: "x" | "y" = "x") {
+	return {
+		cursor: {
+			use: cursorHost,
+			controller: input.cursor,
+			mode: "focus",
+			match: axis,
+		},
+		focus: axis === "x" ? FOCUS_X : FOCUS_Y,
+		maxFocusDistance: Number.POSITIVE_INFINITY,
+		focusRing: false,
+	} as const;
+}
+
+const DIMMED = [
+	{ when: { focus: "unmatched" }, style: { fillOpacity: DIMMED_OPACITY } },
+] as const;
+
+function netRows({ entries }: PanelInput): Row[] {
+	return entries.flatMap((entry, index) =>
+		entry.values.map((value, position) => ({
+			position,
+			entry: index,
+			series: String(index),
+			value: value + (entry.negative[position] ?? 0),
+			colour: entry.colour,
+		})),
+	);
+}
+
+// A stack is split by sign: each entry's values below zero are a series of their own,
+// so they stack under the axis.
+function signedRows({ entries }: Pick<PanelInput, "entries">): Row[] {
+	return entries.flatMap((entry, index) => {
+		const above = entry.values.map((value, position) => ({
+			position,
+			entry: index,
+			series: `${index}+`,
+			value,
+			colour: entry.colour,
+		}));
+		const below = entry.negative.map((value, position) => ({
+			position,
+			entry: index,
+			series: `${index}-`,
+			value,
+			colour: entry.colour,
+		}));
+		const drawn = (rows: Row[]) => rows.some((row) => row.value !== 0);
+		return drawn(below) ? (drawn(above) ? [...above, ...below] : below) : above;
+	});
+}
+
+// Undefined when every value is zero, so the scale keeps its own domain.
+function extentOf(values: Iterable<number>): [number, number] | undefined {
+	let low = 0;
+	let high = 0;
+	for (const value of values) {
+		if (value < low) low = value;
+		if (value > high) high = value;
+	}
+	return low === high ? undefined : [low, high];
+}
+
+type LinearScale = ReturnType<typeof scaleLinear>;
+
+// The axis takes its labels from the scale's tickFormat when no format is given, and
+// only the scale knows the step between its ticks. The library copies the scale, so
+// the copy keeps the format.
+function steppedTicks(
+	scale: LinearScale,
+	format: (value: number, step: number) => string,
+): LinearScale {
+	const copy = scale.copy.bind(scale);
+	return Object.assign(scale, {
+		copy: () => steppedTicks(copy(), format),
+		tickFormat: (count?: number) => {
+			const [first = 0, second = first + 1] = scale.ticks(count);
+			return (value: number) => format(value, second - first);
+		},
+	});
+}
+
+function valueAxis(
+	input: PanelInput,
+	extent?: readonly [number, number],
+	label?: string,
+) {
+	const first = input.yTicks?.[0];
+	const last = input.yTicks?.at(-1);
+	const domain =
+		first !== undefined && last !== undefined
+			? ([first, last] as const)
+			: (input.yRange ?? extent);
+	const scale = () => {
+		const linear = scaleLinear();
+		return steppedTicks(
+			domain ? linear.domain([domain[0], domain[1]]) : linear,
+			input.formatTick,
+		);
+	};
+	return {
+		scale: domain ? scale() : scale,
+		nice: !input.yRange && !input.yTicks,
+		grid: true,
+		axis: {
+			line: false,
+			ticks: { size: 0, values: input.yTicks },
+			tickLabels: { opacity: 1 },
+			label: label ? { text: label, opacity: 1 } : undefined,
+		},
+	} as const;
+}
+
+function positionAxis(input: PanelInput, padding = TICK_PADDING) {
+	return {
+		line: false,
+		ticks: {
+			size: 0,
+			padding,
+			format: (position: number) => input.labels[position] ?? "",
+		},
+		tickLabels: { opacity: 1 },
+	} as const;
+}
+
+export function columnDefinition(input: PanelInput) {
+	return defineChart({
+		marks: [
+			barY(netRows(input), {
+				x: "position",
+				y: "value",
+				z: "series",
+				fill: (row) => row.colour,
+				states: DIMMED,
+				layout: group({ padding: 0.1 }),
+			}),
+		],
+		scales: {
+			x: {
+				scale: scaleBand<number>()
+					.domain(positionsOf(input))
+					.padding(BAND_PADDING),
+				axis: positionAxis(input),
+			},
+			y: valueAxis(input),
+		},
+		margin: MARGIN,
+		...interaction(input),
+	});
+}
+
+export function stackedColumnDefinition(input: PanelInput) {
+	return defineChart({
+		marks: [
+			barY(signedRows(input), {
+				x: "position",
+				y: "value",
+				z: "series",
+				fill: (row) => row.colour,
+				states: DIMMED,
+				layout: stack({ offset: "diverging" }),
+			}),
+		],
+		scales: {
+			x: {
+				scale: scaleBand<number>()
+					.domain(positionsOf(input))
+					.padding(BAND_PADDING),
+				axis: positionAxis(input),
+			},
+			y: valueAxis(input),
+		},
+		margin: MARGIN,
+		...interaction(input),
+	});
+}
+
+function barTotals(rows: readonly Row[], labels: readonly string[]) {
+	const above = labels.map(() => 0);
+	const below = labels.map(() => 0);
+	for (const row of rows) {
+		const sums = row.value > 0 ? above : below;
+		sums[row.position] = (sums[row.position] ?? 0) + row.value;
+	}
+	// A row with no part drawn prints no total; one whose parts cancel out prints 0.
+	const totals = labels.flatMap((_, position) => {
+		const up = above[position] ?? 0;
+		const down = below[position] ?? 0;
+		if (up === 0 && down === 0) return [];
+		const total = up + down;
+		return [{ position, total, end: total < 0 ? down : up }];
+	});
+	return { above, below, totals };
+}
+
+/** The room a bar chart over groups leaves for its totals, left of zero and right of it. */
+export function barLabelRoom(
+	input: Pick<PanelInput, "entries" | "labels" | "formatValue">,
+): readonly [number, number] {
+	return labelRoomOf(
+		barTotals(signedRows(input), input.labels).totals,
+		input.formatValue,
+	);
+}
+
+function labelRoomOf(
+	totals: readonly { total: number }[],
+	formatValue: (value: number) => string,
+): readonly [number, number] {
+	const room = (below: boolean) => {
+		const widest = Math.max(
+			0,
+			...totals
+				.filter((row) => row.total < 0 === below)
+				.map((row) => formatValue(row.total).length),
+		);
+		return widest > 0 ? widest * LABEL_GLYPH_WIDTH + LABEL_GAP : 0;
+	};
+	return [room(true), room(false)];
+}
+
+export function barDefinition(input: PanelInput) {
+	const rows = signedRows(input);
+	const { above, below, totals } = barTotals(rows, input.labels);
+	const extent = extentOf([...above, ...below]);
+	const [left, right] =
+		input.labelRoom ?? labelRoomOf(totals, input.formatValue);
+	return defineChart({
+		marks: [
+			barX(rows, {
+				x: "value",
+				y: "position",
+				z: "series",
+				fill: (row) => row.colour,
+				states: DIMMED,
+				layout: stack({ offset: "diverging" }),
+			}),
+			text(totals, {
+				x: "end",
+				y: "position",
+				text: (row) => input.formatValue(row.total),
+				anchor: (row) => (row.total < 0 ? "end" : "start"),
+				dx: (row) => (row.total < 0 ? -LABEL_GAP : LABEL_GAP),
+				fill: "currentColor",
+				fontSize: 11,
+			}),
+		],
+		scales: {
+			x: valueAxis(input, extent, input.unit ?? undefined),
+			y: {
+				scale: scaleBand<number>().domain(positionsOf(input)).padding(0.25),
+				// A label below zero prints left of its bar, where the group names are.
+				axis: positionAxis(input, TICK_PADDING + left),
+			},
+		},
+		margin: { top: MARGIN.top, right: Math.max(MARGIN.right, right) },
+		...interaction(input, "y"),
+	});
+}
+
+export function lineDefinition(input: PanelInput) {
+	const rows = netRows(input);
+	return defineChart({
+		marks: [
+			lineY(rows, {
+				x: "position",
+				y: "value",
+				z: "series",
+				stroke: (row) => row.colour,
+				strokeWidth: 2,
+				points: input.labels.length <= MAX_DOTS,
+			}),
+			crosshair({ y: false }),
+		],
+		scales: {
+			x: {
+				scale: scalePoint<number>().domain(positionsOf(input)),
+				axis: positionAxis(input),
+			},
+			y: valueAxis(input, extentOf(rows.map((row) => row.value))),
+		},
+		margin: POINT_MARGIN,
+		...interaction(input),
+	});
+}
+
+export function areaDefinition(input: PanelInput) {
+	const rows = netRows(input);
+	return defineChart({
+		marks: [
+			areaY(rows, {
+				x: "position",
+				y2: "value",
+				z: "series",
+				fill: (row) => row.colour,
+				fillOpacity: AREA_OPACITY,
+			}),
+			lineY(input.labels.length === 1 ? rows : [], {
+				x: "position",
+				y: "value",
+				z: "series",
+				stroke: (row) => row.colour,
+				points: true,
+			}),
+			crosshair({ y: false }),
+		],
+		scales: {
+			x: {
+				scale: scalePoint<number>().domain(positionsOf(input)),
+				axis: positionAxis(input),
+			},
+			y: valueAxis(input),
+		},
+		margin: POINT_MARGIN,
+		...interaction(input),
+	});
+}
+
+export function stackedAreaDefinition(input: PanelInput) {
+	return defineChart({
+		marks: [
+			areaY(signedRows(input), {
+				x: "position",
+				y: "value",
+				z: "series",
+				fill: (row) => row.colour,
+				fillOpacity: STACKED_AREA_OPACITY,
+				layout: stack({ offset: "diverging" }),
+			}),
+			lineY(input.labels.length === 1 ? stackedEdges(input) : [], {
+				x: "position",
+				y: "edge",
+				z: "series",
+				stroke: (row) => row.colour,
+				points: true,
+			}),
+			crosshair({ y: false }),
+		],
+		scales: {
+			x: {
+				scale: scalePoint<number>().domain(positionsOf(input)),
+				axis: positionAxis(input),
+			},
+			y: valueAxis(input),
+		},
+		margin: POINT_MARGIN,
+		...interaction(input),
+	});
+}
+
+// A stacked line draws each layer's far edge from zero.
+function stackedEdges(input: PanelInput) {
+	return stackRowsY(signedRows(input), {
+		x: "position",
+		y: "value",
+		z: "series",
+		offset: "diverging",
+	}).map((row) => ({ ...row, edge: row.value < 0 ? row.y1 : row.y2 }));
+}
+
+export function stackedLineDefinition(input: PanelInput) {
+	const edges = stackedEdges(input);
+	// A line has no baseline of its own to put zero in the domain.
+	const extent = extentOf(edges.map((row) => row.edge));
+	return defineChart({
+		marks: [
+			lineY(edges, {
+				x: "position",
+				y: "edge",
+				z: "series",
+				stroke: (row) => row.colour,
+				strokeWidth: 2,
+				points: input.labels.length === 1,
+			}),
+			crosshair({ y: false }),
+		],
+		scales: {
+			x: {
+				scale: scalePoint<number>().domain(positionsOf(input)),
+				axis: positionAxis(input),
+			},
+			y: valueAxis(input, extent),
+		},
+		margin: POINT_MARGIN,
+		...interaction(input),
+	});
+}
+
+export function pieTotals({ entries }: PanelInput) {
+	return entries
+		.map((entry, index) => ({
+			entry: index,
+			colour: entry.colour,
+			value: Math.max(
+				0,
+				entry.values.reduce((sum, value) => sum + value, 0) +
+					entry.negative.reduce((sum, value) => sum + value, 0),
+			),
+		}))
+		.filter((slice) => slice.value > 0);
+}
+
+export function pieDefinition(input: PanelInput) {
+	const slices = pie(pieTotals(input), {
+		value: "value",
+		orderBy: "value",
+		order: "descending",
+	});
+	return defineChart({
+		marks: [
+			polar({
+				marks: [
+					radialArc(slices, {
+						innerRadius: ({ radius }) => radius * 0.55,
+						fill: (slice) => slice.colour,
+						key: "entry",
+					}),
+				],
+				scales: { angle: null, radius: null },
+			}),
+		],
+		scales: { x: null, y: null },
+		guides: false,
+		pointer: false,
+		keyboard: false,
+	});
+}
