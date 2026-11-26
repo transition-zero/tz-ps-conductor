@@ -1369,8 +1369,9 @@ components:
         A formula, and how to group it. Components combine first, inside each time
         step; time reduces second. A key in `group_by` is `time`, `component` (the
         component's name), `component_type`, or an attribute every matched
-        component type holds as one value, such as `carrier` or `bus`, read as
-        text. A component that holds none groups under null.
+        component type holds as one text or yes/no value, such as `carrier` or
+        `bus`, read as text. A component that holds none groups under its default,
+        or under null where there is none.
       properties:
         expression:
           type: string

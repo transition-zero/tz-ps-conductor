@@ -8,6 +8,7 @@ from contextlib import AbstractContextManager
 
 import numpy as np
 from tz_ps_expressions import (
+    COMPONENTS,
     Call,
     ConstraintCheckError,
     ConstraintSyntaxError,
@@ -33,8 +34,8 @@ from tz_ps_models import (
     ConstraintProblem,
     NetworkDocument,
     NetworkRecord,
-    NetworkStatus,
     OverTime,
+    ParameterType,
     ReducedTime,
     RunValuesQuery,
     TimeWindow,
@@ -83,7 +84,7 @@ def read_grouped_values(
     record = stored.record
     framework = record.framework_name
     expression, shape = _parse_checked(query.expression, values, framework)
-    is_solved = record.version.status is NetworkStatus.SUCCEEDED
+    is_solved = values.is_solved
     if not is_solved and _has_result_read(expression, values, framework):
         raise NetworkNotSolvedError(
             record.key.project,
@@ -103,7 +104,9 @@ def read_grouped_values(
         # The grouping too: the lock bounds how many grids the process holds at once.
         with evaluation_lock:
             cells = _calculate_cells(expression, values, framework)
-            keys = {key: _build_key_values(key, cells, values) for key in _list_keys(query)}
+            keys = {
+                key: _build_key_values(key, cells, values, framework) for key in _list_keys(query)
+            }
             groups = build_grouped_values(cells, keys, query)
         component_types = tuple(sorted(set(cells.component_types)))
         varies_over_time = cells.has_time
@@ -113,7 +116,7 @@ def read_grouped_values(
         if is_solved and has_result_reference(expression, values)
         else None,
         expression=query.expression,
-        unit=_find_unit(expression, framework),
+        unit=_find_unit(expression, values, framework),
         varies_over_time=varies_over_time,
         component_types=component_types,
         aggregate=query.aggregate,
@@ -141,23 +144,28 @@ def _has_result_read(expression: Expression, values: VersionValues, framework: s
     solve writes. A capacity is a variable with an input, so it reads that input."""
     if any(is_result_function(call.function) for call in iterate_calls(expression)):
         return True
-    declared = get_framework_or_fallback(framework)
     for reference in iterate_references(expression):
         if not isinstance(reference, Quantity):
             continue
-        owner = reference.component_type
-        if reference.step is not None:
-            stepped = values.find_attribute(owner, reference.step)
-            owner = owner if stepped is None or stepped.references is None else stepped.references
-        component_type = declared.find_component_type(owner)
-        parameter = (
-            None
-            if component_type is None
-            else component_type.find_parameter_type(reference.attribute)
-        )
+        parameter = _find_parameter(_find_owner(reference, values), reference.attribute, framework)
         if parameter is not None and parameter.is_output_field:
             return True
     return False
+
+
+def _find_owner(quantity: Quantity, values: VersionValues) -> str:
+    """The component type whose attribute the quantity reads, past its step."""
+    if quantity.step is None:
+        return quantity.component_type
+    stepped = values.find_attribute(quantity.component_type, quantity.step)
+    if stepped is None or stepped.references is None:
+        return quantity.component_type
+    return stepped.references
+
+
+def _find_parameter(component_type: str, attribute: str, framework: str) -> ParameterType | None:
+    declared = get_framework_or_fallback(framework).find_component_type(component_type)
+    return None if declared is None else declared.find_parameter_type(attribute)
 
 
 def _calculate_cells(expression: Expression, values: VersionValues, framework: str) -> Cells:
@@ -212,13 +220,11 @@ def _is_read_by_step(measure: Measure, query: ValueQuery) -> bool:
 
 
 def _is_yes_no(key: str, component_types: Sequence[str], framework: str) -> bool:
-    found = get_framework_or_fallback(framework)
-    for component_type in component_types:
-        declared = found.find_component_type(component_type)
-        parameter = None if declared is None else declared.find_parameter_type(key)
-        if parameter is not None and parameter.value_type is ValueType.BOOL:
-            return True
-    return False
+    return any(
+        (parameter := _find_parameter(component_type, key, framework)) is not None
+        and parameter.value_type is ValueType.BOOL
+        for component_type in component_types
+    )
 
 
 def _list_component_types(measure: Measure, record: NetworkRecord) -> list[str]:
@@ -293,9 +299,13 @@ def _read_measure_groups(
         )
     )
     rows = table.groups
-    types = tuple(sorted({str(row.group[0]) for row in rows}))
+    types = (
+        tuple(sorted({str(row.group[0]) for row in rows}))
+        if selection is None
+        else (selection.component_type,)
+    )
     for key in keys:
-        _validate_key(key, types, values)
+        _validate_key(key, types, values, record.framework_name)
     if by_step:
         grid = np.asarray(
             [[np.nan if value is None else value for value in row.values or ()] for row in rows],
@@ -303,6 +313,19 @@ def _read_measure_groups(
         ).reshape(len(rows), timestep_count)
     else:
         grid = np.asarray([[row.total] for row in rows], dtype=np.float64).reshape(len(rows), 1)
+    key_values = {
+        key: [
+            _read_key_or_default(row.group[column], str(row.group[0]), key, record.framework_name)
+            for row in rows
+        ]
+        for column, key in enumerate(keys, start=1)
+    }
+    if selection is not None:
+        # The engine answers a selected component that holds no row, as a group with no value.
+        held = _list_selected_key_values(keys, selection, names, values)
+        grid = np.vstack([grid, np.full((len(held), grid.shape[1]), np.nan)])
+        for column, key in enumerate(keys):
+            key_values[key].extend(combination[column] for combination in held)
     weighting = OBJECTIVE_WEIGHTING if measure.unit == CURRENCY else values.energy_weighting_name
     cells = Cells(
         grid,
@@ -314,17 +337,25 @@ def _read_measure_groups(
         if by_step
         else None,
     )
-    key_values = {
-        key: tuple(
-            _read_key_or_default(row.group[column], str(row.group[0]), key, record.framework_name)
-            for row in rows
-        )
-        for column, key in enumerate(keys, start=1)
-    }
     groups = build_grouped_values(cells, key_values, query)
     if measure.is_over_time and not by_step:
         groups = groups._replace(time=ReducedTime(0, timestep_count, OverTime.SUM, None))
     return groups, types
+
+
+def _list_selected_key_values(
+    keys: Sequence[str], selection: Selection, names: Sequence[str], values: VersionValues
+) -> list[tuple[str | None, ...]]:
+    """Each distinct combination of key values the selected components hold."""
+    columns = [
+        names
+        if key == COMPONENT_KEY
+        else [selection.component_type] * len(names)
+        if key == COMPONENT_TYPE_KEY
+        else values.read_references(selection.component_type, key, names)
+        for key in keys
+    ]
+    return list(dict.fromkeys(zip(*columns, strict=True))) if keys else [()]
 
 
 def _read_key_or_default(
@@ -333,8 +364,7 @@ def _read_key_or_default(
     """Storage reads a key a component leaves unset as null; the engine reads its default."""
     if held is not None or key in (COMPONENT_KEY, COMPONENT_TYPE_KEY):
         return held
-    declared = get_framework_or_fallback(framework).find_component_type(component_type)
-    parameter = None if declared is None else declared.find_parameter_type(key)
+    parameter = _find_parameter(component_type, key, framework)
     return None if parameter is None or parameter.default is None else str(parameter.default)
 
 
@@ -346,14 +376,18 @@ def _calculate_cell_count(
     steps = len(record.timesteps)
     total = 0
     by_selection: dict[int, int] = {}
+    in_mean = {
+        id(inner)
+        for call in iterate_calls(expression)
+        if call.function == "mean" and call.over != COMPONENTS
+        for inner in iterate_calls(call.arguments[0])
+    }
     for call in iterate_calls(expression):
         measure = find_measure(call.function) or find_built_in(call.function)
         if measure is None or not measure.is_per_component:
             continue
-        if measure.grids_read is not None:
-            width = steps * measure.grids_read
-        else:
-            width = steps if measure.is_over_time else 1
+        grids = (measure.grids_read_in_mean if id(call) in in_mean else None) or measure.grids_read
+        width = steps * grids if grids is not None else steps if measure.is_over_time else 1
         if call.arguments:
             by_selection[id(call.arguments[0])] = width
         else:
@@ -372,7 +406,9 @@ def _is_over_time(quantity: Quantity, values: VersionValues) -> bool:
     return facts is not None and facts.is_over_time
 
 
-def _build_key_values(key: str, cells: Cells, values: VersionValues) -> tuple[str | None, ...]:
+def _build_key_values(
+    key: str, cells: Cells, values: VersionValues, framework: str
+) -> tuple[str | None, ...]:
     if cells.components is None:
         raise InvalidValueQueryError("group_by", "the formula has no components to group")
     if key == COMPONENT_KEY:
@@ -380,7 +416,7 @@ def _build_key_values(key: str, cells: Cells, values: VersionValues) -> tuple[st
     if key == COMPONENT_TYPE_KEY:
         return cells.component_types
     types = tuple(dict.fromkeys(cells.component_types))
-    _validate_key(key, types, values)
+    _validate_key(key, types, values, framework)
     held: list[str | None] = [None] * len(cells.components)
     for component_type in types:
         rows = [row for row, kind in enumerate(cells.component_types) if kind == component_type]
@@ -392,27 +428,26 @@ def _build_key_values(key: str, cells: Cells, values: VersionValues) -> tuple[st
     return tuple(held)
 
 
-def _validate_key(key: str, component_types: Sequence[str], values: VersionValues) -> None:
+def _validate_key(
+    key: str, component_types: Sequence[str], values: VersionValues, framework: str
+) -> None:
     if key in (COMPONENT_KEY, COMPONENT_TYPE_KEY):
         return
     for component_type in component_types:
         facts = values.find_attribute(component_type, key)
-        if facts is None or facts.is_over_time:
+        parameter = _find_parameter(component_type, key, framework)
+        is_text = parameter is None or parameter.value_type in (ValueType.STRING, ValueType.BOOL)
+        if facts is None or facts.is_over_time or not is_text:
             raise InvalidValueQueryError(
-                "group_by", f"{component_type} components hold no {key!r} as one value"
+                "group_by", f"{component_type} components hold no {key!r} as one text value"
             )
 
 
-def _find_unit(expression: Expression, framework: str) -> str | None:
+def _find_unit(expression: Expression, values: VersionValues, framework: str) -> str | None:
     measure = _find_measure_call(expression)
     if measure is not None:
         return measure.get_unit(framework)
-    if not isinstance(expression, Quantity) or expression.step is not None:
+    if not isinstance(expression, Quantity):
         return None
-    component_type = get_framework_or_fallback(framework).find_component_type(
-        expression.component_type
-    )
-    if component_type is None:
-        return None
-    parameter = component_type.find_parameter_type(expression.attribute)
+    parameter = _find_parameter(_find_owner(expression, values), expression.attribute, framework)
     return None if parameter is None else parameter.unit

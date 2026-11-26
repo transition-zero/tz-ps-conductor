@@ -228,9 +228,9 @@ These are not part of the epic's text; they record what building `values:query` 
 - **Only a formula's values are reduced.** The start-up and shut-down costs the engine
   carries apart for a mean of `opex` (`Cells.once`) are left out, so a mean over time of
   `opex` through this route differs from the derived value `mean(opex(…))`.
-- **A capacity is a variable, so it reads as a result.** `Generator.p_nom` answers 409
-  `network-not-solved` before a solve, because the engine reads `p_nom_opt` for it. An
-  input chart of capacity before a solve needs a change to the engine, which this part
-  does not make.
+- **Before a solve a capacity reads its input.** `Generator.p_nom` answers the input
+  capacity with `results_run_id` null: the version's results are hidden from the engine,
+  which would otherwise read `p_nom_opt`. A measure, or an attribute only a solve writes
+  such as `Generator.p`, answers 409 `network-not-solved`.
 - **A measure inside a larger formula is still read per component.** At the 2019 size
   that read runs out of DuckDB memory, so such a formula is usable only with a selection.

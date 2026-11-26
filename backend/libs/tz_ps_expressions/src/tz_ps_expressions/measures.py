@@ -48,6 +48,8 @@ class Measure:
     grids_read: int | None = None
     """How many grids of one value per component and timestep working it out reads, where
     that is not one grid of the measure itself."""
+    grids_read_in_mean: int | None = None
+    """As ``grids_read``, inside a mean over time, where that reads more."""
 
     def get_unit(self, framework: str) -> str:
         return self.framework_units.get(framework.strip().lower(), self.unit)
@@ -128,7 +130,7 @@ MEASURES = (
         frozenset({PYPSA, CALLIOPE}),
         framework_units={CALLIOPE: COST},
         # A mean of opex also reads each start-up and shut-down, and its cost.
-        grids_read=5,
+        grids_read_in_mean=5,
     ),
     Measure(
         "start_up_opex",

@@ -638,3 +638,53 @@ def test_a_time_option_the_query_cannot_use_answers_validation_failed(
     # Assert
     problem = _assert_problem(response, 422, "validation-failed")
     assert [error["location"] for error in problem["errors"]] == [location]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [pytest.param({"group_by": ["component"]}, id="by-component"), pytest.param({}, id="no-keys")],
+)
+def test_a_measure_answers_the_components_it_holds_no_value_for_as_the_engine_does(
+    client: TestClient, solved: str, body: dict[str, Any]
+) -> None:
+    # Act
+    measure = _answer(client, {"expression": "optimal_capacity(Load)", **body})
+    engine = _answer(client, {"expression": "optimal_capacity(Load) * 1", **body})
+
+    # Assert
+    assert measure["keys"] == engine["keys"]
+    assert measure["series"] == engine["series"]
+    assert measure["component_types"] == engine["component_types"]
+
+
+def test_opex_outside_a_mean_is_counted_as_one_grid(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", generators * snapshots)
+
+    # Act
+    response = _query(client, {"expression": "opex(Generator) * 1"})
+
+    # Assert
+    assert response.status_code == 200, response.text
+
+
+def test_a_numeric_attribute_is_not_a_key(inputs: TestClient) -> None:
+    # Act
+    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["capital_cost"]})
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == ["body.group_by"]
+
+
+def test_a_reference_through_a_step_answers_the_unit_of_the_attribute_it_reaches(
+    inputs: TestClient,
+) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": "Generator.bus.v_nom"})
+
+    # Assert
+    assert answer["unit"] == "kV"
