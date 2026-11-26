@@ -16,6 +16,7 @@ import {
 	stackedColumnDefinition,
 	stackedLineDefinition,
 } from "@/components/chart/renderer-tanstack-definitions";
+import { timeLabels } from "@/components/chart/time";
 import type {
 	ChartPanelProps,
 	ChartType,
@@ -155,7 +156,7 @@ export function ChartPanel({
 			entries,
 			labels:
 				positions.kind === "time"
-					? positions.snapshots.map((snapshot) => snapshot.label)
+					? timeLabels(i18n, positions.snapshots)
 					: positions.names,
 			unit,
 			yRange,

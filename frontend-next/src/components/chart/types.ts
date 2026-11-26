@@ -10,7 +10,7 @@ export type ChartType =
 	| "stacked-line"
 	| "pie";
 
-/** One legend entry. `values` holds what is at or above zero, `negative` what is below it. */
+/** One legend entry; its `label` is its identity, unique across the chart's entries and facets. `values` holds what is at or above zero, `negative` what is below it. */
 export interface ChartEntry {
 	label: string;
 	colour: string;
@@ -31,6 +31,7 @@ export interface ChartWindow {
 	length: number;
 }
 
+/** `title` is its identity, unique across the chart's facets. */
 export interface ChartFacet {
 	title: string;
 	entries: readonly ChartEntry[];

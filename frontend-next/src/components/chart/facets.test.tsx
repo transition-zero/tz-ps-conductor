@@ -91,7 +91,7 @@ function readouts() {
 
 function readoutTitles() {
 	return readouts().map(
-		(readout) => within(readout).queryByText(/^2011-/)?.textContent,
+		(readout) => within(readout).queryByText(/ 2011, /)?.textContent,
 	);
 }
 
@@ -327,14 +327,14 @@ test("a panel whose entries are all hidden still hovers and takes the arrow keys
 	fireEvent.pointerMove(panel("South"), { clientX: centre(3), clientY: Y });
 
 	// Assert
-	expect(readoutTitles()).toEqual(Array(2).fill("2011-01-01 03:00"));
+	expect(readoutTitles()).toEqual(Array(2).fill("1 Jan 2011, 03:00"));
 
 	// Act
 	panel("South").focus();
 	await user.keyboard("{ArrowRight}");
 
 	// Assert
-	expect(readoutTitles()).toEqual(Array(2).fill("2011-01-01 04:00"));
+	expect(readoutTitles()).toEqual(Array(2).fill("1 Jan 2011, 04:00"));
 });
 
 test("a readout in a panel lists only the rows that fit, then Total and how many more", () => {
@@ -373,14 +373,14 @@ test("hovering one panel shows a readout on every panel at that position, and ar
 	fireEvent.pointerMove(panel("South"), { clientX: centre(3), clientY: Y });
 
 	// Assert
-	expect(readoutTitles()).toEqual(Array(3).fill("2011-01-01 03:00"));
+	expect(readoutTitles()).toEqual(Array(3).fill("1 Jan 2011, 03:00"));
 
 	// Act
 	panel("East").focus();
 	await user.keyboard("{ArrowRight}");
 
 	// Assert
-	expect(readoutTitles()).toEqual(Array(3).fill("2011-01-01 04:00"));
+	expect(readoutTitles()).toEqual(Array(3).fill("1 Jan 2011, 04:00"));
 });
 
 test("a drag on any panel sets the window on every panel", () => {

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { formatValue } from "@/components/chart/format";
 import { useChartStore } from "@/components/chart/store";
+import { timeLabel } from "@/components/chart/time";
 import type { ChartEntry, ChartPositions } from "@/components/chart/types";
 
 const MAX_ROWS = 10;
@@ -33,7 +34,7 @@ export function ChartReadout({
 		hovered === null
 			? undefined
 			: positions.kind === "time"
-				? positions.snapshots[hovered]?.label
+				? timeLabel(i18n, positions.snapshots, hovered)
 				: positions.names[hovered];
 
 	const rows = entries

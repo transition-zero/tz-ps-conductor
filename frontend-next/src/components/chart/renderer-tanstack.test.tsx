@@ -134,6 +134,20 @@ test("a column chart draws a net value below zero under the axis", () => {
 	expect((third?.y ?? 0) + (third?.height ?? 0)).toBeCloseTo(zero);
 });
 
+test("a column chart draws an entry given only values below zero", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		entries: [{ ...STORAGE, values: [], negative: [-500, -800, -100] }],
+	});
+
+	// Assert
+	const zero = zeroLine(container);
+	const columns = rectsOf(container, STORAGE.colour);
+	expect(columns).toHaveLength(3);
+	for (const column of columns) expect(column.y).toBeCloseTo(zero);
+});
+
 test("a stacked column chart stacks values below zero under the axis", () => {
 	// Act
 	const { container } = renderPanel({
@@ -548,7 +562,7 @@ test.each(["line", "area", "stacked-area", "stacked-line"])(
 
 		// Assert
 		const last = [...plot(container).querySelectorAll("text")].find(
-			(text) => text.textContent === "2013-01-01 23:00",
+			(text) => text.textContent === "1 Jan 2013, 23:00",
 		);
 		expect(Number(last?.getAttribute("x"))).toBeLessThan(600 - 12 - 20);
 	},

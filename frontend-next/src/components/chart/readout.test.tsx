@@ -1,3 +1,4 @@
+import axe from "axe-core";
 import { expect, test } from "vitest";
 import { ChartReadout } from "@/components/chart/readout";
 import { ChartStoreContext, createChartStore } from "@/components/chart/store";
@@ -34,4 +35,29 @@ test("a readout capped at ten rows keeps its + N more line within its room", () 
 	const readout = screen.getByRole("status");
 	expect(within(readout).getAllByRole("listitem")).toHaveLength(9);
 	expect(within(readout).getByText("+ 2 more")).toBeInTheDocument();
+});
+
+test("a hovered readout has no accessibility violations", async () => {
+	// Arrange
+	const store = createChartStore();
+	store.getState().hover(0);
+
+	// Act
+	const { container } = render(
+		<ChartStoreContext value={store}>
+			<ChartReadout
+				entries={ELEVEN}
+				positions={{
+					kind: "time",
+					snapshots: [{ index: 0, label: "2011-01-01" }],
+				}}
+				unit="MW"
+				total
+			/>
+		</ChartStoreContext>,
+	);
+
+	// Assert
+	expect(screen.getByText("1 Jan 2011")).toBeInTheDocument();
+	expect((await axe.run(container)).violations).toEqual([]);
 });
