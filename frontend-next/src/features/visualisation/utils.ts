@@ -222,8 +222,9 @@ export function chartView(
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
 ): ChartView {
 	const overTime = settings.x === "time";
-	const along = overTime ? undefined : answer.keys[0];
-	const rest = overTime ? answer.keys : answer.keys.slice(1);
+	// Over time or with no x axis, every key is a colour or a panel.
+	const along = overTime || settings.x === "" ? undefined : answer.keys[0];
+	const rest = along ? answer.keys.slice(1) : answer.keys;
 	const colourKey = settings.colour === null ? undefined : rest[0];
 	const facetKey =
 		settings.facet === null ? undefined : rest[colourKey ? 1 : 0];

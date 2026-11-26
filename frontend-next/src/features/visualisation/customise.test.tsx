@@ -1376,3 +1376,66 @@ test("the header names a statistic's own type before its answer arrives", async 
 	expect(within(changed).getByRole("banner")).toHaveTextContent("Lines");
 	await act(async () => release());
 });
+
+test("a chart with no x axis colours by its first key rather than laying it along the axis", async () => {
+	// Arrange
+	const expression = "sum(Generator.p_nom, over=components)";
+	respond = (body) =>
+		body.expression === expression
+			? {
+					...answer(body),
+					keys: [
+						{
+							by: "carrier",
+							values: ["gas", "wind"],
+							total: 2,
+							has_other: false,
+						},
+					],
+					series: [
+						{ groups: [0], values: [5], negative: null },
+						{ groups: [1], values: [7], negative: null },
+					],
+				}
+			: answer(body);
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: DEFAULT_CHARTS.map((chart) =>
+						chart.id === "installed-capacity"
+							? {
+									...chart,
+									value: {
+										id: "statistic:Total",
+										name: "Total",
+										expression,
+										unit: null,
+									},
+									x: "",
+									colour: "carrier",
+								}
+							: chart,
+					),
+				},
+			},
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card("Total, coloured by carrier");
+	await waitFor(() =>
+		expect(sent(expression)).toContainEqual(
+			expect.objectContaining({ group_by: ["carrier"] }),
+		),
+	);
+	expect(
+		await within(chart).findByRole("button", { name: "wind", pressed: true }),
+	).toBeTruthy();
+	expect(
+		within(chart).getByRole("button", { name: "gas", pressed: true }),
+	).toBeTruthy();
+});
