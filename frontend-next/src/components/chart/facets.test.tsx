@@ -195,6 +195,28 @@ test("bars over groups share a range that holds each row's stack", () => {
 	expect(top).toBeGreaterThanOrEqual(13);
 });
 
+test("a short panel's shared axis keeps its data in most of the plot", () => {
+	// Arrange
+	const mixed: ChartEntry = {
+		...WIND,
+		values: WIND.values.map(() => 12_000),
+		negative: WIND.values.map(() => -1500),
+	};
+
+	// Act
+	renderFacets({
+		type: "stacked-column",
+		entries: [mixed],
+		facets: { panels: [{ title: "North", entries: [mixed] }], total: 1 },
+	});
+
+	// Assert
+	const labels = [
+		...panel("North").querySelectorAll('[data-ts-key^="y-tick-label"]'),
+	].map((text) => text.textContent);
+	expect(labels).toEqual(["-5k", "0", "5k", "10k", "15k"]);
+});
+
 test("bar facets with different label widths share one value axis", () => {
 	// Arrange
 	const groups = { kind: "groups", names: ["A", "B"] } as const;

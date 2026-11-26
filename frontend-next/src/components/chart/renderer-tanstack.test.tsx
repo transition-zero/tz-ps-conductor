@@ -408,6 +408,7 @@ test("a given y range is drawn as given", () => {
 	const values = tickTexts(container)
 		.map(Number)
 		.filter((value) => value > 0);
+	expect(values.length).toBeGreaterThan(0);
 	expect(Math.min(...values)).toBeGreaterThanOrEqual(103);
 	expect(Math.max(...values)).toBeLessThanOrEqual(209);
 });
