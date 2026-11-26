@@ -727,6 +727,11 @@ This assumes that milestone 5 records the workflow on each workflow run.
   - a rename leaves the row on the old name. The list reads the name through the alias
     that a rename records (`warehouse.py:768-776`). A deleted network leaves its row, and
     a read of it answers `NetworkNotFoundError`.
+  - the row's `saved_at` is taken after the warehouse write answers, so a rename that lands
+    between the write and the row reads as earlier than the save and does not apply to it.
+    The list then answers that one save under the name it had before the rename. This window
+    is accepted: it is as long as one row write, and the version's own creation time, which
+    would close it, is not on the warehouse's write result.
 - **Option C: read the outputs of each `save` step.** A `save` step answers the
   `NetworkRef` that it saved (`steps.py:145-161`, milestone 1 stack, #1169). Consequences:
   no new table. It misses each save by `save_step_output`, and it ends when the cache

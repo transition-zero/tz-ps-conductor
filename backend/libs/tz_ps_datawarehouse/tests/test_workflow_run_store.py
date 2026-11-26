@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import (
+    SavedProjectSpan,
     SavedStepOutputFilter,
     WorkflowRunAlreadyExistsError,
     WorkflowRunFilter,
@@ -775,6 +776,54 @@ def test_a_save_that_answers_another_version_moves_the_row_to_it(
 
     # Assert
     assert store.list_saved_step_outputs() == [again]
+
+
+def test_a_save_is_listed_only_under_the_project_of_its_own_run(
+    store: WorkflowRunStore,
+) -> None:
+    """Two projects can run a workflow of one name, and each project's list answers its own
+    saves alone."""
+    # Arrange
+    _end_run(store)
+    _end_run(store, "run-elsewhere")
+    here = _build_save("solve", "data-centre-160")
+    elsewhere = _build_save("solve", "data-centre-160", run_id="run-elsewhere").model_copy(
+        update={"project": "Other"}
+    )
+    store.record_saved_step_output(here)
+    store.record_saved_step_output(elsewhere)
+
+    # Act
+    listed = [
+        store.list_saved_step_outputs(
+            SavedStepOutputFilter(project=project, workflow_name="grid-price-sweep")
+        )
+        for project in ("Demo", "Other")
+    ]
+
+    # Assert
+    assert listed == [[here], [elsewhere]]
+
+
+def test_a_span_keeps_the_saves_of_its_project_inside_its_window(
+    store: WorkflowRunStore,
+) -> None:
+    """A project that took its name in a rename holds only the saves written after it: the
+    earlier ones belong to whatever project held that name then."""
+    # Arrange
+    _end_run(store)
+    early = _build_save("early", "data-centre-160")
+    late = _build_save("late", "data-centre-180").model_copy(update={"saved_at": _ENDED})
+    store.record_saved_step_output(early)
+    store.record_saved_step_output(late)
+
+    # Act
+    listed = store.list_saved_step_outputs(
+        SavedStepOutputFilter(spans=(SavedProjectSpan(project="Demo", saved_from=_ENDED),))
+    )
+
+    # Assert
+    assert listed == [late]
 
 
 def test_a_save_of_a_run_that_nobody_created_is_refused(store: WorkflowRunStore) -> None:
