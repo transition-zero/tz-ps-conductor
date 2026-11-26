@@ -5,6 +5,10 @@ import {
 	getListAllNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import {
+	getGetFrameworkResponseMock,
+	getListFrameworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -88,10 +92,12 @@ const rowNames = () =>
 		.sort(byAria("aria-rowindex"))
 		.map((row) => row.getAttribute("row-id"));
 
-const clickHeader = (name: string) =>
+// AG Grid builds its header cells after the grid's own element, so a query for one
+// waits.
+const clickHeader = async (name: string) =>
 	userEvent.click(
 		within(
-			screen.getByRole("columnheader", { name: new RegExp(`^${name}`) }),
+			await screen.findByRole("columnheader", { name: new RegExp(`^${name}`) }),
 		).getByText(name),
 	);
 
@@ -156,9 +162,11 @@ test("clicking Name orders every network A to Z from page 1, and Buses does not 
 	);
 	expect(requests.at(-1)?.get("sort")).toBe("name");
 	expect(requests.at(-1)?.get("offset")).toBe("0");
-	expect(screen.getByRole("columnheader", { name: /^Name/ })).toHaveAttribute(
-		"aria-sort",
-		"ascending",
+	await waitFor(() =>
+		expect(screen.getByRole("columnheader", { name: /^Name/ })).toHaveAttribute(
+			"aria-sort",
+			"ascending",
+		),
 	);
 
 	const asked = requests.length;
@@ -201,7 +209,7 @@ test("Updated shows newest first with no sort, then oldest, then the default aga
 	const { router } = await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByRole("grid", { name: "Networks" });
 	expect(
-		screen.getByRole("columnheader", { name: /^Updated/ }),
+		await screen.findByRole("columnheader", { name: /^Updated/ }),
 	).toHaveAttribute("aria-sort", "descending");
 
 	// Act
@@ -308,7 +316,7 @@ test("a search that matches nothing says so under the table's header, and keeps 
 	expect(await screen.findByText("No networks found")).toBeVisible();
 	expect(screen.getByText("Try a different name.")).toBeVisible();
 	expect(
-		screen.getByRole("columnheader", { name: /^Name/ }),
+		await screen.findByRole("columnheader", { name: /^Name/ }),
 	).toBeInTheDocument();
 	expect(
 		screen.getByRole("searchbox", { name: "Search networks" }),
@@ -940,16 +948,21 @@ test("the Copy a network picker still opens after a bulk delete", async () => {
 			networks = networks.filter((n) => n.name !== params.name);
 		}),
 	);
+	server.use(
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
+	);
 	await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByText("1–50 of 120");
 	const openPicker = async () => {
 		await userEvent.click(
-			screen.getByRole("button", { name: "More ways to make a network" }),
+			screen.getByRole("button", { name: "More ways to create a network" }),
 		);
 		await userEvent.click(
 			await screen.findByRole("menuitem", { name: "Copy a network…" }),
 		);
-		return screen.findByRole("dialog", { name: "Copy a network" });
+		return screen.findByRole("dialog", { name: "New network" });
 	};
 	const picker = await openPicker();
 	await within(picker).findByText("n001");

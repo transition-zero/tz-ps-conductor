@@ -1229,6 +1229,13 @@ def _refuse(*args: object, **kwargs: object) -> None:
 _unlink = Path.unlink
 
 
+# Only a document: filelock unlinks files of its own while it takes a lock.
+def _refuse_a_document(path: Path, missing_ok: bool = False) -> None:
+    if path.suffix == ".json":
+        _refuse()
+    _unlink(path, missing_ok=missing_ok)
+
+
 def _refuse_the_project_record(path: Path, missing_ok: bool = False) -> None:
     if path.name == "project.json":
         _refuse()
@@ -1238,7 +1245,7 @@ def _refuse_the_project_record(path: Path, missing_ok: bool = False) -> None:
 _WHERE_A_RENAME_CAN_STOP: dict[str, tuple[object, str, Callable[..., None]]] = {
     "after its intent": (_json_rename, "move_network", _refuse),
     "before a network's mtime is put back": (os, "utime", _refuse),
-    "before the old document is removed": (Path, "unlink", _refuse),
+    "before the old document is removed": (Path, "unlink", _refuse_a_document),
     "after its networks": (JsonProjectWarehouse, "_move_project_record", _refuse),
     "before the old project record is removed": (Path, "unlink", _refuse_the_project_record),
     "after the project": (_json_rename, "add_alias", _refuse),

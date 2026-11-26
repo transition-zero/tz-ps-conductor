@@ -11,9 +11,11 @@ import {
 import {
 	type DataGridEditorProps,
 	editorPortalClass,
+	enterMove,
 } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
 import {
+	keptAs,
 	referenceRowsQueryOptions,
 	referenceTargets,
 	resetLabel,
@@ -21,6 +23,7 @@ import {
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { cn } from "@/lib/utils";
 import {
 	Combobox,
 	ComboboxContent,
@@ -43,6 +46,7 @@ export function ReferenceEditor({
 	close,
 	cell,
 	typed,
+	hidden,
 }: DataGridEditorProps<DraftRow>) {
 	const { t, i18n } = useLingui();
 	const { project, name, framework, tokens, fields, edit } = useEditScope();
@@ -161,7 +165,7 @@ export function ReferenceEditor({
 					event.stopPropagation();
 					clearing.current.settled = true;
 					edit(row, field.name, first.name);
-					close();
+					close(enterMove(event), keptAs(field.name, first.name));
 					return;
 				}
 				// Base UI would close the popup on an Enter that picks nothing, then, once it
@@ -208,14 +212,19 @@ export function ReferenceEditor({
 				}}
 				itemToStringLabel={(each) => each.label}
 				isItemEqualToValue={(a, b) => a.name === b.name}
-				onValueChange={(choice) => {
+				onValueChange={(choice, { event }) => {
 					if (choice === null) {
 						clearing.current.pending = true;
 						return;
 					}
 					clearing.current.settled = true;
 					edit(row, field.name, choice.name);
-					close();
+					close(
+						event instanceof KeyboardEvent && event.key === "Enter"
+							? enterMove(event)
+							: undefined,
+						keptAs(field.name, choice.name),
+					);
 				}}
 			>
 				<FirstMatch into={firstMatch} />
@@ -226,7 +235,9 @@ export function ReferenceEditor({
 					placeholder={t`Find a name…`}
 					className="h-8 w-full"
 				/>
-				<ComboboxContent className={editorPortalClass}>
+				<ComboboxContent
+					className={cn(editorPortalClass, hidden && "invisible")}
+				>
 					{failed.length > 0 && (
 						<ReadFailed
 							error={failed[0]?.error}

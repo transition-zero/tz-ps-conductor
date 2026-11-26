@@ -45,6 +45,36 @@ function renderGraph() {
 	);
 }
 
+test("a title that opens a panel is a button that cuts a long title", async () => {
+	// Arrange
+	const opened: string[] = [];
+	const items: FlowItem[] = [
+		{
+			kind: "box",
+			id: "load",
+			label: "Load (load)",
+			title: "Load",
+			aside: "load",
+			onOpen: () => opened.push("load"),
+		},
+	];
+	renderWithQuery(
+		<ThemeProvider>
+			<FlowGraph label="raise-gas" items={items} />
+		</ThemeProvider>,
+	);
+	const node = screen.getByRole("group", { name: "Load (load)" });
+	const title = within(node).getByRole("button", { name: "Load" });
+
+	// Act
+	await userEvent.click(title);
+
+	// Assert
+	expect(opened).toEqual(["load"]);
+	// The button is the block box, so the ellipsis belongs on it.
+	expect(title).toHaveClass("truncate");
+});
+
 test("a node shows its title, its aside and its lines", () => {
 	// Arrange
 	renderGraph();

@@ -570,6 +570,29 @@ test("Full view fills the window under a bar naming the map, and Esc closes it",
 	expect(mapDouble.mounts).toBe(mounts);
 });
 
+test("in Full view a file dragged over the window shows no overlay, and a drop does nothing", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const dataTransfer = {
+		types: ["Files"],
+		files: [new File(["x"], "grid.nc")],
+		items: [{ webkitGetAsEntry: () => ({ isDirectory: false }) }],
+	};
+
+	// Act
+	fireEvent.dragEnter(document.body, { dataTransfer });
+	fireEvent.drop(document.body, { dataTransfer });
+
+	// Assert
+	expect(screen.queryByText("Drop to import a network")).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
 test("the map's icon buttons name themselves in a tooltip, inside Full view too", async () => {
 	// Arrange
 	serveMap(AURELIA);

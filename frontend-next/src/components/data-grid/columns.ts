@@ -1,6 +1,7 @@
 import type { CellClassParams, ColDef, ColGroupDef } from "ag-grid-community";
 import type { CustomCellRendererProps } from "ag-grid-react";
 import type { ComponentType, ReactNode } from "react";
+import { cellControl } from "@/components/data-grid/cell-control";
 import { onCellItself } from "@/components/data-grid/cell-range";
 import type { GridEditionName } from "@/components/data-grid/edition";
 import {
@@ -28,6 +29,7 @@ type EditionNeutralKeys =
 	| "pinned"
 	| "hide"
 	| "flex"
+	| "initialFlex"
 	| "width"
 	| "initialWidth"
 	| "minWidth"
@@ -66,6 +68,9 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	// Delete or Backspace on the cell, not editing; true when it handled the key. A grid
 	// with `cellRange` takes those keys first, so it never runs there.
 	onClear?: (row: TRow) => boolean;
+	// Enter or a double-click on the cell, other than on a control inside it. A click or
+	// Enter on the cell never runs the grid's `onRowOpen`.
+	onOpen?: (row: TRow) => void;
 };
 
 // A band of the CSS colour `band` along the foot of the group's header; `muted` draws
@@ -172,6 +177,7 @@ export function toColDef<TRow>(
 		editor,
 		onSpace,
 		onClear,
+		onOpen: _onOpen,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,
@@ -203,6 +209,16 @@ export function toColDef<TRow>(
 					suppressKeyboardEvent: ({ editing, event, data }) => {
 						// The editor commits on Enter itself; the grid would only close it.
 						if (editing) return editor !== undefined && event.key === "Enter";
+						// Enter on a cell that holds a control reaches the control (`DataGrid`'s
+						// onCellKeyDown), and does not also open the editor.
+						if (
+							editor !== undefined &&
+							event.key === "Enter" &&
+							event.target instanceof Element &&
+							onCellItself(event.target) &&
+							cellControl(event.target) !== undefined
+						)
+							return true;
 						const handler =
 							event.key === " "
 								? onSpace

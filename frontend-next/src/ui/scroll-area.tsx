@@ -4,12 +4,14 @@ import { cn } from "@/lib/utils";
 function ScrollArea({
 	className,
 	viewportClassName,
+	viewportRef,
 	children,
 	orientation = "vertical",
 	...props
 }: ScrollAreaPrimitive.Root.Props & {
 	orientation?: ScrollAreaPrimitive.Scrollbar.Props["orientation"];
 	viewportClassName?: string;
+	viewportRef?: React.Ref<HTMLDivElement>;
 }) {
 	return (
 		<ScrollAreaPrimitive.Root
@@ -18,6 +20,7 @@ function ScrollArea({
 			{...props}
 		>
 			<ScrollAreaPrimitive.Viewport
+				ref={viewportRef}
 				data-slot="scroll-area-viewport"
 				className={cn(
 					"size-full rounded-[inherit] [--scroll-fade-reveal:--spacing(6)] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
@@ -25,7 +28,12 @@ function ScrollArea({
 					viewportClassName,
 				)}
 			>
-				<ScrollAreaPrimitive.Content>{children}</ScrollAreaPrimitive.Content>
+				{/* Base UI's inline min-width: fit-content stops truncate working in a vertical area. */}
+				<ScrollAreaPrimitive.Content
+					style={orientation === "horizontal" ? undefined : { minWidth: 0 }}
+				>
+					{children}
+				</ScrollAreaPrimitive.Content>
 			</ScrollAreaPrimitive.Viewport>
 			<ScrollBar orientation={orientation} />
 			<ScrollAreaPrimitive.Corner />
