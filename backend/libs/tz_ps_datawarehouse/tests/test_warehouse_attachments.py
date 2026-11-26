@@ -6,6 +6,7 @@ import pytest
 from tz_ps_datawarehouse import (
     AttachmentsTooLargeError,
     ConstraintsChange,
+    StepSave,
     StorageConfig,
     TimestepsChange,
     Warehouse,
@@ -13,6 +14,7 @@ from tz_ps_datawarehouse import (
     build_warehouse,
 )
 from tz_ps_models import (
+    AuthoringStep,
     CustomConstraint,
     NetworkKey,
     NetworkModel,
@@ -57,6 +59,60 @@ def test_a_project_rename_keeps_the_attachments(tmp_path: Path, kind: WarehouseK
     assert dict(warehouse.networks.get_version(renamed).network.attachments) == ATTACHMENTS
     reopened = _build(tmp_path, WarehouseKind.NON_VERSIONED)
     assert dict(reopened.networks.get_version(renamed).network.attachments) == ATTACHMENTS
+
+
+def test_a_network_rename_keeps_the_attachments(tmp_path: Path, kind: WarehouseKind) -> None:
+    # Arrange
+    warehouse = _build(tmp_path, kind)
+    _save_with_attachments(warehouse)
+
+    # Act
+    warehouse.networks.rename(KEY, "renamed")
+
+    # Assert
+    renamed = NetworkKey(project=KEY.project, name="renamed")
+    assert dict(warehouse.networks.get_version(renamed).network.attachments) == ATTACHMENTS
+    reopened = _build(tmp_path, WarehouseKind.NON_VERSIONED)
+    assert dict(reopened.networks.get_version(renamed).network.attachments) == ATTACHMENTS
+
+
+def test_a_step_save_writes_the_step_networks_attachments(
+    tmp_path: Path, kind: WarehouseKind
+) -> None:
+    # Arrange
+    warehouse = _build(tmp_path, kind)
+    _save_with_attachments(warehouse)
+    held = warehouse.networks.get_version(KEY)
+    network = held.network
+    changed = {"stub/blob.bin": b"changed by the step"}
+    network.attachments = changed
+    step = AuthoringStep(workflow_run_id="run", step_key="save")
+
+    # Act
+    warehouse.networks.update(
+        KEY,
+        StepSave(network, step),
+        "a step's save",
+        parent_version_id=held.version.version_id,
+    )
+
+    # Assert
+    assert dict(warehouse.networks.get_version(KEY).network.attachments) == changed
+
+
+def test_a_git_publish_that_keeps_the_attachments_keeps_the_mirror_directory(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    warehouse = _build(tmp_path, WarehouseKind.GIT)
+    _save_with_attachments(warehouse)
+    held = sorted((tmp_path / "projects").rglob("attachments-*"))
+
+    # Act
+    warehouse.networks.update(KEY, TimestepsChange((0,)), "a change that holds no model")
+
+    # Assert
+    assert sorted((tmp_path / "projects").rglob("attachments-*")) == held
 
 
 _CONTENT_FORMS = {

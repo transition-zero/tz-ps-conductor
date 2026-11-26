@@ -662,8 +662,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> str | None:
         """A whole model's attachments go to a fresh directory; every other form keeps the
         directory the record already names."""
-        if isinstance(new.content, NetworkModel):
-            attachments = new.content.attachments
+        network = new.whole_network
+        if network is not None:
+            attachments = network.attachments
             validate_attachments_within_cap(
                 new.key,
                 attachments,
