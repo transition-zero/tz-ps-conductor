@@ -27,15 +27,28 @@ class WorkflowRunFilter(BaseModel):
     is_latest_of_each_workflow: bool = False
 
 
+class SavedProjectSpan(BaseModel):
+    """The saves that a run of ``project`` wrote at or after ``saved_from`` and before
+    ``saved_before``. A bound left None is open."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    saved_from: datetime | None = None
+    saved_before: datetime | None = None
+
+
 class SavedStepOutputFilter(BaseModel):
     """Each field given narrows the saves to those that match it; a field left None narrows
-    nothing."""
+    nothing. ``spans`` keeps the saves inside any one of them, so an empty tuple keeps none;
+    it names the project of the run, as ``project`` does, under each name a rename gave it."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     workflow_run_id: str | None = None
     project: str | None = None
     workflow_name: str | None = None
+    spans: tuple[SavedProjectSpan, ...] | None = None
 
 
 class WorkflowRunStore(Protocol):

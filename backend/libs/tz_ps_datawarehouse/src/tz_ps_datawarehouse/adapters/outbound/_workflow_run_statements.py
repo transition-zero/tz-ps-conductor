@@ -18,6 +18,7 @@ from sqlalchemy import (
     case,
     delete,
     exists,
+    false,
     func,
     literal,
     or_,
@@ -38,7 +39,11 @@ from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     serialize_steps,
     serialize_values,
 )
-from tz_ps_datawarehouse.workflow_run_store import SavedStepOutputFilter, WorkflowRunFilter
+from tz_ps_datawarehouse.workflow_run_store import (
+    SavedProjectSpan,
+    SavedStepOutputFilter,
+    WorkflowRunFilter,
+)
 
 _LIVE_STATUSES: Final = (WorkflowRunStatus.QUEUED.value, WorkflowRunStatus.RUNNING.value)
 
@@ -252,7 +257,20 @@ class WorkflowRunStatements:
             self._saves.c.workflow_name: filter.workflow_name,
         }
         # A field left None is skipped, not compared: `== None` renders as IS NULL.
-        return [column == value for column, value in named.items() if value is not None]
+        columns = [column == value for column, value in named.items() if value is not None]
+        if filter.spans is not None:
+            inside = (self._build_columns_inside_span(span) for span in filter.spans)
+            columns.append(or_(false(), *inside))
+        return columns
+
+    def _build_columns_inside_span(self, span: SavedProjectSpan) -> ColumnElement[bool]:
+        saves = self._saves
+        columns = [saves.c.project == span.project]
+        if span.saved_from is not None:
+            columns.append(saves.c.saved_at >= self._serialize_time(span.saved_from))
+        if span.saved_before is not None:
+            columns.append(saves.c.saved_at < self._serialize_time(span.saved_before))
+        return and_(*columns)
 
     def _build_save_row(self, saved: SavedStepOutput) -> dict[str, object]:
         return {
