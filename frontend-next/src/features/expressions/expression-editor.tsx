@@ -54,6 +54,7 @@ const PAIRS: Record<string, string> = { "(": ")", "[": "]", '"': '"' };
 const STEPPED_OVER = new Set([")", "]", '"']);
 const WORD = /[\p{L}\p{N}_]/u;
 const WORDS = /^[\p{L}\p{N}_]*/u;
+const SPACED_WORDS = /^[\p{L}\p{N}_ ]*/u;
 
 // The overlay repeats the textarea's box, so its text lands on the characters it colours.
 const BOX =
@@ -80,7 +81,7 @@ export function ExpressionEditor({
 	label,
 	attribute,
 	required = false,
-	value,
+	value: given,
 	onChange,
 	onBlur,
 }: {
@@ -95,6 +96,8 @@ export function ExpressionEditor({
 	onBlur?: () => void;
 }) {
 	const { t } = useLingui();
+	// A textarea holds and counts its text with LF line endings alone.
+	const value = given.replaceAll("\r\n", "\n");
 	const id = useId();
 	const listId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
@@ -102,7 +105,8 @@ export function ExpressionEditor({
 	const [cursor, setCursor] = useState(value.length);
 	const [open, setOpen] = useState(false);
 	const [focused, setFocused] = useState(false);
-	const [selected, setSelected] = useState(0);
+	// The offer chosen by its text, so it stays chosen as offers arrive around it.
+	const [chosen, setChosen] = useState<string | undefined>(undefined);
 	const { framework } = network;
 	const example = EXAMPLES[framework.toLowerCase()]?.[mode];
 
@@ -123,7 +127,7 @@ export function ExpressionEditor({
 		[t],
 	);
 	const offers = useMemo(
-		() => offersOf(completion, { ...sources, mode, words }),
+		() => offersOf(decoded(completion), { ...sources, mode, words }),
 		[completion, sources, mode, words],
 	);
 	const paired = useMemo(
@@ -131,7 +135,10 @@ export function ExpressionEditor({
 		[focused, value, cursor],
 	);
 	const showing = completion !== undefined && offers.length > 0;
-	const active = Math.min(selected, offers.length - 1);
+	const active = Math.max(
+		0,
+		offers.findIndex(({ text }) => text === chosen),
+	);
 
 	useEffect(() => {
 		if (showing) {
@@ -187,6 +194,15 @@ export function ExpressionEditor({
 		) {
 			return false;
 		}
+		const quoted = quotedAt(value, at);
+		if (quoted !== undefined) {
+			// Inside a quoted value a bracket is text; only the closing quote steps over.
+			if (event.key !== '"' || !quoted.closingAt) return false;
+			event.preventDefault();
+			area.setSelectionRange(at + 1, at + 1);
+			setCursor(at + 1);
+			return true;
+		}
 		if (STEPPED_OVER.has(event.key) && value[at] === event.key) {
 			event.preventDefault();
 			area.setSelectionRange(at + 1, at + 1);
@@ -212,7 +228,7 @@ export function ExpressionEditor({
 		);
 		pendingCursor.current = at + 1;
 		setCursor(at + 1);
-		setSelected(0);
+		setChosen(undefined);
 		setOpen(true);
 		return true;
 	};
@@ -224,7 +240,7 @@ export function ExpressionEditor({
 		if ((event.ctrlKey || event.altKey) && event.code === "Space") {
 			event.preventDefault();
 			setCursor(event.currentTarget.selectionStart);
-			setSelected(0);
+			setChosen(undefined);
 			setOpen(true);
 			return;
 		}
@@ -239,7 +255,7 @@ export function ExpressionEditor({
 		if ((event.key === "ArrowDown" || event.key === "ArrowUp") && plain) {
 			event.preventDefault();
 			const step = event.key === "ArrowDown" ? 1 : -1;
-			setSelected((active + step + offers.length) % offers.length);
+			setChosen(offers[(active + step + offers.length) % offers.length]?.text);
 		} else if (
 			event.key === "Enter" ||
 			(event.key === "Tab" && !event.shiftKey)
@@ -308,7 +324,7 @@ export function ExpressionEditor({
 					value={value}
 					onChange={(event) => {
 						setCursor(event.target.selectionStart);
-						setSelected(0);
+						setChosen(undefined);
 						setOpen(true);
 						onChange(event.target.value);
 					}}
@@ -464,7 +480,8 @@ function accepted(
 			const closer = text.indexOf("]", from);
 			const end =
 				closer < 0
-					? from + (WORDS.exec(text.slice(from))?.[0].length ?? 0)
+					? from +
+						(SPACED_WORDS.exec(text.slice(from))?.[0].trimEnd().length ?? 0)
 					: closer;
 			const head = accept(text.slice(0, end), from, held, offer.text);
 			return { text: head.text + text.slice(end), cursor: head.cursor };
@@ -477,6 +494,33 @@ function accepted(
 		return { ...next, cursor: next.cursor + 1 };
 	}
 	return accept(text, cursor, completion, offer.insert ?? offer.text);
+}
+
+// A quoted value's typed prefix as the value it spells, so an escape still matches.
+function decoded(completion: Completion | undefined): Completion | undefined {
+	if (completion?.kind !== "value" || completion.quote === undefined) {
+		return completion;
+	}
+	return { ...completion, typed: completion.typed.replace(/\\(.)/gu, "$1") };
+}
+
+// The quoted value the caret is inside, if any, and whether it sits on its closing quote.
+function quotedAt(
+	text: string,
+	cursor: number,
+): { closingAt: boolean } | undefined {
+	const at = [...text.slice(0, cursor)].length;
+	const token = tokenStream(text)
+		.getTokens()
+		.find(
+			({ type, start, stop }) =>
+				(type === ExpressionParser.STRING && start < at && at <= stop) ||
+				(type === ExpressionParser.OPEN_STRING && start < at),
+		);
+	if (token === undefined) return undefined;
+	return {
+		closingAt: token.type === ExpressionParser.STRING && at === token.stop,
+	};
 }
 
 function inOpenString(text: string, cursor: number): boolean {
