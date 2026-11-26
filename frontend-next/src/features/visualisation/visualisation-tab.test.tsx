@@ -2721,7 +2721,7 @@ test("a version whose every chart reads results still says how many are hidden",
 	expect(screen.getByRole("button", { name: "Add chart" })).toBeInTheDocument();
 });
 
-test("Show all on a bar chart grows it a row at a time, and scrolls it inside the card past 560px", async () => {
+test("Show all on a bar chart grows it a row at a time, and scrolls it inside the card past 560px under a value axis that stays in view", async () => {
 	// Arrange
 	const buses = Array.from({ length: 40 }, (_, index) => `bus ${index}`);
 	useChartLists.setState({
@@ -2757,6 +2757,9 @@ test("Show all on a bar chart grows it a row at a time, and scrolls it inside th
 	expect(chart.querySelector('[data-slot="chart-scroll"]')).toHaveStyle({
 		maxHeight: "560px",
 	});
+	const axis = chart.querySelector('[data-slot="chart-pinned-axis"]');
+	expect(axis).toHaveClass("sticky");
+	expect(axis).toHaveTextContent("0");
 });
 
 test("a card title the header cuts off shows in full on hover, and takes the keyboard's focus", async () => {
@@ -2778,6 +2781,19 @@ test("a card title the header cuts off shows in full on hover, and takes the key
 
 	// Assert
 	expect(title).toHaveAttribute("tabindex", "0");
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Installed capacity by carrier"),
+	);
+	// Act
+	await user.unhover(title);
+	await waitFor(() =>
+		expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull(),
+	);
+	act(() => title.focus());
+
+	// Assert
 	await waitFor(() =>
 		expect(
 			document.querySelector("[data-slot=tooltip-content]"),

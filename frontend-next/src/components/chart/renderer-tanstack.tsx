@@ -84,6 +84,7 @@ export function ChartPanel({
 	yRange,
 	yTicks,
 	labelRoom,
+	pinAxis = false,
 	width,
 	height = HEIGHT,
 	hovered = null,
@@ -162,11 +163,22 @@ export function ChartPanel({
 			yRange,
 			yTicks,
 			labelRoom,
+			pinAxis,
 			formatTick: (value, step) => formatTick(i18n, value, step),
 			formatValue: (value) => formatValue(i18n, value),
 			cursor,
 		}),
-		[entries, positions, unit, yRange, yTicks, labelRoom, i18n, cursor],
+		[
+			entries,
+			positions,
+			unit,
+			yRange,
+			yTicks,
+			labelRoom,
+			pinAxis,
+			i18n,
+			cursor,
+		],
 	);
 	const overTime = positions.kind === "time";
 	const { chart, total } = useMemo(
@@ -186,13 +198,10 @@ export function ChartPanel({
 	);
 	const anchor = readoutAnchor(scene, hovered, horizontal, readoutHeight);
 	// A key that moves past what a scrolling card shows brings the position into view.
+	const keyed = useRef(false);
 	useEffect(() => {
-		const readout = readoutRef.current;
-		if (
-			hovered !== null &&
-			readout?.parentElement?.contains(document.activeElement)
-		)
-			readout.scrollIntoView?.({ block: "nearest" });
+		if (hovered !== null && keyed.current)
+			readoutRef.current?.scrollIntoView?.({ block: "nearest" });
 	}, [hovered]);
 	const dots =
 		CROSSHAIR_TYPES.has(type) && hovered !== null
@@ -200,8 +209,42 @@ export function ChartPanel({
 			: [];
 
 	return (
-		<div className="relative text-muted-foreground text-xs" style={{ width }}>
+		<div
+			className="relative text-muted-foreground text-xs"
+			style={{ width }}
+			onKeyDownCapture={() => {
+				keyed.current = true;
+			}}
+			onPointerMoveCapture={() => {
+				keyed.current = false;
+			}}
+		>
 			{chart}
+			{pinAxis && scene && (
+				<div
+					aria-hidden
+					data-slot="chart-pinned-axis"
+					className="sticky bottom-0 z-10 h-10 bg-card"
+				>
+					{scene.scales.x?.ticks.map((tick) => (
+						<span
+							key={tick.position}
+							className="absolute top-1 -translate-x-1/2 tabular-nums"
+							style={{ left: tick.position }}
+						>
+							{tick.label}
+						</span>
+					))}
+					{unit && (
+						<span
+							className="absolute bottom-1 -translate-x-1/2 font-medium"
+							style={{ left: scene.chart.x + scene.chart.width / 2 }}
+						>
+							{unit}
+						</span>
+					)}
+				</div>
+			)}
 			{type === "pie" ? (
 				<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
 					<span className="font-semibold text-base text-foreground">

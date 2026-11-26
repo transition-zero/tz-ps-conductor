@@ -35,6 +35,8 @@ export interface PanelInput {
 	yRange?: readonly [number, number];
 	yTicks?: readonly number[];
 	labelRoom?: readonly [number, number];
+	/** Leaves the value axis's labels to the caller, which pins them under a scrolling plot. */
+	pinAxis?: boolean;
 	formatTick: (value: number, step?: number) => string;
 	formatValue: (value: number) => string;
 	cursor: ChartCursorController<number, number>;
@@ -332,6 +334,12 @@ function labelRoomOf(
 	return [room(true), room(false)];
 }
 
+const PINNED_BOTTOM = 4;
+
+function pinnedAxis(axis: ReturnType<typeof valueAxis>) {
+	return { ...axis, axis: { ...axis.axis, tickLabels: { opacity: 0 } } };
+}
+
 export function barDefinition(input: PanelInput) {
 	const rows = signedRows(input);
 	const { above, below, totals } = barTotals(rows, input.labels);
@@ -359,14 +367,20 @@ export function barDefinition(input: PanelInput) {
 			}),
 		],
 		scales: {
-			x: valueAxis(input, extent, input.unit ?? undefined),
+			x: input.pinAxis
+				? pinnedAxis(valueAxis(input, extent))
+				: valueAxis(input, extent, input.unit ?? undefined),
 			y: {
 				scale: scaleBand<number>().domain(positionsOf(input)).padding(0.25),
 				// A label below zero prints left of its bar, where the group names are.
 				axis: positionAxis(input, TICK_PADDING + left),
 			},
 		},
-		margin: { top: MARGIN.top, right: Math.max(MARGIN.right, right) },
+		margin: {
+			top: MARGIN.top,
+			right: Math.max(MARGIN.right, right),
+			...(input.pinAxis && { bottom: PINNED_BOTTOM }),
+		},
 		...interaction(input, "y"),
 	});
 }

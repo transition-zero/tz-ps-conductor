@@ -1,5 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+	type CSSProperties,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import { formatValue } from "@/components/chart/format";
 import { ChartLegend } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
@@ -260,6 +267,11 @@ function ChartLayout({
 			yTicks,
 			labelRoom,
 			height,
+			pinAxis:
+				!facets &&
+				type === "bar" &&
+				positions.kind === "groups" &&
+				(height ?? HEIGHT) > HEIGHT,
 		};
 		const readout = (
 			<ChartReadout
@@ -343,7 +355,8 @@ function ChartLayout({
 				<ScrollArea
 					data-slot="chart-scroll"
 					className="flex min-h-0 flex-col"
-					style={{ maxHeight }}
+					// The pinned value axis sits at the bottom, which a fade would hide.
+					style={{ maxHeight, "--scroll-fade-b-size": "0px" } as CSSProperties}
 				>
 					{draw(drawn[0], 0)}
 				</ScrollArea>

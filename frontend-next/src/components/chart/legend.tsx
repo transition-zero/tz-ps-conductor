@@ -28,6 +28,7 @@ export const ChartLegend = memo(function ChartLegend({
 	const highlight = useChartStore((state) => state.highlight);
 	const focused = useRef<string | null>(null);
 	const pressing = useRef(false);
+	const pointed = useRef<string | null>(null);
 	const sorted = useMemo(
 		() =>
 			entries
@@ -84,8 +85,15 @@ export const ChartLegend = memo(function ChartLegend({
 								if (isOnly(entry.label)) showAll();
 								else only(entry.label, labels);
 							}}
-							onPointerEnter={() => highlight(entry.label)}
-							onPointerLeave={() => highlight(focused.current)}
+							onPointerEnter={() => {
+								pointed.current = entry.label;
+								highlight(entry.label);
+							}}
+							onPointerLeave={() => {
+								pointed.current = null;
+								pressing.current = false;
+								highlight(focused.current);
+							}}
 							// A click focuses the entry too; only a keyboard's focus holds the dimming.
 							onPointerDown={() => {
 								pressing.current = true;
@@ -100,7 +108,7 @@ export const ChartLegend = memo(function ChartLegend({
 							}}
 							onBlur={() => {
 								focused.current = null;
-								highlight(null);
+								highlight(pointed.current);
 							}}
 						>
 							<span

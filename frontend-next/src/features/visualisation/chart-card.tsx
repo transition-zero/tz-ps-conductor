@@ -6,6 +6,7 @@ import type {
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	type CSSProperties,
 	type ReactNode,
 	useCallback,
 	useEffect,
@@ -656,7 +657,12 @@ function ChartCardFullView({
 						{t`Exit full view`}
 					</DialogClose>
 				</div>
-				<ScrollArea ref={setArea} className="min-h-0 flex-1 px-2 pb-2">
+				<ScrollArea
+					ref={setArea}
+					className="min-h-0 flex-1 px-2 pb-2"
+					// A bar chart's pinned value axis sits at the bottom, which a fade would hide.
+					style={{ "--scroll-fade-b-size": "0px" } as CSSProperties}
+				>
 					<ChartCard {...props} fullHeight={height} />
 				</ScrollArea>
 			</DialogContent>

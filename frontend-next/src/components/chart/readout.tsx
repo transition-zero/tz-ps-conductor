@@ -77,7 +77,12 @@ export function ChartReadout({
 							<li key={entry.label} className="flex items-center gap-2">
 								<span
 									className="size-2 shrink-0 rounded-full"
-									style={{ backgroundColor: entry.colour }}
+									style={{
+										backgroundColor:
+											(hovered === null
+												? undefined
+												: entry.colours?.[hovered]) ?? entry.colour,
+									}}
 								/>
 								<span className="flex-1 truncate">{entry.label}</span>
 								<span className="tabular-nums">{formatValue(i18n, value)}</span>

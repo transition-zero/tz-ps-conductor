@@ -754,7 +754,7 @@ test.each([
 	["column", CANVAS_BARS + 1, 1],
 	["stacked-column", CANVAS_BARS + 1, 1],
 ] as const)(
-	"a %s chart of %i bars paints them on %i canvases, its axes still SVG",
+	"a %s chart of %i bars paints them on a canvas (%i) or as SVG (0), its axes SVG either way",
 	(type, bars, canvases) => {
 		// Arrange
 		// jsdom has no 2D context; this one takes every call and reads back nothing.

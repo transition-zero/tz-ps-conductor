@@ -93,6 +93,8 @@ export interface ChartPanelProps extends PanelProps {
 	yTicks?: readonly number[];
 	/** Pixels a bar chart over groups leaves for its totals, left of zero and right. */
 	labelRoom?: readonly [number, number];
+	/** Draws a bar chart's value axis in a strip that stays in view while the plot scrolls. */
+	pinAxis?: boolean;
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	hovered?: number | null;
 	onHover?: (position: number | null) => void;

@@ -18,11 +18,13 @@ import {
 	WIND,
 	Y,
 } from "@/components/chart/testing";
+import { clipEvery } from "@/test/clipping";
 import {
 	fireEvent,
 	renderWithQuery as render,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 
@@ -594,4 +596,21 @@ test("axe finds nothing on facets with a readout on every panel", async () => {
 
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
+});
+
+test("a facet title its panel cuts off shows in full on hover", async () => {
+	// Arrange
+	clipEvery(HTMLSpanElement);
+	const user = userEvent.setup();
+	renderFacets();
+
+	// Act
+	await user.hover(screen.getByText("North", { selector: "span" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("North"),
+	);
 });

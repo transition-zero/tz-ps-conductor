@@ -762,15 +762,29 @@ test("a key that moves the readout scrolls it into view, and a pointer does not"
 	});
 	const user = userEvent.setup();
 	renderChart({ type: "column" });
+	plot().focus();
 	pointAt(COLUMN_CENTRES[1] ?? 0);
 	expect(scrolled).not.toHaveBeenCalled();
 
 	// Act
-	plot().focus();
 	await user.keyboard("{ArrowRight}");
 
 	// Assert
 	expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+});
+
+test("clicking one entry, then hovering and clicking another, keeps the others dimmed", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+	await user.click(legendEntry("Gas"));
+	await user.click(legendEntry("Gas"));
+
+	// Act
+	await user.click(legendEntry("Solar"));
+
+	// Assert
+	expect(rectsOf(dimmed(WIND.colour))).toHaveLength(3);
 });
 
 test("focusing the chart shows the first position, the arrow keys move the readout and Esc clears it", async () => {
