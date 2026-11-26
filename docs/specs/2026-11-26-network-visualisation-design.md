@@ -116,7 +116,7 @@ One popover anchored to the Customise button. Every change applies at once.
 | Time resolution | Automatic, As modelled, Daily, Weekly, Monthly where the window allows |
 | Chart type | Bar, Column, Stacked column, Pie, Line, Area, Stacked area, Stacked line |
 
-Every entry in the Value list is a formula underneath: picking Capacity on Generators sends `Generator.p_nom`. **Write a formula…** and **Edit formula** open a side panel with Name, Expression, Unit and Over time, checked as it is typed.
+Every entry in the Value list is a formula underneath: picking Capacity on Generators sends `Generator.p_nom`. **Write a formula…** and **Edit formula** open the expression editor under the Value list, in Customise, checked by the server as it is typed, with Apply and Cancel. A written formula is named by its expression and takes the unit the server answers; a reduction over time is written in the expression, as `mean(Generator.p, over=time)`.
 
 | | |
 | --- | --- |
