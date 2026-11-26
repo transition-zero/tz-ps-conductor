@@ -1670,6 +1670,10 @@ msgstr "Close inspector"
 msgid "Close table"
 msgstr "Close table"
 
+#: src/features/solve/logs-sheet.tsx
+msgid "Close the solver logs"
+msgstr "Close the solver logs"
+
 #: src/ui/toast.tsx
 msgid "Close toast"
 msgstr "Close toast"
@@ -2398,6 +2402,10 @@ msgstr "Draft discarded"
 msgid "Drag to resize · double-click to reset"
 msgstr "Drag to resize · double-click to reset"
 
+#: src/features/solve/logs-sheet.tsx
+msgid "Drag to resize, double-click to reset"
+msgstr "Drag to resize, double-click to reset"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Drop"
 msgstr "Drop"
@@ -2888,6 +2896,10 @@ msgstr "Hide advanced types"
 #: src/features/components/components-page.tsx
 msgid "Hide components list"
 msgstr "Hide components list"
+
+#: src/features/runs/run-controls.tsx
+msgid "Hide the solver log"
+msgstr "Hide the solver log"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -4401,6 +4413,10 @@ msgstr "Reset to default ({shown})"
 msgid "Resize table"
 msgstr "Resize table"
 
+#: src/features/solve/logs-sheet.tsx
+msgid "Resize the solver log"
+msgstr "Resize the solver log"
+
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
@@ -4627,6 +4643,10 @@ msgstr "Search failed. Keep typing to retry."
 msgid "Search log"
 msgstr "Search log"
 
+#: src/features/solve/solver-log.tsx
+msgid "Search logs"
+msgstr "Search logs"
+
 #: src/components/search-box.tsx
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/shell/crumbs.tsx
@@ -4837,6 +4857,10 @@ msgstr "Show the latest run"
 msgid "Show the run in progress"
 msgstr "Show the run in progress"
 
+#: src/features/runs/run-controls.tsx
+msgid "Show the solver log"
+msgstr "Show the solver log"
+
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"
 msgstr "Showing {shown} of {of}"
@@ -4949,6 +4973,10 @@ msgstr "Solve options:"
 msgid "Solve options: Defaults"
 msgstr "Solve options: Defaults"
 
+#: src/features/solve/logs-sheet.tsx
+msgid "Solve settings"
+msgstr "Solve settings"
+
 #: src/features/solve/run-outcome.tsx
 msgid "Solve time"
 msgstr "Solve time"
@@ -4972,6 +5000,10 @@ msgstr "Solver error"
 #: src/features/solve/solver-log.tsx
 msgid "Solver log"
 msgstr "Solver log"
+
+#: src/features/solve/logs-sheet.tsx
+msgid "Solver logs"
+msgstr "Solver logs"
 
 #: src/features/runs/use-failure-words.ts
 msgid "solver not provisioned"
@@ -5744,6 +5776,10 @@ msgstr "Try again."
 msgid "Try another file"
 msgstr "Try another file"
 
+#: src/features/solve/solver-log.tsx
+msgid "Turn off wrap"
+msgstr "Turn off wrap"
+
 #: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
 msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
@@ -5849,6 +5885,7 @@ msgstr "Use a length"
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/version-history.tsx
 #: src/features/runs/cancel-solve.tsx
+#: src/features/solve/logs-sheet.tsx
 #: src/features/solve/run-outcome.tsx
 msgid "v{0}"
 msgstr "v{0}"
@@ -6075,6 +6112,10 @@ msgstr "Workflow run"
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"
 msgstr "Workspace"
+
+#: src/features/solve/solver-log.tsx
+msgid "Wrap lines"
+msgstr "Wrap lines"
 
 #: src/features/components/import-dialog.tsx
 msgid "Write the file's values over {other} already in the table"

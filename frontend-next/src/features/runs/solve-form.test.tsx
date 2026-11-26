@@ -1063,7 +1063,7 @@ test("a run answered already failed is solved again under a new key", async () =
 	});
 	const dialog = await openSolve();
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-	await screen.findByRole("link", { name: "Failed" });
+	await screen.findByRole("button", { name: "Failed" });
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
 	);

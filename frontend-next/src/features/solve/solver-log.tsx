@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Run, RunLogLine } from "@tz-ps-conductor/sdk/generated/model";
-import { type Ref, useState } from "react";
+import { type ReactNode, type Ref, useState } from "react";
 import { writeClipboard } from "@/components/data-grid/clipboard";
 import { TooltipButton } from "@/components/tooltip-button";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
@@ -18,6 +18,7 @@ import {
 	CopyIcon,
 	DownloadIcon,
 	SearchIcon,
+	WrapTextIcon,
 	XIcon,
 } from "@/ui/icons";
 import {
@@ -59,9 +60,11 @@ function SolverLogMarker({ children }: { children: string }) {
 function SolverLogLine({
 	line,
 	started,
+	wrap,
 }: {
 	line: RunLogLine;
 	started: number;
+	wrap: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const seconds = Number.isNaN(started)
@@ -83,7 +86,10 @@ function SolverLogLine({
 			</span>
 			<span
 				className={cn(
-					"min-w-0 flex-1 wrap-anywhere whitespace-pre-wrap",
+					"min-w-0 flex-1",
+					wrap
+						? "wrap-anywhere whitespace-pre-wrap"
+						: "truncate whitespace-pre",
 					line.source === "conductor" && "italic",
 				)}
 			>
@@ -96,11 +102,17 @@ function SolverLogLine({
 export function SolverLog({
 	run,
 	ref,
+	variant = "card",
+	actions,
 }: {
 	run: Run;
 	ref?: Ref<HTMLDivElement>;
+	variant?: "card" | "sheet";
+	actions?: ReactNode;
 }) {
 	const { t, i18n } = useLingui();
+	const sheet = variant === "sheet";
+	const [wrap, setWrap] = useState(true);
 	const { lines, hidden, restartedAs, loaded, complete, failed, retry } =
 		useSolverLog(run.id);
 	const [level, setLevel] = useState<Level | "all">("all");
@@ -158,8 +170,17 @@ export function SolverLog({
 	const empty = emptyText();
 
 	return (
-		<div ref={ref} data-slot="run-log" className="flex flex-col gap-2">
-			<div className="flex flex-wrap items-center justify-between gap-2">
+		<div
+			ref={ref}
+			data-slot="run-log"
+			className={cn("flex flex-col", sheet ? "min-h-0 flex-1" : "gap-2")}
+		>
+			<div
+				className={cn(
+					"flex flex-wrap items-center justify-between gap-2",
+					sheet && "shrink-0 border-b px-3 py-2",
+				)}
+			>
 				<div className="flex items-center gap-3">
 					<ToggleGroup
 						aria-label={t`Level`}
@@ -183,6 +204,7 @@ export function SolverLog({
 					)}
 				</div>
 				<div className="flex items-center gap-1">
+					{actions}
 					<InputGroup variant="filled" className="me-1 h-9 w-60 rounded-md">
 						<InputGroupAddon className="ps-3 text-foreground-secondary">
 							<SearchIcon />
@@ -191,8 +213,8 @@ export function SolverLog({
 							type="search"
 							value={query}
 							onChange={(event) => setQuery(event.target.value)}
-							placeholder={t`Search log`}
-							aria-label={t`Search log`}
+							placeholder={sheet ? t`Search logs` : t`Search log`}
+							aria-label={sheet ? t`Search logs` : t`Search log`}
 							className="text-sm [&::-webkit-search-cancel-button]:hidden"
 						/>
 						{query !== "" && (
@@ -207,15 +229,28 @@ export function SolverLog({
 							</InputGroupAddon>
 						)}
 					</InputGroup>
-					<TooltipButton
-						label={t`Copy the log`}
-						variant="ghost"
-						size="icon"
-						disabled={visible.length === 0}
-						onClick={() => void copy()}
-					>
-						<CopyIcon />
-					</TooltipButton>
+					{sheet ? (
+						<TooltipButton
+							label={wrap ? t`Turn off wrap` : t`Wrap lines`}
+							variant="ghost"
+							size="icon"
+							aria-pressed={wrap}
+							className="aria-pressed:bg-accent aria-pressed:text-foreground"
+							onClick={() => setWrap(!wrap)}
+						>
+							<WrapTextIcon />
+						</TooltipButton>
+					) : (
+						<TooltipButton
+							label={t`Copy the log`}
+							variant="ghost"
+							size="icon"
+							disabled={visible.length === 0}
+							onClick={() => void copy()}
+						>
+							<CopyIcon />
+						</TooltipButton>
+					)}
 					<TooltipButton
 						label={t`Download the log`}
 						variant="ghost"
@@ -228,17 +263,27 @@ export function SolverLog({
 				</div>
 			</div>
 			{failed && lines.length > 0 && (
-				<div className="flex items-center gap-2 text-xs text-destructive">
+				<div
+					className={cn(
+						"flex items-center gap-2 text-xs text-destructive",
+						sheet && "px-5 pt-2",
+					)}
+				>
 					{t`Could not refresh the solver's output.`}
 					<Button variant="outline" size="xs" onClick={retry}>
 						{t`Try again`}
 					</Button>
 				</div>
 			)}
-			<div className="relative overflow-hidden rounded-md border bg-background">
+			<div
+				className={cn(
+					"relative overflow-hidden",
+					sheet ? "min-h-0 flex-1" : "rounded-md border bg-background",
+				)}
+			>
 				<ScrollArea
-					className="h-75"
-					viewportClassName="py-1.5"
+					className={sheet ? "h-full" : "h-75"}
+					viewportClassName={cn("py-1.5", sheet && "px-2")}
 					viewportRef={viewportRef}
 				>
 					{failed && lines.length === 0 ? (
@@ -280,6 +325,7 @@ export function SolverLog({
 											key={line.seq}
 											line={line}
 											started={started}
+											wrap={wrap}
 										/>
 									))}
 								</ol>
