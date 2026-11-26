@@ -20,7 +20,7 @@ import type { ChartPanelProps, ChartType } from "@/components/chart/types";
 
 const HEIGHT = 280;
 const READOUT_GAP = 12;
-// The readout card's own width, `w-60`.
+// The readout card's width where the plot has room for it.
 const READOUT_WIDTH = 240;
 const DOT_RADIUS = 3.5;
 export const CROSSHAIR_TYPES = new Set<ChartType>([
@@ -195,7 +195,7 @@ export function ChartPanel({
 					ref={readoutRef}
 					data-slot="chart-readout"
 					className="pointer-events-none absolute z-10"
-					style={anchor}
+					style={{ width: READOUT_WIDTH, ...anchor }}
 				>
 					{readout}
 				</div>
@@ -215,27 +215,23 @@ function readoutAnchor(
 	const scale = horizontal ? scales.y : scales.x;
 	if (!scale) return undefined;
 	const at = scale.map(hovered);
+	const width = Math.min(READOUT_WIDTH, chart.width);
 	if (horizontal) {
 		const end = chart.y + chart.height;
 		const below = at + READOUT_GAP;
 		const top = below + height <= end ? below : at - READOUT_GAP - height;
 		return {
-			left: Math.min(
-				chart.x + READOUT_GAP,
-				chart.x + chart.width - READOUT_WIDTH,
-			),
+			left: Math.min(chart.x + READOUT_GAP, chart.x + chart.width - width),
 			top: Math.max(chart.y, Math.min(top, end - height)),
+			width,
 		};
 	}
 	const side =
-		at + READOUT_GAP + READOUT_WIDTH > chart.x + chart.width
-			? at - READOUT_GAP - READOUT_WIDTH
+		at + READOUT_GAP + width > chart.x + chart.width
+			? at - READOUT_GAP - width
 			: at + READOUT_GAP;
-	const left = Math.max(
-		chart.x,
-		Math.min(side, chart.x + chart.width - READOUT_WIDTH),
-	);
-	return { left, top: chart.y };
+	const left = Math.max(chart.x, Math.min(side, chart.x + chart.width - width));
+	return { left, top: chart.y, width };
 }
 
 const isRow = (datum: unknown): datum is { entry: number; value: number } =>

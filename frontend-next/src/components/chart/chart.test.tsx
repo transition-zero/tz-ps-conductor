@@ -485,6 +485,33 @@ test("a flipped readout stays inside the plot", () => {
 	expect(Number.parseFloat(style?.left ?? "")).toBeGreaterThanOrEqual(48);
 });
 
+test("a readout in a plot narrower than the card takes the plot's width", () => {
+	// Arrange
+	stubPlotRect(200, HEIGHT);
+	render(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={[WIND, GAS]}
+			positions={HOURS}
+			unit="MW"
+			width={200}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Act
+	fireEvent.pointerMove(plot(), { clientX: 100, clientY: 120 });
+
+	// Assert
+	const style = screen.getByRole("status").parentElement?.style;
+	const left = Number.parseFloat(style?.left ?? "");
+	expect(left).toBeGreaterThanOrEqual(48);
+	expect(left + Number.parseFloat(style?.width ?? "")).toBeLessThanOrEqual(
+		200 - 12,
+	);
+});
+
 const REGIONS = {
 	kind: "groups",
 	names: ["North", "Midlands", "South"],
