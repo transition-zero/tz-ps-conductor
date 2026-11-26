@@ -25,6 +25,7 @@ import {
 } from "@/features/drafts/record";
 import {
 	type AxisFingerprint,
+	changedSeries,
 	type SeriesAddress,
 	type SeriesDraft,
 	writtenOverRemoval,
@@ -701,10 +702,14 @@ function whenLoaded(key: string, act: () => void): void {
 function change(
 	key: string,
 	apply: Change,
-	settle?: (outcome: WriteOutcome) => void,
-	reports?: boolean,
-	life?: string,
-	conflicted?: () => boolean,
+	{
+		settle,
+		reports,
+		life,
+		conflicted,
+	}: Pick<Operation, "settle" | "reports" | "conflicted"> & {
+		life?: string;
+	} = {},
 ): number | undefined {
 	let id: number | undefined;
 	whenLoaded(key, () => {
@@ -983,6 +988,57 @@ function keepingCreateIds<A extends unknown[]>(
 	};
 }
 
+// `to`, the edit of `from`, without each field it writes where the draft holds a series:
+// a replay over another tab's draft can meet a series the grid's guard never saw, and
+// the series would take the field's place at the save.
+function withoutWritesUnderSeries(
+	from: Draft,
+	to: Draft,
+	series: SeriesDraft | undefined,
+): Draft {
+	const held = new Set(
+		changedSeries(series).flatMap((each) =>
+			each.removed
+				? []
+				: [JSON.stringify([each.type, each.component, each.attribute])],
+		),
+	);
+	if (held.size === 0 || to === from) return to;
+	const was = new Map(from.entries.map((entry) => [keyOf(entry), entry]));
+	let changed = false;
+	const entries = to.entries.flatMap((entry): DraftEntry[] => {
+		if (entry.op !== "update") return [entry];
+		const before = was.get(keyOf(entry));
+		const kept = before?.op === "update" ? before : undefined;
+		const written = Object.keys(entry.patch).filter(
+			(field) =>
+				held.has(JSON.stringify([entry.type, entry.name, field])) &&
+				!(
+					kept !== undefined &&
+					Object.hasOwn(kept.patch, field) &&
+					sameValue(kept.patch[field], entry.patch[field])
+				),
+		);
+		if (written.length === 0) return [entry];
+		changed = true;
+		const patch = { ...entry.patch };
+		const fieldsBefore = { ...entry.before };
+		for (const field of written) {
+			if (kept !== undefined && Object.hasOwn(kept.patch, field)) {
+				patch[field] = kept.patch[field];
+				fieldsBefore[field] = kept.before[field];
+			} else {
+				delete patch[field];
+				delete fieldsBefore[field];
+			}
+		}
+		return Object.keys(patch).length === 0
+			? []
+			: [{ ...entry, patch, before: fieldsBefore }];
+	});
+	return changed ? { ...to, entries } : to;
+}
+
 // The life of the network's draft as this tab shows it: undefined while it has none.
 export function draftLife(
 	project: string,
@@ -1022,10 +1078,14 @@ export function updateDraft(
 			const part =
 				componentPart(current) ??
 				emptyDraft(current?.baseVersion ?? baseVersion);
-			const edited = replayed(part, life);
+			const edited = withoutWritesUnderSeries(
+				part,
+				replayed(part, life),
+				seriesPart(current),
+			);
 			return edited === part ? current : withComponents(current, edited);
 		},
-		settle,
+		{ settle },
 	);
 }
 
@@ -1060,15 +1120,18 @@ export function updateConstraints(
 				? current
 				: recordOf(componentPart(current), seriesPart(current), edited);
 		},
-		settle,
+		{ settle },
 	);
 }
 
-const sameAxis = (a?: AxisFingerprint, b?: AxisFingerprint) =>
-	a?.count === b?.count &&
-	a?.first === b?.first &&
-	a?.last === b?.last &&
-	a?.digest === b?.digest;
+// An axis not recorded, on the same version, is no conflict; two recorded must match.
+const axesAgree = (a?: AxisFingerprint, b?: AxisFingerprint) =>
+	a === undefined ||
+	b === undefined ||
+	(a.count === b.count &&
+		a.first === b.first &&
+		a.last === b.last &&
+		a.digest === b.digest);
 
 const createAt = (
 	record: DraftRecord | undefined,
@@ -1137,7 +1200,7 @@ export function updateSeries(
 				createId: createAt(current, address.type, address.component)?.id,
 			};
 			const at =
-				part.baseVersion === baseVersion && sameAxis(part.baseAxis, bound.axis)
+				part.baseVersion === baseVersion && axesAgree(part.baseAxis, bound.axis)
 					? targetIn(current)
 					: undefined;
 			conflicted = at === undefined;
@@ -1147,10 +1210,7 @@ export function updateSeries(
 				? current
 				: recordOf(componentPart(current), edited, constraintPart(current));
 		},
-		settle,
-		undefined,
-		undefined,
-		() => conflicted,
+		{ settle, conflicted: () => conflicted },
 	);
 }
 
@@ -1236,8 +1296,7 @@ export function clearSaved(
 			// change sent that it lacks was never taken back from it.
 			(current, held) =>
 				withoutSaved(current, saved, life === undefined || held === life),
-			resolve,
-			true,
+			{ settle: resolve, reports: true },
 		);
 	});
 }

@@ -785,10 +785,11 @@ function planSeries(
 	): SeriesItem => {
 		const { type, component: name } = item.key;
 		const entryKey = { type, name };
-		if (atVersion.series?.axis === "changed") {
+		// A removal holds no timestep, so another axis leaves it as it was.
+		if (!removed && atVersion.series?.axis === "changed") {
 			return { ...item, outcome: "dropped", dropped: "axis-changed" };
 		}
-		if (atVersion.series?.axis === "unverified") {
+		if (!removed && atVersion.series?.axis === "unverified") {
 			return { ...item, outcome: "dropped", dropped: "axis-unverified" };
 		}
 		if (created.has(entryId(entryKey))) {
@@ -798,8 +799,10 @@ function planSeries(
 		if (body === undefined) {
 			return { ...item, outcome: "dropped", dropped: "component-gone" };
 		}
-		if (removed && isSet(body, item.key.attribute)) {
-			return { ...item, outcome: "dropped", dropped: "scalar-at-target" };
+		if (removed) {
+			return isSet(body, item.key.attribute)
+				? { ...item, outcome: "dropped", dropped: "scalar-at-target" }
+				: { ...item, outcome: "carried", changed: "same" };
 		}
 		const changed = atVersion.series?.changed.get(seriesId(item.key));
 		return changed === false

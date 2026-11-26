@@ -160,6 +160,28 @@ test("a Re-apply leaves out a series removal where the target holds a scalar, wh
 	});
 });
 
+test("a Re-apply carries a series removal across a changed time axis, as a removal holds no timestep", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G0: true } } },
+	};
+
+	// Act
+	const rebase = planRebase(record, atV8("changed"));
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect(rebase.series).toEqual([
+		expect.objectContaining({ outcome: "carried" }),
+	]);
+	expect(next?.seriesRemoved).toEqual({
+		generators: { p_max_pu: { G0: true } },
+	});
+});
+
 test("a series edit to a component the target no longer holds is dropped as gone", () => {
 	// Act
 	const rebase = planRebase(RECORD, atV8("same"));

@@ -1738,11 +1738,13 @@ async function replayedOver(
 	theirs: object,
 	address: SeriesAddress,
 	edit: (part: SeriesDraft, at: SeriesAddress) => SeriesDraft,
+	mine: object = {},
 ) {
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
 		entries: [NEW_SOLAR],
 		series: {},
+		...mine,
 		stamp: "this tab",
 	});
 	await loadDraft("p", "n");
@@ -1842,6 +1844,10 @@ test("a series edit replayed over another tab's Re-apply onto another time axis 
 		},
 		P_MAX_PU_OF_NEW_SOLAR,
 		withCells({ "0": "0.5" }),
+		{
+			series: { generators: { p_max_pu: { g1: { "0": "0.1" } } } },
+			seriesBaseAxis: { count: 3, first: "a", last: "c", digest: "y" },
+		},
 	);
 
 	// Assert
@@ -2047,5 +2053,82 @@ test("a series edit the write's replay skipped settles as a conflict, though a r
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
 		baseVersion: "v8",
 		series: {},
+	});
+});
+
+test("a scalar write replayed over another tab's draft-only series at that cell is left out, and the rest of the write lands", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		stamp: "a",
+	});
+	await loadDraft("p", "n");
+	const theirs = { generators: { p_max_pu: { g1: new Float64Array([1, 2]) } } };
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		values: theirs,
+		stamp: "b",
+	});
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(
+			editField(draft, G1, "p_max_pu", 0.5, undefined),
+			G1,
+			"p_nom",
+			20,
+			undefined,
+		),
+	);
+	await draftsSettled();
+
+	// Assert
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as {
+		entries: { patch: object }[];
+		values: { generators: { p_max_pu: { g1: Float64Array } } };
+	};
+	expect(stored.entries).toEqual([
+		expect.objectContaining({ name: "g1", patch: { p_nom: 20 } }),
+	]);
+	expect(Array.from(stored.values.generators.p_max_pu.g1)).toEqual([1, 2]);
+});
+
+test("a series edit replayed over another tab's draft that dropped its series' axis, on the same version, still lands", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: { generators: { p_max_pu: { g2: { "0": "0.1" } } } },
+		seriesBaseAxis: { count: 2, first: "a", last: "b", digest: "x" },
+		stamp: "a",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+		stamp: "b",
+	});
+	const outcomes: string[] = [];
+
+	// Act
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G1,
+		withCells({ "0": "0.5" }),
+		(outcome) => outcomes.push(outcome),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(outcomes).toEqual(["stored"]);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		series: SERIES,
 	});
 });

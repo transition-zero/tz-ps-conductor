@@ -254,8 +254,9 @@ async function readSeriesAt(
 		heldNames.set(type, names);
 		return names;
 	};
-	for (const { type, attribute, component } of edited) {
+	for (const { type, attribute, component, removed } of edited) {
 		if (
+			removed ||
 			!held(type).has(component) ||
 			created.has(entryId({ type, name: component })) ||
 			deleted({ type, name: component }) !== undefined
