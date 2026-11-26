@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { formatValue } from "@/components/chart/format";
-import { useChartStore } from "@/components/chart/store";
+import { entryId, useChartStore } from "@/components/chart/store";
 import { timeLabel } from "@/components/chart/time";
 import type { ChartEntry, ChartPositions } from "@/components/chart/types";
 
@@ -76,7 +76,7 @@ export function ChartReadout({
 					<span className="font-medium text-sm">{title}</span>
 					<ul className="flex flex-col gap-1">
 						{rows.slice(0, maxRows).map(({ entry, value }) => (
-							<li key={entry.label} className="flex items-center gap-2">
+							<li key={entryId(entry)} className="flex items-center gap-2">
 								<span
 									className="size-2 shrink-0 rounded-full"
 									style={{

@@ -16,8 +16,7 @@ const finite = (value: number | undefined) =>
  */
 export function valueRange(
 	panels: readonly (readonly ChartEntry[])[],
-	stacked: boolean,
-	banded = false,
+	{ stacked, banded = false }: { stacked: boolean; banded?: boolean },
 ): readonly [number, number] | undefined {
 	let low = 0;
 	let high = 0;

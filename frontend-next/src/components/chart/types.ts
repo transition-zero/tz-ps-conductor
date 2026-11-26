@@ -11,11 +11,12 @@ export type ChartType =
 	| "pie";
 
 /**
- * One legend entry; its `label` is its identity, unique across the chart's entries and
- * facets. `values` holds what is at or above zero, `negative` what is below it. A value
+ * One legend entry; its `id`, or else its `label`, is its identity, unique across the
+ * chart's entries and facets, and keeps a hidden entry hidden when its label changes. `values` holds what is at or above zero, `negative` what is below it. A value
  * that is not finite leaves a gap in a line and no row in the readout.
  */
 export interface ChartEntry {
+	id?: string;
 	label: string;
 	colour: string;
 	/** A colour for each position, in place of `colour`. */

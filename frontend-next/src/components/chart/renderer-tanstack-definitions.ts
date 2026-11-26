@@ -448,6 +448,27 @@ function isolatedBands(bands: readonly BandRow[]) {
 	);
 }
 
+// A value with no value either side draws no line, so it takes a dot once the line's own
+// dots are off.
+function isolatedValues(rows: readonly Row[]) {
+	const drawn = (row: Row | undefined, entry: number) =>
+		row?.entry === entry && Number.isFinite(row.value);
+	return rows.flatMap((row, index) =>
+		drawn(row, row.entry) &&
+		!drawn(rows[index - 1], row.entry) &&
+		!drawn(rows[index + 1], row.entry)
+			? [
+					{
+						position: row.position,
+						series: `${row.series}:${row.position}`,
+						marker: row.value,
+						colour: row.colour,
+					},
+				]
+			: [],
+	);
+}
+
 export function lineDefinition(input: PanelInput) {
 	const rows = netRows(input);
 	const thinned = thinnedEach(rows, input.columns);
@@ -486,6 +507,13 @@ export function lineDefinition(input: PanelInput) {
 				thinned.filter((row) => !isDashed(row)),
 				false,
 			),
+			lineY(input.labels.length > MAX_DOTS ? isolatedValues(rows) : [], {
+				x: "position",
+				y: "marker",
+				z: "series",
+				stroke: (row) => row.colour,
+				points: true,
+			}),
 			crosshair({ y: false }),
 		],
 		scales: {

@@ -28,7 +28,9 @@ A reusable chart system for `frontend-next/`, in `src/components/chart/`. It tak
 Added for the series chart:
 
 - **`band`** on an entry: a line chart shades each position from its lower to its upper value behind the line, and counts both in the value axis. A position with no band either side draws as a rule from lower to upper.
-- **`dashed`** on an entry: a line chart draws its line dashed, under the solid lines, and its legend swatch as a dash. A value that is not finite leaves a gap in a line and no readout row.
+- **`dashed`** on an entry: a line chart draws its line dashed, under the solid lines, and its legend swatch as a dash.
+- **A value that is not finite** leaves a gap in a line and no readout row; a value with none either side draws as a dot.
+- **`id`** on an entry: its identity in place of its label, so a hidden entry stays hidden when its label changes.
 - **`onHover`** on `Chart`: the hovered position as an index into its positions, so a zoomed chart reports a position in the whole period.
 
 The card, its settings and its request are part 2.

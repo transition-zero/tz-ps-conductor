@@ -1,5 +1,5 @@
 import axe from "axe-core";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
 	Chart,
 	type ChartEntry,
@@ -359,6 +359,104 @@ test("a hidden dashed entry's swatch is as hollow as a hidden solid one's", asyn
 	// Assert
 	expect(swatchOf("Saved")?.className).toBe(swatchOf("Load")?.className);
 	expect(swatchOf("Saved")?.style.backgroundColor).toBe("transparent");
+});
+
+test("a lone value on a line of more than 48 positions draws a marker", () => {
+	// Arrange
+	const snapshots = Array.from({ length: 50 }, (_, index) => ({
+		index,
+		label: `2011-01-0${1 + Math.floor(index / 24)} ${String(index % 24).padStart(2, "0")}:00`,
+	}));
+
+	// Act
+	renderLine({
+		positions: { kind: "time", snapshots },
+		entries: [
+			{
+				...SAVED,
+				values: snapshots.map(({ index }) => (index === 20 ? 8 : Number.NaN)),
+			},
+		],
+	});
+
+	// Assert
+	expect(
+		plot().querySelectorAll(`circle[fill="${SAVED.colour}"]`),
+	).toHaveLength(1);
+});
+
+test("a dashed entry on a chart other than a line keeps a box swatch", () => {
+	// Act
+	renderLine({ type: "column", entries: [LOAD, { ...SAVED, dashed: true }] });
+
+	// Assert
+	expect(swatchOf("Saved")).not.toHaveStyle({ borderTopStyle: "dashed" });
+	expect(swatchOf("Saved")?.className).toBe(swatchOf("Load")?.className);
+});
+
+test("onHover reports null when the chart unmounts while hovered", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const onHover = vi.fn<(position: number | null) => void>();
+	const { unmount } = renderLine({ onHover });
+	plot().focus();
+	await user.keyboard("{ArrowRight}");
+	expect(onHover).toHaveBeenLastCalledWith(1);
+
+	// Act
+	unmount();
+
+	// Assert
+	expect(onHover).toHaveBeenLastCalledWith(null);
+});
+
+test("an entry's id keeps it hidden when its label changes", async () => {
+	// Arrange
+	const { rerender } = renderLine({
+		entries: [{ ...LOAD, id: "z1" }, SAVED],
+	});
+	await userEvent.click(screen.getByRole("button", { name: "Load" }));
+
+	// Act
+	rerender(
+		<Chart
+			type="line"
+			title="Dispatch"
+			entries={[{ ...LOAD, id: "z1", label: "Draft" }, SAVED]}
+			positions={HOURS}
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Draft" })).toHaveAttribute(
+		"aria-pressed",
+		"false",
+	);
+	expect(bandOf(LOAD.colour)).toBeNull();
+});
+
+test("entries with one label and different ids hide apart", async () => {
+	// Arrange
+	renderLine({
+		entries: [
+			{ ...LOAD, id: "a" },
+			{ ...SAVED, id: "b", label: "Load" },
+		],
+	});
+	const [first] = screen.getAllByRole("button", { name: "Load" });
+
+	// Act
+	await userEvent.click(first as HTMLElement);
+
+	// Assert
+	expect(
+		screen
+			.getAllByRole("button", { name: "Load" })
+			.map((button) => button.getAttribute("aria-pressed")),
+	).toEqual(["false", "true"]);
 });
 
 test("axe finds nothing on a line with a band and a dashed entry", async () => {

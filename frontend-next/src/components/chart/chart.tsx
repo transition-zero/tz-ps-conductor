@@ -23,6 +23,7 @@ import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
 	ChartStoreContext,
 	createChartStore,
+	entryId,
 	useChartStore,
 } from "@/components/chart/store";
 import {
@@ -150,7 +151,7 @@ function ChartLayout({
 			(facet) =>
 				facet.entries.reduce(
 					(rows, entry) =>
-						hidden.has(entry.label)
+						hidden.has(entryId(entry))
 							? rows
 							: rows +
 								(Math.min(end, entry.values.length) - start) *
@@ -166,7 +167,7 @@ function ChartLayout({
 		highlighted !== null &&
 		!hidden.has(highlighted) &&
 		!canvas &&
-		entries.some((entry) => entry.label === highlighted)
+		entries.some((entry) => entryId(entry) === highlighted)
 			? highlighted
 			: null;
 	const drawn = useMemo(
@@ -174,10 +175,10 @@ function ChartLayout({
 			panels.map((facet) => ({
 				title: facet.title,
 				entries: facet.entries
-					.filter((entry) => !hidden.has(entry.label))
+					.filter((entry) => !hidden.has(entryId(entry)))
 					.map((entry) => {
 						const dim = (colour: string) =>
-							lit === null || lit === entry.label
+							lit === null || lit === entryId(entry)
 								? colour
 								: `color-mix(in srgb, ${colour} ${DIMMED_SHARE}, transparent)`;
 						const sliced = snapshots ? sliceEntry(entry, start, end) : entry;
@@ -200,11 +201,19 @@ function ChartLayout({
 	);
 	const hoveredPosition = hovered === null ? null : start + hovered;
 	const reported = useRef<number | null>(null);
+	const latestOnHover = useRef(onHover);
 	useEffect(() => {
+		latestOnHover.current = onHover;
 		if (hoveredPosition === reported.current) return;
 		reported.current = hoveredPosition;
 		onHover?.(hoveredPosition);
 	}, [hoveredPosition, onHover]);
+	useEffect(
+		() => () => {
+			if (reported.current !== null) latestOnHover.current?.(null);
+		},
+		[],
+	);
 	// A bar chart over groups stacks its entries in each row.
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
@@ -237,8 +246,7 @@ function ChartLayout({
 			facets && shareY && !pie
 				? valueRange(
 						drawn.map((facet) => facet.entries),
-						stacked,
-						type === "line",
+						{ stacked, banded: type === "line" },
 					)
 				: undefined;
 		if (!range) return undefined;
@@ -359,17 +367,19 @@ function ChartLayout({
 	};
 
 	const legend =
-		(entries.length > 1 || entries.some((entry) => hidden.has(entry.label))) &&
+		(entries.length > 1 ||
+			entries.some((entry) => hidden.has(entryId(entry)))) &&
 		(pie ? (
 			<div className="@container w-full min-w-0 @lg/pie:w-auto @lg/pie:flex-1">
 				<ChartLegend
 					entries={legendEntries}
 					pie
 					maxHeight={panel.height ?? HEIGHT}
+					dashes={false}
 				/>
 			</div>
 		) : (
-			<ChartLegend entries={entries} pie={false} />
+			<ChartLegend entries={entries} pie={false} dashes={type === "line"} />
 		));
 
 	return (

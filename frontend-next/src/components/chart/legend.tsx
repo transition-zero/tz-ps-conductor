@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { memo, useId, useMemo, useRef } from "react";
-import { useChartStore } from "@/components/chart/store";
+import { entryId, useChartStore } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -16,11 +16,14 @@ export const ChartLegend = memo(function ChartLegend({
 	entries,
 	pie,
 	maxHeight,
+	dashes,
 }: {
 	entries: readonly ChartEntry[];
 	pie: boolean;
 	/** A pie's legend scrolls past this height; any other past three rows. */
 	maxHeight?: number;
+	/** Whether a dashed entry's swatch is a dash: true where its line is drawn dashed. */
+	dashes: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const shareId = useId();
@@ -42,16 +45,15 @@ export const ChartLegend = memo(function ChartLegend({
 				.sort((left, right) => right.total - left.total),
 		[entries],
 	);
-	const labels = useMemo(() => entries.map((entry) => entry.label), [entries]);
+	const ids = useMemo(() => entries.map(entryId), [entries]);
 	const pieTotal = sum(
 		sorted
-			.filter(({ entry }) => !hidden.has(entry.label))
+			.filter(({ entry }) => !hidden.has(entryId(entry)))
 			.map(({ total }) => Math.max(0, total)),
 	);
 
-	const isOnly = (label: string) =>
-		!hidden.has(label) &&
-		labels.every((other) => other === label || hidden.has(other));
+	const isOnly = (id: string) =>
+		!hidden.has(id) && ids.every((other) => other === id || hidden.has(other));
 
 	return (
 		<div className="flex min-h-0 flex-col">
@@ -67,11 +69,11 @@ export const ChartLegend = memo(function ChartLegend({
 					)}
 				>
 					{sorted.map(({ entry, total }, index) => {
-						const shown = !hidden.has(entry.label);
+						const shown = !hidden.has(entryId(entry));
 						const share = pie && shown && pieTotal > 0;
 						return (
 							<Button
-								key={entry.label}
+								key={entryId(entry)}
 								variant="ghost"
 								size="xs"
 								aria-pressed={shown}
@@ -81,17 +83,17 @@ export const ChartLegend = memo(function ChartLegend({
 									pie && "w-full min-w-0 justify-start",
 								)}
 								onClick={(event) =>
-									event.altKey ? only(entry.label, labels) : toggle(entry.label)
+									event.altKey ? only(entryId(entry), ids) : toggle(entryId(entry))
 								}
 								// A double click's two clicks have toggled the entry and back already.
 								onDoubleClick={(event) => {
 									if (event.altKey) return;
-									if (isOnly(entry.label)) showAll();
-									else only(entry.label, labels);
+									if (isOnly(entryId(entry))) showAll();
+									else only(entryId(entry), ids);
 								}}
 								onPointerEnter={() => {
-									pointed.current = entry.label;
-									highlight(entry.label);
+									pointed.current = entryId(entry);
+									highlight(entryId(entry));
 								}}
 								onPointerLeave={() => {
 									pointed.current = null;
@@ -107,17 +109,17 @@ export const ChartLegend = memo(function ChartLegend({
 								}}
 								onFocus={() => {
 									if (pressing.current) return;
-									focused.current = entry.label;
-									highlight(entry.label);
+									focused.current = entryId(entry);
+									highlight(entryId(entry));
 								}}
 								onBlur={() => {
 									focused.current = null;
 									highlight(pointed.current);
 								}}
 							>
-								{entry.dashed && shown ? (
+								{dashes && entry.dashed && shown ? (
 									<span
-										className="h-0 w-3 shrink-0"
+										className="h-0 w-2.5 shrink-0"
 										style={{
 											borderTopWidth: 2,
 											borderTopStyle: "dashed",
@@ -158,7 +160,7 @@ export const ChartLegend = memo(function ChartLegend({
 					})}
 				</div>
 			</ScrollArea>
-			{sorted.some(({ entry }) => hidden.has(entry.label)) && (
+			{sorted.some(({ entry }) => hidden.has(entryId(entry))) && (
 				<Button
 					variant="ghost"
 					size="xs"
