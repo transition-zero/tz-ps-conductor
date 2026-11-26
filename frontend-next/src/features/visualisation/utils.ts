@@ -422,18 +422,25 @@ export function availableCharts<T extends ChartSettings>(
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly string[],
 ): T[] {
-	const written = new Set(
-		descriptions.flatMap(({ fields }) =>
-			fields.filter(({ is_output }) => is_output).map(({ name }) => name),
-		),
-	);
-	return charts.filter(
-		({ result, value, x, colour, facet }) =>
+	// A grouping is the chart's own types' field, so only their outputs count.
+	const written = (types: readonly string[]) =>
+		new Set(
+			descriptions
+				.filter(({ component_type }) => types.includes(component_type))
+				.flatMap(({ fields }) =>
+					fields.filter(({ is_output }) => is_output).map(({ name }) => name),
+				),
+		);
+	return charts.filter(({ result, value, x, colour, facet, componentType }) => {
+		const read = value ? typesRead(value.expression) : [];
+		const outputs = written(read.length > 0 ? read : [componentType]);
+		return (
 			(solved ||
 				(!result &&
-					[x, colour, facet].every((key) => !written.has(key ?? "")))) &&
-			(value === null || readsKnown(value.expression, descriptions, measures)),
-	);
+					[x, colour, facet].every((key) => !outputs.has(key ?? "")))) &&
+			(value === null || readsKnown(value.expression, descriptions, measures))
+		);
+	});
 }
 
 const OPTIONS = [

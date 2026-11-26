@@ -5330,6 +5330,10 @@ msgstr "These now hold a series, which the panel does not edit: {names}. Put bac
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
 
+#: src/features/visualisation/use-chart-lists.ts
+msgid "This browser did not save the change to the chart."
+msgstr "This browser did not save the change to the chart."
+
 #: src/features/drafts/move-on-rename.ts
 msgid "This browser would not move your draft of {network} to {to}."
 msgstr "This browser would not move your draft of {network} to {to}."
