@@ -7,6 +7,8 @@ import type {
 import { useEffect, useState } from "react";
 import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
+import { typeCounts } from "@/features/drafts/draft";
+import { useDraft } from "@/features/drafts/use-draft";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
 import { componentTypeLink } from "@/features/shell/tab-links";
@@ -36,11 +38,19 @@ export function TypeList({
 	const { t, i18n } = useLingui();
 	const all = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
+	const current = useDraft(project, name, version === null);
+	const edits = typeCounts(current);
+	const added = new Set(
+		current?.entries
+			.filter((entry) => entry.op === "create")
+			.map((entry) => entry.type),
+	);
 	const [revealing, setRevealing] = useState(false);
 	const [folded, setFolded] = useState<ReadonlySet<TypeSection>>(new Set());
 	const { sections, hides } = typeSections(declared, counts, {
 		all,
 		shown: type,
+		added,
 	});
 	const titles: Record<TypeSection, string> = {
 		nodes: t`Nodes`,
@@ -67,32 +77,45 @@ export function TypeList({
 	const entry = (
 		{ token, glyph, count, advanced, children }: ListedType,
 		child = false,
-	) => (
-		<li key={token}>
-			<Link
-				{...componentTypeLink(project, name, version, token)}
-				className={cn(
-					"flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-foreground-secondary outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-brand-soft aria-[current=page]:text-foreground",
-					child && "ps-7",
-					revealing &&
-						advanced &&
-						token !== type &&
-						"animate-type-reveal-glow motion-safe:animate-type-reveal motion-safe:overflow-hidden",
+	) => {
+		const held = edits.get(token);
+		const edited = held === undefined ? undefined : i18n.number(held);
+		return (
+			<li key={token}>
+				<Link
+					{...componentTypeLink(project, name, version, token)}
+					className={cn(
+						"flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-foreground-secondary outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-brand-soft aria-[current=page]:text-foreground",
+						child && "ps-7",
+						revealing &&
+							advanced &&
+							token !== type &&
+							"animate-type-reveal-glow motion-safe:animate-type-reveal motion-safe:overflow-hidden",
+					)}
+				>
+					<ComponentGlyph glyph={glyph} />
+					<span className="min-w-0 flex-1 truncate">{typeLabel(token)}</span>
+					{edited !== undefined && (
+						<span
+							title={t`${edited} edited in your draft`}
+							className="rounded-full bg-warning/18 px-1.5 text-xs font-medium text-foreground tabular-nums"
+						>
+							<span aria-hidden>{edited}</span>
+							<span className="sr-only">{t`${edited} edited in your draft`}</span>
+						</span>
+					)}
+					<span className="text-xs text-muted-foreground tabular-nums">
+						{i18n.number(count)}
+					</span>
+				</Link>
+				{children.length > 0 && (
+					<ul className="mt-0.5 flex flex-col gap-0.5">
+						{children.map((each) => entry(each, true))}
+					</ul>
 				)}
-			>
-				<ComponentGlyph glyph={glyph} />
-				<span className="min-w-0 flex-1 truncate">{typeLabel(token)}</span>
-				<span className="text-xs text-muted-foreground tabular-nums">
-					{i18n.number(count)}
-				</span>
-			</Link>
-			{children.length > 0 && (
-				<ul className="mt-0.5 flex flex-col gap-0.5">
-					{children.map((each) => entry(each, true))}
-				</ul>
-			)}
-		</li>
-	);
+			</li>
+		);
+	};
 
 	return (
 		<nav

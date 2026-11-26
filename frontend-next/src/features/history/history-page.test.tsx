@@ -127,6 +127,7 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		})),
 	);
 });
@@ -930,8 +931,8 @@ test("History opened from its tab shows both regions busy, with no rows or pick 
 			return { items: versions };
 		}),
 	);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByRole("heading", { name: "Map" });
+	await renderWithRouter({ initialLocation: `${NETWORK}/visualisation` });
+	await screen.findByRole("heading", { name: "Visualisation" });
 
 	// Act
 	await userEvent.click(screen.getByRole("link", { name: "History" }));

@@ -649,10 +649,14 @@ def _build_extreme(
     function: str, cells: Cells, axes: tuple[int, ...]
 ) -> tuple[FloatGrid, HeldGrid]:
     is_held = cells.is_held.any(axis=axes, keepdims=True)
+    # `initial` keeps a selection that matches nothing from raising: a reduction over an
+    # empty axis has no identity.
     if function == "min":
-        found = np.where(cells.is_held, cells.values, np.inf).min(axis=axes, keepdims=True)
+        held_only = np.where(cells.is_held, cells.values, np.inf)
+        found = held_only.min(axis=axes, keepdims=True, initial=np.inf)
     else:
-        found = np.where(cells.is_held, cells.values, -np.inf).max(axis=axes, keepdims=True)
+        held_only = np.where(cells.is_held, cells.values, -np.inf)
+        found = held_only.max(axis=axes, keepdims=True, initial=-np.inf)
     return np.where(is_held, found, 0.0), is_held
 
 

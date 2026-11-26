@@ -58,7 +58,9 @@ class DurableConfig(Config):
     # The least-recently-used cache of a run's step outputs. The take-over loop sweeps every
     # output_sweep_seconds, and deletes the outputs of each ended run that nobody used for
     # step_output_days.
-    step_output_days: float = Field(default=7.0, gt=0.0)
+    # The upper bound keeps the sweep's limit after year 1, so a value meant to keep the
+    # outputs for ever is refused instead of making every sweep raise OverflowError.
+    step_output_days: float = Field(default=7.0, gt=0.0, le=700_000.0)
     output_sweep_seconds: float = Field(default=3600.0, gt=0.0)
 
     @model_validator(mode="after")

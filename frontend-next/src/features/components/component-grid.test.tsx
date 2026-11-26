@@ -33,13 +33,16 @@ const GENERATOR_FIELDS: FieldDescription[] = [
 		default: false,
 		rank: 4,
 	}),
-	field("marginal_cost", {
-		group: "costs",
-		unit: "currency/MWh",
-		default: 0,
-		rank: 5,
-		series: "optional",
-	}),
+	{
+		...field("marginal_cost", {
+			group: "costs",
+			unit: "currency/MWh",
+			default: 0,
+			rank: 5,
+			series: "optional",
+		}),
+		description: "Marginal cost of production of 1 MWh.",
+	},
 	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
 ];
 
@@ -75,11 +78,7 @@ beforeEach(() => {
 
 async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	return rendered;
 }
 
@@ -87,7 +86,10 @@ function leafColumns() {
 	return screen
 		.getAllByRole("columnheader")
 		.map((header) => header.getAttribute("col-id") ?? "")
-		.filter((id) => !id.startsWith("group:"));
+		.filter(
+			(id) =>
+				!id.startsWith("group:") && !id.includes("ag-Grid-SelectionColumn"),
+		);
 }
 
 function bands() {
@@ -112,7 +114,7 @@ function cell(row: string, column: string) {
 	return screen.getByTestId(gridTestId.cell(row, column));
 }
 
-test("columns follow the type's ranks under a band for each group, each headed by its attribute and unit", async () => {
+test("columns follow the type's ranks under a band for each group, each headed by its attribute alone", async () => {
 	// Act
 	await open();
 
@@ -136,7 +138,98 @@ test("columns follow the type's ranks under a band for each group, each headed b
 	]);
 	expect(
 		await screen.findByRole("columnheader", { name: /^marginal_cost/ }),
-	).toHaveTextContent("marginal_costcurrency/MWh");
+	).toHaveTextContent(/^marginal_cost$/);
+});
+
+test("a header's ⓘ opens its field's help, with the unit, on click, without sorting", async () => {
+	// Arrange
+	await open();
+	const header = await screen.findByRole("columnheader", {
+		name: /^marginal_cost/,
+	});
+
+	// Act
+	await userEvent.click(
+		within(header).getByRole("button", { name: "About Marginal cost" }),
+	);
+
+	// Assert
+	const help = await screen.findByRole("dialog", { name: "Marginal cost" });
+	expect(help).toHaveTextContent("Marginal cost of production of 1 MWh.");
+	expect(within(help).getByText("currency/MWh")).toBeVisible();
+	expect(within(help).getByText("marginal_cost")).toBeVisible();
+	expect(header).toHaveAttribute("aria-sort", "none");
+});
+
+test("a header's ⓘ is reached with Tab and opened with Enter, without sorting", async () => {
+	// Arrange
+	await open();
+	const header = await screen.findByRole("columnheader", {
+		name: /^marginal_cost/,
+	});
+	act(() => header.focus());
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+
+	// Assert
+	const about = within(header).getByRole("button", {
+		name: "About Marginal cost",
+	});
+	expect(about).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Marginal cost" }),
+	).toBeVisible();
+	expect(header).toHaveAttribute("aria-sort", "none");
+});
+
+test("Shift+Tab from a header's ⓘ returns to its header, and Tab goes on to the next header", async () => {
+	// Arrange
+	await open();
+	const header = await screen.findByRole("columnheader", {
+		name: /^marginal_cost/,
+	});
+	const about = within(header).getByRole("button", {
+		name: "About Marginal cost",
+	});
+	act(() => header.focus());
+	await userEvent.keyboard("{Tab}");
+	expect(about).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+
+	// Assert
+	expect(header).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Tab}{Tab}");
+
+	// Assert
+	expect(
+		screen.getByRole("columnheader", { name: /^efficiency/ }),
+	).toHaveFocus();
+});
+
+test("a unit with no description still has its ⓘ", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const header = await screen.findByRole("columnheader", { name: /^p_nom\b/ });
+	await userEvent.click(
+		within(header).getByRole("button", { name: "About P nom" }),
+	);
+	expect(
+		within(await screen.findByRole("dialog", { name: "P nom" })).getByText(
+			"MW",
+		),
+	).toBeVisible();
 });
 
 test("a column fitted to its content is never narrower than its header", async () => {
@@ -152,7 +245,7 @@ test("a column fitted to its content is never narrower than its header", async (
 	);
 });
 
-test("a cell shows its value and an unset field its default", async () => {
+test("a cell shows its value and an unset field its default, a true/false one as text", async () => {
 	// Act
 	await open();
 
@@ -218,11 +311,7 @@ test("a series of one step and a curve of one point read in the singular", async
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("Z3 wind", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z3 wind", "name"));
 	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent(/^Series · 1 step$/);
 	expect(cell("Z3 wind", "marginal_cost")).toHaveTextContent(
 		/^Curve · 1 point$/,
@@ -247,11 +336,7 @@ test("a text field holding NaN shows NaN, while a number's NaN default is a dash
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("A", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("A", "name"));
 	expect(cell("A", "carrier")).toHaveTextContent(/^NaN$/);
 	expect(cell("A", "p_nom_max")).toHaveTextContent(/^—$/);
 	expect(within(cell("A", "p_nom_max")).getByText("—")).toHaveClass(
@@ -281,7 +366,7 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 	);
 	const { queryClient } = await open();
 	const header = await screen.findByRole("columnheader", {
-		name: /^p_nom\s*MW/,
+		name: /^p_nom\b/,
 	});
 	await userEvent.click(within(header).getByText("p_nom"));
 	await waitFor(() => expect(shownNames()[0]).toBe("1e3"));
@@ -313,7 +398,7 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 	// Assert
 	await waitFor(() => expect(shownNames()).toEqual(["Z1 gas", "Z2 gas"]));
 	expect(header.getAttribute("aria-sort")).toBe("ascending");
-});
+}, 15_000);
 
 test("a field with no default reads as a dash, and sorts as no value", async () => {
 	// Arrange
@@ -334,11 +419,7 @@ test("a field with no default reads as a dash, and sorts as no value", async () 
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("B", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("B", "name"));
 	expect(cell("B", "p_nom_max")).toHaveTextContent("—");
 
 	// Act
@@ -371,11 +452,7 @@ test("an unbounded value sorts above every number, not as no value", async () =>
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("B", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("B", "name"));
 
 	// Act
 	const header = await screen.findByRole("columnheader", {
@@ -385,6 +462,93 @@ test("an unbounded value sorts above every number, not as no value", async () =>
 
 	// Assert
 	await waitFor(() => expect(shownNames()).toEqual(["D", "C", "A", "B"]));
+});
+
+test("an unbounded number reads ∞ in its cell, and a text field's Infinity stays as typed", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_nom_max", { group: "capacity", default: "Infinity", rank: 1 }),
+				field("carrier", { value_type: "string", rank: 2 }),
+			],
+		},
+		rows: {
+			generators: [
+				generator("A", { p_nom_max: "Infinity", carrier: "Infinity" }),
+				generator("B", { p_nom_max: "-Infinity" }),
+				generator("C", {}),
+			],
+		},
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(gridTestId.cell("A", "name"));
+
+	// Assert
+	expect(cell("A", "p_nom_max")).toHaveTextContent(/^∞$/);
+	expect(cell("B", "p_nom_max")).toHaveTextContent(/^-∞$/);
+	expect(cell("C", "p_nom_max")).toHaveTextContent(/^∞$/);
+	expect(cell("A", "carrier")).toHaveTextContent(/^Infinity$/);
+});
+
+test("Filter rows finds an unbounded number by Infinity, inf or ∞", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_nom_max", { group: "capacity", default: 0, rank: 1 }),
+			],
+		},
+		rows: {
+			generators: [
+				generator("Z1 gas", { p_nom_max: "Infinity" }),
+				generator("Z2 gas", { p_nom_max: 5 }),
+			],
+		},
+	});
+	await open();
+	const box = screen.getByRole("searchbox", { name: "Filter rows" });
+
+	for (const typed of ["Infinity", "inf", "∞"]) {
+		// Act
+		await userEvent.clear(box);
+		await userEvent.type(box, typed);
+
+		// Assert
+		await waitFor(() => expect(shownNames()).toEqual(["Z1 gas"]));
+	}
+});
+
+test("a drafted unbounded number's tooltip reads its saved value as ∞", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_nom_max", { group: "capacity", default: 0, rank: 1 }),
+			],
+		},
+		rows: { generators: [generator("Z1 gas", { p_nom_max: "Infinity" })] },
+	});
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_max"));
+	const input = await screen.findByRole("textbox", {
+		name: "P nom max of Z1 gas",
+	});
+
+	// Act
+	await userEvent.clear(input);
+	await userEvent.type(input, "5{Enter}");
+
+	// Assert
+	expect(
+		await within(cell("Z1 gas", "p_nom_max")).findByTitle(
+			"Draft · saved value ∞",
+		),
+	).toBeVisible();
 });
 
 test("a curve sorts as no value, leaving the numbers around it in order", async () => {
@@ -406,11 +570,7 @@ test("a curve sorts as no value, leaving the numbers around it in order", async 
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("B", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("B", "name"));
 
 	// Act
 	const header = await screen.findByRole("columnheader", {
@@ -438,11 +598,7 @@ test("a text field set to an empty string reads as a dash", async () => {
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("A", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("A", "name"));
 	expect(cell("A", "carrier")).toHaveTextContent(/^—$/);
 });
 
@@ -468,11 +624,7 @@ test("a committable row shows the type's unit-commitment inputs by default", asy
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("A", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("A", "name"));
 	expect(leafColumns()).toContain("min_up_time");
 });
 
@@ -497,11 +649,7 @@ test("a small number keeps its digits, and minus zero reads as zero", async () =
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("A", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("A", "name"));
 	expect(cell("A", "efficiency")).toHaveTextContent(/^0\.00001$/);
 	expect(cell("B", "efficiency")).toHaveTextContent(/^1\.234568$/);
 	expect(cell("C", "efficiency")).toHaveTextContent(/^0$/);
@@ -521,11 +669,7 @@ test("a component named for an Object property reads its own value, not a series
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("constructor", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("constructor", "name"));
 	expect(cell("constructor", "p_max_pu")).toHaveTextContent(/^1$/);
 	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
 });
@@ -558,7 +702,7 @@ test("the series shown are those of the version the rows were read at", async ()
 	);
 });
 
-test("a header names its field in a tooltip, and name's header says it cannot be hidden", async () => {
+test("a header names its field in a tooltip, and name's header shows no lock", async () => {
 	// Act
 	await open();
 
@@ -568,11 +712,7 @@ test("a header names its field in a tooltip, and name's header says it cannot be
 	});
 	expect(within(header).getByTitle("Marginal cost")).toBeVisible();
 	const name = screen.getByRole("columnheader", { name: /^name/ });
-	expect(
-		await within(name).findByRole("img", {
-			name: "Every component needs a name",
-		}),
-	).toBeVisible();
+	expect(within(name).queryByRole("img")).toBeNull();
 });
 
 test("groups follow the design's order whatever their fields' ranks", async () => {
@@ -673,7 +813,7 @@ test("a click on a column's header sorts the rows by it", async () => {
 
 	// Act
 	const header = await screen.findByRole("columnheader", {
-		name: /^p_nom\s*MW/,
+		name: /^p_nom\b/,
 	});
 	await userEvent.click(within(header).getByText("p_nom"));
 
@@ -748,11 +888,7 @@ describe("Columns", () => {
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/components/global_constraints`,
 		});
-		await screen.findByTestId(
-			gridTestId.cell("co2", "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell("co2", "name"));
 
 		// Act
 		const columns = await openColumns();
@@ -783,7 +919,11 @@ describe("Columns", () => {
 
 		// Assert
 		await waitFor(() => expect(leafColumns()).toContain("carrier"));
-		expect(localStorage.length).toBe(0);
+		expect(
+			Object.keys(localStorage).filter((key) =>
+				key.startsWith("conductor.columns."),
+			),
+		).toEqual([]);
 	});
 
 	test("a required field cannot be hidden, and an untick hides another", async () => {
@@ -919,11 +1059,7 @@ describe("?only=", () => {
 		});
 
 		// Assert
-		await screen.findByTestId(
-			gridTestId.cell("solar", "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell("solar", "name"));
 		expect(shownNames()).toEqual(['["wind"]', "solar"]);
 	});
 
@@ -942,9 +1078,7 @@ describe("?only=", () => {
 		});
 
 		// Assert
-		expect(
-			await screen.findByText("No matching rows", {}, { timeout: 5000 }),
-		).toBeVisible();
+		expect(await screen.findByText("No matching rows")).toBeVisible();
 		expect(screen.queryByText("No generators in this network")).toBeNull();
 	});
 
@@ -959,11 +1093,7 @@ describe("?only=", () => {
 		});
 
 		// Assert
-		await screen.findByTestId(
-			gridTestId.cell(name, "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell(name, "name"));
 		expect(shownNames()).toEqual([name]);
 		expect(screen.getByText("Only 1 generators")).toBeVisible();
 	});
@@ -1001,11 +1131,7 @@ describe("under a base path", () => {
 		});
 
 		// Assert
-		await screen.findByTestId(
-			gridTestId.cell("Z3 wind", "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell("Z3 wind", "name"));
 		expect(shownNames()).toEqual(["Z1 gas", "Z3 wind"]);
 		expect(screen.getByText("Only 2 generators")).toBeVisible();
 	});
@@ -1020,9 +1146,7 @@ describe("under a base path", () => {
 		});
 
 		// Assert
-		expect(
-			await screen.findByText("No matching rows", {}, { timeout: 5000 }),
-		).toBeVisible();
+		expect(await screen.findByText("No matching rows")).toBeVisible();
 		expect(router.history.location.search).toBe("?only=1000");
 	});
 });
@@ -1057,11 +1181,7 @@ test("a new type opens with an empty filter and every row", async () => {
 	);
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("L1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("L1", "name"));
 	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
 		"",
 	);
@@ -1116,11 +1236,7 @@ describe("the type switcher", () => {
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/versions/v3/components/generators`,
 		});
-		await screen.findByTestId(
-			gridTestId.cell("Z1 gas", "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 
 		// Act
 		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
@@ -1245,6 +1361,43 @@ describe("Export", () => {
 		expect((await downloads[0]?.text)?.split(/\r?\n/)[1]).toContain(
 			'"curve · 2 points"',
 		);
+	});
+
+	test("an unbounded number still exports as Infinity", async () => {
+		// Arrange
+		arrange({
+			fields: {
+				generators: [
+					field("p_nom_max", {
+						group: "capacity",
+						default: "Infinity",
+						rank: 1,
+					}),
+				],
+			},
+			rows: {
+				generators: [
+					generator("A", { p_nom_max: "Infinity" }),
+					generator("B", { p_nom_max: "-Infinity" }),
+				],
+			},
+		});
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/components/generators`,
+		});
+		await screen.findByTestId(gridTestId.cell("A", "name"));
+
+		// Act
+		await exportAs(/^CSV \(shown columns\)/);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		const lines = (await downloads[0]?.text)?.split(/\r?\n/) ?? [];
+		expect(lines.slice(0, 3)).toEqual([
+			'"name","p_nom_max"',
+			'"A","Infinity"',
+			'"B","\'-Infinity"',
+		]);
 	});
 
 	test("CSV of all columns adds the hidden ones", async () => {

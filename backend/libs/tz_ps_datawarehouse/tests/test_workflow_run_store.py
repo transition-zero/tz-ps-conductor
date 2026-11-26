@@ -620,6 +620,27 @@ def test_a_live_run_is_never_listed_as_unused_whatever_its_age(store: WorkflowRu
     assert listed == []
 
 
+def test_an_ended_run_with_no_recorded_use_is_listed_from_its_end(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    """A process of the previous release ends a run without a use, and the backfill reaches
+    only the rows it had already written, so the end of the run counts as the last use."""
+    # Arrange
+    write_workflow_run_row(
+        {
+            **_build_run_row(_RUN, _STARTED),
+            "status": WorkflowRunStatus.SUCCEEDED.value,
+            "finished_at": _STARTED,
+        }
+    )
+
+    # Act
+    listed = store.list_runs_with_unused_outputs(_STARTED + timedelta(seconds=1))
+
+    # Assert
+    assert [record.run_id for record in listed] == [_RUN]
+
+
 def test_a_run_whose_outputs_are_deleted_is_not_listed_again(store: WorkflowRunStore) -> None:
     _end_run(store)
     used_at = store.get(_RUN).outputs_used_at
