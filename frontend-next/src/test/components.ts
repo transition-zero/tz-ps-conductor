@@ -9,6 +9,8 @@ import type {
 	FieldDescription,
 	FrameworkMeasures,
 	IncomingReference,
+	Network,
+	NetworkResults,
 	NetworkSeriesIndexSeries,
 	NetworkVersion,
 	PortFamily,
@@ -18,6 +20,7 @@ import type {
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSnapshotWeightingsMockHandler,
 	getGetNetworkVersionMockHandler,
@@ -33,6 +36,7 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse } from "msw";
 import { server } from "@/test/server";
 
 export const NETWORK = "/projects/gb/networks/zonal";
@@ -131,6 +135,8 @@ export function arrange({
 	measures = { measures: [], built_ins: [] },
 	derivedValues = [],
 	resultsRunId = null,
+	status = "not_run",
+	results,
 	currentVersion = "v7",
 	supportsConstraints = false,
 	constraints = [],
@@ -155,6 +161,10 @@ export function arrange({
 	// The network's own, at every version.
 	derivedValues?: DerivedValue[];
 	resultsRunId?: string | null;
+	status?: Network["status"];
+	// What `GET …/results` answers, at any version; absent, it answers that the version
+	// holds no solve.
+	results?: NetworkResults;
 	// The network's current version. The rows stay at v7 whatever it is, so a test can
 	// put the network ahead of them.
 	currentVersion?: string;
@@ -168,7 +178,7 @@ export function arrange({
 		name: "zonal",
 		framework,
 		version_id: currentVersion,
-		status: "not_run",
+		status,
 		timesteps: [],
 		component_counts: counts,
 		derived_values: derivedValues,
@@ -204,6 +214,21 @@ export function arrange({
 			status: "not_run",
 		})),
 		getListNetworkVersionsMockHandler({ items: versions }),
+		getGetNetworkResultsMockHandler(() => {
+			if (results !== undefined) return results;
+			throw HttpResponse.json(
+				{
+					type: "/problems/network-not-solved",
+					title: "Not solved",
+					status: 409,
+					detail: "The version carries no results.",
+				},
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
 		getListFrameworkComponentTypesMockHandler({ items: types }),
 		getGetFrameworkMeasuresMockHandler(measures),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => {

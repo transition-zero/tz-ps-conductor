@@ -24,6 +24,7 @@ import {
 	useMemo,
 	useRef,
 } from "react";
+import { cellControl, OWN_CLICK } from "@/components/data-grid/cell-control";
 import {
 	colIdOf,
 	onCellItself,
@@ -164,6 +165,10 @@ export interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
+	// A row that details the one above it, such as one of its cells: it has no tick box,
+	// ticking every row passes it by, and a paste, fill or clear writes past it. Pass a
+	// module constant or a memoised function.
+	detailRow?: (row: TRow) => boolean;
 	// The ticked rows the grid shows, after each tick, filter or change of rows.
 	onShownSelectionChange?: (rows: TRow[]) => void;
 	// The ids of the ticked rows, held by the page. New rows and a sort then keep their
@@ -244,10 +249,6 @@ function focusOn<TRow>(
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
-// A click on one of these does its own thing, and does not open the row.
-const OWN_CLICK =
-	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem], [col-id=ag-Grid-SelectionColumn]";
-
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
@@ -274,6 +275,7 @@ export function DataGrid<TRow>({
 	onSortChange,
 	noRows,
 	onSelectionChange,
+	detailRow,
 	onShownSelectionChange,
 	selected,
 	focusCell,
@@ -302,6 +304,7 @@ export function DataGrid<TRow>({
 		api: gridApi,
 		enabled: cellRange,
 		columns: leafColumns(identified),
+		detailRow,
 		onCopied: (cells, copied) =>
 			toast.add(
 				copied
@@ -339,6 +342,18 @@ export function DataGrid<TRow>({
 		[range.selected],
 	);
 	const ticking = onSelectionChange !== undefined;
+	const rowSelection = useMemo(
+		() =>
+			detailRow === undefined
+				? ROW_SELECTION
+				: {
+						...ROW_SELECTION,
+						isRowSelectable: ({ data }: IRowNode<TRow>) =>
+							data !== undefined && !detailRow(data),
+						hideDisabledCheckboxes: true,
+					},
+		[detailRow],
+	);
 	const tickOnlyInCell = ticking && (cellRange || look === "sheet");
 	const defaultColumn = useMemo(
 		() =>
@@ -580,13 +595,22 @@ export function DataGrid<TRow>({
 			onPaste={
 				paste &&
 				((event) => {
-					const target = range.pasteTarget();
 					if (
-						target === undefined ||
 						!inCell(event.target) ||
 						typingIn(event.target) ||
 						range.editing()
 					) {
+						return;
+					}
+					const target = range.pasteTarget();
+					if (target === undefined) {
+						if (range.anchoredOnDetail()) {
+							event.preventDefault();
+							toast.add({
+								title: t`This row takes no paste.`,
+								type: "warning",
+							});
+						}
 						return;
 					}
 					event.preventDefault();
@@ -655,7 +679,7 @@ export function DataGrid<TRow>({
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				rowSelection={
 					onSelectionChange
-						? ROW_SELECTION
+						? rowSelection
 						: selectOnArrival === undefined
 							? undefined
 							: ONE_ROW
@@ -783,10 +807,8 @@ export function DataGrid<TRow>({
 					) {
 						return;
 					}
-					const control = [...target.querySelectorAll(OWN_CLICK)].find(
-						(each) => each.getAttribute("tabindex") !== "-1",
-					);
-					if (control instanceof HTMLElement) {
+					const control = cellControl(target);
+					if (control !== undefined) {
 						if (control.matches("a, button")) {
 							control.click();
 						} else {
@@ -804,6 +826,7 @@ export function DataGrid<TRow>({
 		<RangeMenu
 			area={area}
 			current={range.current}
+			writableCurrent={range.writableCurrent}
 			press={range.press}
 			pasteTarget={range.pasteTarget}
 			onCopy={() => range.copy(false)}
