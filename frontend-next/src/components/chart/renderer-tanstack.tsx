@@ -185,6 +185,15 @@ export function ChartPanel({
 		[type, overTime, input, title, width, height],
 	);
 	const anchor = readoutAnchor(scene, hovered, horizontal, readoutHeight);
+	// A key that moves past what a scrolling card shows brings the position into view.
+	useEffect(() => {
+		const readout = readoutRef.current;
+		if (
+			hovered !== null &&
+			readout?.parentElement?.contains(document.activeElement)
+		)
+			readout.scrollIntoView?.({ block: "nearest" });
+	}, [hovered]);
 	const dots =
 		CROSSHAIR_TYPES.has(type) && hovered !== null
 			? hoverDots(scene, hovered)

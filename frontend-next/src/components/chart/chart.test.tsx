@@ -1,5 +1,5 @@
 import axe from "axe-core";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import {
 	Chart,
 	type ChartEntry,
@@ -133,6 +133,7 @@ test("a click hides an entry's marks and Show all brings them back", async () =>
 
 	// Act
 	await user.click(legendEntry("Gas"));
+	await user.unhover(legendEntry("Gas"));
 
 	// Assert
 	expect(legendEntry("Gas")).toHaveAttribute("aria-pressed", "false");
@@ -181,7 +182,7 @@ test("an option-click leaves only that entry", async () => {
 	expect(rectsOf(WIND.colour)).toHaveLength(0);
 });
 
-test("a double click shows only that entry, even a hidden one, without a flicker of the others", async () => {
+test("a double click shows only that entry, even a hidden one", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	renderChart({ type: "column" });
@@ -237,12 +238,13 @@ test("hovering an entry dims every other entry's marks to a fifth", async () => 
 	expect(rectsOf(WIND.colour)).toHaveLength(3);
 });
 
-test("focusing an entry dims a pie's other slices", () => {
+test("focusing an entry from the keyboard dims a pie's other slices, and a pointer passing over leaves it dimmed", async () => {
 	// Arrange
 	renderChart({ type: "pie", entries: [WIND, GAS] });
 
 	// Act
-	fireEvent.focus(legendEntry("Wind"));
+	await userEvent.tab();
+	while (document.activeElement !== legendEntry("Wind")) await userEvent.tab();
 
 	// Assert
 	const fills = [...plot().querySelectorAll("path[fill]")].map((path) =>
@@ -250,6 +252,17 @@ test("focusing an entry dims a pie's other slices", () => {
 	);
 	expect(fills).toContain(WIND.colour);
 	expect(fills).toContain(dimmed(GAS.colour));
+
+	// Act
+	await userEvent.hover(legendEntry("Gas"));
+	await userEvent.unhover(legendEntry("Gas"));
+
+	// Assert
+	expect(
+		[...plot().querySelectorAll("path[fill]")].map((path) =>
+			path.getAttribute("fill"),
+		),
+	).toContain(dimmed(GAS.colour));
 });
 
 test("a pie's legend scrolls past the plot's height, and a column chart's past three rows", () => {
@@ -285,6 +298,7 @@ test("hiding an entry keeps the others' colours and stacking order", async () =>
 
 	// Act
 	await user.click(legendEntry("Gas"));
+	await user.unhover(legendEntry("Gas"));
 
 	// Assert
 	expect(rect(WIND.colour)?.outerHTML).toBe(wind);
@@ -473,6 +487,7 @@ test("hiding an entry while hovering takes its dot away", async () => {
 
 	// Act
 	await user.click(legendEntry("Gas"));
+	await user.unhover(legendEntry("Gas"));
 
 	// Assert
 	expect(fills()).toEqual([WIND.colour]);
@@ -736,6 +751,26 @@ test("Show all stays reachable when every entry left is hidden", async () => {
 
 	// Assert
 	expect(rectsOf(GAS.colour)).toHaveLength(3);
+});
+
+test("a key that moves the readout scrolls it into view, and a pointer does not", async () => {
+	// Arrange
+	const scrolled = vi.fn();
+	Element.prototype.scrollIntoView = scrolled;
+	onTestFinished(() => {
+		Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+	});
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+	pointAt(COLUMN_CENTRES[1] ?? 0);
+	expect(scrolled).not.toHaveBeenCalled();
+
+	// Act
+	plot().focus();
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
 });
 
 test("focusing the chart shows the first position, the arrow keys move the readout and Esc clears it", async () => {

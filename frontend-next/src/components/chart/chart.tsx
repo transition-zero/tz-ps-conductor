@@ -52,8 +52,6 @@ export function Chart({ onWindowChange, ...props }: ChartProps) {
 }
 
 const FACET_HEIGHT = 180;
-// A taller panel scrolls inside this height.
-const MAX_PANEL_HEIGHT = 560;
 const DIMMED_SHARE = "20%";
 // The library's defaults: a value tick every 48px up a plot, at most 7, and every 92px
 // across one, at most 8.
@@ -69,6 +67,7 @@ function ChartLayout({
 	silhouette,
 	period,
 	facets,
+	maxHeight,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -112,6 +111,9 @@ function ChartLayout({
 		() => facets?.panels ?? [{ title, entries }],
 		[facets, title, entries],
 	);
+	const dimming =
+		highlighted !== null &&
+		entries.some((entry) => entry.label === highlighted);
 	const drawn = useMemo(
 		() =>
 			panels.map((facet) => ({
@@ -121,9 +123,7 @@ function ChartLayout({
 					.map((entry) => ({
 						...entry,
 						colour:
-							highlighted === null ||
-							highlighted === entry.label ||
-							hidden.has(highlighted)
+							!dimming || highlighted === entry.label
 								? entry.colour
 								: `color-mix(in srgb, ${entry.colour} ${DIMMED_SHARE}, transparent)`,
 						...(snapshots && {
@@ -132,7 +132,7 @@ function ChartLayout({
 						}),
 					})),
 			})),
-		[panels, hidden, highlighted, snapshots, start, end],
+		[panels, hidden, dimming, highlighted, snapshots, start, end],
 	);
 	// A pie's legend gives each entry's share of the window.
 	const legendEntries = useMemo(
@@ -296,7 +296,7 @@ function ChartLayout({
 	const legend =
 		(entries.length > 1 || entries.some((entry) => hidden.has(entry.label))) &&
 		(pie ? (
-			<div className="@container w-full min-w-0 @xl/pie:w-auto @xl/pie:flex-1">
+			<div className="@container w-full min-w-0 @lg/pie:w-auto @lg/pie:flex-1">
 				<ChartLegend
 					entries={legendEntries}
 					pie
@@ -332,16 +332,18 @@ function ChartLayout({
 				</div>
 			) : pie ? (
 				<div className="@container/pie">
-					<div className="flex flex-col gap-2 @xl/pie:flex-row @xl/pie:items-center">
+					<div className="flex flex-col gap-2 @lg/pie:flex-row @lg/pie:items-center">
 						{drawn[0] && draw(drawn[0], 0)}
 						{legend}
 					</div>
 				</div>
-			) : drawn[0] && (panel.height ?? 0) > MAX_PANEL_HEIGHT ? (
+			) : drawn[0] &&
+				maxHeight !== undefined &&
+				(panel.height ?? 0) > maxHeight ? (
 				<ScrollArea
 					data-slot="chart-scroll"
 					className="flex min-h-0 flex-col"
-					style={{ maxHeight: MAX_PANEL_HEIGHT }}
+					style={{ maxHeight }}
 				>
 					{draw(drawn[0], 0)}
 				</ScrollArea>

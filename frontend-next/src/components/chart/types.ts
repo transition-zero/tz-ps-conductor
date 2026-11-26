@@ -73,6 +73,8 @@ export interface ChartProps extends PanelProps {
 	/** The overview strip's silhouette: any number of values, stretched over the whole period. */
 	silhouette?: readonly number[];
 	onWindowChange?: (window: ChartWindow | null) => void;
+	/** A chart of one panel taller than this scrolls inside it. */
+	maxHeight?: number;
 	/**
 	 * Splits the chart into one panel per facet group, all on the chart's positions,
 	 * each filling its grid cell and `height` tall (180 by default). `entries` is then

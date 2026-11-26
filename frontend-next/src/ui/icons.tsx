@@ -172,7 +172,6 @@ export const CustomSavePlay = createLucideIcon("custom-save-play", [
 	],
 ]);
 
-// The design's X axis: an axis with an arrow along it and an x above.
 export function CustomAxisIcon(props: ComponentProps<"svg">) {
 	return (
 		<svg viewBox="0 0 16 16" fill="none" aria-hidden {...props}>
@@ -191,13 +190,12 @@ export function CustomAxisIcon(props: ComponentProps<"svg">) {
 	);
 }
 
-// The design's Colour by: three swatches in the brand's colours and a plus.
 export function CustomSwatchesIcon(props: ComponentProps<"svg">) {
 	return (
 		<svg viewBox="0 0 16 16" aria-hidden {...props}>
-			<circle cx="5" cy="5" r="2.5" fill="#e25329" />
-			<circle cx="11" cy="5" r="2.5" fill="#a5d1f9" />
-			<circle cx="5" cy="11" r="2.5" fill="#fbbf24" />
+			<circle cx="5" cy="5" r="2.5" fill="var(--chart-4)" />
+			<circle cx="11" cy="5" r="2.5" fill="var(--chart-7)" />
+			<circle cx="5" cy="11" r="2.5" fill="var(--chart-6)" />
 			<path d="M11 9v4M9 11h4" stroke="currentColor" strokeLinecap="round" />
 		</svg>
 	);

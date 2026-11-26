@@ -264,6 +264,12 @@ function groupLabels(
 	});
 }
 
+const BARS = new Set<ChartSettings["type"]>([
+	"bar",
+	"column",
+	"stacked-column",
+]);
+
 /**
  * The route's answer as the chart system's props: the only place that knows which key
  * is the x axis, which the colour and which the panel. A pie's slices are its x axis.
@@ -342,9 +348,9 @@ export function chartView(
 
 	const entryLabels = colourKey ? labelsOf(colourKey) : [""];
 	const colours = coloursOf(colourKey);
-	// With no colour key, each carrier along the x axis takes its own colour.
+	// With no colour key, each bar along a carrier axis takes its carrier's colour.
 	const carrierColours =
-		!colourKey && along?.by === "carrier"
+		!colourKey && along?.by === "carrier" && BARS.has(settings.type)
 			? along.values.map((value) => carriers.get(value ?? "")?.colour)
 			: undefined;
 	const panelLabels = facetKey ? labelsOf(facetKey) : [""];

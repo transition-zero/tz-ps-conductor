@@ -72,8 +72,9 @@ import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
 const HEIGHT = 280;
-// A horizontal bar chart grows by this much a row.
+// A horizontal bar chart grows by this much a row, and scrolls past MAX_HEIGHT in the list.
 const ROW_HEIGHT = 18;
+const MAX_HEIGHT = 560;
 const FULL_PANELS = 40;
 const FULL_PANEL_HEIGHT = 240;
 // shortcut: room under a full view's plot for its header, legend, overview strip and
@@ -519,6 +520,7 @@ export function ChartCard({
 						title={title}
 						{...chart.props}
 						height={height}
+						maxHeight={fullHeight === undefined ? MAX_HEIGHT : undefined}
 						period={overTime ? period : undefined}
 						silhouette={overTime ? wholeView?.silhouette : undefined}
 						onWindowChange={overTime ? onWindowChange : undefined}

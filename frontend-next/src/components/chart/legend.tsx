@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { memo, useId, useMemo } from "react";
+import { memo, useId, useMemo, useRef } from "react";
 import { useChartStore } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
 import { cn } from "@/lib/utils";
@@ -26,6 +26,8 @@ export const ChartLegend = memo(function ChartLegend({
 	const only = useChartStore((state) => state.only);
 	const showAll = useChartStore((state) => state.showAll);
 	const highlight = useChartStore((state) => state.highlight);
+	const focused = useRef<string | null>(null);
+	const pressing = useRef(false);
 	const sorted = useMemo(
 		() =>
 			entries
@@ -56,7 +58,7 @@ export const ChartLegend = memo(function ChartLegend({
 				className={cn(
 					"flex flex-wrap items-center gap-x-1",
 					pie &&
-						"grid @max-xl/pie:grid-cols-2 @md:grid-cols-2 content-center gap-x-8",
+						"grid @max-lg/pie:grid-cols-2 @md:grid-cols-2 content-center gap-x-8",
 				)}
 			>
 				{sorted.map(({ entry, total }, index) => {
@@ -83,9 +85,23 @@ export const ChartLegend = memo(function ChartLegend({
 								else only(entry.label, labels);
 							}}
 							onPointerEnter={() => highlight(entry.label)}
-							onPointerLeave={() => highlight(null)}
-							onFocus={() => highlight(entry.label)}
-							onBlur={() => highlight(null)}
+							onPointerLeave={() => highlight(focused.current)}
+							// A click focuses the entry too; only a keyboard's focus holds the dimming.
+							onPointerDown={() => {
+								pressing.current = true;
+							}}
+							onPointerUp={() => {
+								pressing.current = false;
+							}}
+							onFocus={() => {
+								if (pressing.current) return;
+								focused.current = entry.label;
+								highlight(entry.label);
+							}}
+							onBlur={() => {
+								focused.current = null;
+								highlight(null);
+							}}
 						>
 							<span
 								className="size-2.5 shrink-0 rounded-xs border-2"

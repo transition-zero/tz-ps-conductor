@@ -400,9 +400,9 @@ function CustomiseOptions({
 									<span className="truncate">
 										{current?.label ?? nameOf(i18n, value)}
 									</span>
-									{(current?.formula.unit ?? value.unit) && (
+									{(value.unit ?? current?.formula.unit) && (
 										<span className="shrink-0 text-muted-foreground">
-											· {current?.formula.unit ?? value.unit}
+											· {value.unit ?? current?.formula.unit}
 										</span>
 									)}
 								</>
