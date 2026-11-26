@@ -4194,6 +4194,7 @@ msgstr "MW installed"
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -4218,6 +4219,10 @@ msgstr "Name each option."
 #: src/features/constraints/custom-constraints.tsx
 msgid "Name of {0}"
 msgstr "Name of {0}"
+
+#: src/features/visualisation/customise.tsx
+msgid "Named by its formula"
+msgstr "Named by its formula"
 
 #: src/features/component-panel/names-field.tsx
 msgid "Names"

@@ -2586,3 +2586,63 @@ test("the formula view's footer holds Cancel and Apply alone", async () => {
 	expect(within(drawer).getByRole("button", { name: "Cancel" })).toBeTruthy();
 	expect(within(drawer).getByRole("button", { name: "Apply" })).toBeTruthy();
 });
+
+test("a written formula takes the name given above it, which Edit formula shows again", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Dispatch over time by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Name" }),
+		"Coal capacity",
+	);
+
+	// Act
+	await apply(panel, "Generator.p_nom * 2");
+
+	// Assert
+	await screen.findByRole("heading", { name: /^Coal capacity/ });
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+	expect(within(panel).getByRole("textbox", { name: "Name" })).toHaveValue(
+		"Coal capacity",
+	);
+});
+
+test("a written formula's limit line keeps the formula's case", async () => {
+	// Arrange
+	respond = (body) =>
+		body.expression === "Line.s_nom * 2"
+			? {
+					...answer(body),
+					component_types: ["Line"],
+					keys: [
+						{
+							by: "component",
+							values: Array.from({ length: 20 }, (_, at) => `line ${at}`),
+							total: 852,
+							has_other: false,
+						},
+					],
+					series: [
+						{
+							groups: [],
+							values: Array.from({ length: 20 }, () => 5),
+							negative: null,
+						},
+					],
+				}
+			: answer(body);
+	current = { ...current, component_counts: { lines: 852 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Line capacity");
+
+	// Act
+	await apply(panel, "Line.s_nom * 2");
+
+	// Assert
+	expect(
+		await screen.findByText("Top 20 of 852 lines, by Line.s_nom * 2"),
+	).toBeInTheDocument();
+});

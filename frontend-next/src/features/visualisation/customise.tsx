@@ -29,6 +29,7 @@ import {
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { networkPreview } from "@/features/expressions/preview";
+import { FloatingField } from "@/features/forms/floating-field";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
 import {
@@ -42,6 +43,7 @@ import {
 	authored,
 	type ChartSettings,
 	divides,
+	type Formula,
 	formulaChoice,
 	groupingsOf,
 	isCustomised,
@@ -97,6 +99,7 @@ import {
 	SlidersHorizontal,
 	XIcon,
 } from "@/ui/icons";
+import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { ScrollArea } from "@/ui/scroll-area";
 import {
@@ -182,10 +185,10 @@ export function Customise(props: CustomiseProps) {
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
 	const solved = network.results_run_id != null;
 	const [open, setOpen] = useState(props.defaultOpen ?? false);
-	const onApplyFormula = (expression: string) => {
-		// Line breaks only: spaces inside a quoted name tell components apart.
-		const name = expression.replace(/\s*\n\s*/g, " ").trim();
-		const formula = { id: `formula:${name}`, name, expression, unit: null };
+	const onApplyFormula = (expression: string, named: string) => {
+		const text = oneLine(expression);
+		const name = named.trim() || text;
+		const formula = { id: `formula:${text}`, name, expression, unit: null };
 		const choice = formulaChoice(
 			formula,
 			catalogue.descriptions,
@@ -294,9 +297,19 @@ function CustomiseDrawer({
 	);
 }
 
+// Line breaks only: spaces inside a quoted name tell components apart.
+const oneLine = (expression: string) =>
+	expression.replace(/\s*\n\s*/g, " ").trim();
+
+/** The name a person gave a written formula; empty where it is named by its text. */
+const givenName = (formula: Formula) =>
+	authored(formula) && formula.name !== oneLine(formula.expression)
+		? formula.name
+		: "";
+
 interface CustomiseOptionsProps extends CustomiseProps {
 	// Undefined on an earlier version, whose formula is only read.
-	onApplyFormula?: (expression: string) => void;
+	onApplyFormula?: (expression: string, name: string) => void;
 	refusal: (expression: string) => string | undefined;
 }
 
@@ -315,15 +328,17 @@ function CustomiseOptions({
 	const { t, i18n } = useLingui();
 	const id = useId();
 	const [writing, setWriting] = useState<string>();
+	const [naming, setNaming] = useState("");
 	// Each open starts a fresh draft, even a second Write a formula… in a row.
 	const [session, setSession] = useState(0);
 	// Leaving the formula unmounts the focused box, so focus goes back to what opened it:
 	// Edit formula, or the Value list for Write a formula… and for Apply.
 	const opener = useRef(`${id}-value`);
-	const openFormula = (expression: string, from: string) => {
+	const openFormula = (expression: string, from: string, name = "") => {
 		opener.current = from;
 		setSession((count) => count + 1);
 		setWriting(expression);
+		setNaming(name);
 	};
 	const closing = useRef(false);
 	const closeFormula = () => {
@@ -430,13 +445,15 @@ function CustomiseOptions({
 				key={session}
 				network={network}
 				initial={writing}
+				initialName={naming}
 				refusal={refusal}
 				onApply={
 					onApplyFormula &&
-					((expression) => {
+					((expression, name) => {
 						opener.current = `${id}-value`;
 						closeFormula();
-						if (expression !== writing) onApplyFormula(expression);
+						if (expression !== writing || name !== naming)
+							onApplyFormula(expression, name);
 						setApplied((count) => count + 1);
 					})
 				}
@@ -535,7 +552,13 @@ function CustomiseOptions({
 									size="xs"
 									className="self-end"
 									id={`${id}-edit`}
-									onClick={() => openFormula(value.expression, `${id}-edit`)}
+									onClick={() =>
+										openFormula(
+											value.expression,
+											`${id}-edit`,
+											givenName(value),
+										)
+									}
 								>
 									{readOnly ? t`View formula` : t`Edit formula`}
 									<ChevronRightIcon data-icon="inline-end" />
@@ -691,14 +714,16 @@ function CustomiseOptions({
 function CustomiseFormula({
 	network,
 	initial,
+	initialName,
 	refusal,
 	onApply,
 	onClose,
 }: {
 	network: Network;
 	initial: string;
+	initialName: string;
 	refusal: (expression: string) => string | undefined;
-	onApply?: (expression: string) => void;
+	onApply?: (expression: string, name: string) => void;
 	onClose: () => void;
 }) {
 	const { t } = useLingui();
@@ -732,6 +757,7 @@ function CustomiseFormula({
 		<CustomiseFormulaWrite
 			network={network}
 			initial={initial}
+			initialName={initialName}
 			refusal={refusal}
 			onApply={onApply}
 			onClose={onClose}
@@ -772,6 +798,7 @@ const closeOnEscape = (onClose: () => void) => (event: KeyboardEvent) => {
 function CustomiseFormulaWrite({
 	network,
 	initial,
+	initialName,
 	refusal,
 	onApply,
 	onClose,
@@ -780,16 +807,18 @@ function CustomiseFormulaWrite({
 }: {
 	network: Network;
 	initial: string;
+	initialName: string;
 	refusal: (expression: string) => string | undefined;
-	onApply: (expression: string) => void;
+	onApply: (expression: string, name: string) => void;
 	onClose: () => void;
 	box: RefObject<HTMLTextAreaElement | null>;
 	header: ReactNode;
 }) {
 	const { t } = useLingui();
+	const id = useId();
 	const form = useForm({
-		defaultValues: { expression: initial },
-		onSubmit: ({ value }) => onApply(value.expression),
+		defaultValues: { name: initialName, expression: initial },
+		onSubmit: ({ value }) => onApply(value.expression, value.name.trim()),
 	});
 	const expression = useStore(form.store, (state) => state.values.expression);
 	const preview = useMemo(() => networkPreview(network, "derived"), [network]);
@@ -808,7 +837,22 @@ function CustomiseFormulaWrite({
 		>
 			{header}
 			<ScrollArea className="min-h-0 flex-1">
-				<div className="p-4">
+				<div className="flex flex-col gap-5 p-4">
+					<FloatingField htmlFor={`${id}-name`} label={t`Name`} invalid={false}>
+						<form.Field name="name">
+							{(field) => (
+								<Input
+									id={`${id}-name`}
+									className="h-11.5 rounded-lg px-3"
+									autoComplete="off"
+									placeholder={t`Named by its formula`}
+									value={field.state.value}
+									onBlur={field.handleBlur}
+									onChange={(event) => field.handleChange(event.target.value)}
+								/>
+							)}
+						</form.Field>
+					</FloatingField>
 					<form.Field name="expression">
 						{(field) => (
 							<ExpressionEditor

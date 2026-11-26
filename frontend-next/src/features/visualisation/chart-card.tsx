@@ -46,6 +46,7 @@ import {
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import {
 	answeredResolution,
+	authored,
 	type ChartSettings,
 	type ChartView,
 	captionOf,
@@ -406,8 +407,10 @@ export function ChartCard({
 		? typeLabel(named.url_token).toLocaleLowerCase()
 		: t`${settings.x} groups`;
 	const ranked = settings.value ? nameOf(i18n, settings.value) : "";
+	// A written formula, or a name its author gave it, keeps its case.
 	const by =
-		ranked.length > 1 && ranked[1] === ranked[1]?.toLocaleUpperCase()
+		(settings.value && authored(settings.value)) ||
+		(ranked.length > 1 && ranked[1] === ranked[1]?.toLocaleUpperCase())
 			? ranked
 			: ranked.charAt(0).toLocaleLowerCase() + ranked.slice(1);
 	// An answer tells whether the axis is long; without one, only a choice to undo shows.
