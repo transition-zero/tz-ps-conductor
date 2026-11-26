@@ -52,18 +52,14 @@ async function solved(page: Page, network: string, type: string) {
 		.click();
 }
 
-// "marginal_price" is the picker's "Show Marginal Price".
+// The picker prints each column's attribute key beside its name.
 async function showOutput(page: Page, column: string) {
-	const label = column
-		.split("_")
-		.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-		.join(" ");
 	const main = page.getByRole("main");
 	await main.getByRole("button", { name: /^Columns/ }).click();
-	const box = page.getByRole("checkbox", {
-		name: `Show ${label}`,
-		exact: true,
-	});
+	const box = page
+		.locator("label")
+		.filter({ has: page.getByText(column, { exact: true }) })
+		.getByRole("checkbox");
 	if (!(await box.isChecked())) {
 		await box.click();
 	}
@@ -101,22 +97,22 @@ async function buildQuickstart1(
 		type: "Load",
 		name: "load_1",
 		references: { Bus: "zone_1" },
-		fields: { "P Set": "500" },
+		fields: { p_set: "500" },
 	});
 	await addComponent(page, network, {
 		type: "Load",
 		name: "load_2",
 		references: { Bus: "zone_2" },
-		fields: { "P Set": "1500" },
+		fields: { p_set: "1500" },
 	});
 	await addComponent(page, network, {
 		type: "Generator",
 		name: "gen_1",
 		references: { Bus: "zone_1" },
 		fields: {
-			"P Nom": "2000",
-			"Marginal Cost": "10",
-			"Marginal Cost Quadratic": "0.005",
+			p_nom: "2000",
+			marginal_cost: "10",
+			marginal_cost_quadratic: "0.005",
 		},
 	});
 	await addComponent(page, network, {
@@ -124,16 +120,16 @@ async function buildQuickstart1(
 		name: "gen_2",
 		references: { Bus: "zone_2" },
 		fields: {
-			"P Nom": "2000",
-			"Marginal Cost": "13",
-			"Marginal Cost Quadratic": "0.01",
+			p_nom: "2000",
+			marginal_cost: "13",
+			marginal_cost_quadratic: "0.01",
 		},
 	});
 	await addComponent(page, network, {
 		type: "Line",
 		name: "line_1",
-		references: { Bus0: "zone_1", Bus1: "zone_2" },
-		fields: { X: "0.01", "S Nom": "400" },
+		references: { "From bus": "zone_1", "To bus": "zone_2" },
+		fields: { x: "0.01", s_nom: "400" },
 	});
 	await saveVersion(page, "Quickstart 1: markets");
 }
@@ -176,21 +172,21 @@ async function buildQuickstart3(
 		type: "Load",
 		name: "demand",
 		references: { Bus: "seville" },
-		fields: { "P Set": "100" },
+		fields: { p_set: "100" },
 	});
 	await addComponent(page, network, {
 		type: "Generator",
 		name: "grid",
 		references: { Bus: "seville", Carrier: "grid" },
-		fields: { "P Nom": "100", "Marginal Cost": "120" },
+		fields: { p_nom: "100", marginal_cost: "120" },
 	});
 	// annuity(0.05, 25) * 400_000
 	await addComponent(page, network, {
 		type: "Generator",
 		name: "solar",
 		references: { Bus: "seville", Carrier: "solar" },
-		fields: { "Capital Cost": "28380.98291969184" },
-		checked: ["P Nom Extendable"],
+		fields: { capital_cost: "28380.98291969184" },
+		checked: ["p_nom_extendable"],
 	});
 	// annuity(0.05, 10) * 170_000 + 4 * annuity(0.05, 25) * 150_000, and sqrt(0.9)
 	await addComponent(page, network, {
@@ -198,12 +194,12 @@ async function buildQuickstart3(
 		name: "battery",
 		references: { Bus: "seville", Carrier: "battery" },
 		fields: {
-			"Capital Cost": "64587.252123665385",
-			"Efficiency Store": "0.9486832980505138",
-			"Efficiency Dispatch": "0.9486832980505138",
-			"Max Hours": "4",
+			capital_cost: "64587.252123665385",
+			efficiency_store: "0.9486832980505138",
+			efficiency_dispatch: "0.9486832980505138",
+			max_hours: "4",
 		},
-		checked: ["P Nom Extendable"],
+		checked: ["p_nom_extendable"],
 	});
 	await saveVersion(page, "Quickstart 3: investment and storage");
 	await expect(page.getByText("Saved v2.", { exact: true })).toBeVisible();
@@ -290,7 +286,7 @@ test("Quickstart 2, power flow: the optimisation built and solved in the UI, wit
 		await addComponent(page, network, {
 			type: "Bus",
 			name: zone,
-			fields: { "V Nom": "11" },
+			fields: { v_nom: "11" },
 		});
 	}
 	for (const [load, zone, demand] of [
@@ -302,7 +298,7 @@ test("Quickstart 2, power flow: the optimisation built and solved in the UI, wit
 			type: "Load",
 			name: load,
 			references: { Bus: zone },
-			fields: { "P Set": demand },
+			fields: { p_set: demand },
 		});
 	}
 	for (const [generator, zone, capacity, cost] of [
@@ -315,7 +311,7 @@ test("Quickstart 2, power flow: the optimisation built and solved in the UI, wit
 			type: "Generator",
 			name: generator,
 			references: { Bus: zone },
-			fields: { "P Nom": capacity, "Marginal Cost": cost },
+			fields: { p_nom: capacity, marginal_cost: cost },
 		});
 	}
 	for (const [line, from, to, rating, reactance] of [
@@ -326,8 +322,8 @@ test("Quickstart 2, power flow: the optimisation built and solved in the UI, wit
 		await addComponent(page, network, {
 			type: "Line",
 			name: line,
-			references: { Bus0: from, Bus1: to },
-			fields: { X: reactance, R: "0.01", "S Nom": rating },
+			references: { "From bus": from, "To bus": to },
+			fields: { x: reactance, r: "0.01", s_nom: rating },
 		});
 	}
 	await saveVersion(page, "Quickstart 2: power flow");

@@ -1301,7 +1301,7 @@ test("Import from an empty project opens with this project chosen", async () => 
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Import a network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	const file = document.querySelector<HTMLInputElement>('input[type="file"]');
 	if (!file) throw new Error("No file input");
@@ -1322,7 +1322,7 @@ test("New network opens a blank network with this project chosen", async () => {
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "New blank network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	await waitFor(() =>
 		expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
@@ -1406,7 +1406,7 @@ test("a network imported into an empty project goes with it when the project is 
 		await screen.findByRole("button", { name: "Import a network" }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Import a network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	await chooseFile(dialog);
 	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
@@ -1429,17 +1429,17 @@ test("Import from New network's menu opens with this project chosen", async () =
 	// Arrange
 	await openPage();
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to make a network" }),
+		screen.getByRole("button", { name: "More ways to create a network" }),
 	);
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a network…" }),
+		await screen.findByRole("menuitem", { name: "Import a file…" }),
 	);
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Import a network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	await chooseFile(dialog);
 	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(

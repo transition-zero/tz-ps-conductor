@@ -35,6 +35,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_RUNS,
     WORKFLOW_STEPS,
 )
+from tz_ps_datawarehouse.adapters.outbound.sqlite._times import serialize_time
 from tz_ps_datawarehouse.errors import WorkflowRunAlreadyExistsError, WorkflowRunNotFoundError
 from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter, WorkflowRunStore
 
@@ -42,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 STATEMENTS: Final = WorkflowRunStatements(
     WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS),
-    datetime.isoformat,
+    serialize_time,
     build_sqlite_insert,
 )
 
@@ -145,6 +146,27 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
             if not connection.execute(end).rowcount:
                 return log_refused_end(_get_run(connection, run_id), held_by, status)
         logger.info("workflow run %r ended %s", run_id, status.value)
+        return RecordResult.APPLIED
+
+    def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        with self._engine.begin() as connection:
+            if not connection.execute(STATEMENTS.build_outputs_use(run_id, used_at)).rowcount:
+                _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        return RecordResult.APPLIED
+
+    def list_runs_with_unused_outputs(self, unused_since: datetime) -> list[WorkflowRunRecord]:
+        statement = STATEMENTS.build_unused_outputs_query(unused_since)
+        with self._engine.connect() as connection:
+            runs = [parse_workflow_run_or_none(row) for row in connection.execute(statement)]
+        return [run for run in runs if run is not None]
+
+    def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        with self._engine.begin() as connection:
+            if not connection.execute(STATEMENTS.build_outputs_deletion(run_id, used_at)).rowcount:
+                _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        logger.info("deleted the step outputs of workflow run %r", run_id)
         return RecordResult.APPLIED
 
     def list(

@@ -15,6 +15,7 @@ from sqlalchemy import (
     Table,
     Update,
     and_,
+    case,
     delete,
     exists,
     func,
@@ -131,8 +132,60 @@ class WorkflowRunStatements:
     def build_outcome(
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None
     ) -> Update:
-        ended = {"status": status.value, "finished_at": self._build_now(), "note": note}
+        # The end of a run is the first use of its outputs, so the cache counts from here.
+        now = self._build_now()
+        ended = {
+            "status": status.value,
+            "finished_at": now,
+            "note": note,
+            "outputs_used_at": self._build_later_use(now),
+        }
         return self._build_held_update(run_id, held_by, ended)
+
+    def build_outputs_use(self, run_id: str, used_at: datetime) -> Update:
+        """A stale write still matches its row, because a caller reads no row as the outputs
+        being gone."""
+        runs = self._runs
+        return (
+            runs.update()
+            .where(runs.c.run_id == run_id, runs.c.outputs_deleted_at.is_(None))
+            .values(outputs_used_at=self._build_later_use(self._serialize_time(used_at)))
+        )
+
+    def _build_later_use(self, used_at: object) -> ColumnElement[Any]:
+        """The last use of a run's outputs never moves back. Two writers can take their times
+        in one order and write them in the other, and a sweep whose limit falls between the
+        two would then delete outputs that the later one used."""
+        use = self._runs.c.outputs_used_at
+        return case((or_(use.is_(None), use < used_at), used_at), else_=use)
+
+    def build_unused_outputs_query(self, unused_since: datetime) -> Select[Any]:
+        """The end of a run counts as the last use when no use is written, because a process
+        of the previous release ends a run without one, and the backfill reaches only the
+        rows that already had an end."""
+        runs = self._runs
+        last_use = func.coalesce(runs.c.outputs_used_at, runs.c.finished_at)
+        return (
+            select(runs)
+            .where(
+                ~runs.c.status.in_(_LIVE_STATUSES),
+                runs.c.outputs_deleted_at.is_(None),
+                last_use.is_not(None),
+                last_use < self._serialize_time(unused_since),
+            )
+            .order_by(last_use, runs.c.run_id)
+        )
+
+    def build_outputs_deletion(self, run_id: str, used_at: datetime | None) -> Update:
+        """Guarded on the last use the sweep read, so a read that moved it wins."""
+        runs = self._runs
+        use = runs.c.outputs_used_at
+        unmoved = use.is_(None) if used_at is None else use == self._serialize_time(used_at)
+        return (
+            runs.update()
+            .where(runs.c.run_id == run_id, runs.c.outputs_deleted_at.is_(None), unmoved)
+            .values(outputs_deleted_at=self._build_now())
+        )
 
     def build_step_upsert(self, run_id: str, steps: Sequence[StepRecord]) -> Insert:
         statement = self._build_upsert(self._steps).values(

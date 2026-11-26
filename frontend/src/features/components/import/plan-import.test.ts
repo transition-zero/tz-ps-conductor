@@ -384,6 +384,35 @@ describe("planImport: columns (decision E)", () => {
 		expect(rowNamed(planned, "L1").values).toEqual({ bus2: "B4" });
 	});
 
+	test.each([
+		["Bus 1", "Bus 2"],
+		["To bus 1", "To bus 2"],
+	])(
+		"matches the current display name of a port-family member no row holds, from a base named %s",
+		(display, header) => {
+			// Arrange
+			const description = componentTypeDescription("Link", "links", {
+				fields: [
+					field("bus0", { value_type: "string", required: true }),
+					field("bus1", { display_name: display, value_type: "string" }),
+				],
+				port_families: [
+					portFamily("bus", "bus1", { references: fieldReference("Bus") }),
+				],
+			});
+
+			// Act
+			const planned = plan(`Name,bus0,${header}\nL1,B1,B3`, { description });
+
+			// Assert
+			expect(planned.warnings).toEqual([]);
+			expect(rowNamed(planned, "L1").values).toEqual({
+				bus0: "B1",
+				bus2: "B3",
+			});
+		},
+	);
+
 	test("ignores the columns no field matches, with a warning naming them", () => {
 		// Act
 		const planned = plan("name,bus,notes,colour\nG3,B1,x,red");
