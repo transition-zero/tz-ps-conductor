@@ -20,9 +20,7 @@ export function PanelHeader({
 	glyph: string;
 	title: string;
 	savedAs?: string;
-	// The line under the title, in place of "Saved as".
 	subtitle?: string;
-	// Drawn after the type's badge.
 	tag?: ReactNode;
 	typeName: string;
 	headingId: string;

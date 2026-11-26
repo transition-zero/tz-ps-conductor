@@ -5,7 +5,7 @@ import type {
 	ExtendedFloat,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type Ref, useMemo, useRef } from "react";
+import { type Ref, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
 	DataGrid,
 	type DataGridColumn,
@@ -16,9 +16,11 @@ import { useTypeName } from "@/features/component-panel/use-type-name";
 import type { DraftRow } from "@/features/drafts/draft";
 import { seriesPart } from "@/features/drafts/record";
 import {
+	axisFingerprint,
 	editedSeries,
 	extendedFloat,
 	fallbackOf,
+	matchAxis,
 	type SeriesAddress,
 	seriesAt,
 } from "@/features/drafts/series-draft";
@@ -43,6 +45,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import { ChevronDown, CircleAlertIcon, Download } from "@/ui/icons";
+import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
 export interface SeriesPanelProps {
@@ -58,7 +61,7 @@ export interface SeriesPanelProps {
 	// The series' length at `version`; undefined for a series only the draft holds.
 	savedSteps: number | undefined;
 	// The network's time axis, which a series only the draft holds runs along.
-	timesteps: readonly string[];
+	timesteps: readonly string[] | undefined;
 	// The solve that wrote an output.
 	runId?: string | null;
 	headingId: string;
@@ -72,6 +75,11 @@ interface ValueRow {
 }
 
 const HOUR = 3_600_000;
+
+// About six rows of values under their header.
+const MIN_GRID_HEIGHT = 240;
+// The gap above the grid and the body's padding.
+const BODY_SPACING = 40;
 
 const parsed = (label: string | undefined) =>
 	label === undefined ? Number.NaN : Date.parse(`${label.replace(" ", "T")}Z`);
@@ -128,9 +136,9 @@ export function SeriesPanel({
 		};
 		const cells = seriesAt(part?.changes, at);
 		const values = seriesAt(part?.values, at);
-		return cells === undefined && values === undefined
+		return part === undefined || (cells === undefined && values === undefined)
 			? undefined
-			: { cells, values };
+			: { cells, values, base: part.baseVersion, axis: part.baseAxis };
 	}, [record, description.url_token, field.name, component]);
 	const number = useVersionNumber(
 		project,
@@ -140,9 +148,15 @@ export function SeriesPanel({
 	const saved = read.data?.values;
 	const labels =
 		read.data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
+	// A draft's edits are by position, so they hold only on the axis they were made on.
 	const shown = useMemo(() => {
 		if (labels === undefined) return undefined;
-		if (draft === undefined) return saved ?? [];
+		if (
+			draft === undefined ||
+			(draft.base !== version &&
+				matchAxis(draft.axis, axisFingerprint(labels)) !== "same")
+		)
+			return saved ?? [];
 		const under =
 			draft.values === undefined
 				? saved
@@ -153,7 +167,7 @@ export function SeriesPanel({
 			fallbackOf(field, (row.saved ?? row.body)[field.name]),
 			draft.cells ?? {},
 		);
-	}, [labels, draft, saved, field, row]);
+	}, [labels, draft, saved, version, field, row]);
 	const statistics = useMemo(
 		() => (shown === undefined ? undefined : seriesStatistics(shown)),
 		[shown],
@@ -165,15 +179,18 @@ export function SeriesPanel({
 				...(saved !== undefined && {
 					saved: Float64Array.from(saved, asNumber),
 				}),
-				...(draft !== undefined && { draft }),
+				...(shown !== undefined &&
+					shown !== saved && {
+						draft: { values: Float64Array.from(shown, asNumber) },
+					}),
 			},
 		],
-		[field.name, saved, draft],
+		[field.name, saved, shown],
 	);
 
 	const unitPart = field.unit === null ? [] : [field.unit];
-	const steps = shown?.length ?? savedSteps ?? timesteps.length;
-	const lengthText = hourly(labels ?? timesteps)
+	const steps = shown?.length ?? savedSteps ?? timesteps?.length ?? 0;
+	const lengthText = hourly(labels ?? timesteps ?? [])
 		? t`${i18n.number(steps)} hourly steps`
 		: t`${i18n.number(steps)} steps`;
 	const versionText =
@@ -209,15 +226,18 @@ export function SeriesPanel({
 				headingId={headingId}
 				onClose={onClose}
 			/>
-			<div className="flex min-h-0 flex-1 flex-col gap-3 px-4 py-3.5">
+			<div className="flex min-h-0 flex-1 flex-col">
 				{read.isError ? (
-					<SeriesPanelFailed
-						error={read.error}
-						onRetry={() => void read.refetch()}
-					/>
+					<div className="px-4 py-3.5">
+						<SeriesPanelFailed
+							error={read.error}
+							onRetry={() => void read.refetch()}
+						/>
+					</div>
 				) : shown === undefined ||
 					statistics === undefined ||
-					labels === undefined ? (
+					labels === undefined ||
+					(output && runId === undefined) ? (
 					<SeriesPanelLoading />
 				) : (
 					<SeriesPanelBody
@@ -260,23 +280,57 @@ function SeriesPanelBody({
 }) {
 	const { t } = useLingui();
 	const grid = useRef<DataGridHandle>(null);
+	const viewport = useRef<HTMLDivElement>(null);
+	const above = useRef<HTMLDivElement>(null);
+	const [gridHeight, setGridHeight] = useState(MIN_GRID_HEIGHT);
+	// The grid fills what the statistics and chart leave, and keeps a usable height in a
+	// short panel, which then scrolls.
+	useLayoutEffect(() => {
+		const view = viewport.current;
+		const top = above.current;
+		if (view === null || top === null) return;
+		const fit = () =>
+			setGridHeight(
+				Math.max(
+					MIN_GRID_HEIGHT,
+					view.clientHeight - top.offsetHeight - BODY_SPACING,
+				),
+			);
+		fit();
+		const watch = new ResizeObserver(fit);
+		watch.observe(view);
+		watch.observe(top);
+		return () => watch.disconnect();
+	}, []);
 	return (
 		<>
-			<SeriesPanelStatistics statistics={statistics} />
-			<SeriesChart
-				title={title}
-				unit={field.unit}
-				labels={labels}
-				series={chartSeries}
-				height={200}
-			/>
-			<SeriesPanelValues
-				ref={grid}
-				field={field}
-				labels={labels}
-				values={values}
-			/>
-			<div className="-mx-4 -mb-3.5 flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-3">
+			<ScrollArea viewportRef={viewport} className="min-h-0 flex-1">
+				<div className="flex flex-col gap-3 px-4 py-3.5">
+					<div ref={above} className="flex flex-col gap-3">
+						<SeriesPanelStatistics statistics={statistics} />
+						<SeriesChart
+							title={title}
+							unit={field.unit}
+							labels={labels}
+							series={chartSeries}
+							height={200}
+							onWindowChange={(window) => {
+								if (window !== null)
+									grid.current?.scrollToRow(String(window.offset));
+							}}
+						/>
+					</div>
+					<div style={{ height: gridHeight }} className="flex flex-col">
+						<SeriesPanelValues
+							ref={grid}
+							field={field}
+							labels={labels}
+							values={values}
+						/>
+					</div>
+				</div>
+			</ScrollArea>
+			<div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-3">
 				{readOnly && (
 					<span className="text-foreground-secondary text-sm">
 						{earlier
@@ -387,7 +441,7 @@ export function SeriesPanelValues({
 								: shownNumber(i18n, Number(value))
 							: "",
 				exportValue: (row) =>
-					row.value === undefined ? null : String(row.value),
+					row.value === undefined ? null : Number(row.value),
 				numeric: true,
 				sortable: false,
 				filter: false,
@@ -414,8 +468,12 @@ export function SeriesPanelValues({
 const rowIdOf = (row: ValueRow) => row.id;
 
 function SeriesPanelLoading() {
+	const { t } = useLingui();
 	return (
-		<div aria-busy className="flex min-h-0 flex-1 flex-col gap-3">
+		<div aria-busy className="flex min-h-0 flex-1 flex-col gap-3 px-4 py-3.5">
+			<span role="status" className="sr-only">
+				{t`Reading the series…`}
+			</span>
 			<Skeleton className="h-28 shrink-0 rounded-lg" />
 			<Skeleton className="h-50 shrink-0 rounded-lg" />
 			<Skeleton className="min-h-0 flex-1 rounded-lg" />

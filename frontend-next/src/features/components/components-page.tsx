@@ -189,7 +189,6 @@ interface SeriesSource {
 
 interface PanelRequest {
 	source?: PanelSource;
-	// One series, in place of the component panel.
 	series?: SeriesSource;
 }
 
@@ -844,6 +843,11 @@ export function ComponentsPageCard({
 	// discarded input starts afresh.
 	const [panel, setPanel] = useState<PanelRequest & { opened: number }>();
 	const panelHeading = useId();
+	const seriesCard = useRef<HTMLElement>(null);
+	const seriesOpened = panel?.series === undefined ? undefined : panel.opened;
+	useEffect(() => {
+		if (seriesOpened !== undefined) seriesCard.current?.focus();
+	}, [seriesOpened]);
 	const seriesRow = panel?.series?.row;
 	const liveSeriesRow =
 		seriesRow === undefined
@@ -916,6 +920,7 @@ export function ComponentsPageCard({
 		if (panel !== undefined && panelUnsaved.current) setAsking({ next });
 		else showPanel(next);
 	};
+	const closeSeries = () => requestPanel(undefined);
 	// The open panel's last scope, kept while a refresh takes `editing` away, so the
 	// panel stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
@@ -1274,14 +1279,16 @@ export function ComponentsPageCard({
 				description.data !== undefined &&
 				current !== undefined && (
 					<Card
+						ref={seriesCard}
+						tabIndex={-1}
 						aria-labelledby={panelHeading}
 						onKeyDown={(event) => {
-							if (event.key !== "Escape") return;
+							if (event.key !== "Escape" || event.defaultPrevented) return;
 							event.preventDefault();
-							requestPanel(undefined);
+							closeSeries();
 						}}
 						className={cn(
-							"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-100",
+							"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none md:w-100",
 							barUp && "pb-20",
 						)}
 					>
@@ -1299,10 +1306,14 @@ export function ComponentsPageCard({
 								panel.series.field.name,
 								panel.series.row.key,
 							)}
-							timesteps={network.data?.timesteps ?? NO_TIMESTEPS}
+							timesteps={
+								network.data === undefined
+									? undefined
+									: (network.data.timesteps ?? NO_TIMESTEPS)
+							}
 							runId={statisticSource?.results_run_id}
 							headingId={panelHeading}
-							onClose={() => requestPanel(undefined)}
+							onClose={closeSeries}
 						/>
 					</Card>
 				)}

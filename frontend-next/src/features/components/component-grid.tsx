@@ -115,7 +115,6 @@ export interface ComponentGridProps
 	// The `beside` columns as read-only outputs, which a write over a range skips.
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
-	// A series cell's chip, which opens that one series.
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
 	ref?: Ref<DataGridHandle>;
 }
