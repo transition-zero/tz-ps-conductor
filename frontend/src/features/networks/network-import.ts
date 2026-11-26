@@ -155,20 +155,14 @@ export function importFailureWords(imported: NetworkImport): string {
 	if (imported.status === "cancelled") {
 		return "The import was cancelled.";
 	}
+	// The server writes the words for a file the reader could not open, its remedy
+	// included, so the app adds none of its own.
+	if (imported.load_failure_reason != null) {
+		return imported.error ?? "The file could not be read as a network.";
+	}
 	switch (imported.failure_reason) {
 		case "network-file-unreadable":
-			switch (imported.load_failure_reason) {
-				case "unreadable_content":
-					return `The file is not a network ${imported.framework} can read.`;
-				case "load_failed":
-					return `${imported.framework} could not load the file as a network.`;
-				case "file_not_found":
-				case "permission_denied":
-				case "not_a_file":
-					return "The server lost the uploaded file before reading it. Try again.";
-				default:
-					return "The file reads, but holds a network that cannot be modelled here.";
-			}
+			return "The file reads, but holds a network that cannot be modelled here.";
 		case "network-exists":
 			return `A network named ${imported.name} was made while the import waited.`;
 		case "project-not-found":
@@ -180,4 +174,15 @@ export function importFailureWords(imported: NetworkImport): string {
 		default:
 			return "The import failed. The server log says why.";
 	}
+}
+
+// The raw text the detail view keeps in a part that starts closed: the problems say the
+// same, and a failure whose own words are that text would show it twice.
+export function technicalDetailWords(
+	imported: NetworkImport,
+): string | undefined {
+	const text = imported.error ?? undefined;
+	return imported.problems.length === 0 && text !== importFailureWords(imported)
+		? text
+		: undefined;
 }

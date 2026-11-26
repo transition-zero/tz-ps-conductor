@@ -5,6 +5,7 @@ import { nextNewName } from "#/features/forms/names";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { progressToast } from "#/lib/progress-toast";
+import { showImportFailure } from "./import-failure-opener";
 import {
 	freshNetworkNames,
 	importFailureWords,
@@ -72,6 +73,18 @@ export function importToast(
 				shown.fail(failed, {
 					description,
 					action: await importAs().catch(() => undefined),
+				});
+				return;
+			}
+			// The toast's one action slot goes to the detail whenever the server said
+			// where the file was refused.
+			if (imported.problems.length > 0) {
+				shown.fail(failed, {
+					description,
+					action: {
+						label: "Show details",
+						onClick: () => showImportFailure(imported),
+					},
 				});
 				return;
 			}

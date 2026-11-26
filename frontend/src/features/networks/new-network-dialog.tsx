@@ -77,6 +77,7 @@ import {
 	useDestinationProject,
 } from "./destination-project";
 import { FormatSelect, FormatsNotRead } from "./format-select";
+import { ImportFailureDetail } from "./import-failure-detail";
 import {
 	chooseFolderToImport,
 	openImportNetworks,
@@ -90,7 +91,6 @@ import {
 	fileProblem,
 	formatsOf,
 	freshNetworkNames,
-	importFailureWords,
 	lostImportWords,
 	preselectFormat,
 	preselectFramework,
@@ -892,12 +892,7 @@ function NewNetworkForm({
 						<Alert variant="destructive">
 							<AlertTitle>Could not import {failed.file_name}</AlertTitle>
 							<AlertDescription>
-								<p>{importFailureWords(failed)}</p>
-								{failed.error != null && (
-									<p className="break-words font-mono text-muted-foreground text-xs">
-										{failed.error}
-									</p>
-								)}
+								<ImportFailureDetail imported={failed} />
 							</AlertDescription>
 						</Alert>
 					)}
