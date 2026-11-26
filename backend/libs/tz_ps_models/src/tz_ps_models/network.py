@@ -759,13 +759,14 @@ class NetworkModel(NamedModel):
         are each reported alone, because the other checks of that value assume they
         hold.
 
-        Every component, whatever a caller is about to write: a write to one component is
-        refused while another holds a required reference that names nothing
+        Every component this model holds, whatever a caller is about to write: a write to
+        one component is refused while another holds a required reference that names nothing
         (``component_references.feature``).
 
-        ``unresolved_references`` is what a caller holding part of a network read from
-        storage, because a reference of a component this model does not hold cannot be
-        walked here. Left out, the walk reads every component this model holds.
+        A model that holds every component of its network therefore checks every component.
+        A caller holding part of one passes ``unresolved_references``, read from storage,
+        because a reference of a component this model does not hold cannot be walked here;
+        the parameter checks still read only what this model holds.
 
         Called explicitly, and by save and solve. Not called when a parameter or a
         component is attached: a component does not know the network's timesteps,

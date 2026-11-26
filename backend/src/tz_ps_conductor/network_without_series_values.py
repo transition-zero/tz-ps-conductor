@@ -27,8 +27,9 @@ from tz_ps_models import (
     parse_network_without_series,
 )
 from tz_ps_models.parameter import ValueKind
+from tz_ps_models.references import normalise_type_name
 
-from tz_ps_conductor.errors import SeriesValuesNotReadError
+from tz_ps_conductor.errors import ComponentsNotReadError, SeriesValuesNotReadError
 from tz_ps_conductor.network import Network
 
 
@@ -121,8 +122,8 @@ class NetworkWithoutSeriesValues(Network):
 
     _stand_ins: SeriesStandIns
     _saved_marks: dict[ComponentKey, _ComponentMarks]
-    """The mark of each component as the version read or last saved holds it. Marks rather
-    than copies: 20,000 components cost about 48 MB of copies and a pass over all of them."""
+    """The mark of each component as the version read or last saved holds it, rather than a
+    copy of each: a copy of every component costs memory that grows with the network."""
     _saved_fields: _DocumentFields
     _saved_description: str
     _saved_constraints: tuple[CustomConstraint, ...]
@@ -131,6 +132,9 @@ class NetworkWithoutSeriesValues(Network):
     _holds_every_component: bool
     """False for a network read with a selection, whose check asks storage about the
     components it does not hold."""
+    _held_targets: dict[tuple[str, str], bool]
+    """Whether the version holds each component a reference of this network names, asked of
+    storage once for each."""
 
     @classmethod
     def build_from_document(cls, stored: NetworkDocument) -> NetworkWithoutSeriesValues:
@@ -157,6 +161,7 @@ class NetworkWithoutSeriesValues(Network):
         model.project_name, model.name = stored.record.key
         network = cls._build_around(model)
         network._holds_every_component = holds_every_component
+        network._held_targets = {}
         network._stand_ins = SeriesStandIns()
         network._add_stand_ins(stored.series)
         network._set_saved_version(stored.record.version)
@@ -178,7 +183,10 @@ class NetworkWithoutSeriesValues(Network):
         rules = self._model.build_reference_rules()
         if rules.is_empty:
             return []
-        held = {component.component_key for component in self._model.components}
+        held = {
+            _build_match(component.component_type, component.name)
+            for component in self._model.components
+        }
         stored = self.project.list_unresolved_references(
             self.name, rules, version_id=read.version_id
         )
@@ -186,11 +194,37 @@ class NetworkWithoutSeriesValues(Network):
             *(
                 unresolved
                 for unresolved in stored
-                if ComponentKey(name=unresolved.name, component_type=unresolved.component_type)
-                not in held
+                if _build_match(unresolved.component_type, unresolved.name) not in held
             ),
             *self._list_unresolved_references_held(),
         ]
+
+    def _list_held_targets(self, named: set[ComponentKey]) -> set[tuple[str, str]]:
+        """Which of ``named`` the version holds, asked of storage once for each key.
+
+        The answers are kept, so a warning read after a save asks storage nothing: it would
+        otherwise read the version it just wrote, which an unversioned backend may already
+        have replaced. A component the version holds stays held, because a save of
+        components writes no component this network did not read.
+        """
+        read = self._version_info
+        assert read is not None
+        unknown = [
+            key
+            for key in named
+            if _build_match(key.component_type, key.name) not in self._held_targets
+        ]
+        if unknown:
+            found = {
+                _build_match(key.component_type, key.name)
+                for key in self.project.list_held_component_keys(
+                    self.name, unknown, version_id=read.version_id
+                )
+            }
+            for key in unknown:
+                match = _build_match(key.component_type, key.name)
+                self._held_targets[match] = match in found
+        return {match for match, holds in self._held_targets.items() if holds}
 
     def list_unresolved_references(
         self, components: Collection[ComponentModel] | None = None
@@ -217,14 +251,12 @@ class NetworkWithoutSeriesValues(Network):
             for unresolved in walked
             for target in unresolved.target_types
         }
-        resolved = set(
-            self.project.list_held_component_keys(self.name, named, version_id=read.version_id)
-        )
+        resolved = self._list_held_targets(named)
         return [
             unresolved
             for unresolved in walked
             if not any(
-                ComponentKey(name=unresolved.value, component_type=target) in resolved
+                _build_match(target, unresolved.value) in resolved
                 for target in unresolved.target_types
             )
         ]
@@ -254,10 +286,10 @@ class NetworkWithoutSeriesValues(Network):
         self._saved_description = self.description
         self._saved_constraints = self.constraints
         self._saved_results = _Results.read(self._model)
-        self._saved_marks = self._build_saved_marks(self._read_marks() if marks is None else marks)
+        self._saved_marks = self._build_saved_marks(self._build_marks() if marks is None else marks)
         self._stand_ins.set_sources(self._model)
 
-    def _read_marks(self) -> dict[ComponentKey, ComponentChangeMark]:
+    def _build_marks(self) -> dict[ComponentKey, ComponentChangeMark]:
         return {
             component.component_key: component.build_change_mark()
             for component in self._model.components
@@ -346,19 +378,21 @@ class NetworkWithoutSeriesValues(Network):
     ) -> tuple[ComponentsChange, dict[ComponentKey, ComponentChangeMark]]:
         """The change a save would write, and the mark of every component it read to build
         it."""
-        held = self._read_components()
+        held = self._build_held_components()
         return self._build_change(held), held.marks
 
-    def _read_components(self) -> _HeldComponents:
+    def _build_held_components(self) -> _HeldComponents:
         by_key = {component.component_key: component for component in self._model.components}
-        marks = self._read_marks()
+        marks = self._build_marks()
         changed = [key for key, mark in marks.items() if not self._is_unchanged(key, mark)]
         return _HeldComponents(by_key, marks, changed)
 
     def _build_change(self, held: _HeldComponents) -> ComponentsChange:
         self._validate_document_unchanged()
+        removed = frozenset(self._saved_marks.keys() - held.by_key.keys())
+        self._validate_removal_was_read(removed)
         return ComponentsChange(
-            removed_components=frozenset(self._saved_marks.keys() - held.by_key.keys()),
+            removed_components=removed,
             put_components=tuple(
                 self._build_put_component(held.by_key[key]) for key in held.changed
             ),
@@ -366,6 +400,18 @@ class NetworkWithoutSeriesValues(Network):
             if self.description == self._saved_description
             else self.description,
             constraints=None if self.constraints == self._saved_constraints else self.constraints,
+        )
+
+    def _validate_removal_was_read(self, removed: frozenset[ComponentKey]) -> None:
+        """A network holding part of its components cannot say which of the components it
+        did not read required one it removes, so it refuses the removal rather than leave a
+        required reference naming nothing. A delete reads the whole network."""
+        if not removed or self._holds_every_component:
+            return
+        named = ", ".join(f"{key.component_type} {key.name!r}" for key in sorted(removed))
+        raise ComponentsNotReadError(
+            f"network {self.name!r} read only some of its components, so a save cannot "
+            f"remove {named}"
         )
 
     def _validate_document_unchanged(self) -> None:
@@ -425,3 +471,10 @@ def _copy_component(component: ComponentModel) -> ComponentModel:
     nothing writes to."""
     copied: ComponentModel = component.model_copy(update={"unmapped": dict(component.unmapped)})
     return copied
+
+
+def _build_match(component_type: str, name: str) -> tuple[str, str]:
+    """A component's identity as a match: its type lowercased, as every reference match
+    reads it, and its name as it stands. A stored component names its type in whatever case
+    it was written with, and a rule names it as the framework declares it."""
+    return normalise_type_name(component_type), name

@@ -465,14 +465,18 @@ section keeps only what none of them states.
   write is replacing, so reading it would refuse a write for the state it is fixing. Do not
   check such a network with the model layer's walk alone.
 - **A batch of updates to one component type reads only the components it names; every
-  other batch reads the whole network** (my call, 2026-11-26, overturnable). A create is
-  refused against every component's values, a delete reads what required the component, a
-  rename moves every reference to it, and a batch sending constraints needs every component.
-  So does a framework whose own rules read the whole model, which
-  `Framework.has_whole_network_rules` answers by whether it overrides
-  `list_network_problems`. **The short path does not re-check the stored values of the
-  components it does not write,** which is narrower than the whole-network rule above; the
-  scenario that pins that rule sends a create, so it keeps the whole-network path.
+  other batch reads the whole network.** A create is refused against every component's
+  values, a delete reads what required the component, and a rename moves every reference to
+  it. So does a batch that sends constraints, a framework whose own rules read the whole
+  model (`Framework.has_whole_network_rules`, answered by whether it overrides
+  `list_network_problems`), and a version that holds a constraint or a derived value, whose
+  expression reads whatever components it steps to.
+- **That short path narrows the rule above, and the owner has not ruled on the narrowing**
+  (Claude, 2026-11-26). A batch of updates does not re-check the stored values of the
+  components it does not write. The reference refusal is unchanged, and the scenario that
+  pins the value check sends a create, so it keeps the whole-network path. PR #2641 names
+  this for the owner to keep or overturn. Until they do, do not widen the short path to any
+  other batch.
 - **A new Python write path that builds a component from a caller's values wraps the
   build in `validate_numeric_attributes`** (`numeric_attributes.py`), and builds before
   it writes, so a refused call changes nothing.

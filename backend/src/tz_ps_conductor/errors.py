@@ -44,6 +44,11 @@ class SeriesValuesNotReadError(ConductorError):
     that would need one."""
 
 
+class ComponentsNotReadError(ConductorError):
+    """Raised for a save that would need a component the network did not read: it holds part
+    of the network, so it cannot say what a removal would leave naming nothing."""
+
+
 _SERIES_NAMED_IN_A_MESSAGE = 5
 
 

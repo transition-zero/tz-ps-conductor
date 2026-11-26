@@ -44,7 +44,7 @@ from tz_ps_models.errors import InvalidNetworkValuesError
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
-from tz_ps_conductor.errors import SeriesValuesNotReadError
+from tz_ps_conductor.errors import ComponentsNotReadError, SeriesValuesNotReadError
 
 _COUNT = 600
 
@@ -592,13 +592,13 @@ class TestAnEditOfSomeComponents:
         assert info.version_id
 
 
-def _write_a_dangling_reference(project: Project) -> None:
+def _write_a_dangling_reference(project: Project, *, component_type: str = "Generator") -> None:
     """A version holding a required reference that names nothing, which a write of its own
     components cannot make: the warehouse takes the change without the model's check."""
     network = project.get_network_without_series_values("baseline")
     wind = network.find_component("Generator", "wind")
     assert wind is not None
-    moved = wind.model_copy()
+    moved = wind.model_copy(update={"component_type": component_type})
     moved.bus = "nowhere"
     held = [parameter.attribute for parameter in moved.parameters]
     for attribute in held:
@@ -616,3 +616,59 @@ def _write_a_dangling_reference(project: Project) -> None:
         title="dangle a reference",
         parent_version_id=VersionId(network.version or ""),
     )
+
+
+def test_a_network_holding_some_components_refuses_to_remove_one(project: Project) -> None:
+    """It cannot say which of the components it did not read required the one it removes, so
+    it refuses rather than leave a required reference naming nothing."""
+    # Arrange
+    network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+
+    # Act
+    network.remove_component("Generator", "gas")
+
+    # Assert
+    with pytest.raises(ComponentsNotReadError):
+        _save(network)
+
+
+def test_a_target_type_written_in_another_case_still_resolves(project: Project) -> None:
+    """A Shape's ``idx`` names a component of the type its ``component`` field holds, which
+    is whatever text a caller wrote. Storage answers the type as the component stores it, so
+    a match on the raw spelling would report a reference that resolves."""
+    # Arrange
+    whole = project.get_network_without_series_values("baseline")
+    whole.add_component("Shape", "zone_shape", component="bus", idx="zone_1")
+    whole.save(title="a shape naming a bus in lower case")
+    network = project.get_components_to_edit("baseline", "Shape", ["zone_shape"])
+
+    # Act
+    unresolved = network.list_unresolved_references()
+
+    # Assert
+    assert [each.location for each in unresolved] == []
+
+
+def test_a_warning_read_after_a_save_asks_storage_nothing(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The route reads the warnings after the save. A second storage read there would read
+    the version just written, which an unversioned backend may already have replaced."""
+    # Arrange
+    network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+    network.get_component_handle("Generator", "gas").set(bus="nowhere else")
+    network.list_unresolved_references()
+    _save = Project.list_held_component_keys
+    asked: list[str] = []
+
+    def count_the_read(self: Project, name: str, keys: Any, **kwargs: Any) -> Any:
+        asked.append(name)
+        return _save(self, name, keys, **kwargs)
+
+    monkeypatch.setattr(Project, "list_held_component_keys", count_the_read)
+
+    # Act
+    network.list_unresolved_references()
+
+    # Assert
+    assert asked == []

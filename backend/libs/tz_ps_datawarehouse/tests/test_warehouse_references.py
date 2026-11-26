@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse
+from tz_ps_datawarehouse.errors import NetworkNotFoundError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -48,6 +49,11 @@ _NAMES_A_LINE_TYPE = FieldReference(
     component_types=("LineType",),
     strength=ReferenceStrength.REQUIRED,
     also_catalogue=True,
+)
+_NAMES_A_BUS_OR_A_CARRIER = FieldReference(
+    kind=ReferenceKind.COMPONENT,
+    component_types=("Bus", "Carrier"),
+    strength=ReferenceStrength.REQUIRED,
 )
 _NAMES_THE_CHOSEN_TYPE = FieldReference(
     kind=ReferenceKind.COMPONENT,
@@ -87,6 +93,7 @@ DECLARED = (
     _type("Generator", _field("bus", _NAMES_A_BUS), _field("carrier", _NAMES_A_CARRIER)),
     _type("Line", _field("type", _NAMES_A_LINE_TYPE)),
     _type("Shape", _field("component"), _field("idx", _NAMES_THE_CHOSEN_TYPE)),
+    _type("Store", _field("at", _NAMES_A_BUS_OR_A_CARRIER)),
     _type(
         "Link",
         _field("bus1", _NAMES_A_BUS),
@@ -121,6 +128,12 @@ HELD_COMPONENTS = (
     _component("Link", "join", bus1="north", bus2="nowhere", bus3="north"),
     _component("Shape", "on_bus", component="Bus", idx="north"),
     _component("Shape", "on_line", component="Line", idx="north"),
+    # An attribute that may name either type resolves when either one holds the name.
+    _component("Store", "by_bus", at="north"),
+    _component("Store", "by_carrier", at="wind"),
+    _component("Store", "nowhere", at="void"),
+    # A blank reference names nothing and is not checked.
+    _component("Generator", "blank", bus="", carrier="wind"),
 )
 
 
@@ -153,6 +166,7 @@ def test_the_warehouse_answers_what_the_model_layer_answers(
         "Line.invented.type",
         "Link.join.bus2",
         "Shape.on_line.idx",
+        "Store.nowhere.at",
     ]
 
 
@@ -167,6 +181,7 @@ def test_only_the_required_references_are_answered_for_a_strength(
         "Generator.orphan.bus",
         "Line.invented.type",
         "Link.join.bus2",
+        "Store.nowhere.at",
     ]
 
 
@@ -200,16 +215,62 @@ def test_the_referrers_of_a_component_are_what_the_model_layer_answers(
         "Link.join.bus1",
         "Link.join.bus3",
         "Shape.on_bus.idx",
+        "Store.by_bus.at",
     ]
 
 
-def test_a_component_nothing_names_has_no_referrers(
+def test_every_attribute_that_names_one_component_is_a_referrer_of_it(
     warehouse: NetworkWarehouse, rules: ComponentReferenceRules
 ) -> None:
+    """A carrier is named by two generators and by a store whose attribute may name a bus or
+    a carrier."""
+    # Arrange
+    target = ComponentKey(name="wind", component_type="Carrier")
+
+    # Act
+    stored = warehouse.list_referrers(KEY, rules, target)
+
+    # Assert
+    assert stored == list_referrers(HELD_COMPONENTS, DECLARED, target)
+    assert [each.location for each in stored] == [
+        "Generator.blank.carrier",
+        "Generator.orphan.carrier",
+        "Store.by_carrier.at",
+    ]
+
+
+def test_a_question_about_a_network_nothing_holds_is_refused(
+    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+) -> None:
+    """The port promises the not-found errors, so the version is resolved before any rule is
+    read: a caller passing rules that name nothing must not read as an empty answer."""
+    # Arrange
+    absent = NetworkKey(project=KEY.project, name="no-such-network")
+    empty = build_component_reference_rules((), {})
+
+    # Act / Assert
+    with pytest.raises(NetworkNotFoundError):
+        warehouse.list_unresolved_references(absent, rules)
+    with pytest.raises(NetworkNotFoundError):
+        warehouse.list_unresolved_references(absent, empty)
+    with pytest.raises(NetworkNotFoundError):
+        warehouse.list_referrers(absent, empty, ComponentKey(name="north", component_type="Bus"))
+
+
+def test_a_rule_whose_type_comes_from_another_field_answers_its_referrers_alone(
+    warehouse: NetworkWarehouse,
+) -> None:
+    """A rule that takes its target type from another field names no type of its own, so a
+    read that needs a type to match would answer nothing for it."""
+    # Arrange
+    chosen_only = build_component_reference_rules(
+        (_type("Shape", _field("component"), _field("idx", _NAMES_THE_CHOSEN_TYPE)),), {}
+    )
+
     # Act
     stored = warehouse.list_referrers(
-        KEY, rules, ComponentKey(name="wind", component_type="Carrier")
+        KEY, chosen_only, ComponentKey(name="north", component_type="Bus")
     )
 
     # Assert
-    assert [each.location for each in stored] == ["Generator.orphan.carrier"]
+    assert [each.location for each in stored] == ["Shape.on_bus.idx"]

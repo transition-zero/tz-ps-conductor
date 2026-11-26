@@ -1195,7 +1195,7 @@ class ComponentType(NamedModel):
         family = self._find_family(attribute)
         return None if family is None else family.references
 
-    def list_component_references(self) -> ComponentReferences:
+    def build_component_references(self) -> ComponentReferences:
         """Every attribute this type declares that can name a component, with its reference,
         and whether a port family grows such an attribute too."""
         return ComponentReferences(

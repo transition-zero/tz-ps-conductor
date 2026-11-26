@@ -2336,7 +2336,7 @@ def edit_components(
     if_match: IfMatch = None,
 ) -> schemas.ComponentBatchWrite:
     _validate_operation_bodies(batch.operations)
-    network = _get_network_to_edit(project, name, batch, projects)
+    network = _get_network_to_edit(projects.get(project), name, batch)
     edits = _build_edits(network, batch.operations, if_match)
     changes_constraints = _set_constraints(network, batch)
     version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
@@ -2355,7 +2355,12 @@ def _write_batch_form(
     batch = _parse_batch_part(parts.leading)
     _validate_operation_bodies(batch.operations)
     holder = projects.get(project)
-    network = holder.get_network_without_series_values(name)
+    # A form with no series is the batch route's write, so it reads what that route reads.
+    network = (
+        holder.get_network_without_series_values(name)
+        if parts.streamed is not None
+        else _get_network_to_edit(holder, name, batch)
+    )
     edits = _build_edits(network, batch.operations, if_match)
     changes_constraints = _set_constraints(network, batch)
     if parts.streamed is None:
@@ -2471,26 +2476,39 @@ class _ComponentsToEdit(NamedTuple):
 
 
 def _get_network_to_edit(
-    project: str, name: str, batch: schemas.ComponentBatch, projects: ProjectFactory
-) -> Network:
+    held: Project, name: str, batch: schemas.ComponentBatch
+) -> NetworkWithoutSeriesValues:
     """The components a batch writes, where it writes nothing else, or the whole network.
 
-    A batch of updates to one type changes no other component, so the read holds only those:
-    parsing a network of 26,000 components costs about half a second, and nothing this batch
-    does reads the rest. The check still refuses a write while any component of the version
-    holds a required reference that names nothing, because the warehouse answers that.
+    A batch of updates to one type changes no other component, so the read holds only those,
+    and the warehouse answers whether any component of the version holds a required
+    reference that names nothing. Every other batch, and every network whose own checks read
+    components the batch does not name, takes the whole network.
     """
-    held = projects.get(project)
     wanted = _find_components_to_edit(batch)
     if wanted is None:
         return held.get_network_without_series_values(name)
     record = held.get_network_record(name)
-    if get_framework_or_fallback(record.framework_name).has_whole_network_rules:
+    declared = _find_declared_type(record.framework_name, wanted.url_token)
+    if declared is None or get_framework_or_fallback(record.framework_name).has_whole_network_rules:
         return held.get_network_without_series_values(name)
-    declared = ComponentTypeSpellings.build_for_framework(
-        record.framework_name
-    ).get_component_type_by_url_token(wanted.url_token)
-    return held.get_components_to_edit(name, declared.name, wanted.names)
+    network = held.get_components_to_edit(name, declared.name, wanted.names)
+    if network.constraints or network.derived_values:
+        # Each reads whatever components its expression steps to, which this network does
+        # not hold: a constraint on a generator's bus would read that bus as absent.
+        return held.get_network_without_series_values(name)
+    return network
+
+
+def _find_declared_type(framework_name: str, url_token: str) -> ComponentType | None:
+    """The type a batch's token names, or None for a token no framework declares, which the
+    whole-network path refuses at the operation that sent it."""
+    try:
+        return ComponentTypeSpellings.build_for_framework(
+            framework_name
+        ).get_component_type_by_url_token(url_token)
+    except UnknownComponentTypeError:
+        return None
 
 
 def _find_components_to_edit(batch: schemas.ComponentBatch) -> _ComponentsToEdit | None:

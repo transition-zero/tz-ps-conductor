@@ -70,7 +70,7 @@ class _TypeWalk(NamedTuple):
 def _build_walks_by_type(declared: Iterable[ComponentType]) -> dict[str, _TypeWalk]:
     return {
         normalise_type_name(component_type.name): _TypeWalk(
-            component_type, component_type.list_component_references()
+            component_type, component_type.build_component_references()
         )
         for component_type in declared
     }
@@ -83,19 +83,18 @@ class _HeldReference(NamedTuple):
 
 
 def _iterate_held_references(
-    component: ComponentModel, held: _TypeWalk
+    component: ComponentModel, walk: _TypeWalk
 ) -> Iterator[_HeldReference]:
     """Each attribute of ``component`` that names another component, with its value.
 
     A type whose port family grows such an attribute is read attribute by attribute, because
     the name a family grows is not declared. Every other type is read by the names it
-    declares, which is the whole saving: a component holds about five attributes and a walk
-    needs one or two of them.
+    declares.
     """
-    if held.references.has_grown_attributes:
-        yield from _iterate_every_attribute(component, held.component_type)
+    if walk.references.has_grown_attributes:
+        yield from _iterate_every_attribute(component, walk.component_type)
         return
-    for attribute, reference in held.references.declared:
+    for attribute, reference in walk.references.declared:
         value = component.find_metadata_value(attribute)
         if value is not None:
             yield _HeldReference(attribute, reference, value)
@@ -128,13 +127,13 @@ def list_referrers(
 
 
 def _iterate_referrers(
-    component: ComponentModel, held: _TypeWalk, name: str, target_type: str
+    component: ComponentModel, walk: _TypeWalk, name: str, target_type: str
 ) -> Iterator[Referrer]:
-    for attribute, reference, value in _iterate_held_references(component, held):
+    for attribute, reference, value in _iterate_held_references(component, walk):
         if value != name:
             continue
         if target_type in map(normalise_type_name, _list_target_types(reference, component)):
-            yield Referrer(held.component_type.name, component.name, attribute, reference.strength)
+            yield Referrer(walk.component_type.name, component.name, attribute, reference.strength)
 
 
 def list_dependents(
@@ -169,9 +168,9 @@ def _build_required_referrers(
 
 
 def _iterate_required_targets(
-    component: ComponentModel, held: _TypeWalk
+    component: ComponentModel, walk: _TypeWalk
 ) -> Iterator[tuple[str, str]]:
-    for _, reference, value in _iterate_held_references(component, held):
+    for _, reference, value in _iterate_held_references(component, walk):
         if not isinstance(value, str) or not value:
             continue
         if reference.strength is not ReferenceStrength.REQUIRED:
@@ -267,15 +266,15 @@ def list_unresolved_references(
 
 
 def _iterate_unresolved_references(
-    component: ComponentModel, held: _TypeWalk, keys: _ResolvingKeys
+    component: ComponentModel, walk: _TypeWalk, keys: _ResolvingKeys
 ) -> Iterator[UnresolvedReference]:
-    for attribute, reference, value in _iterate_held_references(component, held):
+    for attribute, reference, value in _iterate_held_references(component, walk):
         if not isinstance(value, str) or not value or reference.strength is None:
             continue
         targets = _list_target_types(reference, component)
         if targets and not keys.holds_any_target(reference, value, targets):
             yield UnresolvedReference(
-                held.component_type.name,
+                walk.component_type.name,
                 component.name,
                 attribute,
                 value,

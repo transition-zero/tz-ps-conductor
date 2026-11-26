@@ -756,11 +756,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         version_id: VersionId | None = None,
         strength: ReferenceStrength | None = None,
     ) -> list[UnresolvedReference]:
-        if rules.is_empty:
-            return []
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
+            if rules.is_empty:
+                return []
             await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
             held = [
                 *await self._read_unresolved(
@@ -863,17 +863,20 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> list[Referrer]:
         held = [*rules.named, *rules.grown]
         rows = list(_references.iterate_rule_rows(held))
-        if not rows:
-            return []
-        patterns = frozenset(index for index, rule in enumerate(held) if rule in set(rules.grown))
+        # The grown rules sit after the named ones, so their positions name the patterns.
+        patterns = frozenset(range(len(rules.named), len(held)))
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
+            if rules.is_empty:
+                return []
             await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
-            answered = await connection.execute(
-                _references.build_referrers_query(found.lineage, rows, target, patterns)
-            )
-            found_rows = list(answered)
+            found_rows = []
+            if rows:
+                answered = await connection.execute(
+                    _references.build_referrers_query(found.lineage, rows, target, patterns)
+                )
+                found_rows = list(answered)
             chosen = await self._read_referrers_with_a_chosen_type(
                 connection, found.lineage, rules, target
             )
