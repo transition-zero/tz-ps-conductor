@@ -12,6 +12,7 @@ import time
 from collections.abc import Sequence
 
 _POLL_SECONDS = 0.05
+_IS_WINDOWS = sys.platform == "win32"
 
 
 def start_a_process_group() -> None:
@@ -34,28 +35,41 @@ class SolveProcessGroup:
 
     def __init__(self, process: multiprocessing.process.BaseProcess) -> None:
         self._process = process
-        self._job = _start_a_job_for(process) if sys.platform == "win32" else None
+        self._job = _start_a_job_for(process) if _IS_WINDOWS else None
+        self._is_closed = False
 
     def terminate(self) -> None:
-        if self._job is not None:
-            _terminate_the_job(self._job)
+        if self._is_closed:
+            return
+        if _IS_WINDOWS:
+            if (job := self._job) is not None:
+                _terminate_the_job(job)
             return
         self._kill_group(signal.SIGTERM)
 
     def kill(self) -> None:
-        if self._job is not None:
-            _terminate_the_job(self._job)
+        if self._is_closed:
+            return
+        if _IS_WINDOWS:
+            if (job := self._job) is not None:
+                _terminate_the_job(job)
             return
         self._kill_group(signal.SIGKILL)
 
     def has_ended(self) -> bool:
+        if self._is_closed:
+            return True
         if self._process.is_alive():
             return False
-        if self._job is not None:
+        if _IS_WINDOWS:
+            # Closing the job's handle ends whatever the solve process left running.
             return True
         return not _has_group_members(self._pid)
 
     def close(self) -> None:
+        """After the solve process is joined. A stop can still hold the group then, so a
+        closed group has ended and takes no signal."""
+        self._is_closed = True
         if self._job is not None:
             _close_the_job(self._job)
             self._job = None
