@@ -67,7 +67,7 @@ test("a custom constraint added in the draft, saved and solved, reads its bindin
 	const panel = page.getByRole("region", { name: "New custom constraint" });
 	await panel.getByLabel("Name").fill("wind_cap");
 	await panel
-		.getByRole("combobox", { name: "Expression" })
+		.getByRole("textbox", { name: "Expression" })
 		.fill('sum(Generator[carrier="wind"].p) <= 150');
 	await expect(panel.getByText("Checks out")).toBeVisible();
 	await panel.getByRole("button", { name: "Apply to draft" }).click();
