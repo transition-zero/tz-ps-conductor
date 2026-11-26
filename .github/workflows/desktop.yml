@@ -390,6 +390,16 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           $DISPLAY_WRAPPER pnpm exec playwright test --project update
 
+      # What still runs after a hung update: the app, its backend or the installer.
+      - name: List the processes a failed update left running
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Process |
+            Where-Object { $_.Name -match 'Conductor|python|tz-ps|installer|Un_A|nsis' -or $_.CommandLine -match 'tz-ps-composer|tz-ps-conductor' } |
+            Format-List ProcessId, ParentProcessId, Name, CreationDate, CommandLine |
+            Out-String -Width 400
+
       # The AppImage carries its blockmap inside it, so it has no .blockmap of its own.
       # Named, not *.yml, which would take builder-debug.yml too.
       - name: Upload the installer, its blockmap and the update metadata
