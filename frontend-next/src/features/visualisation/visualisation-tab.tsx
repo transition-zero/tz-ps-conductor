@@ -20,6 +20,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import {
 	ChartCard,
@@ -72,12 +73,21 @@ export function VisualisationTab({
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
-			<VisualisationTabCharts network={network} />
+			<VisualisationTabCharts
+				network={network}
+				current={version === undefined}
+			/>
 		</div>
 	);
 }
 
-function VisualisationTabCharts({ network }: { network: Network }) {
+function VisualisationTabCharts({
+	network,
+	current,
+}: {
+	network: Network;
+	current: boolean;
+}) {
 	const { t, i18n } = useLingui();
 	const { project, name, framework } = network;
 	const counts = network.component_counts ?? {};
@@ -98,6 +108,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		setFocus(undefined);
 	});
 	const solved = network.results_run_id != null;
+	const holdsCarriers = charts.length > 0 && (counts.carriers ?? 0) > 0;
 	const summaries = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
 		enabled: charts.length > 0,
@@ -125,8 +136,9 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			"carriers",
 			network.version_id == null ? undefined : { version: network.version_id },
 		),
-		enabled: (counts.carriers ?? 0) > 0,
+		enabled: holdsCarriers,
 	});
+	const refreshing = useRefreshRetired(project, name, current, carriers.error);
 	const looks = useMemo(
 		() => carrierLooks(carriers.data?.items ?? []),
 		[carriers.data],
@@ -136,9 +148,9 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		summaries,
 		...descriptions,
 		...(solved ? [capabilities, measures] : []),
-		...((counts.carriers ?? 0) > 0 ? [carriers] : []),
+		...(holdsCarriers ? [carriers] : []),
 	];
-	const failed = reads.filter((read) => read.isError);
+	const failed = refreshing ? [] : reads.filter((read) => read.isError);
 	const add = () => setAdded(addChart(network));
 	const empty = (
 		<div className="flex flex-wrap items-center gap-2">
@@ -170,9 +182,6 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			</div>
 		);
 
-	const described = descriptions.flatMap((description) =>
-		description.data ? [description.data] : [],
-	);
 	const kept =
 		(capabilities.data?.run_measures.is_available && measures.data?.measures) ||
 		[];
@@ -180,16 +189,16 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		types: (summaries.data?.items ?? []).filter(
 			({ url_token }) => (counts[url_token] ?? 0) > 0,
 		),
-		descriptions: described,
-		measures: kept,
+		descriptions: descriptions.flatMap((description) =>
+			description.data ? [description.data] : [],
+		),
+		measures: [...kept, ...(measures.data?.built_ins ?? [])],
 	};
 	const shown = availableCharts(
 		charts,
 		solved,
-		described,
-		[...kept, ...(measures.data?.built_ins ?? [])].map(
-			(measure) => measure.name,
-		),
+		catalogue.descriptions,
+		catalogue.measures.map((measure) => measure.name),
 	);
 	const typeOf = (componentType: string) => {
 		const summary = summaries.data?.items.find(
@@ -264,6 +273,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 									componentType={typeOf(settings.componentType)}
 									carriers={looks}
 									catalogue={catalogue}
+									current={current}
 									actions={{
 										width: settings.width,
 										onWidth: (width) =>

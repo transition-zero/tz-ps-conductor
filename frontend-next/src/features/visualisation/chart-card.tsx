@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type {
 	GroupedValues,
 	Network,
+	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type ReactNode,
@@ -14,14 +15,10 @@ import {
 	useRef,
 	useState,
 } from "react";
-import {
-	automaticResolution,
-	Chart,
-	type ChartWindow,
-	timeQuery,
-} from "@/components/chart";
+import { Chart, type ChartWindow, timeQuery } from "@/components/chart";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { typeLabel } from "@/features/networks/utils";
 import { X_LIMIT, ZOOM_PAUSE } from "@/features/visualisation/constants";
 import {
@@ -34,6 +31,7 @@ import {
 } from "@/features/visualisation/use-chart-lists";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import {
+	answeredResolution,
 	type ChartSettings,
 	type ChartView,
 	captionOf,
@@ -59,6 +57,9 @@ import { Skeleton } from "@/ui/skeleton";
 
 const HEIGHT = 280;
 
+// The request but its window: two answers to it draw the same chart.
+const chartOf = ({ time: _, ...rest }: ValueQuery) => JSON.stringify(rest);
+
 // Whether the answer already holds one point per snapshot across the window.
 function covers(answer: GroupedValues | undefined, window: ChartWindow) {
 	const time = answer?.time;
@@ -76,6 +77,8 @@ export interface ChartCardProps {
 	network: Network;
 	settings: ChartSettings;
 	componentType?: { token: string; glyph: string };
+	/** The current version rather than an earlier one, which a retirement moves on. */
+	current: boolean;
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 	catalogue: CustomiseCatalogue;
 	onWriteFormula?: () => void;
@@ -93,6 +96,7 @@ export function ChartCard({
 	carriers,
 	catalogue,
 	onWriteFormula,
+	current,
 	handle,
 	menu,
 	defaultOpen = false,
@@ -108,7 +112,6 @@ export function ChartCard({
 	const [width, setWidth] = useState(0);
 	useLayoutEffect(() => {
 		if (body === null) return;
-		setWidth(body.getBoundingClientRect().width);
 		const observer = new ResizeObserver(([entry]) => {
 			if (entry) setWidth(entry.contentRect.width);
 		});
@@ -116,12 +119,16 @@ export function ChartCard({
 		return () => observer.disconnect();
 	}, [body]);
 
-	const asked = settings.window;
+	const [asked, setAsked] = useState<ChartWindow | null>(null);
+	const [shown, setShown] = useState<ChartWindow | null>(null);
 	// Reset to preset starts the chart over, with no zoom and no hidden entries.
 	const [resets, setResets] = useState(0);
 	const customiseRef = useRef<HTMLButtonElement>(null);
 	const onReset = () => {
+		clearTimeout(pause.current);
 		resetChart(network, id);
+		setAsked(null);
+		setShown(null);
 		setResets((count) => count + 1);
 	};
 	const noSnapshots = overTime && period.length === 0;
@@ -129,72 +136,75 @@ export function ChartCard({
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
-			{
-				...settings,
-				value: settings.value ?? { name: "", expression: "", unit: null },
-			},
+			settings,
 			overTime
 				? timeQuery(period, settings.resolution, window, width)
 				: undefined,
 		);
+	const asking = request(asked);
 	const query = useQuery({
-		...valuesQueryOptions(project, name, network, request(asked)),
+		...valuesQueryOptions(project, name, network, asking),
 		enabled: ready,
-		placeholderData: keepPreviousData,
+		placeholderData: (previous, previousQuery) =>
+			previousQuery && chartOf(previousQuery.queryKey[3]) === chartOf(asking)
+				? previous
+				: undefined,
 	});
 	// The whole period, for the overview strip; the same query until a zoom.
 	const whole = useQuery({
 		...valuesQueryOptions(project, name, network, request(null)),
 		enabled: ready && overTime,
+		placeholderData: keepPreviousData,
 	});
 
 	const held = useRef(query.data);
 	held.current = query.isPlaceholderData ? undefined : query.data;
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
-	const onWindowChange = useCallback(
-		(window: ChartWindow | null) => {
-			clearTimeout(pause.current);
-			pause.current = setTimeout(() => {
-				if (window === null || !covers(held.current, window))
-					updateChart(network, id, { window });
-			}, ZOOM_PAUSE);
-		},
-		[network, id],
-	);
+	const onWindowChange = useCallback((window: ChartWindow | null) => {
+		setShown(window);
+		clearTimeout(pause.current);
+		pause.current = setTimeout(() => {
+			if (window === null || !covers(held.current, window)) setAsked(window);
+		}, ZOOM_PAUSE);
+	}, []);
 
 	const view = useMemo(
 		() => query.data && chartView(i18n, query.data, settings, period, carriers),
 		[i18n, query.data, settings, period, carriers],
 	);
-	const silhouette = useMemo(
-		() =>
-			whole.data &&
-			chartView(i18n, whole.data, settings, period, carriers).silhouette,
+	const wholeView = useMemo(
+		() => whole.data && chartView(i18n, whole.data, settings, period, carriers),
 		[i18n, whole.data, settings, period, carriers],
 	);
+	const refreshing = useRefreshRetired(project, name, current, query.error);
+	const error = refreshing ? null : query.error;
 
-	const drawn = view && !query.isError && !view.empty ? view : undefined;
+	const drawn = view && error === null && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
-	const last = useRef<ChartView>(undefined);
-	if (drawn) last.current = drawn;
-	const kept = drawn ?? (asked === null ? undefined : last.current);
-	const keptTime = kept?.time;
-	const resolution =
-		!keptTime?.starts || keptTime.starts.length === keptTime.limit
-			? "as-modelled"
-			: settings.resolution === "automatic"
-				? automaticResolution(
-						period,
-						{ offset: keptTime.offset, length: keptTime.limit },
-						width,
-					)
-				: settings.resolution;
+	const last = useRef<{ view: ChartView; chart: string }>(undefined);
+	if (drawn) last.current = { view: drawn, chart: chartOf(asking) };
+	const kept =
+		drawn ??
+		(asked !== null && last.current?.chart === chartOf(asking)
+			? last.current.view
+			: undefined);
+	// A window beyond the slice held draws from the whole period until its own slice lands.
+	const target = shown ?? { offset: 0, length: period.length };
+	const slice = kept?.time;
+	const beyond =
+		slice != null &&
+		(slice.offset > target.offset ||
+			slice.offset + slice.limit < target.offset + target.length);
+	const chart = near ? ((beyond ? wholeView : undefined) ?? kept) : undefined;
+	const resolution = useMemo(
+		() => answeredResolution(period, chart?.time),
+		[period, chart?.time],
+	);
 
 	const caption =
-		settings.value &&
-		captionOf(i18n, { ...settings, value: settings.value }, resolution);
-	const problem = problemOf(query.error);
+		settings.value && captionOf(i18n, settings, settings.value, resolution);
+	const problem = problemOf(error);
 	let state: ReactNode = null;
 	if (settings.value === null)
 		state = (
@@ -209,13 +219,14 @@ export function ChartCard({
 				{t`Pick a component and a value to start.`}
 			</ChartCardState>
 		);
+	else if (!near) state = <ChartCardLoading title={title} />;
 	else if (noSnapshots)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
 				{t`This network has no snapshots.`}
 			</ChartCardState>
 		);
-	else if (view?.empty && !query.isError)
+	else if (view?.empty && error === null)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
 				{t`No component gives this formula a value.`}
@@ -224,7 +235,8 @@ export function ChartCard({
 	else if (problem?.type === "/problems/query-too-large")
 		state = (
 			<ChartCardState title={t`Too much data`}>
-				{problem.detail} {t`Narrow the formula with a selection.`}
+				<p>{problem.detail}</p>
+				<p>{t`Narrow the formula with a selection.`}</p>
 			</ChartCardState>
 		);
 	else if (problem?.type === "/problems/invalid-derived-values")
@@ -233,39 +245,49 @@ export function ChartCard({
 				{problem.detail}
 			</ChartCardState>
 		);
-	else if (query.isError)
+	else if (error !== null)
 		state = (
-			<div className="flex min-h-64 items-center justify-center">
+			<ChartCardState>
 				<ReadFailed
-					error={query.error}
+					error={error}
 					onRetry={() => void query.refetch()}
-					className="items-center text-center"
+					className="items-center"
 				/>
-			</div>
+			</ChartCardState>
 		);
-	else if (!kept)
-		state = (
-			<div
-				role="status"
-				aria-label={t`Loading ${title}`}
-				className="flex h-70 flex-col gap-3"
-			>
-				<Skeleton className="w-full flex-1 bg-foreground/8" />
-				<Skeleton className="h-3 w-1/2 bg-foreground/8" />
-			</div>
-		);
+	else if (!chart) state = <ChartCardLoading title={title} />;
 
 	const count = network.component_counts?.[componentType?.token ?? ""];
-	const answered =
-		query.data?.expression === settings.value?.expression
-			? query.data
-			: undefined;
+	const answered = query.isPlaceholderData ? undefined : query.data;
 	const several = (answered?.component_types.length ?? 0) > 1;
-	const along = overTime ? undefined : kept?.keys[0];
+	const along = overTime ? undefined : chart?.keys[0];
 	const xLimit = (choice: "all" | "other") =>
 		updateChart(network, id, {
 			xLimit: settings.xLimit === choice ? "largest" : choice,
 		});
+	// A failed Show all keeps its way back to the largest groups.
+	const limits = settings.x !== "time" &&
+		settings.x !== "" &&
+		((along?.total ?? 0) > X_LIMIT || settings.xLimit !== "largest") && (
+			<div className="flex gap-1 text-muted-foreground text-xs">
+				<Button
+					variant="ghost"
+					size="xs"
+					aria-pressed={settings.xLimit === "all"}
+					onClick={() => xLimit("all")}
+				>
+					{along ? t`Show all ${i18n.number(along.total)}` : t`Show all`}
+				</Button>
+				<Button
+					variant="ghost"
+					size="xs"
+					aria-pressed={settings.xLimit === "other"}
+					onClick={() => xLimit("other")}
+				>
+					{t`Others as one bar`}
+				</Button>
+			</div>
+		);
 	return (
 		<section
 			ref={cardRef}
@@ -275,12 +297,7 @@ export function ChartCard({
 			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
 				{handle}
 				{several ? (
-					<>
-						<span className="shrink-0 font-medium">{t`Several types`}</span>
-						<span aria-hidden className="text-muted-foreground">
-							/
-						</span>
-					</>
+					<span className="shrink-0 font-medium">{t`Several types`}</span>
 				) : (
 					componentType && (
 						<>
@@ -293,11 +310,13 @@ export function ChartCard({
 									{i18n.number(count)}
 								</span>
 							)}
-							<span aria-hidden className="text-muted-foreground">
-								/
-							</span>
 						</>
 					)
+				)}
+				{(several || componentType) && (
+					<span aria-hidden className="text-muted-foreground">
+						/
+					</span>
 				)}
 				<h2 id={titleId} className="min-w-0 truncate font-medium">
 					{title}
@@ -310,12 +329,13 @@ export function ChartCard({
 						settings={settings}
 						catalogue={catalogue}
 						network={network}
+						window={asked}
 						answer={answered}
 						onChange={(change) => updateChart(network, id, change)}
 						onReset={onReset}
+						onWriteFormula={onWriteFormula}
 						defaultOpen={defaultOpen}
 						triggerRef={customiseRef}
-						onWriteFormula={onWriteFormula}
 					/>
 					{menu?.(onReset)}
 				</div>
@@ -325,53 +345,50 @@ export function ChartCard({
 				data-slot="chart-card-body"
 				className="flex min-w-0 flex-col gap-2 p-4"
 			>
-				{kept ? (
+				{chart ? (
 					<Chart
 						key={resets}
 						type={settings.type}
 						title={title}
-						{...kept.props}
-						height={kept.props.facets ? undefined : HEIGHT}
+						{...chart.props}
+						height={chart.props.facets ? undefined : HEIGHT}
 						period={overTime ? period : undefined}
-						silhouette={overTime ? silhouette : undefined}
+						silhouette={overTime ? wholeView?.silhouette : undefined}
 						onWindowChange={overTime ? onWindowChange : undefined}
 					/>
 				) : (
 					state
 				)}
-				{kept && state}
-				{kept && (
+				{chart && state}
+				{chart ? (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
-						{limitTexts(i18n, kept.keys).map((line) => (
+						{limitTexts(i18n, chart.keys).map((line) => (
 							<span key={line}>{line}</span>
 						))}
-						{along && along.total > X_LIMIT && (
-							<div className="flex gap-1">
-								<Button
-									variant="ghost"
-									size="xs"
-									aria-pressed={settings.xLimit === "all"}
-									onClick={() => xLimit("all")}
-								>
-									{t`Show all ${i18n.number(along.total)}`}
-								</Button>
-								<Button
-									variant="ghost"
-									size="xs"
-									aria-pressed={settings.xLimit === "other"}
-									onClick={() => xLimit("other")}
-								>
-									{t`Others as one bar`}
-								</Button>
-							</div>
-						)}
+						{limits}
 						<p className="truncate" title={caption ?? undefined}>
 							{caption}
 						</p>
 					</div>
+				) : (
+					limits
 				)}
 			</div>
 		</section>
+	);
+}
+
+function ChartCardLoading({ title }: { title: string }) {
+	const { t } = useLingui();
+	return (
+		<div
+			role="status"
+			aria-label={t`Loading ${title}`}
+			className="flex h-70 flex-col gap-3"
+		>
+			<Skeleton className="w-full flex-1 bg-foreground/8" />
+			<Skeleton className="h-3 w-1/2 bg-foreground/8" />
+		</div>
 	);
 }
 
@@ -380,7 +397,7 @@ function ChartCardState({
 	children,
 	action,
 }: {
-	title: string;
+	title?: string;
 	children: ReactNode;
 	action?: ReactNode;
 }) {
@@ -390,7 +407,7 @@ function ChartCardState({
 				<EmptyMedia>
 					<ChartColumn className="size-5 text-muted-foreground" />
 				</EmptyMedia>
-				<EmptyTitle>{title}</EmptyTitle>
+				{title && <EmptyTitle>{title}</EmptyTitle>}
 				<EmptyDescription>{children}</EmptyDescription>
 			</EmptyHeader>
 			{action && <EmptyContent>{action}</EmptyContent>}

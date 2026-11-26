@@ -344,12 +344,20 @@ msgid "{addedCount} added"
 msgstr "{addedCount} added"
 
 #: src/features/visualisation/utils.ts
+msgid "{aggregate} of {what}"
+msgstr "{aggregate} of {what}"
+
+#: src/features/visualisation/utils.ts
 msgid "{aggregate} of {what} across components, {shown}"
 msgstr "{aggregate} of {what} across components, {shown}"
 
 #: src/features/visualisation/utils.ts
 msgid "{aggregate} of {what} by {x}"
 msgstr "{aggregate} of {what} by {x}"
+
+#: src/features/visualisation/utils.ts
+msgid "{aggregate} of {what}, {shown}"
+msgstr "{aggregate} of {what}, {shown}"
 
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
@@ -4706,6 +4714,7 @@ msgid "Show advanced types"
 msgstr "Show advanced types"
 
 #: src/components/chart/legend.tsx
+#: src/features/visualisation/chart-card.tsx
 msgid "Show all"
 msgstr "Show all"
 

@@ -1,6 +1,10 @@
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { calledFunctions } from "@tz-ps-conductor/sdk/expressions/calls";
+import {
+	checkDerived,
+	type Shape,
+} from "@tz-ps-conductor/sdk/expressions/check";
 import { listLanguageFunctions } from "@tz-ps-conductor/sdk/expressions/functions";
 import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
 import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
@@ -18,9 +22,9 @@ import type {
 	ValueQueryOverTime,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	bucketStarts,
 	type ChartEntry,
 	type ChartProps,
-	type ChartWindow,
 	entryColours,
 	type Resolution,
 	STACKED,
@@ -43,10 +47,9 @@ export interface Formula {
 }
 
 /**
- * A card: its options, the default chart it came from (`preset`), its time window, its
- * width, and how many groups a long x axis keeps. `x`, `colour` and `facet` are keys of
- * the route's `group_by`: `time`, `component`, `component_type`, or an attribute such as
- * `carrier`. `value` is null until one is picked after the Component changes.
+ * `x`, `colour` and `facet` are keys of the route's `group_by`: `time`, `component`,
+ * `component_type`, or an attribute such as `carrier`; an `x` of `""` groups nothing.
+ * `value` is null until one is picked.
  */
 export interface ChartSettings {
 	id: string;
@@ -61,24 +64,26 @@ export interface ChartSettings {
 	resolution: Resolution | "automatic";
 	type: ChartProps["type"];
 	width: "full" | "half";
-	window: ChartWindow | null;
 	xLimit: "largest" | "all" | "other";
 }
 
-export type Charted = ChartSettings & { value: Formula };
-
-export function valueQuery(settings: Charted, time?: TimeWindow): ValueQuery {
+export function valueQuery(
+	settings: ChartSettings,
+	time?: TimeWindow,
+): ValueQuery {
 	const { x, colour, facet, aggregate, value, type, xLimit } = settings;
 	const limits: ValueQueryLimits = {};
-	if (x !== "time" && xLimit !== "all")
+	if (x !== "time" && x !== "" && xLimit !== "all")
 		limits[x] = { count: X_LIMIT, ...(xLimit === "other" && { other: true }) };
 	if (colour !== null) limits[colour] = { count: COLOUR_LIMIT, other: true };
 	if (facet !== null) limits[facet] = { count: FACET_LIMIT };
 	return {
-		expression: value.expression,
-		group_by: [x, colour, facet].filter((key) => key !== null),
+		expression: value?.expression ?? "",
+		group_by: [x, colour, facet].filter(
+			(key): key is string => key !== null && key !== "",
+		),
 		aggregate,
-		...(value.over_time && { over_time: value.over_time }),
+		...(value?.over_time && { over_time: value.over_time }),
 		...(time && { time }),
 		limits,
 		split_by_sign: STACKED.has(type) && aggregate === "sum",
@@ -115,21 +120,26 @@ export function plainAttribute(expression: string): string | undefined {
  * The method under a chart, in words; a formula that is not one plain reference after
  * an ƒ.
  *
- * @example captionOf(i18n, installedCapacity) // "Sum of p_nom by carrier"
+ * @example captionOf(i18n, installedCapacity, pNom, "as-modelled") // "Sum of p_nom by carrier"
  */
 export function captionOf(
 	i18n: I18n,
-	settings: Charted,
+	settings: ChartSettings,
+	value: Formula,
 	resolution: Resolution,
 ): string {
-	const { value, x, colour, facet } = settings;
+	const { x, colour, facet } = settings;
 	const what = plainAttribute(value.expression) ?? `ƒ ${value.expression}`;
 	const aggregate = i18n._(AGGREGATES[settings.aggregate]);
 	const shown = i18n._(RESOLUTIONS[resolution]);
 	let caption =
-		x === "time"
-			? i18n._(msg`${aggregate} of ${what} across components, ${shown}`)
-			: i18n._(msg`${aggregate} of ${what} by ${x}`);
+		x === ""
+			? i18n._(msg`${aggregate} of ${what}`)
+			: x !== "time"
+				? i18n._(msg`${aggregate} of ${what} by ${x}`)
+				: colour === "component"
+					? i18n._(msg`${aggregate} of ${what}, ${shown}`)
+					: i18n._(msg`${aggregate} of ${what} across components, ${shown}`);
 	if (colour !== null) caption += i18n._(msg`, coloured by ${colour}`);
 	if (facet !== null) caption += i18n._(msg`, per ${facet}`);
 	return caption;
@@ -162,6 +172,22 @@ export function carrierLooks(
 				},
 			];
 		}),
+	);
+}
+
+/** The resolution an answer's buckets are at; as modelled for one point per snapshot. */
+export function answeredResolution(
+	period: readonly string[],
+	time: GroupedValues["time"] | undefined,
+): Resolution {
+	if (!time?.starts || time.starts.length === time.limit) return "as-modelled";
+	const window = { offset: time.offset, length: time.limit };
+	const starts = JSON.stringify(time.starts);
+	return (
+		(["daily", "weekly", "monthly"] as const).find(
+			(resolution) =>
+				JSON.stringify(bucketStarts(period, window, resolution)) === starts,
+		) ?? "as-modelled"
 	);
 }
 
@@ -201,7 +227,7 @@ export function chartView(
 				: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
 					value),
 		);
-		return [
+		const named = [
 			...labels.map((label, index) => {
 				const value = key.values[index];
 				return value != null &&
@@ -212,6 +238,15 @@ export function chartView(
 			}),
 			...(key.has_other ? [other] : []),
 		];
+		const taken = new Set<string>(key.has_other ? [other] : []);
+		return named.map((label, index) => {
+			if (key.has_other && index === named.length - 1) return label;
+			let unique = label;
+			for (let count = 2; taken.has(unique); count++)
+				unique = `${label} (${count})`;
+			taken.add(unique);
+			return unique;
+		});
 	};
 	const coloursOf = (key: GroupKey | undefined) => {
 		const count = key ? key.values.length + (key.has_other ? 1 : 0) : 1;
@@ -333,12 +368,12 @@ export function chartView(
  * attribute and measure it reads in the registry. `descriptions` are of the types the
  * network holds components of, so a chart reading any other type is left out.
  */
-export function availableCharts(
-	charts: readonly ChartSettings[],
+export function availableCharts<T extends ChartSettings>(
+	charts: readonly T[],
 	solved: boolean,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly string[],
-): ChartSettings[] {
+): T[] {
 	const fields = new Map(
 		descriptions.map((description) => [
 			description.component_type,
@@ -413,7 +448,9 @@ export function titleOf(i18n: I18n, settings: ChartSettings): string {
 	let title =
 		settings.x === "time"
 			? i18n._(msg`${what} over time`)
-			: i18n._(msg`${what} by ${x}`);
+			: settings.x === ""
+				? what
+				: i18n._(msg`${what} by ${x}`);
 	if (settings.colour !== null) {
 		const colour = words(settings.colour);
 		title += i18n._(msg`, coloured by ${colour}`);
@@ -435,8 +472,8 @@ export interface ValueChoice {
 	label: string;
 	formula: Formula;
 	result: boolean;
-	// Known from the registry for a list value; otherwise only an answer tells.
-	overTime?: boolean;
+	types: string[];
+	shape: Shape;
 }
 
 export interface ValueGroup {
@@ -461,6 +498,40 @@ export function readsResults(
 					true,
 		)
 	);
+}
+
+// The shape of a formula, or undefined where the language or the registry refuses it.
+function shapeOf(
+	expression: string,
+	descriptions: readonly ComponentTypeDescription[],
+	measures: readonly MeasureDescription[],
+): Shape | undefined {
+	const checked = checkDerived(
+		expression,
+		(type, attribute) => {
+			const field = descriptions
+				.find(({ component_type }) => component_type === type)
+				?.fields.find(({ name }) => name === attribute);
+			const targets = field?.references?.component_types ?? [];
+			return (
+				field && {
+					kind: field.kind,
+					overTime: field.series_support !== "none",
+					references: targets.length === 1 ? targets[0] : undefined,
+				}
+			);
+		},
+		(name) => {
+			const measure = measures.find((each) => each.name === name);
+			return (
+				measure && {
+					overTime: measure.dimensions.includes("time"),
+					componentTypes: measure.component_types ?? undefined,
+				}
+			);
+		},
+	);
+	return "shape" in checked ? checked.shape : undefined;
 }
 
 /**
@@ -504,7 +575,8 @@ export function valueChoices(
 					unit: field.unit,
 				},
 				result: field.is_output,
-				overTime: field.series_support !== "none",
+				types: [type],
+				shape: { components: true, time: field.series_support !== "none" },
 			})),
 	}));
 	const offered = solved
@@ -525,44 +597,56 @@ export function valueChoices(
 							unit: measure.unit,
 						},
 						result: true,
-						overTime: measure.dimensions.includes("time"),
+						types: [type],
+						shape: {
+							components: true,
+							time: measure.dimensions.includes("time"),
+						},
 					};
 				})
 		: [];
 	const listed = new Set(offered.map(({ formula }) => formula.expression));
-	const calculated = new Map(
-		availableCharts(
-			DEFAULT_CHARTS.filter(
-				({ componentType, value }) =>
-					componentType === type &&
-					value !== null &&
-					plainAttribute(value.expression) === undefined &&
-					!listed.has(value.expression),
-			),
-			solved,
-			descriptions,
-			measures.map(({ name }) => name),
-		).flatMap(({ value, result }) =>
-			value
-				? [[value.expression, { label: value.name, formula: value, result }]]
-				: [],
-		),
-	);
-	const statistics = custom
-		.map((statistic) => ({
-			label: statistic.name,
-			formula: {
+	const checked = (label: string, formula: Formula, result: boolean) => {
+		const shape = shapeOf(formula.expression, descriptions, measures);
+		return shape && (solved || !result)
+			? [
+					{
+						label,
+						formula,
+						result,
+						types: [
+							...new Set(
+								namedReferences(formula.expression).map(
+									(reference) => reference.type.name,
+								),
+							),
+						],
+						shape,
+					},
+				]
+			: [];
+	};
+	const presets = DEFAULT_CHARTS.filter(
+		({ componentType, value }) =>
+			componentType === type &&
+			plainAttribute(value.expression) === undefined &&
+			!listed.has(value.expression),
+	).flatMap(({ value, result }) => checked(value.name, value, result));
+	const statistics = custom.flatMap((statistic) =>
+		checked(
+			statistic.name,
+			{
 				name: statistic.name,
 				expression: statistic.expression,
 				unit: statistic.unit || null,
 			},
-			result: readsResults(statistic.expression, descriptions),
-		}))
-		.filter(({ result }) => solved || !result);
+			readsResults(statistic.expression, descriptions),
+		),
+	);
 	return [
 		...attributes,
 		{ value: i18n._(msg`Statistics`), items: offered },
-		{ value: i18n._(msg`Calculated`), items: [...calculated.values()] },
+		{ value: i18n._(msg`Calculated`), items: presets },
 		{ value: i18n._(msg`Custom statistics`), items: statistics },
 	].filter(({ items }) => items.length > 0);
 }

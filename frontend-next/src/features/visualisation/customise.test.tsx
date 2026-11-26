@@ -1,3 +1,4 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	FieldDescription,
@@ -16,12 +17,14 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import axe from "axe-core";
-import { afterEach, beforeEach, expect, test } from "vitest";
-import { HOURS, stubPlotRect } from "@/components/chart/testing";
+import { HttpResponse } from "msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { useChartLists } from "@/features/visualisation/use-chart-lists";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -107,7 +110,7 @@ const FIELDS: Record<string, FieldDescription[]> = {
 
 let current: Network;
 let bodies: ValueQuery[];
-let respond: (body: ValueQuery) => GroupedValues;
+let respond: (body: ValueQuery) => GroupedValues | Promise<GroupedValues>;
 
 function answer(body: ValueQuery): GroupedValues {
 	const keys = body.group_by ?? [];
@@ -138,6 +141,26 @@ function answer(body: ValueQuery): GroupedValues {
 	};
 }
 
+function measure(name: string) {
+	return {
+		name,
+		arguments: ["components"],
+		description: "",
+		unit: "MWh",
+		dimensions: ["components" as const, "time" as const],
+		component_types: null,
+	};
+}
+
+// Real turns, which the faked setTimeout leaves running, for a request to reach the
+// handler.
+async function settle() {
+	await act(async () => {
+		for (let turn = 0; turn < 20; turn++)
+			await new Promise((resolve) => setImmediate(resolve));
+	});
+}
+
 function sent(expression: string) {
 	return bodies.filter((body) => body.expression === expression);
 }
@@ -151,9 +174,15 @@ async function customise(title: string) {
 	return screen.findByRole("dialog", { name: "Customise" });
 }
 
+// A list closes after its popup has gone; the next click would otherwise land on it.
+async function pick(option: string | RegExp) {
+	await userEvent.click(await screen.findByRole("option", { name: option }));
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+}
+
 async function choose(popover: HTMLElement, label: string, option: string) {
 	await userEvent.click(within(popover).getByLabelText(label));
-	await userEvent.click(await screen.findByRole("option", { name: option }));
+	await pick(option);
 }
 
 async function valueOptions(popover: HTMLElement) {
@@ -167,11 +196,13 @@ async function valueOptions(popover: HTMLElement) {
 async function selectOptions(popover: HTMLElement, label: string) {
 	await userEvent.click(within(popover).getByLabelText(label));
 	const list = await screen.findByRole("listbox");
-	const options = within(list)
-		.getAllByRole("option")
-		.map((option) => option.textContent);
-	await userEvent.keyboard("{Escape}");
-	return options;
+	const options = within(list).getAllByRole("option");
+	const selected = options.find(
+		(option) => option.getAttribute("aria-selected") === "true",
+	);
+	// The current choice closes it unchanged, where it is still offered.
+	await pick((selected ?? options[0])?.textContent ?? "");
+	return options.map((option) => option.textContent);
 }
 
 beforeEach(() => {
@@ -191,16 +222,29 @@ beforeEach(() => {
 	bodies = [];
 	respond = answer;
 	stubPlotRect(600, 280);
-	const stubbed = Element.prototype.getBoundingClientRect;
-	Element.prototype.getBoundingClientRect = function (this: Element) {
-		if (this.matches('[data-slot="chart-card-body"]'))
-			return new DOMRect(0, 0, 600, 280);
-		return stubbed.call(this);
-	};
+	// A browser reports an observed element's size as soon as it is observed.
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			constructor(public callback: ResizeObserverCallback) {}
+			observe(target: Element) {
+				if (target.matches('[data-slot="chart-card-body"]'))
+					this.callback(
+						[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
+						this as unknown as ResizeObserver,
+					);
+			}
+			unobserve() {}
+			disconnect() {}
+		},
+	);
 	server.use(
-		getGetNetworkMockHandler(({ params }) => ({
+		getGetNetworkMockHandler(({ params, request }) => ({
 			...current,
+			project: String(params.project),
 			name: String(params.name),
+			version_id:
+				new URL(request.url).searchParams.get("version") ?? current.version_id,
 		})),
 		getListFrameworkComponentTypesMockHandler({
 			items: Object.entries(TYPES).map(([url_token, component_type]) => ({
@@ -234,15 +278,11 @@ beforeEach(() => {
 			};
 		}),
 		getGetFrameworkMeasuresMockHandler({
-			measures: ["supply", "curtailment", "capex", "opex"].map((name) => ({
-				name,
-				arguments: ["components"],
-				description: "",
-				unit: "MWh",
-				dimensions: ["components" as const, "time" as const],
-				component_types: null,
-			})),
-			built_ins: [],
+			measures: ["supply", "capex", "opex"].map(measure),
+			built_ins: [
+				measure("curtailment"),
+				{ ...measure("objective"), dimensions: [] },
+			],
 		}),
 		getListComponentsMockHandler({
 			version_id: "v7",
@@ -259,10 +299,9 @@ beforeEach(() => {
 	);
 });
 
-const unstubbed = Element.prototype.getBoundingClientRect;
-
 afterEach(() => {
-	Element.prototype.getBoundingClientRect = unstubbed;
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
 });
 
 test("changing Component changes the Value list and resets the other options", async () => {
@@ -276,7 +315,7 @@ test("changing Component changes the Value list and resets the other options", a
 	// Assert
 	expect(within(popover).queryByLabelText("X axis")).toBeNull();
 	expect(await valueOptions(popover)).toEqual(["Capacity (s_nom)· MVA"]);
-	await userEvent.click(screen.getByRole("option", { name: /s_nom/ }));
+	await pick(/s_nom/);
 	expect(within(popover).getByLabelText("X axis")).toHaveTextContent(
 		"Each component",
 	);
@@ -298,7 +337,7 @@ test("before a solve the Value list holds inputs only, and Time and the grouping
 
 	// Act
 	const values = await valueOptions(popover);
-	await userEvent.keyboard("{Escape}");
+	await pick(/p_nom/);
 
 	// Assert
 	expect(values).toEqual([
@@ -319,9 +358,7 @@ test("before a solve the Value list holds inputs only, and Time and the grouping
 		"Each component",
 	]);
 	await userEvent.click(within(popover).getByLabelText("Value"));
-	await userEvent.click(
-		await screen.findByRole("option", { name: /p_max_pu/ }),
-	);
+	await pick(/p_max_pu/);
 	expect((await selectOptions(popover, "X axis"))[0]).toBe("Time");
 });
 
@@ -361,17 +398,11 @@ test("picking a value sends its formula, and a Calculated entry or a custom stat
 
 	// Act
 	await userEvent.click(within(popover).getByLabelText("Value"));
-	await userEvent.click(
-		await screen.findByRole("option", { name: /p_max_pu/ }),
-	);
+	await pick(/p_max_pu/);
 	await userEvent.click(within(popover).getByLabelText("Value"));
-	await userEvent.click(
-		await screen.findByRole("option", { name: /Emissions/ }),
-	);
+	await pick(/Emissions/);
 	await userEvent.click(within(popover).getByLabelText("Value"));
-	await userEvent.click(
-		await screen.findByRole("option", { name: /Fuel use/ }),
-	);
+	await pick(/Fuel use/);
 
 	// Assert
 	await waitFor(() => expect(sent("Generator.p_nom * 2")).toHaveLength(1));
@@ -559,9 +590,302 @@ test("Show all N and Others as one bar change the request and are saved with the
 
 test("Customise has no accessibility violations", async () => {
 	// Arrange
-	const { container } = await renderWithRouter({ initialLocation: PAGE });
-	await customise("Installed capacity by carrier");
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
 
 	// Assert
-	expect((await axe.run(container)).violations).toEqual([]);
+	expect(document.body.contains(popover)).toBe(true);
+	expect((await axe.run(document.body)).violations).toEqual([]);
+});
+
+test("a network whose framework has no default charts draws none", async () => {
+	// Arrange
+	current = { ...current, framework: "calliope" };
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("heading", { name: "Visualisation" });
+	await settle();
+	expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+});
+
+test("a project and network named like an object's own properties start from the defaults", async () => {
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/constructor/networks/name/visualisation",
+	});
+
+	// Assert
+	expect(await card("Installed capacity by carrier")).toBeTruthy();
+});
+
+test("a zoom is not carried to the card on an earlier version", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Availability over time by carrier",
+	});
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+	setDate("To", "2011-01-01T11:00");
+	setDate("From", "2011-01-01T02:00");
+	await waitFor(() =>
+		expect(sent("Generator.p_max_pu")).toContainEqual(
+			expect.objectContaining({ time: expect.objectContaining({ offset: 2 }) }),
+		),
+	);
+	bodies = [];
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/versions/$version/visualisation",
+			params: { project: "gb", name: "zonal", version: "v6" },
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent("Generator.p_max_pu")).not.toEqual([]));
+	expect(
+		sent("Generator.p_max_pu").map(({ time }) => time?.offset ?? 0),
+	).not.toContain(2);
+});
+
+test("Reset to preset drops a zoom still waiting for its pause", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Availability over time by carrier",
+	});
+	const popover = await customise("Availability over time by carrier");
+	const [start] = within(chart).getAllByRole("slider");
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+	// Act
+	fireEvent.keyDown(start as HTMLElement, { key: "ArrowRight" });
+	fireEvent.click(
+		within(popover).getByRole("button", { name: "Reset to preset" }),
+	);
+	act(() => vi.advanceTimersByTime(1000));
+	await settle();
+
+	// Assert
+	expect(
+		sent("Generator.p_max_pu").map(({ time }) => time?.offset ?? 0),
+	).not.toContain(24);
+});
+
+test("a change of options shows loading, not the last answer, until its own arrives", async () => {
+	// Arrange
+	let release = () => {};
+	respond = async (body) => {
+		if (
+			body.expression === "Generator.p_nom" &&
+			body.group_by?.[0] === "carrier" &&
+			body.split_by_sign
+		)
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await within(chart).findByRole("img", {
+		name: "Capacity by bus, coloured by carrier",
+	});
+
+	// Act
+	await choose(
+		await customise("Capacity by bus, coloured by carrier"),
+		"X axis",
+		"Carrier",
+	);
+
+	// Assert
+	const changed = await card("p_nom by carrier");
+	expect(
+		await within(changed).findByRole("status", { name: /^Loading/ }),
+	).toBeTruthy();
+	expect(within(changed).queryByRole("img")).toBeNull();
+	await act(async () => release());
+});
+
+test("a pie offers and sends its X axis alone", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await choose(popover, "Chart type", "Pie");
+
+	// Assert
+	expect(within(popover).queryByLabelText("Colour by")).toBeNull();
+	expect(within(popover).queryByLabelText("Facet by")).toBeNull();
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({ group_by: ["bus"] }),
+		),
+	);
+});
+
+test("a custom statistic is offered only when it can be worked out, and groups only by what its own types hold", async () => {
+	// Arrange
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		derived_values: [
+			{ name: "Double supply", expression: "supply(Generator) * 2" },
+			{ name: "Double rating", expression: "Line.s_nom * 2" },
+		],
+	};
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This storage keeps no measures.",
+			},
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	const values = await valueOptions(popover);
+	await pick(/Double rating/);
+
+	// Assert
+	expect(values).not.toContain("Double supply");
+	await waitFor(() =>
+		expect(sent("Line.s_nom * 2")).toContainEqual(
+			expect.objectContaining({ group_by: ["component"] }),
+		),
+	);
+	expect(await selectOptions(popover, "X axis")).toEqual([
+		"Bus 0",
+		"Each component",
+	]);
+});
+
+test("a custom statistic that sums over components is sent ungrouped", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Total capacity",
+				expression: "sum(Generator.p_nom, over=components)",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Total capacity/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("sum(Generator.p_nom, over=components)")).toContainEqual(
+			expect.objectContaining({ group_by: [] }),
+		),
+	);
+	expect(await selectOptions(popover, "X axis")).toEqual(["None"]);
+});
+
+test("a failed Show all keeps the way back to the largest 20", async () => {
+	// Arrange
+	respond = (body) => {
+		if (body.expression !== "Line.s_nom") return answer(body);
+		if (body.limits?.component === undefined)
+			throw HttpResponse.json(
+				{
+					type: "/problems/query-too-large",
+					title: "Refused",
+					status: 422,
+					detail: "Too many numbers.",
+				},
+				{
+					status: 422,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		return {
+			...answer(body),
+			component_types: ["Line"],
+			keys: [
+				{
+					by: "component",
+					values: Array.from({ length: 20 }, (_, at) => `line ${at}`),
+					total: 852,
+					has_other: false,
+				},
+			],
+			series: [
+				{
+					groups: [],
+					values: Array.from({ length: 20 }, () => 5),
+					negative: null,
+				},
+			],
+		};
+	};
+	current = { ...current, component_counts: { lines: 852 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Line capacity");
+	await userEvent.click(
+		await within(chart).findByRole("button", { name: "Show all 852" }),
+	);
+	await within(chart).findByText("Too much data");
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Show all/, pressed: true }),
+	);
+
+	// Assert
+	await within(chart).findByRole("img", { name: "Line capacity" });
+	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
+		expect.objectContaining({ id: "line-capacity", xLimit: "largest" }),
+	);
+});
+
+test("a renamed network's list replaces one left at its new name", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await choose(
+		await customise("Installed capacity by carrier"),
+		"Chart type",
+		"Bar",
+	);
+	await card("p_nom by carrier");
+	act(() =>
+		useChartLists.setState(({ lists }) => ({
+			lists: { gb: { ...lists.gb, renamed: [] } },
+		})),
+	);
+
+	// Act
+	await moveDraftOnRename("gb", "zonal", "renamed");
+
+	// Assert
+	expect(useChartLists.getState().lists.gb?.renamed).toContainEqual(
+		expect.objectContaining({ id: "installed-capacity", type: "bar" }),
+	);
 });
