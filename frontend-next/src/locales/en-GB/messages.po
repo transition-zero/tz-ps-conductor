@@ -1064,6 +1064,10 @@ msgstr "{name} changed to v{now} while you were editing."
 msgid "{name} created"
 msgstr "{name} created"
 
+#: src/features/series/series-chart.tsx
+msgid "{name} edited"
+msgstr "{name} edited"
+
 #: src/features/runs/solve-form.tsx
 msgid "{name} gained a version just now, so nothing was solved."
 msgstr "{name} gained a version just now, so nothing was solved."
@@ -1121,6 +1125,10 @@ msgstr "{name} now has a newer version, so nothing was solved."
 #: src/features/map/map-table.tsx
 msgid "{name} row actions"
 msgstr "{name} row actions"
+
+#: src/features/series/series-chart.tsx
+msgid "{name} saved"
+msgstr "{name} saved"
 
 #: src/features/components/utils.ts
 msgid "{name}: {error}"
@@ -2893,6 +2901,10 @@ msgstr "Download template"
 msgid "Download the log"
 msgstr "Download the log"
 
+#: src/features/series/series-chart.tsx
+msgid "Draft"
+msgstr "Draft"
+
 #: src/features/constraints/custom-constraints.tsx
 msgid "Draft · saved value {saved}"
 msgstr "Draft · saved value {saved}"
@@ -3055,6 +3067,10 @@ msgstr "Edit time axis"
 #: src/features/constraints/custom-constraints.tsx
 msgid "Edit…"
 msgstr "Edit…"
+
+#: src/features/series/series-chart.tsx
+msgid "Edited"
+msgstr "Edited"
 
 #: src/features/component-panel/component-panel.tsx
 #: src/features/components/component-grid.tsx
@@ -5466,6 +5482,10 @@ msgstr "Save v{0}"
 #: src/features/runs/run-controls.tsx
 msgid "Save version"
 msgstr "Save version"
+
+#: src/features/series/series-chart.tsx
+msgid "Saved"
+msgstr "Saved"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Saved a new version"
