@@ -551,3 +551,22 @@ test("an earlier version no solve wrote says which version before it holds resul
 		`${NETWORK}/versions/v7/components/global_constraints`,
 	);
 });
+
+test("the name column widens for a Not applied badge, so the name beside it is not cut short", async () => {
+	// Arrange
+	solved();
+
+	// Act
+	await open();
+	await within(cell("gas_cap", "name")).findByText("Not applied");
+
+	// Assert
+	const header = document.querySelector<HTMLElement>(
+		'.ag-header-cell[col-id="name"]',
+	);
+	await waitFor(() =>
+		expect(
+			Number.parseFloat(header?.style.width ?? "0"),
+		).toBeGreaterThanOrEqual(270),
+	);
+});

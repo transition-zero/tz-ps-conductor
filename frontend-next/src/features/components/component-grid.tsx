@@ -227,6 +227,10 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 
 const NO_OUTPUTS: OutputValues = {};
 
+// Room for a name of about 12 characters beside a note such as "Not applied" and the row
+// menu; at the usual 160 the note leaves the name a letter or two.
+const NOTED_NAME_WIDTH = 270;
+
 const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
@@ -576,6 +580,10 @@ export function ComponentGrid({
 					}
 				: undefined;
 	}, [onEditRow, onDuplicateRow, onDeleteRows, onRestoreRow]);
+	const noted = useMemo(
+		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
+		[rows, nameNote],
+	);
 	const columns = useMemo(() => {
 		const words: Words = {
 			series: (steps) =>
@@ -786,8 +794,8 @@ export function ComponentGrid({
 						equals: () => false,
 						pinned: "left",
 						filter: "text",
-						initialWidth: 170,
-						minWidth: 160,
+						initialWidth: noted ? NOTED_NAME_WIDTH : 170,
+						minWidth: noted ? NOTED_NAME_WIDTH : 160,
 						cellClass: "font-medium",
 						...(editable && {
 							editable: (row: DraftRow) =>
@@ -812,6 +820,7 @@ export function ComponentGrid({
 		refusals,
 		beside,
 		nameNote,
+		noted,
 	]);
 
 	return (
