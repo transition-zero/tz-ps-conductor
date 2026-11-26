@@ -151,6 +151,11 @@ const FIELDS: Record<string, FieldDescription[]> = {
 			is_output: true,
 			group: "results",
 		}),
+		field("carrier", "Carrier", {
+			value_type: "string",
+			is_output: true,
+			group: "results",
+		}),
 	],
 	carriers: [field("co2_emissions", "CO2 emissions")],
 };
@@ -380,6 +385,7 @@ beforeEach(() => {
 afterEach(() => {
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
 });
 
 test("changing Component changes the Value list and resets the other options", async () => {
@@ -1594,6 +1600,120 @@ test("a statistic with a measure of no stated type groups by Each component alon
 		"Each component",
 	]);
 	await act(async () => release());
+});
+
+test("a short x axis shows no limit line, though Others as one bar is saved", async () => {
+	// Arrange
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: DEFAULT_CHARTS.map((chart) =>
+						chart.id === "line-capacity"
+							? { ...chart, xLimit: "other" }
+							: chart,
+					),
+				},
+			},
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card("Line capacity");
+	await within(chart).findByRole("img", { name: "Line capacity" });
+	expect(
+		within(chart).queryByRole("button", { name: "Others as one bar" }),
+	).toBeNull();
+});
+
+test("a chart change the browser cannot save says so", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+		throw new DOMException("Full", "QuotaExceededError");
+	});
+
+	// Act
+	await choose(popover, "Chart type", "Bar");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"This browser did not save the change to the chart.",
+		),
+	).toBeTruthy();
+});
+
+test("a change saved in another tab is kept when this tab saves its own", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const elsewhere = {
+		state: {
+			lists: {
+				gb: {
+					other: DEFAULT_CHARTS.map((chart) =>
+						chart.id === "installed-capacity"
+							? { ...chart, type: "bar" }
+							: chart,
+					),
+				},
+			},
+		},
+		version: 1,
+	};
+	localStorage.setItem("conductor:chart-lists", JSON.stringify(elsewhere));
+	act(() => {
+		window.dispatchEvent(
+			new StorageEvent("storage", { key: "conductor:chart-lists" }),
+		);
+	});
+
+	// Act
+	await choose(
+		await customise("Installed capacity by carrier"),
+		"Chart type",
+		"Bar",
+	);
+
+	// Assert
+	const saved = JSON.parse(
+		localStorage.getItem("conductor:chart-lists") ?? "{}",
+	);
+	expect(saved.state.lists.gb.other).toBeDefined();
+	expect(saved.state.lists.gb.zonal).toBeDefined();
+});
+
+test("a rename to a name left with a list starts the network from its defaults", async () => {
+	// Arrange
+	act(() =>
+		useChartLists.setState({
+			lists: { gb: { renamed: [] } },
+		}),
+	);
+
+	// Act
+	await moveDraftOnRename("gb", "zonal", "renamed");
+
+	// Assert
+	expect(useChartLists.getState().lists.gb?.renamed).toBeUndefined();
+});
+
+test("an output another type holds under a grouping's name leaves a chart shown before a solve", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, buses: 585, carriers: 2 },
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await card("Installed capacity by carrier")).toBeTruthy();
 });
 
 const solved = () => {
