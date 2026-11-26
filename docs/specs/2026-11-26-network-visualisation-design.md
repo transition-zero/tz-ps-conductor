@@ -100,7 +100,7 @@ So time is acceptable and memory is the cost. A formula over every generator for
 - **Caption** under the chart: the method in words ("Sum of p across components, daily"). A formula that is not one plain reference prints after an ƒ, on one line and whole on hover.
 - **⋯ menu:** Half width or Full width, Move up, Move down, Duplicate, Reset to preset (on a changed default), Remove.
 - **Show data** opens a table under the chart in the same card. **Full view** fills the window with one card.
-- **The header folds by the card's own width,** a container query on the card, never the viewport or the card's grid span. From 640px Customise and Show data carry their labels. From 420px to 639px they are icons with a tooltip, and the changed-from-preset dot sits on the Customise icon's corner ("Customise · changed from preset"). Below 420px the component's name and count leave the header, its glyph's tooltip gives them, and Show data and Full view move to the top of the ⋯ menu. The title truncates last, whole on hover.
+- **The header folds by the card's own width,** a container query on the card, never the viewport or the card's grid span. From 672px (`@2xl`) Customise and Show data carry their labels. From 448px (`@md`) to 671px they are icons with a tooltip, and the changed-from-preset dot sits on the Customise icon's corner ("Customise · changed from preset"). Below 448px the component's name and count leave the header, its glyph's tooltip gives them, and Show data and Full view move to the top of the ⋯ menu. The title truncates last, whole on hover.
 
 ### Customise
 
@@ -130,7 +130,6 @@ The charts themselves are #2577: the eight chart types, values below zero, the l
 ### Out of scope
 
 - **Grouping pushed down into storage** for every value, run values partitioned by measure on git, a cache of extracted tables, and a time window inside the engine. They come back behind the same route if the limit of decision 3 bites.
-- **M4 reduction.** A line zoomed far out shows bucket averages, not each pixel's high and low.
 - **PostgreSQL tuning.** Charts work there through the engine and are a slow path; a measure answers 501.
 - **Renewable share** in the run summary, until which carriers count is defined.
 - **A second value on one chart,** a ratio of group totals, saving a formula as a custom statistic from a chart.
@@ -184,9 +183,8 @@ Mock-ups of what this epic adds, with invented data. Where their look differs fr
 - **The route that works unsaved formulas out is scoped to a run** (`POST /runs/{id}/derived-values:calculate`), so it cannot answer a formula of inputs before a solve. The library can (`Network.calculate_derived_value`).
 - **One zero divisor refuses a whole formula** (`DivisionByZeroError`) unless `where` leaves the cell out, so preset formulas that divide carry a `where` guard.
 - **Both routes render `Placeholder`,** and nothing in `frontend-next/` yet reads a version's `results_run_id` to decide what a page shows.
-- **Unreduced data does not draw,** so every request is sized to its plot: buckets no finer than the plot is wide, 12 entries and 12 panels.
+- **One answer holds at most 200,000 numbers,** so a time request steps down to a coarser resolution only where that cap would refuse it, and asks for at most 12 entries and 12 panels. A line wider than its plot draws what M4 keeps.
 - **The SDK generates a POST as a mutation,** so the tab writes its own query options around the route, with cancellation and a key that changes with the version.
-- **The expression editor (#2549) has no PR yet,** so the formula panel cannot wait for it (decision 4).
 
 ## Changes by package
 
@@ -198,7 +196,7 @@ Mock-ups of what this epic adds, with invented data. Where their look differs fr
 - `backend/CLAUDE.md`: the naming rule of decision 2.
 - `frontend-sdk`: regenerated.
 - `frontend-next/package.json`: `@dnd-kit/react`.
-- `frontend-next/src/features/visualisation/`: the tab, the card, Customise, the formula panel, the card list store, the default charts, the run summary and the query options.
+- `frontend-next/src/features/visualisation/`: the tab, the card, the Customise drawer with its formula view, the card list store, the default charts, the run summary and the query options.
 - `frontend-next/src/routes/…/visualisation.tsx` and the `versions/$version/` twin: wiring only.
 - `docs/specs/2026-11-26-network-visualisation-design.md`.
 
@@ -215,7 +213,7 @@ Mock-ups of what this epic adds, with invented data. Where their look differs fr
 | The tab shows the right cards for a solved and an unsolved version | Component tests with MSW |
 | A card sends the request its settings describe | Component test on the handler's received body |
 | The card list survives a reload and is per network | Component test on the store |
-| A formula is written, checked and applied | Component tests on the panel |
+| A formula is written, checked and applied | Component tests on the Customise drawer's formula view |
 | No accessibility violations | `axe-core` in every component test file |
 | The tab works against a real backend | A Playwright spec on git storage |
 | 12 panels × 12 entries stays under 150 ms on a large network | A recorded measurement in sub-issue 7's PR |

@@ -150,20 +150,17 @@ export function fittingResolution(
 	resolution: Resolution,
 	points: number,
 ): Resolution {
-	const counts = RESOLUTIONS.slice(RESOLUTIONS.indexOf(resolution)).flatMap(
-		(candidate) => {
-			const count =
-				candidate === "as-modelled"
-					? windowOf(labels, timeWindow).length
-					: bucketStarts(labels, timeWindow, candidate)?.length;
-			return count === undefined ? [] : [{ candidate, count }];
-		},
-	);
-	return (
-		counts.find(({ count }) => count <= points)?.candidate ??
-		counts.at(-1)?.candidate ??
-		resolution
-	);
+	let coarsest = resolution;
+	for (const candidate of RESOLUTIONS.slice(RESOLUTIONS.indexOf(resolution))) {
+		const count =
+			candidate === "as-modelled"
+				? windowOf(labels, timeWindow).length
+				: bucketStarts(labels, timeWindow, candidate)?.length;
+		if (count === undefined) continue;
+		if (count <= points) return candidate;
+		coarsest = candidate;
+	}
+	return coarsest;
 }
 
 export function timeQuery(

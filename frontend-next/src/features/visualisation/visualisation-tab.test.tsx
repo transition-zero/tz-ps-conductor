@@ -276,7 +276,7 @@ function sent(expression: string) {
 	return bodies.filter(({ body }) => body.expression === expression);
 }
 
-// A zoom also asks the whole period again at the window's resolution; this leaves that out.
+// Leaves out the card's request for the whole period as modelled.
 function windowsSent(expression: string) {
 	return sent(expression).filter(
 		({ body }) =>
@@ -882,7 +882,7 @@ test("a chart over time asks for its window in buckets that fit the card", async
 	]);
 });
 
-test("Automatic asks a stacked, coloured, faceted chart for no more numbers than one answer may hold", async () => {
+test("a stacked, coloured, faceted chart steps down to ask for no more numbers than one answer may hold", async () => {
 	// Arrange
 	current = {
 		...current,
@@ -2723,7 +2723,7 @@ test("in full view the page scrolls Show data's table, which has no height of it
 	);
 });
 
-test("a card under 420px wide moves Show data and Full view into its menu, and its glyph names the type and count", async () => {
+test("a card under 448px wide moves Show data and Full view into its menu, and its glyph names the type and count", async () => {
 	// Arrange
 	cardWidth = 400;
 	const user = userEvent.setup();
@@ -2786,9 +2786,9 @@ test("Full view opened from a narrow card's menu gives the focus back to the men
 	);
 });
 
-test("a card 420px wide or more keeps Show data and Full view in its header, not its menu", async () => {
+test("a card 448px wide or more keeps Show data and Full view in its header, not its menu", async () => {
 	// Arrange
-	cardWidth = 420;
+	cardWidth = 448;
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
@@ -2803,7 +2803,7 @@ test("a card 420px wide or more keeps Show data and Full view in its header, not
 	).toBeNull();
 });
 
-test("a card under 640px wide names its icon-only Customise in a tooltip, with its change from the preset", async () => {
+test("a card under 672px wide names its icon-only Customise in a tooltip, with its change from the preset", async () => {
 	// Arrange
 	cardWidth = 600;
 	const [chart] = DEFAULT_CHARTS.filter(
@@ -2831,7 +2831,7 @@ test("a card under 640px wide names its icon-only Customise in a tooltip, with i
 	);
 });
 
-test("a card under 640px wide keeps Show data named, with its tooltip", async () => {
+test("a card under 672px wide keeps Show data named, with its tooltip", async () => {
 	// Arrange
 	cardWidth = 600;
 	const user = userEvent.setup();
@@ -2852,9 +2852,9 @@ test("a card under 640px wide keeps Show data named, with its tooltip", async ()
 	);
 });
 
-test("a card 640px wide or more gives its labelled Customise no tooltip", async () => {
+test("a card 672px wide or more gives its labelled Customise no tooltip", async () => {
 	// Arrange
-	cardWidth = 640;
+	cardWidth = 672;
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: PAGE });
 	const customise = within(

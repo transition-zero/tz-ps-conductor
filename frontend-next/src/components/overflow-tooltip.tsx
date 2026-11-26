@@ -48,9 +48,21 @@ function useClipped(trigger: Element | null, watch: boolean) {
 	const [clipped, setClipped] = useState(false);
 	useEffect(() => {
 		if (!watch || trigger === null) return;
-		const observer = new ResizeObserver(() => setClipped(isClipped(trigger)));
-		observer.observe(trigger);
-		return () => observer.disconnect();
+		const measure = () => setClipped(isClipped(trigger));
+		measure();
+		const resized = new ResizeObserver(measure);
+		resized.observe(trigger);
+		// A new text can overflow a box whose size does not change, which no resize reports.
+		const edited = new MutationObserver(measure);
+		edited.observe(trigger, {
+			characterData: true,
+			childList: true,
+			subtree: true,
+		});
+		return () => {
+			resized.disconnect();
+			edited.disconnect();
+		};
 	}, [trigger, watch]);
 	return clipped;
 }

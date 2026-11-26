@@ -8,15 +8,15 @@ export const X_LIMIT = 20;
 export const ZOOM_PAUSE = 350;
 /**
  * A card header's text toggle, Customise and Show data: underlined while open, and an
- * icon alone in a card under 640px wide. Its label takes HEADER_LABEL.
+ * icon alone in a card under `@2xl` (42rem) wide. Its label takes HEADER_LABEL.
  */
 export const HEADER_TOGGLE =
-	"relative inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-sm px-1 @max-[640px]:w-7 font-medium text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-expanded:underline data-popup-open:underline [&_svg]:size-3.5";
-export const HEADER_LABEL = "@max-[640px]:sr-only";
-// The container queries' widths, for what CSS cannot reach: the portalled menu and
-// tooltips. In px, not rem, so a larger root font cannot move one and not the other.
-export const NARROW_CARD = 420;
-export const FOLDED_CARD = 640;
+	"relative inline-flex h-7 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-sm px-1 @max-2xl:w-7 font-medium text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-expanded:underline data-popup-open:underline [&_svg]:size-3.5";
+export const HEADER_LABEL = "@max-2xl:sr-only";
+// The container queries' widths in rem, `@md` and `@2xl`, for what CSS cannot reach:
+// the portalled menu and tooltips.
+export const NARROW_CARD = 28;
+export const FOLDED_CARD = 42;
 export const APPLIED_TINT = 1200;
 export const RUNNING_CHARTS = 2;
 export const EMISSIONS =

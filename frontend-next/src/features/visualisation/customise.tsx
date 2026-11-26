@@ -273,7 +273,7 @@ function CustomiseDrawer({
 					{customised && (
 						<span
 							aria-hidden
-							className="size-1.5 rounded-full bg-primary @max-[640px]:absolute @max-[640px]:end-0.5 @max-[640px]:top-0.5 @max-[640px]:ring-2 @max-[640px]:ring-card"
+							className="size-1.5 rounded-full bg-primary @max-2xl:absolute @max-2xl:end-0.5 @max-2xl:top-0.5 @max-2xl:ring-2 @max-2xl:ring-card"
 						/>
 					)}
 				</TooltipTrigger>

@@ -89,7 +89,7 @@ const FULL_PANEL_HEIGHT = 240;
 // caption, fixed; measure the chart's own parts if a wrapped legend pushes the strip off.
 const FULL_CHROME = 230;
 // What a narrow card moves into its menu.
-const MOVED = "@max-[420px]:hidden";
+const MOVED = "@max-md:hidden";
 
 // The series an answer to the query can hold: each limited key's groups, Other
 // included, and each sign apart when split.
@@ -175,9 +175,12 @@ export function ChartCard({
 		observer.observe(card);
 		return () => observer.disconnect();
 	}, [card]);
-	const folded = width < FOLDED_CARD;
+	const rem =
+		Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
+		16;
+	const folded = width < FOLDED_CARD * rem;
 	// The full view's card has no menu to take Show data, so it keeps it in the header.
-	const narrow = width < NARROW_CARD && menu !== undefined;
+	const narrow = width < NARROW_CARD * rem && menu !== undefined;
 	const [fullView, setFullView] = useState(false);
 
 	const [asked, setAsked] = useState<ChartWindow | null>(null);
@@ -501,7 +504,7 @@ export function ChartCard({
 				{settings.preset === null && settings.value === null && (
 					<Badge variant="secondary">{t`New`}</Badge>
 				)}
-				<div className="ms-auto flex shrink-0 items-center gap-3 @max-[640px]:gap-1">
+				<div className="ms-auto flex shrink-0 items-center gap-3 @max-2xl:gap-1">
 					<Customise
 						settings={settings}
 						catalogue={catalogue}
