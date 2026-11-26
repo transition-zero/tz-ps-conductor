@@ -1,5 +1,9 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
-import type { Run, RunStatus } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	Run,
+	RunMethod,
+	RunStatus,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -10,12 +14,20 @@ import {
 import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getCancelRunMockHandler,
+	getGetRunMockHandler,
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -45,11 +57,40 @@ let runReads: number;
 let networkReads: number;
 let cancelled: string[];
 
-function run(status: RunStatus, startedSecondsAgo = 0): Run {
+const METHODS = [
+	{
+		name: "optimize",
+		label: "Optimise",
+		preconditions: [],
+		writes: "results",
+		has_objective: true,
+		options: [],
+	},
+	{
+		name: "pf",
+		label: "Power flow",
+		preconditions: [],
+		writes: "results",
+		has_objective: false,
+		options: [],
+	},
+] as RunMethod[];
+
+function run(
+	status: RunStatus,
+	startedSecondsAgo = 0,
+	extra: Partial<Run> = {},
+): Run {
 	return getGetRunResponseMock({
 		id: "r1",
 		status,
+		method: "optimize",
 		started_at: new Date(Date.now() - startedSecondsAgo * 1000).toISOString(),
+		objective: null,
+		failure_reason: null,
+		output_version_id: null,
+		warnings: [],
+		...extra,
 		network: { project: "gb", name: "zonal", version_id: "id5" },
 	});
 }
@@ -68,8 +109,19 @@ beforeEach(() => {
 			return getGetNetworkResponseMock({
 				project: "gb",
 				name: String(params.name),
+				framework: "PyPSA",
 				version_id: `id${currentVersion}`,
 			});
+		}),
+		getListFrameworkMethodsMockHandler({ items: METHODS }),
+		getListNetworkMethodsMockHandler({
+			version_id: "id5",
+			items: METHODS.map(({ name }) => ({
+				name,
+				is_available: true,
+				reason: null,
+				detail: "",
+			})),
 		}),
 		getGetNetworkVersionMockHandler(({ params }) =>
 			getGetNetworkVersionResponseMock({
@@ -82,6 +134,11 @@ beforeEach(() => {
 		getListRunsMockHandler(() => {
 			runReads += 1;
 			return { items: runs, total: runs.length, limit: 1, offset: 0 };
+		}),
+		getGetRunMockHandler(({ params }) => {
+			const found = runs.find((each) => each.id === params.id);
+			if (found === undefined) throw new Error(`No run ${params.id}`);
+			return found;
 		}),
 	);
 });
@@ -151,7 +208,9 @@ test("a run that goes queued, running, succeeded is read three times, then refre
 	await act(() => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
-	expect(await screen.findByRole("link", { name: "Succeeded" })).toBeVisible();
+	expect(
+		await screen.findByRole("button", { name: "Succeeded" }),
+	).toBeVisible();
 	expect(await screen.findByText("V6")).toBeVisible();
 	expect(networkReads).toBeGreaterThan(before);
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
@@ -212,22 +271,20 @@ test.each([
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	expect(await screen.findByRole("link", { name: words })).toBeVisible();
+	expect(await screen.findByRole("button", { name: words })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
 });
 
-test("a network with no run shows Solve and no pill", async () => {
+test("a network with no run shows Solve and a pill that reads Not run", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
 	expect(await screen.findByRole("button", { name: "Solve" })).toBeVisible();
-	await waitFor(() => expect(runReads).toBe(1));
-	expect(
-		screen.queryByRole("link", {
-			name: /Queued|Running|Succeeded|Failed|Cancelled/,
-		}),
-	).toBeNull();
+	expect(await screen.findByRole("link", { name: "Not run" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/solve`,
+	);
 });
 
 test("an earlier version shows no pill and no Solve, and keeps the ⋯ menu", async () => {
@@ -242,7 +299,7 @@ test("an earlier version shows no pill and no Solve, and keeps the ⋯ menu", as
 		await screen.findByRole("button", { name: "Restore this version…" }),
 	).toBeVisible();
 	expect(screen.getByRole("button", { name: "Network menu" })).toBeVisible();
-	expect(screen.queryByRole("link", { name: "Succeeded" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Succeeded" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
 });
 
@@ -353,6 +410,8 @@ test("Cancel solve closes, cancelling nothing, when another run replaces the one
 			cancelled.push(String(params.id));
 			return run("cancelled");
 		}),
+		// Read by its id once the recent runs no longer list it.
+		getGetRunMockHandler(run("succeeded")),
 	);
 	await openCancel();
 
@@ -556,7 +615,7 @@ test("the ⋯ menu's Cancel solve keeps naming the network it was opened for aft
 	expect(dialog.queryByText(/other/)).toBeNull();
 });
 
-test("the ⋯ menu's Cancel solve cancels the run it was opened for, though another run takes the slot", async () => {
+test("the ⋯ menu's Cancel solve closes, cancelling nothing, when another run takes the slot", async () => {
 	// Arrange
 	server.use(
 		getCancelRunMockHandler(({ params }) => {
@@ -584,17 +643,17 @@ test("the ⋯ menu's Cancel solve cancels the run it was opened for, though anot
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Cancel solve" }),
 	);
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Cancel solve" }),
-	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
 	runs = [{ ...run("queued"), id: "r2" }];
 	await act(() => vi.advanceTimersByTimeAsync(5000));
 
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
-
 	// Assert
-	await waitFor(() => expect(cancelled).toEqual(["r1"]));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
 });
 
 test("a draft of series alone takes the slot from Cancel solve, which moves to the ⋯ menu", async () => {
@@ -712,4 +771,319 @@ test.each([
 
 	// Assert
 	expect(await screen.findByRole("dialog", { name: dialog })).toBeVisible();
+});
+
+test("Cancel solve opens on the header's last answer while the solve's status cannot be read again", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	let failing = false;
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			const limit = new URL(request.url).searchParams.get("limit");
+			if (failing)
+				return HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				);
+			return HttpResponse.json({
+				items: runs,
+				total: runs.length,
+				limit: Number(limit),
+				offset: 0,
+			});
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const cancel = await screen.findByRole("button", { name: "Cancel solve" });
+	failing = true;
+
+	// Act
+	await userEvent.click(cancel);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+	expect(dialog.getByText(/^Running/)).toHaveTextContent("Running · 2m 1s");
+	expect(
+		screen.queryByText(
+			"Could not read the solve's status, so nothing was cancelled. Try again.",
+		),
+	).toBeNull();
+});
+
+test.each([
+	[
+		"a succeeded run with an objective",
+		run("succeeded", 0, { objective: 3_930_000 }),
+		"Succeeded · 3.93 × 10⁶",
+	],
+	[
+		"a power flow that partly converged",
+		run("succeeded", 0, {
+			method: "pf",
+			warnings: [{ type: "pf-not-converged", detail: "Not everywhere." }],
+		}),
+		"Succeeded · partly converged",
+	],
+	[
+		"an infeasible run",
+		run("failed", 0, { failure_reason: "infeasible" }),
+		"Failed · infeasible",
+	],
+	[
+		"a run that ran out of memory",
+		run("failed", 0, { failure_reason: "out_of_memory" }),
+		"Failed · out of memory",
+	],
+])("the pill names the outcome of %s", async (_, landed, words) => {
+	// Arrange
+	runs = [landed];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await screen.findByRole("button", { name: words })).toHaveAttribute(
+		"aria-pressed",
+		"false",
+	);
+});
+
+test("the header shows a live run under a newer one that has finished, with Cancel solve in the slot", async () => {
+	// Arrange
+	runs = [
+		{ ...run("failed", 0, { failure_reason: "infeasible" }), id: "newer" },
+		run("running", 42),
+	];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("link", { name: "Running · 42s" }),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Cancel solve" })).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
+});
+
+async function land(location: string, landed: Run) {
+	runs = [run("running", 5)];
+	const rendered = await renderWithRouter({ initialLocation: location });
+	await screen.findByRole("link", { name: /^Running · / });
+	runs = [landed];
+	currentVersion = 6;
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+	return rendered;
+}
+
+test.each([
+	[
+		"Solve finished · objective 3.93 × 10⁶",
+		run("succeeded", 0, { objective: 3_930_000 }),
+	],
+	["Solve finished", run("succeeded", 0, { method: "pf" })],
+	[
+		"Solve finished · partly converged",
+		run("succeeded", 0, {
+			method: "pf",
+			warnings: [{ type: "pf-not-converged", detail: "Not everywhere." }],
+		}),
+	],
+	[
+		"Solve failed · infeasible",
+		run("failed", 0, { failure_reason: "infeasible" }),
+	],
+	["Solve failed", run("failed", 0)],
+	["Solve cancelled.", run("cancelled", 0)],
+])(
+	"a run that lands on another tab toasts %s, with Open to that run on the Solve page",
+	async (words, landed) => {
+		// Act
+		const { router } = await land(NETWORK, landed);
+
+		// Assert
+		expect(await screen.findByText(words)).toBeVisible();
+		await userEvent.click(screen.getByRole("button", { name: "Open" }));
+		await waitFor(() =>
+			expect(
+				screen.getByRole("heading", { name: "Solve", level: 1 }),
+			).toBeVisible(),
+		);
+		expect(router.state.location.href).toBe(`${NETWORK}/solve?run=r1`);
+		await waitFor(() => expect(screen.queryByText(words)).toBeNull());
+	},
+);
+
+test("a run that lands while the Solve page is open does not toast", async () => {
+	// Act
+	await land(
+		`${NETWORK}/solve`,
+		run("failed", 0, { failure_reason: "infeasible" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Failed · infeasible" }),
+	).toBeVisible();
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(screen.queryByText("Solve failed · infeasible")).toBeNull();
+});
+
+test("a run that had finished when the page opened does not toast", async () => {
+	// Arrange
+	runs = [run("failed", 0, { failure_reason: "infeasible" })];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Failed · infeasible" }),
+	).toBeVisible();
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(screen.queryByText("Solve failed · infeasible")).toBeNull();
+});
+
+test("a solve cancelled from the header says so once", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(() => {
+			const cancelledRun = run("cancelled");
+			runs = [cancelledRun];
+			return cancelledRun;
+		}),
+	);
+	const dialog = await openCancel();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+	await screen.findByRole("button", { name: "Cancelled" });
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+
+	// Assert
+	expect(screen.getAllByText("Solve cancelled.")).toHaveLength(1);
+});
+
+test("a solve cancelled from the header, its toast gone before the runs read it ended, is not announced again", async () => {
+	// Arrange
+	server.use(getCancelRunMockHandler(() => run("cancelled")));
+	const dialog = await openCancel();
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+	await screen.findByText("Solve cancelled.");
+	await act(() => vi.advanceTimersByTimeAsync(10_000));
+	await waitFor(() =>
+		expect(screen.queryByText("Solve cancelled.")).toBeNull(),
+	);
+
+	// Act
+	runs = [run("cancelled")];
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Cancelled" }),
+	).toBeVisible();
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(screen.queryByText("Solve cancelled.")).toBeNull();
+});
+
+test("a run that lands while an earlier version is open toasts, with Open to that run on the Solve page", async () => {
+	// Arrange
+	runs = [run("running", 5)];
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/id4`,
+	});
+	await screen.findByRole("button", { name: "Restore this version…" });
+	await waitFor(() => expect(runReads).toBeGreaterThan(0));
+
+	// Act
+	runs = [run("failed", 0, { failure_reason: "infeasible" })];
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Assert
+	expect(await screen.findByText("Solve failed · infeasible")).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: "Open" }));
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { name: "Solve", level: 1 }),
+		).toBeVisible(),
+	);
+	expect(router.state.location.href).toBe(`${NETWORK}/solve?run=r1`);
+});
+
+test("a solve cancelled from another tab says so with Open to that run on the Solve page", async () => {
+	// Arrange
+	server.use(getCancelRunMockHandler(() => run("cancelled")));
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	expect(await screen.findByText("Solve cancelled.")).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: "Open" }));
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { name: "Solve", level: 1 }),
+		).toBeVisible(),
+	);
+	expect(router.state.location.href).toBe(`${NETWORK}/solve?run=r1`);
+});
+
+test("Cancel solve follows the run read by its id once the recent runs can no longer be read", async () => {
+	// Arrange
+	let down = false;
+	let answerById = () => {};
+	const byIdAnswered = new Promise<void>((resolve) => {
+		answerById = resolve;
+	});
+	onTestFinished(() => answerById());
+	server.use(
+		http.get("*/runs", () =>
+			down
+				? HttpResponse.json(
+						{ type: "/problems/unavailable", title: "Down", status: 503 },
+						{ status: 503 },
+					)
+				: HttpResponse.json({
+						items: runs,
+						total: runs.length,
+						limit: 1,
+						offset: 0,
+					}),
+		),
+		getGetRunMockHandler(async () => {
+			await byIdAnswered;
+			return run("succeeded");
+		}),
+	);
+	runs = [run("running", 121)];
+	await renderWithRouter({ initialLocation: NETWORK });
+	const open = await screen.findByRole("button", { name: "Cancel solve" });
+	down = true;
+	await userEvent.click(open);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	answerById();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(
+		screen.queryByText(
+			"Could not read the solve's status, so nothing was cancelled. Try again.",
+		),
+	).toBeNull();
+	expect(cancelled).toEqual([]);
 });

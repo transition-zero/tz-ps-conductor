@@ -34,7 +34,8 @@ async function solvedNetwork(request: APIRequestContext) {
 		`/api/projects/${project}/networks/${network}/runs`,
 	);
 	expect(run.status()).toBe(202);
-	return { project, network };
+	const { id } = await run.json();
+	return { project, network, run: id as string };
 }
 
 test("a solve shows on Home and settles without a reload, and its project has a card", async ({
@@ -42,7 +43,7 @@ test("a solve shows on Home and settles without a reload, and its project has a 
 	request,
 }) => {
 	// Arrange
-	const { project, network } = await solvedNetwork(request);
+	const { project, network, run } = await solvedNetwork(request);
 
 	// Act
 	await page.goto("/");
@@ -58,7 +59,9 @@ test("a solve shows on Home and settles without a reload, and its project has a 
 	).toContainText("1 network · Updated");
 
 	await card.click();
-	await expect(page).toHaveURL(`/projects/${project}/networks/${network}`);
+	await expect(page).toHaveURL(
+		`/projects/${project}/networks/${network}/solve?run=${run}`,
+	);
 });
 
 test("scrolling past the header keeps it at the top, smaller, with New project in reach", async ({
