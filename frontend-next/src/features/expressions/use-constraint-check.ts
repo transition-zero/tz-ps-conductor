@@ -4,7 +4,11 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { syntaxRefusal } from "@tz-ps-conductor/sdk/expressions/syntax";
-import type { Constraint, Network } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	Constraint,
+	ConstraintCheckProblem,
+	Network,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	checkNetworkConstraints,
 	getCheckNetworkConstraintsMutationKey,
@@ -17,11 +21,6 @@ import { useDebounced } from "@/hooks/use-debounced";
 import { problemOf } from "@/lib/errors";
 
 const CHECK_DELAY_MS = 400;
-
-interface Written {
-	name: string;
-	expression: string;
-}
 
 function constraintCheckQueryOptions(
 	network: Pick<Network, "project" | "name" | "version_id">,
@@ -47,20 +46,20 @@ function constraintCheckQueryOptions(
 	});
 }
 
-// The one being written goes at `at` under a name no other holds in any case, so a
-// name still being typed cannot make the whole check a 422.
+// The one being written goes at `at` under a name no other holds in any case: the
+// check reads no name, and one still being typed would make the whole check a 422.
 function checkedList(
 	held: readonly Constraint[],
 	at: number,
-	written: Written,
+	expression: string,
 ): Constraint[] {
 	const taken = held.filter((_, index) => index !== at).map(({ name }) => name);
-	let name = written.name.trim() || "Draft";
+	let name = "Draft";
 	for (let suffix = 2; nameInUse(name, taken) !== undefined; suffix += 1) {
 		name = `Draft ${suffix}`;
 	}
 	const list = held.slice();
-	list[at] = { name, expression: written.expression };
+	list[at] = { name, expression };
 	return list;
 }
 
@@ -71,41 +70,36 @@ const refusalOf = (expression: string) =>
 
 /**
  * The check of the constraint at `at` of `constraints` (`constraints.length` for a new
- * one) as `name` and `expression`, against the network's saved version. What the browser
- * finds from the registry is reported at once, and stands until the server, asked once
- * the text has held still, answers for this text.
+ * one) as `expression`, against the network's saved version. What the browser finds
+ * from the registry is reported at once, and stands until the server, asked once the
+ * text has held still, answers for this text.
  */
 export function useConstraintCheck({
 	network,
 	constraints,
 	at,
-	name,
 	expression,
 }: {
 	network: Pick<Network, "project" | "name" | "framework" | "version_id">;
 	constraints: readonly Constraint[];
 	at: number;
-	name: string;
 	expression: string;
 }): ExpressionCheck {
-	const written = useMemo(() => ({ name, expression }), [name, expression]);
-	const settled = useDebounced(written, CHECK_DELAY_MS);
+	const settled = useDebounced(expression, CHECK_DELAY_MS);
+	const placed = Number.isInteger(at) && at >= 0 && at <= constraints.length;
 	const sent = useMemo(
-		() => checkedList(constraints, at, settled),
-		[constraints, at, settled],
+		() => (placed ? checkedList(constraints, at, settled) : []),
+		[placed, constraints, at, settled],
 	);
 	const sendable =
-		at >= 0 &&
-		at <= constraints.length &&
-		settled.expression.trim() !== "" &&
-		refusalOf(settled.expression) === undefined;
+		placed && settled.trim() !== "" && refusalOf(settled) === undefined;
 	const check = useQuery({
 		...constraintCheckQueryOptions(network, sent),
 		enabled: sendable,
 	});
 	const local = useLocalCheck({ network, mode: "constraint", expression });
 	const refusal = useMemo(() => refusalOf(expression), [expression]);
-	const current = settled.expression === expression;
+	const current = settled === expression;
 	const answered =
 		current && check.isSuccess && !check.isPlaceholderData
 			? check.data.constraints[at]?.problems
@@ -116,10 +110,23 @@ export function useConstraintCheck({
 	return useMemo(() => {
 		const problems =
 			refusal !== undefined
-				? [{ severity: "error" as const, ...refusal }]
+				? distinct([{ severity: "error" as const, ...refusal }, ...local])
 				: (answered ?? (local.length > 0 ? local : undefined));
 		return failed && refusal === undefined
 			? { problems, failure: { detail } }
 			: { problems };
 	}, [refusal, answered, local, failed, detail]);
+}
+
+// One problem for each span: the browser's checks can each find the same fault.
+function distinct(
+	problems: readonly ConstraintCheckProblem[],
+): ConstraintCheckProblem[] {
+	return problems.filter(
+		(problem, index) =>
+			problems.findIndex(
+				({ position, end }) =>
+					position === problem.position && end === problem.end,
+			) === index,
+	);
 }

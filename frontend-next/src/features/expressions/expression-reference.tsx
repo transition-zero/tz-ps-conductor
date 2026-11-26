@@ -1,6 +1,11 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	skipToken,
+	type UseQueryResult,
+	useQuery,
+} from "@tanstack/react-query";
 import { callAt } from "@tz-ps-conductor/sdk/expressions/call-at";
 import { signatureOf } from "@tz-ps-conductor/sdk/expressions/functions";
 import { referenceAt } from "@tz-ps-conductor/sdk/expressions/reference";
@@ -15,7 +20,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { Fragment, type ReactNode, useMemo } from "react";
 import { componentTypeQueryOptions } from "@/features/components/utils";
-import { CheckFailure } from "@/features/expressions/expression-problems";
+import { ExpressionProblemsFailure } from "@/features/expressions/expression-problems";
 import { readingOf } from "@/features/expressions/reading";
 import { measuresOf, targetOf, wordsOf } from "@/features/expressions/utils";
 import { typeNoun, typeNounOne } from "@/features/networks/utils";
@@ -59,6 +64,16 @@ export function ExpressionReference({
 		[text, cursor, mode],
 	);
 	const previewed = useDebounced(reference?.text, PREVIEW_DELAY_MS);
+	// Mounted whatever the text holds, so an edit the parser refuses cancels nothing.
+	const read = useQuery({
+		queryKey: [...(preview?.queryKey ?? []), previewed],
+		queryFn:
+			preview === undefined || previewed === undefined
+				? skipToken
+				: ({ signal }) => preview.read(previewed, signal),
+		enabled: previewed === reference?.text,
+		placeholderData: keepPreviousData,
+	});
 	const call = useMemo(() => callAt(text, cursor), [text, cursor]);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
@@ -160,7 +175,7 @@ export function ExpressionReference({
 					reference={reference.text}
 					previewed={previewed}
 					token={token}
-					preview={preview}
+					read={read}
 				/>
 			)}
 		</div>
@@ -178,12 +193,13 @@ function Panel({
 }) {
 	return (
 		<section
-			id={id}
 			aria-label={label}
 			className="flex flex-col gap-1.5 rounded-lg border bg-muted px-3 py-2.5 text-sm"
 		>
 			<h3 className="font-medium text-xs">{label}</h3>
-			{children}
+			<div id={id} className="flex flex-col gap-1.5">
+				{children}
+			</div>
 		</section>
 	);
 }
@@ -193,7 +209,7 @@ function Matches({
 	reference,
 	previewed,
 	token,
-	preview,
+	read,
 }: {
 	id: string;
 	reference: string;
@@ -201,21 +217,17 @@ function Matches({
 	previewed: string | undefined;
 	/** The url token of the reference's type, which names its components. */
 	token: string | undefined;
-	preview: ExpressionPreviewSource;
+	read: UseQueryResult<ExpressionPreview>;
 }) {
 	const { t } = useLingui();
-	const read = useQuery({
-		queryKey: [...preview.queryKey, previewed],
-		queryFn: ({ signal }) => preview.read(previewed ?? "", signal),
-		enabled: previewed !== undefined,
-		placeholderData: keepPreviousData,
-	});
 	const shown =
 		previewed === reference && !read.isPlaceholderData ? read.data : undefined;
 	let body: ReactNode = null;
 	if (previewed === reference && read.isError) {
 		const problem = problemOf(read.error);
-		body = <CheckFailure detail={problem?.detail ?? problem?.title} />;
+		body = (
+			<ExpressionProblemsFailure detail={problem?.detail ?? problem?.title} />
+		);
 	} else if (shown?.problem != null) {
 		body = <p className="text-muted-foreground">{shown.problem.message}</p>;
 	} else if (shown !== undefined && shown.matched === 0) {
@@ -253,22 +265,23 @@ function Matches({
 			: plural(shown.matched, { one: `# ${one}`, other: `# ${many}` });
 	return (
 		<section
-			id={id}
 			aria-label={t`Matches`}
-			className="flex flex-col gap-1.5 rounded-lg border bg-muted px-3 py-2.5 text-sm"
+			className="rounded-lg border bg-muted px-3 py-2.5 text-sm"
 		>
-			<p className="flex flex-wrap items-baseline gap-x-1.5 text-xs">
-				<span className="font-medium">{t`Matches`}</span>
-				<span aria-hidden>·</span>
-				<span className="font-mono">{reference}</span>
-				{matched !== undefined && (
-					<>
-						<span aria-hidden>·</span>
-						<span>{matched}</span>
-					</>
-				)}
-			</p>
-			{body}
+			<div id={id} className="flex flex-col gap-1.5">
+				<p className="flex flex-wrap items-baseline gap-x-1.5 text-xs">
+					<span className="font-medium">{t`Matches`}</span>
+					<span aria-hidden>·</span>
+					<span className="font-mono">{reference}</span>
+					{matched !== undefined && (
+						<>
+							<span aria-hidden>·</span>
+							<span>{matched}</span>
+						</>
+					)}
+				</p>
+				{body}
+			</div>
 		</section>
 	);
 }

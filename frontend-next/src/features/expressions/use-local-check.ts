@@ -33,6 +33,9 @@ import {
 	wordsOf,
 } from "@/features/expressions/utils";
 
+// The framework's name as the server writes it in a refusal.
+const FRAMEWORKS: Record<string, string> = { pypsa: "PyPSA" };
+
 interface Facts {
 	find: FindAttribute;
 	findMeasure: FindMeasure;
@@ -101,6 +104,30 @@ export function useLocalCheck({
 			},
 			measures: measures && ((name) => findMeasure(measures, name)),
 		});
+		// In the server's words, so the text holds when its answer comes.
+		const label = FRAMEWORKS[framework.toLowerCase()];
+		const noType = (name: string) => {
+			const quoted = `\`${name}\``;
+			return label === undefined
+				? t`There is no component type ${name}.`
+				: t`${label} has no component type ${quoted}.`;
+		};
+		const noAttribute = (owner: string, name: string) => {
+			if (mode !== "constraint" || label !== "PyPSA") {
+				return t`${owner} has no attribute ${name}.`;
+			}
+			const written = `\`${owner}.${name}\``;
+			const held = quantities
+				.filter((quantity) => quantity.name.startsWith(`${owner}.`))
+				.map((quantity) => `\`${quantity.name}\``);
+			if (held.length === 0) {
+				return t`${written} is not a quantity a constraint can use. ${owner} has no quantity.`;
+			}
+			const last = held.at(-1) ?? "";
+			const rest = held.slice(0, -1).join(", ");
+			const list = held.length < 2 ? last : t`${rest} and ${last}`;
+			return t`${written} is not a quantity a constraint can use. ${owner}'s quantities are ${list}.`;
+		};
 		const unknown: ConstraintCheckProblem[] = named.flatMap(
 			({ type, step, attribute }) => {
 				const fault = (
@@ -117,9 +144,7 @@ export function useLocalCheck({
 				const known = facts.isType(type.name);
 				if (known !== true) {
 					const name = type.name;
-					return known === false
-						? fault(t`There is no component type ${name}.`, type)
-						: [];
+					return known === false ? fault(noType(name), type) : [];
 				}
 				if (
 					mode === "constraint" &&
@@ -139,7 +164,7 @@ export function useLocalCheck({
 					const [owner, name] = [type.name, step.name];
 					return facts.wanted.has(type.name)
 						? []
-						: fault(t`${owner} has no attribute ${name}.`, step);
+						: fault(noAttribute(owner, name), step);
 				}
 				const owner = step === undefined ? type.name : through?.references;
 				if (owner === undefined || attribute === undefined) {
@@ -147,7 +172,7 @@ export function useLocalCheck({
 				}
 				const name = attribute.name;
 				return facts.find(owner, name) === undefined && !facts.wanted.has(owner)
-					? fault(t`${owner} has no attribute ${name}.`, attribute)
+					? fault(noAttribute(owner, name), attribute)
 					: [];
 			},
 		);
@@ -177,6 +202,7 @@ export function useLocalCheck({
 		measures,
 		expression,
 		named,
+		framework,
 		t,
 	]);
 

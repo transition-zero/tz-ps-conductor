@@ -26,7 +26,9 @@ export function ExpressionProblems({
 	};
 	return (
 		<div id={id} role="status" className="flex flex-col gap-1.5">
-			{failure !== undefined && <CheckFailure detail={failure.detail} />}
+			{failure !== undefined && (
+				<ExpressionProblemsFailure detail={failure.detail} />
+			)}
 			{failure === undefined && problems?.length === 0 && (
 				<p className="flex items-center gap-1.5 text-success text-xs">
 					<CheckIcon aria-hidden className="size-3.5 shrink-0" />
@@ -34,7 +36,7 @@ export function ExpressionProblems({
 				</p>
 			)}
 			{problems !== undefined && problems.length > 0 && (
-				<ul aria-label={t`Problems`} className="flex flex-col gap-1.5 text-xs">
+				<ul className="flex flex-col gap-1.5 text-xs">
 					{problems.map((problem) => {
 						const error = problem.severity === "error";
 						const Icon = error ? CircleAlertIcon : TriangleAlertIcon;
@@ -63,13 +65,18 @@ export function ExpressionProblems({
 }
 
 /** "Couldn't check", with the server's reason, or that it did not answer. */
-export function CheckFailure({ detail }: { detail: string | undefined }) {
+export function ExpressionProblemsFailure({
+	detail,
+}: {
+	detail: string | undefined;
+}) {
 	const { t } = useLingui();
-	const reason = detail ?? t`the server did not answer.`;
 	return (
 		<p className="flex items-center gap-1.5 text-muted-foreground text-xs">
 			<CircleAlertIcon aria-hidden className="size-3.5 shrink-0" />
-			{t`Couldn't check: ${reason}`}
+			{detail === undefined
+				? t`Couldn't check: the server did not answer.`
+				: t`Couldn't check: ${detail}`}
 		</p>
 	);
 }

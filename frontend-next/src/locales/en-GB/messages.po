@@ -771,6 +771,10 @@ msgstr "{label} ({numbered})"
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
 
+#: src/features/expressions/use-local-check.ts
+msgid "{label} has no component type {quoted}."
+msgstr "{label} has no component type {quoted}."
+
 #: src/features/components/utils.ts
 msgid "{label} is required."
 msgstr "{label} is required."
@@ -987,6 +991,10 @@ msgstr "{planRows} · {planColumns}"
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
+#: src/features/expressions/use-local-check.ts
+msgid "{rest} and {last}"
+msgstr "{rest} and {last}"
+
 #: src/features/expressions/reading.ts
 msgid "{rest} or {last}"
 msgstr "{rest} or {last}"
@@ -1132,6 +1140,14 @@ msgstr "{word}, {side}, current version, {date}"
 #: src/features/networks/version-history.tsx
 msgid "{word}, current version, {date}"
 msgstr "{word}, current version, {date}"
+
+#: src/features/expressions/use-local-check.ts
+msgid "{written} is not a quantity a constraint can use. {owner} has no quantity."
+msgstr "{written} is not a quantity a constraint can use. {owner} has no quantity."
+
+#: src/features/expressions/use-local-check.ts
+msgid "{written} is not a quantity a constraint can use. {owner}'s quantities are {list}."
+msgstr "{written} is not a quantity a constraint can use. {owner}'s quantities are {list}."
 
 #. placeholder {0}: i18n.number(more)
 #: src/features/networks/edit-time-axis-dialog.tsx
@@ -2065,8 +2081,12 @@ msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
 #: src/features/expressions/expression-problems.tsx
-msgid "Couldn't check: {reason}"
-msgstr "Couldn't check: {reason}"
+msgid "Couldn't check: {detail}"
+msgstr "Couldn't check: {detail}"
+
+#: src/features/expressions/expression-problems.tsx
+msgid "Couldn't check: the server did not answer."
+msgstr "Couldn't check: the server did not answer."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray.tsx
@@ -4073,7 +4093,6 @@ msgid "Previous"
 msgstr "Previous"
 
 #: src/features/components/import-dialog.tsx
-#: src/features/expressions/expression-problems.tsx
 msgid "Problems"
 msgstr "Problems"
 
@@ -5174,10 +5193,6 @@ msgstr "The panel adds up to {most} names at a time. Split them into lists of {m
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
-
-#: src/features/expressions/expression-problems.tsx
-msgid "the server did not answer."
-msgstr "the server did not answer."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/use-import-failure-action.ts

@@ -54,6 +54,7 @@ import {
 } from "@/features/expressions/utils";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
+import { useDebounced } from "@/hooks/use-debounced";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -69,6 +70,8 @@ export interface ExpressionCheck {
 	/** Set when the check could not be made, with the server's reason if it gave one: the text is unchecked. */
 	failure?: { detail: string | undefined };
 }
+
+const LIST_DELAY_MS = 400;
 
 const PAIRS: Record<string, string> = { "(": ")", "[": "]", '"': '"' };
 const STEPPED_OVER = new Set([")", "]", '"']);
@@ -167,6 +170,13 @@ export function ExpressionEditor({
 	);
 	const invalid =
 		problems?.some(({ severity }) => severity === "error") ?? false;
+	// The marks follow every keystroke; the status speaks only once the text holds still.
+	const still = useDebounced(value, LIST_DELAY_MS) === value;
+	const failure = check?.failure;
+	const [listed, setListed] = useState({ text: value, problems, failure });
+	useEffect(() => {
+		if (still) setListed({ text: value, problems, failure });
+	}, [still, value, problems, failure]);
 	const showing = completion !== undefined && offers.length > 0;
 	const active = Math.max(
 		0,
@@ -341,9 +351,9 @@ export function ExpressionEditor({
 				<>
 					<ExpressionProblems
 						id={`${id}-check`}
-						text={value}
-						problems={problems}
-						failure={check?.failure}
+						text={listed.text}
+						problems={listed.problems}
+						failure={listed.failure}
 					/>
 					<ExpressionReference
 						id={id}
