@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from tz_ps_workflow._arguments import build_written_call
+from tz_ps_workflow._arguments import WrittenCall, build_call_as_given, build_written_call
 from tz_ps_workflow._condition_code import build_condition_code
+from tz_ps_workflow._conditions import list_previous_reads
 from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._graph import (
     ConditionStep,
@@ -14,6 +15,7 @@ from tz_ps_workflow._graph import (
     StepCall,
     Variable,
     WorkflowGraph,
+    has_loop_pass_read,
     iterate_loops,
     iterate_step_values,
     iterate_steps,
@@ -27,18 +29,25 @@ from tz_ps_workflow._layout import (
     build_import_lines,
     build_lines,
 )
+from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._names import (
+    CURRENT_PASS_NAME,
     LOOP_INPUT_NAME,
+    PREVIOUS_METHOD_NAME,
     build_output_name,
     build_pass_name,
+    build_previous_name,
     build_python_name,
 )
 from tz_ps_workflow._operation_layout import Operation, build_if_lines, build_signature_lines
-from tz_ps_workflow._references import Output
+from tz_ps_workflow._references import Output, Previous
 from tz_ps_workflow._type_code import build_annotation_code
 from tz_ps_workflow._validation import build_loop_types
 from tz_ps_workflow._value_code import build_string_literal, build_value_code
+
+_WriteCall = Callable[[StepCall], WrittenCall]
+"""Which call form the generated text gives each argument in."""
 
 
 @dataclass(frozen=True)
@@ -46,10 +55,21 @@ class _Module:
     graph: WorkflowGraph
     read_step_ids: frozenset[str]
     loop_types: Mapping[str, object]
+    write_call: _WriteCall
 
 
 def build_module_text(graph: WorkflowGraph, file_name: str) -> str:
-    module = _Module(graph, _list_read_step_ids(graph), build_loop_types(graph))
+    return _build_text(graph, file_name, build_written_call)
+
+
+def build_module_text_with_calls_as_given(graph: WorkflowGraph, file_name: str) -> str:
+    """The text the generator wrote before #1996, which only the reader of a module stored
+    then needs."""
+    return _build_text(graph, file_name, build_call_as_given)
+
+
+def _build_text(graph: WorkflowGraph, file_name: str, write_call: _WriteCall) -> str:
+    module = _Module(graph, _list_read_step_ids(graph), build_loop_types(graph), write_call)
     functions = [
         _build_entry_function_lines(module),
         *(_build_pass_function_lines(loop, module) for loop in iterate_loops(graph.steps)),
@@ -111,12 +131,9 @@ def _build_variable_annotation(variable: Variable) -> str:
 
 
 def _build_pass_function_lines(loop: LoopStep, module: _Module) -> list[str]:
+    """A pass function takes the pass only when its test reads it."""
     loop_type = build_annotation_code(module.loop_types[loop.step_id])
-    variables = module.graph.list_loop_variables(loop)
-    parameters = (
-        f"{LOOP_INPUT_NAME}: {loop_type}",
-        *(_build_variable_annotation(variable) for variable in variables),
-    )
+    parameters = _build_pass_parameters(loop, loop_type, module)
     returns = Operation("|", (f"Finished[{loop_type}]", f"NextPass[{loop_type}]"))
     body = [line for item in loop.body for line in _build_body_item_lines(item, module)]
     passed_on = build_output_name(loop.steps[-1].step_id) if loop.steps else LOOP_INPUT_NAME
@@ -127,11 +144,33 @@ def _build_pass_function_lines(loop: LoopStep, module: _Module) -> list[str]:
     ]
 
 
+def _build_pass_parameters(loop: LoopStep, loop_type: str, module: _Module) -> tuple[str, ...]:
+    variables = module.graph.list_loop_variables(loop)
+    return (
+        f"{LOOP_INPUT_NAME}: {loop_type}",
+        *((f"{CURRENT_PASS_NAME}: {LoopPass.__name__}",) if has_loop_pass_read(loop) else ()),
+        *(_build_variable_annotation(variable) for variable in variables),
+    )
+
+
 def _build_body_item_lines(item: Step | FinishCheck, module: _Module) -> list[str]:
     if not isinstance(item, FinishCheck):
         return _build_step_lines(item, 1, module)
     finished = Bracketed("return Finished(", (build_value_code(item.value),), ")")
-    return [*build_if_lines(build_condition_code(item.condition), 1), *build_lines(finished, 2)]
+    reads = list_previous_reads(item.condition)
+    read_lines = [line for read in reads for line in _build_previous_read_lines(read)]
+    test = build_if_lines(build_condition_code(item.condition), 1)
+    return [*read_lines, *test, *build_lines(finished, 2)]
+
+
+def _build_previous_read_lines(read: Previous) -> list[str]:
+    reference = read.reference
+    names = (reference.step_id, *reference.attributes)
+    call = Bracketed(
+        f"{CURRENT_PASS_NAME}.{PREVIOUS_METHOD_NAME}(", tuple(map(build_string_literal, names)), ")"
+    )
+    target = build_previous_name(reference.step_id, reference.attributes)
+    return build_lines(Assignment(target, call), 1)
 
 
 def _build_block_lines(steps: Sequence[Step], depth: int, module: _Module) -> list[str]:
@@ -155,7 +194,7 @@ def _build_call_code(step: StepCall | LoopStep, target: str | None, module: _Mod
 def _build_bare_call_code(step: StepCall | LoopStep, module: _Module) -> Bracketed:
     if isinstance(step, LoopStep):
         return Bracketed("loop_until(", _build_loop_items(step, module), ")")
-    written = build_written_call(step)
+    written = module.write_call(step)
     items = (
         *(build_value_code(value) for value in written.positional),
         *(build_value_code(value, f"{name}=") for name, value in written.keywords),

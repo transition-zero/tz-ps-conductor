@@ -152,7 +152,9 @@ class GitBackend(_FileWarehouseBackend):
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
         )
         workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(
-            root, partial(_project_gate.has_json_project, root)
+            root,
+            partial(_project_gate.has_json_project, root),
+            networks.rename_every_pending_project,
         )
         projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks, workflows)
         warehouse = Warehouse(networks=networks, projects=projects, workflows=workflows)
@@ -197,7 +199,11 @@ class NonVersionedBackend(_FileWarehouseBackend):
         networks = JsonNetworkWarehouse(
             root, storage.max_inline_series_length, storage.duckdb_limits
         )
-        workflows = JsonWorkflowWarehouse(root, partial(_project_gate.has_json_project, root))
+        workflows = JsonWorkflowWarehouse(
+            root,
+            partial(_project_gate.has_json_project, root),
+            networks.rename_every_pending_project,
+        )
         warehouse = Warehouse(
             networks=networks,
             projects=JsonProjectWarehouse(root, networks, workflows),

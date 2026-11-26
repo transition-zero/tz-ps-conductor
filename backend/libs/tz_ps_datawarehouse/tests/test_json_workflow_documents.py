@@ -14,6 +14,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
     JsonWorkflowWarehouse,
+    StoredWorkflowDocument,
 )
 from tz_ps_models import VersionId, WorkflowKey, WorkflowSave, hash_workflow_code
 
@@ -25,7 +26,7 @@ _SECOND_CODE = "# raise-gas\nTARGET = 2\n"
 
 @pytest.fixture()
 def workflows(tmp_path: Path) -> JsonWorkflowWarehouse:
-    return JsonWorkflowWarehouse(tmp_path, lambda project: True)
+    return JsonWorkflowWarehouse(tmp_path, lambda project: True, lambda project: None)
 
 
 def _build_save(code: str = _FIRST_CODE, title: str = "First") -> WorkflowSave:
@@ -183,4 +184,142 @@ def test_a_rename_copies_the_code_before_it_clears_the_old_name(
         )
         == _FIRST_CODE
     )
+
+
+def test_a_read_answers_a_module_with_windows_line_endings_unchanged(
+    workflows: JsonWorkflowWarehouse,
+) -> None:
+    """A read that translated CRLF to LF would hash to another value and raise
+    CorruptRecordError for a version the save took."""
+    code = "# raise-gas\r\nTARGET = 1\r\n"
+
+    workflows.add(_build_save(code=code))
+
+    assert workflows.read_code(_STORED) == code
+
+
+def _raise_instead_of_writing(
+    self: JsonWorkflowWarehouse, document: StoredWorkflowDocument
+) -> None:
+    raise _DocumentWriteFailed
+
+
+class _DocumentWriteFailed(RuntimeError):
+    pass
+
+
+def test_a_save_whose_document_write_fails_leaves_the_current_module_beside_it(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = workflows.add(_build_save())
+    monkeypatch.setattr(JsonWorkflowWarehouse, "_write_document", _raise_instead_of_writing)
+
+    with pytest.raises(_DocumentWriteFailed):
+        workflows.save(
+            _build_save(code=_SECOND_CODE, title="Second"),
+            expected_version_id=first.version.version_id,
+        )
+
+    code_path = build_workflow_code_path(tmp_path, *_STORED)
+    assert code_path.read_text(encoding="utf-8") == _FIRST_CODE
+
+
+def test_an_add_whose_document_write_fails_leaves_no_module_beside_the_absent_document(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(JsonWorkflowWarehouse, "_write_document", _raise_instead_of_writing)
+
+    with pytest.raises(_DocumentWriteFailed):
+        workflows.add(_build_save())
+
     assert not build_workflow_code_path(tmp_path, *_STORED).exists()
+
+
+def test_a_rename_whose_source_delete_fails_leaves_the_workflow_under_its_old_name(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The destination is published before the source goes. A delete that fails there
+    would leave the record under both names, and the retry would then be refused."""
+    # Arrange
+    moved = WorkflowKey(_STORED.project, "plan")
+    first = workflows.add(_build_save())
+    delete_record = JsonWorkflowWarehouse._delete_record
+
+    def refuse_the_source(self: JsonWorkflowWarehouse, key: WorkflowKey, path: Path) -> None:
+        if key == _STORED:
+            raise OSError("the process stopped here")
+        delete_record(self, key, path)
+
+    # Act
+    monkeypatch.setattr(JsonWorkflowWarehouse, "_delete_record", refuse_the_source)
+    with pytest.raises(OSError):
+        workflows.rename(_STORED, moved.name, expected_version_id=first.version.version_id)
+    monkeypatch.undo()
+
+    # Assert
+    assert workflows.exists(_STORED)
+    assert not workflows.exists(moved)
+    retried = workflows.rename(_STORED, moved.name, expected_version_id=first.version.version_id)
+    assert retried.key == moved
+    assert [version.title for version in workflows.list_versions(moved)] == ["First"]
+
+
+def test_a_rename_whose_code_unlink_fails_leaves_the_workflow_under_its_new_name(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``_delete_record`` removes the source document before its code, so a failure between
+    the two leaves no source document to go back to. The destination must then stand: a
+    withdrawal there would leave no readable record under either name."""
+    # Arrange
+    moved = WorkflowKey(_STORED.project, "plan")
+    first = workflows.add(_build_save())
+
+    def refuse_the_code_unlink(root: Path, project: str, name: str) -> Path:
+        if (project, name) == (_STORED.project, _STORED.name):
+            raise OSError("the disk refused the code file")
+        return build_workflow_code_path(root, project, name)
+
+    # Act
+    monkeypatch.setattr(
+        "tz_ps_datawarehouse.adapters.outbound.git_document_store."
+        "json_workflow_warehouse.build_workflow_code_path",
+        refuse_the_code_unlink,
+    )
+    renamed = workflows.rename(_STORED, moved.name, expected_version_id=first.version.version_id)
+    monkeypatch.undo()
+
+    # Assert
+    assert renamed.key == moved
+    assert workflows.exists(moved)
+    assert not workflows.exists(_STORED)
+    assert [version.title for version in workflows.list_versions(moved)] == ["First"]
+    assert workflows.read_code(moved, version_id=first.version.version_id) == _FIRST_CODE
+
+
+def test_a_stored_document_that_is_not_utf_8_reads_as_a_corrupt_record(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """Without this the read raises the builtin `UnicodeDecodeError`, which no transport
+    maps, where `_read_version_code` already answers a corrupt record for the same cause."""
+    workflows.add(_build_save())
+    path = build_workflow_record_path(tmp_path, *_STORED)
+    path.write_bytes(b'{"project": "Demo", "name": "\xff\xfe raise-gas"}')
+
+    with pytest.raises(CorruptRecordError):
+        workflows.get(_STORED)
+    with pytest.raises(CorruptRecordError):
+        workflows.list(_STORED.project)
+
+
+def test_a_stored_document_whose_identity_holds_the_nul_character_reads_as_corrupt(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """The sibling identity models refuse a NUL, so this one must too. `_parse` turns the
+    validation error into a corrupt record, as it does for every other malformed document."""
+    workflows.add(_build_save())
+    path = build_workflow_record_path(tmp_path, *_STORED)
+    held = path.read_text(encoding="utf-8")
+    path.write_text(held.replace('"name":"raise-gas"', '"name":"bad\\u0000name"'), encoding="utf-8")
+
+    with pytest.raises(CorruptRecordError):
+        workflows.get(_STORED)

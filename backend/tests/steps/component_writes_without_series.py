@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import parsers, then, when
 from starlette.testclient import TestClient
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (

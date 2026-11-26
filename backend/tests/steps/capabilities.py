@@ -173,7 +173,11 @@ def _(file_format_package_context: FileFormatPackageContext) -> None:
 @given("a running API whose config names no warehouse kind, on a machine without git")
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
     which = shutil.which
-    monkeypatch.setattr(shutil, "which", lambda name: None if name == "git" else which(name))
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name, *args, **kwargs: None if name == "git" else which(name, *args, **kwargs),
+    )
     monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()
     _start(lifecycle_context, build_client(lifecycle_context.stack))
@@ -187,7 +191,11 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> N
 )
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, settings: str) -> None:
     which = shutil.which
-    monkeypatch.setattr(shutil, "which", lambda name: None if name == "git" else which(name))
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name, *args, **kwargs: None if name == "git" else which(name, *args, **kwargs),
+    )
     storage = {"warehouse_settings": json.loads(settings)}
     _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, storage))
 
@@ -196,7 +204,11 @@ def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch, sett
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
     which = shutil.which
     monkeypatch.setattr(
-        shutil, "which", lambda name: "/usr/local/bin/git" if name == "git" else which(name)
+        shutil,
+        "which",
+        lambda name, *args, **kwargs: (
+            "/usr/local/bin/git" if name == "git" else which(name, *args, **kwargs)
+        ),
     )
     monkeypatch.delenv(ENV_VAR, raising=False)
     clear_dependencies()

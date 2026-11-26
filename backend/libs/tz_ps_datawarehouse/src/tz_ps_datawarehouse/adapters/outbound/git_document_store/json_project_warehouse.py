@@ -326,4 +326,6 @@ def _build_workflows(root: Path) -> JsonWorkflowWarehouse:
         JsonWorkflowWarehouse as Built,
     )
 
-    return Built(root, partial(has_json_project, root))
+    # The finisher is a no-op: this warehouse is built for a roll-forward, so a write of
+    # its own that finished the renames again would recurse.
+    return Built(root, partial(has_json_project, root), lambda project: None)

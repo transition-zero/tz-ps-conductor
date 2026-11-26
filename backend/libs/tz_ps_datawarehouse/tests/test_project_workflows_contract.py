@@ -14,6 +14,7 @@ from tz_ps_datawarehouse import (
     WorkflowWarehouse,
 )
 from tz_ps_models import ProjectModel, VersionId, WorkflowKey, WorkflowSave
+from tz_ps_models.errors import NulCharacterError
 
 _PROJECT = "Demo"
 _RENAMED = "Renamed"
@@ -118,3 +119,16 @@ def test_a_delete_of_a_project_with_no_workflow_is_unchanged(
     projects.delete(_PROJECT)
 
     assert projects.exists(_PROJECT) is False
+
+
+def test_a_rename_to_a_name_holding_the_nul_character_is_refused_by_this_package(
+    workflows: WorkflowWarehouse, saved_twice: Callable[[], list[str]]
+) -> None:
+    """No stored text holds NUL, and PostgreSQL refuses it in the statement, so without the
+    check the caller sees the driver's error rather than this package's."""
+    versions = saved_twice()
+
+    with pytest.raises(NulCharacterError):
+        workflows.rename(_KEY, "bad\x00name", expected_version_id=VersionId(versions[-1]))
+
+    assert workflows.exists(_KEY)

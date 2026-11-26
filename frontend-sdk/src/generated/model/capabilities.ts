@@ -67,4 +67,6 @@ export interface Capabilities {
   network_files: NetworkFilesCapability;
   /** Whether this server installs a workflow engine. When it does not, it neither shows a workflow run nor starts one, and every workflow-run route answers for a server that holds none. */
   workflow_runs: Capability;
+  /** Whether this server mounts an MCP endpoint at `/api/mcp`. It does so only when `mcp.enabled` is true and the server listens on a loopback host. When it does not, `is_available` is false and `reason` is `configured`. */
+  mcp_server: Capability;
 }

@@ -56,7 +56,8 @@ disk, which a person can open, and a real line diff in `git log -p` of the GIT w
 
 The file-backed adapters delete a version's code with its document. PostgreSQL keeps its
 objects, under the rule of #956, decision 11, which `WorkflowWarehouse.delete` now states
-per backend.
+per backend. No route reaches that delete: a project's cascade delete is its one caller,
+which decision 12 of the design this one extends settles.
 
 A file-backed adapter can delete the code safely because the workflow's directory holds
 the code of that workflow alone. A PostgreSQL object is content addressed and shared: the
@@ -106,10 +107,10 @@ the order must leave no readable document naming code that is absent.
   `workflow.py` and every `code/<hash>.py` the document names. The commit goes before the
   document on disk, which `GitJsonWorkflowWarehouse._write_document` already explains: a
   git write that fails must leave the document as it was. **The document write is the one
-  hook the git adapter overrides**, so every call that writes a document commits, the
-  rename of a workflow included. The commit builds its tree from the parent commit's blobs
-  and the files on disk that it lacks, so a save writes one new blob and a first commit
-  under a new name reads every module the document names.
+  hook the git adapter overrides**, so every call that writes a document commits, a project
+  rename and a workflow rename included. The commit builds its tree from the parent
+  commit's blobs and the files on disk that it lacks, so a save writes one new blob and a
+  first commit under a new name reads every module the document names.
 - PostgreSQL: the adapter writes the object, then inserts the version row.
 
 A restore writes no new file in `code/`, because it names a hash that is already there. It
@@ -161,7 +162,10 @@ helpers instead of its own.
 ## The work, rung by rung
 
 1. #1997. The shared helpers, the `WorkflowWarehouse` and `AsyncWorkflowWarehouse`
-   contracts, the path builders, and the two file-backed adapters.
+   contracts, the path builders, the two file-backed adapters, their sync and threaded
+   wrappers, and the `Warehouse.workflows` field. A `POSTGRESQL` warehouse takes a stub
+   whose every call raises, so it still constructs and its networks and projects still
+   work.
 2. #1998. `WarehouseDependencies`, the three backends, `factories.py`, the dependency
    wiring, and the PostgreSQL adapter.
 3. #1999. A delete removes a workflow's code with its document on the file-backed
@@ -187,7 +191,7 @@ helpers instead of its own.
 | A restore answers the restored version's code | `test_workflow_warehouse_contract.py` |
 | The on-disk layout: `workflow.py`, `code/<hash>.py`, one file for two equal versions | `test_json_workflow_documents.py` |
 | A file-backed read refuses a module that is absent or hashes to another value | `test_json_workflow_documents.py` |
-| The GIT commit carries the document, `workflow.py` and every version's code | `test_git_workflow_refs.py` |
+| The GIT commit carries the document, `workflow.py` and every version's code | `test_git_workflow_commits.py` |
 | The PostgreSQL adapter writes and reads the object, and refuses one that changed | `test_postgresql_workflow_warehouse.py` |
 | A project directory copied into a second storage root opens its workflows and reads their code | a scenario in `tests/features/` |
 
