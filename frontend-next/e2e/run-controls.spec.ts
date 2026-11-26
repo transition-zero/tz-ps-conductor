@@ -16,6 +16,7 @@ test("a running solve shows its elapsed time and Cancel solve, then Succeeded an
 		submitted_at: new Date(Date.now() - 125_000).toISOString(),
 		started_at: new Date(Date.now() - 121_000).toISOString(),
 		network: { project, name: "zonal", version_id },
+		warnings: [],
 	};
 	// The backend cannot hold a run running on demand, so the runs list is answered here.
 	let status = "running";
@@ -40,7 +41,7 @@ test("a running solve shows its elapsed time and Cancel solve, then Succeeded an
 
 	// Assert
 	await expect(
-		row.getByRole("link", { name: "Succeeded", exact: true }),
+		row.getByRole("button", { name: "Succeeded", exact: true }),
 	).toBeVisible({
 		timeout: 10_000,
 	});
@@ -72,8 +73,8 @@ test("Solve asks which version it solves, then starts a run that the row shows",
 	// Assert
 	await expect(dialog).toBeHidden();
 	await expect(
-		row.getByRole("link", {
-			name: /^(Queued|Running|Succeeded|Failed|Cancelled)/,
-		}),
+		row
+			.getByRole("link", { name: /^(Queued|Running)/ })
+			.or(row.getByRole("button", { name: /^(Succeeded|Failed|Cancelled)/ })),
 	).toBeVisible();
 });

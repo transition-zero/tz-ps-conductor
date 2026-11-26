@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { AuthoringStep } from './authoringStep.ts';
 import type { CopiedFrom } from './copiedFrom.ts';
 import type { NetworkVersionStatus } from './networkVersionStatus.ts';
 
@@ -80,4 +81,6 @@ export interface NetworkVersion {
   status?: NetworkVersionStatus;
   /** The version this network was copied from, on the first version of a copy alone; null on every other version. A file-backed warehouse keeps no genealogy and reports null. */
   copied_from?: CopiedFrom | null;
+  /** The workflow run and the step that saved this version, or null where no step of a workflow saved it. A warehouse that keeps no genealogy records it on the first version alone. */
+  authoring_step?: AuthoringStep | null;
 }

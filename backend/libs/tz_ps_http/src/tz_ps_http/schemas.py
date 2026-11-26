@@ -13,6 +13,7 @@ from pydantic import (
     JsonValue,
     RootModel,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -31,10 +32,12 @@ from tz_ps_models import (
     ImportFailureReason,
     ImportPhase,
     ImportStatus,
+    InvalidObjectKeyError,
     MethodPrecondition,
     MethodWrites,
     NetworkRef,
     NetworkStatus,
+    ObjectKey,
     ParameterGroup,
     ProblemSeverity,
     ReferenceKind,
@@ -42,6 +45,7 @@ from tz_ps_models import (
     RunLogLine,
     RunWarning,
     SeriesSupport,
+    SolveOptionGroup,
     StepStatus,
     StorableText,
     TypeGlyph,
@@ -59,6 +63,7 @@ from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
+from tz_ps_workflow import SAVE_TITLE
 from tz_ps_workflow.graph import NodeStatus
 
 from tz_ps_conductor.capabilities import CapabilityReason
@@ -254,6 +259,9 @@ def _validate_distinct_constraints(constraints: list[Constraint]) -> list[Constr
     return constraints
 
 
+ConstraintList = Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+
+
 class DerivedValue(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -328,7 +336,7 @@ class NetworkSnapshotWeightings(BaseModel):
 class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+    constraints: ConstraintList
     title: VersionTitle | None = None
 
 
@@ -437,6 +445,11 @@ class CopiedFrom(BaseModel):
     version_id: str
 
 
+class AuthoringStep(BaseModel):
+    workflow_run_id: str
+    step_key: str
+
+
 class NetworkVersion(BaseModel):
     version_id: str
     version_number: int
@@ -448,6 +461,7 @@ class NetworkVersion(BaseModel):
     restored_from: str | None = None
     status: NetworkStatus = NetworkStatus.NOT_RUN
     copied_from: CopiedFrom | None = None
+    authoring_step: AuthoringStep | None = None
 
 
 class SeriesRef(BaseModel):
@@ -609,10 +623,63 @@ VersionTitle = Annotated[
 """One line, because a version keeps only the first line of its title."""
 
 
+# Not SkipJsonSchema[None]: its union tags each list error's location with the branch.
+def _remove_null_choice(schema: dict[str, Any]) -> None:
+    (choice,) = [held for held in schema.pop("anyOf") if held.get("type") != "null"]
+    schema.update(choice)
+    schema.pop("default", None)
+
+
 class ComponentBatch(BaseModel):
-    operations: list[ComponentOperation] = Field(min_length=1)
+    model_config = ConfigDict(
+        json_schema_extra={
+            "anyOf": [
+                {"required": ["constraints"]},
+                {"properties": {"operations": {"minItems": 1}}},
+            ]
+        }
+    )
+
+    constraints: Annotated[ConstraintList | None, Field(json_schema_extra=_remove_null_choice)] = (
+        None
+    )
+    """Ahead of ``operations``, whose check reads it."""
+    operations: list[ComponentOperation]
     title: VersionTitle | None = None
     description: StorableText | None = None
+
+    @field_validator("constraints", mode="before")
+    @classmethod
+    def _validate_constraints_not_null(cls, constraints: object) -> object:
+        if constraints is None:
+            raise ValueError("constraints may be left out, but not sent as null")
+        return constraints
+
+    @field_validator("operations")
+    @classmethod
+    def _validate_operations_or_constraints(
+        cls, operations: list[ComponentOperation], info: ValidationInfo
+    ) -> list[ComponentOperation]:
+        # A list that failed its own check is absent from `info.data`, and refused already.
+        if not operations and "constraints" in info.data and info.data["constraints"] is None:
+            raise PydanticCustomError(
+                "too_short",
+                "List should have at least {min_length} item after validation, not {actual_length}",
+                {"field_type": "List", "min_length": 1, "actual_length": 0},
+            )
+        return operations
+
+
+class ComponentDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: Annotated[str, Field(min_length=1, pattern=r"^[^@]")]
+    """A stored version: a leading `@` is a reserved name such as `@latest`."""
+    operations: list[ComponentOperation]
+
+
+class ConstraintCheckRequest(NetworkConstraints):
+    draft: ComponentDraft | None = None
 
 
 class VersionRestore(BaseModel):
@@ -842,6 +909,7 @@ class StandardTypePage(BaseModel):
 
 class SolveOption(ModelSolveOption):
     description: OptInDescription = None  # type: ignore[assignment]
+    group: SolveOptionGroup
 
 
 class SolveOptionPage(BaseModel):
@@ -1344,6 +1412,7 @@ class ExpressionPreviewRequest(BaseModel):
     mode: ExpressionMode
     reference: Annotated[StorableText, Field(min_length=1)]
     limit: Annotated[int, Field(ge=1, le=100)] = 5
+    draft: ComponentDraft | None = None
 
 
 class PreviewedComponent(BaseModel):
@@ -1353,8 +1422,8 @@ class PreviewedComponent(BaseModel):
 
 class ExpressionPreview(BaseModel):
     version_id: str
-    """The version read: in the derived mode, the one holding the latest results where
-    there is one."""
+    """The version read: with a draft, the version it names; otherwise, in the derived
+    mode, the one holding the latest results where there is one."""
     timesteps: list[str]
     matched: int
     components: list[PreviewedComponent]
@@ -1462,3 +1531,77 @@ class RunComparison(BaseModel):
     group_by: list[str]
     measures: list[ComparedMeasure]
     derived_values: list[ComparedDerivedValue]
+
+
+class PreviewTable(BaseModel):
+    name: str
+    columns: list[str]
+    rows: list[list[JsonValue]]
+    row_count: int
+
+
+class StepPreview(BaseModel):
+    step_key: str
+    value: JsonValue
+    is_cut: bool
+    tables: list[PreviewTable]
+
+
+def _validate_step_key(step_key: str) -> str:
+    """A step key becomes the segments of an object key, so a key no object store can hold
+    answers 422 at the field rather than 500 from the reader."""
+    try:
+        ObjectKey(step_key)
+    except InvalidObjectKeyError as error:
+        raise ValueError(str(error)) from error
+    return step_key
+
+
+StepKey = Annotated[str, Field(min_length=1), AfterValidator(_validate_step_key)]
+"""One step of a run, as `<loop key>/<pass>/` for each loop around it and then the step id."""
+
+
+class NetworkReference(BaseModel):
+    # AddressableName, not ProjectName: the reference carries the reserved token for the
+    # unassigned project, which a project name may not be.
+    project: AddressableName
+    name: AddressableName
+    version_id: str | None = None
+
+
+class SaveStepOutputRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    step_key: StepKey
+    as_new_version_of: NetworkReference | None = None
+    as_new_network: NetworkReference | None = None
+    title: Annotated[StorableText, Field(min_length=1)] = SAVE_TITLE
+
+    @model_validator(mode="after")
+    def _validate_exactly_one_target(self) -> SaveStepOutputRequest:
+        named = [self.as_new_version_of, self.as_new_network]
+        if len([target for target in named if target is not None]) != 1:
+            raise ValueError("give exactly one of as_new_version_of and as_new_network")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_a_new_network_names_no_version(self) -> SaveStepOutputRequest:
+        """The save raises for this too, with an error no problem type names, so the answer
+        would be 500 rather than the validation problem."""
+        if self.as_new_network is not None and self.as_new_network.version_id is not None:
+            raise ValueError("as_new_network names a version, and a new network has none")
+        return self
+
+
+class SavedStepOutput(BaseModel):
+    workflow_run_id: str
+    step_key: str
+    network: NetworkReference
+    saved_at: datetime
+
+
+class SavedStepOutputPage(BaseModel):
+    items: list[SavedStepOutput]
+    total: int
+    limit: int | None
+    offset: int

@@ -423,11 +423,20 @@ export const getEditComponentsWithJsonUrl = (project: string,
 /**
  * Applies the operations in order to the network as it stands, and saves
  * them as one version titled `edit {n} components` (`edit 1 component` for
- * one): all of them or none. With a stale `If-Match`, an operation the
- * network refuses, or a delete still required, is answered 412, so the
- * client re-reads first. An invalid name or a series in a body, and a
- * required reference left naming no component, are answered 422 whatever
- * the version.
+ * one): all of them or none. `constraints`, when sent, replaces the
+ * network's custom constraints in the same version, checked after the
+ * last operation as `PUT /projects/{project}/networks/{name}/constraints`
+ * checks them. A batch that sends `constraints` is guarded on the version
+ * it read, as that route is: another save landing meanwhile is answered
+ * 409 `version-conflict`, or 412 with an `If-Match`, and a stale `If-Match`
+ * is answered 412.
+ *
+ * With a stale `If-Match`, an operation the network refuses, or a delete
+ * still required, is answered 412, so the client re-reads first. An
+ * invalid name or a series in a body, and a required reference left
+ * naming no component, are answered 422 whatever the version, except
+ * on a form that sends no `constraints`, where a value problem under a
+ * stale `If-Match` is answered 412.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.
@@ -465,7 +474,8 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * `null` `name` is refused.
  *
  * A batch that leaves the network as it was, including one whose
- * operations undo each other, writes nothing, and the body reports the
+ * operations undo each other and whose `constraints` are those it holds,
+ * writes nothing, and the body reports the
  * current version, whatever `If-Match` names. On a file-backed
  * warehouse, which keeps one version, a batch is one write.
  *
@@ -476,11 +486,15 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, and a
- * refused series as `PATCH /projects/{project}/networks/{name}/series`
- * locates it. A form whose operations and series change nothing writes
- * nothing, and the body reports the current version. Each part may be
- * sent as a field or as a file; any other part is skipped.
+ * from, is refused. A refused operation is located as above, a refused
+ * constraint as below, and a refused series as
+ * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+ * whose operations, constraints and series change nothing writes
+ * nothing, and the body reports the current version; one that sends
+ * `constraints` reports the version it read, or answers 409
+ * `version-conflict` (412 with an `If-Match`) when another save has
+ * landed since. Each part may be sent as a field or as a file; any other
+ * part is skipped.
  * @summary Create, change and delete several components in one version.
  */
 export const editComponentsWithJson = async (project: string,
@@ -537,11 +551,20 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     /**
  * Applies the operations in order to the network as it stands, and saves
  * them as one version titled `edit {n} components` (`edit 1 component` for
- * one): all of them or none. With a stale `If-Match`, an operation the
- * network refuses, or a delete still required, is answered 412, so the
- * client re-reads first. An invalid name or a series in a body, and a
- * required reference left naming no component, are answered 422 whatever
- * the version.
+ * one): all of them or none. `constraints`, when sent, replaces the
+ * network's custom constraints in the same version, checked after the
+ * last operation as `PUT /projects/{project}/networks/{name}/constraints`
+ * checks them. A batch that sends `constraints` is guarded on the version
+ * it read, as that route is: another save landing meanwhile is answered
+ * 409 `version-conflict`, or 412 with an `If-Match`, and a stale `If-Match`
+ * is answered 412.
+ *
+ * With a stale `If-Match`, an operation the network refuses, or a delete
+ * still required, is answered 412, so the client re-reads first. An
+ * invalid name or a series in a body, and a required reference left
+ * naming no component, are answered 422 whatever the version, except
+ * on a form that sends no `constraints`, where a value problem under a
+ * stale `If-Match` is answered 412.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.
@@ -579,7 +602,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * `null` `name` is refused.
  *
  * A batch that leaves the network as it was, including one whose
- * operations undo each other, writes nothing, and the body reports the
+ * operations undo each other and whose `constraints` are those it holds,
+ * writes nothing, and the body reports the
  * current version, whatever `If-Match` names. On a file-backed
  * warehouse, which keeps one version, a batch is one write.
  *
@@ -590,11 +614,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, and a
- * refused series as `PATCH /projects/{project}/networks/{name}/series`
- * locates it. A form whose operations and series change nothing writes
- * nothing, and the body reports the current version. Each part may be
- * sent as a field or as a file; any other part is skipped.
+ * from, is refused. A refused operation is located as above, a refused
+ * constraint as below, and a refused series as
+ * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+ * whose operations, constraints and series change nothing writes
+ * nothing, and the body reports the current version; one that sends
+ * `constraints` reports the version it read, or answers 409
+ * `version-conflict` (412 with an `If-Match`) when another save has
+ * landed since. Each part may be sent as a field or as a file; any other
+ * part is skipped.
  * @summary Create, change and delete several components in one version.
  */
 export const useEditComponentsWithJson = <TError = ErrorType<Error>,
@@ -619,11 +647,20 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
 /**
  * Applies the operations in order to the network as it stands, and saves
  * them as one version titled `edit {n} components` (`edit 1 component` for
- * one): all of them or none. With a stale `If-Match`, an operation the
- * network refuses, or a delete still required, is answered 412, so the
- * client re-reads first. An invalid name or a series in a body, and a
- * required reference left naming no component, are answered 422 whatever
- * the version.
+ * one): all of them or none. `constraints`, when sent, replaces the
+ * network's custom constraints in the same version, checked after the
+ * last operation as `PUT /projects/{project}/networks/{name}/constraints`
+ * checks them. A batch that sends `constraints` is guarded on the version
+ * it read, as that route is: another save landing meanwhile is answered
+ * 409 `version-conflict`, or 412 with an `If-Match`, and a stale `If-Match`
+ * is answered 412.
+ *
+ * With a stale `If-Match`, an operation the network refuses, or a delete
+ * still required, is answered 412, so the client re-reads first. An
+ * invalid name or a series in a body, and a required reference left
+ * naming no component, are answered 422 whatever the version, except
+ * on a form that sends no `constraints`, where a value problem under a
+ * stale `If-Match` is answered 412.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.
@@ -661,7 +698,8 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * `null` `name` is refused.
  *
  * A batch that leaves the network as it was, including one whose
- * operations undo each other, writes nothing, and the body reports the
+ * operations undo each other and whose `constraints` are those it holds,
+ * writes nothing, and the body reports the
  * current version, whatever `If-Match` names. On a file-backed
  * warehouse, which keeps one version, a batch is one write.
  *
@@ -672,11 +710,15 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, and a
- * refused series as `PATCH /projects/{project}/networks/{name}/series`
- * locates it. A form whose operations and series change nothing writes
- * nothing, and the body reports the current version. Each part may be
- * sent as a field or as a file; any other part is skipped.
+ * from, is refused. A refused operation is located as above, a refused
+ * constraint as below, and a refused series as
+ * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+ * whose operations, constraints and series change nothing writes
+ * nothing, and the body reports the current version; one that sends
+ * `constraints` reports the version it read, or answers 409
+ * `version-conflict` (412 with an `If-Match`) when another save has
+ * landed since. Each part may be sent as a field or as a file; any other
+ * part is skipped.
  * @summary Create, change and delete several components in one version.
  */
 export const editComponentsWithFormData = async (project: string,
@@ -733,11 +775,20 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     /**
  * Applies the operations in order to the network as it stands, and saves
  * them as one version titled `edit {n} components` (`edit 1 component` for
- * one): all of them or none. With a stale `If-Match`, an operation the
- * network refuses, or a delete still required, is answered 412, so the
- * client re-reads first. An invalid name or a series in a body, and a
- * required reference left naming no component, are answered 422 whatever
- * the version.
+ * one): all of them or none. `constraints`, when sent, replaces the
+ * network's custom constraints in the same version, checked after the
+ * last operation as `PUT /projects/{project}/networks/{name}/constraints`
+ * checks them. A batch that sends `constraints` is guarded on the version
+ * it read, as that route is: another save landing meanwhile is answered
+ * 409 `version-conflict`, or 412 with an `If-Match`, and a stale `If-Match`
+ * is answered 412.
+ *
+ * With a stale `If-Match`, an operation the network refuses, or a delete
+ * still required, is answered 412, so the client re-reads first. An
+ * invalid name or a series in a body, and a required reference left
+ * naming no component, are answered 422 whatever the version, except
+ * on a form that sends no `constraints`, where a value problem under a
+ * stale `If-Match` is answered 412.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.
@@ -775,7 +826,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * `null` `name` is refused.
  *
  * A batch that leaves the network as it was, including one whose
- * operations undo each other, writes nothing, and the body reports the
+ * operations undo each other and whose `constraints` are those it holds,
+ * writes nothing, and the body reports the
  * current version, whatever `If-Match` names. On a file-backed
  * warehouse, which keeps one version, a batch is one write.
  *
@@ -786,11 +838,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, and a
- * refused series as `PATCH /projects/{project}/networks/{name}/series`
- * locates it. A form whose operations and series change nothing writes
- * nothing, and the body reports the current version. Each part may be
- * sent as a field or as a file; any other part is skipped.
+ * from, is refused. A refused operation is located as above, a refused
+ * constraint as below, and a refused series as
+ * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+ * whose operations, constraints and series change nothing writes
+ * nothing, and the body reports the current version; one that sends
+ * `constraints` reports the version it read, or answers 409
+ * `version-conflict` (412 with an `If-Match`) when another save has
+ * landed since. Each part may be sent as a field or as a file; any other
+ * part is skipped.
  * @summary Create, change and delete several components in one version.
  */
 export const useEditComponentsWithFormData = <TError = ErrorType<Error>,

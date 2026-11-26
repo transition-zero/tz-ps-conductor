@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model";
 import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
+import { useCustomConstraints } from "@/features/constraints/use-custom-constraints";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
 import { componentTypeLink } from "@/features/shell/tab-links";
@@ -38,15 +39,21 @@ export function TypeSwitcher({
 		each,
 		...each.children.flatMap(flat),
 	];
-	const every = typeSections(declared, counts, { all: true, shown: type })
+	const custom = useCustomConstraints(project, name, version)?.length;
+	const every = typeSections(declared, counts, {
+		all: true,
+		shown: type,
+		custom,
+	})
 		.sections.flatMap((section) => section.types)
 		.flatMap(flat);
+	const current = every.find((each) => each.token === type);
 	const common = every.filter((each) => !each.advanced);
 	const advanced = every.filter((each) => each.advanced);
 	// The list's own Advanced fields, so the two always agree.
 	const showAdvanced = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
-	const glyph = declared.find((each) => each.url_token === type)?.display.glyph;
+	const glyph = current?.glyph;
 	const item = ({ token, glyph: shape, count }: ListedType) => (
 		<DropdownMenuItem
 			key={token}
@@ -73,7 +80,7 @@ export function TypeSwitcher({
 					aria-hidden
 					className="text-xs font-normal text-foreground-faint tabular-nums"
 				>
-					{i18n.number(counts[type] ?? 0)}
+					{i18n.number(counts[type] ?? current?.count ?? 0)}
 				</span>
 				<ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
 			</DropdownMenuTrigger>
