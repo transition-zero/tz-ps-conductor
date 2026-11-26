@@ -27,7 +27,7 @@ export const AUTOMATIC_NAMES = {
 
 export const DAY = 86_400_000;
 const LABEL =
-	/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
+	/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?(?:Z|([+-])(\d{2}):?(\d{2}))?$/;
 
 export type Snapshots = readonly { index: number; label: string }[];
 
@@ -59,16 +59,28 @@ export function parseLabel(label: string): number | undefined {
 	return date.getTime();
 }
 
+// The real instant of a label: its wall-clock time less any offset it carries.
+function instantOf(label: string, wall: number): number {
+	const [, sign, hours, minutes] = LABEL.exec(label)?.slice(7) ?? [];
+	if (!sign) return wall;
+	const offset = (Number(hours) * 60 + Number(minutes)) * 60_000;
+	return sign === "+" ? wall - offset : wall + offset;
+}
+
 /**
- * Every label's time, or undefined unless every label is a date and none is earlier
- * than the one before. Labels at the autumn clock change can repeat an hour.
+ * Every label's wall-clock time, or undefined unless every label is a date and none
+ * is earlier in real time than the one before. An unzoned label at a clock change can
+ * repeat an hour; a zoned one runs on in real time while its wall clock goes back.
  */
 export function parseLabels(labels: readonly string[]): number[] | undefined {
 	const times: number[] = [];
+	let previous = Number.NEGATIVE_INFINITY;
 	for (const label of labels) {
 		const time = parseLabel(label);
-		if (time === undefined || time < (times.at(-1) ?? Number.NEGATIVE_INFINITY))
-			return undefined;
+		if (time === undefined) return undefined;
+		const instant = instantOf(label, time);
+		if (instant < previous) return undefined;
+		previous = instant;
 		times.push(time);
 	}
 	return times;
@@ -130,8 +142,8 @@ export function resolutionsFor(
 		(resolution) =>
 			resolution === "as-modelled" ||
 			(resolution === "daily" && step < DAY && span > DAY) ||
-			(resolution === "weekly" && span > 7 * DAY) ||
-			(resolution === "monthly" && span > 31 * DAY),
+			(resolution === "weekly" && step < 7 * DAY && span > 7 * DAY) ||
+			(resolution === "monthly" && step < 28 * DAY && span > 31 * DAY),
 	);
 }
 

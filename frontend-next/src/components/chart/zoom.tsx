@@ -34,7 +34,11 @@ export function ChartZoom({
 		},
 		[onPlot],
 	);
-	const [span, setSpan] = useState<[number, number] | null>(null);
+	const [span, setSpan] = useState<{
+		start: { position: number; x: number };
+		position: number;
+		x: number;
+	} | null>(null);
 	const pressed = useRef<{ x: number; y: number; position: number }>(null);
 	const clicked = useRef({ at: Number.NEGATIVE_INFINITY, x: 0, y: 0 });
 	const count = panel.positions.snapshots.length;
@@ -46,7 +50,6 @@ export function ChartZoom({
 		const { left, top } = event.currentTarget.getBoundingClientRect();
 		return { x: event.clientX - left, y: event.clientY - top };
 	};
-	// A band scale pads BAND_PADDING of a step before, between and after its bands.
 	const step = plot
 		? plot.width / (point ? Math.max(1, count - 1) : count + BAND_PADDING)
 		: 0;
@@ -67,11 +70,21 @@ export function ChartZoom({
 		setSpan(null);
 	};
 
-	const [from = 0, to = 0] = span ? [...span].sort((a, b) => a - b) : [];
+	const [from = 0, to = 0] = span
+		? [span.start.position, span.position].sort((a, b) => a - b)
+		: [];
+	// Both ends on one point of a point scale: the pointer's own span, inside the plot.
+	const [left, right] =
+		point && from === to && span && plot
+			? [Math.min(span.start.x, span.x), Math.max(span.start.x, span.x)].map(
+					(x) => Math.max(plot.x, Math.min(plot.x + plot.width, x)),
+				)
+			: [startOf(from), endOf(to)];
 
 	return (
 		<div
-			className="relative cursor-crosshair touch-none select-none"
+			data-slot="chart-zoom-layer"
+			className="relative cursor-crosshair touch-pan-y select-none"
 			onPointerDown={(event) => {
 				const { x, y } = offsetOf(event);
 				const inside =
@@ -82,13 +95,15 @@ export function ChartZoom({
 					y <= plot.y + plot.height;
 				if (event.button !== 0 || !inside) return;
 				event.currentTarget.setPointerCapture?.(event.pointerId);
-				pressed.current = { x, y, position: positionAt(x) };
-				setSpan([positionAt(x), positionAt(x)]);
+				const start = { position: positionAt(x), x };
+				pressed.current = { ...start, y };
+				setSpan({ start, ...start });
 			}}
 			onPointerMove={(event) => {
-				if (!span) return;
-				const position = positionAt(offsetOf(event).x);
-				if (position !== span[1]) setSpan([span[0], position]);
+				const start = pressed.current;
+				if (!start) return;
+				const { x } = offsetOf(event);
+				setSpan({ start, position: positionAt(x), x });
 			}}
 			onPointerUp={(event) => {
 				const down = pressed.current;
@@ -126,8 +141,8 @@ export function ChartZoom({
 					style={{
 						top: plot.y,
 						height: plot.height,
-						left: startOf(from),
-						width: endOf(to) - startOf(from),
+						left,
+						width: (right ?? 0) - (left ?? 0),
 					}}
 				/>
 			)}

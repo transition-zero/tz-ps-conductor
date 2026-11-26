@@ -123,14 +123,15 @@ export function ChartOverviewStrip({
 				onPointerDown={press(edge)}
 				onKeyDown={step(edge)}
 				className={cn(
-					"group absolute inset-y-0 w-3 cursor-ew-resize outline-none",
-					edge === "start" ? "end-full me-1" : "start-full ms-1",
+					"group absolute inset-y-0 w-4 cursor-ew-resize outline-none",
+					edge === "start" ? "end-full -me-1" : "start-full -ms-1",
 				)}
 			>
 				<span
+					data-slot="chart-overview-grip"
 					className={cn(
-						"pointer-events-none absolute top-1/2 h-4 w-2 -translate-y-1/2 rounded-xs bg-brand group-focus-visible:ring-3 group-focus-visible:ring-ring/50",
-						edge === "start" ? "-end-2" : "-start-2",
+						"absolute top-1/2 h-4 w-2 -translate-y-1/2 rounded-xs bg-brand group-focus-visible:ring-3 group-focus-visible:ring-ring/50",
+						edge === "start" ? "end-0" : "start-0",
 					)}
 				/>
 			</span>
@@ -166,15 +167,17 @@ export function ChartOverviewStrip({
 					width: percent(end - start),
 				}}
 			>
-				{/* At least 8px to grab however narrow the window, with each handle's hit
-				    area 4px further out, so none overlaps. */}
-				<div
-					data-slot="chart-overview-grab"
-					className="absolute inset-y-0 start-1/2 w-full min-w-2 -translate-x-1/2 cursor-grab active:cursor-grabbing"
-					onPointerDown={press("both")}
-				/>
 				{handle("start")}
 				{handle("end")}
+				{/* Each handle's hit area holds its grip, 4px either side of the box's edge,
+				    and reaches 12px outward. The grab area clears the grips, and is at least
+				    8px wide however narrow the window, on top of the grips' inner halves. */}
+				<div
+					data-slot="chart-overview-grab"
+					className="absolute inset-y-0 start-1/2 min-w-2 -translate-x-1/2 cursor-grab active:cursor-grabbing"
+					style={{ width: "calc(100% - 8px)" }}
+					onPointerDown={press("both")}
+				/>
 			</div>
 		</div>
 	);

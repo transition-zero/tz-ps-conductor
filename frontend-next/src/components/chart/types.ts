@@ -47,7 +47,10 @@ interface PanelProps {
 	yRange?: readonly [number, number];
 	width?: number;
 	height?: number;
-	/** Hands back the plot's rectangle, in pixels from the panel's own top left. */
+	/**
+	 * Hands back the plot's rectangle, in pixels from the panel's own top left; called
+	 * again only when the rectangle changes.
+	 */
 	onPlot?: (plot: PlotRect) => void;
 }
 

@@ -98,7 +98,12 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	return (
 		<Popover
 			open={open}
-			onOpenChange={(next) => {
+			onOpenChange={(next, { reason }) => {
+				// A touch outside closes the popover before its input blurs.
+				if (!next && reason !== "escape-key") {
+					commit("from");
+					commit("to");
+				}
 				setOpen(next);
 				keep({});
 			}}

@@ -173,6 +173,27 @@ test("a draft left in From or To goes when the popover closes", async () => {
 	expect(onWindowChange).not.toHaveBeenCalled();
 });
 
+test("a press outside the popover applies a draft before it closes", async () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderChart({ onWindowChange });
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+	fireEvent.change(screen.getByLabelText("To"), {
+		target: { value: "2011-01-01T11:00" },
+	});
+
+	// Act: a touch outside closes the popover before the input blurs.
+	await userEvent.pointer({ keys: "[TouchA]", target: document.body });
+
+	// Assert
+	expect(
+		screen
+			.getByRole("button", { name: /^Time window/, hidden: true })
+			.getAttribute("aria-expanded"),
+	).toBe("false");
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 12 });
+});
+
 test("a zoomed chart with its popover open has no accessibility violations", async () => {
 	// Arrange
 	const { container } = renderChart();

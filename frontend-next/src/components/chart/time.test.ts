@@ -314,3 +314,50 @@ test("a window past the labels makes no buckets beyond them", () => {
 	// Assert
 	expect(starts).toEqual([40]);
 });
+
+test("a half-hourly zoned autumn change runs forward and stays in its day", () => {
+	// Arrange: after 01:30 BST comes 01:00 GMT, half an hour later.
+	const half = (day: string, from: number, to: number, zone: string) =>
+		Array.from({ length: to - from }, (_, step) => {
+			const minutes = (from + step) * 30;
+			const time = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${minutes % 60 ? "30" : "00"}`;
+			return `${day} ${time}:00${zone}`;
+		});
+	const labels = [
+		...half("2026-10-24", 0, 48, "+01:00"),
+		...half("2026-10-25", 0, 4, "+01:00"),
+		...half("2026-10-25", 2, 48, "+00:00"),
+	];
+
+	// Act
+	const starts = bucketStarts(labels, null, "daily");
+
+	// Assert
+	expect(starts).toEqual([0, 48]);
+});
+
+test("labels a week apart offer Monthly but not Weekly", () => {
+	// Arrange
+	const labels = Array.from({ length: 10 }, (_, week) =>
+		new Date(Date.UTC(2011, 0, 1 + 7 * week)).toISOString().slice(0, 10),
+	);
+
+	// Act
+	const offered = resolutionsFor(labels, null);
+
+	// Assert
+	expect(offered).toEqual(["as-modelled", "monthly"]);
+});
+
+test("labels four weeks apart offer neither Weekly nor Monthly", () => {
+	// Arrange
+	const labels = Array.from({ length: 10 }, (_, period) =>
+		new Date(Date.UTC(2011, 0, 1 + 28 * period)).toISOString().slice(0, 10),
+	);
+
+	// Act
+	const offered = resolutionsFor(labels, null);
+
+	// Assert
+	expect(offered).toEqual(["as-modelled"]);
+});

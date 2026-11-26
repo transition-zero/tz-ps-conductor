@@ -370,6 +370,41 @@ test("the button shows the hours of a window within one day", () => {
 	expect(within(button).getByText("1 Jan 2011, 03:00 – 09:00")).toBeTruthy();
 });
 
+test("a drag within one point of a line chart draws the pointer's span", () => {
+	// Arrange
+	let rect: PlotRect | undefined;
+	renderChart({
+		type: "line",
+		onPlot: (next) => {
+			rect = next;
+		},
+	});
+	const step = (rect?.width ?? 0) / (COUNT - 1);
+	const at = (rect?.x ?? 0) + 2 * step;
+
+	// Act
+	fireEvent.pointerDown(plot(), {
+		clientX: at - 0.3 * step,
+		clientY: Y,
+		button: 0,
+	});
+	fireEvent.pointerMove(plot(), { clientX: at + 0.3 * step, clientY: Y });
+
+	// Assert
+	const span = document.querySelector<HTMLElement>('[data-slot="chart-zoom"]');
+	expect(Number.parseFloat(span?.style.width ?? "")).toBeCloseTo(0.6 * step);
+});
+
+test("the plot lets a touch scroll the page up and down", () => {
+	// Act
+	renderChart();
+
+	// Assert
+	const layer = plot().closest('[data-slot="chart-zoom-layer"]');
+	expect(layer?.className).toContain("touch-pan-y");
+	expect(layer?.className).not.toContain("touch-none");
+});
+
 test("a zoomed chart has no accessibility violations", async () => {
 	// Arrange
 	const { container } = renderChart();

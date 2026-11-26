@@ -222,6 +222,25 @@ test("the handles reach outward from the box, which keeps a grab area", () => {
 	expect(grab?.className).toContain("min-w-2");
 });
 
+test("dragging a handle's painted grip moves its edge", () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderChart({ onWindowChange });
+	const grip = handles().start.querySelector(
+		'[data-slot="chart-overview-grip"]',
+	);
+	if (!grip) throw new Error("the handle paints a grip");
+
+	// Act
+	fireEvent.pointerDown(grip, { clientX: 0, button: 0 });
+	fireEvent.pointerMove(grip, { clientX: 12 * STRIP_SLOT });
+	fireEvent.pointerUp(grip, { clientX: 12 * STRIP_SLOT });
+
+	// Assert
+	expect(grip.className).not.toContain("pointer-events-none");
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 12, length: 36 });
+});
+
 test("the strip has no accessibility violations", async () => {
 	// Act
 	const { container } = renderChart();
