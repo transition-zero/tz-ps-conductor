@@ -4,8 +4,9 @@ import { BlankNetworkPanel } from "@/features/networks/blank-network-panel";
 import { CopyNetworkPanel } from "@/features/networks/copy-network-panel";
 import {
 	ImportNetworkPanel,
-	ImportNetworkPanelBackground,
+	ImportNetworkPanelTrackers,
 } from "@/features/networks/import-network-panel";
+import { useImportTray } from "@/features/networks/use-import-tray";
 import {
 	type NewNetworkTab,
 	useNewNetwork,
@@ -14,12 +15,13 @@ import { useNewNetworkFields } from "@/features/networks/use-new-network-fields"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/ui/dialog";
 import { CopyIcon, FileUpIcon, PlusIcon } from "@/ui/icons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
+import { toast } from "@/ui/toast";
 
 export function NewNetworkDialog() {
+	const { t } = useLingui();
 	const isOpen = useNewNetwork((state) => state.isOpen);
 	const close = useNewNetwork((state) => state.close);
-	const background = useNewNetwork((state) => state.background);
-	const settle = useNewNetwork((state) => state.settle);
+	const retry = useNewNetwork((state) => state.retry);
 	const [busy, setBusy] = useState(false);
 	const [running, setRunning] = useState<string>();
 	const runningRef = useRef(running);
@@ -27,21 +29,38 @@ export function NewNetworkDialog() {
 		runningRef.current = running;
 	}, [running]);
 	// Leaving the not-found page swaps its dialog for the shell's: a running import
-	// goes to the background rather than losing its watcher.
+	// goes to the tray rather than losing its watcher.
 	useEffect(
 		() => () => {
-			if (runningRef.current)
-				useNewNetwork.getState().toBackground(runningRef.current);
+			if (runningRef.current) {
+				useImportTray.getState().watch(undefined);
+				useNewNetwork.getState().close();
+			}
 		},
 		[],
 	);
 
 	const toBackground = (id: string) => {
+		const name =
+			useImportTray.getState().entries.find((entry) => entry.id === id)?.name ??
+			"";
+		const shown = toast.add({
+			title: t`Importing ${name}`,
+			actionProps: {
+				children: t`Show`,
+				onClick: () => {
+					toast.close(shown);
+					useImportTray.getState().setOpen(true);
+				},
+			},
+		});
 		setRunning(undefined);
-		useNewNetwork.getState().toBackground(id);
+		useImportTray.getState().watch(undefined);
+		close();
 	};
 	const done = () => {
 		setRunning(undefined);
+		useImportTray.getState().watch(undefined);
 		close();
 	};
 
@@ -56,7 +75,9 @@ export function NewNetworkDialog() {
 				}}
 			>
 				<DialogContent className="sm:max-w-140" showCloseButton={!busy}>
+					{/* A retry starts the dialog over, even one sent while it shows the failure. */}
 					<NewNetworkDialogBody
+						key={retry?.replaces}
 						busy={busy}
 						onBusyChange={setBusy}
 						onRunningChange={setRunning}
@@ -65,13 +86,7 @@ export function NewNetworkDialog() {
 					/>
 				</DialogContent>
 			</Dialog>
-			{background.map((id) => (
-				<ImportNetworkPanelBackground
-					key={id}
-					id={id}
-					onSettled={() => settle(id)}
-				/>
-			))}
+			<ImportNetworkPanelTrackers />
 		</>
 	);
 }
