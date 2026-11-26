@@ -1194,12 +1194,26 @@ class CachedReads:
             _LARGEST_CACHED_DOCUMENT,
         )
         self._identity = lru_cache(maxsize=1)(lambda: _read_commit_identity(root))
+        self._roots: OrderedDict[str, str] = OrderedDict()
 
     def read_commit_metadata(self, commit_sha: str) -> CommitMetadata:
         return self._commit_metadata(commit_sha)
 
     def read_root_commit_date(self, commit_sha: str) -> datetime:
-        return self.read_commit_metadata(self._root_commits(commit_sha)).created_at
+        return self.read_commit_metadata(self._find_root_commit(commit_sha)).created_at
+
+    def set_commit_root(self, commit_sha: str, parent_sha: str | None) -> None:
+        """A commit's root is its parent's root, and a commit with no parent is its own
+        root, so a save that records this spares every later read of it a ``rev-list``
+        over the whole history."""
+        root_sha = commit_sha if parent_sha is None else self._find_root_commit(parent_sha)
+        self._roots[commit_sha] = root_sha
+        while len(self._roots) > _CACHED_COMMITS:
+            self._roots.popitem(last=False)
+
+    def _find_root_commit(self, commit_sha: str) -> str:
+        held = self._roots.get(commit_sha)
+        return self._root_commits(commit_sha) if held is None else held
 
     def read_blob_at_path(self, commit_sha: str, entry_name: str) -> bytes:
         return self._blobs_at_path(commit_sha, entry_name)

@@ -258,6 +258,10 @@ class Network:
     # None for a network built in memory, which falls back to the shared factory.
     _projects: ProjectFactory | None
 
+    # The project this network was read from, so a save need not ask storage again whether
+    # that project exists. None for a network built in memory.
+    _project: Project | None
+
     # The handover this object was read from, and the digest of the model as that handover
     # held it, so a recorded output can name the handover in place of a second copy.
     _handover_keys: HandoverKeys | None
@@ -282,6 +286,7 @@ class Network:
         new_self._version_info = None
         new_self._saved_digest = ""
         new_self._projects = None
+        new_self._project = None
         new_self._handover_keys = None
         new_self._handover_digest = ""
         new_self._run_values = None
@@ -614,7 +619,8 @@ class Network:
         self._version_info = info
         self._saved_digest = self._model.hash_content()
 
-    def _set_projects(self, projects: ProjectFactory) -> None:
+    def _set_project(self, project: Project, projects: ProjectFactory) -> None:
+        self._project = project
         self._projects = projects
 
     @property
@@ -633,6 +639,9 @@ class Network:
 
         # imports Network at module level, so importing Project here (rather
         # than at the top of this file) avoids a circular import.
+        held = self._project
+        if held is not None and held.name == self.project_name:
+            return held
         return (self._projects or Project.build_default_factory()).get(self.project_name)
 
     @project.setter
