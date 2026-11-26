@@ -4,10 +4,13 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	displayedPort,
 	familyMember,
 	gridFields,
 	isSet,
 	isStatisticName,
+	legacyKey,
+	legacyPort,
 	parseValue,
 	stepsOf,
 	type TypeSeries,
@@ -91,10 +94,13 @@ type Column =
 
 export type Ignored = "unknown" | "output" | "statistic" | "unmapped" | "unit";
 
+const SPACED_DIMENSIONS = /^(\S+) (\[[^\]=]+=[^\]]*\])$/;
+
 const UNIT_HEADER = /^(.*\S)\s*\[([^\]]*)\]$/;
 
 // A header names an attribute, then a port family's member, then a display name the
-// grid shows, then any of those as `name [unit]` in the field's unit.
+// grid shows or a port's member would have, then a field's or port's legacy display
+// name, then any of those as `name [unit]` in the field's unit.
 function mapColumns(
 	description: ComponentTypeDescription,
 	headers: readonly string[],
@@ -114,24 +120,59 @@ function mapColumns(
 	type Match = Column | { ignored: Ignored };
 	const asField = (each: FieldDescription): Match =>
 		each.is_output ? { ignored: "output" } : { role: "field", field: each };
-	const byKey = (key: string): Match | undefined => {
-		if (key === "name" || key === "Name") return { role: "name" };
-		if (key === "component_type") return { role: "type" };
-		if (key === "unmapped") return { ignored: "unmapped" };
-		if (isStatisticName(key)) return { ignored: "statistic" };
+	const byField = (key: string): Match | undefined => {
 		const own = description.fields.find((each) => each.name === key);
 		if (own !== undefined) return asField(own);
 		const member = familyMember(description, key);
 		if (member === undefined) return undefined;
 		return member.input ? asField(member.field) : { ignored: "output" };
 	};
+	const byKey = (key: string): Match | undefined => {
+		if (key === "name" || key === "Name") return { role: "name" };
+		if (key === "component_type") return { role: "type" };
+		if (key === "unmapped") return { ignored: "unmapped" };
+		if (isStatisticName(key)) return { ignored: "statistic" };
+		return byField(key);
+	};
+	const byLegacy = (text: string): Match | undefined => {
+		const key = legacyKey(text);
+		const found = key === undefined ? undefined : byField(key);
+		if (found !== undefined) return found;
+		for (const family of description.port_families) {
+			const port = legacyPort(family, text);
+			const member =
+				port === undefined ? undefined : byField(`${family.name}${port}`);
+			if (member !== undefined) return member;
+		}
+		return undefined;
+	};
+	const byPortDisplay = (text: string): Match | undefined => {
+		for (const family of description.port_families) {
+			const base = description.fields.find((each) => each.name === family.base);
+			const port = base === undefined ? undefined : displayedPort(base, text);
+			const member =
+				port === undefined ? undefined : byField(`${family.name}${port}`);
+			if (member !== undefined) return member;
+		}
+		return undefined;
+	};
 	const byText = (text: string) => {
 		const shown = displayed.get(text);
-		return byKey(text) ?? (shown === undefined ? undefined : asField(shown));
+		return (
+			byKey(text) ??
+			(shown === undefined
+				? (byPortDisplay(text) ?? byLegacy(text))
+				: asField(shown))
+		);
+	};
+	// An old export wrote a dimensioned member as `key [dimension=label]`.
+	const byDimensioned = (text: string): Match | undefined => {
+		const [, key, dimensions] = SPACED_DIMENSIONS.exec(text) ?? [];
+		return key === undefined ? undefined : byKey(`${key}${dimensions}`);
 	};
 	const match = (header: string): Match => {
 		const text = unguardFormula(header);
-		const found = byText(text);
+		const found = byText(text) ?? byDimensioned(text);
 		if (found !== undefined) return found;
 		const [, name, spaced] = UNIT_HEADER.exec(text) ?? [];
 		const unit = spaced?.trim();

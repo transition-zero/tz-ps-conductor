@@ -5,6 +5,7 @@ import type {
 	FieldDescription,
 	FieldReference,
 	Network,
+	PortFamily,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkStandardTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
@@ -260,6 +261,200 @@ test("Import plans what the file adds and changes, and skips a series cell", asy
 		await screen.findByTestId(gridTestId.cell("New A", "name")),
 	).toBeVisible();
 });
+
+test("a header in a field's legacy display name still names it, beside a header naming a key", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		["name,bus,P Nom [MW]", "New A,Z1,500"].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "New A",
+				body: { bus: "Z1", p_nom: 500 },
+			},
+		],
+	});
+});
+
+test("a Component Type column of the file's own is ignored, not read as the row's type", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		["name,bus,Component Type", "New A,Z1,thermal"].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(
+		dialog.getByText("Component Type matches no field and is ignored."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "New A",
+				body: { bus: "Z1" },
+			},
+		],
+	});
+});
+
+const portFamily = (name: string, base: string): PortFamily => ({
+	name,
+	members: `${name}2, ${name}3, …`,
+	pattern: `^${name}(?:[2-9]|[1-9]\\d+)(?![\\s\\S])`,
+	base,
+	input: true,
+	references: null,
+});
+
+const describedAs = (
+	name: string,
+	display: string,
+	value_type: "string" | "float" | "bool",
+) => ({
+	...field(name, { value_type }),
+	display_name: display,
+});
+
+test.each([
+	{
+		kind: "legacy",
+		type: "links",
+		plural: "links",
+		componentType: "Link",
+		fields: [
+			describedAs("bus0", "From bus", "string"),
+			describedAs("bus1", "To bus", "string"),
+			describedAs("cyclic_delay", "Cyclic delay", "bool"),
+		],
+		families: [
+			portFamily("bus", "bus1"),
+			portFamily("cyclic_delay", "cyclic_delay"),
+		],
+		csv: "name,bus0,Bus1,Bus2,Cyclic Delay 2\nNew chp,Z1,Z2,Z3,false",
+		body: { bus0: "Z1", bus1: "Z2", bus2: "Z3", cyclic_delay2: false },
+	},
+	{
+		kind: "legacy",
+		type: "processes",
+		plural: "processes",
+		componentType: "Process",
+		fields: [
+			describedAs("bus0", "Bus 0", "string"),
+			describedAs("bus1", "Bus 1", "string"),
+			describedAs("rate1", "Transfer rate at bus 1", "float"),
+		],
+		families: [portFamily("bus", "bus1"), portFamily("rate", "rate1")],
+		csv: "name,bus0,Bus2,Rate2\nNew electrolyser,Z1,Z3,0.7",
+		body: { bus0: "Z1", bus2: "Z3", rate2: 0.7 },
+	},
+	{
+		kind: "old dimensioned",
+		type: "processes",
+		plural: "processes",
+		componentType: "Process",
+		fields: [describedAs("carrier_in", "Input carrier", "string")],
+		families: [
+			{
+				...portFamily("carrier_in", "carrier_in"),
+				pattern: "^carrier_in\\[[^\\]]+\\](?![\\s\\S])",
+			},
+		],
+		csv: "name,carrier_in [carriers=electricity]\nNew electrolyser,power",
+		body: { "carrier_in[carriers=electricity]": "power" },
+	},
+	{
+		kind: "current",
+		type: "processes",
+		plural: "processes",
+		componentType: "Process",
+		fields: [
+			describedAs("bus0", "Bus 0", "string"),
+			describedAs("bus1", "Bus 1", "string"),
+			describedAs("rate1", "Transfer rate at bus 1", "float"),
+		],
+		families: [portFamily("bus", "bus1"), portFamily("rate", "rate1")],
+		csv: "name,bus0,Bus 2,Transfer rate at bus 2\nNew electrolyser,Z1,Z3,0.7",
+		body: { bus0: "Z1", bus2: "Z3", rate2: 0.7 },
+	},
+])(
+	"a header in a port's $kind display name names it on $type",
+	async ({
+		type,
+		plural,
+		componentType,
+		fields,
+		families,
+		csv: text,
+		body,
+	}) => {
+		// Arrange
+		arrange({
+			counts: { [type]: 1 },
+			fields: { [type]: fields },
+			families: { [type]: families },
+			rows: {
+				[type]: [
+					{ component_type: componentType, name: "Old" } as ComponentBody,
+				],
+			},
+		});
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/components/${type}`,
+		});
+		await screen.findByTestId(gridTestId.cell("Old", "name"));
+		await userEvent.click(
+			screen.getByRole("button", { name: `More ways to add ${plural}` }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Import CSV…" }),
+		);
+		const dialog = within(
+			await screen.findByRole("dialog", { name: `Import ${plural}` }),
+		);
+		const input =
+			document.querySelector<HTMLInputElement>('input[type="file"]');
+		if (input === null) throw new Error("No file input");
+
+		// Act
+		await userEvent.upload(input, csv(text));
+		await userEvent.click(
+			await dialog.findByRole("button", { name: /^Import 1 / }),
+		);
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: [{ op: "create", type, body }],
+		});
+	},
+);
 
 test("Undo import takes the whole import back", async () => {
 	// Arrange

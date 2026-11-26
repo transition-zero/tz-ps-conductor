@@ -13,6 +13,7 @@ import {
 	type IncomingReference,
 	type Network,
 	ParameterGroup,
+	type PortFamily,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -270,6 +271,64 @@ function memberField(
 		required: false,
 		default_rank: null,
 	};
+}
+
+// The name the backend gave field `key` before fields were named by hand: the key
+// title-cased as Python's `str.title()` does it.
+function legacyDisplayName(key: string): string {
+	return key
+		.replaceAll("_", " ")
+		.toLowerCase()
+		.replace(
+			/(^|[^a-z])([a-z])/g,
+			(_, before: string, letter: string) => before + letter.toUpperCase(),
+		);
+}
+
+/**
+ * The key whose legacy display name `text` is, so an import still accepts a file headed
+ * that way. Only a field or a port's key may be looked up by it: `Name` or
+ * `Component Type` is a column of a file's own, not a legacy name.
+ *
+ * @example legacyKey("P Nom") // "p_nom"; legacyKey("Co2 Emissions") is "co2_emissions"
+ */
+export function legacyKey(text: string): string | undefined {
+	const key = text.toLowerCase().replaceAll(" ", "_");
+	return legacyDisplayName(key) === text ? key : undefined;
+}
+
+// The port number `text` names when `name` is a base's display name: the name with the
+// number in place of a trailing one, else after a space, as `memberField` names a member.
+function portIn(name: string, text: string): string | undefined {
+	const stem = /\d$/.test(name) ? name.replace(/\d+$/, "") : `${name} `;
+	const port = text.startsWith(stem) ? text.slice(stem.length) : "";
+	return isPortNumber(port) ? port : undefined;
+}
+
+/**
+ * The port number of the member of `family` whose legacy display name `text` is, as
+ * `memberField` would name it from the base's legacy name.
+ *
+ * @example legacyPort(link.cyclic_delay, "Cyclic Delay 2") // "2"; "Bus2" for bus1's is "2"
+ */
+export function legacyPort(
+	family: PortFamily,
+	text: string,
+): string | undefined {
+	return portIn(legacyDisplayName(family.base), text);
+}
+
+/**
+ * The port number of the member whose display name `text` is, as `memberField` names it
+ * from `base`'s display name, whether or not a row holds that member.
+ *
+ * @example displayedPort(bus1, "Bus 2") // "2" for a base named "Bus 1"
+ */
+export function displayedPort(
+	base: FieldDescription,
+	text: string,
+): string | undefined {
+	return portIn(base.display_name, text);
 }
 
 /**
