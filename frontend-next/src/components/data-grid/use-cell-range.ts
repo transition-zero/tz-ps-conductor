@@ -722,12 +722,11 @@ export function useCellRange<TRow>({
 			} else if (command && key === "c") {
 				handled = event.shiftKey && copyRange(grid, true);
 			} else if (command && key === "d") {
-				const range = writable(
-					grid,
-					reported(grid, live()),
-					latest.current.detailRow,
-				);
-				handled = fillDown !== undefined && range !== undefined;
+				// The key is kept from the browser, whose own use is to bookmark the page,
+				// even where the range holds only detail rows a fill passes by.
+				const shown = reported(grid, live());
+				const range = writable(grid, shown, latest.current.detailRow);
+				handled = fillDown !== undefined && shown !== undefined;
 				if (range !== undefined && range.rowIds.length > 1) fillDown?.(range);
 			} else if (
 				!command &&

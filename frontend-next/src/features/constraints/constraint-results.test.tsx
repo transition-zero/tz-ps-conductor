@@ -1356,3 +1356,25 @@ test("a paste that reaches a results column lists it as read-only", async () => 
 		expect(cell("battery_ratio", "description")).toHaveTextContent("pasted"),
 	);
 });
+
+test("Ctrl+D on a constraint's cell is kept from the browser and fills nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE, BATTERY], [CELLS, SINGLE[1] as ConstraintResult]);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	await user.click(
+		screen.getByRole("button", { name: "Show the cells of gas_per_zone" }),
+	);
+	const target = await screen.findByTestId(
+		gridTestId.cell(line("gas_per_zone", 1), "description"),
+	);
+	await user.click(target);
+
+	// Act
+	const allowed = fireEvent.keyDown(target, { key: "d", ctrlKey: true });
+
+	// Assert
+	expect(allowed).toBe(false);
+	expect(cell("battery_ratio", "description")).toHaveTextContent("");
+});
