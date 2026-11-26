@@ -13,8 +13,9 @@ import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { clipEvery } from "@/test/clipping";
+import { captureResizeObservers, clipEvery } from "@/test/clipping";
 import {
+	act,
 	fireEvent,
 	renderWithRouter,
 	screen,
@@ -75,6 +76,63 @@ test("a hover over a name the column clips shows the name in full", async () => 
 			document.querySelector("[data-slot=tooltip-content]"),
 		).toHaveTextContent(LONG_NAME),
 	);
+}, 20000);
+
+test("a column that grows wider than the name takes the tooltip away", async () => {
+	// Arrange
+	clipEvery(HTMLAnchorElement);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: "/" });
+	const name = await screen.findByRole("link", { name: LONG_NAME });
+	const resize = captureResizeObservers();
+	await user.hover(name);
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent(LONG_NAME),
+	);
+
+	// Act. The name now fits, as it does after the window or the column grows.
+	Reflect.deleteProperty(HTMLAnchorElement.prototype, "scrollWidth");
+	act(() => resize());
+
+	// Assert
+	await waitFor(() =>
+		expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull(),
+	);
+}, 20000);
+
+test("a keyboard focus on a name cell the column clips shows the name in full", async () => {
+	// Arrange. A grid gives the focus to the cell, so the link never takes it.
+	clipEvery(HTMLAnchorElement);
+	await renderWithRouter({ initialLocation: "/" });
+	const cell = await screen.findByTestId(
+		gridTestId.cell(`gb/${LONG_NAME}`, "name"),
+	);
+
+	// Act
+	act(() => cell.focus());
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent(LONG_NAME),
+	);
+}, 20000);
+
+test("a keyboard focus on a name cell the column shows in full opens no tooltip", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	const cell = await screen.findByTestId(
+		gridTestId.cell(`gb/${LONG_NAME}`, "name"),
+	);
+
+	// Act
+	act(() => cell.focus());
+
+	// Assert
+	expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
 }, 20000);
 
 test("a hover over a name the column shows in full opens no tooltip", async () => {
