@@ -351,3 +351,82 @@ test("closing the sheet after a solve started returns focus to the pill", async 
 	// Assert
 	expect(live).toHaveFocus();
 });
+
+test("the sheet keeps its run while ten newer runs push it off the recent list, until it is closed", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await pill());
+	const sheet = await screen.findByRole("region", { name: "Solver logs" });
+	await within(sheet).findByText("Running HiGHS for r1");
+	runs = Array.from({ length: 10 }, (_, i) =>
+		run("succeeded", { id: `n${i}` }),
+	);
+
+	// Act
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	const newest = await pill();
+	await waitFor(() => expect(newest).toHaveAttribute("aria-pressed", "false"));
+	expect(within(sheet).getByText("Running HiGHS for r1")).toBeVisible();
+	await userEvent.click(
+		within(sheet).getByRole("button", { name: "Close the solver logs" }),
+	);
+	expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull();
+	expect(newest).toHaveFocus();
+});
+
+test.each([
+	["a finished run's pill", run("succeeded", { id: "r2" }), "button"],
+	["a live run's link", run("running", { id: "r2" }), "link"],
+] as const)(
+	"Escape on %s closes a sheet opened on an earlier run",
+	async (_, newer, role) => {
+		// Arrange
+		const { queryClient } = await renderWithRouter({
+			initialLocation: NETWORK,
+		});
+		await userEvent.click(await pill());
+		await screen.findByRole("region", { name: "Solver logs" });
+		runs = [newer, run("succeeded")];
+		await act(() => queryClient.invalidateQueries());
+		const moved = await screen.findByRole(role, {
+			name: newer.status === "running" ? /^Running/ : "Succeeded",
+		});
+		moved.focus();
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+
+		// Assert
+		expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull();
+	},
+);
+
+test("on a window too short for 200 px, the resize edge's minimum is no more than its value", async () => {
+	// Arrange
+	const tall = window.innerHeight;
+	Object.defineProperty(window, "innerHeight", {
+		value: 250,
+		configurable: true,
+	});
+	try {
+		await renderWithRouter({ initialLocation: NETWORK });
+
+		// Act
+		await userEvent.click(await pill());
+
+		// Assert
+		const edge = await screen.findByRole("separator", {
+			name: "Resize the solver log",
+		});
+		expect(edge).toHaveAttribute("aria-valuenow", "170");
+		expect(edge).toHaveAttribute("aria-valuemin", "170");
+		expect(edge).toHaveAttribute("aria-valuemax", "170");
+	} finally {
+		Object.defineProperty(window, "innerHeight", {
+			value: tall,
+			configurable: true,
+		});
+	}
+});

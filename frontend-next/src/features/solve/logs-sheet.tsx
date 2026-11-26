@@ -49,7 +49,7 @@ function LogsSheetResizeEdge({
 			aria-orientation="horizontal"
 			aria-label={t`Resize the solver log`}
 			aria-valuenow={height}
-			aria-valuemin={MIN_PX}
+			aria-valuemin={Math.min(MIN_PX, viewport - TOP_GAP_PX)}
 			aria-valuemax={viewport - TOP_GAP_PX}
 			tabIndex={0}
 			title={t`Drag to resize, double-click to reset`}
