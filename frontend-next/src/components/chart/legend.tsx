@@ -1,16 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { memo, useId, useMemo, useRef } from "react";
+import { finiteSum as sum } from "@/components/chart/range";
 import { entryId, useChartStore } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
-
-const sum = (values: readonly number[]) =>
-	values.reduce(
-		(total, value) => (Number.isFinite(value) ? total + value : total),
-		0,
-	);
 
 export const ChartLegend = memo(function ChartLegend({
 	entries,

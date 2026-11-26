@@ -43,8 +43,9 @@ export function ChartReadout({
 			value:
 				hovered === null
 					? 0
-					: ((entry.readoutValues ?? entry.values)[hovered] ?? 0) +
-						(entry.negative[hovered] ?? 0),
+					: entry.readoutValues
+						? (entry.readoutValues[hovered] ?? 0)
+						: (entry.values[hovered] ?? 0) + (entry.negative[hovered] ?? 0),
 		}))
 		.filter((row) => Number.isFinite(row.value));
 	const rows = values

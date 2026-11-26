@@ -9,10 +9,14 @@ export const STACKED: ReadonlySet<ChartType> = new Set([
 const finite = (value: number | undefined) =>
 	value !== undefined && Number.isFinite(value) ? value : 0;
 
+/** The sum of the finite values: what a pie's slice, its total and the legend's share count. */
+export const finiteSum = (values: readonly number[]) =>
+	values.reduce((total, value) => total + finite(value), 0);
+
 /**
  * Stacked: from the lowest stack below zero to the highest above it; otherwise from the
- * lowest value to the highest, and, when `banded`, each band's ends and reference. Undefined when every
- * value is zero.
+ * lowest value to the highest, and, when `banded`, each band's ends and reference.
+ * Undefined when every value is zero.
  */
 export function valueRange(
 	panels: readonly (readonly ChartEntry[])[],

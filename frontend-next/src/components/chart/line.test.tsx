@@ -4,6 +4,8 @@ import {
 	Chart,
 	type ChartEntry,
 	type ChartProps,
+	ChartStoreContext,
+	createChartStore,
 	type PlotRect,
 } from "@/components/chart";
 import {
@@ -552,6 +554,125 @@ test("an entry's reference hides with it and follows the time window", async () 
 
 	// Assert
 	expect(linesOf(SAVED.colour)).toHaveLength(0);
+});
+
+test("a lone reference value draws a dot beneath the entry's line", () => {
+	// Arrange
+	const snapshots = Array.from({ length: 50 }, (_, index) => ({
+		index,
+		label: `2011-01-0${1 + Math.floor(index / 24)} ${String(index % 24).padStart(2, "0")}:00`,
+	}));
+
+	// Act
+	renderLine({
+		positions: { kind: "time", snapshots },
+		entries: [
+			{
+				...SAVED,
+				values: snapshots.map(() => 8),
+				reference: snapshots.map(({ index }) =>
+					index === 20 ? 3 : Number.NaN,
+				),
+			},
+		],
+	});
+
+	// Assert
+	const dots = plot().querySelectorAll(`circle[fill="${SAVED.colour}"]`);
+	expect(dots).toHaveLength(1);
+	const [line] = linesOf(SAVED.colour).filter(
+		(path) => !path.getAttribute("stroke-dasharray"),
+	);
+	expect(
+		(dots[0] as Element).compareDocumentPosition(line as Element) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+});
+
+test("a chart that unmounts under a shared store leaves no hover for the next one", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const store = createChartStore();
+	const onHover = vi.fn<(position: number | null) => void>();
+	const chart = (
+		<Chart
+			type="line"
+			title="Dispatch"
+			entries={[LOAD]}
+			positions={HOURS}
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+			onHover={onHover}
+		/>
+	);
+	stubPlotRect(WIDTH, HEIGHT);
+	const { rerender } = render(
+		<ChartStoreContext value={store}>{chart}</ChartStoreContext>,
+	);
+	plot().focus();
+	await user.keyboard("{ArrowRight}");
+	expect(store.getState().hovered).toBe(1);
+
+	// Act
+	rerender(<ChartStoreContext value={store}>{null}</ChartStoreContext>);
+
+	// Assert
+	expect(store.getState().hovered).toBeNull();
+
+	// Act
+	onHover.mockClear();
+	rerender(<ChartStoreContext value={store}>{chart}</ChartStoreContext>);
+
+	// Assert
+	expect(screen.getByRole("status")).toBeEmptyDOMElement();
+	expect(onHover).not.toHaveBeenCalledWith(1);
+});
+
+test("readout values stand in for an entry's values and its part below zero", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderLine({
+		entries: [
+			LOAD,
+			{
+				...SAVED,
+				negative: SAVED.values.map(() => -5),
+				readoutValues: SAVED.values.map(() => 3),
+			},
+		],
+	});
+	plot().focus();
+
+	// Act
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(
+		within(screen.getByRole("status"))
+			.getAllByRole("listitem")
+			.map((row) => row.textContent),
+	).toEqual(["Load10MW", "Saved3MW"]);
+});
+
+test("a pie's slices, total and shares count only the numbers each entry holds", () => {
+	// Act
+	renderLine({
+		type: "pie",
+		entries: [
+			{ ...LOAD, band: undefined, values: [10, Number.NaN], negative: [] },
+			{ ...SAVED, values: [10, 10], negative: [] },
+		],
+		positions: { kind: "groups", names: ["a", "b"] },
+	});
+
+	// Assert
+	expect(plot().querySelector(`path[fill="${LOAD.colour}"]`)).not.toBeNull();
+	expect(plot().querySelector(`path[fill="${SAVED.colour}"]`)).not.toBeNull();
+	expect(screen.getByText("30")).toBeInTheDocument();
+	expect(
+		screen.getByRole("button", { name: "Load", description: "33.3%" }),
+	).toBeInTheDocument();
 });
 
 test("axe finds nothing on a line with a band and a dashed entry", async () => {

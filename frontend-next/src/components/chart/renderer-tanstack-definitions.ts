@@ -27,6 +27,7 @@ import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scalePoint } from "@tanstack/charts/scales/point";
 import { m4Positions, seriesValues } from "@/components/chart/m4";
+import { finiteSum } from "@/components/chart/range";
 import type { ChartEntry } from "@/components/chart/types";
 
 export interface PanelInput {
@@ -462,23 +463,35 @@ function referenceRows({ entries }: PanelInput) {
 
 // A value with no value either side draws no line, so it takes a dot once the line's own
 // dots are off.
-function isolatedValues(rows: readonly Row[]) {
-	const drawn = (row: Row | undefined, entry: number) =>
-		row?.entry === entry && Number.isFinite(row.value);
+function isolatedPoints<
+	T extends { position: number; series: string; colour: string },
+>(rows: readonly T[], yOf: (row: T) => number) {
+	const drawn = (row: T | undefined, series: string) =>
+		row?.series === series && Number.isFinite(yOf(row));
 	return rows.flatMap((row, index) =>
-		drawn(row, row.entry) &&
-		!drawn(rows[index - 1], row.entry) &&
-		!drawn(rows[index + 1], row.entry)
+		drawn(row, row.series) &&
+		!drawn(rows[index - 1], row.series) &&
+		!drawn(rows[index + 1], row.series)
 			? [
 					{
 						position: row.position,
 						series: `${row.series}:${row.position}`,
-						marker: row.value,
+						marker: yOf(row),
 						colour: row.colour,
 					},
 				]
 			: [],
 	);
+}
+
+function markers(points: ReturnType<typeof isolatedPoints>) {
+	return lineY(points, {
+		x: "position",
+		y: "marker",
+		z: "series",
+		stroke: (row) => row.colour,
+		points: true,
+	});
 }
 
 export function lineDefinition(input: PanelInput) {
@@ -523,18 +536,17 @@ export function lineDefinition(input: PanelInput) {
 				strokeWidth: DASHED_WIDTH,
 				strokeDasharray: DASH,
 			}),
+			markers(isolatedPoints(references, (row) => row.reference)),
 			line(thinned.filter(isDashed), true),
 			line(
 				thinned.filter((row) => !isDashed(row)),
 				false,
 			),
-			lineY(input.labels.length > MAX_DOTS ? isolatedValues(rows) : [], {
-				x: "position",
-				y: "marker",
-				z: "series",
-				stroke: (row) => row.colour,
-				points: true,
-			}),
+			markers(
+				input.labels.length > MAX_DOTS
+					? isolatedPoints(rows, (row) => row.value)
+					: [],
+			),
 			crosshair({ y: false }),
 		],
 		scales: {
@@ -669,11 +681,7 @@ export function pieTotals({ entries }: PanelInput) {
 		.map((entry, index) => ({
 			entry: index,
 			colour: entry.colour,
-			value: Math.max(
-				0,
-				entry.values.reduce((sum, value) => sum + value, 0) +
-					entry.negative.reduce((sum, value) => sum + value, 0),
-			),
+			value: Math.max(0, finiteSum(entry.values) + finiteSum(entry.negative)),
 		}))
 		.filter((slice) => slice.value > 0);
 }

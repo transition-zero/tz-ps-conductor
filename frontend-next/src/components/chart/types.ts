@@ -12,8 +12,9 @@ export type ChartType =
 
 /**
  * One legend entry; its `id`, or else its `label`, is its identity, unique across the
- * chart's entries and facets, and keeps a hidden entry hidden when its label changes. `values` holds what is at or above zero, `negative` what is below it. A value
- * that is not finite leaves a gap in a line and no row in the readout.
+ * chart's entries and facets, and keeps a hidden entry hidden when its label changes.
+ * `values` holds what is at or above zero, `negative` what is below it. A value that is
+ * not finite leaves a gap in a line and no row in the readout.
  */
 export interface ChartEntry {
 	id?: string;
@@ -32,7 +33,10 @@ export interface ChartEntry {
 	 * of the entry: hidden with it, with no legend entry or readout row of its own.
 	 */
 	reference?: readonly number[];
-	/** What the readout gives in place of `values`; a value that is not finite gives no row. */
+	/**
+	 * The net value the readout gives in place of `values` and `negative`; a value that is
+	 * not finite gives no row.
+	 */
 	readoutValues?: readonly number[];
 }
 
