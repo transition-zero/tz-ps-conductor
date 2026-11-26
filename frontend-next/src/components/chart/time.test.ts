@@ -361,3 +361,20 @@ test("labels four weeks apart offer neither Weekly nor Monthly", () => {
 	// Assert
 	expect(offered).toEqual(["as-modelled"]);
 });
+
+test("a day before is found across a clock that goes back an hour", () => {
+	// Arrange
+	const labels = [
+		"2026-10-25 01:00+01:00",
+		"2026-10-25 01:30+01:00",
+		"2026-10-25 01:00+00:00",
+		"2026-10-25 01:30+00:00",
+		"2026-10-26 01:00+00:00",
+	];
+
+	// Act
+	const earlier = dayAway(labels, 4, -1);
+
+	// Assert
+	expect(earlier).toBe(2);
+});

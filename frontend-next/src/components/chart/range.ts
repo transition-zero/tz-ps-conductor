@@ -17,7 +17,12 @@ export function valueRange(
 	let low = 0;
 	let high = 0;
 	for (const entries of panels) {
-		const count = Math.max(0, ...entries.map((entry) => entry.values.length));
+		const count = Math.max(
+			0,
+			...entries.map((entry) =>
+				Math.max(entry.values.length, entry.negative.length),
+			),
+		);
 		for (let position = 0; position < count; position++) {
 			let below = 0;
 			let above = 0;
@@ -67,7 +72,10 @@ export function roundTicks(
 	const at = (index: number, step: number) =>
 		step < 1 ? index / Math.round(1 / step) : index * step;
 	const ends = (step: number) =>
-		[Math.floor(steps(low, step)), Math.ceil(steps(high, step))] as const;
+		[
+			Math.floor(steps(low, step) + 1e-9),
+			Math.ceil(steps(high, step) - 1e-9),
+		] as const;
 	// Widening to the step can call for a larger step; a few rounds settle it.
 	let step = tickStep(high - low, count);
 	for (let round = 0; round < 10; round++) {

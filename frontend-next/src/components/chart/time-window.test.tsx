@@ -230,3 +230,47 @@ test("a zoomed chart with its popover open has no accessibility violations", asy
 	expect((await axe.run(container)).violations).toEqual([]);
 	expect((await axe.run(popup)).violations).toEqual([]);
 });
+
+test("From and To take dates of daily snapshots with seconds", async () => {
+	// Arrange
+	const snapshots = Array.from({ length: 12 }, (_, index) => ({
+		index,
+		label: `2011-01-${String(index + 1).padStart(2, "0")} 12:00:30`,
+	}));
+	renderChart({ positions: { kind: "time", snapshots } });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Assert
+	expect(screen.getByLabelText("From")).toHaveProperty("value", "2011-01-01");
+	expect(screen.getByLabelText("To")).toHaveProperty("value", "2011-01-12");
+});
+
+test("To in an hour the clocks repeat ends on its second run", async () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	const labels = [
+		"2026-10-24 22:00+01:00",
+		"2026-10-24 22:30+01:00",
+		"2026-10-24 23:00+01:00",
+		"2026-10-24 23:30+01:00",
+		"2026-10-25 00:00+01:00",
+		"2026-10-25 00:30+01:00",
+		"2026-10-25 01:00+01:00",
+		"2026-10-25 01:30+01:00",
+		"2026-10-25 01:00+00:00",
+		"2026-10-25 01:30+00:00",
+		"2026-10-25 02:00+00:00",
+		"2026-10-25 02:30+00:00",
+	];
+	const snapshots = labels.map((label, index) => ({ index, label }));
+	renderChart({ positions: { kind: "time", snapshots }, onWindowChange });
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setDate("To", "2026-10-25T01:00");
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 9 });
+});

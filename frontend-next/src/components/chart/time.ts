@@ -258,8 +258,10 @@ export function dayAway(
 		const after = times.findIndex((time) => time >= from + DAY);
 		return after < 0 ? labels.length - 1 : after;
 	}
-	const after = times.findIndex((time) => time > from - DAY);
-	return Math.max(0, after - 1);
+	// A clock that goes back repeats earlier times, so search back from `index`.
+	for (let before = index - 1; before > 0; before--)
+		if ((times[before] ?? 0) <= from - DAY) return before;
+	return 0;
 }
 
 /** A snapshot's date as `1 Jan 2011`, with `, 00:00` when `hour`; a label that is not a date as it is. */
