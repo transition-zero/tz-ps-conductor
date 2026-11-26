@@ -94,12 +94,14 @@ From the design prototype, 1440×900, then Composer's mockups of each state with
 
 ## Decisions
 
-### 1. One combined dialog, or the prototype's three — **Decided**
+### 1. One combined dialog, or the prototype's three — **Decided, then reopened**
 
 - **Option A: three dialogs,** as the prototype draws: Blank, Import and the Copy picker, each 520px, each opened from its own menu item.
 - **Option B: one dialog with tabs,** as `frontend/src/features/networks/new-network-dialog.tsx:748-770` does. This would be a Design change.
 
 **Decided:** A, by @jdunkerley (13 Nov 2026, in design review).
+
+**Reopened and decided:** B, by @Adam-Mould (25 Nov 2026), because users found the split awkward and asked for the legacy app's single dialog (#2513). The updated design is the screenshots in #2513: a segmented row of Blank, Import file and Copy existing under the title "New network"; Name, Description and Project shared across the tabs; the time axis on Blank only; Copy picking its source in its tab, with no second step; and no Framework field while PyPSA is the only framework. The split button stays: its main click opens the tab used last, and each menu item opens its tab.
 
 ### 2. The time-axis form — **Decided**
 
@@ -197,6 +199,20 @@ Raised by sub-issue 4 (#1949) while building. `frontend/`'s reader (`frontend/sr
 
 **Decided:** A, by @jdunkerley (13 Nov 2026).
 
+### 13. What the build of #2513 settled — **Decided**
+
+Raised in review of #2520: discrepancies the updated design does not draw, or behaviour that `frontend/` or the issue had otherwise.
+
+- **Where a copy goes:** into the shared Project field, which defaults to the entry point's project or the project updated last, as `frontend/`'s copy mode does (`frontend/src/features/networks/new-network-dialog.tsx:473`). The old Make a copy defaulted to the source's project.
+- **Copy with nothing to copy:** the list reads "No networks to copy yet.", in the list's own empty-state pattern.
+- **Version to copy:** lists the real versions (`v2 · Current · title`), with the chosen source's name and project beside it, where the design shows a placeholder "Latest".
+- **Title and footer:** the house `DialogTitle` and `DialogFooter`, not the design's 18px title and tinted footer.
+- **A name refused with a 409 stays refused across a tab switch** while the name and project are unchanged, since it stays true. This departs from #2513, which clears every refusal on a switch; other refusals are still cleared.
+- **Description on Import and Copy** sets the network's own description as well as its first version's, as Blank does. Blank leaves the version's to the request note.
+- **Framework on Copy** never shows, since a copy keeps the source's framework.
+
+**Decided:** as above, by @Adam-Mould (25 Nov 2026).
+
 ## Changes by package
 
 ### Backend: the import (contract `contracts/openapi/core-api.yaml`, `tz_ps_models`, `tz_ps_datawarehouse`, `tz_ps_durable_runner`, `tz_ps_http`)
@@ -209,14 +225,14 @@ Raised by sub-issue 4 (#1949) while building. `frontend/`'s reader (`frontend/sr
 
 ### Frontend (`frontend-next/`)
 
-- **Overlays:** `src/features/networks/use-new-network.ts` (a Zustand store, per #1672's overlay rule, named `use-*.ts` as lint requires of a hook) holds `{dialog: "blank" | "import" | "copy" | null, project?, open(dialog, project?), close()}`. The three dialogs are mounted once in `src/routes/_shell.tsx`. The project page and the Networks page call `open` with their project when those epics build them.
+- **Overlays:** `src/features/networks/use-new-network.ts` (a Zustand store, per #1672's overlay rule, named `use-*.ts` as lint requires of a hook) holds `{isOpen, tab: "blank" | "import" | "copy", project?, open(tab?, project?), setTab(tab), close()}`; `tab` outlives a close, so `open()` with no tab reopens the one used last. One `NewNetworkDialog` (`new-network-dialog.tsx`, decision 1 reopened) is mounted once in `src/routes/_shell.tsx`. Its tabs are `src/ui/tabs.tsx` (shadcn, Base UI). Each tab is a panel (`blank-network-panel.tsx`, `import-network-panel.tsx`, `copy-network-panel.tsx`) mounted on its first visit and kept, so its file, source or time axis survives a switch; Name, Description and Project come from one `useNewNetworkFields` the panels share. The project page and the Networks page call `open` with their project when those epics build them.
 - **Time axis:** `src/features/networks/time-axis/`, holding `timesteps.ts` ported from `frontend/` as-is with its tests, `TimeAxisFields` in variant G's layout, and a segmented control added to `src/ui` (`toggle-group` from shadcn, restyled).
-- **Blank:** `new-blank-network-dialog.tsx`, holding Name, "+ Add description", Framework when needed, Project and Project name, and the time axis. It uses TanStack Form, calls `create_project` when New project is chosen, then `create_network`, then goes to the network's Overview. On success it invalidates `list_all_networks`, `list_projects` and the project's networks.
-- **Import:** `import-network-dialog.tsx` uploads with `import_network`, polls `get_import` every 1,000 ms until the import settles, and calls `cancel_import`.
+- **Blank:** `blank-network-panel.tsx`, holding Name, "+ Add description", Framework when needed, Project and Project name, and the time axis. It uses TanStack Form, calls `create_project` when New project is chosen, then `create_network`, then goes to the network's Overview. On success it invalidates `list_all_networks`, `list_projects` and the project's networks.
+- **Import:** `import-network-panel.tsx` uploads with `import_network`, polls `get_import` every 1,000 ms until the import settles, and calls `cancel_import`.
   - Continue in background closes the dialog and keeps polling. When the import ends it toasts "Imported {name}", described as "N buses · N lines · N snapshots", with an Open action, as drawn.
   - In the dialog, success opens the network.
   - The file is checked on the client: `.nc` only, at most 1 GiB (`frontend/src/features/networks/network-import.ts:25-34`).
-- **Copy:** `copy-network-picker.tsx` reads `list_all_networks?sort=-updated_at` page by page and filters by name on the client until #1766's name query lands. Next calls `useMakeCopy().open(source)` (#1943).
+- **Copy:** `copy-network-panel.tsx` reads `list_all_networks?sort=-updated_at` page by page and filters by name on the client until #1766's name query lands. A chosen row shows "Version to copy", names the copy "Copy of {source}", and Copy network calls `copy_network` with the shared fields. `make-copy-dialog.tsx` stays for a network's own Make a copy (#1943).
 - **Home:** wires `NewNetworkButton` and `StartCards`, and removes "Coming soon". Copy a network… shows only when `list_all_networks` reports `total > 0`.
 - **Words** come from the prototype and go through Lingui.
 

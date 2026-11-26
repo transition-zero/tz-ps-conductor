@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { SolveOptionCondition } from './solveOptionCondition.ts';
+import type { SolveOptionGroup } from './solveOptionGroup.ts';
 import type { SolveOptionType } from './solveOptionType.ts';
 
 export interface SolveOption {
@@ -82,4 +83,5 @@ export interface SolveOption {
   allowed_keys?: string[];
   /** The option may be chosen only while every condition holds, judged on the other option's chosen value or else its default. */
   applies_when?: SolveOptionCondition[];
+  group: SolveOptionGroup;
 }

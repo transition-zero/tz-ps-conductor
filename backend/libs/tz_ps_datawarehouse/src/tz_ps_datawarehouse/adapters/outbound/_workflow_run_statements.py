@@ -19,6 +19,7 @@ from sqlalchemy import (
     delete,
     exists,
     func,
+    literal,
     or_,
     select,
 )
@@ -168,16 +169,20 @@ class WorkflowRunStatements:
         return case((or_(use.is_(None), use < used_at), used_at), else_=use)
 
     def build_unused_outputs_query(self, unused_since: datetime) -> Select[Any]:
+        """The end of a run counts as the last use when no use is written, because a process
+        of the previous release ends a run without one, and the backfill reaches only the
+        rows that already had an end."""
         runs = self._runs
+        last_use = func.coalesce(runs.c.outputs_used_at, runs.c.finished_at)
         return (
             select(runs)
             .where(
                 ~runs.c.status.in_(_LIVE_STATUSES),
                 runs.c.outputs_deleted_at.is_(None),
-                runs.c.outputs_used_at.is_not(None),
-                runs.c.outputs_used_at < self._serialize_time(unused_since),
+                last_use.is_not(None),
+                last_use < self._serialize_time(unused_since),
             )
-            .order_by(runs.c.outputs_used_at, runs.c.run_id)
+            .order_by(last_use, runs.c.run_id)
         )
 
     def build_outputs_deletion(self, run_id: str, used_at: datetime | None) -> Update:
@@ -202,15 +207,30 @@ class WorkflowRunStatements:
         )
 
     def build_save_upsert(self, saved: SavedStepOutput) -> Insert:
-        """A replay of the save writes the same row, so the key refuses a second one."""
-        statement = self._build_upsert(self._saves).values(self._build_save_row(saved))
-        return statement.on_conflict_do_nothing(
+        """The row is selected from the run it names, so a save of a run the store does not
+        hold writes nothing and the caller needs no read before the write. A replay of the
+        save writes the same row, which the ``where`` leaves as it is. The warehouse can
+        answer another version for one output and one name, after a save as a new network and
+        then as a new version of it, after a delete and a second save, and on a NON_VERSIONED
+        warehouse, so a row that names another version takes the new one."""
+        row = self._build_save_row(saved)
+        saves = self._saves
+        source = select(
+            *[literal(value, saves.c[name].type).label(name) for name, value in row.items()]
+        ).where(self._runs.c.run_id == saved.workflow_run_id)
+        statement = self._build_upsert(saves).from_select(list(row), source)
+        return statement.on_conflict_do_update(
             index_elements=[
                 self._saves.c.run_id,
                 self._saves.c.step_key,
                 self._saves.c.network_project,
                 self._saves.c.network_name,
-            ]
+            ],
+            set_={
+                "version_id": statement.excluded.version_id,
+                "saved_at": statement.excluded.saved_at,
+            },
+            where=self._saves.c.version_id != statement.excluded.version_id,
         )
 
     def build_saves_query(self, filter: SavedStepOutputFilter | None) -> Select[Any]:

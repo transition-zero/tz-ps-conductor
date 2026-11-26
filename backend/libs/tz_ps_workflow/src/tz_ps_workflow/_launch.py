@@ -67,9 +67,9 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
         set_run_end(run_id)
         raise
     outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
+    contents = RunContents(graph, values, run_params, outputs)
     previews = StepPreviews(run_id, get_object_store())
-    contents = RunContents(graph, values, run_params, outputs, previews)
-    return WorkflowRun(run_id, store, lambda: contents, ended)
+    return WorkflowRun(run_id, store, previews, lambda: contents, ended)
 
 
 def get_workflow_run(run_id: str) -> WorkflowRun:
@@ -80,14 +80,16 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     get_runner()
     store = get_workflow_run_store()
     store.get(run_id)
-    return WorkflowRun(run_id, store, lambda: _load_contents(store, run_id), find_run_end(run_id))
+    previews = StepPreviews(run_id, get_object_store())
+    return WorkflowRun(
+        run_id, store, previews, lambda: _load_contents(store, run_id), find_run_end(run_id)
+    )
 
 
 def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
     stored = load_stored_run(store.get(run_id), get_object_store())
     outputs = stored.build_outputs(get_object_store())
-    previews = stored.build_previews(get_object_store())
-    return RunContents(stored.graph, stored.values, stored.solve_params, outputs, previews)
+    return RunContents(stored.graph, stored.values, stored.solve_params, outputs)
 
 
 def _validate_project(project: object) -> str:

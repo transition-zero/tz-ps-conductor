@@ -274,6 +274,8 @@ function ComboboxChipsInput({
 	);
 }
 
+const useFilteredItems = ComboboxPrimitive.useFilteredItems;
+
 function useComboboxAnchor() {
 	return React.useRef<HTMLDivElement | null>(null);
 }
@@ -295,4 +297,5 @@ export {
 	ComboboxTrigger,
 	ComboboxValue,
 	useComboboxAnchor,
+	useFilteredItems,
 };

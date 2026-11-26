@@ -172,8 +172,11 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
 
     async def record_saved_step_output(self, saved: SavedStepOutput) -> None:
         async with self._engine.begin() as connection:
-            await _get_run(connection, saved.workflow_run_id)
-            await connection.execute(STATEMENTS.build_save_upsert(saved))
+            written = await connection.execute(STATEMENTS.build_save_upsert(saved))
+        if not written.rowcount:
+            # Nothing written is either a run the store does not hold or a replay of the save.
+            async with self._engine.connect() as connection:
+                await _get_run(connection, saved.workflow_run_id)
         logger.info(
             "workflow run %r saved the output of %r as %r",
             saved.workflow_run_id,
