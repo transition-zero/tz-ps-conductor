@@ -199,6 +199,26 @@ export function removeSeries(
 	};
 }
 
+/**
+ * The draft without the removal marker at `address` once it holds cells or values
+ * there: a write over a removal takes its place, as a marker left beside it would be
+ * saved as `null` and lose the write.
+ */
+export function writtenOverRemoval(
+	draft: SeriesDraft,
+	address: SeriesAddress,
+): SeriesDraft {
+	if (
+		seriesAt(draft.removed, address) === undefined ||
+		(seriesAt(draft.changes, address) === undefined &&
+			seriesAt(draft.values, address) === undefined)
+	)
+		return draft;
+	const removed = without(draft.removed ?? {}, address);
+	const { removed: _, ...rest } = draft;
+	return Object.keys(removed).length === 0 ? rest : { ...rest, removed };
+}
+
 export function* addressed<T>(
 	byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
 ): Generator<readonly [SeriesAddress, T]> {

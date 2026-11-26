@@ -1881,3 +1881,102 @@ test("a created component's removal marker follows its rename and leaves with it
 		...WRITTEN,
 	});
 });
+
+test("a series edit prepared on another version than the draft's series rest on applies nothing", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v8",
+		entries: edited.entries,
+		series: {},
+	});
+	await loadDraft("p", "n");
+	const outcomes: string[] = [];
+
+	// Act
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G1,
+		withCells({ "0": "0.5" }),
+		(outcome) => outcomes.push(outcome),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(outcomes).toEqual(["changed"]);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		baseVersion: "v8",
+		series: {},
+	});
+	expect(readDraftRecord("p", "n")?.series).toEqual({});
+});
+
+test("a series write over a removal takes the removal's place", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { g1: true } } },
+	});
+	await loadDraft("p", "n");
+
+	// Act
+	updateSeries("p", "n", "v7", P_MAX_PU_OF_G1, withCells({ "0": "0.5" }));
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toEqual({
+		baseVersion: "v7",
+		entries: [],
+		series: SERIES,
+		...WRITTEN,
+	});
+});
+
+// Another tab writes `record` and says so; resolves once this tab has read it.
+async function announced(record: object, stamp: string) {
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", { ...record, stamp });
+	const witness = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => witness.close());
+	const heard = new Promise((resolve) => {
+		witness.onmessage = resolve;
+	});
+	tellThisTab();
+	await heard;
+	await draftsSettled();
+}
+
+test("a series edit settles with the outcome of the write that stores it, not of an earlier replay", async () => {
+	// Arrange
+	const atV7 = { baseVersion: "v7", entries: edited.entries, series: {} };
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", { ...atV7, stamp: "a" });
+	await loadDraft("p", "n");
+	const allow = refuseIndexedDbWrites();
+	const outcomes: string[] = [];
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G1,
+		withCells({ "0": "0.5" }),
+		(outcome) => outcomes.push(outcome),
+	);
+	await draftsSettled();
+	await announced({ ...atV7, baseVersion: "v8" }, "b");
+	await announced(atV7, "c");
+
+	// Act
+	allow();
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(outcomes).toEqual(["refused", "stored"]);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		series: SERIES,
+	});
+});

@@ -1,5 +1,8 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
-import { nextFreeName as nextFreeBigName } from "@/features/components/utils";
+import {
+	isSet,
+	nextFreeName as nextFreeBigName,
+} from "@/features/components/utils";
 import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import { sameDescription } from "@/features/constraints/constraint-draft";
 import {
@@ -132,7 +135,9 @@ export interface SeriesItem {
 		| "axis-unverified"
 		| "already-deleted"
 		| "component-gone"
-		| "create-taken";
+		| "create-taken"
+		// A removal over a static value the target holds, which it would unset.
+		| "scalar-at-target";
 	changed?: "same" | "differs" | "unknown";
 	// The create it rides on; dropping the create drops the series.
 	create?: EntryKey;
@@ -776,6 +781,7 @@ function planSeries(
 	);
 	const undeleted = (
 		item: Pick<SeriesItem, "key" | "cells" | "whole">,
+		removed = false,
 	): SeriesItem => {
 		const { type, component: name } = item.key;
 		const entryKey = { type, name };
@@ -788,8 +794,12 @@ function planSeries(
 		if (created.has(entryId(entryKey))) {
 			return { ...item, outcome: "carried", create: entryKey };
 		}
-		if (!savedOf(type).has(name)) {
+		const body = savedOf(type).get(name);
+		if (body === undefined) {
 			return { ...item, outcome: "dropped", dropped: "component-gone" };
+		}
+		if (removed && isSet(body, item.key.attribute)) {
+			return { ...item, outcome: "dropped", dropped: "scalar-at-target" };
 		}
 		const changed = atVersion.series?.changed.get(seriesId(item.key));
 		return changed === false
@@ -801,7 +811,14 @@ function planSeries(
 				};
 	};
 	return changedSeries(seriesPart(record)).map(
-		({ type, attribute, component: name, cells, values }): SeriesItem => {
+		({
+			type,
+			attribute,
+			component: name,
+			cells,
+			values,
+			removed,
+		}): SeriesItem => {
 			const item = {
 				key: { type, attribute, component: name },
 				cells: Object.keys(cells).length,
@@ -815,10 +832,10 @@ function planSeries(
 						...item,
 						outcome: "dropped",
 						dropped: "already-deleted",
-						otherwise: undeleted(item),
+						otherwise: undeleted(item, removed),
 					};
 				default:
-					return undeleted(item);
+					return undeleted(item, removed);
 			}
 		},
 	);
@@ -999,7 +1016,8 @@ export type SeriesLeftOut =
 	| "axis-changed"
 	| "axis-unverified"
 	| "component-gone"
-	| "create-dropped";
+	| "create-dropped"
+	| "scalar-at-target";
 
 export function seriesLeftOut(
 	item: SeriesItem,
@@ -1008,8 +1026,11 @@ export function seriesLeftOut(
 	if (item.dropped === "axis-changed" || item.dropped === "axis-unverified") {
 		return item.dropped;
 	}
-	if (item.dropped === "component-gone") {
-		return "component-gone";
+	if (
+		item.dropped === "component-gone" ||
+		item.dropped === "scalar-at-target"
+	) {
+		return item.dropped;
 	}
 	if (item.dropped === "create-taken") {
 		return "create-dropped";

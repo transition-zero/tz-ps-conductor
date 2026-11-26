@@ -658,6 +658,10 @@ msgstr "{count, plural, one {# series edit is left out: its time axis could not 
 msgid "{count, plural, one {# series edit is left out: the time axis changed.} other {# series edits are left out: the time axis changed.}}"
 msgstr "{count, plural, one {# series edit is left out: the time axis changed.} other {# series edits are left out: the time axis changed.}}"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series removal is left out: that value is no longer a series.} other {# series removals are left out: those values are no longer series.}}"
+msgstr "{count, plural, one {# series removal is left out: that value is no longer a series.} other {# series removals are left out: those values are no longer series.}}"
+
 #: src/features/networks/network-facts.tsx
 msgid "{count, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{count, plural, one {# snapshot} other {# snapshots}}"

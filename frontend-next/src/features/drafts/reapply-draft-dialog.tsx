@@ -356,6 +356,12 @@ function ReapplyDraftDialogBody({
 				one: "# series edit is left out: its component is gone.",
 				other: "# series edits are left out: their components are gone.",
 			}),
+		"scalar-at-target": (count) =>
+			plural(count, {
+				one: "# series removal is left out: that value is no longer a series.",
+				other:
+					"# series removals are left out: those values are no longer series.",
+			}),
 		"create-dropped": (count) =>
 			plural(count, {
 				one: "# series edit is left out with the component it belongs to.",

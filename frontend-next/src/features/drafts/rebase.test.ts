@@ -120,6 +120,46 @@ test("a Re-apply keeps a series removal whose component the target holds, and dr
 	});
 });
 
+test("a Re-apply leaves out a series removal where the target holds a scalar, which the removal would unset", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G0: true, G2: true } } },
+	};
+	const atVersion = atV8("same");
+	const target: AtVersion = {
+		...atVersion,
+		components: new Map([
+			[
+				"generators",
+				KEPT.map(
+					(name) =>
+						({
+							component_type: "Generator",
+							name,
+							p_nom: 10,
+							...(name === "G0" ? { p_max_pu: 0.9 } : {}),
+						}) as ComponentBody,
+				),
+			],
+		]),
+	};
+
+	// Act
+	const rebase = planRebase(record, target);
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect(
+		rebase.series.find((item) => item.key.component === "G0"),
+	).toMatchObject({ outcome: "dropped", dropped: "scalar-at-target" });
+	expect(next?.seriesRemoved).toEqual({
+		generators: { p_max_pu: { G2: true } },
+	});
+});
+
 test("a series edit to a component the target no longer holds is dropped as gone", () => {
 	// Act
 	const rebase = planRebase(RECORD, atV8("same"));

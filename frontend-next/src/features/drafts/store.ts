@@ -23,10 +23,11 @@ import {
 	valueCount,
 	withoutSaved,
 } from "@/features/drafts/record";
-import type {
-	AxisFingerprint,
-	SeriesAddress,
-	SeriesDraft,
+import {
+	type AxisFingerprint,
+	type SeriesAddress,
+	type SeriesDraft,
+	writtenOverRemoval,
 } from "@/features/drafts/series-draft";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { toast } from "@/ui/toast";
@@ -1076,10 +1077,12 @@ const createAt = (
 
 /**
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
- * each draft the edit is replayed over. Its first run binds it to the series' base and
- * axis, and to the create of the component, by id, where the draft creates it: a replay
- * over another base, or over a draft that no longer holds that create, applies nothing
- * and settles as "changed", since a timestep's index means nothing on another axis.
+ * each draft the edit is replayed over. `baseVersion` is the version the edit was made
+ * on. Its first run binds it to the series' axis, and to the create of the component,
+ * by id, where the draft creates it. A run over series resting on another version or
+ * axis, or over a draft that no longer holds that create, applies nothing and settles
+ * as "changed", since a timestep's index means nothing on another axis. Cells or values
+ * the edit writes take the place of a removal there.
  */
 export function updateSeries(
 	project: string,
@@ -1098,6 +1101,10 @@ export function updateSeries(
 	const held = loaded.get(key);
 	if (held !== undefined) {
 		const prev = partOf(held.record);
+		if (prev.baseVersion !== baseVersion) {
+			settle?.("changed");
+			return undefined;
+		}
 		if (edit(prev, address) === prev) {
 			if (logs.get(key)?.some((operation) => !operation.writing))
 				void write(key);
@@ -1105,9 +1112,8 @@ export function updateSeries(
 			return undefined;
 		}
 	}
-	let bound:
-		| { version: string; axis?: AxisFingerprint; createId?: string }
-		| undefined;
+	let bound: { axis?: AxisFingerprint; createId?: string } | undefined;
+	// Of the last run, which is the one a settled write stored.
 	let conflicted = false;
 	const targetIn = (record: DraftRecord | undefined) => {
 		if (bound?.createId === undefined) return address;
@@ -1122,25 +1128,17 @@ export function updateSeries(
 		key,
 		(current) => {
 			const part = partOf(current);
-			if (bound === undefined) {
-				bound = {
-					version: part.baseVersion,
-					axis: part.baseAxis,
-					createId: createAt(current, address.type, address.component)?.id,
-				};
-			} else if (
-				part.baseVersion !== bound.version ||
-				!sameAxis(part.baseAxis, bound.axis)
-			) {
-				conflicted = true;
-				return current;
-			}
-			const at = targetIn(current);
-			if (at === undefined) {
-				conflicted = true;
-				return current;
-			}
-			const edited = edit(part, at);
+			bound ??= {
+				axis: part.baseAxis,
+				createId: createAt(current, address.type, address.component)?.id,
+			};
+			const at =
+				part.baseVersion === baseVersion && sameAxis(part.baseAxis, bound.axis)
+					? targetIn(current)
+					: undefined;
+			conflicted = at === undefined;
+			if (at === undefined) return current;
+			const edited = writtenOverRemoval(edit(part, at), at);
 			return edited === part
 				? current
 				: recordOf(componentPart(current), edited, constraintPart(current));
