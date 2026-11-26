@@ -5923,6 +5923,8 @@ paths:
       responses:
         '200':
           description: The grouped values.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/GroupedValues'}

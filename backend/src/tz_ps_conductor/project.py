@@ -146,11 +146,7 @@ class Project:
         staging_space: SeriesStagingSpace,
         evaluation_lock: AbstractContextManager[object] | None = None,
     ) -> ProjectFactory:
-        """``evaluation_lock`` is held while a formula is worked out in memory; one shared
-        across the process works out one at a time."""
-        if evaluation_lock is None:
-            return ProjectFactory(warehouse, staging_space)
-        return ProjectFactory(warehouse, staging_space, evaluation_lock)
+        return ProjectFactory(warehouse, staging_space, evaluation_lock or Lock())
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:

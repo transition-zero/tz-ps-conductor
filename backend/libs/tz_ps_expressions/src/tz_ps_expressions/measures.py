@@ -45,6 +45,9 @@ class Measure:
     component_types: frozenset[str] | None = None
     """The types a measure has rows of, such as a price only buses have; None for every
     type. A client lists the measure only on the types named."""
+    grids_read: int | None = None
+    """How many grids of one value per component and timestep working out a built-in
+    reads; None for a measure, which is read as one grid."""
 
     def get_unit(self, framework: str) -> str:
         return self.framework_units.get(framework.strip().lower(), self.unit)
@@ -190,6 +193,7 @@ BUILT_INS = (
         False,
         frozenset({PYPSA, CALLIOPE}),
         framework_units={CALLIOPE: UNITLESS},
+        grids_read=1,
     ),
     Measure(
         "curtailment",
@@ -197,6 +201,7 @@ BUILT_INS = (
         MEGAWATT_HOUR,
         True,
         frozenset({PYPSA}),
+        grids_read=2,
     ),
     Measure(
         "market_value",
@@ -205,6 +210,7 @@ BUILT_INS = (
         False,
         frozenset({PYPSA}),
         is_priced=True,
+        grids_read=2,
     ),
 )
 """``capacity_factor``: supply over the horizon over optimal capacity times the total

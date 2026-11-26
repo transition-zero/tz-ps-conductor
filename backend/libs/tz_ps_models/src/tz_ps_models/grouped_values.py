@@ -1,5 +1,3 @@
-"""A formula grouped by keys, combined across components and reduced over time."""
-
 from __future__ import annotations
 
 from collections.abc import Mapping

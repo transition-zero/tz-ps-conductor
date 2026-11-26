@@ -151,12 +151,12 @@ def _series(answer: Mapping[str, Any]) -> list[Any]:
                 "aggregate": "max",
                 "time": {"bucket_starts": [0, 2]},
             },
-            [([0], [10.0, 24.0]), ([1], [20.0 / 3.0, 3.0]), ([2], [5.0, 5.0])],
+            [([0], [10.0, 24.0]), ([1], [5.0, 5.0]), ([2], [20.0 / 3.0, 3.0])],
             id="by-time-and-carrier-max-in-buckets",
         ),
         pytest.param(
             {"group_by": ["carrier"], "aggregate": "mean", "over_time": "sum"},
-            [([], [119.0, 35.0, 40.0])],
+            [([], [119.0, 40.0, 35.0])],
             id="by-carrier-mean",
         ),
         pytest.param(
@@ -165,7 +165,7 @@ def _series(answer: Mapping[str, Any]) -> list[Any]:
                 "over_time": "sum",
                 "time": {"bucket_starts": [0]},
             },
-            [([0, 0], [130.0]), ([0, 1], [35.0]), ([1, 0], [108.0]), ([1, 2], [40.0])],
+            [([0, 0], [130.0]), ([0, 2], [35.0]), ([1, 0], [108.0]), ([1, 1], [40.0])],
             id="three-keys",
         ),
         pytest.param(
@@ -410,3 +410,112 @@ def test_a_formula_the_language_refuses_answers_its_message_at_the_expression(
     (error,) = problem["errors"]
     assert error["location"] == "body.expression"
     assert error["position"] == 10
+
+
+def test_the_answer_carries_its_version_as_the_etag(inputs: TestClient) -> None:
+    # Act
+    response = _query(inputs, {"expression": _AVAILABLE})
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.headers["ETag"] == f'"{response.json()["version_id"]}"'
+
+
+def test_a_measure_with_no_selection_is_counted_as_every_component_it_covers(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+
+    # Act
+    response = _query(client, {"expression": "supply() * 1"})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_a_built_in_is_counted_by_the_grids_it_reads(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 2 * generators * snapshots - 1)
+
+    # Act
+    response = _query(client, {"expression": "curtailment(Generator)"})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_a_plain_measure_read_per_component_over_time_is_counted_before_it_is_read(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", generators * snapshots - 1)
+    body = {"expression": "supply(Generator)", "over_time": "mean"}
+
+    # Act
+    per_component = _query(client, {**body, "group_by": ["component"]})
+    per_carrier = _query(client, {**body, "group_by": ["carrier"]})
+
+    # Assert
+    _assert_problem(per_component, 422, "query-too-large")
+    assert per_carrier.status_code == 200, per_carrier.text
+
+
+def test_split_by_sign_on_a_measure_is_worked_out_component_by_component(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+
+    # Act
+    response = _query(client, {"expression": "supply(Generator)", "split_by_sign": True})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_a_yes_no_key_on_a_measure_reads_as_the_engine_reads_it(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    answer = _answer(client, {"expression": "supply(Generator)", "group_by": ["p_nom_extendable"]})
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["True", "False"]
+
+
+def test_a_measure_with_no_selection_refuses_a_key_its_components_do_not_hold(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    response = _query(client, {"expression": "supply()", "group_by": ["colour"]})
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == ["body.group_by"]
+
+
+def test_a_measure_with_no_selection_names_the_types_that_hold_it(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    answer = _answer(client, {"expression": "supply()"})
+
+    # Assert
+    assert answer["component_types"] == ["Generator", "Link", "Load", "Store"]
+
+
+def test_a_formula_neither_a_power_nor_an_energy_over_time_is_refused(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    response = _query(
+        client, {"expression": "Generator.p / supply(Generator)", "over_time": "mean"}
+    )
+
+    # Assert
+    _assert_problem(response, 422, "invalid-derived-values")

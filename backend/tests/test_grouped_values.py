@@ -17,7 +17,7 @@ from tz_ps_models import (
 from tz_ps_models.expressions import Cells, Weighting
 
 from tz_ps_conductor import grouped_values
-from tz_ps_conductor.errors import QueryTooLargeError
+from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
 from tz_ps_conductor.grouped_values import build_grouped_values
 
 _NAMES = ("a", "b", "c")
@@ -181,3 +181,58 @@ def test_an_answer_of_more_numbers_than_the_limit_is_refused(
     # Act / Assert
     with pytest.raises(QueryTooLargeError):
         build_grouped_values(cells, {"component": _NAMES[:2]}, query)
+
+
+@pytest.mark.parametrize(
+    ("aggregate", "values", "carriers"),
+    [
+        pytest.param(Aggregate.MAX, [[6.0], [6.0], [10.0]], ("a", "a", "b"), id="max"),
+        pytest.param(Aggregate.MEAN, [[1.0]] * 5 + [[4.0]], ("a",) * 5 + ("b",), id="mean"),
+    ],
+)
+def test_groups_rank_by_their_combined_values_not_by_their_rows(
+    aggregate: Aggregate, values: list[list[float]], carriers: tuple[str, ...]
+) -> None:
+    # Arrange
+    cells = Cells(
+        np.asarray(values),
+        np.ones((len(values), 1), dtype=np.bool_),
+        tuple(f"g{row}" for row in range(len(values))),
+        ("Generator",) * len(values),
+        has_time=True,
+        hours=0,
+        weighting=Weighting("generators", np.ones(1)),
+    )
+    query = ValueQuery(
+        "x",
+        group_by=("carrier",),
+        aggregate=aggregate,
+        limits={"carrier": GroupLimit(1)},
+    )
+
+    # Act
+    grouped = build_grouped_values(cells, {"carrier": carriers}, query)
+
+    # Assert
+    assert grouped.keys == (GroupKey("carrier", ("b",), 2, has_other=False),)
+
+
+def test_a_mean_over_time_of_a_value_neither_a_power_nor_an_energy_is_answered() -> None:
+    # Arrange
+    cells = _build_cells([[1.0, 3.0]], hours=2)
+
+    # Act
+    grouped = build_grouped_values(cells, {}, ValueQuery("x", over_time=OverTime.MEAN))
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (2.0,)),)
+
+
+def test_a_sum_over_time_of_a_value_neither_a_power_nor_an_energy_is_refused() -> None:
+    # Arrange
+    cells = _build_cells([[1.0, 3.0]], hours=2)
+
+    # Act / Assert
+    with pytest.raises(InvalidValueQueryError) as refused:
+        build_grouped_values(cells, {}, ValueQuery("x", over_time=OverTime.SUM))
+    assert refused.value.field == "over_time"

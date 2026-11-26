@@ -664,8 +664,6 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
     QueryTooLargeError: Problem(422, "query-too-large", "Query too large"),
-    # The body's schema admits these and the network refuses them, as a key its
-    # components do not hold; reported as the schema's own refusals are, at the field.
     InvalidValueQueryError: Problem(
         422,
         "validation-failed",

@@ -1036,6 +1036,7 @@ def query_network_values(
     name: NetworkNameSegment,
     body: schemas.ValueQuery,
     projects: ProjectsDep,
+    response: Response,
     version: VersionQuery = None,
 ) -> schemas.GroupedValues:
     window = body.time or schemas.TimeWindow()
@@ -1053,6 +1054,7 @@ def query_network_values(
         split_by_sign=body.split_by_sign,
     )
     grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
+    _set_etag(response, grouped.version_id)
     return schemas.GroupedValues.model_validate(asdict(grouped))
 
 

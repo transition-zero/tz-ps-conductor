@@ -34,6 +34,11 @@ MAX_ANSWER_NUMBERS = 200_000
 
 _MAX_KEYS = 3
 
+_NO_SUM_OVER_TIME = (
+    "a sum over time takes a power or an energy, and this value counts the hours of each "
+    "snapshot more than once, or divides by them; reduce it by its mean"
+)
+
 
 class Groups(NamedTuple):
     time: ReducedTime | None
@@ -42,7 +47,6 @@ class Groups(NamedTuple):
 
 
 def validate_value_query(query: ValueQuery) -> None:
-    """Raise InvalidValueQueryError for what a query refuses whatever the network."""
     keys = query.group_by
     if len(keys) > _MAX_KEYS or len(set(keys)) != len(keys):
         raise InvalidValueQueryError("group_by", f"group by up to {_MAX_KEYS} different keys")
@@ -83,28 +87,23 @@ def build_grouped_values(
         values, is_held = values[:, start:stop], is_held[:, start:stop]
         reduced_by = query.over_time or (OverTime.SUM if cells.hours == 1 else OverTime.MEAN)
         time = ReducedTime(start, stop - start, reduced_by, starts if by_time else None)
-    magnitude = np.where(is_held, np.abs(values), 0.0).sum(axis=1)
     keys = [key for key in query.group_by if key != TIME_KEY]
     codes = np.zeros((values.shape[0], len(keys)), dtype=np.int64)
     group_keys = []
     for column, key in enumerate(keys):
+        uniques = list(dict.fromkeys(key_values[key]))
+        index = {label: position for position, label in enumerate(uniques)}
+        rows = np.asarray([index[label] for label in key_values[key]], dtype=np.int64)
+        weight = _calculate_weights(values, is_held, rows, cells, time, query)
         codes[:, column], group_key = _build_codes(
-            key, key_values[key], magnitude, query.limits.get(key)
+            key, uniques, rows, weight, query.limits.get(key)
         )
         group_keys.append(group_key)
     kept = (codes >= 0).all(axis=1)
     combinations, inverse = np.unique(codes[kept], axis=0, return_inverse=True)
-    combined, held, negative = _build_combined(values[kept], is_held[kept], inverse, query)
-    if time is not None:
-        buckets = np.asarray(time.starts or (time.offset,), dtype=np.int64) - time.offset
-        weights = cells.build_weights()[time.offset : time.offset + time.limit]
-        scale = cells.build_sum_scale()
-        assert scale is not None, "the language refuses a value over time that is not a power"
-        scale = scale[time.offset : time.offset + time.limit]
-        reduced, reduced_held = _build_reduced(combined, held, buckets, scale, weights, time)
-        if negative is not None:
-            negative, _ = _build_reduced(negative, held, buckets, scale, weights, time)
-        combined, held = reduced, reduced_held
+    combined, held, negative = _build_over_time(
+        *_build_combined(values[kept], is_held[kept], inverse, query), cells, time
+    )
     series = _build_series(combinations, combined, held, negative, group_keys, by_time)
     return Groups(time, tuple(group_keys), series)
 
@@ -133,17 +132,32 @@ def _build_window(
     return start, stop, starts
 
 
+def _calculate_weights(
+    values: FloatGrid,
+    is_held: HeldGrid,
+    rows: npt.NDArray[np.int64],
+    cells: Cells,
+    time: ReducedTime | None,
+    query: ValueQuery,
+) -> FloatGrid:
+    """Each group's sum of absolute values, combined and reduced as the answer is."""
+    reduced, held, negative = _build_over_time(
+        *_build_combined(values, is_held, rows, query), cells, time
+    )
+    weight = np.where(held, np.abs(reduced), 0.0).sum(axis=1)
+    if negative is not None:
+        weight += np.where(held, np.abs(negative), 0.0).sum(axis=1)
+    return weight
+
+
 def _build_codes(
     key: str,
-    labels: Sequence[str | None],
-    magnitude: FloatGrid,
+    uniques: Sequence[str | None],
+    rows: npt.NDArray[np.int64],
+    weight: FloatGrid,
     limit: GroupLimit | None,
 ) -> tuple[npt.NDArray[np.int64], GroupKey]:
     """Each row's group, ranked largest first, -1 where the limit leaves the row out."""
-    uniques = list(dict.fromkeys(labels))
-    index = {label: position for position, label in enumerate(uniques)}
-    rows = np.asarray([index[label] for label in labels], dtype=np.int64)
-    weight = np.bincount(rows, weights=magnitude, minlength=len(uniques))
     order = sorted(
         range(len(uniques)),
         key=lambda position: (
@@ -190,6 +204,29 @@ def _build_combined(
             case Aggregate.MIN:
                 combined = np.minimum.reduceat(np.where(is_held, values, np.inf), starts)
     return combined, held, negative
+
+
+def _build_over_time(
+    combined: FloatGrid,
+    held: HeldGrid,
+    negative: FloatGrid | None,
+    cells: Cells,
+    time: ReducedTime | None,
+) -> tuple[FloatGrid, HeldGrid, FloatGrid | None]:
+    if time is None:
+        return combined, held, negative
+    window = slice(time.offset, time.offset + time.limit)
+    buckets = np.asarray(time.starts or (time.offset,), dtype=np.int64) - time.offset
+    weights = cells.build_weights()[window]
+    scale = cells.build_sum_scale()
+    if scale is None:
+        if time.reduced_by is OverTime.SUM:
+            raise InvalidValueQueryError("over_time", _NO_SUM_OVER_TIME)
+        scale = cells.build_weights()
+    reduced, reduced_held = _build_reduced(combined, held, buckets, scale[window], weights, time)
+    if negative is not None:
+        negative, _ = _build_reduced(negative, held, buckets, scale[window], weights, time)
+    return reduced, reduced_held, negative
 
 
 def _build_reduced(
