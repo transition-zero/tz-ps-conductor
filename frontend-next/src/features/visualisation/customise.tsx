@@ -1,6 +1,7 @@
 import type { I18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import type { Shape } from "@tz-ps-conductor/sdk/expressions/check";
+import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
 	ComponentTypeDescription,
 	ComponentTypeSummary,
@@ -8,10 +9,11 @@ import type {
 	MeasureDescription,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type Ref, useId, useState } from "react";
+import { type ReactNode, type RefObject, useId, useState } from "react";
 import {
 	type ChartWindow,
 	RESOLUTION_NAMES,
+	type Resolution,
 	resolutionsFor,
 } from "@/components/chart";
 import { useGroupLabels } from "@/features/components/use-group-labels";
@@ -20,14 +22,18 @@ import { typeLabel } from "@/features/networks/utils";
 import { FormulaPanel } from "@/features/visualisation/formula-panel";
 import {
 	AGGREGATES,
+	authored,
 	type ChartSettings,
 	divides,
 	type Formula,
 	formulaChoice,
 	groupingsOf,
 	isCustomised,
+	nameOf,
 	plainAttribute,
 	readsResults,
+	shapeOf,
+	typesRead,
 	type ValueChoice,
 	type ValueGroup,
 	valueChoices,
@@ -87,7 +93,7 @@ export interface CustomiseProps {
 	// An earlier version's: its formula panel is read-only, with no Write a formula….
 	readOnly?: boolean;
 	defaultOpen?: boolean;
-	triggerRef?: Ref<HTMLButtonElement>;
+	triggerRef?: RefObject<HTMLButtonElement | null>;
 }
 
 const NONE = "";
@@ -98,20 +104,31 @@ function valueChange(
 	i18n: I18n,
 	settings: ChartSettings,
 	descriptions: readonly ComponentTypeDescription[],
+	solved: boolean,
 	choice: ValueChoice,
 ): Partial<ChartSettings> {
 	const { x, colour, facet } = settings;
-	const groups = new Set(
-		choice.shape.components
-			? groupingsOf(i18n, choice.types, descriptions).map(({ key }) => key)
-			: [],
-	);
-	const nextX =
-		(choice.shape.time && x === "time") || groups.has(x)
-			? x
-			: groups.has("component")
-				? "component"
-				: NONE;
+	const pie = settings.type === "pie";
+	// A pie needs a grouping; without one the value takes its shape's own chart.
+	const asPie = pie && choice.shape.components;
+	const groupings = choice.shape.components
+		? groupingsOf(i18n, choice.types, descriptions, solved).map(
+				({ key }) => key,
+			)
+		: [];
+	const groups = new Set(groupings);
+	// The chart system draws a pie's slices from a grouping on its x axis alone.
+	const offered = asPie
+		? groupings
+		: [
+				...(choice.shape.time ? ["time"] : []),
+				...(choice.shape.components ? groupings : [NONE]),
+			];
+	const nextX = offered.includes(x)
+		? x
+		: groups.has("component")
+			? "component"
+			: (offered[0] ?? NONE);
 	const kept = (key: string | null) =>
 		key !== null && key !== nextX && groups.has(key) ? key : null;
 	return {
@@ -120,29 +137,43 @@ function valueChange(
 		x: nextX,
 		colour: kept(colour),
 		facet: kept(facet),
+		...(pie && !asPie && { type: choice.shape.time ? "line" : "column" }),
 	};
 }
 
 export function Customise(props: CustomiseProps) {
-	const { i18n } = useLingui();
+	const { t, i18n } = useLingui();
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
+	const solved = network.results_run_id != null;
 	// Undefined while the formula panel is closed; `formula` undefined writes a new one.
 	const [writing, setWriting] = useState<{ formula?: Formula }>();
-	const onApply = (formula: Formula) =>
-		onChange(
-			valueChange(
-				i18n,
-				settings,
-				catalogue.descriptions,
-				formulaChoice(formula, catalogue.descriptions, catalogue.measures) ?? {
-					label: formula.name,
-					formula,
-					result: readsResults(formula.expression, catalogue.descriptions),
-					types: [settings.componentType],
-					shape: { components: true, time: settings.x === "time" },
-				},
-			),
-		);
+	// Closed while the formula panel is open, which a modal drawer does not do itself.
+	const [open, setOpen] = useState(props.defaultOpen ?? false);
+	const onApply = (written: Omit<Formula, "id">) => {
+		const formula = { ...written, id: `formula:${written.name}` };
+		const choice = formulaChoice(
+			formula,
+			catalogue.descriptions,
+			catalogue.measures,
+		) ?? {
+			label: formula.name,
+			formula,
+			result: readsResults(formula.expression, catalogue.descriptions),
+			types: [settings.componentType],
+			shape: { components: true, time: settings.x === "time" },
+		};
+		// A formula over one other type the network holds moves the card to it.
+		const [only, ...more] = choice.types;
+		const moved =
+			only !== undefined &&
+			more.length === 0 &&
+			only !== settings.componentType &&
+			catalogue.types.some(({ component_type }) => component_type === only);
+		onChange({
+			...valueChange(i18n, settings, catalogue.descriptions, solved, choice),
+			...(moved && { componentType: only }),
+		});
+	};
 	return (
 		<>
 			<FormulaPanel
@@ -152,6 +183,20 @@ export function Customise(props: CustomiseProps) {
 				open={writing !== undefined}
 				formula={writing?.formula}
 				readOnly={readOnly}
+				finalFocus={props.triggerRef}
+				refusal={(expression) =>
+					!solved &&
+					// A type the catalogue lacks may be read for its results alone.
+					(readsResults(expression, catalogue.descriptions) ||
+						namedReferences(expression).some(
+							({ type }) =>
+								!catalogue.descriptions.some(
+									({ component_type }) => component_type === type.name,
+								),
+						))
+						? t`Reads results; solve this version first.`
+						: undefined
+				}
 				onOpenChange={(open) => {
 					if (!open) setWriting(undefined);
 				}}
@@ -159,18 +204,37 @@ export function Customise(props: CustomiseProps) {
 			/>
 			<CustomisePopover
 				{...props}
-				onWriteFormula={readOnly ? undefined : () => setWriting({})}
-				onEditFormula={(formula) => setWriting({ formula })}
+				open={open}
+				onOpenChange={setOpen}
+				onWriteFormula={
+					readOnly
+						? undefined
+						: () => {
+								setOpen(false);
+								setWriting({});
+							}
+				}
+				onEditFormula={(formula) => {
+					setOpen(false);
+					setWriting({ formula });
+				}}
 			/>
 		</>
 	);
 }
 
-function CustomisePopover(props: CustomiseOptionsProps) {
+function CustomisePopover({
+	open,
+	onOpenChange,
+	...props
+}: CustomiseOptionsProps & {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
 	const { t } = useLingui();
 	const customised = isCustomised(props.settings);
 	return (
-		<Popover defaultOpen={props.defaultOpen}>
+		<Popover open={open} onOpenChange={onOpenChange}>
 			<PopoverTrigger
 				ref={props.triggerRef}
 				render={
@@ -215,6 +279,7 @@ function CustomiseOptions({
 	onReset,
 	onWriteFormula,
 	onEditFormula,
+	readOnly = false,
 }: CustomiseOptionsProps) {
 	const { t, i18n } = useLingui();
 	const id = useId();
@@ -232,18 +297,21 @@ function CustomiseOptions({
 	);
 	const picked = choices
 		.flatMap(({ items }) => items)
-		.find(({ formula }) => formula.expression === value?.expression);
+		.find(({ formula }) => formula.id === value?.id);
+	// A statistic edited since the card saved it is read from the formula the card holds.
+	const current =
+		picked?.formula.expression === value?.expression ? picked : undefined;
 	const none = { value: NONE, label: t`None` };
 	const pie = settings.type === "pie";
-	const axesOf = (shape: Shape, types: readonly string[]) => {
+	const axesOf = (shape: Shape, types: readonly string[], asPie = pie) => {
 		const groupings = shape.components
-			? groupingsOf(i18n, types, catalogue.descriptions).map(
+			? groupingsOf(i18n, types, catalogue.descriptions, solved).map(
 					({ key, label }) => ({ value: key, label }),
 				)
 			: [];
 		return {
 			// The chart system draws a pie's slices from a grouping on its x axis alone.
-			x: pie
+			x: asPie
 				? groupings
 				: [
 						...(shape.time ? [{ value: "time", label: t`Time` }] : []),
@@ -253,14 +321,23 @@ function CustomiseOptions({
 		};
 	};
 	const axes = axesOf(
-		picked?.shape ?? {
-			components: true,
-			time: answer?.varies_over_time ?? x === "time",
-		},
-		answer && answer.component_types.length > 1
+		current?.shape ??
+			(value &&
+				shapeOf(
+					value.expression,
+					catalogue.descriptions,
+					catalogue.measures,
+				)) ?? {
+				components: true,
+				time: answer?.varies_over_time ?? x === "time",
+			},
+		answer?.component_types.length
 			? answer.component_types
-			: (picked?.types ?? [settings.componentType]),
+			: value
+				? typesRead(value.expression)
+				: [settings.componentType],
 	);
+	const eligible = resolutionsFor(network.timesteps ?? [], window);
 	const colourItems = [none, ...axes.groupings].filter(
 		(item) => item.value === NONE || item.value !== x,
 	);
@@ -275,7 +352,9 @@ function CustomiseOptions({
 			facet: facet === next ? null : facet,
 		});
 	const onValue = (choice: ValueChoice) =>
-		onChange(valueChange(i18n, settings, catalogue.descriptions, choice));
+		onChange(
+			valueChange(i18n, settings, catalogue.descriptions, solved, choice),
+		);
 
 	return (
 		<>
@@ -319,7 +398,7 @@ function CustomiseOptions({
 									{plainAttribute(value.expression) === undefined && (
 										<span className="text-primary italic">{FORMULA}</span>
 									)}
-									<span className="truncate">{value.name}</span>
+									<span className="truncate">{nameOf(i18n, value)}</span>
 									{value.unit && (
 										<span className="text-muted-foreground">
 											· {value.unit}
@@ -328,24 +407,26 @@ function CustomiseOptions({
 								</>
 							)}
 						</CustomiseValue>
-						{value && plainAttribute(value.expression) === undefined && (
-							<div className="flex min-w-0 items-center gap-1">
-								<p
-									className="min-w-0 flex-1 truncate font-mono text-muted-foreground text-xs"
-									title={value.expression}
-								>
-									{value.expression}
-								</p>
-								<Button
-									variant="ghost"
-									size="xs"
-									className="shrink-0"
-									onClick={() => onEditFormula(value)}
-								>
-									{t`Edit formula`}
-								</Button>
-							</div>
-						)}
+						{value &&
+							(plainAttribute(value.expression) === undefined ||
+								authored(value)) && (
+								<div className="flex min-w-0 items-center gap-1">
+									<p
+										className="min-w-0 flex-1 truncate font-mono text-muted-foreground text-xs"
+										title={value.expression}
+									>
+										{value.expression}
+									</p>
+									<Button
+										variant="ghost"
+										size="xs"
+										className="shrink-0"
+										onClick={() => onEditFormula(value)}
+									>
+										{readOnly ? t`View formula` : t`Edit formula`}
+									</Button>
+								</div>
+							)}
 					</CustomiseOption>
 					{value && (
 						<>
@@ -411,11 +492,19 @@ function CustomiseOptions({
 									value={settings.resolution}
 									items={[
 										{ value: "automatic", label: t`Automatic` },
-										...resolutionsFor(network.timesteps ?? [], window).map(
-											(resolution) => ({
-												value: resolution,
-												label: i18n._(RESOLUTION_NAMES[resolution]),
-											}),
+										// The resolution held stays in view when the window rules it out.
+										...(Object.keys(RESOLUTION_NAMES) as Resolution[]).flatMap(
+											(resolution) =>
+												eligible.includes(resolution) ||
+												resolution === settings.resolution
+													? [
+															{
+																value: resolution,
+																label: i18n._(RESOLUTION_NAMES[resolution]),
+																disabled: !eligible.includes(resolution),
+															},
+														]
+													: [],
 										),
 									]}
 									onChange={(next) =>
@@ -434,7 +523,11 @@ function CustomiseOptions({
 									{ value: "bar", label: t`Bar` },
 									{ value: "column", label: t`Column` },
 									{ value: "stacked-column", label: t`Stacked column` },
-									{ value: "pie", label: t`Pie` },
+									{
+										value: "pie",
+										label: t`Pie`,
+										disabled: axes.groupings.length === 0,
+									},
 									{ value: "line", label: t`Line` },
 									{ value: "area", label: t`Area` },
 									{ value: "stacked-area", label: t`Stacked area` },
@@ -444,11 +537,9 @@ function CustomiseOptions({
 									onChange({
 										type: next as ChartSettings["type"],
 										...(next === "pie" && {
-											x:
-												axes.groupings.length === 0 ||
-												axes.groupings.some((item) => item.value === x)
-													? x
-													: "component",
+											x: axes.groupings.some((item) => item.value === x)
+												? x
+												: "component",
 											colour: null,
 											facet: null,
 										}),
@@ -509,7 +600,12 @@ function CustomiseSelect({
 	icon: ReactNode;
 	label: string;
 	value: string;
-	items: readonly { value: string; label: string; glyph?: string }[];
+	items: readonly {
+		value: string;
+		label: string;
+		glyph?: string;
+		disabled?: boolean;
+	}[];
 	onChange: (value: string) => void;
 	children?: ReactNode;
 }) {
@@ -538,7 +634,11 @@ function CustomiseSelect({
 				</SelectTrigger>
 				<SelectContent>
 					{items.map((item) => (
-						<SelectItem key={item.value} value={item.value}>
+						<SelectItem
+							key={item.value}
+							value={item.value}
+							disabled={item.disabled}
+						>
 							{shown(item)}
 						</SelectItem>
 					))}
@@ -570,9 +670,7 @@ function CustomiseValue({
 			items={choices}
 			value={picked ?? null}
 			itemToStringLabel={(choice) => choice.label}
-			isItemEqualToValue={(a, b) =>
-				a.formula.expression === b.formula.expression
-			}
+			isItemEqualToValue={(a, b) => a.formula.id === b.formula.id}
 			onValueChange={(choice) => {
 				if (choice) onPick(choice);
 			}}
@@ -583,7 +681,7 @@ function CustomiseValue({
 			>
 				{children}
 			</ComboboxTrigger>
-			<ComboboxContent className="min-w-72">
+			<ComboboxContent className="flex min-w-72 flex-col">
 				<ComboboxInput
 					showTrigger={false}
 					placeholder={t`Search values`}
@@ -596,7 +694,7 @@ function CustomiseValue({
 							<ComboboxLabel>{group.value}</ComboboxLabel>
 							<ComboboxCollection>
 								{(choice: ValueChoice) => (
-									<ComboboxItem key={choice.formula.expression} value={choice}>
+									<ComboboxItem key={choice.formula.id} value={choice}>
 										<span className="truncate">{choice.label}</span>
 										{choice.formula.unit && (
 											<span className="text-muted-foreground">
@@ -610,7 +708,7 @@ function CustomiseValue({
 					)}
 				</ComboboxList>
 				{onWriteFormula && (
-					<div className="border-t p-1">
+					<div className="shrink-0 border-t p-1">
 						<Button
 							variant="ghost"
 							size="sm"

@@ -125,6 +125,18 @@ test("panels follow the facet key's values and then Other, and a panel with no s
 	expect(props.entries[0]?.values).toEqual([3, 6]);
 });
 
+test("with no X axis, the one value is the one position", () => {
+	// Act
+	const { props } = view(
+		answer([], [series([], [3])], false),
+		preset("installed-capacity", { x: "" }),
+	);
+
+	// Assert
+	expect(props.positions).toEqual({ kind: "groups", names: [""] });
+	expect(props.entries.map(({ values }) => values)).toEqual([[3]]);
+});
+
 test("a pie's slices are its X axis groups", () => {
 	// Act
 	const { props } = view(
@@ -199,31 +211,6 @@ test("a group named like the roll-up carries its own name beside Other", () => {
 	]);
 });
 
-test("a hidden legend entry has no column in the table", () => {
-	// Act
-	const table = dataTable(
-		i18n,
-		answer(
-			[key("carrier", ["wind", "gas"])],
-			[series([0], [1, 2]), { groups: [1], values: [3, 0], negative: [0, -4] }],
-		),
-		preset("availability"),
-		PERIOD,
-		carrierLooks([]),
-		null,
-		new Set(["wind"]),
-	);
-
-	// Assert
-	expect(table).toEqual({
-		columns: ["Time", "gas MW"],
-		rows: [
-			{ labels: ["2011-01-01 00:00"], values: [3] },
-			{ labels: ["2011-01-01 01:00"], values: [-4] },
-		],
-	});
-});
-
 test("a missing value stays missing beside a measured 0, and a row with no value is left out", () => {
 	// Act
 	const table = dataTable(
@@ -260,6 +247,38 @@ test("the table holds only the positions in the chart's window", () => {
 
 	// Assert
 	expect(table.rows).toEqual([{ labels: ["2011-01-01 01:00"], values: [2] }]);
+});
+
+test("the last bucket ends where the answer does, so a window past it holds no row", () => {
+	// Act
+	const table = dataTable(
+		i18n,
+		answer([key("carrier", ["wind"])], [series([0], [1, 2])]),
+		preset("availability"),
+		PERIOD,
+		carrierLooks([]),
+		{ offset: 2, length: 1 },
+	);
+
+	// Assert
+	expect(table.rows).toEqual([]);
+});
+
+test("a chart with no X axis has no X column, and one row of its value", () => {
+	// Act
+	const table = dataTable(
+		i18n,
+		answer([], [series([], [3])], false),
+		preset("installed-capacity", { x: "" }),
+		PERIOD,
+		carrierLooks([]),
+	);
+
+	// Assert
+	expect(table).toEqual({
+		columns: ["Sum p_nom MW"],
+		rows: [{ labels: [], values: [3] }],
+	});
 });
 
 test("a pie's table has a row per slice and one column of the value", () => {

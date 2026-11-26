@@ -6,7 +6,6 @@ import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs"
 import { type ReactNode, useId } from "react";
 import { useDuration } from "@/features/runs/use-duration";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { defaultsFor } from "@/features/visualisation/use-chart-lists";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -36,27 +35,35 @@ const RUN_FIGURES = [
 	},
 ] as const;
 
-export function RunSummary({ network }: { network: Network }) {
+export function RunSummary({
+	network,
+	runId,
+}: {
+	network: Network;
+	// The run whose results the version holds.
+	runId: string;
+}) {
 	const { t, i18n } = useLingui();
 	const statuses = useRunStatusLabels();
 	const relative = useRelativeTime();
 	const duration = useDuration();
-	const read = useQuery({
-		...getGetRunQueryOptions(network.results_run_id ?? ""),
-		enabled: network.results_run_id != null,
-	});
+	const read = useQuery(getGetRunQueryOptions(runId));
 	const run = read.data;
 	const solver = run?.solve_params.solver;
 	const seconds = run?.solve_seconds;
 	const snapshots = network.timesteps?.length ?? 0;
 	const objective = run?.objective;
-	// 4,716,000 as 4.716 × 10⁶, and 9,999,999 as 1 × 10⁷; under 100,000 as it is.
+	// 4,716,000 as 4.716 × 10⁶, 9,999,999 as 1 × 10⁷ and 0.0012 as 1.2 × 10⁻³; else as it is.
 	let power =
 		typeof objective === "number" && objective !== 0
 			? Math.floor(Math.log10(Math.abs(objective)))
 			: 0;
-	let leading = typeof objective === "number" ? objective / 10 ** power : 0;
-	if (Math.abs(Number(leading.toFixed(3))) >= 10) {
+	// Rounded once, so the rollover and the display agree.
+	let leading =
+		typeof objective === "number"
+			? Math.round((objective / 10 ** power) * 1000) / 1000
+			: 0;
+	if (Math.abs(leading) >= 10) {
 		power += 1;
 		leading /= 10;
 	}
@@ -69,6 +76,11 @@ export function RunSummary({ network }: { network: Network }) {
 					<>
 						<Badge
 							variant={run.status === "succeeded" ? "secondary" : "outline"}
+							className={
+								run.status === "succeeded"
+									? "bg-success/12 text-success"
+									: undefined
+							}
 						>
 							{statuses[run.status]}
 						</Badge>
@@ -96,7 +108,8 @@ export function RunSummary({ network }: { network: Network }) {
 			</div>
 			<div className="flex flex-wrap gap-5 rounded-xl border bg-card p-5 *:min-w-40 *:flex-1">
 				<RunSummaryFigure label={t`Objective`} pending={read.isPending}>
-					{typeof objective !== "number" ? undefined : power < 5 ? (
+					{typeof objective !== "number" ? undefined : power < 5 &&
+						power >= -2 ? (
 						i18n.number(objective, { maximumFractionDigits: 2 })
 					) : (
 						<>
@@ -108,7 +121,7 @@ export function RunSummary({ network }: { network: Network }) {
 						</>
 					)}
 				</RunSummaryFigure>
-				{(defaultsFor(network.framework).length > 0 ? RUN_FIGURES : []).map(
+				{(network.framework.toLowerCase() === "pypsa" ? RUN_FIGURES : []).map(
 					(figure) => (
 						<RunSummaryFormula
 							key={figure.expression}
@@ -138,24 +151,20 @@ function RunSummaryFormula({
 		}),
 	);
 	const value = answer.data?.series[0]?.values[0];
+	const reason =
+		problemOf(answer.error)?.detail ?? t`The figure could not be read.`;
 	if (answer.isError)
 		return (
 			<RunSummaryFigure label={label}>
 				<Tooltip>
 					<TooltipTrigger
 						render={
-							<button
-								type="button"
-								aria-label={t`${label} could not be worked out`}
-							/>
+							<button type="button" aria-label={t`${label}: ${reason}`} />
 						}
 					>
 						—
 					</TooltipTrigger>
-					<TooltipContent className="max-w-xs">
-						{problemOf(answer.error)?.detail ??
-							t`The figure could not be read.`}
-					</TooltipContent>
+					<TooltipContent className="max-w-xs">{reason}</TooltipContent>
 				</Tooltip>
 			</RunSummaryFigure>
 		);

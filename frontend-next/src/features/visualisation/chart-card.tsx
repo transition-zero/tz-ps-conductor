@@ -45,7 +45,9 @@ import {
 	captionOf,
 	chartView,
 	limitTexts,
+	nameOf,
 	titleOf,
+	typesRead,
 	valueQuery,
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
@@ -59,7 +61,12 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from "@/ui/dialog";
-import { Maximize2Icon, Minimize2Icon, Table2Icon } from "@/ui/icons";
+import {
+	Maximize2Icon,
+	Minimize2Icon,
+	SlidersHorizontal,
+	Table2Icon,
+} from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
@@ -68,7 +75,7 @@ const FULL_PANELS = 40;
 const FULL_PANEL_HEIGHT = 240;
 // shortcut: room under a full view's plot for its header, legend, overview strip and
 // caption, fixed; measure the chart's own parts if a wrapped legend pushes the strip off.
-const FULL_CHROME = 200;
+const FULL_CHROME = 230;
 
 // The request but its window, and the resolution: two answers to it draw the same chart.
 const chartOf = ({ time: _, ...rest }: ValueQuery, resolution: string) =>
@@ -90,7 +97,6 @@ export interface ChartCardProps {
 	name: string;
 	network: Network;
 	settings: ChartSettings;
-	componentType?: { token: string; glyph: string };
 	/** The current version rather than an earlier one, which a retirement moves on. */
 	current: boolean;
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
@@ -100,6 +106,7 @@ export interface ChartCardProps {
 	defaultOpen?: boolean;
 	/** The height a full view gives the card; left out, the card sits in the list. */
 	fullHeight?: number;
+	onStartOver?: () => void;
 }
 
 export function ChartCard({
@@ -107,7 +114,6 @@ export function ChartCard({
 	name,
 	network,
 	settings,
-	componentType,
 	carriers,
 	catalogue,
 	current,
@@ -115,6 +121,7 @@ export function ChartCard({
 	menu,
 	defaultOpen = false,
 	fullHeight,
+	onStartOver,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
@@ -154,20 +161,34 @@ export function ChartCard({
 	const asking = request(asked);
 	const identity = chartOf(asking, settings.resolution);
 	const answeredFor = useRef<string>(undefined);
+	// The request behind the answer held, which a placeholder still draws.
+	const answeredBy = useRef<ValueQuery>(undefined);
 	const query = useQuery({
 		...valuesQueryOptions(project, name, network, asking),
 		enabled: ready,
 		placeholderData: (previous) =>
 			answeredFor.current === identity ? previous : undefined,
 	});
-	if (query.data !== undefined && !query.isPlaceholderData)
+	if (query.data !== undefined && !query.isPlaceholderData) {
 		answeredFor.current = identity;
+		answeredBy.current = asking;
+	}
 	// The whole period, for the overview strip; the same query until a zoom.
+	const wholeRequest = request(null);
 	const whole = useQuery({
-		...valuesQueryOptions(project, name, network, request(null)),
+		...valuesQueryOptions(project, name, network, wholeRequest),
 		enabled: ready && overTime,
 		placeholderData: keepPreviousData,
 	});
+	const wholeBy = useRef<ValueQuery>(undefined);
+	if (whole.data !== undefined && !whole.isPlaceholderData)
+		wholeBy.current = wholeRequest;
+	const wholeDrawn =
+		wholeBy.current &&
+		chartOf(wholeBy.current, settings.resolution) ===
+			chartOf(wholeRequest, settings.resolution)
+			? wholeBy.current
+			: wholeRequest;
 
 	const held = useRef(query.data);
 	held.current = query.isPlaceholderData ? undefined : query.data;
@@ -179,6 +200,7 @@ export function ChartCard({
 		setAsked(null);
 		setShown(null);
 		setResets((count) => count + 1);
+		onStartOver?.();
 	};
 	const onReset = () => {
 		startOver();
@@ -205,8 +227,15 @@ export function ChartCard({
 
 	const drawn = view && error === null && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
-	const last = useRef<{ view: ChartView; chart: string }>(undefined);
-	if (drawn) last.current = { view: drawn, chart: identity };
+	const last = useRef<{ view: ChartView; chart: string; request: ValueQuery }>(
+		undefined,
+	);
+	if (drawn)
+		last.current = {
+			view: drawn,
+			chart: identity,
+			request: answeredBy.current ?? asking,
+		};
 	const kept =
 		drawn ??
 		(asked !== null && last.current?.chart === identity
@@ -235,6 +264,7 @@ export function ChartCard({
 				title={t`Set up this chart`}
 				action={
 					<Button variant="ghost" onClick={() => customiseRef.current?.click()}>
+						<SlidersHorizontal />
 						{t`Customise`}
 					</Button>
 				}
@@ -280,58 +310,99 @@ export function ChartCard({
 		);
 	else if (!chart) state = <ChartCardLoading title={title} />;
 
-	const count = network.component_counts?.[componentType?.token ?? ""];
 	let height: number | undefined = HEIGHT;
 	if (chart?.props.facets)
 		height = fullHeight === undefined ? undefined : FULL_PANEL_HEIGHT;
 	else if (fullHeight !== undefined)
 		height = Math.max(HEIGHT, fullHeight - FULL_CHROME);
 	const answered = query.isPlaceholderData ? undefined : query.data;
-	const several = (answered?.component_types.length ?? 0) > 1;
+	// The types the value reads, which a custom statistic may take from another type.
+	const read =
+		answered?.component_types ??
+		(settings.value ? typesRead(settings.value.expression) : []);
+	const several = read.length > 1;
+	const componentType = catalogue.types.find(
+		({ component_type }) =>
+			component_type === (read.length === 1 ? read[0] : settings.componentType),
+	);
+	const count =
+		componentType && network.component_counts?.[componentType.url_token];
 	const along = overTime ? undefined : chart?.keys[0];
-	const xLimit = (choice: "all" | "other") =>
-		updateChart(network, id, {
-			xLimit: settings.xLimit === choice ? "largest" : choice,
-		});
-	// A failed Show all keeps its way back to the largest groups.
-	const limits = settings.x !== "time" &&
+	const setLimit = (xLimit: ChartSettings["xLimit"]) =>
+		updateChart(network, id, { xLimit });
+	// What the x axis lays out, in the design's words: "lines" for each component, or
+	// the type a grouping names.
+	const groupType = catalogue.descriptions
+		.flatMap(({ fields }) => fields)
+		.find(({ name }) => name === settings.x)?.references?.component_types?.[0];
+	const named =
+		settings.x === "component"
+			? componentType
+			: catalogue.types.find(
+					({ component_type }) => component_type === groupType,
+				);
+	const noun = named
+		? typeLabel(named.url_token).toLocaleLowerCase()
+		: t`${settings.x} groups`;
+	const ranked = settings.value ? nameOf(i18n, settings.value) : "";
+	const by =
+		ranked.length > 1 && ranked[1] === ranked[1]?.toLocaleUpperCase()
+			? ranked
+			: ranked.charAt(0).toLocaleLowerCase() + ranked.slice(1);
+	// An answer tells whether the axis is long; without one, only a choice to undo shows.
+	const limited =
+		settings.x !== "time" &&
 		settings.x !== "" &&
-		((along?.total ?? 0) > X_LIMIT || settings.xLimit !== "largest") && (
-			<div className="flex gap-1 text-muted-foreground text-xs">
-				<Button
-					variant="ghost"
-					size="xs"
-					aria-pressed={settings.xLimit === "all"}
-					onClick={() => xLimit("all")}
-				>
-					{along ? t`Show all ${i18n.number(along.total)}` : t`Show all`}
-				</Button>
-				<Button
-					variant="ghost"
-					size="xs"
-					aria-pressed={settings.xLimit === "other"}
-					onClick={() => xLimit("other")}
-				>
-					{t`Others as one bar`}
-				</Button>
-			</div>
-		);
+		(along ? along.total > X_LIMIT : settings.xLimit !== "largest");
+	const total = along && i18n.number(along.total);
+	const top = i18n.number(X_LIMIT);
+	// A failed Show all keeps its way back to the largest groups.
+	const limits = limited && (
+		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
+			{along && (
+				<span>
+					{settings.xLimit === "all"
+						? t`All ${total} ${noun}, by ${by}`
+						: t`Top ${top} of ${total} ${noun}, by ${by}`}
+				</span>
+			)}
+			{settings.xLimit === "all" || !along ? (
+				<ChartCardLimit onClick={() => setLimit("largest")}>
+					{t`Show the top ${top}`}
+				</ChartCardLimit>
+			) : (
+				<>
+					<ChartCardLimit pressed={false} onClick={() => setLimit("all")}>
+						{t`Show all ${total}`}
+					</ChartCardLimit>
+					<ChartCardLimit
+						pressed={settings.xLimit === "other"}
+						onClick={() =>
+							setLimit(settings.xLimit === "other" ? "largest" : "other")
+						}
+					>
+						{t`Others as one bar`}
+					</ChartCardLimit>
+				</>
+			)}
+		</div>
+	);
 	return (
 		<section
 			ref={cardRef}
 			aria-labelledby={titleId}
-			className="flex min-w-0 flex-col rounded-xl border bg-card"
+			className="@container flex min-w-0 flex-col rounded-xl border bg-card"
 		>
-			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
+			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm @max-lg:flex-wrap">
 				{handle}
 				{several ? (
 					<span className="shrink-0 font-medium">{t`Several types`}</span>
 				) : (
 					componentType && (
 						<>
-							<ComponentGlyph glyph={componentType.glyph} />
+							<ComponentGlyph glyph={componentType.display.glyph} />
 							<span className="shrink-0 font-medium">
-								{typeLabel(componentType.token)}
+								{typeLabel(componentType.url_token)}
 							</span>
 							{count !== undefined && (
 								<span className="shrink-0 text-muted-foreground tabular-nums">
@@ -352,12 +423,12 @@ export function ChartCard({
 				{settings.preset === null && settings.value === null && (
 					<Badge variant="secondary">{t`New`}</Badge>
 				)}
-				<div className="ms-auto flex shrink-0 items-center">
+				<div className="ms-auto flex shrink-0 items-center @max-lg:w-full @max-lg:justify-end">
 					<Customise
 						settings={settings}
 						catalogue={catalogue}
 						network={network}
-						window={asked}
+						window={shown}
 						answer={answered}
 						onChange={(change) => {
 							startOver();
@@ -379,20 +450,24 @@ export function ChartCard({
 						<Table2Icon />
 						{t`Show data`}
 					</Button>
-					{menu?.(onReset)}
 					{fullHeight === undefined && (
 						<ChartCardFullView
 							project={project}
 							name={name}
 							network={network}
 							settings={settings}
-							componentType={componentType}
 							current={current}
 							carriers={carriers}
 							catalogue={catalogue}
-							menu={menu}
+							onStartOver={startOver}
+							type={
+								several
+									? t`Several types`
+									: componentType && typeLabel(componentType.url_token)
+							}
 						/>
 					)}
+					{menu?.(onReset)}
 				</div>
 			</header>
 			<div
@@ -417,10 +492,13 @@ export function ChartCard({
 				{chart && state}
 				{chart ? (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
-						{limitTexts(i18n, chart.keys).map((line) => (
+						{limits}
+						{limitTexts(
+							i18n,
+							chart.keys.filter((key) => !limited || key !== along),
+						).map((line) => (
 							<span key={line}>{line}</span>
 						))}
-						{limits}
 						<p className="truncate" title={caption ?? undefined}>
 							{caption}
 						</p>
@@ -428,22 +506,53 @@ export function ChartCard({
 				) : (
 					limits
 				)}
-				{showData && ready && (
+				{showData && (
 					<div id={dataId}>
-						<ChartData
-							project={project}
-							name={name}
-							network={network}
-							request={asking}
-							settings={settings}
-							window={shown}
-							period={period}
-							carriers={carriers}
-						/>
+						{ready && (
+							<ChartData
+								project={project}
+								name={name}
+								network={network}
+								current={current}
+								request={
+									beyond
+										? wholeDrawn
+										: last.current?.chart === identity
+											? last.current.request
+											: asking
+								}
+								settings={settings}
+								window={shown}
+								period={period}
+								carriers={carriers}
+								labelledBy={titleId}
+							/>
+						)}
 					</div>
 				)}
 			</div>
 		</section>
+	);
+}
+
+function ChartCardLimit({
+	pressed,
+	onClick,
+	children,
+}: {
+	pressed?: boolean;
+	onClick: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<button
+			type="button"
+			aria-pressed={pressed}
+			onClick={onClick}
+			className="cursor-pointer rounded-sm text-foreground-secondary underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:font-medium aria-pressed:text-foreground"
+		>
+			{children}
+		</button>
 	);
 }
 
@@ -462,16 +571,18 @@ function ChartCardLoading({ title }: { title: string }) {
 }
 
 // `settings` is the list card's, read from the store, so a change in full view shows in the list.
-function ChartCardFullView(
-	props: Omit<ChartCardProps, "fullHeight" | "handle" | "defaultOpen">,
-) {
+function ChartCardFullView({
+	type,
+	...props
+}: Omit<ChartCardProps, "fullHeight" | "handle" | "defaultOpen" | "menu"> & {
+	type?: string;
+}) {
 	const { t, i18n } = useLingui();
 	const readOnly = useReadOnlyVersion();
 	const [area, setArea] = useState<HTMLDivElement | null>(null);
 	const [height, setHeight] = useState(0);
 	useLayoutEffect(() => {
 		if (area === null) return;
-		setHeight(area.getBoundingClientRect().height);
 		const observer = new ResizeObserver(([entry]) => {
 			if (entry) setHeight(entry.contentRect.height);
 		});
@@ -479,7 +590,6 @@ function ChartCardFullView(
 		return () => observer.disconnect();
 	}, [area]);
 	const title = titleOf(i18n, props.settings);
-	const type = props.componentType && typeLabel(props.componentType.token);
 	return (
 		<Dialog>
 			<DialogTrigger
@@ -491,14 +601,16 @@ function ChartCardFullView(
 			</DialogTrigger>
 			<DialogContent
 				showCloseButton={false}
-				className="fixed inset-0 flex max-w-none flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none sm:max-w-none"
+				className="@container fixed inset-0 flex max-w-none flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none sm:max-w-none"
 			>
-				<div className="flex h-12 shrink-0 items-center gap-2 px-3">
+				<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 px-3 py-1.5">
 					<DialogTitle className="min-w-0 flex-1 truncate px-2.5 text-sm">
 						{type ? t`${type} · ${title}` : title}
 					</DialogTitle>
 					{!readOnly && (
-						<RunControls project={props.project} name={props.name} />
+						<div className="flex items-center @max-3xl:order-last @max-3xl:w-full @max-3xl:justify-end">
+							<RunControls project={props.project} name={props.name} />
+						</div>
 					)}
 					<DialogClose render={<Button variant="ghost" />}>
 						<Minimize2Icon />

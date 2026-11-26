@@ -237,6 +237,11 @@ msgstr "{0} avg"
 msgid "{0} changed"
 msgstr "{0} changed"
 
+#. placeholder {0}: settings.x
+#: src/features/visualisation/chart-card.tsx
+msgid "{0} groups"
+msgstr "{0} groups"
+
 #. placeholder {0}: number(mva / 1000, 1)
 #: src/features/map/map-tooltip.tsx
 msgid "{0} GVA"
@@ -753,10 +758,6 @@ msgstr "{label} ({numbered})"
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
 
-#: src/features/visualisation/run-summary.tsx
-msgid "{label} could not be worked out"
-msgstr "{label} could not be worked out"
-
 #: src/features/components/utils.ts
 msgid "{label} is required."
 msgstr "{label} is required."
@@ -771,6 +772,10 @@ msgstr "{label} of {component}"
 #: src/features/components/use-statistic-values.ts
 msgid "{label}: {0}"
 msgstr "{label}: {0}"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "{label}: {reason}"
+msgstr "{label}: {reason}"
 
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
@@ -1328,6 +1333,10 @@ msgstr "Aggregation"
 #: src/features/networks/constraints-card.tsx
 msgid "All {0}"
 msgstr "All {0}"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "All {total} {noun}, by {by}"
+msgstr "All {total} {noun}, by {by}"
 
 #: src/features/networks/network-facts.tsx
 msgid "All components"
@@ -2554,6 +2563,7 @@ msgstr "Electrical"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
+#: src/features/visualisation/constants.ts
 msgid "Emissions"
 msgstr "Emissions"
 
@@ -2584,6 +2594,10 @@ msgstr "Ends with"
 #: src/features/map/map-tooltip.tsx
 msgid "Energy"
 msgstr "Energy"
+
+#: src/features/visualisation/constants.ts
+msgid "Energy capacity"
+msgstr "Energy capacity"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter 1, 5, 10, 15, 20 or 30 minutes."
@@ -3662,6 +3676,7 @@ msgid "No column matches “{needle}”."
 msgstr "No column matches “{needle}”."
 
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/chart-data.tsx
 msgid "No component gives this formula a value."
 msgstr "No component gives this formula a value."
 
@@ -3901,6 +3916,7 @@ msgid "Nothing is left to save."
 msgstr "Nothing is left to save."
 
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/chart-data.tsx
 msgid "Nothing to chart"
 msgstr "Nothing to chart"
 
@@ -4316,6 +4332,10 @@ msgstr "Reading the file."
 #: src/features/components/use-delete-components.ts
 msgid "Reading what refers to {label}…"
 msgstr "Reading what refers to {label}…"
+
+#: src/features/visualisation/customise.tsx
+msgid "Reads results; solve this version first."
+msgstr "Reads results; solve this version first."
 
 #: src/features/palette/command-palette.tsx
 #: src/features/shell/crumbs.tsx
@@ -4801,20 +4821,21 @@ msgid "Show advanced types"
 msgstr "Show advanced types"
 
 #: src/components/chart/legend.tsx
-#: src/features/visualisation/chart-card.tsx
 msgid "Show all"
 msgstr "Show all"
 
-#. placeholder {0}: i18n.number(along.total)
 #. placeholder {0}: i18n.number(carriers.length)
 #: src/features/map/map-legend.tsx
-#: src/features/visualisation/chart-card.tsx
 msgid "Show all {0}"
 msgstr "Show all {0}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Show all {label} columns"
 msgstr "Show all {label} columns"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Show all {total}"
+msgstr "Show all {total}"
 
 #: src/features/networks/network-facts.tsx
 msgid "Show all types"
@@ -4841,6 +4862,10 @@ msgstr "Show fewer"
 msgid "Show in table"
 msgstr "Show in table"
 
+#: src/features/visualisation/chart-data.tsx
+msgid "Show more"
+msgstr "Show more"
+
 #: src/features/components/column-chooser.tsx
 msgid "Show Name (required)"
 msgstr "Show Name (required)"
@@ -4856,6 +4881,10 @@ msgstr "Show on the map"
 #: src/features/map/map-table.tsx
 msgid "Show table"
 msgstr "Show table"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Show the top {top}"
+msgstr "Show the top {top}"
 
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"
@@ -5421,6 +5450,10 @@ msgstr "These now hold a series, which the panel does not edit: {names}. Put bac
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
 
+#: src/features/visualisation/use-chart-lists.ts
+msgid "This browser did not save the change to the chart."
+msgstr "This browser did not save the change to the chart."
+
 #: src/features/drafts/move-on-rename.ts
 msgid "This browser would not move your draft of {network} to {to}."
 msgstr "This browser would not move your draft of {network} to {to}."
@@ -5462,6 +5495,7 @@ msgid "This draft holds over {cap} values."
 msgstr "This draft holds over {cap} values."
 
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/chart-data.tsx
 msgid "This formula could not be worked out"
 msgstr "This formula could not be worked out"
 
@@ -5572,6 +5606,10 @@ msgstr "Toggle attribution"
 #: src/features/visualisation/chart-data.tsx
 msgid "Too much data"
 msgstr "Too much data"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Top {top} of {total} {noun}, by {by}"
+msgstr "Top {top} of {total} {noun}, by {by}"
 
 #: src/components/chart/readout.tsx
 msgid "Total"
@@ -5856,6 +5894,10 @@ msgstr "View"
 #: src/features/home/recent-projects.tsx
 msgid "View all"
 msgstr "View all"
+
+#: src/features/visualisation/customise.tsx
+msgid "View formula"
+msgstr "View formula"
 
 #: src/features/shell/crumbs.tsx
 msgid "viewing"

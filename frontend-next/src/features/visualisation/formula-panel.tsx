@@ -9,7 +9,7 @@ import {
 	checkNetworkDerivedValues,
 	getCheckNetworkDerivedValuesUrl,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useEffect, useId, useState } from "react";
+import { type RefObject, useEffect, useId, useState } from "react";
 import { BOXED } from "@/features/component-panel/constants";
 import { FloatingField } from "@/features/forms/floating-field";
 import type { Formula } from "@/features/visualisation/utils";
@@ -26,7 +26,11 @@ import {
 	DrawerTitle,
 } from "@/ui/drawer";
 import { CheckIcon, SquareFunctionIcon, XIcon } from "@/ui/icons";
-import { InputGroup, InputGroupInput } from "@/ui/input-group";
+import {
+	InputGroup,
+	InputGroupInput,
+	InputGroupTextarea,
+} from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
@@ -40,18 +44,23 @@ export interface FormulaPanelProps {
 	// Undefined opens the panel empty, for Write a formula….
 	formula?: Formula;
 	readOnly: boolean;
+	// Why the version cannot chart a formula the check passes, such as one reading results.
+	refusal?: (expression: string) => string | undefined;
+	// Where focus goes on close, as the control that opened the panel may be gone.
+	finalFocus?: RefObject<HTMLElement | null>;
 	onOpenChange: (open: boolean) => void;
-	onApply: (formula: Formula) => void;
+	onApply: (formula: Omit<Formula, "id">) => void;
 }
 
 export function FormulaPanel({
 	open,
 	onOpenChange,
+	finalFocus,
 	...props
 }: FormulaPanelProps) {
 	return (
 		<Drawer open={open} onOpenChange={onOpenChange} swipeDirection="right">
-			<DrawerContent>
+			<DrawerContent finalFocus={finalFocus}>
 				{open && (
 					<FormulaPanelForm {...props} onClose={() => onOpenChange(false)} />
 				)}
@@ -66,6 +75,7 @@ function FormulaPanelForm({
 	version,
 	formula,
 	readOnly,
+	refusal,
 	onApply,
 	onClose,
 }: Omit<FormulaPanelProps, "open" | "onOpenChange"> & { onClose: () => void }) {
@@ -120,8 +130,12 @@ function FormulaPanelForm({
 	const problems = current
 		? (check.data.derived_values[0]?.problems ?? [])
 		: [];
+	const refused = current ? refusal?.(expression) : undefined;
 	const canApply =
-		current && named && !problems.some(({ severity }) => severity === "error");
+		current &&
+		named &&
+		refused === undefined &&
+		!problems.some(({ severity }) => severity === "error");
 
 	const title = readOnly
 		? t`Formula`
@@ -157,6 +171,7 @@ function FormulaPanelForm({
 						{(field) => (
 							<FloatingField
 								label={t`Name`}
+								end={<FormulaPanelKey attribute="name" />}
 								htmlFor={`${id}-name`}
 								required={!readOnly}
 								invalid={false}
@@ -188,7 +203,10 @@ function FormulaPanelForm({
 											t`The formula could not be checked.`)
 										: undefined
 								}
-								checksOut={current && problems.length === 0}
+								refused={refused}
+								checksOut={
+									current && problems.length === 0 && refused === undefined
+								}
 							/>
 						)}
 					</form.Field>
@@ -197,6 +215,7 @@ function FormulaPanelForm({
 							{(field) => (
 								<FloatingField
 									label={t`Unit`}
+									end={<FormulaPanelKey attribute="unit" />}
 									htmlFor={`${id}-unit`}
 									invalid={false}
 								>
@@ -218,6 +237,7 @@ function FormulaPanelForm({
 							{(field) => (
 								<FloatingField
 									label={t`Over time`}
+									end={<FormulaPanelKey attribute="over_time" />}
 									labelId={`${id}-over-time`}
 									plain
 									invalid={false}
@@ -269,6 +289,7 @@ function FormulaPanelExpression({
 	onChange,
 	problems,
 	failed,
+	refused,
 	checksOut,
 }: {
 	id: string;
@@ -277,6 +298,7 @@ function FormulaPanelExpression({
 	onChange: (value: string) => void;
 	problems: readonly ConstraintCheckProblem[];
 	failed?: string;
+	refused?: string;
 	checksOut: boolean;
 }) {
 	const { t } = useLingui();
@@ -285,6 +307,7 @@ function FormulaPanelExpression({
 	return (
 		<FloatingField
 			label={t`Expression`}
+			end={<FormulaPanelKey attribute="expression" />}
 			htmlFor={id}
 			required={!readOnly}
 			invalid={invalid}
@@ -296,6 +319,9 @@ function FormulaPanelExpression({
 					className="flex flex-col gap-1 text-xs"
 				>
 					{failed !== undefined && <p className="text-destructive">{failed}</p>}
+					{refused !== undefined && (
+						<p className="text-destructive">{refused}</p>
+					)}
 					{checksOut && (
 						<p className="flex items-center gap-1 text-success">
 							<CheckIcon className="size-3.5" />
@@ -313,7 +339,14 @@ function FormulaPanelExpression({
 							{position !== null && (
 								<p className="whitespace-pre-wrap break-all font-mono text-foreground-secondary">
 									{points.slice(0, position).join("")}
-									<mark className="rounded-xs bg-destructive/15 text-inherit">
+									<mark
+										className={cn(
+											"rounded-xs text-inherit",
+											severity === "error"
+												? "bg-destructive/15"
+												: "bg-warning/20",
+										)}
+									>
 										{points
 											.slice(position, Math.max(end ?? position, position + 1))
 											.join("") || " "}
@@ -328,9 +361,10 @@ function FormulaPanelExpression({
 				</div>
 			}
 		>
-			<InputGroup className={BOXED}>
-				<InputGroupInput
+			<InputGroup className="h-auto min-h-11.5 rounded-lg">
+				<InputGroupTextarea
 					id={id}
+					rows={1}
 					readOnly={readOnly}
 					value={value}
 					spellCheck={false}
@@ -339,9 +373,18 @@ function FormulaPanelExpression({
 					aria-required={!readOnly || undefined}
 					aria-describedby={`${id}-check`}
 					onChange={(event) => onChange(event.target.value)}
-					className="px-3 font-mono"
+					className="min-h-0 px-3 py-3 font-mono"
 				/>
 			</InputGroup>
 		</FloatingField>
+	);
+}
+
+// The field's key, as the component panel prints an attribute's beside its label.
+function FormulaPanelKey({ attribute }: { attribute: string }) {
+	return (
+		<span className="truncate font-mono text-foreground-faint text-xs">
+			{attribute}
+		</span>
 	);
 }

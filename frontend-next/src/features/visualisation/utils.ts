@@ -16,6 +16,7 @@ import type {
 	ComponentBody,
 	ComponentTypeDescription,
 	DerivedValue,
+	FieldDescription,
 	GroupedValues,
 	GroupKey,
 	MeasureDescription,
@@ -34,17 +35,24 @@ import {
 	type Resolution,
 	STACKED,
 } from "@/components/chart";
-import { measureLabel } from "@/features/components/use-statistic-fields";
+import {
+	isOffered,
+	measureLabel,
+} from "@/features/components/use-statistic-fields";
+import { familyMember } from "@/features/components/utils";
 import { calmColour, cssColour } from "@/features/networks/utils";
 import {
 	COLOUR_LIMIT,
 	DEFAULT_CHARTS,
 	FACET_LIMIT,
+	FORMULA_NAMES,
 	PRESET_TITLES,
 	X_LIMIT,
 } from "@/features/visualisation/constants";
 
 export interface Formula {
+	// Which Value list entry it is: two entries can share an expression.
+	id: string;
 	name: string;
 	expression: string;
 	unit: string | null;
@@ -206,13 +214,13 @@ export interface ChartView {
 	empty: boolean;
 }
 
-// The answer's keys by role; over time, the X axis is the time window, not a key.
+// The answer's keys by role; over time or with no X axis, no key is the X axis.
 function keyRoles(answer: GroupedValues, settings: ChartSettings) {
-	const overTime = settings.x === "time";
-	const rest = overTime ? answer.keys : answer.keys.slice(1);
+	const grouped = settings.x !== "time" && settings.x !== "";
+	const rest = grouped ? answer.keys.slice(1) : answer.keys;
 	const colour = settings.colour === null ? undefined : rest[0];
 	return {
-		along: overTime ? undefined : answer.keys[0],
+		along: grouped ? answer.keys[0] : undefined,
 		colour,
 		facet: settings.facet === null ? undefined : rest[colour ? 1 : 0],
 		index: (key: GroupKey | undefined, groups: readonly number[]) =>
@@ -323,7 +331,7 @@ export function chartView(
 					negative: [0],
 				})),
 				positions: { kind: "groups", names: [""] },
-				unit: answer.unit ?? settings.value?.unit ?? null,
+				unit: settings.value?.unit ?? answer.unit ?? null,
 			},
 			keys: answer.keys,
 			time: answer.time,
@@ -370,7 +378,7 @@ export function chartView(
 		props: {
 			entries: inOrder(legend),
 			positions,
-			unit: answer.unit ?? settings.value?.unit ?? null,
+			unit: settings.value?.unit ?? answer.unit ?? null,
 			facets: facetKey
 				? {
 						panels: panelLabels.flatMap((title, index) => {
@@ -395,6 +403,7 @@ export interface DataTable {
 	rows: { labels: string[]; values: (number | null)[] }[];
 }
 
+/** Rows whose bucket overlaps the window, none left all empty, values net of `negative`. */
 export function dataTable(
 	i18n: I18n,
 	answer: GroupedValues,
@@ -402,17 +411,17 @@ export function dataTable(
 	period: readonly string[],
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
 	window: ChartWindow | null = null,
-	// Always empty until the chart system hands out its legend's hidden entries
-	// (an `onHiddenChange` beside `onWindowChange`); the card passes them then.
-	hidden: ReadonlySet<string> = new Set(),
 ): DataTable {
 	const { along, colour, facet, index } = keyRoles(answer, settings);
-	const starts = answer.time?.starts;
+	const time = answer.time;
+	const starts = time?.starts;
 	const end = window ? window.offset + window.length : Infinity;
 	const positions = starts
 		? starts.flatMap((start, at) =>
 				window === null ||
-				(start < end && (starts[at + 1] ?? Infinity) > window.offset)
+				(start < end &&
+					(starts[at + 1] ?? (time?.offset ?? 0) + (time?.limit ?? 0)) >
+						window.offset)
 					? [{ at, name: period[start] ?? String(start) }]
 					: [],
 			)
@@ -434,19 +443,21 @@ export function dataTable(
 		[...new Set(answer.series.map(({ groups }) => index(key, groups)))].sort(
 			(a, b) => a - b,
 		);
-	const shown = used(colour).filter(
-		(group) => !hidden.has(colourLabels[group] ?? ""),
-	);
+	const shown = used(colour);
 	const aggregate = i18n._(AGGREGATES[settings.aggregate]);
-	const name = settings.value?.name ?? "";
-	const unit = answer.unit ?? settings.value?.unit ?? null;
+	const name = settings.value ? nameOf(i18n, settings.value) : "";
+	const unit = settings.value?.unit ?? answer.unit ?? null;
 	const heads = colour
 		? shown.map((group) => colourLabels[group] ?? "")
 		: [i18n._(msg`${aggregate} ${name}`)];
 	return {
 		columns: [
 			...(facet ? [facet.by] : []),
-			settings.x === "time" ? i18n._(msg`Time`) : settings.x,
+			...(settings.x === "time"
+				? [i18n._(msg`Time`)]
+				: settings.x === ""
+					? []
+					: [settings.x]),
 			...heads.map((head) =>
 				unit === null ? head : i18n._(msg`${head} ${unit}`),
 			),
@@ -460,7 +471,10 @@ export function dataTable(
 					? []
 					: [
 							{
-								labels: facet ? [facetLabels[group] ?? "", name] : [name],
+								labels: [
+									...(facet ? [facetLabels[group] ?? ""] : []),
+									...(settings.x === "" ? [] : [name]),
+								],
 								values,
 							},
 						];
@@ -469,17 +483,13 @@ export function dataTable(
 	};
 }
 
-/**
- * The charts a version can draw: each needs results when it reads them, and every
- * attribute and measure it reads in the registry. `descriptions` are of the types the
- * network holds components of, so a chart reading any other type is left out.
- */
-export function availableCharts<T extends ChartSettings>(
-	charts: readonly T[],
-	solved: boolean,
+// Whether every type, attribute and function a formula reads is one the network's
+// registry holds.
+function readsKnown(
+	expression: string,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly string[],
-): T[] {
+) {
 	const fields = new Map(
 		descriptions.map((description) => [
 			description.component_type,
@@ -489,30 +499,62 @@ export function availableCharts<T extends ChartSettings>(
 	const holds = (type: string, attribute: string) =>
 		fields.get(type)?.has(attribute) === true;
 	const language = new Set(listLanguageFunctions());
-	return charts.filter(
-		({ result, value }) =>
-			(solved || !result) &&
-			(value === null ||
-				(namedReferences(value.expression).every(
-					({ type, step, attribute }) => {
-						if (!fields.has(type.name)) return false;
-						if (step === undefined)
-							return (
-								attribute === undefined || holds(type.name, attribute.name)
-							);
-						const targets =
-							fields.get(type.name)?.get(step.name)?.references
-								?.component_types ?? [];
-						return (
-							targets.length > 0 &&
-							targets.every((target) => holds(target, attribute?.name ?? ""))
-						);
-					},
-				) &&
-					calledFunctions(value.expression).every(
-						(name) => language.has(name) || measures.includes(name),
-					))),
+	return (
+		namedReferences(expression).every(({ type, step, attribute }) => {
+			if (!fields.has(type.name)) return false;
+			if (step === undefined)
+				return attribute === undefined || holds(type.name, attribute.name);
+			const targets =
+				fields.get(type.name)?.get(step.name)?.references?.component_types ??
+				[];
+			return (
+				targets.length > 0 &&
+				targets.every((target) => holds(target, attribute?.name ?? ""))
+			);
+		}) &&
+		calledFunctions(expression).every(
+			(name) => language.has(resolveAlias(name)) || measures.includes(name),
+		)
 	);
+}
+
+/** Whether a formula was written in the formula panel rather than picked from a list. */
+export const authored = (formula: Formula) => formula.id.startsWith("formula:");
+
+/**
+ * The charts a version can draw: each needs results when it reads them, and every
+ * attribute and measure it reads in the registry, and a solve for any grouping only a
+ * solve writes. `descriptions` are of the types the network holds components of, so a
+ * chart reading any other type is left out, except a written formula, which shows its
+ * own empty or refused state.
+ */
+export function availableCharts<T extends ChartSettings>(
+	charts: readonly T[],
+	solved: boolean,
+	descriptions: readonly ComponentTypeDescription[],
+	measures: readonly string[],
+): T[] {
+	// A grouping is the chart's own types' field, so only their outputs count.
+	const written = (types: readonly string[]) =>
+		new Set(
+			descriptions
+				.filter(({ component_type }) => types.includes(component_type))
+				.flatMap(({ fields }) =>
+					fields.filter(({ is_output }) => is_output).map(({ name }) => name),
+				),
+		);
+	return charts.filter(({ result, value, x, colour, facet, componentType }) => {
+		const read = value ? typesRead(value.expression) : [];
+		const outputs = written(read.length > 0 ? read : [componentType]);
+		return (
+			(solved ||
+				(!result &&
+					[x, colour, facet].every((key) => !outputs.has(key ?? "")))) &&
+			(value === null ||
+				authored(value) ||
+				readsKnown(value.expression, descriptions, measures))
+		);
+	});
 }
 
 const OPTIONS = [
@@ -525,12 +567,20 @@ const OPTIONS = [
 	"type",
 ] as const;
 
+/** A formula's name in the reader's language; a measure's and a preset's are the app's own words. */
+export function nameOf(i18n: I18n, formula: Formula): string {
+	if (formula.id.startsWith("measure:"))
+		return measureLabel(i18n, formula.expression.split("(")[0] ?? "");
+	const own = FORMULA_NAMES.get(formula.id);
+	return own ? i18n._(own) : formula.name;
+}
+
 /** Whether a default chart's options differ from its preset's; its window does not count. */
 export function isCustomised(settings: ChartSettings): boolean {
 	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
 	if (preset === undefined) return false;
 	return (
-		settings.value?.expression !== preset.value?.expression ||
+		settings.value?.id !== preset.value.id ||
 		OPTIONS.some((option) => settings[option] !== preset[option])
 	);
 }
@@ -549,7 +599,7 @@ export function titleOf(i18n: I18n, settings: ChartSettings): string {
 		key === "component_type"
 			? i18n._(msg`component type`)
 			: key.replaceAll("_", " ");
-	const what = settings.value.name;
+	const what = nameOf(i18n, settings.value);
 	const x = words(settings.x);
 	let title =
 		settings.x === "time"
@@ -587,16 +637,28 @@ export interface ValueGroup {
 	items: ValueChoice[];
 }
 
+// A declared field, or a port-family member such as `Link.p2`, which follows its base.
+function fieldIn(
+	descriptions: readonly ComponentTypeDescription[],
+	type: string,
+	attribute: string | undefined,
+): FieldDescription | undefined {
+	const description = descriptions.find(
+		({ component_type }) => component_type === type,
+	);
+	if (description === undefined || attribute === undefined) return undefined;
+	return (
+		description.fields.find(({ name }) => name === attribute) ??
+		familyMember(description, attribute)?.field
+	);
+}
+
 /** Whether a formula reads what only a solve writes: an output attribute or a measure. */
 export function readsResults(
 	expression: string,
 	descriptions: readonly ComponentTypeDescription[],
 ): boolean {
 	const language = new Set(listLanguageFunctions());
-	const fieldOf = (type: string, attribute: string | undefined) =>
-		descriptions
-			.find(({ component_type }) => component_type === type)
-			?.fields.find(({ name }) => name === attribute);
 	return (
 		calledFunctions(expression).some((name) => {
 			const resolved = resolveAlias(name);
@@ -605,14 +667,33 @@ export function readsResults(
 		namedReferences(expression).some(({ type, step, attribute }) =>
 			(step === undefined
 				? [type.name]
-				: (fieldOf(type.name, step.name)?.references?.component_types ?? [])
-			).some((target) => fieldOf(target, attribute?.name)?.is_output === true),
+				: (fieldIn(descriptions, type.name, step.name)?.references
+						?.component_types ?? [])
+			).some(
+				(target) =>
+					fieldIn(descriptions, target, attribute?.name)?.is_output === true,
+			),
 		)
 	);
 }
 
-// The shape of a formula, or undefined where the language or the registry refuses it.
-function shapeOf(
+/** The component types a formula's references name, once each; none it cannot tell. */
+export function typesRead(expression: string): string[] {
+	const language = new Set(listLanguageFunctions());
+	// A measure called with no type, such as congestion_rent(), reads types only an
+	// answer names.
+	const unscoped = calledFunctions(expression).some(
+		(name) =>
+			!language.has(resolveAlias(name)) &&
+			new RegExp(`(^|[^\\w.])${name}\\s*\\(\\s*\\)`).test(expression),
+	);
+	return unscoped
+		? []
+		: [...new Set(namedReferences(expression).map(({ type }) => type.name))];
+}
+
+/** The shape of a formula, or undefined where the language or the registry refuses it. */
+export function shapeOf(
 	expression: string,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly MeasureDescription[],
@@ -620,9 +701,7 @@ function shapeOf(
 	const checked = checkDerived(
 		expression,
 		(type, attribute) => {
-			const field = descriptions
-				.find(({ component_type }) => component_type === type)
-				?.fields.find(({ name }) => name === attribute);
+			const field = fieldIn(descriptions, type, attribute);
 			const targets = field?.references?.component_types ?? [];
 			return (
 				field && {
@@ -645,6 +724,11 @@ function shapeOf(
 	return "shape" in checked ? checked.shape : undefined;
 }
 
+// What a built-in reads of a component, as the backend's measures.py works it out.
+const BUILT_IN_READS: Readonly<Record<string, readonly string[]>> = {
+	curtailment: ["p_max_pu", "p_nom_opt", "p"],
+};
+
 /**
  * A formula as a Value list entry: the types it reads, whether it reads results, and its
  * shape; undefined where the language or the registry refuses it.
@@ -660,13 +744,7 @@ export function formulaChoice(
 			label: formula.name,
 			formula,
 			result: readsResults(formula.expression, descriptions),
-			types: [
-				...new Set(
-					namedReferences(formula.expression).map(
-						(reference) => reference.type.name,
-					),
-				),
-			],
+			types: typesRead(formula.expression),
 			shape,
 		}
 	);
@@ -686,10 +764,10 @@ export function valueChoices(
 	custom: readonly DerivedValue[],
 	solved: boolean,
 ): ValueGroup[] {
-	const numeric = (
+	const fields =
 		descriptions.find(({ component_type }) => component_type === type)
-			?.fields ?? []
-	)
+			?.fields ?? [];
+	const numeric = fields
 		.filter(
 			(field) =>
 				(field.value_type === "int" || field.value_type === "float") &&
@@ -708,6 +786,7 @@ export function valueChoices(
 			.map((field) => ({
 				label: `${field.display_name} (${field.name})`,
 				formula: {
+					id: `attribute:${type}.${field.name}`,
 					name: field.display_name,
 					expression: `${type}.${field.name}`,
 					unit: field.unit,
@@ -722,6 +801,10 @@ export function valueChoices(
 				.filter(
 					(measure) =>
 						measure.dimensions.includes("components") &&
+						isOffered(measure.name, type) &&
+						(BUILT_IN_READS[measure.name] ?? []).every((attribute) =>
+							fields.some(({ name }) => name === attribute),
+						) &&
 						(measure.component_types === null ||
 							measure.component_types.includes(type)),
 				)
@@ -730,6 +813,7 @@ export function valueChoices(
 					return {
 						label,
 						formula: {
+							id: `measure:${measure.name}(${type})`,
 							name: label,
 							expression: `${measure.name}(${type})`,
 							unit: measure.unit,
@@ -744,20 +828,26 @@ export function valueChoices(
 				})
 		: [];
 	const listed = new Set(offered.map(({ formula }) => formula.expression));
+	const names = measures.map(({ name }) => name);
 	const checked = (label: string, formula: Formula, result: boolean) => {
 		const choice = formulaChoice(formula, descriptions, measures);
-		return choice && (solved || !result) ? [{ ...choice, label, result }] : [];
+		return choice &&
+			(solved || !result) &&
+			readsKnown(formula.expression, descriptions, names)
+			? [{ ...choice, label, result }]
+			: [];
 	};
 	const presets = DEFAULT_CHARTS.filter(
 		({ componentType, value }) =>
 			componentType === type &&
 			plainAttribute(value.expression) === undefined &&
 			!listed.has(value.expression),
-	).flatMap(({ value, result }) => checked(value.name, value, result));
+	).flatMap(({ value, result }) => checked(nameOf(i18n, value), value, result));
 	const statistics = custom.flatMap((statistic) =>
 		checked(
 			statistic.name,
 			{
+				id: `statistic:${statistic.name}`,
 				name: statistic.name,
 				expression: statistic.expression,
 				unit: statistic.unit || null,
@@ -771,6 +861,26 @@ export function valueChoices(
 		{ value: i18n._(msg`Calculated`), items: presets },
 		{ value: i18n._(msg`Custom statistics`), items: statistics },
 	].filter(({ items }) => items.length > 0);
+}
+
+// The stored measures a built-in is worked out from, as the backend describes each.
+const BUILT_IN_MEASURES: Readonly<Record<string, readonly string[]>> = {
+	capacity_factor: ["supply"],
+	market_value: ["revenue", "supply"],
+};
+
+/** The measures the server can read: those it keeps, and each built-in whose measures it keeps. */
+export function readableMeasures(
+	kept: readonly MeasureDescription[],
+	builtIns: readonly MeasureDescription[],
+): MeasureDescription[] {
+	const names = new Set(kept.map(({ name }) => name));
+	return [
+		...kept,
+		...builtIns.filter(({ name }) =>
+			(BUILT_IN_MEASURES[name] ?? []).every((measure) => names.has(measure)),
+		),
+	];
 }
 
 export interface Grouping {
@@ -787,6 +897,7 @@ export function groupingsOf(
 	i18n: I18n,
 	types: readonly string[],
 	descriptions: readonly ComponentTypeDescription[],
+	solved: boolean,
 ): Grouping[] {
 	const [first = [], ...rest] = types.map(
 		(type) =>
@@ -795,7 +906,8 @@ export function groupingsOf(
 				?.fields.filter(
 					(field) =>
 						(field.value_type === "string" || field.value_type === "bool") &&
-						field.series_support === "none",
+						field.series_support === "none" &&
+						(solved || !field.is_output),
 				) ?? [],
 	);
 	return [

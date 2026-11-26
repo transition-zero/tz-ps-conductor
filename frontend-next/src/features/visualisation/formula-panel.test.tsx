@@ -35,6 +35,7 @@ beforeEach(() => {
 });
 
 const CURTAILMENT: Formula = {
+	id: "calculated:curtailment",
 	name: "Curtailment",
 	expression: "curtailment(Generator)",
 	unit: "MWh",
@@ -242,15 +243,4 @@ test("a read-only panel requires nothing", async () => {
 	// Assert
 	await screen.findByRole("dialog", { name: "Formula" });
 	expect(expression()).not.toHaveAttribute("aria-required");
-});
-
-test("the panel's fields scroll inside a scroll area", async () => {
-	// Act
-	open(CURTAILMENT);
-
-	// Assert
-	const dialog = await screen.findByRole("dialog", { name: "Edit formula" });
-	expect(
-		dialog.querySelector('[data-slot="scroll-area"]')?.contains(expression()),
-	).toBe(true);
 });

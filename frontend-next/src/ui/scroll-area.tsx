@@ -8,7 +8,7 @@ function ScrollArea({
 	orientation = "vertical",
 	...props
 }: ScrollAreaPrimitive.Root.Props & {
-	orientation?: ScrollAreaPrimitive.Scrollbar.Props["orientation"];
+	orientation?: ScrollAreaPrimitive.Scrollbar.Props["orientation"] | "both";
 	viewportClassName?: string;
 }) {
 	return (
@@ -21,13 +21,15 @@ function ScrollArea({
 				data-slot="scroll-area-viewport"
 				className={cn(
 					"size-full rounded-[inherit] [--scroll-fade-reveal:--spacing(6)] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
-					orientation === "horizontal" ? "scroll-fade-x" : "scroll-fade-y",
+					orientation === "horizontal" && "scroll-fade-x",
+					orientation === "vertical" && "scroll-fade-y",
 					viewportClassName,
 				)}
 			>
 				<ScrollAreaPrimitive.Content>{children}</ScrollAreaPrimitive.Content>
 			</ScrollAreaPrimitive.Viewport>
-			<ScrollBar orientation={orientation} />
+			{orientation !== "horizontal" && <ScrollBar orientation="vertical" />}
+			{orientation !== "vertical" && <ScrollBar orientation="horizontal" />}
 			<ScrollAreaPrimitive.Corner />
 		</ScrollAreaPrimitive.Root>
 	);

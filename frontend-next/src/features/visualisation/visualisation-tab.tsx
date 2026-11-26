@@ -1,11 +1,10 @@
+import { Accessibility, type Draggable } from "@dnd-kit/dom";
 import {
-	Accessibility,
+	DragDropProvider,
 	type DragEndEvent,
-	type Draggable,
 	type DragOverEvent,
 	type DragStartEvent,
-} from "@dnd-kit/dom";
-import { DragDropProvider } from "@dnd-kit/react";
+} from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -48,12 +47,13 @@ import {
 	availableCharts,
 	carrierLooks,
 	isCustomised,
+	readableMeasures,
 	titleOf,
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import { GripVerticalIcon, PlusIcon } from "@/ui/icons";
+import { GripVerticalIcon, InfoIcon, PlusIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 export function VisualisationTab({
@@ -79,9 +79,12 @@ export function VisualisationTab({
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
-			{network.results_run_id != null && <RunSummary network={network} />}
+			{network.results_run_id != null && (
+				<RunSummary network={network} runId={network.results_run_id} />
+			)}
 			{unsaved && (
-				<p className="rounded-lg border bg-card px-4 py-2.5 text-foreground-secondary text-sm">
+				<p className="flex items-center gap-2.5 rounded-lg border bg-brand-soft px-4 py-2 text-sm">
+					<InfoIcon className="size-4 shrink-0 text-brand" />
 					{t`Charts show the saved version, not your unsaved changes.`}
 				</p>
 			)}
@@ -112,7 +115,9 @@ function VisualisationTabCharts({
 	const charts = useChartList(network);
 	const [added, setAdded] = useState<string>();
 	// The card whose ⋯ menu takes focus after a Remove; null for Add chart.
-	const [focus, setFocus] = useState<string | null>();
+	// The cards, first match first, whose ⋯ menu takes focus once one mounts; with none
+	// showing, Add chart takes it.
+	const [focus, setFocus] = useState<readonly string[]>();
 	const addRef = useRef<HTMLButtonElement>(null);
 	// dnd-kit builds its accessibility plugin once, so its callbacks read the list as it
 	// is now through this ref.
@@ -134,12 +139,15 @@ function VisualisationTabCharts({
 	useEffect(() => {
 		if (focus === undefined) return;
 		const target =
-			focus === null
-				? addRef.current
-				: document.querySelector<HTMLElement>(
-						`[data-chart-id="${focus}"] [aria-haspopup="menu"]`,
-					);
-		target?.focus();
+			focus
+				.map((id) =>
+					document.querySelector<HTMLElement>(
+						`[data-chart-id="${id}"] [aria-haspopup="menu"]`,
+					),
+				)
+				.find((menu) => menu !== null) ?? addRef.current;
+		if (!target) return;
+		target.focus();
 		setFocus(undefined);
 	});
 	const solved = network.results_run_id != null;
@@ -181,11 +189,12 @@ function VisualisationTabCharts({
 
 	const reads = [
 		summaries,
-		...descriptions,
 		...(solved ? [capabilities, measures] : []),
 		...(holdsCarriers ? [carriers] : []),
 	];
 	const failed = refreshing ? [] : reads.filter((read) => read.isError);
+	// A type whose description fails leaves out only the charts that read it.
+	const undescribed = descriptions.filter((read) => read.isError);
 	const add = () => setAdded(addChart(network));
 	const empty = (
 		<div className="flex flex-wrap items-center gap-2">
@@ -196,7 +205,13 @@ function VisualisationTabCharts({
 			{defaultsFor(framework).some(
 				({ id }) => !charts.some((chart) => chart.id === id),
 			) && (
-				<Button variant="ghost" onClick={() => restoreDefaultCharts(network)}>
+				<Button
+					variant="ghost"
+					onClick={() => {
+						restoreDefaultCharts(network);
+						setFocus(defaultsFor(framework).map(({ id }) => id));
+					}}
+				>
 					{t`Restore default charts`}
 				</Button>
 			)}
@@ -212,7 +227,10 @@ function VisualisationTabCharts({
 				}}
 			/>
 		);
-	if (reads.some((read) => read.data === undefined))
+	if (
+		reads.some((read) => read.data === undefined) ||
+		descriptions.some((read) => read.data === undefined && !read.isError)
+	)
 		return (
 			<div role="status" aria-label={t`Loading charts`}>
 				<Skeleton className="h-96 w-full rounded-xl bg-foreground/8" />
@@ -229,7 +247,7 @@ function VisualisationTabCharts({
 		descriptions: descriptions.flatMap((description) =>
 			description.data ? [description.data] : [],
 		),
-		measures: [...kept, ...(measures.data?.built_ins ?? [])],
+		measures: readableMeasures(kept, measures.data?.built_ins ?? []),
 	};
 	const shown = availableCharts(
 		charts,
@@ -247,24 +265,30 @@ function VisualisationTabCharts({
 					catalogue.descriptions,
 					catalogue.measures.map((measure) => measure.name),
 				).length - shown.length;
-	const typeOf = (componentType: string) => {
-		const summary = summaries.data?.items.find(
-			(each) => each.component_type === componentType,
-		);
+	const hiddenNotice = hidden > 0 && (
+		<p className="text-muted-foreground text-sm">
+			{plural(hidden, {
+				one: "# result chart is hidden until this version is solved",
+				other: "# result charts are hidden until this version is solved",
+			})}
+		</p>
+	);
+	if (shown.length === 0)
 		return (
-			summary && { token: summary.url_token, glyph: summary.display.glyph }
+			<>
+				{empty}
+				{hiddenNotice}
+			</>
 		);
-	};
-	if (shown.length === 0) return empty;
-	const total = shown.length;
+	const total = i18n.number(shown.length);
 	const said = (
 		source: Draggable | null,
 		at: number | undefined,
-		say: (title: string, at: number) => string,
+		say: (title: string, at: string) => string,
 	) => {
 		const settings = shown.find(({ id }) => id === source?.id);
 		return settings && at !== undefined
-			? say(titleOf(i18n, settings), at + 1)
+			? say(titleOf(i18n, settings), i18n.number(at + 1))
 			: undefined;
 	};
 	announcements.current = {
@@ -299,6 +323,14 @@ function VisualisationTabCharts({
 	};
 	return (
 		<>
+			{undescribed.length > 0 && (
+				<ReadFailed
+					error={undescribed[0]?.error}
+					onRetry={() => {
+						for (const read of undescribed) void read.refetch();
+					}}
+				/>
+			)}
 			<DragDropProvider
 				plugins={(defaults) => [...defaults, accessibility]}
 				onDragEnd={({ operation: { source }, canceled }) => {
@@ -315,7 +347,7 @@ function VisualisationTabCharts({
 							const next = shown[index + 1];
 							return (
 								<VisualisationTabChart
-									key={`${network.version_id}/${settings.id}`}
+									key={`${network.version_id}/${network.results_run_id}/${settings.id}`}
 									index={index}
 									added={settings.id === added}
 									onOpened={() => setAdded(undefined)}
@@ -323,7 +355,6 @@ function VisualisationTabCharts({
 									name={name}
 									network={network}
 									settings={settings}
-									componentType={typeOf(settings.componentType)}
 									carriers={looks}
 									catalogue={catalogue}
 									current={current}
@@ -339,7 +370,11 @@ function VisualisationTabCharts({
 										onDuplicate: () => duplicateChart(network, settings.id),
 										onRemove: () => {
 											removeChart(network, settings.id);
-											setFocus((next ?? previous)?.id ?? null);
+											setFocus(
+												[next, previous].flatMap((card) =>
+													card ? [card.id] : [],
+												),
+											);
 										},
 									}}
 								/>
@@ -348,14 +383,7 @@ function VisualisationTabCharts({
 					</div>
 				</div>
 			</DragDropProvider>
-			{hidden > 0 && (
-				<p className="text-muted-foreground text-sm">
-					{plural(hidden, {
-						one: "# result chart is hidden until this version is solved",
-						other: "# result charts are hidden until this version is solved",
-					})}
-				</p>
-			)}
+			{hiddenNotice}
 			<div>
 				<Button ref={addRef} variant="outline" onClick={add}>
 					<PlusIcon />
