@@ -863,6 +863,31 @@ test("a 500 that is not the stored-network problem fails the plan, as a base rea
 	await expect(reading).rejects.toMatchObject({ status: 500 });
 });
 
+test("a draft of series removals alone reads nothing at the base, so a base that fails to read does not fail the plan", async () => {
+	// Arrange
+	networkAtBase(() => {
+		throw status(500, "/problems/internal-error");
+	});
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { Z1: true } } },
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect(rebase.series).toEqual([
+		expect.objectContaining({ outcome: "carried" }),
+	]);
+});
+
 test("a 500 that is not the stored-network problem fails the plan, as a series read at the base", async () => {
 	// Arrange
 	server.use(
