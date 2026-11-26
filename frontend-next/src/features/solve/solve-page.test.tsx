@@ -524,7 +524,7 @@ test("the page's Save and solve shows the page's options as a summary, saves the
 	expect(summary.getByText("HiGHS")).toBeVisible();
 	expect(summary.getByRole("listitem")).toHaveTextContent("threads 4");
 	expect(
-		summary.getByText("The options set on the Solve tab. Change them there."),
+		summary.getByText("The options set on the Solve page. Change them there."),
 	).toBeVisible();
 	expect(dialog.queryByRole("combobox", { name: "Method" })).toBeNull();
 

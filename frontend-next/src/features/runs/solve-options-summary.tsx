@@ -62,7 +62,7 @@ export function SolveOptionsSummary({
 				)}
 			</div>
 			<p className="text-muted-foreground text-xs">
-				{t`The options set on the Solve tab. Change them there.`}
+				{t`The options set on the Solve page. Change them there.`}
 			</p>
 		</fieldset>
 	);

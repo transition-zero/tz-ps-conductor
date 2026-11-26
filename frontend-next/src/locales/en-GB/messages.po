@@ -5951,8 +5951,8 @@ msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
 
 #: src/features/runs/solve-options-summary.tsx
-msgid "The options set on the Solve tab. Change them there."
-msgstr "The options set on the Solve tab. Change them there."
+msgid "The options set on the Solve page. Change them there."
+msgstr "The options set on the Solve page. Change them there."
 
 #: src/features/component-panel/names-field.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
