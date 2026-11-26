@@ -380,7 +380,8 @@ export function formatElapsed(seconds: number, i18n: I18n): string {
  * @example formatSolveTime(3.42, i18n) // "3.4s"
  */
 export function formatSolveTime(seconds: number, i18n: I18n): string {
-	if (seconds >= 10) return formatElapsed(seconds, i18n);
+	if (Math.round(seconds * 10) >= 100)
+		return formatElapsed(Math.max(10, seconds), i18n);
 	const s = i18n.number(Math.max(0, seconds), {
 		minimumFractionDigits: 1,
 		maximumFractionDigits: 1,
@@ -411,8 +412,9 @@ function nonFinite(value: Exclude<ExtendedFloat, number>, i18n: I18n) {
  */
 export function formatObjective(value: ExtendedFloat, i18n: I18n): string {
 	if (typeof value === "string") return nonFinite(value, i18n);
-	const magnitude = Math.abs(value);
-	if (magnitude !== 0 && (magnitude >= 1e6 || magnitude < 1e-3)) {
+	const written = Math.abs(Number(value.toPrecision(6)));
+	const short = Math.abs(Number(value.toExponential(3)));
+	if (written >= 1e6 || (written !== 0 && short < 1e-3)) {
 		const [mantissa = "", exponent = "0"] = value.toExponential(3).split("e");
 		return `${i18n.number(Number(mantissa), { maximumFractionDigits: 3 }).replace("-", "−")} × 10${superscript(Number(exponent))}`;
 	}
