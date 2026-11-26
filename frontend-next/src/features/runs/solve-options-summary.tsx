@@ -4,6 +4,7 @@ import type {
 	RunMethod,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
+import { fullNumber } from "@/features/runs/utils";
 
 export function SolveOptionsSummary({
 	method,
@@ -23,7 +24,7 @@ export function SolveOptionsSummary({
 		([key]) => !namesSolver || key !== "solver",
 	);
 	const scalar = (value: unknown) =>
-		typeof value === "number" ? i18n.number(value) : String(value);
+		typeof value === "number" ? fullNumber(value, i18n) : String(value);
 	const text = (value: unknown) =>
 		typeof value === "object" && value !== null
 			? Object.entries(value)
