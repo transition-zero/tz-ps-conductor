@@ -1,9 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import {
-	type UseQueryResult,
-	useQueries,
-	useQuery,
-} from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
@@ -21,13 +17,6 @@ import { useChartList } from "@/features/visualisation/use-chart-lists";
 import { availableCharts, carrierLooks } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { Skeleton } from "@/ui/skeleton";
-
-const withData = <T,>(results: UseQueryResult<T>[]) => ({
-	results,
-	data: results.flatMap((result) =>
-		result.data === undefined ? [] : [result.data],
-	),
-});
 
 export function VisualisationTab({
 	project,
@@ -72,7 +61,6 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		queries: tokens.map((token) =>
 			getGetFrameworkComponentTypeQueryOptions(framework, token),
 		),
-		combine: withData,
 	});
 	const capabilities = useQuery({
 		...getGetCapabilitiesQueryOptions(),
@@ -95,30 +83,10 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		() => carrierLooks(carriers.data?.items ?? []),
 		[carriers.data],
 	);
-	// Customise's Value list needs the same items while it is open.
-	const catalogue = useMemo(() => {
-		const kept =
-			(capabilities.data?.run_measures.is_available &&
-				measures.data?.measures) ||
-			[];
-		return {
-			types: (summaries.data?.items ?? []).filter(
-				({ url_token }) => (network.component_counts?.[url_token] ?? 0) > 0,
-			),
-			descriptions: descriptions.data,
-			measures: [...kept, ...(measures.data?.built_ins ?? [])],
-		};
-	}, [
-		summaries.data,
-		network.component_counts,
-		descriptions.data,
-		capabilities.data,
-		measures.data,
-	]);
 
 	const reads = [
 		summaries,
-		...descriptions.results,
+		...descriptions,
 		...(solved ? [capabilities, measures] : []),
 		...((counts.carriers ?? 0) > 0 ? [carriers] : []),
 	];
@@ -140,6 +108,18 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			</div>
 		);
 
+	const kept =
+		(capabilities.data?.run_measures.is_available && measures.data?.measures) ||
+		[];
+	const catalogue = {
+		types: (summaries.data?.items ?? []).filter(
+			({ url_token }) => (counts[url_token] ?? 0) > 0,
+		),
+		descriptions: descriptions.flatMap((description) =>
+			description.data ? [description.data] : [],
+		),
+		measures: [...kept, ...(measures.data?.built_ins ?? [])],
+	};
 	const shown = availableCharts(
 		charts,
 		solved,

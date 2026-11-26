@@ -7,7 +7,7 @@ import type {
 	MeasureDescription,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useId } from "react";
 import {
 	type ChartWindow,
 	RESOLUTION_NAMES,
@@ -132,26 +132,14 @@ function CustomiseOptions({
 	const groupLabels = useGroupLabels();
 	const { value, x, colour, facet } = settings;
 	const solved = network.results_run_id != null;
-	// The Value list keeps its place only while its items stay the same.
-	const choices = useMemo(
-		() =>
-			valueChoices(
-				i18n,
-				groupLabels,
-				settings.componentType,
-				catalogue.descriptions,
-				catalogue.measures,
-				network.derived_values ?? [],
-				solved,
-			),
-		[
-			i18n,
-			groupLabels,
-			settings.componentType,
-			catalogue,
-			network.derived_values,
-			solved,
-		],
+	const choices = valueChoices(
+		i18n,
+		groupLabels,
+		settings.componentType,
+		catalogue.descriptions,
+		catalogue.measures,
+		network.derived_values ?? [],
+		solved,
 	);
 	const picked = choices
 		.flatMap(({ items }) => items)
