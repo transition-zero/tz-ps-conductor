@@ -97,8 +97,7 @@ class StoredWorkflowDocument(BaseModel):
 
 
 ProjectExists = Callable[[str], bool]
-"""Whether a project record is there. A callable rather than the project warehouse itself,
-so this adapter does not reach through one collaborator to another."""
+"""Whether a project record is there."""
 
 RenameEveryPendingProject = Callable[[str], None]
 """Finish every stopped project rename naming the project, as the network adapter's method
@@ -176,7 +175,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             with record_lock(path):
                 if not path.exists():
                     continue
-                document = _parse(path)
+                document = self._load_document(path)
             records.append(document.build_record(document.current))
         # By key, not by path: a stored path holds the encoded, lower-cased segments, so
         # "Z" and "a" would come back the wrong way round.
@@ -329,7 +328,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         try:
             self._write_document(document)
         except Exception:
-            _restore_code(path, held)
+            _write_previous_code(path, held)
             raise
 
     def _write_code(self, key: WorkflowKey, code: str) -> None:
@@ -453,7 +452,19 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         path = self._build_path(key)
         if not path.exists():
             raise_logged(logger, WorkflowNotFoundError(key))
-        return _parse(path)
+        return self._load_document(path)
+
+    def _load_document(self, path: Path) -> StoredWorkflowDocument:
+        """Every write builds its path from the document's own project and name, so a
+        document stored under another key's path would send a save to that other
+        workflow."""
+        try:
+            document = StoredWorkflowDocument.model_validate_json(path.read_text(encoding="utf-8"))
+        except (ValidationError, json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise_logged(logger, CorruptRecordError(path), error)
+        if self._build_path(document.key) != path:
+            raise_logged(logger, CorruptRecordError(path))
+        return document
 
     def update_project(self, key: WorkflowKey, new_project: str) -> None:
         """Move one workflow's record to ``new_project``, rewriting the project in it.
@@ -510,7 +521,7 @@ def _build_version_id() -> VersionId:
     return VersionId(uuid.uuid4().hex)
 
 
-def _restore_code(path: Path, held: bytes | None) -> None:
+def _write_previous_code(path: Path, held: bytes | None) -> None:
     """``held`` is None for a first version, whose module no document names once the write
     fails."""
     if held is None:
@@ -522,10 +533,3 @@ def _restore_code(path: Path, held: bytes | None) -> None:
 def _write(path: Path, document: StoredWorkflowDocument) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     write_atomically(path, document.model_dump_json())
-
-
-def _parse(path: Path) -> StoredWorkflowDocument:
-    try:
-        return StoredWorkflowDocument.model_validate_json(path.read_text(encoding="utf-8"))
-    except (ValidationError, json.JSONDecodeError, UnicodeDecodeError) as error:
-        raise_logged(logger, CorruptRecordError(path), error)
