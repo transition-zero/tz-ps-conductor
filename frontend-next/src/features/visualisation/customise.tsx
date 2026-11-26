@@ -11,6 +11,7 @@ import { type ReactNode, type Ref, useId } from "react";
 import {
 	type ChartWindow,
 	RESOLUTION_NAMES,
+	type Resolution,
 	resolutionsFor,
 } from "@/components/chart";
 import { useGroupLabels } from "@/features/components/use-group-labels";
@@ -22,7 +23,10 @@ import {
 	divides,
 	groupingsOf,
 	isCustomised,
+	nameOf,
 	plainAttribute,
+	shapeOf,
+	typesRead,
 	type ValueChoice,
 	type ValueGroup,
 	valueChoices,
@@ -148,11 +152,14 @@ function CustomiseOptions({
 	const picked = choices
 		.flatMap(({ items }) => items)
 		.find(({ formula }) => formula.id === value?.id);
+	// A statistic edited since the card saved it is read from the formula the card holds.
+	const current =
+		picked?.formula.expression === value?.expression ? picked : undefined;
 	const none = { value: NONE, label: t`None` };
 	const pie = settings.type === "pie";
 	const axesOf = (shape: Shape, types: readonly string[], asPie = pie) => {
 		const groupings = shape.components
-			? groupingsOf(i18n, types, catalogue.descriptions).map(
+			? groupingsOf(i18n, types, catalogue.descriptions, solved).map(
 					({ key, label }) => ({ value: key, label }),
 				)
 			: [];
@@ -168,14 +175,23 @@ function CustomiseOptions({
 		};
 	};
 	const axes = axesOf(
-		picked?.shape ?? {
-			components: true,
-			time: answer?.varies_over_time ?? x === "time",
-		},
-		answer && answer.component_types.length > 1
+		current?.shape ??
+			(value &&
+				shapeOf(
+					value.expression,
+					catalogue.descriptions,
+					catalogue.measures,
+				)) ?? {
+				components: true,
+				time: answer?.varies_over_time ?? x === "time",
+			},
+		answer?.component_types.length
 			? answer.component_types
-			: (picked?.types ?? [settings.componentType]),
+			: value
+				? typesRead(value.expression)
+				: [settings.componentType],
 	);
+	const eligible = resolutionsFor(network.timesteps ?? [], window);
 	const colourItems = [none, ...axes.groupings].filter(
 		(item) => item.value === NONE || item.value !== x,
 	);
@@ -253,7 +269,7 @@ function CustomiseOptions({
 									{plainAttribute(value.expression) === undefined && (
 										<span className="text-primary italic">{FORMULA}</span>
 									)}
-									<span className="truncate">{value.name}</span>
+									<span className="truncate">{nameOf(i18n, value)}</span>
 									{value.unit && (
 										<span className="text-muted-foreground">
 											· {value.unit}
@@ -335,11 +351,19 @@ function CustomiseOptions({
 									value={settings.resolution}
 									items={[
 										{ value: "automatic", label: t`Automatic` },
-										...resolutionsFor(network.timesteps ?? [], window).map(
-											(resolution) => ({
-												value: resolution,
-												label: i18n._(RESOLUTION_NAMES[resolution]),
-											}),
+										// The resolution held stays in view when the window rules it out.
+										...(Object.keys(RESOLUTION_NAMES) as Resolution[]).flatMap(
+											(resolution) =>
+												eligible.includes(resolution) ||
+												resolution === settings.resolution
+													? [
+															{
+																value: resolution,
+																label: i18n._(RESOLUTION_NAMES[resolution]),
+																disabled: !eligible.includes(resolution),
+															},
+														]
+													: [],
 										),
 									]}
 									onChange={(next) =>
