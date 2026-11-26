@@ -290,7 +290,7 @@ export type DraftPatch =
 // as held is not sent, and one it removes is sent as `null`. The held values are read
 // afresh: a cached copy can predate the base, and the If-Match would not catch it.
 // Save sends no series of a component the draft deletes, itself or by a cascade.
-const seriesKept = (
+export const seriesKept = (
 	components: Draft | undefined,
 	type: string,
 	component: string,

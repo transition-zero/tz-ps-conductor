@@ -21,7 +21,7 @@ import { PanelHeader } from "@/features/component-panel/panel-header";
 import { useTypeName } from "@/features/component-panel/use-type-name";
 import { SetCellsDialog } from "@/features/components/set-cells-dialog";
 import type { DraftRow } from "@/features/drafts/draft";
-import { seriesPart } from "@/features/drafts/record";
+import { componentPart, seriesPart } from "@/features/drafts/record";
 import {
 	axisFingerprint,
 	editedSeries,
@@ -36,7 +36,7 @@ import {
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
-import { invalidCells } from "@/features/drafts/utils";
+import { invalidCells, seriesKept } from "@/features/drafts/utils";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { shortId } from "@/features/runs/utils";
 import { cellText } from "@/features/series/cell-edits";
@@ -182,14 +182,21 @@ export function SeriesPanel({
 	const fallback = fallbackOf(field, (row.saved ?? row.body)[field.name]);
 	const labels =
 		read.data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
-	// A draft's edits are by position, so they hold only on the axis they were made on.
-	const applies =
-		draft !== undefined &&
-		labels !== undefined &&
-		(draft.base === version ||
-			matchAxis(draft.axis, axisFingerprint(labels)) === "same");
+	// A draft's edits are by position: they hold only on the version they were made on,
+	// and never on an axis known to differ.
 	const base = part?.baseVersion ?? record?.baseVersion;
-	const writable = !readOnly && (base === undefined || base === version);
+	const compatible =
+		labels !== undefined &&
+		(base === undefined || base === version) &&
+		(part?.baseAxis === undefined ||
+			matchAxis(part.baseAxis, axisFingerprint(labels)) !== "changed");
+	const applies = draft !== undefined && compatible;
+	const kept = seriesKept(
+		componentPart(record),
+		description.url_token,
+		component,
+	);
+	const writable = !readOnly && compatible && kept;
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
 	const shown = useMemo(() => {
 		if (labels === undefined) return undefined;
@@ -559,35 +566,41 @@ export function SeriesPanelValues({
 		() =>
 			values.map((value, index): SeriesValueRow => {
 				const typed = cells[String(index)];
+				const savedValue = saved?.[index];
 				return {
 					id: String(index),
 					label: labels[index] ?? "",
 					value,
 					text: typed ?? (value === undefined ? "" : String(value)),
+					// Over a whole series the draft replaces, a typed saved value reads as saved.
 					state:
-						typed === undefined
+						typed === undefined ||
+						(replaced &&
+							savedValue !== undefined &&
+							typed === String(savedValue))
 							? "held"
 							: readValue(typed) === undefined
 								? "invalid"
 								: "edited",
 				};
 			}),
-		[labels, values, cells],
+		[labels, values, cells, saved, replaced],
 	);
-	// Read through a ref, so a write does not rebuild the columns and close an editor.
-	const shown = useRef(rows);
-	useLayoutEffect(() => {
-		shown.current = rows;
-	});
-	const [setting, setSetting] = useState<string[]>();
+	// Opened with the rows and writes it is to write through.
+	const [setting, setSetting] = useState<{
+		ids: string[];
+		fill: (ids: readonly string[], text: string) => void;
+	}>();
 	const editable = writes !== undefined;
+	// Each write compares with the rows of the version and axis it is bound to, which an
+	// editor or a dialog keeps from its opening.
 	const editing = useMemo(() => {
 		if (writes === undefined) return undefined;
 		const write = (typed: Readonly<Record<string, string>>) => {
 			const changed: Record<string, string> = {};
 			for (const [id, text] of Object.entries(typed)) {
 				const next = cellText(text);
-				const at = shown.current[Number(id)];
+				const at = rows[Number(id)];
 				if (at !== undefined && at.text !== next) changed[id] = next;
 			}
 			writes.write(changed);
@@ -599,6 +612,7 @@ export function SeriesPanelValues({
 			write(Object.fromEntries(ids.map((id) => [id, text])));
 		return {
 			attribute: field.name,
+			rows,
 			write,
 			retry: writes.retry,
 			set: (range: CellRange, text: string) => fill(steps(range), text),
@@ -607,13 +621,13 @@ export function SeriesPanelValues({
 			// Revert puts back the saved value: a typed cell goes, and over a whole series the
 			// draft replaces, the saved value is written in its place.
 			reverted: (range: CellRange) =>
-				steps(range).filter(
-					(id) =>
-						Object.hasOwn(cells, id) ||
-						(replaced &&
-							saved?.[Number(id)] !== undefined &&
-							shown.current[Number(id)]?.value !== saved[Number(id)]),
-				),
+				steps(range).filter((id) => {
+					const row = rows[Number(id)];
+					const savedValue = saved?.[Number(id)];
+					return replaced
+						? savedValue !== undefined && row?.text !== String(savedValue)
+						: Object.hasOwn(cells, id);
+				}),
 			revert: (ids: readonly string[]) => {
 				const back = replaced
 					? Object.fromEntries(
@@ -629,7 +643,7 @@ export function SeriesPanelValues({
 				);
 			},
 		};
-	}, [writes, field.name, cells, replaced, saved]);
+	}, [writes, field.name, rows, cells, replaced, saved]);
 	const columns = useMemo(
 		(): DataGridColumn<SeriesValueRow>[] => [
 			{
@@ -685,7 +699,9 @@ export function SeriesPanelValues({
 			const set: DataGridMenuItem = {
 				label: t`Set selected cells…`,
 				disabled: range === undefined || editing.steps(range).length === 0,
-				onSelect: () => range && setSetting(editing.steps(range)),
+				onSelect: () =>
+					range &&
+					setSetting({ ids: editing.steps(range), fill: editing.fill }),
 			};
 			return [
 				[own.copy, own.paste, set, own.fillDown].filter(
@@ -737,7 +753,7 @@ export function SeriesPanelValues({
 						onCellRangeFillDown: (range: CellRange) => {
 							const [first, ...below] = editing.steps(range);
 							const top =
-								first === undefined ? undefined : shown.current[Number(first)];
+								first === undefined ? undefined : editing.rows[Number(first)];
 							if (top !== undefined) editing.fill(below, top.text);
 						},
 						onPaste: (pasted: PastedCell[], dropped: number) => {
@@ -770,10 +786,10 @@ export function SeriesPanelValues({
 			</SeriesValueEditingContext>
 			{editing && (
 				<SetCellsDialog
-					cells={setting?.length}
+					cells={setting?.ids.length}
 					onClose={() => setSetting(undefined)}
 					onSet={(text) => {
-						if (setting !== undefined) editing.fill(setting, text);
+						if (setting !== undefined) setting.fill(setting.ids, text);
 					}}
 				/>
 			)}

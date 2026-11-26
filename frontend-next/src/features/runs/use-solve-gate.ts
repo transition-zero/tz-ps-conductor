@@ -10,7 +10,7 @@ import type { Chosen } from "@/features/runs/solve-form";
  * Whether a draft stands before a solve, and `openSave`, which saves it first: Save and
  * solve, or Re-apply when the draft is stale. Save and solve given `chosen` solves with
  * those options rather than asking for them. A series cell that is not a number keeps
- * Save off (`unsavable`, and `savable` for the draft as it is when called), though not
+ * Save off (`unsavable`; `openSave` reads the draft as it is when called), though not
  * Re-apply.
  */
 export function useSolveGate(project: string, name: string) {
@@ -26,5 +26,5 @@ export function useSolveGate(project: string, name: string) {
 		else if (savable())
 			useSaveVersion.getState().open({ project, name }, solve, chosen);
 	};
-	return { count, drafted, stale, unsavable, savable, openSave };
+	return { count, drafted, stale, unsavable, openSave };
 }

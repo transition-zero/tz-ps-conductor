@@ -61,13 +61,10 @@ export function RunControls({
 		document.addEventListener("keydown", onKey);
 		return () => document.removeEventListener("keydown", onKey);
 	});
-	const { drafted, stale, unsavable, savable, openSave } = useSolveGate(
-		project,
-		name,
-	);
+	const { drafted, stale, unsavable, openSave } = useSolveGate(project, name);
 	useSaveShortcut(
 		() => openSave(false),
-		() => readDraftRecord(project, name) !== undefined && savable(),
+		() => readDraftRecord(project, name) !== undefined,
 	);
 	return (
 		<>

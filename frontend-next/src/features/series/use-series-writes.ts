@@ -3,6 +3,7 @@ import {
 	axisFingerprint,
 	type SeriesAddress,
 	type SeriesCells,
+	type SeriesDraft,
 } from "@/features/drafts/series-draft";
 import { updateSeries } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
@@ -41,24 +42,40 @@ export function useSeriesWrites({
 		const undoable = (change: () => number | undefined, keepEmptied = false) =>
 			useDraftUndo.getState().undoable(project, network, change, keepEmptied);
 		const axis = axisFingerprint(labels);
+		// Checked on every run, a replay included: a draft that has moved to another
+		// version since the edit began takes nothing by position.
+		const onBase =
+			(edit: (part: SeriesDraft, there: SeriesAddress) => SeriesDraft) =>
+			(part: SeriesDraft, there: SeriesAddress) =>
+				part.baseVersion === baseVersion ? edit(part, there) : part;
 		return {
 			write: (cells) => {
 				if (Object.keys(cells).length === 0) return;
 				undoable(() =>
-					updateSeries(project, network, baseVersion, at, (part, there) =>
-						withCells(part, there, cells, axis),
+					updateSeries(
+						project,
+						network,
+						baseVersion,
+						at,
+						onBase((part, there) => withCells(part, there, cells, axis)),
 					),
 				);
 			},
 			revert: (indices, cells = {}) =>
 				undoable(
 					() =>
-						updateSeries(project, network, baseVersion, at, (part, there) =>
-							withCells(
-								withoutCells(part, there, indices, axis),
-								there,
-								cells,
-								axis,
+						updateSeries(
+							project,
+							network,
+							baseVersion,
+							at,
+							onBase((part, there) =>
+								withCells(
+									withoutCells(part, there, indices, axis),
+									there,
+									cells,
+									axis,
+								),
 							),
 						),
 					true,
