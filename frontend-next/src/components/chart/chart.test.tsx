@@ -56,8 +56,11 @@ const STORAGE: ChartEntry = {
 	negative: [-500, -800, 0],
 };
 
-function renderChart(props: Partial<ChartProps> & { type: ChartType }) {
-	stubPlotRect(WIDTH, HEIGHT);
+function renderChart(
+	props: Partial<ChartProps> & { type: ChartType },
+	readoutHeight = 0,
+) {
+	stubPlotRect(WIDTH, HEIGHT, readoutHeight);
 	return render(
 		<Chart
 			title="Dispatch"
@@ -197,12 +200,10 @@ test("a pie's legend gives each entry's share", () => {
 	renderChart({ type: "pie", entries: [WIND, GAS] });
 
 	// Assert
-	expect(screen.getByRole("button", { name: /^Wind/ })).toHaveTextContent(
-		"Wind90.9%",
-	);
-	expect(screen.getByRole("button", { name: /^Gas/ })).toHaveTextContent(
-		"Gas9.1%",
-	);
+	// The accessible name drops the space after the separator.
+	const share = (name: RegExp) => screen.getByRole("button", { name });
+	expect(share(/^Wind, ?90\.9%$/)).toHaveAttribute("aria-pressed", "true");
+	expect(share(/^Gas, ?9\.1%$/)).toHaveAttribute("aria-pressed", "true");
 });
 
 const MANY: ChartEntry[] = Array.from({ length: 14 }, (_, index) => ({
@@ -350,15 +351,44 @@ test("hiding an entry while hovering takes its dot away", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	renderChart({ type: "line", entries: [WIND, GAS] });
-	pointAt(WIDTH - 20);
+	pointAt(WIDTH / 2);
+	const fills = () =>
+		[...document.querySelectorAll("svg[aria-hidden] circle")].map((dot) =>
+			dot.getAttribute("fill"),
+		);
+	expect(fills()).toContain(GAS.colour);
 
 	// Act
 	await user.click(legendEntry("Gas"));
 
 	// Assert
-	const dots = [...document.querySelectorAll("svg[aria-hidden] circle")];
-	expect(dots.map((dot) => dot.getAttribute("fill"))).toEqual([WIND.colour]);
+	expect(fills()).toEqual([WIND.colour]);
 });
+
+test.each(["stacked-area", "stacked-line"])(
+	"a %s entry with both signs at a position has one dot, on its net side",
+	(type) => {
+		// Arrange
+		renderChart({ type: type as ChartType, entries: [WIND, STORAGE] });
+
+		// Act
+		pointAt(50);
+
+		// Assert
+		const zero = Number(
+			[...plot().querySelectorAll("text")]
+				.find((text) => text.textContent === "0")
+				?.getAttribute("y"),
+		);
+		const storage = [
+			...document.querySelectorAll(
+				`svg[aria-hidden] circle[fill="${STORAGE.colour}"]`,
+			),
+		].map((dot) => Number(dot.getAttribute("cy")));
+		expect(storage).toHaveLength(1);
+		expect(storage[0]).toBeGreaterThan(zero + 1);
+	},
+);
 
 test("a stacked chart's dots sit on each layer's edge", () => {
 	// Arrange
@@ -460,26 +490,83 @@ const REGIONS = {
 	names: ["North", "Midlands", "South"],
 } as const;
 
-test.each([
-	["North", 40, "top"],
-	["South", HEIGHT - 50, "bottom"],
-])(
-	"a bar chart's readout for %s, at %i, opens from its %s side",
-	(name, clientY, side) => {
-		// Arrange
-		renderChart({ type: "bar", positions: REGIONS, entries: [WIND, GAS] });
+function barRow(name: string) {
+	const index = REGIONS.names.indexOf(name as never);
+	const rect = rectsOf(WIND.colour)[index];
+	return (
+		Number(rect?.getAttribute("y")) + Number(rect?.getAttribute("height")) / 2
+	);
+}
 
-		// Act
-		fireEvent.pointerMove(plot(), { clientX: 300, clientY });
+function readoutTop() {
+	return Number.parseFloat(
+		screen.getByRole("status").parentElement?.style.top ?? "",
+	);
+}
 
-		// Assert
-		const readout = screen.getByRole("status");
-		expect(within(readout).getByText(name)).toBeInTheDocument();
-		const style = readout.parentElement?.style;
-		expect(style?.[side as "top" | "bottom"]).not.toBe("");
-		expect(style?.[side === "top" ? "bottom" : "top"]).toBe("");
-	},
-);
+test("a bar chart's readout opens below a top row", () => {
+	// Arrange
+	renderChart({ type: "bar", positions: REGIONS, entries: [WIND, GAS] });
+
+	// Act
+	fireEvent.pointerMove(plot(), { clientX: 300, clientY: 40 });
+
+	// Assert
+	expect(
+		within(screen.getByRole("status")).getByText("North"),
+	).toBeInTheDocument();
+	expect(readoutTop()).toBeGreaterThan(barRow("North"));
+});
+
+test("a bar chart's readout opens above a bottom row it cannot fit below", () => {
+	// Arrange
+	renderChart({ type: "bar", positions: REGIONS, entries: [WIND, GAS] }, 80);
+
+	// Act
+	fireEvent.pointerMove(plot(), { clientX: 300, clientY: HEIGHT - 50 });
+
+	// Assert
+	expect(
+		within(screen.getByRole("status")).getByText("South"),
+	).toBeInTheDocument();
+	expect(readoutTop() + 80).toBeLessThan(barRow("South"));
+});
+
+test("a readout taller than room either side starts at the plot's top", () => {
+	// Arrange
+	renderChart({ type: "bar", positions: REGIONS, entries: [WIND, GAS] }, 300);
+
+	// Act
+	fireEvent.pointerMove(plot(), { clientX: 300, clientY: HEIGHT / 2 });
+
+	// Assert
+	expect(readoutTop()).toBe(24);
+});
+
+test("a bar chart's readout stays inside a narrow plot", () => {
+	// Arrange
+	stubPlotRect(300, HEIGHT);
+	render(
+		<Chart
+			type="bar"
+			title="Dispatch"
+			entries={[WIND, GAS]}
+			positions={REGIONS}
+			unit="MW"
+			width={300}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Act
+	fireEvent.pointerMove(plot(), { clientX: 200, clientY: 40 });
+
+	// Assert
+	const left = Number.parseFloat(
+		screen.getByRole("status").parentElement?.style.left ?? "",
+	);
+	expect(left + READOUT_WIDTH).toBeLessThanOrEqual(300);
+});
 
 test("Show all stays reachable when every entry left is hidden", async () => {
 	// Arrange

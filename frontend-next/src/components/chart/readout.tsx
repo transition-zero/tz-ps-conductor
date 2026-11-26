@@ -58,7 +58,8 @@ export function ChartReadout({
 						))}
 					</ul>
 					{total && (
-						<div className="flex gap-2 border-t pt-1.5">
+						<div className="flex items-center gap-2 border-t pt-1.5">
+							<span className="size-2 shrink-0" />
 							<span className="flex-1">{t`Total`}</span>
 							<span className="font-medium tabular-nums">
 								{formatValue(i18n, sum)}

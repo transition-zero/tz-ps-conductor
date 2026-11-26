@@ -39,6 +39,7 @@ export interface PanelInput {
 
 interface Row {
 	position: number;
+	entry: number;
 	series: string;
 	value: number;
 	colour: string;
@@ -114,6 +115,7 @@ function netRows({ entries }: PanelInput): Row[] {
 	return entries.flatMap((entry, index) =>
 		entry.values.map((value, position) => ({
 			position,
+			entry: index,
 			series: String(index),
 			value: value + (entry.negative[position] ?? 0),
 			colour: entry.colour,
@@ -127,12 +129,14 @@ function signedRows({ entries }: PanelInput): Row[] {
 	return entries.flatMap((entry, index) => {
 		const above = entry.values.map((value, position) => ({
 			position,
+			entry: index,
 			series: `${index}+`,
 			value,
 			colour: entry.colour,
 		}));
 		const below = entry.negative.map((value, position) => ({
 			position,
+			entry: index,
 			series: `${index}-`,
 			value,
 			colour: entry.colour,

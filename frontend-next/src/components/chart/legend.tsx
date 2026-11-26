@@ -74,6 +74,7 @@ export const ChartLegend = memo(function ChartLegend({
 						</span>
 						{pie && shown && pieTotal > 0 && (
 							<span className="ms-auto tabular-nums">
+								<span className="sr-only">{", "}</span>
 								{i18n.number(Math.max(0, total) / pieTotal, {
 									style: "percent",
 									maximumFractionDigits: 1,

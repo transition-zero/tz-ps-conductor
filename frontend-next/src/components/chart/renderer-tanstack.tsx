@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react";
 import type { ChartScene } from "@tanstack/charts";
 import { createChartCursor } from "@tanstack/charts/cursor";
 import { Chart } from "@tanstack/charts/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatTick, formatValue } from "@/components/chart/format";
 import {
 	areaDefinition,
@@ -84,6 +84,11 @@ export function ChartPanel({
 	const { i18n } = useLingui();
 	const [cursor] = useState(() => createChartCursor<number, number>());
 	const [scene, setScene] = useState<ChartScene | null>(null);
+	const readoutRef = useRef<HTMLDivElement>(null);
+	const [readoutHeight, setReadoutHeight] = useState(0);
+	useLayoutEffect(() => {
+		setReadoutHeight(readoutRef.current?.getBoundingClientRect().height ?? 0);
+	});
 	const horizontal = type === "bar" && positions.kind === "groups";
 	const axis = horizontal ? "y" : "x";
 
@@ -143,7 +148,7 @@ export function ChartPanel({
 		}),
 		[type, overTime, input, title, width, height],
 	);
-	const anchor = readoutAnchor(scene, hovered, horizontal);
+	const anchor = readoutAnchor(scene, hovered, horizontal, readoutHeight);
 	const dots =
 		CROSSHAIR_TYPES.has(type) && hovered !== null
 			? hoverDots(scene, hovered)
@@ -170,7 +175,7 @@ export function ChartPanel({
 				>
 					{dots.map((point) => (
 						<circle
-							key={String(point.group)}
+							key={point.entry}
 							cx={point.x}
 							cy={point.y}
 							r={DOT_RADIUS}
@@ -180,7 +185,12 @@ export function ChartPanel({
 				</svg>
 			)}
 			{readout && (
-				<div className="pointer-events-none absolute z-10" style={anchor}>
+				<div
+					ref={readoutRef}
+					data-slot="chart-readout"
+					className="pointer-events-none absolute z-10"
+					style={anchor}
+				>
 					{readout}
 				</div>
 			)}
@@ -188,13 +198,11 @@ export function ChartPanel({
 	);
 }
 
-// Right of the hovered position, or left of it where the card would pass the edge,
-// then kept inside the plot. On a bar chart, below the row, or above it in the lower
-// half of the plot.
 function readoutAnchor(
 	scene: ChartScene | null,
 	hovered: number | null,
 	horizontal: boolean,
+	height: number,
 ) {
 	if (!scene || hovered === null) return undefined;
 	const { chart, scales } = scene;
@@ -202,10 +210,16 @@ function readoutAnchor(
 	if (!scale) return undefined;
 	const at = scale.map(hovered);
 	if (horizontal) {
-		const left = chart.x + READOUT_GAP;
-		return at > chart.y + chart.height / 2
-			? { left, bottom: scene.height - at + READOUT_GAP }
-			: { left, top: at + READOUT_GAP };
+		const end = chart.y + chart.height;
+		const below = at + READOUT_GAP;
+		const top = below + height <= end ? below : at - READOUT_GAP - height;
+		return {
+			left: Math.min(
+				chart.x + READOUT_GAP,
+				chart.x + chart.width - READOUT_WIDTH,
+			),
+			top: Math.max(chart.y, Math.min(top, end - height)),
+		};
 	}
 	const side =
 		at + READOUT_GAP + READOUT_WIDTH > chart.x + chart.width
@@ -218,26 +232,42 @@ function readoutAnchor(
 	return { left, top: chart.y };
 }
 
-// One dot per entry on the crosshair, none for an entry at zero. The library's own
-// focused dots would draw a hidden circle at every point, which a year of hours cannot
-// afford. A stacked layer's dot sits on its far edge.
+const isRow = (datum: unknown): datum is { entry: number; value: number } =>
+	typeof datum === "object" &&
+	datum !== null &&
+	"entry" in datum &&
+	"value" in datum;
+
+// The library's own focused dots would draw a hidden circle at every point, which a
+// year of hours cannot afford.
 function hoverDots(scene: ChartScene | null, hovered: number) {
-	const dots = new Map<unknown, { x: number; y: number; color: string }>();
+	const entries = new Map<
+		number,
+		{
+			net: number;
+			dots: { x: number; y: number; color: string; value: number }[];
+		}
+	>();
 	for (const point of scene?.points ?? []) {
 		const { datum, y1Value: low, y2Value: high } = point;
-		if (point.xValue !== hovered || dots.has(point.group)) continue;
-		if (
-			datum &&
-			typeof datum === "object" &&
-			"value" in datum &&
-			datum.value === 0
-		)
+		if (point.xValue !== hovered || !isRow(datum) || datum.value === 0)
 			continue;
 		const edge =
 			typeof low === "number" && typeof high === "number"
 				? scene?.scales.y?.map(Math.abs(low) > Math.abs(high) ? low : high)
 				: undefined;
-		dots.set(point.group, { ...point, y: edge ?? point.y });
+		const entry = entries.get(datum.entry) ?? { net: 0, dots: [] };
+		entry.net += datum.value;
+		entry.dots.push({
+			x: point.x,
+			y: edge ?? point.y,
+			color: point.color,
+			value: datum.value,
+		});
+		entries.set(datum.entry, entry);
 	}
-	return [...dots.entries()].map(([group, dot]) => ({ group, ...dot }));
+	return [...entries].flatMap(([entry, { net, dots }]) => {
+		const dot = dots.find((dot) => Math.sign(dot.value) === Math.sign(net));
+		return dot ? [{ entry, x: dot.x, y: dot.y, color: dot.color }] : [];
+	});
 }

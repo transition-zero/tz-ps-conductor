@@ -355,6 +355,18 @@ test("the unit prints once above the value axis", () => {
 	expect(screen.getAllByText("MW")).toHaveLength(1);
 });
 
+test("a hovered position given to the panel dims the other columns", () => {
+	// Act
+	const { container } = renderPanel({ type: "column", hovered: 1 });
+
+	// Assert
+	const opacities = [
+		...plot(container).querySelectorAll(`rect[fill="${WIND.colour}"]`),
+	].map((rect) => Number(rect.getAttribute("fill-opacity") ?? 1));
+	expect(opacities[1]).toBe(1);
+	expect(opacities[0]).toBeLessThan(1);
+});
+
 test("a given y range fixes the value axis", () => {
 	// Act
 	const { container } = renderPanel({ type: "line", yRange: [0, 20_000] });
