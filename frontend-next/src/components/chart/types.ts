@@ -71,15 +71,17 @@ export interface ChartProps extends PanelProps {
 	silhouette?: readonly number[];
 	onWindowChange?: (window: ChartWindow | null) => void;
 	/**
-	 * Splits the chart into panels on its positions, each `width` wide when given and
-	 * `height` tall (180 by default). `entries` is then only the legend's, and
-	 * `silhouette` should be the total across panels. `total` counts every facet,
-	 * drawn or not.
+	 * Splits the chart into one panel per facet group, all on the chart's positions,
+	 * each `width` wide when given and `height` tall (180 by default). `entries` is then
+	 * only the legend's, `silhouette` should be the total across panels, and `yRange`
+	 * is ignored. `total` counts every facet, drawn or not.
 	 */
 	facets?: { panels: readonly ChartFacet[]; total: number };
 }
 
 export interface ChartPanelProps extends PanelProps {
+	/** Fixes the value axis to these ticks, from the first to the last; `yRange` is then ignored. */
+	yTicks?: readonly number[];
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	hovered?: number | null;
 	onHover?: (position: number | null) => void;

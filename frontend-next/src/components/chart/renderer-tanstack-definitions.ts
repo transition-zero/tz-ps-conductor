@@ -32,6 +32,7 @@ export interface PanelInput {
 	labels: readonly string[];
 	unit: string | null;
 	yRange?: readonly [number, number];
+	yTicks?: readonly number[];
 	formatTick: (value: number, step?: number) => string;
 	formatValue: (value: number) => string;
 	cursor: ChartCursorController<number, number>;
@@ -45,7 +46,7 @@ interface Row {
 	colour: string;
 }
 
-const MARGIN = { left: 48, right: 12, top: 24, bottom: 30 };
+export const MARGIN = { left: 48, right: 12, top: 24, bottom: 30 };
 // A point scale centres its last label on the plot's edge, so the right margin is
 // measured to fit it.
 const POINT_MARGIN = { left: 48, top: 24, bottom: 30 };
@@ -183,7 +184,12 @@ function valueAxis(
 	extent?: readonly [number, number],
 	label?: string,
 ) {
-	const domain = input.yRange ?? extent;
+	const first = input.yTicks?.[0];
+	const last = input.yTicks?.at(-1);
+	const domain =
+		first !== undefined && last !== undefined
+			? ([first, last] as const)
+			: (input.yRange ?? extent);
 	const scale = () => {
 		const linear = scaleLinear();
 		return steppedTicks(
@@ -193,11 +199,11 @@ function valueAxis(
 	};
 	return {
 		scale: domain ? scale() : scale,
-		nice: true,
+		nice: !input.yRange && !input.yTicks,
 		grid: true,
 		axis: {
 			line: false,
-			ticks: { size: 0 },
+			ticks: { size: 0, values: input.yTicks },
 			tickLabels: { opacity: 1 },
 			label: label ? { text: label, opacity: 1 } : undefined,
 		},
@@ -301,15 +307,18 @@ export function barDefinition(input: PanelInput) {
 				states: DIMMED,
 				layout: stack({ offset: "diverging" }),
 			}),
-			text(input.entries.length > 0 ? totals : [], {
-				x: "end",
-				y: "position",
-				text: (row) => input.formatValue(row.total),
-				anchor: (row) => (row.total < 0 ? "end" : "start"),
-				dx: (row) => (row.total < 0 ? -LABEL_GAP : LABEL_GAP),
-				fill: "currentColor",
-				fontSize: 11,
-			}),
+			text(
+				totals.filter((row) => row.total !== 0),
+				{
+					x: "end",
+					y: "position",
+					text: (row) => input.formatValue(row.total),
+					anchor: (row) => (row.total < 0 ? "end" : "start"),
+					dx: (row) => (row.total < 0 ? -LABEL_GAP : LABEL_GAP),
+					fill: "currentColor",
+					fontSize: 11,
+				},
+			),
 		],
 		scales: {
 			x: valueAxis(input, extent, input.unit ?? undefined),

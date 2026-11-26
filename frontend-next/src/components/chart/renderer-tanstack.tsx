@@ -79,6 +79,7 @@ export function ChartPanel({
 	positions,
 	unit,
 	yRange,
+	yTicks,
 	width,
 	height = HEIGHT,
 	hovered = null,
@@ -147,11 +148,12 @@ export function ChartPanel({
 					: positions.names,
 			unit,
 			yRange,
+			yTicks,
 			formatTick: (value, step) => formatTick(i18n, value, step),
 			formatValue: (value) => formatValue(i18n, value),
 			cursor,
 		}),
-		[entries, positions, unit, yRange, i18n, cursor],
+		[entries, positions, unit, yRange, yTicks, i18n, cursor],
 	);
 	const overTime = positions.kind === "time";
 	const { chart, total } = useMemo(

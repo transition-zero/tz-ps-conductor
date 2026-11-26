@@ -2,9 +2,10 @@ import { useLingui } from "@lingui/react/macro";
 import { useEffect, useMemo, useState } from "react";
 import { ChartLegend } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
-import { STACKED, valueRange } from "@/components/chart/range";
-import { ChartReadout, rowsThatFit } from "@/components/chart/readout";
+import { roundTicks, STACKED, valueRange } from "@/components/chart/range";
+import { ChartReadout } from "@/components/chart/readout";
 import { ChartPanel } from "@/components/chart/renderer-tanstack";
+import { MARGIN } from "@/components/chart/renderer-tanstack-definitions";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
 	ChartStoreContext,
@@ -45,8 +46,9 @@ export function Chart({ onWindowChange, ...props }: ChartProps) {
 }
 
 const FACET_HEIGHT = 180;
-// The renderer's top margin, where a readout starts.
-const PLOT_TOP = 24;
+// The library's defaults: a value tick every 48px, at most 7.
+const TICK_SPACING = 48;
+const MAX_TICKS = 7;
 
 function ChartLayout({
 	entries,
@@ -109,16 +111,25 @@ function ChartLayout({
 	// A bar chart over groups stacks its entries in each row.
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
-	const range = useMemo(
-		() =>
+	const height = facets ? (panel.height ?? FACET_HEIGHT) : panel.height;
+	// Every panel takes the same ticks, so a panel's own tick count cannot round the
+	// shared range differently.
+	const yTicks = useMemo(() => {
+		const range =
 			facets && shareY && !pie
 				? valueRange(
 						shown.map((facet) => facet.entries),
 						stacked,
 					)
-				: undefined,
-		[facets, shareY, pie, shown, stacked],
-	);
+				: undefined;
+		if (!range) return undefined;
+		const plot = (height ?? FACET_HEIGHT) - MARGIN.top - MARGIN.bottom;
+		const count = Math.max(
+			2,
+			Math.min(MAX_TICKS, Math.floor(plot / TICK_SPACING)),
+		);
+		return roundTicks(range, count);
+	}, [facets, shareY, pie, shown, stacked, height]);
 	const blank = useMemo(
 		() => [
 			{
@@ -133,7 +144,6 @@ function ChartLayout({
 		],
 		[shownPositions],
 	);
-	const height = facets ? (panel.height ?? FACET_HEIGHT) : panel.height;
 
 	const zoomTo = (from: number, to: number) => {
 		const index = snapshots?.[start + from]?.index;
@@ -156,7 +166,8 @@ function ChartLayout({
 			title: facets ? t`${title}: ${facetTitle}` : title,
 			// A panel with every entry hidden keeps its positions, so hover and keys still work.
 			entries: facet.entries.length > 0 || pie ? facet.entries : blank,
-			yRange: facets ? range : panel.yRange,
+			yRange: facets ? undefined : panel.yRange,
+			yTicks,
 			height,
 		};
 		const readout = (
@@ -165,11 +176,7 @@ function ChartLayout({
 				positions={shownPositions}
 				unit={unit}
 				total={STACKED.has(type)}
-				maxRows={
-					facets && height !== undefined
-						? rowsThatFit(height - PLOT_TOP, STACKED.has(type))
-						: undefined
-				}
+				room={facets ? (height ?? FACET_HEIGHT) - MARGIN.top : undefined}
 			/>
 		);
 		return pie ? (
@@ -195,7 +202,12 @@ function ChartLayout({
 	};
 
 	return (
-		<div className={cn("flex flex-col gap-2", pie && "flex-row items-center")}>
+		<div
+			className={cn(
+				"flex flex-col gap-2",
+				pie && !facets && "flex-row items-center",
+			)}
+		>
 			{(snapshots || (facets && !pie)) && (
 				<div className="flex items-center justify-end gap-3 empty:hidden">
 					{facets && !pie && <ChartShareYAxis />}

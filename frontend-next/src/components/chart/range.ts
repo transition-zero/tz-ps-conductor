@@ -7,9 +7,8 @@ export const STACKED: ReadonlySet<ChartType> = new Set([
 ]);
 
 /**
- * The value range over the given panels, holding zero: from the lowest stack below
- * zero to the highest above it when `stacked`, else from the lowest value to the
- * highest. Undefined when every value is zero.
+ * Stacked: from the lowest stack below zero to the highest above it; otherwise from the
+ * lowest value to the highest. Undefined when every value is zero.
  */
 export function valueRange(
 	panels: readonly (readonly ChartEntry[])[],
@@ -38,4 +37,47 @@ export function valueRange(
 		}
 	}
 	return low === high ? undefined : [low, high];
+}
+
+// The nearest of 1, 2 and 5 times a power of ten, as D3's ticks choose.
+function tickStep(span: number, count: number) {
+	const raw = span / count;
+	const power = 10 ** Math.floor(Math.log10(raw));
+	const ratio = raw / power;
+	const factor =
+		ratio >= Math.sqrt(50)
+			? 10
+			: ratio >= Math.sqrt(10)
+				? 5
+				: ratio >= Math.sqrt(2)
+					? 2
+					: 1;
+	return power * factor;
+}
+
+/** Round ticks in about `count` steps whose first and last hold `range`. */
+export function roundTicks(
+	[low, high]: readonly [number, number],
+	count: number,
+): number[] {
+	// Counting in steps by the inverse of a step under one keeps 1.3 / 0.1 from
+	// rounding up to 14.
+	const steps = (value: number, step: number) =>
+		step < 1 ? value * Math.round(1 / step) : value / step;
+	const at = (index: number, step: number) =>
+		step < 1 ? index / Math.round(1 / step) : index * step;
+	const ends = (step: number) =>
+		[Math.floor(steps(low, step)), Math.ceil(steps(high, step))] as const;
+	// Widening to the step can call for a larger step; a few rounds settle it.
+	let step = tickStep(high - low, count);
+	for (let round = 0; round < 10; round++) {
+		const [first, last] = ends(step);
+		const next = tickStep(at(last, step) - at(first, step), count);
+		if (next === step) break;
+		step = next;
+	}
+	const [first, last] = ends(step);
+	return Array.from({ length: last - first + 1 }, (_, index) =>
+		at(first + index, step),
+	);
 }

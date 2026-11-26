@@ -400,6 +400,32 @@ test("a pie with no entries draws without throwing", () => {
 	expect(screen.getByRole("img", { name: "Dispatch" })).toBeVisible();
 });
 
+test("a given y range is drawn as given", () => {
+	// Act
+	const { container } = renderPanel({ type: "line", yRange: [103, 209] });
+
+	// Assert
+	const values = tickTexts(container)
+		.map(Number)
+		.filter((value) => value > 0);
+	expect(Math.min(...values)).toBeGreaterThanOrEqual(103);
+	expect(Math.max(...values)).toBeLessThanOrEqual(209);
+});
+
+test("given y ticks fix the value axis from the first to the last", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "line",
+		height: 180,
+		yTicks: [0, 2000, 4000, 6000, 8000, 10_000],
+	});
+
+	// Assert
+	expect(tickTexts(container)).toEqual(
+		expect.arrayContaining(["0", "2k", "4k", "6k", "8k", "10k"]),
+	);
+});
+
 test("adjacent ticks print apart", () => {
 	// Act
 	const { container } = renderPanel({ type: "line", yRange: [1000, 1020] });

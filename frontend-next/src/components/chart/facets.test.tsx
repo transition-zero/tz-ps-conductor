@@ -185,6 +185,58 @@ test("bars over groups share a range that holds each row's stack", () => {
 	expect(top).toBeGreaterThanOrEqual(13);
 });
 
+test("bar facets with different label widths share one value axis", () => {
+	// Arrange
+	const groups = { kind: "groups", names: ["A", "B"] } as const;
+	const north: ChartEntry = { ...GAS, values: [5230, 0], negative: [0, -1430] };
+	const south: ChartEntry = { ...GAS, values: [1, 0], negative: [0, -1] };
+
+	// Act
+	renderFacets({
+		type: "bar",
+		width: 350,
+		positions: groups,
+		entries: [GAS],
+		facets: {
+			panels: [
+				{ title: "North", entries: [north] },
+				{ title: "South", entries: [south] },
+			],
+			total: 2,
+		},
+	});
+
+	// Assert
+	const axis = (title: string) =>
+		[...panel(title).querySelectorAll('[data-ts-key^="x-tick-label"]')].map(
+			(text) => text.textContent,
+		);
+	expect(axis("North").length).toBeGreaterThan(1);
+	expect(axis("South")).toEqual(axis("North"));
+});
+
+test("a bar panel with every entry hidden prints no totals", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const groups = { kind: "groups", names: ["A", "B"] } as const;
+	const gas: ChartEntry = { ...GAS, values: [5230, 100], negative: [0, 0] };
+	renderFacets({
+		type: "bar",
+		positions: groups,
+		entries: [gas, WIND],
+		facets: { panels: [{ title: "North", entries: [gas] }], total: 1 },
+	});
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Gas" }));
+
+	// Assert
+	const labels = [...panel("North").querySelectorAll("text")].filter(
+		(text) => !text.getAttribute("data-ts-key")?.includes("tick-label"),
+	);
+	expect(labels.map((text) => text.textContent)).not.toContain("0");
+});
+
 test("a panel whose entries are all hidden still hovers and takes the arrow keys", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -235,8 +287,8 @@ test("a readout in a panel lists only the rows that fit, then Total and how many
 
 	// Assert
 	const readout = screen.getByRole("status");
-	expect(within(readout).getAllByRole("listitem")).toHaveLength(1);
-	expect(within(readout).getByText("+ 11 more")).toBeInTheDocument();
+	expect(within(readout).getAllByRole("listitem")).toHaveLength(2);
+	expect(within(readout).getByText("+ 10 more")).toBeInTheDocument();
 	expect(within(readout).getByText("Total")).toBeInTheDocument();
 });
 

@@ -11,30 +11,19 @@ const TOTAL_ROW = 29;
 const TRAILING_LINE = 22;
 const ROW = 20;
 
-/** How many rows a readout can list and stay within `height` pixels, at least one. */
-export const rowsThatFit = (height: number, total: boolean) =>
-	Math.max(
-		1,
-		Math.min(
-			MAX_ROWS,
-			Math.floor(
-				(height - CARD - (total ? TOTAL_ROW : 0) - 2 * TRAILING_LINE) / ROW,
-			),
-		),
-	);
-
 export function ChartReadout({
 	entries,
 	positions,
 	unit,
 	total,
-	maxRows = MAX_ROWS,
+	room,
 }: {
 	entries: readonly ChartEntry[];
 	positions: ChartPositions;
 	unit: string | null;
 	total: boolean;
-	maxRows?: number;
+	/** The height in pixels the card must keep within. */
+	room?: number;
 }) {
 	const { t, i18n } = useLingui();
 	const hovered = useChartStore((state) => state.hovered);
@@ -55,8 +44,24 @@ export function ChartReadout({
 		}))
 		.filter((row) => row.value !== 0)
 		.sort((left, right) => right.value - left.value);
-	const more = rows.length - maxRows;
 	const atZero = entries.length - rows.length;
+	const rowsFor = (lines: number) =>
+		room === undefined
+			? MAX_ROWS
+			: Math.floor(
+					(room - CARD - (total ? TOTAL_ROW : 0) - lines * TRAILING_LINE) / ROW,
+				);
+	const trailing = atZero > 0 ? 1 : 0;
+	const maxRows = Math.max(
+		1,
+		Math.min(
+			MAX_ROWS,
+			rows.length > rowsFor(trailing)
+				? rowsFor(trailing + 1)
+				: rowsFor(trailing),
+		),
+	);
+	const more = rows.length - maxRows;
 	const sum = rows.reduce((sum, row) => sum + row.value, 0);
 
 	return (

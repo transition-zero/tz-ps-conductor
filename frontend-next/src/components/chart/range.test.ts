@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { valueRange } from "@/components/chart/range";
+import { roundTicks, valueRange } from "@/components/chart/range";
 import type { ChartEntry } from "@/components/chart/types";
 
 const entry = (values: number[], negative: number[]): ChartEntry => ({
@@ -49,3 +49,23 @@ test("values all at zero give no range", () => {
 	// Assert
 	expect(range).toBeUndefined();
 });
+
+test.each([
+	[[0, 6047], 2, [0, 5000, 10_000]],
+	[[-1430, 5230], 4, [-2000, 0, 2000, 4000, 6000]],
+	[[0, 1.3], 3, [0, 0.5, 1, 1.5]],
+	[
+		[0, 1.3],
+		13,
+		[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3],
+	],
+] as const)(
+	"%j in about %d steps is ticked %j, ending on both ends",
+	(range, count, ticks) => {
+		// Act
+		const rounded = roundTicks(range, count);
+
+		// Assert
+		expect(rounded).toEqual(ticks);
+	},
+);
