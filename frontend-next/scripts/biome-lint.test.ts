@@ -33,6 +33,8 @@ const PLUGIN = {
 	logical:
 		"Use logical classes: ms-, me-, ps-, pe-, start-, end-, text-start, rounded-s.",
 	intl: "Format through i18n.number() and i18n.date() from useLingui(), which use the active locale.",
+	charts:
+		"Only the chart renderer, renderer-tanstack.tsx and its definitions, imports the charting library and D3.",
 };
 
 const roots: string[] = [];
@@ -232,6 +234,42 @@ test.each([
 test("importing lucide-react in src/ui/icons.tsx passes", () => {
 	// Act
 	const categories = lint("src/ui/icons.tsx", LUCIDE);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
+test.each([
+	["src/components/chart/chart-panel.tsx", `export * from "@tanstack/charts";`],
+	["src/features/x.tsx", `export * from "@tanstack/charts/react";`],
+	[
+		"src/components/chart/x.test.tsx",
+		`export * from "@tanstack/charts/polar";`,
+	],
+	[
+		"src/components/chart/renderer-tanstack.test.tsx",
+		`export * from "@tanstack/charts";`,
+	],
+	["src/features/x.tsx", `export * from "d3-zoom";`],
+	["src/features/x.tsx", `export * from "d3";`],
+	["src/features/x.tsx", `export const x = () => import("@tanstack/charts");`],
+])("importing the charting library in %s fails", (file, source) => {
+	// Act
+	const categories = lint(file, source);
+
+	// Assert
+	expect(categories).toEqual([PLUGIN.charts]);
+});
+
+test.each([
+	"src/components/chart/renderer-tanstack.tsx",
+	"src/components/chart/renderer-tanstack-definitions.ts",
+])("importing the charting library in %s passes", (file) => {
+	// Act
+	const categories = lint(
+		file,
+		`import { barY } from "@tanstack/charts";\nimport { scaleLinear } from "d3-scale";\nexport const Fixture = [barY, scaleLinear];`,
+	);
 
 	// Assert
 	expect(categories).toEqual([]);

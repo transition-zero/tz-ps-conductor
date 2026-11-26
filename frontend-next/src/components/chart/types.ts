@@ -1,0 +1,96 @@
+import type { ReactNode } from "react";
+
+export type ChartType =
+	| "column"
+	| "stacked-column"
+	| "bar"
+	| "line"
+	| "area"
+	| "stacked-area"
+	| "stacked-line"
+	| "pie";
+
+/** One legend entry; its `label` is its identity, unique across the chart's entries and facets. `values` holds what is at or above zero, `negative` what is below it. */
+export interface ChartEntry {
+	label: string;
+	colour: string;
+	values: readonly number[];
+	negative: readonly number[];
+}
+
+export type ChartPositions =
+	| {
+			kind: "time";
+			snapshots: readonly { index: number; label: string }[];
+	  }
+	| { kind: "groups"; names: readonly string[] };
+
+/** Indexes are into the whole period. */
+export interface ChartWindow {
+	offset: number;
+	length: number;
+}
+
+/** `title` is its identity, unique across the chart's facets. */
+export interface ChartFacet {
+	title: string;
+	entries: readonly ChartEntry[];
+}
+
+export interface PlotRect {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+interface PanelProps {
+	type: ChartType;
+	title: string;
+	entries: readonly ChartEntry[];
+	positions: ChartPositions;
+	unit: string | null;
+	yRange?: readonly [number, number];
+	width?: number;
+	height?: number;
+	/**
+	 * Hands back the plot's rectangle, in pixels from the panel's own top left; called
+	 * again only when the rectangle changes.
+	 */
+	onPlot?: (plot: PlotRect) => void;
+}
+
+export interface ChartProps extends PanelProps {
+	/**
+	 * Every snapshot's label over the whole period, which the time window indexes.
+	 * Left out, each time position labels the snapshot it starts; with bucketed
+	 * positions the snapshots between them get no label, which hides the date
+	 * controls.
+	 */
+	period?: readonly string[];
+	/** The overview strip's silhouette: any number of values, stretched over the whole period. */
+	silhouette?: readonly number[];
+	onWindowChange?: (window: ChartWindow | null) => void;
+	/**
+	 * Splits the chart into one panel per facet group, all on the chart's positions,
+	 * each filling its grid cell and `height` tall (180 by default). `entries` is then
+	 * only the legend's, `silhouette` should be the total across panels, `width` and
+	 * `yRange` are ignored, and `onPlot` reports the first panel's plot. `total`
+	 * counts every facet, drawn or not.
+	 */
+	facets?: { panels: readonly ChartFacet[]; total: number };
+}
+
+export interface ChartPanelProps extends PanelProps {
+	/**
+	 * Fixes the value axis to these ticks, from the first to the last; `yRange` is then
+	 * ignored.
+	 */
+	yTicks?: readonly number[];
+	/** Pixels a bar chart over groups leaves for its totals, left of zero and right. */
+	labelRoom?: readonly [number, number];
+	/** The position under the pointer or chosen by key, as an index into `positions`. */
+	hovered?: number | null;
+	onHover?: (position: number | null) => void;
+	readout?: ReactNode;
+}
