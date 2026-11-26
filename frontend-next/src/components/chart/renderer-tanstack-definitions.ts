@@ -461,8 +461,8 @@ function referenceRows({ entries }: PanelInput) {
 	);
 }
 
-// A value with no value either side draws no line, so it takes a dot once the line's own
-// dots are off.
+// A value with no value either side draws no line, so it takes a dot where its line
+// draws none.
 function isolatedPoints<
 	T extends { position: number; series: string; colour: string },
 >(rows: readonly T[], yOf: (row: T) => number) {
@@ -546,6 +546,12 @@ export function lineDefinition(input: PanelInput) {
 				input.labels.length > MAX_DOTS
 					? isolatedPoints(rows, (row) => row.value)
 					: [],
+			),
+			// A focus point at every position, so a pointer over a gap hovers the gap, not
+			// the value beside it.
+			lineY(
+				positionsOf(input).map((position) => ({ position, anchor: 0 })),
+				{ x: "position", y: "anchor", stroke: "transparent", strokeWidth: 0 },
 			),
 			crosshair({ y: false }),
 		],

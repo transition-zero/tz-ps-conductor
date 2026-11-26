@@ -201,7 +201,15 @@ function ChartLayout({
 				: entries,
 		[pie, snapshots, entries, start, end],
 	);
-	const hoveredPosition = hovered === null ? null : start + hovered;
+	const shownCount =
+		shownPositions.kind === "time"
+			? shownPositions.snapshots.length
+			: shownPositions.names.length;
+	// Positions replaced under the hover can leave it past the last one. The panels then
+	// clear their cursor, which clears the hover in the store.
+	const shownHovered =
+		hovered !== null && hovered < shownCount ? hovered : null;
+	const hoveredPosition = shownHovered === null ? null : start + shownHovered;
 	const reported = useRef<number | null>(null);
 	const latestOnHover = useRef(onHover);
 	useEffect(() => {
@@ -213,8 +221,9 @@ function ChartLayout({
 	useEffect(
 		() => () => {
 			if (reported.current !== null) latestOnHover.current?.(null);
+			hover(null);
 		},
-		[],
+		[hover],
 	);
 	// A bar chart over groups stacks its entries in each row.
 	const stacked =
@@ -352,7 +361,7 @@ function ChartLayout({
 			<ChartZoom
 				{...props}
 				positions={shownTime}
-				hovered={hovered}
+				hovered={shownHovered}
 				onHover={hovers[index]}
 				readout={readout}
 				onZoom={zoomTo}
@@ -361,7 +370,7 @@ function ChartLayout({
 		) : (
 			<ChartPanel
 				{...props}
-				hovered={hovered}
+				hovered={shownHovered}
 				onHover={hovers[index]}
 				readout={readout}
 			/>

@@ -18,6 +18,8 @@ import {
 	WIDTH,
 } from "@/components/chart/testing";
 import {
+	act,
+	fireEvent,
 	renderWithQuery as render,
 	screen,
 	userEvent,
@@ -135,6 +137,39 @@ test("a value that is not a number leaves the shared y-axis whole", () => {
 	expect(
 		[...south.querySelectorAll("text")].map((text) => text.textContent),
 	).toContain("400");
+});
+
+test("a value whose part below zero is not a number leaves the shared y-axis alone", () => {
+	// Act
+	renderLine({
+		entries: [LOAD, SAVED],
+		facets: {
+			panels: [
+				{ title: "North", entries: [{ ...LOAD, band: undefined }] },
+				{
+					title: "South",
+					entries: [
+						{
+							...SAVED,
+							values: SAVED.values.map((value, index) =>
+								index === 0 ? 1_000_000 : value,
+							),
+							negative: SAVED.values.map((_, index) =>
+								index === 0 ? Number.NaN : 0,
+							),
+						},
+					],
+				},
+			],
+			total: 2,
+		},
+	});
+
+	// Assert
+	const south = screen.getByRole("img", { name: "Dispatch: South" });
+	expect(
+		[...south.querySelectorAll("text")].map((text) => text.textContent),
+	).not.toContain("1M");
 });
 
 test("a band follows the time window", () => {
@@ -627,6 +662,103 @@ test("a chart that unmounts under a shared store leaves no hover for the next on
 	// Assert
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(onHover).not.toHaveBeenCalledWith(1);
+});
+
+test("a hover set on the store leaves with the chart that unmounts", () => {
+	// Arrange
+	const store = createChartStore();
+	stubPlotRect(WIDTH, HEIGHT);
+	const { rerender } = render(
+		<ChartStoreContext value={store}>
+			<Chart
+				type="line"
+				title="Dispatch"
+				entries={[LOAD]}
+				positions={HOURS}
+				unit="MW"
+				width={WIDTH}
+				height={HEIGHT}
+			/>
+		</ChartStoreContext>,
+	);
+	act(() => store.getState().hover(5));
+
+	// Act
+	rerender(<ChartStoreContext value={store}>{null}</ChartStoreContext>);
+
+	// Assert
+	expect(store.getState().hovered).toBeNull();
+});
+
+test("positions that shrink under the hover clear it", async () => {
+	// Arrange
+	const onHover = vi.fn<(position: number | null) => void>();
+	const props = {
+		type: "line" as const,
+		title: "Dispatch",
+		entries: [LOAD],
+		unit: "MW",
+		width: WIDTH,
+		height: HEIGHT,
+		onHover,
+	};
+	const store = createChartStore();
+	stubPlotRect(WIDTH, HEIGHT);
+	const { rerender } = render(
+		<ChartStoreContext value={store}>
+			<Chart {...props} positions={HOURS} />
+		</ChartStoreContext>,
+	);
+	plot().focus();
+	await userEvent.keyboard(`{ArrowRight>${COUNT - 1}/}`);
+	expect(onHover).toHaveBeenLastCalledWith(COUNT - 1);
+
+	// Act
+	rerender(
+		<ChartStoreContext value={store}>
+			<Chart
+				{...props}
+				entries={[{ ...LOAD, values: [10, 10], band: undefined }]}
+				positions={{ kind: "time", snapshots: HOURS.snapshots.slice(0, 2) }}
+			/>
+		</ChartStoreContext>,
+	);
+
+	// Assert
+	expect(store.getState().hovered).toBeNull();
+	expect(onHover).toHaveBeenLastCalledWith(null);
+	expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});
+
+test("a pointer over a gap hovers the gap, and the readout leaves the missing value out", () => {
+	// Arrange
+	let rect: PlotRect | undefined;
+	const onHover = vi.fn<(position: number | null) => void>();
+	renderLine({
+		entries: [
+			{
+				...SAVED,
+				values: SAVED.values.map((value, index) =>
+					index === 10 ? Number.NaN : value,
+				),
+			},
+		],
+		onHover,
+		onPlot: (next) => {
+			rect = next;
+		},
+	});
+	const at = (position: number) =>
+		(rect?.x ?? 0) + ((rect?.width ?? 0) * position) / (COUNT - 1);
+
+	// Act
+	fireEvent.pointerMove(plot(), { clientX: at(10), clientY: 120 });
+
+	// Assert
+	expect(onHover).toHaveBeenLastCalledWith(10);
+	expect(within(screen.getByRole("status")).queryAllByRole("listitem")).toEqual(
+		[],
+	);
 });
 
 test("readout values stand in for an entry's values and its part below zero", async () => {

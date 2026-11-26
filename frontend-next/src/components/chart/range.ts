@@ -9,7 +9,6 @@ export const STACKED: ReadonlySet<ChartType> = new Set([
 const finite = (value: number | undefined) =>
 	value !== undefined && Number.isFinite(value) ? value : 0;
 
-/** The sum of the finite values: what a pie's slice, its total and the legend's share count. */
 export const finiteSum = (values: readonly number[]) =>
 	values.reduce((total, value) => total + finite(value), 0);
 
@@ -35,21 +34,23 @@ export function valueRange(
 			let below = 0;
 			let above = 0;
 			for (const entry of entries) {
-				const up = finite(entry.values[position]);
-				const down = finite(entry.negative[position]);
 				if (stacked) {
-					above += up;
-					below += down;
+					above += finite(entry.values[position]);
+					below += finite(entry.negative[position]);
 				} else {
+					// The line draws the net value, and leaves a gap where it is not finite.
+					const net = finite(
+						(entry.values[position] ?? 0) + (entry.negative[position] ?? 0),
+					);
 					above = Math.max(
 						above,
-						up + down,
+						net,
 						banded ? finite(entry.band?.upper[position]) : above,
 						banded ? finite(entry.reference?.[position]) : above,
 					);
 					below = Math.min(
 						below,
-						up + down,
+						net,
 						banded ? finite(entry.band?.lower[position]) : below,
 						banded ? finite(entry.reference?.[position]) : below,
 					);

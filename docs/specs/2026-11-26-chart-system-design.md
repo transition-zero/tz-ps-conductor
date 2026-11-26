@@ -29,7 +29,7 @@ Added for the series chart:
 
 - **`band`** on an entry: a line chart shades each position from its lower to its upper value behind the line, and counts both in the value axis. A position with no band either side draws as a rule from lower to upper.
 - **`dashed`** on an entry: a line chart draws its line dashed, under the solid lines, and its legend swatch as a dash.
-- **A value that is not finite** leaves a gap in a line and no readout row; a value with none either side draws as a dot.
+- **A value that is not finite** leaves a gap in a line and no readout row; a value with none either side draws as a dot, and a pointer over a gap hovers the gap.
 - **`id`** on an entry: its identity in place of its label, so a hidden entry stays hidden when its label changes.
 - **`reference`** on an entry: a line chart draws these values dashed in the entry's colour under its line, a lone value as a dot, as part of the entry, with no legend entry or readout row of its own.
 - **`readoutValues`** on an entry: the net value the readout gives in place of its values and negative part, so a line may reach further than the readout reports.
