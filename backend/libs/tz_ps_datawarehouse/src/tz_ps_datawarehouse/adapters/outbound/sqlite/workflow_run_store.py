@@ -157,8 +157,11 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
 
     def record_saved_step_output(self, saved: SavedStepOutput) -> None:
         with self._engine.begin() as connection:
-            _get_run(connection, saved.workflow_run_id)
-            connection.execute(STATEMENTS.build_save_upsert(saved))
+            written = connection.execute(STATEMENTS.build_save_upsert(saved)).rowcount
+        if not written:
+            # Nothing written is either a run the store does not hold or a replay of the save.
+            with self._engine.connect() as connection:
+                _get_run(connection, saved.workflow_run_id)
         logger.info(
             "workflow run %r saved the output of %r as %r",
             saved.workflow_run_id,

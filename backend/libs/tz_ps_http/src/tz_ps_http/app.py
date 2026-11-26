@@ -75,6 +75,7 @@ from tz_ps_conductor import (
     InvalidComponentAttributesError,
     LastVersionError,
     MalformedSeriesChangeError,
+    MapNotSupportedError,
     NetworkNotFoundError,
     ProjectMismatchError,
     ProjectNotFoundError,
@@ -109,6 +110,7 @@ from tz_ps_conductor.telemetry import (
     start_telemetry,
     stop_telemetry,
 )
+from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
     BatchRefusedError,
@@ -121,6 +123,7 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
+from tz_ps_http.mcp import McpEncodingMiddleware, build_mcp_app, log_unserved_mcp
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
     PROBLEM_JSON,
@@ -574,6 +577,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
+    MapNotSupportedError: Problem(422, "map-not-supported", "Network has no map"),
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, a curve it cannot build a model from, or a
     # required reference naming nothing. Reported per value, so all share one type.
@@ -788,6 +792,7 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         _write_the_demo_project()
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
+        log_unserved_mcp(get_config(HttpServerConfig).host)
         # Also what registers the frameworks: discovering a solver imports its
         # framework package, so a create-component request cannot arrive before the
         # vocabulary exists.
@@ -840,7 +845,7 @@ _GZIP_LEVEL = 1
 level 9."""
 
 
-def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
+def build_app(*, allowed_origins: Sequence[str] = (), serves_mcp: bool = False) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
     is built at import, before ``tz-ps-conductor serve`` has put its flags in place."""
     app = FastAPI(
@@ -872,7 +877,25 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
+    app.state.serves_mcp = serves_mcp
+    if serves_mcp:
+        _add_mcp(app)
     return app
+
+
+def _add_mcp(app: FastAPI) -> None:
+    mcp = build_mcp_app()
+    app.router.routes.extend(mcp.routes)
+    # Added last so it runs first, before GZip sees the request's Accept-Encoding.
+    app.add_middleware(McpEncodingMiddleware)
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def run_lifespan(app: FastAPI) -> AsyncIterator[Any]:
+        async with inner(app) as state, mcp.run():
+            yield state
+
+    app.router.lifespan_context = run_lifespan
 
 
 def _set_openapi_description(app: FastAPI) -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
@@ -8,6 +9,7 @@ from typing import Annotated, Any
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     JsonValue,
@@ -42,6 +44,7 @@ from tz_ps_models import (
     RunLogLine,
     RunWarning,
     SeriesSupport,
+    SolveOptionGroup,
     StepStatus,
     StorableText,
     TypeGlyph,
@@ -57,6 +60,7 @@ from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
@@ -656,6 +660,96 @@ class ComponentPage(BaseModel):
     ] = None
 
 
+def _as_finite_or_none(value: object) -> float | None:
+    held = normalise_metadata_value(value)
+    if isinstance(held, bool | str):
+        return None
+    try:
+        number = float(held)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _as_text_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+MapNumbers = list[Annotated[float | None, BeforeValidator(_as_finite_or_none)]]
+MapTexts = list[Annotated[str | None, BeforeValidator(_as_text_or_none)]]
+
+
+class MapBuses(BaseModel):
+    name: list[str]
+    x: MapNumbers
+    y: MapNumbers
+    carrier: MapTexts
+    v_nom: MapNumbers
+
+
+class MapLines(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    s_nom: MapNumbers
+    length: MapNumbers
+
+
+class MapTransformers(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    s_nom: MapNumbers
+
+
+class MapLinks(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    carrier: MapTexts
+    p_nom: MapNumbers
+    ports: dict[str, MapTexts]
+
+
+class MapUnits(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    carrier: MapTexts
+    p_nom: MapNumbers
+
+
+class MapLoads(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    p_set: MapNumbers
+
+
+class MapStores(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    carrier: MapTexts
+    e_nom: MapNumbers
+
+
+class MapCarriers(BaseModel):
+    name: list[str]
+    color: MapTexts
+    nice_name: MapTexts
+
+
+class NetworkMap(BaseModel):
+    version_id: str
+    buses: MapBuses
+    lines: MapLines
+    transformers: MapTransformers
+    links: MapLinks
+    generators: MapUnits
+    loads: MapLoads
+    storage_units: MapUnits
+    stores: MapStores
+    carriers: MapCarriers
+
+
 class WriteWarning(BaseModel):
     type: str
     location: str
@@ -772,6 +866,7 @@ class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
+    mcp_server: Capability
 
 
 class NewerRelease(BaseModel):
@@ -822,6 +917,7 @@ class StandardTypePage(BaseModel):
 
 class SolveOption(ModelSolveOption):
     description: OptInDescription = None  # type: ignore[assignment]
+    group: SolveOptionGroup
 
 
 class SolveOptionPage(BaseModel):

@@ -15,8 +15,10 @@ from tz_ps_models.component import (
     TypeVisibility,
 )
 from tz_ps_models.component_selection import (
+    ColumnSelection,
     ComponentKeyPage,
     ComponentSelection,
+    TypeColumns,
     normalise_name_for_search,
 )
 from tz_ps_models.config import Config
@@ -93,6 +95,7 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
+from tz_ps_models.map_description import MapDescription
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -105,6 +108,7 @@ from tz_ps_models.network import (
     NetworkSummary,
     NetworkSummaryPage,
     NetworkVersion,
+    build_column_document,
     build_component_page_document,
     build_document_with_constraints,
     build_results_only_document,
@@ -232,6 +236,7 @@ from tz_ps_models.snapshot_weightings import PartYearInvestment
 from tz_ps_models.solve_options import (
     SolveOption,
     SolveOptionCondition,
+    SolveOptionGroup,
     SolveOptions,
     SolveOptionType,
 )
@@ -258,6 +263,7 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "MapDescription",
     "ExtendedFloat",
     "FloatArray",
     "NamedModel",
@@ -280,6 +286,7 @@ __all__ = [
     "normalise_timesteps",
     "build_document_with_constraints",
     "build_document_with_derived_values",
+    "build_column_document",
     "build_component_page_document",
     "build_results_only_document",
     "document_without_results",
@@ -298,6 +305,7 @@ __all__ = [
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",
+    "ColumnSelection",
     "ComponentKeyPage",
     "ComponentSelection",
     "normalise_name_for_search",
@@ -344,6 +352,7 @@ __all__ = [
     "SolveParamFailure",
     "SolveOption",
     "SolveOptionCondition",
+    "SolveOptionGroup",
     "SolveOptions",
     "SolveOptionType",
     "MalformedParameterError",
@@ -375,6 +384,7 @@ __all__ = [
     "PortFamily",
     "StandardType",
     "ComponentTypeDisplay",
+    "TypeColumns",
     "ComponentTypeSection",
     "TypeGlyph",
     "TypeSection",

@@ -2,18 +2,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { getListRunsQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect } from "react";
+import { LastSolveDot } from "@/features/networks/last-solve-dot";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { RUN_POLL_MS } from "@/features/runs/constants";
-import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
 import { isInFlight, refreshAfterRun } from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
-import { cn } from "@/lib/utils";
-
-const DOT = {
-	...RUN_STATUS_DOT,
-	invalid: "bg-destructive",
-	infeasible: "bg-warning",
-};
 
 export function LastSolve({ network }: { network: NetworkSummary }) {
 	const queryClient = useQueryClient();
@@ -46,10 +39,7 @@ export function LastSolve({ network }: { network: NetworkSummary }) {
 		return <span className="text-foreground-faint">{words.not_run}</span>;
 	return (
 		<span className="inline-flex items-center gap-2 text-foreground-secondary">
-			<span
-				aria-hidden
-				className={cn("size-2 shrink-0 rounded-full", DOT[shown])}
-			/>
+			<LastSolveDot status={shown} />
 			{words[shown]}
 		</span>
 	);

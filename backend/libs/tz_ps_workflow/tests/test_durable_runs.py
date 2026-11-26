@@ -26,7 +26,11 @@ from tz_ps_models import (
 from tz_ps_ports import InProcessStepRecorder, StepNotRecordedError
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_workflow import (
+    LoopBody,
+    LoopInput,
     NotGeneratedCodeError,
+    Output,
+    Previous,
     StoredModuleNotFoundError,
     Var,
     Workflow,
@@ -103,6 +107,14 @@ def wait_for_release(value: float, path: str) -> float:
 async def halve_later(value: float, path: str) -> float:
     _count(path, "halve_later")
     return value / 2.0
+
+
+@step(name="counted.double_after_release_at", version=1)
+def double_after_release_at(value: float, path: str, wait_at: float) -> float:
+    if value == wait_at:
+        wait_for_release(value, path)
+    _count(path, "double_after_release_at")
+    return value * 2.0
 """
 
 
@@ -537,6 +549,51 @@ def test_a_run_that_the_runtime_stops_in_a_recorded_step_continues_after_the_run
     finished = get_finished_run(run)
     assert finished.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert list_step_keys_and_statuses(finished) == [("wait", StepStatus.SUCCEEDED)]
+
+
+def test_a_loop_test_that_the_runtime_stops_in_pass_3_reads_pass_2_from_its_record_after_it_starts(
+    counted: types.ModuleType, quick_take_over: float, tmp_path: Path
+) -> None:
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    level = Output("level")
+    body = (
+        LoopBody()
+        .add_step(
+            "level", counted.double_after_release_at, LoopInput(), path=Var("path"), wait_at=4.0
+        )
+        .set_finished_when(level - Previous(level) >= Var("gap"), value=level)
+    )
+    workflow = (
+        Workflow("counted")
+        .add_variable("start", float)
+        .add_variable("path", str)
+        .add_variable("gap", float)
+        .add_step("first", counted.add_one, Var("start"), path=Var("path"))
+        .add_loop_until("level-loop", body=body, max_passes=5)
+    )
+    run = workflow.run(project=RUN_PROJECT, start=0.0, path=str(calls), gap=3.0)
+    _wait_until(Path(f"{calls}.started").exists)
+    stop_runner()
+    Path(f"{calls}.released").touch()
+
+    # Act
+    get_runner()
+
+    # Assert
+    finished = get_finished_run(run)
+    assert finished.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert list_step_keys_and_statuses(finished) == [
+        ("first", StepStatus.SUCCEEDED),
+        ("level-loop", StepStatus.SUCCEEDED),
+        ("level-loop/1/level", StepStatus.SUCCEEDED),
+        ("level-loop/2/level", StepStatus.SUCCEEDED),
+        ("level-loop/3/level", StepStatus.SUCCEEDED),
+    ]
+    assert finished.get_step_output("level-loop/3/level") == 8.0
+    called = _read_calls(calls)
+    assert called.count("add_one") == 2
+    assert called.count("double_after_release_at") <= 4
 
 
 class _NotRecordingRecorder(InProcessStepRecorder):

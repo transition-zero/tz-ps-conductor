@@ -73,8 +73,8 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
         set_run_end(run_id)
         raise
     outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
-    previews = StepPreviews(run_id, get_object_store())
     contents = RunContents(graph, values, run_params, outputs)
+    previews = StepPreviews(run_id, get_object_store())
     return WorkflowRun(run_id, store, previews, lambda: contents, ended)
 
 

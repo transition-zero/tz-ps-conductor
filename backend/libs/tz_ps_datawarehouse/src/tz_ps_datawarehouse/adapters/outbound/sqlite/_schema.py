@@ -42,9 +42,11 @@ RUNS = Table(
     Column("input_framework", String, nullable=True),
     Column("input_topology_key", String, nullable=True),
     Column("input_series_key", String, nullable=True),
+    Column("input_run_values_key", String, nullable=True),
     Column("target_kind", String, nullable=False),
     Column("target_topology_key", String, nullable=True),
     Column("target_series_key", String, nullable=True),
+    Column("target_run_values_key", String, nullable=True),
     Column("solve_params_json", Text, nullable=False),
     # A run stored before methods ran its framework's default method; revision 0017 says
     # which.
@@ -132,6 +134,7 @@ IMPORTS = Table(
     Column("staged_file", String, nullable=False),
     Column("title", String, nullable=True),
     Column("description", Text, nullable=True),
+    Column("network_description", Text, nullable=True),
     Column("status", String, nullable=False),
     Column("phase", String, nullable=True),
     Column("created_at", String, nullable=False),

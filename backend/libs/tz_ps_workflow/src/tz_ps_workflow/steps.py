@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import math
 import operator
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, Final
+from typing import Annotated, ClassVar, Final
 
 from pydantic import BaseModel, ConfigDict, JsonValue
+from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunStore
 from tz_ps_models import (
     AuthoringStep,
     ComponentModel,
@@ -22,7 +24,6 @@ from tz_ps_models import (
 from tz_ps_models.values import is_series_value
 
 from tz_ps_conductor import ComponentHandle, Network, Project
-from tz_ps_conductor.dependencies import get_workflow_run_store
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._constraints import (
     ConstraintBound,
@@ -32,12 +33,17 @@ from tz_ps_workflow._constraints import (
     get_constraint_index,
 )
 from tz_ps_workflow._engine import get_current_step
+from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
-from tz_ps_workflow._solve_handovers import build_solve_handovers, discard_solve_handover
+from tz_ps_workflow._solve_handovers import (
+    SolveHandovers,
+    build_solve_handovers,
+    discard_solve_handover,
+)
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
-from tz_ps_workflow._step_saves import SaveTarget, save_step_network
+from tz_ps_workflow._step_saves import SaveTarget, record_step_save, save_step_network
 from tz_ps_workflow.errors import (
     AttributeHasSeriesError,
     CheckFailedError,
@@ -210,6 +216,17 @@ def remove_constraint(net: Network, name: str) -> Network:
 
 
 @step(
+    name="workflow.calculate",
+    version=1,
+    label="Calculate",
+    group="Calculate",
+    description="Works out one number from an expression over a solved network.",
+)
+def calculate(net: Network, expression: Annotated[str, OneNumberOver("net")]) -> float:
+    return calculate_one_number(net, expression)
+
+
+@step(
     name="workflow.solve",
     version=1,
     label="Solve",
@@ -232,19 +249,10 @@ async def solve(
     solve_params = await asyncio.to_thread(
         build_step_solve_params, current.solve_params, net.framework_name, params or {}
     )
-    run = await asyncio.to_thread(
-        net.solve_into_handover,
-        input=handovers.input,
-        target=handovers.target,
-        params=solve_params,
-        idempotency_key=handovers.idempotency_key,
-    )
-    outcome = (await run).find_outcome()
-    # Awaiting a run returns once it has an outcome.
-    assert outcome is not None
+    run_id, outcome = await _run_solve(net, handovers, solve_params)
     try:
         result = await asyncio.to_thread(
-            _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
+            _build_solve_result, run_id, outcome, handovers.target, on_infeasible
         )
     except SolveFailedError:
         # Only a failed solve: a replay of any other error reads the target of a solve that ran.
@@ -254,6 +262,26 @@ async def solve(
         # A replay gets the same solve run through the idempotency key, so it needs no input.
         await asyncio.to_thread(discard_solve_handover, handovers.input, current.object_store)
     return result
+
+
+async def _run_solve(
+    net: Network, handovers: SolveHandovers, params: dict[str, JsonValue]
+) -> tuple[str, Outcome]:
+    submit = functools.partial(
+        net.solve_into_handover,
+        input=handovers.input,
+        params=params,
+        idempotency_key=handovers.idempotency_key,
+    )
+    try:
+        run = await asyncio.to_thread(submit, target=handovers.target)
+    except IdempotencyConflictError:
+        # A process from before a solve's target named run values submitted this step's run.
+        run = await asyncio.to_thread(submit, target=handovers.target_without_run_values)
+    outcome = (await run).find_outcome()
+    # Awaiting a run returns once it has an outcome.
+    assert outcome is not None
+    return run.run_id, outcome
 
 
 @step(
@@ -278,7 +306,26 @@ def save(
     current = get_current_step()
     authored_by = AuthoringStep(workflow_run_id=current.workflow_run_id, step_key=current.step_key)
     target = SaveTarget(as_new_version_of, as_new_network, title)
-    return save_step_network(net, target, authored_by, get_workflow_run_store())
+    saved = save_step_network(net, target, authored_by)
+    _record_the_save_of_a_step(saved, authored_by, current.workflow_run_store)
+    return saved
+
+
+def _record_the_save_of_a_step(
+    saved: NetworkRef, authored_by: AuthoringStep, store: WorkflowRunStore
+) -> None:
+    """A row that cannot be written is logged, never raised: the version is already in the
+    warehouse, and a failed step would leave that version with a save that nothing can
+    record afterwards."""
+    try:
+        record_step_save(saved, authored_by, store)
+    except Exception as error:
+        logger.warning(
+            "the workflow run %s saved %r with no recorded save: %s",
+            authored_by.workflow_run_id,
+            saved.name,
+            error,
+        )
 
 
 def _build_solve_result(

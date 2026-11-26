@@ -9,9 +9,11 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Final, cast
 
-from tz_ps_models import RecordResult, WorkflowRunStatus
+from tz_ps_datawarehouse import WorkflowRunStore
+from tz_ps_models import RecordResult, WorkflowRunState, WorkflowRunStatus
 from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
 
+from tz_ps_workflow._condition_names import ConditionNames
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
@@ -20,7 +22,11 @@ from tz_ps_workflow._step_errors import build_recordable_error
 from tz_ps_workflow._step_keys import build_pass_key, build_step_key_in_pass
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._step_previews import StepPreviews
-from tz_ps_workflow.errors import StepExitedError, StepOutsideRunError
+from tz_ps_workflow.errors import (
+    ConditionDivisionByZeroError,
+    StepExitedError,
+    StepOutsideRunError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,22 +56,30 @@ class CurrentStep:
     step_key: str
     solve_params: SolveParamsByFramework
     object_store: ObjectStore
+    workflow_run_store: WorkflowRunStore
+
+
+@dataclass(frozen=True)
+class EngineModule:
+    entry: Callable[..., object]
+    conditions: ConditionNames
 
 
 @dataclass(frozen=True)
 class EngineRun:
-    """What the engine needs to run one workflow run: ``entry`` is the generated module's
-    entry function, and ``values`` are the arguments it is called with."""
+    """What the engine needs to run one workflow run: ``values`` are the arguments that the
+    module's entry function is called with."""
 
     run_id: str
     recorder: StepRecorder
     report: RunReport
     outputs: StepOutputs
     previews: StepPreviews
-    entry: Callable[..., object]
+    module: EngineModule
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     object_store: ObjectStore
+    workflow_run_store: WorkflowRunStore
 
 
 @dataclass(frozen=True)
@@ -75,8 +89,10 @@ class _ActiveRun:
     report: RunReport
     outputs: StepOutputs
     previews: StepPreviews
+    conditions: ConditionNames
     solve_params: SolveParamsByFramework
     object_store: ObjectStore
+    workflow_run_store: WorkflowRunStore
     loop: asyncio.AbstractEventLoop
 
     def run_step_from_module(self, invocation: StepInvocation, step_key: str) -> object:
@@ -88,7 +104,15 @@ class _ActiveRun:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
         shows a long step as running."""
         await self._validate_not_cancelled(step_key)
-        _CURRENT_STEP.set(CurrentStep(self.run_id, step_key, self.solve_params, self.object_store))
+        _CURRENT_STEP.set(
+            CurrentStep(
+                self.run_id,
+                step_key,
+                self.solve_params,
+                self.object_store,
+                self.workflow_run_store,
+            )
+        )
         write_steps = self._build_step_writer(invocation.definition)
         self.report.record_step_started(step_key)
         try:
@@ -110,7 +134,7 @@ class _ActiveRun:
         self._record_step_ended(step_key, output)
         await asyncio.to_thread(self._write_preview, step_key, output)
         await write_steps()
-        return output
+        return self.outputs.normalise_output(step_key, output)
 
     async def _validate_not_cancelled(self, step_key: str) -> None:
         """A step that runs when the cancel comes, such as a solve, runs to its end and keeps
@@ -232,6 +256,7 @@ async def _write_no_steps() -> None:
 
 _ACTIVE_RUN: Final[ContextVar[_ActiveRun]] = ContextVar("tz_ps_workflow_active_run")
 _CURRENT_STEP: Final[ContextVar[CurrentStep]] = ContextVar("tz_ps_workflow_current_step")
+_MODULE_CALLER: Final = "a function of a generated module"
 # The key of the pass that the generated module runs, with its trailing "/".
 _PASS_KEY: Final[ContextVar[str]] = ContextVar("tz_ps_workflow_pass_key", default="")
 
@@ -256,6 +281,27 @@ def run_step_of_active_run(invocation: StepInvocation) -> object:
 
 def get_active_report(caller: str) -> RunReport:
     return _get_active_run(caller).report
+
+
+def get_active_outputs(caller: str) -> StepOutputs:
+    return _get_active_run(caller).outputs
+
+
+def run_module_function[T](
+    function: Callable[..., T], /, *arguments: object, **keywords: object
+) -> T:
+    """Runs a function of the active run's generated module. A division by zero in one of its
+    conditions raises ``ConditionDivisionByZeroError``, which names the condition and the
+    pass."""
+    try:
+        return function(*arguments, **keywords)
+    except ZeroDivisionError as error:
+        name = _get_active_run(_MODULE_CALLER).conditions.find_condition_name(error)
+        if name is None:
+            raise
+        place = _PASS_KEY.get().removesuffix("/")
+        message = f"{name} divides by zero" + (f" in the pass {place!r}" if place else "")
+        raise ConditionDivisionByZeroError(message) from error
 
 
 def build_step_key(step_id: str) -> str:
@@ -297,25 +343,27 @@ async def _run_entry(run: EngineRun) -> None:
         run.report,
         run.outputs,
         run.previews,
+        run.module.conditions,
         run.solve_params,
         run.object_store,
+        run.workflow_run_store,
         asyncio.get_running_loop(),
     )
     _ACTIVE_RUN.set(active)
-    status = WorkflowRunStatus.FAILED
+    state = WorkflowRunState(status=WorkflowRunStatus.FAILED)
     try:
-        status = await _run_module(run)
+        state = await _run_module(run)
     except StepNotRecordedError as error:
         # No end is recorded, so the run continues when the recorder replays it.
         logger.warning("workflow run %s stopped: %s", run.run_id, error)
         raise
     except asyncio.CancelledError:
-        status = WorkflowRunStatus.CANCELLED
+        state = WorkflowRunState(status=WorkflowRunStatus.CANCELLED)
         logger.warning("workflow run %s was cancelled", run.run_id)
     except BaseException as error:
         logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
     # Ended whatever else escapes, or an await of the run never returns.
-    recorded = await asyncio.to_thread(run.report.record_run_ended, status)
+    recorded = await asyncio.to_thread(run.report.record_run_ended, state)
     if recorded is RecordResult.APPLIED:
         await asyncio.to_thread(_discard_networks_not_kept, run)
 
@@ -330,21 +378,25 @@ def _discard_networks_not_kept(run: EngineRun) -> None:
         logger.warning("workflow run %s kept its networks: %s", run.run_id, error)
 
 
-async def _run_module(run: EngineRun) -> WorkflowRunStatus:
+async def _run_module(run: EngineRun) -> WorkflowRunState:
+    """A condition's error is the run's note, because no step's row records it."""
     try:
         await asyncio.to_thread(run.report.record_run_started)
-        await asyncio.to_thread(run.entry, **run.values)
+        await asyncio.to_thread(run_module_function, run.module.entry, **run.values)
         if await asyncio.to_thread(run.report.is_cancel_requested):
             raise RunCancelledError("the run was cancelled before its end")
     except StepNotRecordedError:
         raise
     except PassLimitReachedError as reached:
         logger.info("workflow run %s did not converge: %s", run.run_id, reached)
-        return WorkflowRunStatus.NOT_CONVERGED
+        return WorkflowRunState(status=WorkflowRunStatus.NOT_CONVERGED)
     except RunCancelledError as cancelled:
         logger.info("workflow run %s stopped: %s", run.run_id, cancelled)
-        return WorkflowRunStatus.CANCELLED
+        return WorkflowRunState(status=WorkflowRunStatus.CANCELLED)
+    except ConditionDivisionByZeroError as divided:
+        logger.warning("workflow run %s failed: %s", run.run_id, divided)
+        return WorkflowRunState(status=WorkflowRunStatus.FAILED, note=str(divided))
     except Exception as error:
         logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
-        return WorkflowRunStatus.FAILED
-    return WorkflowRunStatus.SUCCEEDED
+        return WorkflowRunState(status=WorkflowRunStatus.FAILED)
+    return WorkflowRunState(status=WorkflowRunStatus.SUCCEEDED)

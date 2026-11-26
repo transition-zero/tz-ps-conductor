@@ -62,7 +62,8 @@ def _list_keys_under(prefix: str) -> list[str]:
 
 
 def _list_handovers_under(prefix: str) -> list[str]:
-    """Each handover object, so a preview and a JSON record do not count as one."""
+    """Each object of the network itself, so a preview, a JSON record and the run values do
+    not count as a copy of it."""
     parts = ("topology.json", "series.parquet")
     return [key for key in _list_keys_under(prefix) if key.endswith(parts)]
 
@@ -90,6 +91,7 @@ def test_a_run_that_ended_keeps_the_network_of_its_solve(tmp_path: Path) -> None
 
     prefix = f"workflow-run/{run.run_id}/solve"
     assert _list_keys_under(f"{prefix}/output") == [
+        f"{prefix}/output/run_values.parquet",
         f"{prefix}/output/series.parquet",
         f"{prefix}/output/topology.json",
     ]

@@ -116,11 +116,18 @@ Out of scope, and the milestone that adds it:
 - the editor: milestone 8. It adds the steps, references and variables of this milestone;
 - an expression that gives a series or a value for each component, and an hourly series as a
   step output: milestone 6. This milestone takes one number only (decision 3);
-- the CFE steps of the 24/7 study: milestone 6;
+- the supply steps of the hourly supply study: milestone 6;
 - damping in a loop: "Later" in #817;
 - arithmetic in a condition other than `-`, `/` and `abs` (decision 6c);
 - a step that makes a network from no network, such as a file import. The rule for its
-  framework is in decision 9, and no such step exists yet.
+  framework is in decision 9, and no such step exists yet;
+- the check over the version in `Project.calculate_derived_values`. Decision 4c puts the
+  editor's check in `Network.calculate_derived_value`, which the `calculate` step and a
+  notebook call reach. An expression passed to `Project.calculate_derived_values` in
+  `derived_values=` is still calculated with no such check, so it gives `0` for a Calliope
+  input held for each label. That path serves the derived value editor, which makes the
+  same check itself before it asks for a number, and a save refuses such a derived value,
+  so no saved network reaches it. Work it with the HTTP layer that first needs it.
 
 ## Sample code
 
@@ -281,6 +288,18 @@ does not stop. Python's `not`, `and` and `or` cannot give a third value. So in a
 reads `Previous(...)`, the generator writes `Not`, `All` and `Any` as calls of three-valued
 functions (decision 6e). A division by zero in a condition fails the run with an error that
 names the test (decision 6d).
+
+`All` and `Any` take each condition as a `lambda`, and stop at the first condition that
+decides the test, as `and` and `or` do. So a guard can keep a division from running:
+
+```python
+    previous_wind_mw = current_pass.previous("wind-mw")
+    if All(
+        lambda: previous_wind_mw != 0.0,
+        lambda: abs(wind_mw_output - previous_wind_mw) / previous_wind_mw < tolerance,
+    ):
+        return Finished(solve_output.network)
+```
 
 ### A loop of a fixed number of passes
 
@@ -491,6 +510,56 @@ by zero.
 
 **Decided:** A, by @thomaschristopherking.
 
+### 4b. What `calculate` reads on a network with no successful solve: **Decided**
+
+Every edit of a network clears its results and sets its status to `not_run`. So a rule
+that reads nothing but a solved network stops a `calculate` after `update_constraint` or
+`update_component`, which is the limit decision 4 rejected option C for.
+
+- **Option A: inputs on any status.** An expression of input attributes alone is
+  calculated whatever the status. An expression that reads a measure, the objective, or an
+  attribute the solve sets is refused with `NetworkNotSolvedError`. A capacity such as
+  `Generator.p_nom` is a variable, which after a solve reads the capacity the solve chose,
+  so it counts as a result.
+- **Option B: a successful solve only.** Simpler, but it brings back the limit above.
+
+**Recommendation:** A.
+
+**Decided:** A, by @thomaschristopherking.
+
+### 4c. Which check a `calculate` and a notebook call make: **Open**
+
+Decision 1 says the step gives the number that `Project.calculate_derived_values` gives.
+The editor's check, `list_derived_value_problems`, reads the framework's lookup built with
+the network, and refuses three things that the calculation alone does not:
+
+- a Calliope input held for each label, such as `Tech.cost_flow_cap[costs=monetary]`, which
+  the evaluator reads as its registry default `0` and not as the value the network holds;
+- an input with no default that a matched component leaves unset, such as a PyPSA
+  `Generator.ramp_limit_up` that one generator holds and another does not;
+- a filter on an attribute that holds a value per timestep, such as
+  `Generator[p_max_pu > 0.5]`. `add_step` already refuses this one, because the check with
+  no network decides it.
+
+- **Option A: the same check as the editor, in `Network.calculate_derived_value`.** The
+  step, a notebook call and the editor refuse the same expression. The method no longer
+  equals `Project.calculate_derived_values` for these three: that call gives cells where
+  this one refuses.
+- **Option B: the check in the step alone.** A notebook call to
+  `Network.calculate_derived_value` still reads a label-held input as `0`.
+- **Option C: refuse the label-held input alone.** `ExpressionProblem` carries no kind, so
+  this needs a new field on a type that every framework's check fills.
+
+**Recommendation:** A. A number that the editor refuses to show is not a number a step may
+record.
+
+**Decided:** not yet. The branch implements A.
+
+Option A leaves `Project.calculate_derived_values` alone. An expression passed to it in
+`derived_values=` is still calculated with no check over the version, so it gives `0` for a
+label-held input. A derived value that a network holds cannot reach that path, because the
+save refuses it. The "Out of scope" list above records it.
+
 ### 5. Whether an expression in a workflow can read a measure: **Decided**
 
 - **Option A: carry the run values.** A workflow solve's target sets
@@ -693,7 +762,13 @@ stack, #1540 (`issue-1503-browser-journey`), as its parent.
   network variables, the `calculate` step, and loop tests that read the pass number and the
   pass before.
 
-No database revision.
+One database revision for each run store: SQLite revision 0025 and PostgreSQL revision
+0019. Each adds two nullable columns to the `runs` table, `target_run_values_key` and
+`input_run_values_key`. The run store keeps each key of a run's handovers in a column of
+its own. Without the target column, the store drops `HandoverKeys.run_values`, so the
+worker writes no run values (decision 5). A replay of a workflow solve's idempotency key
+also raises `IdempotencyConflictError`. The input column keeps the same key of an input,
+which `Network.solve_into_handover` takes from its caller.
 
 ## Test plan
 

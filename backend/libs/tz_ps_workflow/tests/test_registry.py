@@ -179,6 +179,7 @@ def test_the_built_in_steps_are_listed_as_the_steps_of_a_package() -> None:
         "add_constraint",
         "update_constraint",
         "remove_constraint",
+        "calculate",
         "save",
     )
     built_in = [listed[f"workflow.{name}"] for name in names]
@@ -189,6 +190,7 @@ def test_the_built_in_steps_are_listed_as_the_steps_of_a_package() -> None:
         ("Add constraint", "Model", Recovery.RECOMPUTE),
         ("Change constraint", "Model", Recovery.RECOMPUTE),
         ("Remove constraint", "Model", Recovery.RECOMPUTE),
+        ("Calculate", "Calculate", Recovery.RECORD),
         ("Save", "Storage", Recovery.RECORD),
     ]
     assert {step.package for step in built_in} == {"tz-ps-workflow"}
@@ -205,6 +207,7 @@ def test_each_built_in_step_has_a_description() -> None:
         "workflow.add_constraint",
         "workflow.update_constraint",
         "workflow.remove_constraint",
+        "workflow.calculate",
         "workflow.save",
     }
     assert [step.name for step in built_in if not step.description] == []
