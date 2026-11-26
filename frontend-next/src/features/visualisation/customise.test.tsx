@@ -2461,3 +2461,24 @@ test("Write a formula… while a formula is open starts from an empty box", asyn
 		within(popover).getByRole("textbox", { name: "Expression" }),
 	).toHaveValue("");
 });
+
+test("a second Write a formula… in a row starts from an empty box again", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom",
+	);
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Write a formula…/ }),
+	);
+
+	// Assert
+	expect(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue("");
+});

@@ -127,17 +127,24 @@ function ChartLayout({
 				title: facet.title,
 				entries: facet.entries
 					.filter((entry) => !hidden.has(entry.label))
-					.map((entry) => ({
-						...entry,
-						colour:
+					.map((entry) => {
+						const dim = (colour: string) =>
 							!dimming || highlighted === entry.label
-								? entry.colour
-								: `color-mix(in srgb, ${entry.colour} ${DIMMED_SHARE}, transparent)`,
-						...(snapshots && {
-							values: entry.values.slice(start, end),
-							negative: entry.negative.slice(start, end),
-						}),
-					})),
+								? colour
+								: `color-mix(in srgb, ${colour} ${DIMMED_SHARE}, transparent)`;
+						return {
+							...entry,
+							colour: dim(entry.colour),
+							colours: (snapshots
+								? entry.colours?.slice(start, end)
+								: entry.colours
+							)?.map(dim),
+							...(snapshots && {
+								values: entry.values.slice(start, end),
+								negative: entry.negative.slice(start, end),
+							}),
+						};
+					}),
 			})),
 		[panels, hidden, dimming, highlighted, snapshots, start, end],
 	);
@@ -351,7 +358,7 @@ function ChartLayout({
 				</div>
 			) : drawn[0] &&
 				maxHeight !== undefined &&
-				(panel.height ?? 0) > maxHeight ? (
+				(panel.height ?? HEIGHT) > maxHeight ? (
 				<ScrollArea
 					data-slot="chart-scroll"
 					className="flex min-h-0 flex-col"

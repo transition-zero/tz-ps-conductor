@@ -869,3 +869,20 @@ test("axe finds nothing on a chart with a hidden entry and a readout", async () 
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
 });
+
+test("hovering an entry dims another entry's colours for each position too", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const PER_POSITION: ChartEntry = {
+		...WIND,
+		colours: ["#111111", "#222222", "#333333"],
+	};
+	renderChart({ type: "column", entries: [PER_POSITION, GAS] });
+
+	// Act
+	await user.hover(legendEntry("Gas"));
+
+	// Assert
+	expect(rectsOf(dimmed("#222222"))).toHaveLength(1);
+	expect(rectsOf("#222222")).toHaveLength(0);
+});

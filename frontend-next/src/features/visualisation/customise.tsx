@@ -270,6 +270,12 @@ function CustomiseOptions({
 	const id = useId();
 	// The formula being written or read, open under the Value list.
 	const [writing, setWriting] = useState<string>();
+	// Each open starts a fresh draft, even a second Write a formula… in a row.
+	const [session, setSession] = useState(0);
+	const openFormula = (expression: string) => {
+		setSession((count) => count + 1);
+		setWriting(expression);
+	};
 	// Closing the formula unmounts the focused box, so the Value list takes the focus back.
 	const wrote = useRef(false);
 	useEffect(() => {
@@ -389,7 +395,7 @@ function CustomiseOptions({
 							choices={choices}
 							picked={picked}
 							onPick={onValue}
-							onWriteFormula={onApplyFormula && (() => setWriting(""))}
+							onWriteFormula={onApplyFormula && (() => openFormula(""))}
 						>
 							{value && (
 								<>
@@ -409,7 +415,7 @@ function CustomiseOptions({
 						</CustomiseValue>
 						{writing !== undefined ? (
 							<CustomiseFormula
-								key={writing}
+								key={session}
 								network={network}
 								initial={writing}
 								refusal={refusal}
@@ -437,7 +443,7 @@ function CustomiseOptions({
 										variant="ghost"
 										size="xs"
 										className="shrink-0"
-										onClick={() => setWriting(value.expression)}
+										onClick={() => openFormula(value.expression)}
 									>
 										{readOnly ? t`View formula` : t`Edit formula`}
 									</Button>
