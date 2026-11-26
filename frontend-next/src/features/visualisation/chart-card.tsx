@@ -166,6 +166,9 @@ export function ChartCard({
 	const [width, setWidth] = useState(0);
 	useLayoutEffect(() => {
 		if (card === null) return;
+		// Measured before paint: the observer's first report renders after it, and the header
+		// would show its narrow layout for a frame.
+		setWidth(card.clientWidth);
 		const observer = new ResizeObserver(([entry]) => {
 			if (entry) setWidth(entry.contentRect.width);
 		});

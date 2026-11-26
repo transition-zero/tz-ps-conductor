@@ -125,7 +125,6 @@ export interface CustomiseProps {
 	answer: GroupedValues | undefined;
 	onChange: (change: Partial<ChartSettings>) => void;
 	onReset: () => void;
-	// An earlier version's: its formula panel is read-only, with no Write a formula….
 	readOnly?: boolean;
 	defaultOpen?: boolean;
 	triggerRef?: RefObject<HTMLButtonElement | null>;
@@ -351,6 +350,7 @@ function CustomiseOptions({
 	const [draftOwner, setDraftOwner] = useState(owner);
 	if (draftOwner !== owner) {
 		setDraftOwner(owner);
+		if (writing !== undefined) closing.current = true;
 		setWriting(undefined);
 	}
 	const solved = network.results_run_id != null;
@@ -698,7 +698,6 @@ function CustomiseFormula({
 	network: Network;
 	initial: string;
 	refusal: (expression: string) => string | undefined;
-	// Undefined on an earlier version: the formula is read, not written.
 	onApply?: (expression: string) => void;
 	onClose: () => void;
 }) {

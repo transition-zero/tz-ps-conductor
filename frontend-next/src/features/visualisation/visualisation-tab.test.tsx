@@ -2831,6 +2831,27 @@ test("a card under 640px wide names its icon-only Customise in a tooltip, with i
 	);
 });
 
+test("a card under 640px wide keeps Show data named, with its tooltip", async () => {
+	// Arrange
+	cardWidth = 600;
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const show = within(await card("Installed capacity by carrier")).getByRole(
+		"button",
+		{ name: "Show data" },
+	);
+
+	// Act
+	await user.hover(show);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Show data"),
+	);
+});
+
 test("a card 640px wide or more gives its labelled Customise no tooltip", async () => {
 	// Arrange
 	cardWidth = 640;
