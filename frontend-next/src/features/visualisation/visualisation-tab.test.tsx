@@ -421,6 +421,55 @@ test("the tab waits for the network's carriers, and says when they cannot be rea
 	expect(bodies).toEqual([]);
 });
 
+test("a card whose version was retired reads the network again and asks for the new version", async () => {
+	// Arrange
+	respond = (body) => {
+		if (current.version_id === "v7") {
+			current = { ...current, version_id: "v8" };
+			throw problem(404, "/problems/version-not-found", "No such version.");
+		}
+		return answer(body);
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await waitFor(() => expect(bodies.at(-1)?.version).toBe("v8"));
+	await within(await card("Installed capacity by carrier")).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+});
+
+test("a carriers read whose version was retired reads the network again", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { ...current.component_counts, carriers: 2 },
+	};
+	server.use(
+		getListComponentsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v7") {
+				current = { ...current, version_id: "v8" };
+				throw problem(404, "/problems/version-not-found", "No such version.");
+			}
+			return { version_id: "v8", items: [], total: 0, limit: null, offset: 0 };
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await within(await card("Installed capacity by carrier")).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	expect(new Set(bodies.map(({ version }) => version))).toEqual(
+		new Set(["v8"]),
+	);
+});
+
 test("a card sends the request its settings describe, and prints its caption and limits", async () => {
 	// Arrange
 	carriers = [
@@ -787,6 +836,64 @@ test("a window is checked against the answer it holds, not one shown while anoth
 		]),
 	);
 	await act(async () => release());
+});
+
+test("a caption names the resolution of the answer drawn, not of one still on its way", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	cardWidth = 40;
+	const observers: { callback: ResizeObserverCallback; target?: Element }[] =
+		[];
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			entry: { callback: ResizeObserverCallback; target?: Element };
+			constructor(callback: ResizeObserverCallback) {
+				this.entry = { callback };
+				observers.push(this.entry);
+			}
+			observe(target: Element) {
+				this.entry.target = target;
+			}
+			unobserve() {}
+			disconnect() {}
+		},
+	);
+	let release = () => {};
+	respond = async (body) => {
+		if (body.time?.bucket_starts === undefined)
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	const daily =
+		"Average of marginal_price across components, daily, coloured by component";
+	await within(chart).findByText(daily);
+
+	// Act
+	act(() => {
+		for (const { callback, target } of observers)
+			if (target?.matches('[data-slot="chart-card-body"]'))
+				callback(
+					[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
+					{} as ResizeObserver,
+				);
+	});
+
+	// Assert
+	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	expect(within(chart).getByText(daily)).toBeTruthy();
+	await act(async () => release());
+	await within(chart).findByText(
+		"Average of marginal_price across components, as modelled, coloured by component",
+	);
 });
 
 test("a window the held points already cover at one per snapshot sends no request", async () => {

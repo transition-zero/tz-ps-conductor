@@ -14,18 +14,15 @@ import {
 	useRef,
 	useState,
 } from "react";
-import {
-	automaticResolution,
-	Chart,
-	type ChartWindow,
-	timeQuery,
-} from "@/components/chart";
+import { Chart, type ChartWindow, timeQuery } from "@/components/chart";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
 import { ZOOM_PAUSE } from "@/features/visualisation/constants";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
+import { useRefreshRetired } from "@/features/visualisation/use-refresh-retired";
 import {
+	answeredResolution,
 	type ChartSettings,
 	type ChartView,
 	captionOf,
@@ -64,6 +61,8 @@ export interface ChartCardProps {
 	network: Network;
 	settings: ChartSettings;
 	componentType?: { token: string; glyph: string };
+	/** The current version rather than an earlier one, which a retirement moves on. */
+	current: boolean;
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 }
 
@@ -74,6 +73,7 @@ export function ChartCard({
 	settings,
 	componentType,
 	carriers,
+	current,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
@@ -141,17 +141,11 @@ export function ChartCard({
 	const last = useRef<ChartView>(undefined);
 	if (drawn) last.current = drawn;
 	const kept = drawn ?? (asked === null ? undefined : last.current);
-	const keptTime = kept?.time;
-	const resolution =
-		!keptTime?.starts || keptTime.starts.length === keptTime.limit
-			? "as-modelled"
-			: settings.resolution === "automatic"
-				? automaticResolution(
-						period,
-						{ offset: keptTime.offset, length: keptTime.limit },
-						width,
-					)
-				: settings.resolution;
+	const resolution = useMemo(
+		() => answeredResolution(period, kept?.time),
+		[period, kept?.time],
+	);
+	useRefreshRetired(project, name, current, query.error);
 
 	const problem = problemOf(query.error);
 	let state: ReactNode = null;

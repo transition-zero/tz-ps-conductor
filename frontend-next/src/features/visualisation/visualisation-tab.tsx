@@ -14,6 +14,7 @@ import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { ChartCard } from "@/features/visualisation/chart-card";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import { useRefreshRetired } from "@/features/visualisation/use-refresh-retired";
 import {
 	availableCharts,
 	type ChartSettings,
@@ -43,12 +44,21 @@ export function VisualisationTab({
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
-			<VisualisationTabCharts network={network} />
+			<VisualisationTabCharts
+				network={network}
+				current={version === undefined}
+			/>
 		</div>
 	);
 }
 
-function VisualisationTabCharts({ network }: { network: Network }) {
+function VisualisationTabCharts({
+	network,
+	current,
+}: {
+	network: Network;
+	current: boolean;
+}) {
 	const { t } = useLingui();
 	const { project, name, framework } = network;
 	const counts = network.component_counts ?? {};
@@ -84,6 +94,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		),
 		enabled: (counts.carriers ?? 0) > 0,
 	});
+	useRefreshRetired(project, name, current, carriers.error);
 	const looks = useMemo(
 		() => carrierLooks(carriers.data?.items ?? []),
 		[carriers.data],
@@ -143,6 +154,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			settings={settings}
 			componentType={typeOf(settings.componentType)}
 			carriers={looks}
+			current={current}
 		/>
 	));
 }
