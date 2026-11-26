@@ -52,7 +52,7 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@/ui/empty";
-import { ChartColumn } from "@/ui/icons";
+import { ChartColumn, SlidersHorizontal } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 const HEIGHT = 280;
@@ -218,6 +218,7 @@ export function ChartCard({
 				title={t`Set up this chart`}
 				action={
 					<Button variant="ghost" onClick={() => customiseRef.current?.click()}>
+						<SlidersHorizontal />
 						{t`Customise`}
 					</Button>
 				}
