@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { memo, useMemo } from "react";
+import { memo, useId, useMemo } from "react";
 import { useChartStore } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
 import { cn } from "@/lib/utils";
@@ -16,6 +16,7 @@ export const ChartLegend = memo(function ChartLegend({
 	pie: boolean;
 }) {
 	const { t, i18n } = useLingui();
+	const shareId = useId();
 	const hidden = useChartStore((state) => state.hidden);
 	const toggle = useChartStore((state) => state.toggle);
 	const only = useChartStore((state) => state.only);
@@ -44,14 +45,16 @@ export const ChartLegend = memo(function ChartLegend({
 				pie && "grid @md:grid-cols-2 content-center gap-x-8",
 			)}
 		>
-			{sorted.map(({ entry, total }) => {
+			{sorted.map(({ entry, total }, index) => {
 				const shown = !hidden.has(entry.label);
+				const share = pie && shown && pieTotal > 0;
 				return (
 					<Button
 						key={entry.label}
 						variant="ghost"
 						size="xs"
 						aria-pressed={shown}
+						aria-describedby={share ? `${shareId}-${index}` : undefined}
 						className={cn("font-normal", pie && "w-full min-w-0 justify-start")}
 						onClick={(event) =>
 							event.altKey ? only(entry.label, labels) : toggle(entry.label)
@@ -72,9 +75,12 @@ export const ChartLegend = memo(function ChartLegend({
 						>
 							{entry.label}
 						</span>
-						{pie && shown && pieTotal > 0 && (
-							<span className="ms-auto tabular-nums">
-								<span className="sr-only">{", "}</span>
+						{share && (
+							<span
+								id={`${shareId}-${index}`}
+								aria-hidden
+								className="ms-auto tabular-nums"
+							>
 								{i18n.number(Math.max(0, total) / pieTotal, {
 									style: "percent",
 									maximumFractionDigits: 1,

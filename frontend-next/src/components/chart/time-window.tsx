@@ -63,7 +63,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const toInput = (position: number) =>
 		new Date(times[position] ?? 0)
 			.toISOString()
-			.slice(0, seconds ? 19 : hour ? 16 : 10);
+			.slice(0, !hour ? 10 : seconds ? 19 : 16);
 	// A datetime-local value carries seconds only when its step asks for them.
 	const parse = (value: string) =>
 		Date.parse(

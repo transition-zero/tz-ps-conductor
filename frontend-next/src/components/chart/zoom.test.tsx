@@ -415,3 +415,61 @@ test("a zoomed chart has no accessibility violations", async () => {
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
 });
+
+test("a second pointer does not take over a press", () => {
+	// Arrange
+	renderChart();
+
+	// Act
+	fireEvent.pointerDown(plot(), {
+		pointerId: 1,
+		clientX: centre(3),
+		clientY: Y,
+		button: 0,
+	});
+	fireEvent.pointerDown(plot(), {
+		pointerId: 2,
+		clientX: centre(20),
+		clientY: Y,
+		button: 0,
+	});
+	fireEvent.pointerUp(plot(), { pointerId: 1, clientX: centre(3), clientY: Y });
+
+	// Assert
+	expect(columns()).toBe(COUNT);
+});
+
+test("a click after a drag is not the second click of a double-click", () => {
+	// Arrange
+	renderChart();
+	click(5);
+	drag(2, 12);
+
+	// Act
+	click(5);
+
+	// Assert
+	expect(columns()).toBe(11);
+});
+
+test("a window past the end of a shorter period is cleared", () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	const { rerender } = renderChart({ onWindowChange });
+	drag(24, 40);
+	const snapshots = HOURS.snapshots.slice(0, 12);
+
+	// Act
+	rerender(
+		<Chart
+			{...CHART}
+			positions={{ kind: "time", snapshots }}
+			entries={[{ ...WIND, values: WIND.values.slice(0, 12) }]}
+			onWindowChange={onWindowChange}
+		/>,
+	);
+
+	// Assert
+	expect(columns()).toBe(12);
+	expect(onWindowChange).toHaveBeenLastCalledWith(null);
+});

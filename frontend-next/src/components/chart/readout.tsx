@@ -55,7 +55,7 @@ export function ChartReadout({
 				);
 	const lines = (zero: boolean) => {
 		const base = zero ? 1 : 0;
-		return rows.length > rowsFor(base) ? base + 1 : base;
+		return rows.length > Math.min(MAX_ROWS, rowsFor(base)) ? base + 1 : base;
 	};
 	// "N more at 0" goes before it would push out the first row, Total or "+ N more".
 	const zeroLine = atZero > 0 && rowsFor(lines(true)) >= 1;

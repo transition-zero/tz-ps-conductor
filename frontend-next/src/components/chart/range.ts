@@ -17,7 +17,12 @@ export function valueRange(
 	let low = 0;
 	let high = 0;
 	for (const entries of panels) {
-		const count = Math.max(0, ...entries.map((entry) => entry.values.length));
+		const count = Math.max(
+			0,
+			...entries.map((entry) =>
+				Math.max(entry.values.length, entry.negative.length),
+			),
+		);
 		for (let position = 0; position < count; position++) {
 			let below = 0;
 			let above = 0;

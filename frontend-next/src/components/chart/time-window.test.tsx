@@ -230,3 +230,19 @@ test("a zoomed chart with its popover open has no accessibility violations", asy
 	expect((await axe.run(container)).violations).toEqual([]);
 	expect((await axe.run(popup)).violations).toEqual([]);
 });
+
+test("From and To take dates of daily snapshots with seconds", async () => {
+	// Arrange
+	const snapshots = Array.from({ length: 12 }, (_, index) => ({
+		index,
+		label: `2011-01-${String(index + 1).padStart(2, "0")} 12:00:30`,
+	}));
+	renderChart({ positions: { kind: "time", snapshots } });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Assert
+	expect(screen.getByLabelText("From")).toHaveProperty("value", "2011-01-01");
+	expect(screen.getByLabelText("To")).toHaveProperty("value", "2011-01-12");
+});

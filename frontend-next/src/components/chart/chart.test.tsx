@@ -200,10 +200,26 @@ test("a pie's legend gives each entry's share", () => {
 	renderChart({ type: "pie", entries: [WIND, GAS] });
 
 	// Assert
-	// The accessible name drops the space after the separator.
-	const share = (name: RegExp) => screen.getByRole("button", { name });
-	expect(share(/^Wind, ?90\.9%$/)).toHaveAttribute("aria-pressed", "true");
-	expect(share(/^Gas, ?9\.1%$/)).toHaveAttribute("aria-pressed", "true");
+	expect(
+		screen.getByRole("button", { name: "Wind", description: "90.9%" }),
+	).toHaveAttribute("aria-pressed", "true");
+	expect(
+		screen.getByRole("button", { name: "Gas", description: "9.1%" }),
+	).toHaveAttribute("aria-pressed", "true");
+});
+
+test("hiding a pie's entry keeps every legend name", async () => {
+	// Arrange
+	renderChart({ type: "pie", entries: [WIND, GAS] });
+
+	// Act
+	await userEvent.click(legendEntry("Gas"));
+
+	// Assert
+	expect(legendEntry("Gas")).toHaveAttribute("aria-pressed", "false");
+	expect(
+		screen.getByRole("button", { name: "Wind", description: "100%" }),
+	).toBeInTheDocument();
 });
 
 const MANY: ChartEntry[] = Array.from({ length: 14 }, (_, index) => ({
@@ -425,13 +441,19 @@ test.each(["stacked-area", "stacked-line"])(
 				.find((text) => text.textContent === "0")
 				?.getAttribute("y"),
 		);
-		const storage = [
-			...document.querySelectorAll(
-				`svg[aria-hidden] circle[fill="${STORAGE.colour}"]`,
-			),
-		].map((dot) => Number(dot.getAttribute("cy")));
+		const cy = (entry: ChartEntry) =>
+			[
+				...document.querySelectorAll(
+					`svg[aria-hidden] circle[fill="${entry.colour}"]`,
+				),
+			].map((dot) => Number(dot.getAttribute("cy")));
+		const [wind] = cy(WIND);
+		const storage = cy(STORAGE);
 		expect(storage).toHaveLength(1);
-		expect(storage[0]).toBeGreaterThan(zero + 1);
+		// Storage's −800 sits 800/5,000 of Wind's height below zero.
+		expect((storage[0] ?? 0) - zero).toBeCloseTo(
+			((zero - (wind ?? 0)) * 800) / 5000,
+		);
 	},
 );
 

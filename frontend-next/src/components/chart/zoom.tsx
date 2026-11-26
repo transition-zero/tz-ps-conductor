@@ -44,7 +44,12 @@ export function ChartZoom({
 		position: number;
 		x: number;
 	} | null>(null);
-	const pressed = useRef<{ x: number; y: number; position: number }>(null);
+	const pressed = useRef<{
+		x: number;
+		y: number;
+		position: number;
+		pointer: number;
+	}>(null);
 	const clicked = useRef({ at: Number.NEGATIVE_INFINITY, x: 0, y: 0 });
 	const count = panel.positions.snapshots.length;
 	// A point scale puts the first and last positions on the plot's edges; a band scale
@@ -74,6 +79,8 @@ export function ChartZoom({
 		pressed.current = null;
 		setSpan(null);
 	};
+	const owns = (event: PointerEvent) =>
+		event.pointerId === pressed.current?.pointer;
 
 	const [from = 0, to = 0] = span
 		? [span.start.position, span.position].sort((a, b) => a - b)
@@ -98,33 +105,34 @@ export function ChartZoom({
 					x <= plot.x + plot.width &&
 					y >= plot.y &&
 					y <= plot.y + plot.height;
-				if (event.button !== 0 || !inside) return;
+				if (event.button !== 0 || !inside || pressed.current) return;
 				event.currentTarget.setPointerCapture?.(event.pointerId);
 				const start = { position: positionAt(x), x };
-				pressed.current = { ...start, y };
+				pressed.current = { ...start, y, pointer: event.pointerId };
 				setSpan({ start, ...start });
 			}}
 			onPointerMove={(event) => {
 				const start = pressed.current;
-				if (!start) return;
+				if (!start || !owns(event)) return;
 				const { x } = offsetOf(event);
 				setSpan({ start, position: positionAt(x), x });
 			}}
 			onPointerUp={(event) => {
 				const down = pressed.current;
-				if (!down) return;
+				if (!down || !owns(event)) return;
 				const { x, y } = offsetOf(event);
 				const previous = clicked.current;
 				const moved =
 					Math.abs(x - down.x) > DOUBLE_CLICK_PX ||
 					Math.abs(y - down.y) > DOUBLE_CLICK_PX;
 				const position = positionAt(x);
-				if (moved)
+				if (moved) {
+					clicked.current = { at: Number.NEGATIVE_INFINITY, x: 0, y: 0 };
 					onZoom(
 						Math.min(down.position, position),
 						Math.max(down.position, position),
 					);
-				else if (
+				} else if (
 					event.timeStamp - previous.at < DOUBLE_CLICK_MS &&
 					Math.abs(x - previous.x) <= DOUBLE_CLICK_PX &&
 					Math.abs(y - previous.y) <= DOUBLE_CLICK_PX
@@ -134,8 +142,8 @@ export function ChartZoom({
 				} else clicked.current = { at: event.timeStamp, x, y };
 				cancel();
 			}}
-			onPointerCancel={cancel}
-			onLostPointerCapture={cancel}
+			onPointerCancel={(event) => owns(event) && cancel()}
+			onLostPointerCapture={(event) => owns(event) && cancel()}
 		>
 			<ChartPanel {...panel} onPlot={setPlot} />
 			{span && plot && (

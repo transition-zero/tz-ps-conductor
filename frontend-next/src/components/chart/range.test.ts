@@ -69,3 +69,11 @@ test.each([
 		expect(rounded).toEqual(ticks);
 	},
 );
+
+test("a position only below zero counts towards the range", () => {
+	// Act
+	const range = valueRange([[entry([], [-5, -2])]], false);
+
+	// Assert
+	expect(range).toEqual([-5, 0]);
+});

@@ -85,6 +85,14 @@ function ChartLayout({
 		const count = (snapshots.at(-1)?.index ?? -1) + 1;
 		return Array.from({ length: count }, (_, index) => named.get(index) ?? "");
 	}, [period, snapshots]);
+	useEffect(() => {
+		if (
+			snapshots &&
+			timeWindow &&
+			timeWindow.offset + timeWindow.length > labels.length
+		)
+			zoom(null);
+	}, [snapshots, timeWindow, labels.length, zoom]);
 	const [start, end] = snapshots
 		? positionRange(snapshots, timeWindow, labels.length)
 		: [0, Number.POSITIVE_INFINITY];
