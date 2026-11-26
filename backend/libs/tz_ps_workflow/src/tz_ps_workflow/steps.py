@@ -306,7 +306,7 @@ def save(
     current = get_current_step()
     authored_by = AuthoringStep(workflow_run_id=current.workflow_run_id, step_key=current.step_key)
     target = SaveTarget(as_new_version_of, as_new_network, title)
-    saved = save_step_network(net, target, authored_by)
+    saved = save_step_network(net, target, authored_by, Project.build_default_factory())
     _record_the_save_of_a_step(saved, authored_by, current.workflow_run_store)
     return saved
 
