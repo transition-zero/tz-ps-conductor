@@ -86,6 +86,11 @@ export interface ChartProps extends PanelProps {
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	onHover?: (position: number | null) => void;
 	/**
+	 * False leaves out the chart's own time window control, for a caller that places
+	 * `ChartTimeWindow` beside the chart under one `ChartStoreContext`.
+	 */
+	timeWindowControl?: boolean;
+	/**
 	 * Splits the chart into one panel per facet group, all on the chart's positions,
 	 * each filling its grid cell and `height` tall (180 by default). `entries` is then
 	 * only the legend's, `silhouette` should be the total across panels, `width` and

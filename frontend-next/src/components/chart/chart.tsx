@@ -94,6 +94,7 @@ function ChartLayout({
 	facets,
 	maxHeight,
 	onHover,
+	timeWindowControl = true,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -106,6 +107,7 @@ function ChartLayout({
 	const zoom = useChartStore((state) => state.zoom);
 	const shareY = useChartStore((state) => state.shareY);
 	const pie = type === "pie";
+	const ownTimeWindow = timeWindowControl && positions.kind === "time";
 	const snapshots = positions.kind === "time" ? positions.snapshots : undefined;
 	// Without the period, a snapshot no position starts is labelled "".
 	const labels = useMemo(() => {
@@ -236,6 +238,7 @@ function ChartLayout({
 				? valueRange(
 						drawn.map((facet) => facet.entries),
 						stacked,
+						type === "line",
 					)
 				: undefined;
 		if (!range) return undefined;
@@ -371,10 +374,10 @@ function ChartLayout({
 
 	return (
 		<div className="flex flex-col gap-2">
-			{(snapshots || (facets && !pie)) && (
+			{(ownTimeWindow || (facets && !pie)) && (
 				<div className="flex items-center justify-end gap-3 empty:hidden">
 					{facets && !pie && <ChartShareYAxis />}
-					{snapshots && <ChartTimeWindow labels={labels} />}
+					{ownTimeWindow && <ChartTimeWindow labels={labels} />}
 				</div>
 			)}
 			{facets ? (

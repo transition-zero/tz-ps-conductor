@@ -115,13 +115,13 @@ export const ChartLegend = memo(function ChartLegend({
 									highlight(pointed.current);
 								}}
 							>
-								{entry.dashed ? (
+								{entry.dashed && shown ? (
 									<span
-										data-dashed
-										className="h-0 w-3 shrink-0 border-t-2 border-dashed"
+										className="h-0 w-3 shrink-0"
 										style={{
+											borderTopWidth: 2,
+											borderTopStyle: "dashed",
 											borderColor: entry.colour,
-											opacity: shown ? 1 : 0.5,
 										}}
 									/>
 								) : (

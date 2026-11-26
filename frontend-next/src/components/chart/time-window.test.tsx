@@ -297,11 +297,16 @@ test("a time window control placed beside a chart under one store sets the chart
 	render(
 		<ChartStoreContext value={store}>
 			<ChartTimeWindow labels={HOURS.snapshots.map(({ label }) => label)} />
-			<Chart {...CHART} onWindowChange={onWindowChange} />
+			<Chart
+				{...CHART}
+				timeWindowControl={false}
+				onWindowChange={onWindowChange}
+			/>
 		</ChartStoreContext>,
 	);
-	const [beside] = screen.getAllByRole("button", { name: /^Time window/ });
-	await userEvent.click(beside as HTMLElement);
+	const triggers = screen.getAllByRole("button", { name: /^Time window/ });
+	expect(triggers).toHaveLength(1);
+	await userEvent.click(triggers[0] as HTMLElement);
 
 	// Act
 	setDate("To", "2011-01-02T11:00");

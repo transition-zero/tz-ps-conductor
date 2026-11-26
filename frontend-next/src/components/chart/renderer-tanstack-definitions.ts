@@ -67,6 +67,8 @@ const TICK_PADDING = 4;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const BAND_OPACITY = 0.17;
+const ISOLATED_BAND_OPACITY = 0.5;
+const ISOLATED_BAND_WIDTH = 2;
 const DASH = "3 3";
 const DASHED_WIDTH = 1.5;
 const MAX_DOTS = 48;
@@ -172,6 +174,7 @@ function extentOf(values: Iterable<number>): [number, number] | undefined {
 	let low = 0;
 	let high = 0;
 	for (const value of values) {
+		if (!Number.isFinite(value)) continue;
 		if (value < low) low = value;
 		if (value > high) high = value;
 	}
@@ -424,6 +427,27 @@ function bandRows({ entries }: PanelInput) {
 	);
 }
 
+type BandRow = ReturnType<typeof bandRows>[number];
+
+// An area has no width at a position whose neighbours have no band, so such a position
+// draws its band as a rule from lower to upper.
+function isolatedBands(bands: readonly BandRow[]) {
+	const drawn = (row: BandRow | undefined, series: string) =>
+		row?.series === series &&
+		Number.isFinite(row.lower) &&
+		Number.isFinite(row.upper);
+	return bands.flatMap((row, index) =>
+		drawn(row, row.series) &&
+		!drawn(bands[index - 1], row.series) &&
+		!drawn(bands[index + 1], row.series)
+			? [
+					{ ...row, series: `${row.series}:${row.position}`, edge: row.lower },
+					{ ...row, series: `${row.series}:${row.position}`, edge: row.upper },
+				]
+			: [],
+	);
+}
+
 export function lineDefinition(input: PanelInput) {
 	const rows = netRows(input);
 	const thinned = thinnedEach(rows, input.columns);
@@ -449,11 +473,19 @@ export function lineDefinition(input: PanelInput) {
 				fill: (row) => row.colour,
 				fillOpacity: BAND_OPACITY,
 			}),
+			lineY(isolatedBands(bands), {
+				x: "position",
+				y: "edge",
+				z: "series",
+				stroke: (row) => row.colour,
+				strokeOpacity: ISOLATED_BAND_OPACITY,
+				strokeWidth: ISOLATED_BAND_WIDTH,
+			}),
+			line(thinned.filter(isDashed), true),
 			line(
 				thinned.filter((row) => !isDashed(row)),
 				false,
 			),
-			line(thinned.filter(isDashed), true),
 			crosshair({ y: false }),
 		],
 		scales: {

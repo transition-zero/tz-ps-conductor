@@ -21,9 +21,15 @@ A reusable chart system for `frontend-next/`, in `src/components/chart/`. It tak
 
 ### How it is built
 
-1. **Shared state.** The visible legend entries, the hovered position, the time window, the y-axis range and the Share y-axis switch. One store per chart, read by every panel.
+1. **Shared state.** The visible legend entries, the hovered position, the time window, the y-axis range and the Share y-axis switch. One store per chart, read by every panel. A `Chart` under a `ChartStoreContext` uses that store instead of its own, so a `ChartTimeWindow` placed beside it drives it; `timeWindowControl={false}` then leaves out the chart's own control.
 2. **Panel renderer.** TanStack Charts draws one panel: marks, axes, the crosshair. It is the only place that imports the charting library.
 3. **Layout.** The facet grid, the legend, the readout and the overview strip.
+
+Added for the series chart:
+
+- **`band`** on an entry: a line chart shades each position from its lower to its upper value behind the line, and counts both in the value axis. A position with no band either side draws as a rule from lower to upper.
+- **`dashed`** on an entry: a line chart draws its line dashed, under the solid lines, and its legend swatch as a dash. A value that is not finite leaves a gap in a line and no readout row.
+- **`onHover`** on `Chart`: the hovered position as an index into its positions, so a zoomed chart reports a position in the whole period.
 
 The card, its settings and its request are part 2.
 

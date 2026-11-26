@@ -23,17 +23,16 @@ import {
 } from "@/test/render";
 
 const SPIKE = 30;
+const LOWER = Array.from({ length: COUNT }, () => 5);
+const UPPER = Array.from({ length: COUNT }, (_, index) =>
+	index === SPIKE ? 400 : 20 + index,
+);
 const LOAD: ChartEntry = {
 	label: "Load",
 	colour: "#3b6fd6",
 	values: Array.from({ length: COUNT }, () => 10),
 	negative: [],
-	band: {
-		lower: Array.from({ length: COUNT }, () => 5),
-		upper: Array.from({ length: COUNT }, (_, index) =>
-			index === SPIKE ? 400 : 20,
-		),
-	},
+	band: { lower: LOWER, upper: UPPER },
 };
 const SAVED: ChartEntry = {
 	label: "Saved",
@@ -63,8 +62,12 @@ const bandOf = (colour: string) =>
 const linesOf = (colour: string) => [
 	...plot().querySelectorAll(`path[stroke="${colour}"]`),
 ];
+const numbersIn = (path: Element | null | undefined) =>
+	((path?.getAttribute("d") ?? "").match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
 const pointsIn = (path: Element | null | undefined) =>
-	((path?.getAttribute("d") ?? "").match(/-?\d+(\.\d+)?/g) ?? []).length / 2;
+	numbersIn(path).length / 2;
+const swatchOf = (name: string) =>
+	screen.getByRole("button", { name }).querySelector("span");
 const ticks = () =>
 	[...plot().querySelectorAll("text")].map((text) => text.textContent);
 
@@ -111,7 +114,14 @@ test("a value that is not a number leaves the shared y-axis whole", () => {
 				{ title: "North", entries: [LOAD] },
 				{
 					title: "South",
-					entries: [{ ...SAVED, values: [Number.NaN, ...SAVED.values] }],
+					entries: [
+						{
+							...SAVED,
+							values: SAVED.values.map((value, index) =>
+								index === 0 ? Number.NaN : value,
+							),
+						},
+					],
 				},
 			],
 			total: 2,
@@ -143,6 +153,27 @@ test("a band follows the time window", () => {
 	const [line] = linesOf(LOAD.colour);
 	expect(pointsIn(line)).toBeLessThan(COUNT);
 	expect(pointsIn(bandOf(LOAD.colour))).toBe(2 * pointsIn(line));
+	expect(ticks()).not.toContain("400");
+	expect(ticks()).toContain("40");
+	expect(ticks()).not.toContain("60");
+});
+
+test("a spike inside the time window still shows in the band", () => {
+	// Arrange
+	let rect: PlotRect | undefined;
+	renderLine({
+		onPlot: (next) => {
+			rect = next;
+		},
+	});
+	const at = (position: number) =>
+		(rect?.x ?? 0) + ((rect?.width ?? 0) * (position - 0.4)) / (COUNT - 1);
+
+	// Act
+	drag(25, 40, at);
+
+	// Assert
+	expect(ticks()).toContain("400");
 });
 
 test("a value that is not a number leaves a gap in the line", () => {
@@ -171,10 +202,8 @@ test("a dashed entry draws its line dashed, and its legend swatch too", () => {
 	const [solid] = linesOf(LOAD.colour);
 	expect(dashed?.getAttribute("stroke-dasharray")).toBeTruthy();
 	expect(solid?.getAttribute("stroke-dasharray")).toBeFalsy();
-	const swatch = screen
-		.getByRole("button", { name: "Saved" })
-		.querySelector("span");
-	expect(swatch).toHaveAttribute("data-dashed", "true");
+	expect(swatchOf("Saved")).toHaveStyle({ borderTopStyle: "dashed" });
+	expect(swatchOf("Load")).not.toHaveStyle({ borderTopStyle: "dashed" });
 });
 
 test("the readout leaves out an entry whose value is not a number", async () => {
@@ -221,6 +250,115 @@ test("the legend ranks an entry by the numbers it holds", () => {
 	expect(
 		screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent),
 	).toEqual(["Load", "Saved"]);
+});
+
+test("values that are not finite leave the value axis whole", () => {
+	// Act
+	renderLine({
+		entries: [
+			{
+				...LOAD,
+				values: LOAD.values.map((value, index) =>
+					index === 1
+						? Number.POSITIVE_INFINITY
+						: index === 2
+							? Number.NEGATIVE_INFINITY
+							: index === 3
+								? Number.NaN
+								: value,
+				),
+				band: {
+					lower: LOWER.map((value, index) =>
+						index === 5 ? Number.NEGATIVE_INFINITY : value,
+					),
+					upper: UPPER.map((value, index) =>
+						index === 6 ? Number.POSITIVE_INFINITY : value,
+					),
+				},
+			},
+		],
+	});
+
+	// Assert
+	expect(ticks()).toContain("400");
+});
+
+test("a dashed line draws under a solid one", () => {
+	// Act
+	renderLine({
+		entries: [LOAD, { ...SAVED, values: LOAD.values, dashed: true }],
+	});
+
+	// Assert
+	const [solid] = linesOf(LOAD.colour);
+	const [dashed] = linesOf(SAVED.colour);
+	if (!solid || !dashed) throw new Error("both lines are drawn");
+	expect(
+		dashed.compareDocumentPosition(solid) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+});
+
+test("a band at a position with no neighbours draws from its lower to its upper value", () => {
+	// Act
+	renderLine({
+		entries: [
+			{
+				...LOAD,
+				values: LOAD.values.map((value, index) =>
+					index === SPIKE ? value : Number.NaN,
+				),
+				band: {
+					lower: LOWER.map((value, index) =>
+						index === SPIKE ? value : Number.NaN,
+					),
+					upper: UPPER.map((value, index) =>
+						index === SPIKE ? value : Number.NaN,
+					),
+				},
+			},
+		],
+	});
+
+	// Assert
+	const spans = linesOf(LOAD.colour).map((path) => {
+		const ys = numbersIn(path).filter((_, index) => index % 2 === 1);
+		return Math.max(...ys) - Math.min(...ys);
+	});
+	expect(Math.max(...spans)).toBeGreaterThan(100);
+});
+
+test("a chart other than a line leaves a band out of its shared value axis", () => {
+	// Act
+	renderLine({
+		type: "area",
+		entries: [LOAD, SAVED],
+		facets: {
+			panels: [
+				{ title: "North", entries: [LOAD] },
+				{ title: "South", entries: [SAVED] },
+			],
+			total: 2,
+		},
+	});
+
+	// Assert
+	const south = screen.getByRole("img", { name: "Dispatch: South" });
+	expect(
+		[...south.querySelectorAll("text")].map((text) => text.textContent),
+	).not.toContain("400");
+});
+
+test("a hidden dashed entry's swatch is as hollow as a hidden solid one's", async () => {
+	// Arrange
+	renderLine({ entries: [LOAD, { ...SAVED, dashed: true }] });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Saved" }));
+	await userEvent.click(screen.getByRole("button", { name: "Load" }));
+
+	// Assert
+	expect(swatchOf("Saved")?.className).toBe(swatchOf("Load")?.className);
+	expect(swatchOf("Saved")?.style.backgroundColor).toBe("transparent");
 });
 
 test("axe finds nothing on a line with a band and a dashed entry", async () => {

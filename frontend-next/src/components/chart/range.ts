@@ -11,11 +11,13 @@ const finite = (value: number | undefined) =>
 
 /**
  * Stacked: from the lowest stack below zero to the highest above it; otherwise from the
- * lowest value to the highest. Undefined when every value is zero.
+ * lowest value to the highest, and, when `banded`, each band's ends. Undefined when every
+ * value is zero.
  */
 export function valueRange(
 	panels: readonly (readonly ChartEntry[])[],
 	stacked: boolean,
+	banded = false,
 ): readonly [number, number] | undefined {
 	let low = 0;
 	let high = 0;
@@ -39,12 +41,12 @@ export function valueRange(
 					above = Math.max(
 						above,
 						up + down,
-						finite(entry.band?.upper[position]),
+						banded ? finite(entry.band?.upper[position]) : above,
 					);
 					below = Math.min(
 						below,
 						up + down,
-						finite(entry.band?.lower[position]),
+						banded ? finite(entry.band?.lower[position]) : below,
 					);
 				}
 			}
