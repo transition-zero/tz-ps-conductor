@@ -1,8 +1,9 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import type { DraftEntry } from "@/features/drafts/draft";
-import { useShownValue } from "@/features/drafts/use-shown-value";
+import { useFieldValue } from "@/features/drafts/use-field-value";
 import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -17,17 +18,21 @@ export interface DraftChangeListRow {
 	action?: ReactNode;
 }
 
-function useEntryDetail(): (entry: DraftEntry) => string {
+function useEntryDetail(
+	project: string,
+	name: string,
+	types: readonly string[],
+): (entry: DraftEntry) => string {
 	const { t } = useLingui();
-	const shown = useShownValue();
+	const shown = useFieldValue(project, name, types);
 	return (entry) => {
 		if (entry.op === "create") return t`Added`;
 		if (entry.op === "delete") return t`Removed`;
 		const fields = Object.keys(entry.patch);
 		const [only] = fields;
 		if (fields.length === 1 && only !== undefined) {
-			const before = shown(entry.before[only]);
-			const after = shown(entry.patch[only]);
+			const before = shown(entry.type, only, entry.before[only]);
+			const after = shown(entry.type, only, entry.patch[only]);
 			return t`${only}: ${before} → ${after}`;
 		}
 		const listed = fields.slice(0, 3).join(", ");
@@ -50,15 +55,22 @@ export interface DraftChangeListSeries {
 }
 
 export function DraftChangeList({
+	project,
+	name,
 	label,
 	rows,
 	series,
 }: {
+	project: string;
+	name: string;
 	label: string;
 	rows: readonly DraftChangeListRow[];
 	series?: { label: string; rows: readonly DraftChangeListSeries[] };
 }) {
-	const detailOf = useEntryDetail();
+	const types = [...new Set(rows.map(({ entry }) => entry.type))].filter(
+		(type) => type !== CUSTOM_CONSTRAINTS,
+	);
+	const detailOf = useEntryDetail(project, name, types);
 	const withSeries = series !== undefined && series.rows.length > 0;
 	return (
 		<ScrollArea className="rounded-xl border" viewportClassName="max-h-80">

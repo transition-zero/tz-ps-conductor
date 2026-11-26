@@ -1,13 +1,22 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
+	getGetRunQueryKey,
 	getListRunsQueryKey,
 	useCancelRun,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
+import { useCancelSolve } from "@/features/runs/use-cancel-solve";
+import { useOpenSolveAction } from "@/features/runs/use-open-solve-action";
+import {
+	claimAnnouncement,
+	isInFlight,
+	recentRunsQueryOptions,
+	runQueryOptions,
+	solveToastId,
+} from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -19,26 +28,39 @@ import {
 } from "@/ui/dialog";
 import { toast } from "@/ui/toast";
 
-export function CancelSolve({
-	open,
-	onOpenChange,
-	run,
-	project,
-	name,
-}: {
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	run: Run;
-	project: string;
-	name: string;
-}) {
+export function CancelSolve() {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const keep = useRef<HTMLButtonElement>(null);
-	const versionId = run.network?.version_id ?? "";
+	const target = useCancelSolve((state) => state.target);
+	const close = useCancelSolve((state) => state.close);
+	const openSolve = useOpenSolveAction();
+	const project = target?.project ?? "";
+	const name = target?.name ?? "";
+	// Read afresh on open, since only an answer read after it can show the run settled.
+	const recent = useQuery({
+		...recentRunsQueryOptions(project, name),
+		enabled: target !== null,
+		staleTime: 0,
+	});
+	const listed = recent.data?.items.find((each) => each.id === target?.runId);
+	// A run the recent runs do not list is read by its id, as is any run once they
+	// cannot be read: a failed refetch keeps their last, perhaps stale, answer.
+	const beyond =
+		target !== null &&
+		(recent.isError || (recent.data !== undefined && listed === undefined));
+	const byId = useQuery({
+		...runQueryOptions(target?.runId ?? ""),
+		enabled: beyond,
+		staleTime: 0,
+	});
+	const run = beyond ? (byId.data ?? listed) : listed;
+	const read = beyond ? byId : recent;
+	const live = isInFlight(run) ? run : undefined;
+	const versionId = run?.network?.version_id ?? "";
 	const version = useQuery({
 		...getGetNetworkVersionQueryOptions(project, name, versionId),
-		enabled: open && versionId !== "",
+		enabled: target !== null && versionId !== "",
 	});
 	const refusals: Record<string, string> = {
 		"/problems/run-finished": t`The solve had finished, so it was not cancelled.`,
@@ -46,7 +68,15 @@ export function CancelSolve({
 	};
 	const cancel = useCancelRun({
 		mutation: {
-			onSuccess: () => toast.add({ title: t`Solve cancelled.` }),
+			onSuccess: (_, { id }) => {
+				if (!claimAnnouncement(queryClient, id)) return;
+				const toastId = solveToastId(id);
+				toast.add({
+					id: toastId,
+					title: t`Solve cancelled.`,
+					actionProps: openSolve(project, name, id),
+				});
+			},
 			onError: (error) => {
 				const problem = problemOf(error);
 				toast.add({
@@ -57,17 +87,42 @@ export function CancelSolve({
 					type: "error",
 				});
 			},
-			onSettled: () =>
-				queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() }),
+			onSettled: (_, __, { id }) =>
+				Promise.all([
+					queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() }),
+					queryClient.invalidateQueries({ queryKey: getGetRunQueryKey(id) }),
+				]),
 		},
 	});
 	const number = version.data?.version_number;
+	const open = target !== null && (cancel.isPending || live !== undefined);
+	const settled =
+		target !== null &&
+		!cancel.isPending &&
+		live === undefined &&
+		read.dataUpdatedAt >= target.at;
+	useEffect(() => {
+		if (settled) close();
+	}, [settled, close]);
+	const unread =
+		target !== null &&
+		!cancel.isPending &&
+		read.isError &&
+		read.errorUpdatedAt >= target.at;
+	useEffect(() => {
+		if (!unread) return;
+		close();
+		toast.add({
+			title: t`Could not read the solve's status, so nothing was cancelled. Try again.`,
+			type: "error",
+		});
+	}, [unread, close, t]);
 
 	return (
 		<Dialog
 			open={open}
 			onOpenChange={(next) => {
-				if (next || !cancel.isPending) onOpenChange(next);
+				if (!next && !cancel.isPending) close();
 			}}
 		>
 			<DialogContent initialFocus={keep}>
@@ -88,7 +143,7 @@ export function CancelSolve({
 						)}
 					</span>
 					<span className="shrink-0 text-foreground-secondary">
-						<RunStatusLabel run={run} />
+						{run && <RunStatusLabel run={run} />}
 					</span>
 				</div>
 				<DialogFooter>
@@ -96,20 +151,14 @@ export function CancelSolve({
 						variant="destructive"
 						className="me-auto"
 						disabled={cancel.isPending}
-						onClick={() =>
-							cancel.mutate(
-								{ id: run.id },
-								{ onSettled: () => onOpenChange(false) },
-							)
-						}
+						onClick={() => {
+							if (target)
+								cancel.mutate({ id: target.runId }, { onSettled: close });
+						}}
 					>
 						{t`Cancel solve`}
 					</Button>
-					<Button
-						ref={keep}
-						disabled={cancel.isPending}
-						onClick={() => onOpenChange(false)}
-					>
+					<Button ref={keep} disabled={cancel.isPending} onClick={close}>
 						{t`Keep solving`}
 					</Button>
 				</DialogFooter>

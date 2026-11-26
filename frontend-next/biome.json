@@ -44,6 +44,14 @@
 			"includes": ["**/src/**"]
 		},
 		{
+			"path": "./lint/no-charts-library.grit",
+			"includes": [
+				"**",
+				"!**/src/components/chart/renderer-tanstack.tsx",
+				"!**/src/components/chart/renderer-tanstack-definitions.ts"
+			]
+		},
+		{
 			"path": "./lint/no-devtools.grit",
 			"includes": ["**/src/**", "!**/src/devtools.tsx"]
 		},
@@ -668,6 +676,82 @@
 											"@/test/**"
 										],
 										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": ["**/src/features/expressions/**"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/features may not import src/routes."
+									},
+									{
+										"group": [
+											"@/features/constraints",
+											"@/features/constraints/**",
+											"@/features/statistics",
+											"@/features/statistics/**"
+										],
+										"message": "src/features/expressions is shared by constraints and statistics, so it imports neither."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"**/src/features/expressions/**",
+				"!**/*.test.ts",
+				"!**/*.test.tsx",
+				"!**/src/test/**"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": ["@/routes", "@/routes/**"],
+										"message": "src/features may not import src/routes."
+									},
+									{
+										"group": [
+											"@tz-ps-conductor/sdk/**/*.msw",
+											"@tz-ps-conductor/sdk/**/*.faker",
+											"msw",
+											"msw/**",
+											"@faker-js/faker",
+											"@faker-js/faker/**",
+											"@/test",
+											"@/test/**"
+										],
+										"message": "Only tests import src/test, the SDK's mocks, msw and faker."
+									},
+									{
+										"group": [
+											"@/features/constraints",
+											"@/features/constraints/**",
+											"@/features/statistics",
+											"@/features/statistics/**"
+										],
+										"message": "src/features/expressions is shared by constraints and statistics, so it imports neither."
 									}
 								]
 							}

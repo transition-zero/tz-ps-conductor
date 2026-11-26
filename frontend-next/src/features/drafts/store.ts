@@ -10,6 +10,7 @@ import {
 } from "@/features/drafts/draft";
 import {
 	componentPart,
+	constraintPart,
 	type DraftRecord,
 	followCreates,
 	isDraftRecord,
@@ -780,7 +781,7 @@ function withComponents(
 ): DraftRecord | undefined {
 	const next = followCreates(
 		current,
-		recordOf(draft, seriesPart(current)),
+		recordOf(draft, seriesPart(current), constraintPart(current)),
 		renames,
 	);
 	rememberComponentPart(next, draft);
@@ -1016,6 +1017,41 @@ export function updateDraft(
 	);
 }
 
+// As `updateDraft`, for the custom constraints' changes, which rest on the draft's base.
+export function updateConstraints(
+	project: string,
+	network: string,
+	baseVersion: string,
+	edit: (draft: Draft) => Draft,
+	settle?: (outcome: WriteOutcome) => void,
+): number | undefined {
+	const key = draftKey(project, network);
+	const replayed = keepingCreateIds(edit);
+	const partOf = (record: DraftRecord | undefined) =>
+		constraintPart(record) ?? emptyDraft(record?.baseVersion ?? baseVersion);
+	const held = loaded.get(key);
+	if (held !== undefined) {
+		const prev = partOf(held.record);
+		if (replayed(prev) === prev) {
+			if (logs.get(key)?.some((operation) => !operation.writing))
+				void write(key);
+			settle?.("stored");
+			return undefined;
+		}
+	}
+	return change(
+		key,
+		(current) => {
+			const part = partOf(current);
+			const edited = replayed(part);
+			return edited === part
+				? current
+				: recordOf(componentPart(current), seriesPart(current), edited);
+		},
+		settle,
+	);
+}
+
 // Deletes the draft only as it stood at `revision`, the one its confirmation showed, and
 // only over the record this tab rests on; otherwise it deletes nothing and resolves to
 // "changed". The draft shows the Discard only once it is stored.
@@ -1084,16 +1120,20 @@ export function undoEdit(
 }
 
 // Takes out of the draft what the save of `saved` sent, keeping what another tab
-// added while it was in flight.
+// added while it was in flight. `life` is the draft's life when the save took it.
 export function clearSaved(
 	project: string,
 	network: string,
 	saved: DraftRecord,
+	life?: string,
 ): Promise<WriteOutcome> {
 	return new Promise((resolve) => {
 		change(
 			draftKey(project, network),
-			(current) => withoutSaved(current, saved),
+			// A draft of another life was begun after the one sent, by a Discard, and a
+			// change sent that it lacks was never taken back from it.
+			(current, held) =>
+				withoutSaved(current, saved, life === undefined || held === life),
 			resolve,
 			true,
 		);

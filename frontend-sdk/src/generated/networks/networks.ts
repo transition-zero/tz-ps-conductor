@@ -78,6 +78,7 @@ import type {
 import type {
   CompareNetworkVersionsParams,
   ConstraintCheck,
+  ConstraintCheckRequest,
   DeleteNetworkSeriesItemParams,
   DerivedValueCheck,
   DerivedValueResults,
@@ -1654,18 +1655,23 @@ export const useWriteNetworkDerivedValues = <TError = ErrorType<Error>,
  * positions, and how many components each of its quantities matches. A save
  * refuses a constraint holding an error and keeps one holding only warnings.
  * Nothing is written.
+ *
+ * With a `draft`, the constraints are checked against the draft's operations
+ * applied to the version it names, so a component the draft adds is matched.
+ * A draft whose operations no longer apply to that version is refused as its
+ * batch would be, located at `operations[<n>]`.
  * @summary Check custom constraints against a network, writing nothing.
  */
 export const checkNetworkConstraints = async (project: string,
     name: string,
-    networkConstraints: NetworkConstraints, options?: Parameters<typeof customFetch>[1]): Promise<ConstraintCheck> => {
+    constraintCheckRequest: ConstraintCheckRequest, options?: Parameters<typeof customFetch>[1]): Promise<ConstraintCheck> => {
 
   return customFetch<ConstraintCheck>(getCheckNetworkConstraintsUrl(project,name),
   {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(networkConstraints)
+    body: JSON.stringify(constraintCheckRequest)
   }
 );}
 
@@ -1703,9 +1709,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type CheckNetworkConstraintsMutationResult = NonNullable<Awaited<ReturnType<typeof checkNetworkConstraints>>>
-    export type CheckNetworkConstraintsMutationBody = NetworkConstraints
+    export type CheckNetworkConstraintsMutationBody = ConstraintCheckRequest
     export type CheckNetworkConstraintsMutationError = ErrorType<Error>
-    export type CheckNetworkConstraintsMutationVariables = {project: string;name: string;data: NetworkConstraints}
+    export type CheckNetworkConstraintsMutationVariables = {project: string;name: string;data: ConstraintCheckRequest}
 
     /**
  * Checks each constraint sent against the network's current version, as a save
@@ -1713,6 +1719,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * positions, and how many components each of its quantities matches. A save
  * refuses a constraint holding an error and keeps one holding only warnings.
  * Nothing is written.
+ *
+ * With a `draft`, the constraints are checked against the draft's operations
+ * applied to the version it names, so a component the draft adds is matched.
+ * A draft whose operations no longer apply to that version is refused as its
+ * batch would be, located at `operations[<n>]`.
  * @summary Check custom constraints against a network, writing nothing.
  */
 export const useCheckNetworkConstraints = <TError = ErrorType<Error>,
@@ -1825,6 +1836,12 @@ export const useCheckNetworkDerivedValues = <TError = ErrorType<Error>,
  * constraint reads an input's values; a derived value also reads an output's,
  * from the version holding the latest results. A reference the mode refuses
  * answers its problem. Writes nothing.
+ *
+ * With a `draft`, the preview reads the draft's operations applied to the
+ * version it names, and `version_id` names that version. It reads the
+ * version's saved input series, following a component the draft renames, and
+ * no result, as an edit drops them. A draft whose operations no longer apply
+ * to that version is refused as its batch would be.
  * @summary Preview what a reference in an expression reads.
  */
 export const previewNetworkExpression = async (project: string,
@@ -1885,6 +1902,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * constraint reads an input's values; a derived value also reads an output's,
  * from the version holding the latest results. A reference the mode refuses
  * answers its problem. Writes nothing.
+ *
+ * With a `draft`, the preview reads the draft's operations applied to the
+ * version it names, and `version_id` names that version. It reads the
+ * version's saved input series, following a component the draft renames, and
+ * no result, as an edit drops them. A draft whose operations no longer apply
+ * to that version is refused as its batch would be.
  * @summary Preview what a reference in an expression reads.
  */
 export const usePreviewNetworkExpression = <TError = ErrorType<Error>,
