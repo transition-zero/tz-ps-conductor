@@ -106,6 +106,10 @@ export const recentRunsQueryOptions = (project: string, network: string) => {
 			const page = await listRuns(params, { signal });
 			if (hasSettled(was, page.items)) {
 				void refreshAfterRun(client);
+				void client.invalidateQueries({
+					queryKey: networkRunsQueryOptions(project, network).queryKey,
+					exact: true,
+				});
 			}
 			return page;
 		},

@@ -23,8 +23,9 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { RUN_POLL_MS } from "@/features/runs/constants";
 import { frameworkMethodsQueryOptions } from "@/features/runs/utils";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -164,6 +165,10 @@ beforeEach(() => {
 	);
 });
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 function runOn(
 	id: string,
 	status: Run["status"],
@@ -280,6 +285,27 @@ test("a repeat of a run is refused with a line under Solve", async () => {
 	expect(
 		solve.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();
+});
+
+test("a run started on the page that succeeds puts the repeat line under Solve without a click", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Queued"),
+	);
+
+	// Act
+	listed = [runOn("r1", "succeeded", "id5")];
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+
+	// Assert
+	expect(
+		await panel.findByText("Run r1 already solved v5 with these options."),
+	).toBeVisible();
+	expect(panel.getByRole("button", { name: "Solve" })).toBeDisabled();
 });
 
 test("the server's refusal of an option opens Advanced on that option's group", async () => {
