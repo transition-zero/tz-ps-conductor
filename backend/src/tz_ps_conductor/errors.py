@@ -5,7 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from tz_ps_models import ComponentKey, NetworkKey, Referrer, SeriesIdentity
+from tz_ps_models import (
+    ComponentKey,
+    InvalidDerivedValuesError,
+    NetworkKey,
+    Referrer,
+    SeriesIdentity,
+)
 
 if TYPE_CHECKING:
     # Imported for the annotation alone, so the type keeps one public path at runtime too.
@@ -233,3 +239,19 @@ class DerivedValuesNotSupportedError(ConductorError):
 
 
 class RunValuesNotHeldError(ConductorError): ...
+
+
+class QueryTooLargeError(ConductorError): ...
+
+
+class InvalidValueQueryError(ConductorError):
+    """A query the body's schema admits and the network refuses, such as a key its
+    components do not hold. ``field`` is the body field at fault."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
+class InvalidFormulaError(InvalidDerivedValuesError):
+    """A formula the expression language refuses, sent as a query's ``expression``."""

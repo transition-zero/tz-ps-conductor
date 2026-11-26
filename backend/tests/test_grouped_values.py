@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+import numpy as np
+import pytest
+from tz_ps_models import (
+    Aggregate,
+    GroupedSeries,
+    GroupKey,
+    GroupLimit,
+    OverTime,
+    ReducedTime,
+    TimeWindow,
+    ValueQuery,
+)
+from tz_ps_models.expressions import Cells, Weighting
+
+from tz_ps_conductor import grouped_values
+from tz_ps_conductor.errors import QueryTooLargeError
+from tz_ps_conductor.grouped_values import build_grouped_values
+
+_NAMES = ("a", "b", "c")
+
+
+def _build_cells(
+    values: Sequence[Sequence[float]],
+    held: Sequence[Sequence[bool]] | None = None,
+    *,
+    hours: int = 0,
+    weights: Sequence[float] | None = None,
+) -> Cells:
+    grid = np.asarray(values, dtype=np.float64)
+    width = grid.shape[1]
+    return Cells(
+        grid,
+        np.ones(grid.shape, dtype=np.bool_) if held is None else np.asarray(held),
+        _NAMES[: grid.shape[0]],
+        ("Generator",) * grid.shape[0],
+        has_time=True,
+        hours=hours,
+        weighting=Weighting("generators", np.asarray(weights or [1.0] * width)),
+    )
+
+
+def test_a_cell_no_row_holds_is_left_out_of_the_sum_and_the_mean() -> None:
+    # Arrange
+    cells = _build_cells([[1.0, 2.0], [3.0, 99.0]], [[True, True], [True, False]])
+    query = ValueQuery("x", group_by=("time",), aggregate=Aggregate.MEAN)
+
+    # Act
+    grouped = build_grouped_values(cells, {}, query)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (2.0, 2.0)),)
+
+
+def test_a_position_no_row_holds_answers_null() -> None:
+    # Arrange
+    cells = _build_cells([[1.0, 2.0]], [[True, False]])
+
+    # Act
+    grouped = build_grouped_values(cells, {}, ValueQuery("x", group_by=("time",)))
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (1.0, None)),)
+
+
+def test_a_row_holding_no_value_of_a_key_groups_under_null() -> None:
+    # Arrange
+    cells = _build_cells([[1.0], [2.0], [4.0]])
+    carriers = {"carrier": ("gas", None, "gas")}
+
+    # Act
+    grouped = build_grouped_values(cells, carriers, ValueQuery("x", group_by=("carrier",)))
+
+    # Assert
+    assert grouped.keys == (GroupKey("carrier", ("gas", None), 2, has_other=False),)
+    assert grouped.series == (GroupedSeries((), (5.0, 2.0)),)
+
+
+def test_the_groups_past_the_limit_combine_into_one_more_by_the_aggregate() -> None:
+    # Arrange
+    cells = _build_cells([[1.0, 1.0], [-5.0, 0.0], [2.0, 4.0]])
+    query = ValueQuery(
+        "x",
+        group_by=("time", "component"),
+        aggregate=Aggregate.MAX,
+        limits={"component": GroupLimit(1, other=True)},
+    )
+
+    # Act
+    grouped = build_grouped_values(cells, {"component": _NAMES}, query)
+
+    # Assert
+    assert grouped.keys == (GroupKey("component", ("c",), 3, has_other=True),)
+    assert grouped.series == (
+        GroupedSeries((0,), (2.0, 4.0)),
+        GroupedSeries((1,), (1.0, 1.0)),
+    )
+
+
+def test_the_groups_past_the_limit_are_left_out_without_other() -> None:
+    # Arrange
+    cells = _build_cells([[1.0], [-5.0], [2.0]])
+    query = ValueQuery(
+        "x", group_by=("component",), limits={"component": GroupLimit(2, other=False)}
+    )
+
+    # Act
+    grouped = build_grouped_values(cells, {"component": _NAMES}, query)
+
+    # Assert
+    assert grouped.keys == (GroupKey("component", ("b", "c"), 3, has_other=False),)
+    assert grouped.series == (GroupedSeries((), (-5.0, 2.0)),)
+
+
+def test_split_by_sign_sums_each_sign_inside_a_time_step_before_time_reduces() -> None:
+    # Arrange
+    cells = _build_cells([[4.0, -1.0], [-3.0, 2.0]], hours=1)
+    query = ValueQuery("x", split_by_sign=True)
+
+    # Act
+    grouped = build_grouped_values(cells, {}, query)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (6.0,), (-4.0,)),)
+
+
+def test_a_window_that_ends_mid_bucket_reduces_only_the_window() -> None:
+    # Arrange
+    cells = _build_cells([[1.0, 2.0, 4.0, 8.0, 16.0, 32.0]], weights=[1.0, 1.0, 3.0, 1.0, 2.0, 1.0])
+    query = ValueQuery(
+        "x",
+        group_by=("time",),
+        over_time=OverTime.MEAN,
+        time=TimeWindow(offset=1, limit=4, bucket_starts=(1, 3)),
+    )
+
+    # Act
+    grouped = build_grouped_values(cells, {}, query)
+
+    # Assert
+    assert grouped.time == ReducedTime(1, 4, OverTime.MEAN, (1, 3))
+    assert grouped.series == (GroupedSeries((), ((2.0 + 12.0) / 4.0, (8.0 + 32.0) / 3.0)),)
+
+
+def test_a_sum_of_a_power_over_the_window_multiplies_by_the_weighting() -> None:
+    # Arrange
+    cells = _build_cells([[1.0, 2.0], [3.0, 4.0]], weights=[2.0, 5.0])
+
+    # Act
+    grouped = build_grouped_values(cells, {}, ValueQuery("x", over_time=OverTime.SUM))
+
+    # Assert
+    assert grouped.time == ReducedTime(0, 2, OverTime.SUM, None)
+    assert grouped.series == (GroupedSeries((), (4.0 * 2.0 + 6.0 * 5.0,)),)
+
+
+def test_a_power_reduces_by_its_mean_when_the_query_names_no_reduction() -> None:
+    # Arrange
+    cells = _build_cells([[1.0, 3.0]], weights=[1.0, 3.0])
+
+    # Act
+    grouped = build_grouped_values(cells, {}, ValueQuery("x"))
+
+    # Assert
+    assert grouped.time is not None
+    assert grouped.time.reduced_by is OverTime.MEAN
+    assert grouped.series == (GroupedSeries((), (2.5,)),)
+
+
+def test_an_answer_of_more_numbers_than_the_limit_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 3)
+    cells = _build_cells([[1.0, 2.0], [3.0, 4.0]])
+    query = ValueQuery("x", group_by=("time", "component"))
+
+    # Act / Assert
+    with pytest.raises(QueryTooLargeError):
+        build_grouped_values(cells, {"component": _NAMES[:2]}, query)

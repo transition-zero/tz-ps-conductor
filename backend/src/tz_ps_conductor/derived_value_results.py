@@ -163,6 +163,9 @@ class VersionValues:
         held = (self._lookup.read_value(component_type, name, attribute) for name in names)
         return [None if target is None else str(target) for target in held]
 
+    def read_run_values(self, query: RunValuesQuery) -> RunValueTable:
+        return self._read_run_values(query)
+
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
         filters: dict[str, frozenset[str]] = {}
         names: list[str] | None = None

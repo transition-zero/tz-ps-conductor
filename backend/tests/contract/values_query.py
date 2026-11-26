@@ -1,0 +1,412 @@
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from contextlib import ExitStack
+from typing import Any
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
+from tz_ps_testing.paths import REPOSITORY
+from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
+
+from tests.steps.api_client import (
+    URL_TOKENS,
+    add_components,
+    build_client_on,
+    create_network,
+    create_project,
+    network_url,
+    patch,
+    poll_until_terminal,
+    post,
+    put,
+)
+from tz_ps_conductor import Project, grouped_values
+
+_CONTRACT = yaml.safe_load(
+    (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
+)
+_SNAPSHOTS = ("s0", "s1", "s2", "s3")
+_WEIGHTS = [1.0, 2.0, 3.0, 2.0]
+_THREE_NODE_WEIGHTS = [1.0, 3.0, 2.0]
+_GENERATORS = (
+    ("g1", "gas", "b1", 10.0, [1.0, 0.5, 0.5, 0.0]),
+    ("g2", "wind", "b1", 20.0, [0.5, 0.5, 1.0, 1.0]),
+    ("g3", "wind", "b2", 30.0, [0.0, 0.2, 0.4, 1.0]),
+    ("g4", "solar", "b2", 5.0, None),
+)
+_AVAILABLE = "Generator.marginal_cost * Generator.p_max_pu"
+"""Per generator and snapshot: g1 10 5 5 0, g2 10 10 20 20, g3 0 6 12 30, g4 5 5 5 5."""
+
+
+@pytest.fixture
+def client(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> Iterator[TestClient]:
+    with ExitStack() as stack:
+        yield build_client_on(stack, monkeypatch, default_storage)
+
+
+@pytest.fixture
+def inputs(client: TestClient) -> TestClient:
+    """An unsolved network of four generators over four snapshots of unequal weight."""
+    _expect_ok(create_project(client))
+    _expect_ok(create_network(client, timesteps=_SNAPSHOTS))
+    buses = ({"component_type": "Bus", "name": name} for name in ("b1", "b2"))
+    generators = (
+        {
+            "component_type": "Generator",
+            "name": name,
+            "carrier": carrier,
+            "bus": bus,
+            "marginal_cost": cost,
+            "capital_cost": cost,
+        }
+        for name, carrier, bus, cost, _ in _GENERATORS
+    )
+    for response in add_components(client, (*buses, *generators)):
+        _expect_ok(response)
+    series = {name: values for name, _, _, _, values in _GENERATORS if values is not None}
+    _expect_ok(patch(client, f"{network_url()}/series", {"generators": {"p_max_pu": series}}))
+    _write_weightings(client, _WEIGHTS)
+    return client
+
+
+@pytest.fixture
+def solved(client: TestClient) -> str:
+    """The three-node network solved on snapshots of unequal weight; answers the run id."""
+    _expect_ok(create_project(client))
+    _expect_ok(create_network(client, timesteps=THREE_NODE_TIMESTEPS))
+    bodies: list[dict[str, Any]] = []
+    series: dict[str, dict[str, dict[str, Any]]] = {}
+    for component in build_three_node_components():
+        token = URL_TOKENS[component["component_type"]]
+        for attribute, value in component.items():
+            if isinstance(value, list):
+                series.setdefault(token, {}).setdefault(attribute, {})[component["name"]] = value
+        bodies.append(
+            {key: value for key, value in component.items() if not isinstance(value, list)}
+        )
+    for response in add_components(client, tuple(bodies)):
+        _expect_ok(response)
+    _expect_ok(patch(client, f"{network_url()}/series", series))
+    _write_weightings(client, _THREE_NODE_WEIGHTS)
+    run_id: str = post(client, f"{network_url()}/runs", {}).json()["id"]
+    assert poll_until_terminal(client, run_id).json()["status"] == "succeeded"
+    return run_id
+
+
+def _write_weightings(client: TestClient, weights: list[float]) -> None:
+    body = {"weightings": {name: weights for name in ("objective", "generators", "stores")}}
+    _expect_ok(put(client, f"{network_url()}/snapshot-weightings", body))
+
+
+def _query(client: TestClient, body: Mapping[str, Any], version: str | None = None) -> Any:
+    url = f"{network_url()}/values:query" + ("" if version is None else f"?version={version}")
+    return client.post(url, json=body)
+
+
+def _answer(client: TestClient, body: Mapping[str, Any]) -> dict[str, Any]:
+    response = _query(client, body)
+    assert response.status_code == 200, response.text
+    answer: dict[str, Any] = response.json()
+    rooted = {"$ref": "#/components/schemas/GroupedValues", "components": _CONTRACT["components"]}
+    Draft202012Validator(rooted).validate(answer)
+    return answer
+
+
+def _expect_ok(response: Any) -> None:
+    assert response.is_success, f"{response.request.url} answered {response.text}"
+
+
+def _assert_problem(response: Any, status: int, slug: str) -> dict[str, Any]:
+    assert response.status_code == status, response.text
+    problem: dict[str, Any] = response.json()
+    assert problem["type"] == f"/problems/{slug}"
+    return problem
+
+
+def _series(answer: Mapping[str, Any]) -> list[Any]:
+    return [(held["groups"], held["values"]) for held in answer["series"]]
+
+
+@pytest.mark.parametrize(
+    ("body", "series"),
+    [
+        pytest.param({"over_time": "sum"}, [([], [313.0])], id="no-keys-summed-over-time"),
+        pytest.param({}, [([], [313.0 / 8.0])], id="no-keys-a-power-averaged-over-time"),
+        pytest.param(
+            {"group_by": ["time"]}, [([], [25.0, 26.0, 42.0, 55.0])], id="by-time-each-snapshot"
+        ),
+        pytest.param(
+            {"group_by": ["time"], "over_time": "sum"},
+            [([], [25.0, 52.0, 126.0, 110.0])],
+            id="by-time-summed-by-the-weighting",
+        ),
+        pytest.param(
+            {
+                "group_by": ["time", "carrier"],
+                "aggregate": "max",
+                "time": {"bucket_starts": [0, 2]},
+            },
+            [([0], [10.0, 24.0]), ([1], [20.0 / 3.0, 3.0]), ([2], [5.0, 5.0])],
+            id="by-time-and-carrier-max-in-buckets",
+        ),
+        pytest.param(
+            {"group_by": ["carrier"], "aggregate": "mean", "over_time": "sum"},
+            [([], [119.0, 35.0, 40.0])],
+            id="by-carrier-mean",
+        ),
+        pytest.param(
+            {
+                "group_by": ["time", "bus", "carrier"],
+                "over_time": "sum",
+                "time": {"bucket_starts": [0]},
+            },
+            [([0, 0], [130.0]), ([0, 1], [35.0]), ([1, 0], [108.0]), ([1, 2], [40.0])],
+            id="three-keys",
+        ),
+        pytest.param(
+            {
+                "group_by": ["carrier"],
+                "over_time": "sum",
+                "limits": {"carrier": {"count": 1, "other": True}},
+            },
+            [([], [238.0, 75.0])],
+            id="a-limit-with-other",
+        ),
+        pytest.param(
+            {"group_by": ["carrier"], "over_time": "sum", "limits": {"carrier": {"count": 1}}},
+            [([], [238.0])],
+            id="a-limit-without-other",
+        ),
+        pytest.param(
+            {"group_by": ["time"], "aggregate": "min", "time": {"offset": 1, "limit": 2}},
+            [([], [5.0, 5.0])],
+            id="a-window-min",
+        ),
+    ],
+)
+def test_a_formula_of_inputs_groups_combines_and_reduces_to_known_numbers(
+    inputs: TestClient, body: dict[str, Any], series: list[tuple[list[int], list[float]]]
+) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": _AVAILABLE, **body})
+
+    # Assert
+    assert _series(answer) == [(groups, pytest.approx(values)) for groups, values in series]
+
+
+def test_the_keys_name_the_groups_largest_first_and_say_what_the_limit_left_out(
+    inputs: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        inputs,
+        {
+            "expression": _AVAILABLE,
+            "group_by": ["time", "carrier"],
+            "limits": {"carrier": {"count": 2, "other": True}},
+        },
+    )
+
+    # Assert
+    assert answer["keys"] == [
+        {"by": "carrier", "values": ["wind", "gas"], "total": 3, "has_other": True}
+    ]
+    assert answer["time"] == {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": [0, 1, 2, 3]}
+    assert answer["varies_over_time"] is True
+    assert answer["component_types"] == ["Generator"]
+    assert answer["unit"] is None
+
+
+def test_split_by_sign_answers_the_negative_contributions_apart(inputs: TestClient) -> None:
+    # Act
+    answer = _answer(
+        inputs,
+        {"expression": f"{_AVAILABLE} - 8", "group_by": ["time"], "split_by_sign": True},
+    )
+
+    # Assert
+    assert answer["series"] == [
+        {"groups": [], "values": [4.0, 2.0, 16.0, 34.0], "negative": [-11.0, -8.0, -6.0, -11.0]}
+    ]
+
+
+def test_a_formula_of_inputs_answers_on_an_unsolved_version_with_no_run(
+    inputs: TestClient,
+) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": "Generator.capital_cost", "group_by": ["carrier"]})
+
+    # Assert
+    assert answer["results_run_id"] is None
+    assert answer["unit"] == "currency/MW"
+    assert answer["time"] is None
+    assert _series(answer) == [([], [50.0, 10.0, 5.0])]
+
+
+def test_a_formula_reading_a_result_on_an_unsolved_version_answers_409(
+    inputs: TestClient,
+) -> None:
+    # Act
+    response = _query(inputs, {"expression": "Generator.p"})
+
+    # Assert
+    _assert_problem(response, 409, "network-not-solved")
+
+
+def test_a_formula_with_no_keys_answers_what_the_language_sums_and_averages(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    formula = "Generator.p"
+    derived = [
+        {"name": "summed", "expression": f"sum({formula})"},
+        {"name": "averaged", "expression": f"mean({formula})"},
+    ]
+    calculated = post(
+        client, f"/api/runs/{solved}/derived-values:calculate", {"derived_values": derived}
+    ).json()["derived_values"]
+
+    # Act
+    summed = _answer(client, {"expression": formula, "over_time": "sum"})
+    averaged = _answer(client, {"expression": formula, "aggregate": "mean", "over_time": "mean"})
+
+    # Assert
+    assert summed["results_run_id"] == solved
+    assert summed["series"][0]["values"] == [
+        pytest.approx(calculated[0]["value"]["rows"][0]["total"])
+    ]
+    assert averaged["series"][0]["values"] == [
+        pytest.approx(calculated[1]["value"]["rows"][0]["total"])
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"group_by": ["carrier"]}, id="by-carrier"),
+        pytest.param({"group_by": ["time", "carrier"]}, id="by-time-and-carrier"),
+        pytest.param({"group_by": ["component"], "over_time": "mean"}, id="by-component-mean"),
+    ],
+)
+def test_a_plain_measure_answers_what_the_engine_answers_for_the_same_formula(
+    client: TestClient, solved: str, body: dict[str, Any]
+) -> None:
+    # Act
+    measure = _answer(client, {"expression": "supply(Generator)", **body})
+    engine = _answer(client, {"expression": "supply(Generator) * 1", **body})
+
+    # Assert
+    assert measure["keys"] == engine["keys"]
+    assert measure["time"] == engine["time"]
+    assert measure["unit"] == "MWh"
+    assert _series(measure) == [
+        (groups, pytest.approx(values)) for groups, values in _series(engine)
+    ]
+
+
+def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"group_by": ["carrier"]}
+
+    # Act
+    measure = _query(client, {"expression": "supply(Generator)", **body})
+    engine = _query(client, {"expression": "supply(Generator) * 1", **body})
+
+    # Assert
+    assert measure.status_code == 200, measure.text
+    _assert_problem(engine, 422, "query-too-large")
+
+
+def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 4 + 4 * 4 - 1)
+
+    def read_nothing(*_: object) -> None:
+        raise AssertionError("a series was read")
+
+    monkeypatch.setattr(Project, "_read_result_series", read_nothing)
+
+    # Act
+    response = _query(inputs, {"expression": _AVAILABLE})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_an_answer_of_more_numbers_than_the_limit_is_refused(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 15)
+
+    # Act
+    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"]})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+@pytest.mark.parametrize(
+    ("body", "location"),
+    [
+        pytest.param({"group_by": ["colour"]}, "body.group_by", id="a-key-not-held"),
+        pytest.param({"group_by": ["p_max_pu"]}, "body.group_by", id="a-key-over-time"),
+        pytest.param({"group_by": ["carrier", "time"]}, "body.group_by", id="time-not-first"),
+        pytest.param({"group_by": ["bus", "bus"]}, "body.group_by", id="a-repeated-key"),
+        pytest.param(
+            {"group_by": ["bus"], "limits": {"carrier": {"count": 1}}},
+            "body.limits",
+            id="a-limit-on-no-key",
+        ),
+        pytest.param(
+            {"aggregate": "max", "split_by_sign": True}, "body.split_by_sign", id="split-max"
+        ),
+        pytest.param(
+            {"group_by": ["time"], "time": {"bucket_starts": [1, 2]}},
+            "body.time.bucket_starts",
+            id="a-bucket-before-the-window",
+        ),
+        pytest.param({"time": {"offset": 2, "limit": 3}}, "body.time.limit", id="a-long-window"),
+    ],
+)
+def test_a_query_the_network_refuses_answers_validation_failed_at_the_field(
+    inputs: TestClient, body: dict[str, Any], location: str
+) -> None:
+    # Act
+    response = _query(inputs, {"expression": _AVAILABLE, **body})
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == [location]
+
+
+def test_time_on_a_value_that_does_not_vary_answers_validation_failed(inputs: TestClient) -> None:
+    # Act
+    response = _query(inputs, {"expression": "Generator.capital_cost", "group_by": ["time"]})
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == ["body.group_by"]
+
+
+def test_a_formula_the_language_refuses_answers_its_message_at_the_expression(
+    inputs: TestClient,
+) -> None:
+    # Act
+    response = _query(inputs, {"expression": "Generator.no_such_attribute"})
+
+    # Assert
+    problem = _assert_problem(response, 422, "invalid-derived-values")
+    (error,) = problem["errors"]
+    assert error["location"] == "body.expression"
+    assert error["position"] == 10

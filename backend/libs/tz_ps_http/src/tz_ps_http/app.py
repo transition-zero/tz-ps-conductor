@@ -94,7 +94,10 @@ from tz_ps_conductor.errors import (
     ExportFileGoneError,
     ExportFinishedError,
     ExportNotSucceededError,
+    InvalidFormulaError,
+    InvalidValueQueryError,
     NetworkNotSolvedError,
+    QueryTooLargeError,
 )
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
@@ -337,6 +340,12 @@ def _build_constraint_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [_build_constraint_error(problem).model_dump() for problem in problems]}
 
 
+def _build_refused_value_query(exc: Exception) -> dict[str, Any]:
+    refused = cast(InvalidValueQueryError, exc)
+    error = LocatedError(location=f"body.{refused.field}", message=str(refused))
+    return {"errors": [error.model_dump()]}
+
+
 def _build_invalid_derived_values_detail(exc: Exception) -> str:
     return cast(InvalidDerivedValuesError, exc).summary
 
@@ -348,6 +357,12 @@ def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
             _build_constraint_error(problem, "derived_values").model_dump() for problem in problems
         ]
     }
+
+
+def _build_formula_problems(exc: Exception) -> dict[str, Any]:
+    problem = cast(InvalidFormulaError, exc).problems[0]
+    error = _build_constraint_error(problem).model_copy(update={"location": "body.expression"})
+    return {"errors": [error.model_dump()]}
 
 
 def _build_constraint_error(
@@ -586,6 +601,13 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ConstraintsNotSupportedError: Problem(
         422, "constraints-not-supported", "Framework takes no constraints"
     ),
+    InvalidFormulaError: Problem(
+        422,
+        "invalid-derived-values",
+        "Invalid derived values",
+        lambda exc: cast(InvalidFormulaError, exc).problems[0].message,
+        _build_formula_problems,
+    ),
     InvalidDerivedValuesError: Problem(
         422,
         "invalid-derived-values",
@@ -641,6 +663,16 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
     RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
+    QueryTooLargeError: Problem(422, "query-too-large", "Query too large"),
+    # The body's schema admits these and the network refuses them, as a key its
+    # components do not hold; reported as the schema's own refusals are, at the field.
+    InvalidValueQueryError: Problem(
+        422,
+        "validation-failed",
+        "Validation failed",
+        lambda _exc: "the request is not valid",
+        _build_refused_value_query,
+    ),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")

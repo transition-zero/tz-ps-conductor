@@ -1361,6 +1361,213 @@ components:
           default: 5
           description: How many components, and how many timesteps, to show.
 
+    ValueQuery:
+      type: object
+      additionalProperties: false
+      required: [expression]
+      description: |
+        A formula, and how to group it. Components combine first, inside each time
+        step; time reduces second. A key in `group_by` is `time`, `component` (the
+        component's name), `component_type`, or an attribute every matched
+        component type holds as one value, such as `carrier` or `bus`, read as
+        text. A component that holds none groups under null.
+      properties:
+        expression:
+          type: string
+          minLength: 1
+          description: >-
+            A formula in the expression language, such as `Generator.p_nom` or
+            `supply(Generator)`.
+        group_by:
+          type: array
+          items: {type: string, minLength: 1}
+          maxItems: 3
+          default: []
+          description: >-
+            Up to three different keys, in order. `time` may be the first only, and
+            only on a formula that varies over time. Empty answers one number.
+        aggregate:
+          type: string
+          enum: [sum, mean, max, min]
+          default: sum
+          description: How the components of one group combine inside each time step.
+        over_time:
+          anyOf:
+            - {type: string, enum: [sum, mean]}
+            - type: 'null'
+          default: null
+          description: >-
+            How time steps reduce, inside a bucket or over the whole window, weighted
+            as the expression language weights a `sum` or a `mean` over time. Left
+            out: `sum` for an energy and `mean` for anything else.
+        time:
+          oneOf:
+            - $ref: '#/components/schemas/TimeWindow'
+            - type: 'null'
+          default: null
+          description: >-
+            The window and its buckets. Left out: the whole period, one bucket per
+            snapshot.
+        limits:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/GroupLimit'}
+          default: {}
+          description: >-
+            By key, how many of its groups to keep. Only a key in `group_by` other
+            than `time`.
+        split_by_sign:
+          type: boolean
+          default: false
+          description: >-
+            With `aggregate: sum`, answer the positive and the negative
+            contributions apart, summed inside each time step before time reduces.
+
+    TimeWindow:
+      type: object
+      additionalProperties: false
+      properties:
+        offset:
+          type: integer
+          minimum: 0
+          default: 0
+          description: The index of the window's first snapshot.
+        limit:
+          type: [integer, 'null']
+          minimum: 1
+          default: null
+          description: How many snapshots the window holds. Left out, the rest of the period.
+        bucket_starts:
+          type: [array, 'null']
+          items: {type: integer, minimum: 0}
+          minItems: 1
+          default: null
+          description: >-
+            The index of each bucket's first snapshot, strictly increasing, the first
+            equal to `offset`. A bucket runs to the next start, and the last to the end
+            of the window. Left out, one bucket per snapshot.
+
+    GroupLimit:
+      type: object
+      additionalProperties: false
+      required: [count]
+      properties:
+        count:
+          type: integer
+          minimum: 1
+          description: How many groups to keep, the largest by the sum of their absolute values.
+        other:
+          type: boolean
+          default: false
+          description: Whether the groups left out combine into one more group.
+
+    GroupedValues:
+      type: object
+      required:
+        - version_id
+        - results_run_id
+        - expression
+        - unit
+        - varies_over_time
+        - component_types
+        - aggregate
+        - time
+        - keys
+        - series
+      properties:
+        version_id: {type: string, description: The version read.}
+        results_run_id:
+          type: [string, 'null']
+          description: >-
+            The run whose results the formula read, or null when it read none or the
+            server keeps no run that wrote the version.
+        expression: {type: string}
+        unit:
+          type: [string, 'null']
+          description: >-
+            The attribute's or the measure's unit when the formula is one plain
+            reference, and null otherwise.
+        varies_over_time: {type: boolean}
+        component_types:
+          type: array
+          items: {type: string}
+          description: The component types the formula's components are of, sorted.
+        aggregate:
+          type: string
+          enum: [sum, mean, max, min]
+        time:
+          oneOf:
+            - $ref: '#/components/schemas/ReducedTime'
+            - type: 'null'
+          description: How time was reduced; null for a formula that does not vary over time.
+        keys:
+          type: array
+          items: {$ref: '#/components/schemas/GroupKey'}
+          description: Each key of `group_by` but `time`, in order.
+        series:
+          type: array
+          items: {$ref: '#/components/schemas/GroupedSeries'}
+          description: >-
+            One combination of every key after the first, each a run of values
+            along the first key: along `time.starts` when it is `time`, and along
+            the first key's `values` otherwise. A combination no component holds is
+            left out.
+
+    ReducedTime:
+      type: object
+      required: [offset, limit, reduced_by, starts]
+      properties:
+        offset: {type: integer}
+        limit: {type: integer}
+        reduced_by:
+          type: string
+          enum: [sum, mean]
+        starts:
+          type: [array, 'null']
+          items: {type: integer}
+          description: >-
+            The first snapshot of each bucket, when `time` is a key; null when the
+            whole window reduced to one number.
+
+    GroupKey:
+      type: object
+      required: [by, values, total, has_other]
+      properties:
+        by: {type: string}
+        values:
+          type: array
+          items: {type: [string, 'null']}
+          description: The groups kept, largest first by the sum of their absolute values.
+        total:
+          type: integer
+          description: How many groups there were before the limit.
+        has_other:
+          type: boolean
+          description: >-
+            Whether one more group, at the index one past the last of `values`,
+            holds the rest.
+
+    GroupedSeries:
+      type: object
+      required: [groups, values, negative]
+      properties:
+        groups:
+          type: array
+          items: {type: integer}
+          description: >-
+            For each entry of `keys` the series does not run along, in order, the
+            index of its group in that key's `values`; one past the last is the other
+            group.
+        values:
+          type: array
+          items: {type: [number, 'null']}
+          description: >-
+            Null where no component of the group holds a value. With
+            `split_by_sign`, the positive contributions alone.
+        negative:
+          type: [array, 'null']
+          items: {type: [number, 'null']}
+          description: With `split_by_sign`, the negative contributions; null otherwise.
+
     ExpressionPreview:
       type: object
       required: [version_id, timesteps, matched, components, value, problem]
@@ -5681,6 +5888,73 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: The body is not valid.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/values:query:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: query_network_values
+      summary: Work a formula out, grouped and reduced over time.
+      description: |
+        Works `expression` out on the version, combines the components of each
+        group inside each time step by `aggregate`, then reduces the time steps of
+        each bucket, or of the whole window, by `over_time`. Answers only the
+        numbers that grouping leaves. Writes nothing.
+
+        A formula of inputs alone answers on any version. A formula over too many
+        components and time steps is refused before anything is read, and so is an
+        answer of more than 200,000 numbers.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: The version to read. Left out, the current version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ValueQuery'}
+      responses:
+        '200':
+          description: The grouped values.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupedValues'}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The formula reads a result and the version holds no successful solve
+            (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The expression language refuses the formula
+            (`/problems/invalid-derived-values`, with its message and position), the
+            body is not valid (`/problems/validation-failed`), such as a key the
+            components do not hold or `time` on a value that does not vary over time,
+            or the formula or its answer is too large (`/problems/query-too-large`):
+            narrow it with a selection, fewer keys or a shorter window.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The formula reads a measure and this server keeps none
+            (`/problems/measures-not-kept`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

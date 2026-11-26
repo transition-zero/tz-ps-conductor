@@ -24,6 +24,7 @@ from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    Aggregate,
     Dimension,
     ExportFailureReason,
     ExportStatus,
@@ -37,6 +38,7 @@ from tz_ps_models import (
     MethodWrites,
     NetworkRef,
     NetworkStatus,
+    OverTime,
     ParameterGroup,
     ProblemSeverity,
     ReferenceKind,
@@ -1411,6 +1413,66 @@ class ExpressionPreviewRequest(BaseModel):
     mode: ExpressionMode
     reference: Annotated[StorableText, Field(min_length=1)]
     limit: Annotated[int, Field(ge=1, le=100)] = 5
+
+
+class TimeWindow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1)] | None = None
+    bucket_starts: Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=1)] | None = None
+
+
+class GroupLimit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    count: Annotated[int, Field(ge=1)]
+    other: bool = False
+
+
+class ValueQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expression: Annotated[str, Field(min_length=1)]
+    group_by: Annotated[list[Annotated[str, Field(min_length=1)]], Field(max_length=3)] = []
+    aggregate: Aggregate = Aggregate.SUM
+    over_time: OverTime | None = None
+    time: TimeWindow | None = None
+    limits: dict[str, GroupLimit] = {}
+    split_by_sign: bool = False
+
+
+class ReducedTime(BaseModel):
+    offset: int
+    limit: int
+    reduced_by: OverTime
+    starts: list[int] | None
+
+
+class GroupKey(BaseModel):
+    by: str
+    values: list[str | None]
+    total: int
+    has_other: bool
+
+
+class GroupedSeries(BaseModel):
+    groups: list[int]
+    values: list[float | None]
+    negative: list[float | None] | None
+
+
+class GroupedValues(BaseModel):
+    version_id: str
+    results_run_id: str | None
+    expression: str
+    unit: str | None
+    varies_over_time: bool
+    component_types: list[str]
+    aggregate: Aggregate
+    time: ReducedTime | None
+    keys: list[GroupKey]
+    series: list[GroupedSeries]
 
 
 class PreviewedComponent(BaseModel):

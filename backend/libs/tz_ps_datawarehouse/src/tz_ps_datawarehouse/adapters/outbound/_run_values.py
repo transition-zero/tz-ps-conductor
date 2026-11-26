@@ -276,8 +276,11 @@ def _create_component_table(
         for component in document.get("components") or ()
     ]
     if rows:
-        connection.executemany(
-            f"INSERT INTO {_COMPONENTS} VALUES ({', '.join('?' * len(declared))})", rows
+        # One statement: executemany inserts row by row, about 0.27 s for 2,643 components.
+        unnested = ", ".join("unnest(?::VARCHAR[])" for _ in declared)
+        connection.execute(
+            f"INSERT INTO {_COMPONENTS} SELECT {unnested}",
+            [list(column) for column in zip(*rows, strict=True)],
         )
 
 
