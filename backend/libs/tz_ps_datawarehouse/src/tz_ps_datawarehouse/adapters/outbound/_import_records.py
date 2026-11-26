@@ -75,6 +75,7 @@ def _build_request(row: Row[Any]) -> ImportRequest:
         staged_file=row.staged_file,
         title=row.title,
         description=row.description,
+        network_description=row.network_description,
     )
 
 

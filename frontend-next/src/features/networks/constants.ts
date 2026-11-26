@@ -84,3 +84,6 @@ export const NETWORKS_SORTS = [
 ].flatMap((column) => [column, `-${column}`]);
 
 export const NETWORKS_PAGE_SIZE = 50;
+
+// Failed polls in a row before the import tray says it cannot check on an import.
+export const CANT_CHECK_AFTER = 3;
