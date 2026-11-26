@@ -166,7 +166,7 @@ export function ChartPanel({
 			{dots.length > 0 && (
 				<svg
 					aria-hidden
-					className="pointer-events-none absolute inset-0 overflow-visible"
+					className="pointer-events-none absolute inset-0 size-full"
 				>
 					{dots.map((point) => (
 						<circle
@@ -188,7 +188,9 @@ export function ChartPanel({
 	);
 }
 
-// Right of the hovered position, or left of it where the card would pass the edge.
+// Right of the hovered position, or left of it where the card would pass the edge,
+// then kept inside the plot. On a bar chart, below the row, or above it in the lower
+// half of the plot.
 function readoutAnchor(
 	scene: ChartScene | null,
 	hovered: number | null,
@@ -198,27 +200,44 @@ function readoutAnchor(
 	const { chart, scales } = scene;
 	const scale = horizontal ? scales.y : scales.x;
 	if (!scale) return undefined;
-	const at = scale.map(hovered) + scale.bandwidth / 2;
-	if (horizontal) return { left: chart.x + READOUT_GAP, top: at + READOUT_GAP };
-	return at + READOUT_GAP + READOUT_WIDTH > scene.width
-		? { right: scene.width - at + READOUT_GAP, top: chart.y }
-		: { left: at + READOUT_GAP, top: chart.y };
+	const at = scale.map(hovered);
+	if (horizontal) {
+		const left = chart.x + READOUT_GAP;
+		return at > chart.y + chart.height / 2
+			? { left, bottom: scene.height - at + READOUT_GAP }
+			: { left, top: at + READOUT_GAP };
+	}
+	const side =
+		at + READOUT_GAP + READOUT_WIDTH > chart.x + chart.width
+			? at - READOUT_GAP - READOUT_WIDTH
+			: at + READOUT_GAP;
+	const left = Math.max(
+		chart.x,
+		Math.min(side, chart.x + chart.width - READOUT_WIDTH),
+	);
+	return { left, top: chart.y };
 }
 
-// One dot per entry on the crosshair. The library's own focused dots would draw a
-// hidden circle at every point, which a year of hours cannot afford. A stacked layer's
-// dot sits on its far edge, and a layer with nothing at that position has none.
+// One dot per entry on the crosshair, none for an entry at zero. The library's own
+// focused dots would draw a hidden circle at every point, which a year of hours cannot
+// afford. A stacked layer's dot sits on its far edge.
 function hoverDots(scene: ChartScene | null, hovered: number) {
 	const dots = new Map<unknown, { x: number; y: number; color: string }>();
 	for (const point of scene?.points ?? []) {
+		const { datum, y1Value: low, y2Value: high } = point;
 		if (point.xValue !== hovered || dots.has(point.group)) continue;
-		const { y1Value: low, y2Value: high } = point;
-		if (typeof low !== "number" || typeof high !== "number") {
-			dots.set(point.group, point);
-		} else if (low !== high) {
-			const edge = Math.abs(low) > Math.abs(high) ? low : high;
-			dots.set(point.group, { ...point, y: scene?.scales.y?.map(edge) ?? 0 });
-		}
+		if (
+			datum &&
+			typeof datum === "object" &&
+			"value" in datum &&
+			datum.value === 0
+		)
+			continue;
+		const edge =
+			typeof low === "number" && typeof high === "number"
+				? scene?.scales.y?.map(Math.abs(low) > Math.abs(high) ? low : high)
+				: undefined;
+		dots.set(point.group, { ...point, y: edge ?? point.y });
 	}
 	return [...dots.entries()].map(([group, dot]) => ({ group, ...dot }));
 }

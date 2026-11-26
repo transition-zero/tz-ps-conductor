@@ -1,3 +1,9 @@
+import type {
+	ChartFocusGroupContext,
+	ChartFocusResolveContext,
+	ChartPoint,
+	ChartValue,
+} from "@tanstack/charts";
 import {
 	areaY,
 	barX,
@@ -14,6 +20,7 @@ import {
 	type ChartCursorController,
 	cursorHost,
 } from "@tanstack/charts/cursor";
+import { focusGroupX, focusGroupY } from "@tanstack/charts/focus";
 import { pie, polar, radialArc } from "@tanstack/charts/polar";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
@@ -53,6 +60,36 @@ const DIMMED_OPACITY = 0.35;
 
 const positionsOf = ({ labels }: PanelInput) => labels.map((_, index) => index);
 
+// The arrow keys step from the point each position leads with in navigation order, and
+// start over from the first position when the focused point is another one. So the
+// pointer focuses that same point, whichever entry is nearest.
+function leadingWithNavigation(strategy: typeof focusGroupX) {
+	function lead<D, X extends ChartValue, Y extends ChartValue>(
+		group: ChartPoint<D, X, Y>[],
+	) {
+		const [first] = strategy.navigation(group);
+		return first ? [first, ...group.filter((point) => point !== first)] : group;
+	}
+	return {
+		resolve<D, X extends ChartValue, Y extends ChartValue>(
+			points: readonly ChartPoint<D, X, Y>[],
+			context: ChartFocusResolveContext,
+		) {
+			return lead(strategy.resolve(points, context));
+		},
+		group<D, X extends ChartValue, Y extends ChartValue>(
+			points: readonly ChartPoint<D, X, Y>[],
+			context: ChartFocusGroupContext<D, X, Y>,
+		) {
+			return lead(strategy.group(points, context));
+		},
+		navigation: strategy.navigation,
+	};
+}
+
+const FOCUS_X = leadingWithNavigation(focusGroupX);
+const FOCUS_Y = leadingWithNavigation(focusGroupY);
+
 // The shared cursor carries the hovered position, from the pointer or the arrow keys,
 // in and out of the chart. Our own readout and dots replace the focus ring.
 function interaction(input: PanelInput, axis: "x" | "y" = "x") {
@@ -63,13 +100,12 @@ function interaction(input: PanelInput, axis: "x" | "y" = "x") {
 			mode: "focus",
 			match: axis,
 		},
-		focus: axis === "x" ? "group-x" : "group-y",
+		focus: axis === "x" ? FOCUS_X : FOCUS_Y,
 		maxFocusDistance: Number.POSITIVE_INFINITY,
 		focusRing: false,
 	} as const;
 }
 
-// The columns away from the hovered position.
 const DIMMED = [
 	{ when: { focus: "unmatched" }, style: { fillOpacity: DIMMED_OPACITY } },
 ] as const;
@@ -337,7 +373,6 @@ export function areaDefinition(input: PanelInput) {
 }
 
 export function stackedAreaDefinition(input: PanelInput) {
-	const edges = stackedEdges(input);
 	return defineChart({
 		marks: [
 			areaY(signedRows(input), {
@@ -348,7 +383,7 @@ export function stackedAreaDefinition(input: PanelInput) {
 				fillOpacity: STACKED_AREA_OPACITY,
 				layout: stack({ offset: "diverging" }),
 			}),
-			lineY(input.labels.length === 1 ? edges : [], {
+			lineY(input.labels.length === 1 ? stackedEdges(input) : [], {
 				x: "position",
 				y: "edge",
 				z: "series",

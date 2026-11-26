@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { useChartStore } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
 import { cn } from "@/lib/utils";
@@ -8,7 +8,7 @@ import { Button } from "@/ui/button";
 const sum = (values: readonly number[]) =>
 	values.reduce((total, value) => total + value, 0);
 
-export function ChartLegend({
+export const ChartLegend = memo(function ChartLegend({
 	entries,
 	pie,
 }: {
@@ -41,7 +41,7 @@ export function ChartLegend({
 		<div
 			className={cn(
 				"flex flex-wrap items-center gap-x-1",
-				pie && "grid grid-cols-2 content-center gap-x-8",
+				pie && "grid @md:grid-cols-2 content-center gap-x-8",
 			)}
 		>
 			{sorted.map(({ entry, total }) => {
@@ -52,7 +52,7 @@ export function ChartLegend({
 						variant="ghost"
 						size="xs"
 						aria-pressed={shown}
-						className={cn("font-normal", pie && "w-56 justify-start")}
+						className={cn("font-normal", pie && "w-full min-w-0 justify-start")}
 						onClick={(event) =>
 							event.altKey ? only(entry.label, labels) : toggle(entry.label)
 						}
@@ -90,4 +90,4 @@ export function ChartLegend({
 			)}
 		</div>
 	);
-}
+});

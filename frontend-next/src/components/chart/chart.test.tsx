@@ -20,6 +20,7 @@ const HEIGHT = 280;
 // A column chart's plot runs from 48px to 588px, so with three positions each is
 // 180px wide.
 const COLUMN_CENTRES = [138, 318, 498];
+const READOUT_WIDTH = 240;
 
 const HOURS = {
 	kind: "time",
@@ -174,19 +175,19 @@ test("hiding an entry keeps the others' colours and stacking order", async () =>
 	// Arrange
 	const user = userEvent.setup();
 	renderChart({ type: "stacked-column" });
-	const top = (colour: string) => Number(rectsOf(colour)[2]?.getAttribute("y"));
-	const bottom = (colour: string) => {
-		const rect = rectsOf(colour)[2];
-		return (
-			Number(rect?.getAttribute("y")) + Number(rect?.getAttribute("height"))
-		);
-	};
+	// At 01:00 Gas's 500 sits between Wind and Solar.
+	const rect = (colour: string) => rectsOf(colour)[1];
+	const top = (colour: string) => Number(rect(colour)?.getAttribute("y"));
+	const bottom = (colour: string) =>
+		top(colour) + Number(rect(colour)?.getAttribute("height"));
+	const wind = rect(WIND.colour)?.outerHTML;
+	expect(bottom(SOLAR.colour)).toBeLessThan(top(WIND.colour) - 1);
 
 	// Act
 	await user.click(legendEntry("Gas"));
 
 	// Assert
-	expect(rectsOf(WIND.colour)).toHaveLength(3);
+	expect(rect(WIND.colour)?.outerHTML).toBe(wind);
 	expect(rectsOf(SOLAR.colour)).toHaveLength(3);
 	expect(bottom(SOLAR.colour)).toBeCloseTo(top(WIND.colour));
 });
@@ -318,7 +319,7 @@ test("a chart over time draws a crosshair with a dot on each entry", () => {
 	renderChart({ type: "line", entries: [WIND, GAS] });
 
 	// Act
-	pointAt(WIDTH - 20);
+	pointAt(WIDTH / 2);
 
 	// Assert
 	expect(plot().querySelector(".ts-chart__crosshair-rule--x")).not.toBeNull();
@@ -329,8 +330,20 @@ test("a chart over time draws a crosshair with a dot on each entry", () => {
 	]);
 	expect(new Set(dots.map((dot) => dot.getAttribute("cx"))).size).toBe(1);
 	expect(
-		within(screen.getByRole("status")).getByText("02:00"),
+		within(screen.getByRole("status")).getByText("01:00"),
 	).toBeInTheDocument();
+});
+
+test("an entry at zero has no dot on the crosshair", () => {
+	// Arrange
+	renderChart({ type: "line", entries: [WIND, GAS] });
+
+	// Act
+	pointAt(WIDTH - 20);
+
+	// Assert
+	const dots = [...document.querySelectorAll("svg[aria-hidden] circle")];
+	expect(dots.map((dot) => dot.getAttribute("fill"))).toEqual([WIND.colour]);
 });
 
 test("hiding an entry while hovering takes its dot away", async () => {
@@ -367,43 +380,129 @@ test("a stacked chart's dots sit on each layer's edge", () => {
 	expect(zero - (gas ?? 0)).toBeCloseTo(((zero - (wind ?? 0)) * 5) / 4);
 });
 
-test("a stacked chart's dot for a value below zero sits on its edge below the axis", () => {
-	// Arrange
-	renderChart({ type: "stacked-area", entries: [WIND, STORAGE] });
+test.each(["stacked-area", "stacked-line"])(
+	"a %s chart's dot for a value below zero sits on its edge below the axis",
+	(type) => {
+		// Arrange
+		renderChart({ type: type as ChartType, entries: [WIND, STORAGE] });
 
-	// Act
-	pointAt(WIDTH / 2);
+		// Act
+		pointAt(WIDTH / 2);
 
-	// Assert
-	const zero = Number(
-		[...plot().querySelectorAll("text")]
-			.find((text) => text.textContent === "0")
-			?.getAttribute("y"),
-	);
-	const storage = [
-		...document.querySelectorAll(
-			`svg[aria-hidden] circle[fill="${STORAGE.colour}"]`,
-		),
-	].map((dot) => Number(dot.getAttribute("cy")));
-	expect(storage).toHaveLength(1);
-	expect(storage[0]).toBeGreaterThan(zero + 1);
-});
+		// Assert
+		const zero = Number(
+			[...plot().querySelectorAll("text")]
+				.find((text) => text.textContent === "0")
+				?.getAttribute("y"),
+		);
+		const storage = [
+			...document.querySelectorAll(
+				`svg[aria-hidden] circle[fill="${STORAGE.colour}"]`,
+			),
+		].map((dot) => Number(dot.getAttribute("cy")));
+		expect(storage).toHaveLength(1);
+		expect(storage[0]).toBeGreaterThan(zero + 1);
+	},
+);
 
 test("the readout flips to the left at the plot's far edge", () => {
 	// Arrange
 	renderChart({ type: "column" });
 
+	const left = () =>
+		Number.parseFloat(
+			screen.getByRole("status").parentElement?.style.left ?? "",
+		);
+
 	// Act
 	pointAt(COLUMN_CENTRES[0] ?? 0);
-	const near = screen.getByRole("status").parentElement?.style;
-	const nearLeft = near?.left;
+	const near = left();
 	pointAt(COLUMN_CENTRES[2] ?? 0);
-	const far = screen.getByRole("status").parentElement?.style;
+	const far = left();
 
 	// Assert
-	expect(nearLeft).not.toBe("");
-	expect(far?.left).toBe("");
-	expect(far?.right).not.toBe("");
+	const wind = rectsOf(WIND.colour)[2];
+	const solar = rectsOf(SOLAR.colour)[2];
+	const centre =
+		(Number(wind?.getAttribute("x")) +
+			Number(solar?.getAttribute("x")) +
+			Number(solar?.getAttribute("width"))) /
+		2;
+	expect(near).toBeGreaterThan(COLUMN_CENTRES[0] ?? 0);
+	expect(far + READOUT_WIDTH).toBeLessThan(centre);
+});
+
+test("a flipped readout stays inside the plot", () => {
+	// Arrange
+	stubPlotRect(400, HEIGHT);
+	render(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={[WIND, GAS]}
+			positions={HOURS}
+			unit="MW"
+			width={400}
+			height={HEIGHT}
+		/>,
+	);
+
+	// Act
+	fireEvent.pointerMove(plot(), { clientX: 218, clientY: 120 });
+
+	// Assert
+	const style = screen.getByRole("status").parentElement?.style;
+	expect(Number.parseFloat(style?.left ?? "")).toBeGreaterThanOrEqual(48);
+});
+
+const REGIONS = {
+	kind: "groups",
+	names: ["North", "Midlands", "South"],
+} as const;
+
+test.each([
+	["North", 40, "top"],
+	["South", HEIGHT - 50, "bottom"],
+])(
+	"a bar chart's readout for %s, at %i, opens from its %s side",
+	(name, clientY, side) => {
+		// Arrange
+		renderChart({ type: "bar", positions: REGIONS, entries: [WIND, GAS] });
+
+		// Act
+		fireEvent.pointerMove(plot(), { clientX: 300, clientY });
+
+		// Assert
+		const readout = screen.getByRole("status");
+		expect(within(readout).getByText(name)).toBeInTheDocument();
+		const style = readout.parentElement?.style;
+		expect(style?.[side as "top" | "bottom"]).not.toBe("");
+		expect(style?.[side === "top" ? "bottom" : "top"]).toBe("");
+	},
+);
+
+test("Show all stays reachable when every entry left is hidden", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { rerender } = renderChart({ type: "column", entries: [WIND, GAS] });
+	await user.click(legendEntry("Gas"));
+
+	// Act
+	rerender(
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={[GAS]}
+			positions={HOURS}
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+		/>,
+	);
+	await user.click(screen.getByRole("button", { name: "Show all" }));
+
+	// Assert
+	expect(rectsOf(GAS.colour)).toHaveLength(3);
 });
 
 test("focusing the chart shows the first position, the arrow keys move the readout and Esc clears it", async () => {
@@ -443,6 +542,23 @@ test("focusing the chart shows the first position, the arrow keys move the reado
 
 	// Assert
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});
+
+test("the arrow keys move on from a position the pointer chose", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "line", entries: [WIND, GAS] });
+	plot().focus();
+	fireEvent.pointerMove(plot(), { clientX: WIDTH / 2, clientY: 240 });
+	const title = () =>
+		within(screen.getByRole("status")).queryByText(/^0\d:00$/);
+	expect(title()).toHaveTextContent("01:00");
+
+	// Act
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(title()).toHaveTextContent("02:00");
 });
 
 test("axe finds nothing on a chart with a hidden entry and a readout", async () => {

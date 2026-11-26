@@ -277,6 +277,11 @@ msgstr "{0} more"
 msgid "{0} more · {total, plural, one {# version} other {# versions}}"
 msgstr "{0} more · {total, plural, one {# version} other {# versions}}"
 
+#. placeholder {0}: i18n.number(atZero)
+#: src/components/chart/readout.tsx
+msgid "{0} more at 0"
+msgstr "{0} more at 0"
+
 #. placeholder {0}: number(branch.capacity)
 #. placeholder {0}: number(mva)
 #: src/features/map/map-tooltip.tsx
@@ -321,10 +326,6 @@ msgstr "{added} added"
 #: src/features/components/import-dialog.tsx
 msgid "{addedCount} added"
 msgstr "{addedCount} added"
-
-#: src/components/chart/readout.tsx
-msgid "{atZero} more at 0"
-msgstr "{atZero} more at 0"
 
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
@@ -1043,9 +1044,10 @@ msgstr "{word}, {side}, current version, {date}"
 msgid "{word}, current version, {date}"
 msgstr "{word}, current version, {date}"
 
+#. placeholder {0}: i18n.number(more)
 #: src/components/chart/readout.tsx
-msgid "+ {more} more"
-msgstr "+ {more} more"
+msgid "+ {0} more"
+msgstr "+ {0} more"
 
 #. placeholder {0}: i18n.number(more)
 #: src/features/networks/edit-time-axis-dialog.tsx

@@ -67,10 +67,10 @@ export function ChartReadout({
 						</div>
 					)}
 					{more > 0 && (
-						<span className="text-muted-foreground">{t`+ ${more} more`}</span>
+						<span className="text-muted-foreground">{t`+ ${i18n.number(more)} more`}</span>
 					)}
 					{atZero > 0 && (
-						<span className="text-muted-foreground">{t`${atZero} more at 0`}</span>
+						<span className="text-muted-foreground">{t`${i18n.number(atZero)} more at 0`}</span>
 					)}
 				</div>
 			)}

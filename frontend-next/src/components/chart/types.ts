@@ -40,6 +40,5 @@ export interface ChartPanelProps extends ChartProps {
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	hovered?: number | null;
 	onHover?: (position: number | null) => void;
-	/** Drawn beside the hovered position. */
 	readout?: ReactNode;
 }

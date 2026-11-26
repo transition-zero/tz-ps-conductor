@@ -52,7 +52,14 @@ function ChartLayout({ entries, ...panel }: ChartProps) {
 					}
 				/>
 			)}
-			{entries.length > 1 && <ChartLegend entries={entries} pie={pie} />}
+			{(entries.length > 1 || visible.length < entries.length) &&
+				(pie ? (
+					<div className="@container min-w-0 flex-1">
+						<ChartLegend entries={entries} pie />
+					</div>
+				) : (
+					<ChartLegend entries={entries} pie={false} />
+				))}
 		</div>
 	);
 }
