@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SolveOption } from "@tz-ps-conductor/sdk/generated/model";
+import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
-import { HelpTooltip } from "@/features/runs/help-tooltip";
 import { OptionControl } from "@/features/runs/option-control";
 import { OptionRows } from "@/features/runs/option-rows";
 import { type ChoiceValue, controlOf } from "@/features/runs/utils";
@@ -62,7 +62,7 @@ export function SolveOptionField({
 			<FloatingField
 				htmlFor={id}
 				label={label}
-				end={<HelpTooltip label={label} help={help} />}
+				end={<FieldHelp label={label} description={help} />}
 				invalid={isInvalid}
 				disabled={disabled}
 				below={error}
@@ -82,7 +82,7 @@ export function SolveOptionField({
 				<FieldContent>
 					<div className="flex items-center gap-1.5">
 						<FieldLabel htmlFor={id}>{label}</FieldLabel>
-						<HelpTooltip label={label} help={help} />
+						<FieldHelp label={label} description={help} />
 					</div>
 					{error}
 				</FieldContent>
@@ -110,7 +110,7 @@ export function SolveOptionField({
 							{i18n.number(rows.length)}
 						</span>
 					)}
-					<HelpTooltip label={label} help={help} />
+					<FieldHelp label={label} description={help} />
 				</div>
 				<Button
 					type="button"

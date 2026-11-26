@@ -82,7 +82,7 @@ test.each([
 	]);
 });
 
-test("a storage field also offers each energy unit times Max Hours", () => {
+test("a storage field also offers each energy unit times Duration", () => {
 	// Act
 	const choices = unitChoices("currency/MW", { maxHours: true });
 
@@ -92,12 +92,12 @@ test("a storage field also offers each energy unit times Max Hours", () => {
 	).toEqual([
 		["kW", 1000, undefined],
 		["MW", 1, undefined],
-		["kWh × Max Hours", 1000, true],
-		["MWh × Max Hours", 1, true],
+		["kWh × Duration", 1000, true],
+		["MWh × Duration", 1, true],
 	]);
 });
 
-test("a unit that is not a power offers no Max Hours choice", () => {
+test("a unit that is not a power offers no Duration choice", () => {
 	// Act
 	const choices = unitChoices("currency/MVA", { maxHours: true });
 
@@ -229,7 +229,7 @@ test("two parts with different lifetimes sum their own annuities", () => {
 	});
 });
 
-test("a per kWh x Max Hours part scales by the Max Hours of the row", () => {
+test("a per kWh x Duration part scales by the Duration of the row", () => {
 	// Arrange
 	const rate = 0;
 	const parts = [{ ...STORAGE, lifetime: 1 }];
@@ -243,7 +243,7 @@ test("a per kWh x Max Hours part scales by the Max Hours of the row", () => {
 	expect(eight).toMatchObject({ value: 1_200_000 });
 });
 
-test("a part's FOM amount per kWh is scaled by Max Hours too", () => {
+test("a part's FOM amount per kWh is scaled by Duration too", () => {
 	// Act
 	const result = calculateCost({
 		rate: 0,
@@ -255,12 +255,12 @@ test("a part's FOM amount per kWh is scaled by Max Hours too", () => {
 	expect(result).toMatchObject({ value: 40_000 });
 });
 
-test("a per Max Hours part with no Max Hours above 0 is refused with the reason", () => {
+test("a per Duration part with no Duration above 0 is refused with the reason", () => {
 	// Act
 	const result = calculateCost({ rate: 0.05, parts: [STORAGE], maxHours: 0 });
 
 	// Assert
-	expect(result).toEqual({ error: "Max Hours must be more than 0." });
+	expect(result).toEqual({ error: "Duration must be more than 0." });
 });
 
 test("a part with a lifetime of 0 is refused whichever part it is", () => {
