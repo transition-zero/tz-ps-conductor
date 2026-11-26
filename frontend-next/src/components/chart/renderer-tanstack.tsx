@@ -25,6 +25,8 @@ import type {
 
 export const HEIGHT = 280;
 const PINNED_STRIP = 40;
+// The gap and one row: a pinned chart's readout sits this far from its bar.
+const BAR_ROOM = 32;
 const READOUT_GAP = 12;
 // The readout card's width where the plot has room for it.
 const READOUT_WIDTH = 240;
@@ -287,8 +289,11 @@ export function ChartPanel({
 					style={{
 						width: READOUT_WIDTH,
 						...anchor,
-						// A key scrolls the readout clear of the pinned axis, not under it.
-						...(pinAxis && { scrollMarginBottom: PINNED_STRIP }),
+						// A key scrolls the readout and the bar beside it clear of the pinned axis.
+						...(pinAxis && {
+							scrollMarginTop: BAR_ROOM,
+							scrollMarginBottom: PINNED_STRIP + BAR_ROOM,
+						}),
 					}}
 				>
 					{readout}

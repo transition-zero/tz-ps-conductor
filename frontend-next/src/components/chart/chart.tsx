@@ -15,6 +15,7 @@ import { ChartReadout } from "@/components/chart/readout";
 import { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 import {
 	barLabelRoom,
+	CANVAS_BARS,
 	MARGIN,
 } from "@/components/chart/renderer-tanstack-definitions";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
@@ -118,9 +119,14 @@ function ChartLayout({
 		() => facets?.panels ?? [{ title, entries }],
 		[facets, title, entries],
 	);
-	const dimming =
+	// shortcut: a canvas chart redraws every bar to dim, so it does not; dim on the canvas alone if wanted.
+	const lit =
 		highlighted !== null &&
-		entries.some((entry) => entry.label === highlighted);
+		!hidden.has(highlighted) &&
+		entries.length * (entries[0]?.values.length ?? 0) <= CANVAS_BARS &&
+		entries.some((entry) => entry.label === highlighted)
+			? highlighted
+			: null;
 	const drawn = useMemo(
 		() =>
 			panels.map((facet) => ({
@@ -129,7 +135,7 @@ function ChartLayout({
 					.filter((entry) => !hidden.has(entry.label))
 					.map((entry) => {
 						const dim = (colour: string) =>
-							!dimming || highlighted === entry.label
+							lit === null || lit === entry.label
 								? colour
 								: `color-mix(in srgb, ${colour} ${DIMMED_SHARE}, transparent)`;
 						return {
@@ -146,7 +152,7 @@ function ChartLayout({
 						};
 					}),
 			})),
-		[panels, hidden, dimming, highlighted, snapshots, start, end],
+		[panels, hidden, lit, snapshots, start, end],
 	);
 	// A pie's legend gives each entry's share of the window.
 	const legendEntries = useMemo(

@@ -2123,6 +2123,15 @@ test("on an earlier version the Value list offers no Write a formula…, and Vie
 		within(popover).getByRole("textbox", { name: "Expression" }),
 	).toHaveAttribute("readonly");
 	expect(within(popover).queryByRole("button", { name: "Apply" })).toBeNull();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(popover);
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
 });
 
 test("Cancel closes the formula and leaves the card's value as it was", async () => {
@@ -2457,6 +2466,31 @@ test("Apply stays off in a new formula until something is written", async () => 
 
 	// Assert
 	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Reset to preset drops an open formula", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await choose(popover, "Aggregation", "Average");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Write a formula…/ }),
+	);
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom",
+	);
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Reset to preset" }),
+	);
+
+	// Assert
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
 });
 
 test("changing Component drops an open formula and leaves the focus on Component", async () => {

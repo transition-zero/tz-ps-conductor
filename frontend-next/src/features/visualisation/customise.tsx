@@ -11,6 +11,7 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	type KeyboardEvent,
 	type ReactNode,
 	type RefObject,
 	useEffect,
@@ -603,7 +604,14 @@ function CustomiseOptions({
 			</ScrollArea>
 			{settings.preset !== null && (
 				<div className="-mx-3 -mb-3 flex justify-end border-t px-3 py-2">
-					<Button variant="ghost" size="sm" onClick={onReset}>
+					<Button
+						variant="ghost"
+						size="sm"
+						onClick={() => {
+							setWriting(undefined);
+							onReset();
+						}}
+					>
 						<RotateCcw />
 						{t`Reset to preset`}
 					</Button>
@@ -640,7 +648,10 @@ function CustomiseFormula({
 			box={box}
 		/>
 	) : (
-		<div className="flex flex-col gap-2">
+		<fieldset
+			className="flex min-w-0 flex-col gap-2"
+			onKeyDown={closeOnEscape(onClose)}
+		>
 			<ExpressionEditor
 				ref={box}
 				network={network}
@@ -652,9 +663,17 @@ function CustomiseFormula({
 			<Button variant="ghost" size="sm" className="self-end" onClick={onClose}>
 				{t`Close`}
 			</Button>
-		</div>
+		</fieldset>
 	);
 }
+
+// Escape closes only the formula, not Customise around it.
+const closeOnEscape = (onClose: () => void) => (event: KeyboardEvent) => {
+	if (event.key !== "Escape") return;
+	event.preventDefault();
+	event.stopPropagation();
+	onClose();
+};
 
 function CustomiseFormulaWrite({
 	network,
@@ -690,12 +709,7 @@ function CustomiseFormulaWrite({
 				event.preventDefault();
 				if (canApply || unchanged) void form.handleSubmit();
 			}}
-			onKeyDown={(event) => {
-				if (event.key !== "Escape") return;
-				event.preventDefault();
-				event.stopPropagation();
-				onClose();
-			}}
+			onKeyDown={closeOnEscape(onClose)}
 		>
 			<form.Field name="expression">
 				{(field) => (

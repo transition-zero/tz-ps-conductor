@@ -51,102 +51,109 @@ export const ChartLegend = memo(function ChartLegend({
 		labels.every((other) => other === label || hidden.has(other));
 
 	return (
-		<ScrollArea
-			className={cn("flex min-h-0 flex-col", !pie && "max-h-18")}
-			style={pie ? { maxHeight } : undefined}
-		>
-			<div
-				className={cn(
-					"flex flex-wrap items-center gap-x-1",
-					pie &&
-						"grid @max-lg/pie:grid-cols-2 @md:grid-cols-2 content-center gap-x-8",
-				)}
+		<div className="flex min-h-0 flex-col">
+			<ScrollArea
+				className={cn("flex min-h-0 flex-col", !pie && "max-h-18")}
+				style={pie ? { maxHeight } : undefined}
 			>
-				{sorted.map(({ entry, total }, index) => {
-					const shown = !hidden.has(entry.label);
-					const share = pie && shown && pieTotal > 0;
-					return (
-						<Button
-							key={entry.label}
-							variant="ghost"
-							size="xs"
-							aria-pressed={shown}
-							aria-describedby={share ? `${shareId}-${index}` : undefined}
-							className={cn(
-								"font-normal",
-								pie && "w-full min-w-0 justify-start",
-							)}
-							onClick={(event) =>
-								event.altKey ? only(entry.label, labels) : toggle(entry.label)
-							}
-							// A double click's two clicks have toggled the entry and back already.
-							onDoubleClick={(event) => {
-								if (event.altKey) return;
-								if (isOnly(entry.label)) showAll();
-								else only(entry.label, labels);
-							}}
-							onPointerEnter={() => {
-								pointed.current = entry.label;
-								highlight(entry.label);
-							}}
-							onPointerLeave={() => {
-								pointed.current = null;
-								pressing.current = false;
-								highlight(focused.current);
-							}}
-							// A click focuses the entry too; only a keyboard's focus holds the dimming.
-							onPointerDown={() => {
-								pressing.current = true;
-							}}
-							onPointerUp={() => {
-								pressing.current = false;
-							}}
-							onFocus={() => {
-								if (pressing.current) return;
-								focused.current = entry.label;
-								highlight(entry.label);
-							}}
-							onBlur={() => {
-								focused.current = null;
-								highlight(pointed.current);
-							}}
-						>
-							<span
-								className="size-2.5 shrink-0 rounded-xs border-2"
-								style={{
-									borderColor: entry.colour,
-									backgroundColor: shown ? entry.colour : "transparent",
-								}}
-							/>
-							<span
+				<div
+					className={cn(
+						"flex flex-wrap items-center gap-x-1",
+						pie &&
+							"grid @max-lg/pie:grid-cols-2 @md:grid-cols-2 content-center gap-x-8",
+					)}
+				>
+					{sorted.map(({ entry, total }, index) => {
+						const shown = !hidden.has(entry.label);
+						const share = pie && shown && pieTotal > 0;
+						return (
+							<Button
+								key={entry.label}
+								variant="ghost"
+								size="xs"
+								aria-pressed={shown}
+								aria-describedby={share ? `${shareId}-${index}` : undefined}
 								className={cn(
-									"truncate",
-									!shown && "text-muted-foreground line-through",
+									"font-normal",
+									pie && "w-full min-w-0 justify-start",
 								)}
+								onClick={(event) =>
+									event.altKey ? only(entry.label, labels) : toggle(entry.label)
+								}
+								// A double click's two clicks have toggled the entry and back already.
+								onDoubleClick={(event) => {
+									if (event.altKey) return;
+									if (isOnly(entry.label)) showAll();
+									else only(entry.label, labels);
+								}}
+								onPointerEnter={() => {
+									pointed.current = entry.label;
+									highlight(entry.label);
+								}}
+								onPointerLeave={() => {
+									pointed.current = null;
+									pressing.current = false;
+									highlight(focused.current);
+								}}
+								// A click focuses the entry too; only a keyboard's focus holds the dimming.
+								onPointerDown={() => {
+									pressing.current = true;
+								}}
+								onPointerUp={() => {
+									pressing.current = false;
+								}}
+								onFocus={() => {
+									if (pressing.current) return;
+									focused.current = entry.label;
+									highlight(entry.label);
+								}}
+								onBlur={() => {
+									focused.current = null;
+									highlight(pointed.current);
+								}}
 							>
-								{entry.label}
-							</span>
-							{share && (
 								<span
-									id={`${shareId}-${index}`}
-									aria-hidden
-									className="ms-auto tabular-nums"
+									className="size-2.5 shrink-0 rounded-xs border-2"
+									style={{
+										borderColor: entry.colour,
+										backgroundColor: shown ? entry.colour : "transparent",
+									}}
+								/>
+								<span
+									className={cn(
+										"truncate",
+										!shown && "text-muted-foreground line-through",
+									)}
 								>
-									{i18n.number(Math.max(0, total) / pieTotal, {
-										style: "percent",
-										maximumFractionDigits: 1,
-									})}
+									{entry.label}
 								</span>
-							)}
-						</Button>
-					);
-				})}
-				{sorted.some(({ entry }) => hidden.has(entry.label)) && (
-					<Button variant="ghost" size="xs" onClick={showAll}>
-						{t`Show all`}
-					</Button>
-				)}
-			</div>
-		</ScrollArea>
+								{share && (
+									<span
+										id={`${shareId}-${index}`}
+										aria-hidden
+										className="ms-auto tabular-nums"
+									>
+										{i18n.number(Math.max(0, total) / pieTotal, {
+											style: "percent",
+											maximumFractionDigits: 1,
+										})}
+									</span>
+								)}
+							</Button>
+						);
+					})}
+				</div>
+			</ScrollArea>
+			{sorted.some(({ entry }) => hidden.has(entry.label)) && (
+				<Button
+					variant="ghost"
+					size="xs"
+					className="self-start"
+					onClick={showAll}
+				>
+					{t`Show all`}
+				</Button>
+			)}
+		</div>
 	);
 });

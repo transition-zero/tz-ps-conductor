@@ -773,7 +773,7 @@ test("a key that moves the readout scrolls it into view, and a pointer does not"
 	expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
 });
 
-test("clicking one entry, then hovering and clicking another, keeps the others dimmed", async () => {
+test("clicking one entry, then hovering another, dims the others", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	renderChart({ type: "column" });
@@ -781,10 +781,23 @@ test("clicking one entry, then hovering and clicking another, keeps the others d
 	await user.click(legendEntry("Gas"));
 
 	// Act
-	await user.click(legendEntry("Solar"));
+	await user.hover(legendEntry("Solar"));
 
 	// Assert
 	expect(rectsOf(dimmed(WIND.colour))).toHaveLength(3);
+});
+
+test("hiding the entry under the pointer leaves the rest at full colour", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+
+	// Act
+	await user.click(legendEntry("Gas"));
+
+	// Assert
+	expect(rectsOf(WIND.colour)).toHaveLength(3);
+	expect(rectsOf(SOLAR.colour)).toHaveLength(3);
 });
 
 test("focusing the chart shows the first position, the arrow keys move the readout and Esc clears it", async () => {
