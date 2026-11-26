@@ -61,6 +61,60 @@ test("withoutSaved clears a sent series removal and keeps one another tab added 
 	});
 });
 
+test("withoutSaved keeps a removal another tab staged on another series base at the address the save sent", () => {
+	// Arrange
+	const saved: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { "Z1 gas": true } } },
+	};
+	const current: DraftRecord = { ...saved, seriesBaseVersion: "v8" };
+
+	// Act
+	const kept = withoutSaved(current, saved);
+
+	// Assert
+	expect(kept).toEqual({
+		baseVersion: "v8",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { "Z1 gas": true } } },
+	});
+});
+
+test("a removal another tab staged while the save renamed its component moves to the new name, keeping the name at its base", () => {
+	// Arrange
+	const rename: DraftEntry = {
+		op: "update",
+		type: "generators",
+		name: "Z1 gas",
+		patch: { name: "Z1 gas B" },
+		before: { name: "Z1 gas" },
+	};
+	const saved: DraftRecord = {
+		baseVersion: "v7",
+		entries: [rename],
+		series: {},
+	};
+	const current: DraftRecord = {
+		...saved,
+		seriesRemoved: { generators: { p_max_pu: { "Z1 gas": true } } },
+	};
+
+	// Act
+	const kept = withoutSaved(current, saved);
+
+	// Assert
+	expect(kept).toEqual({
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { "Z1 gas B": true } } },
+		seriesBaseNames: { generators: { "Z1 gas B": "Z1 gas" } },
+	});
+});
+
 test("a created component is matched across a rename by its id, even with another body, and not by a create renamed onto its name", () => {
 	// Arrange
 	const wind = createEntry({ type: "generators", name: "A" }, { bus: "b1" });

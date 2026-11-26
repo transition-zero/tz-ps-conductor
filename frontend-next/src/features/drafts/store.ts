@@ -1,6 +1,7 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import {
+	type CreateEntry,
 	type Draft,
 	type DraftEntry,
 	type EntryKey,
@@ -22,7 +23,11 @@ import {
 	valueCount,
 	withoutSaved,
 } from "@/features/drafts/record";
-import type { SeriesDraft } from "@/features/drafts/series-draft";
+import type {
+	AxisFingerprint,
+	SeriesAddress,
+	SeriesDraft,
+} from "@/features/drafts/series-draft";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { toast } from "@/ui/toast";
 
@@ -1053,12 +1058,35 @@ export function updateConstraints(
 	);
 }
 
-// As `updateDraft`, for the series' changes, which keep the base they were drafted on.
+const sameAxis = (a?: AxisFingerprint, b?: AxisFingerprint) =>
+	a?.count === b?.count &&
+	a?.first === b?.first &&
+	a?.last === b?.last &&
+	a?.digest === b?.digest;
+
+const createAt = (
+	record: DraftRecord | undefined,
+	type: string,
+	name: string,
+) =>
+	componentPart(record)?.entries.find(
+		(entry): entry is CreateEntry =>
+			entry.op === "create" && entry.type === type && entry.name === name,
+	);
+
+/**
+ * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
+ * each draft the edit is replayed over. Its first run binds it to the series' base and
+ * axis, and to the create of the component, by id, where the draft creates it: a replay
+ * over another base, or over a draft that no longer holds that create, applies nothing
+ * and settles as "changed", since a timestep's index means nothing on another axis.
+ */
 export function updateSeries(
 	project: string,
 	network: string,
 	baseVersion: string,
-	edit: (series: SeriesDraft) => SeriesDraft,
+	address: SeriesAddress,
+	edit: (series: SeriesDraft, at: SeriesAddress) => SeriesDraft,
 	settle?: (outcome: WriteOutcome) => void,
 ): number | undefined {
 	const key = draftKey(project, network);
@@ -1070,23 +1098,56 @@ export function updateSeries(
 	const held = loaded.get(key);
 	if (held !== undefined) {
 		const prev = partOf(held.record);
-		if (edit(prev) === prev) {
+		if (edit(prev, address) === prev) {
 			if (logs.get(key)?.some((operation) => !operation.writing))
 				void write(key);
 			settle?.("stored");
 			return undefined;
 		}
 	}
+	let bound:
+		| { version: string; axis?: AxisFingerprint; createId?: string }
+		| undefined;
+	let conflicted = false;
+	const targetIn = (record: DraftRecord | undefined) => {
+		if (bound?.createId === undefined) return address;
+		const id = bound.createId;
+		const entry = componentPart(record)?.entries.find(
+			(each) =>
+				each.op === "create" && each.type === address.type && each.id === id,
+		);
+		return entry && { ...address, component: entry.name };
+	};
 	return change(
 		key,
 		(current) => {
 			const part = partOf(current);
-			const edited = edit(part);
+			if (bound === undefined) {
+				bound = {
+					version: part.baseVersion,
+					axis: part.baseAxis,
+					createId: createAt(current, address.type, address.component)?.id,
+				};
+			} else if (
+				part.baseVersion !== bound.version ||
+				!sameAxis(part.baseAxis, bound.axis)
+			) {
+				conflicted = true;
+				return current;
+			}
+			const at = targetIn(current);
+			if (at === undefined) {
+				conflicted = true;
+				return current;
+			}
+			const edited = edit(part, at);
 			return edited === part
 				? current
 				: recordOf(componentPart(current), edited, constraintPart(current));
 		},
-		settle,
+		settle &&
+			((outcome) =>
+				settle(conflicted && outcome === "stored" ? "changed" : outcome)),
 	);
 }
 

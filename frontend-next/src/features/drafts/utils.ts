@@ -358,14 +358,14 @@ export async function draftPatch(
 			}
 			for (const { component, cells, values: whole, removed } of edited) {
 				if (!kept(component)) continue;
-				if (removed) {
-					if (!created.has(component))
-						sent.push([{ type, attribute, component }, null]);
-					continue;
-				}
 				const body = created.get(component) ?? byName.get(component);
 				if (body === undefined) {
 					problems.push(t`${component} is no longer in ${name}.`);
+					continue;
+				}
+				if (removed) {
+					if (!created.has(component))
+						sent.push([{ type, attribute, component }, null]);
 					continue;
 				}
 				const before = own(held?.series, component);

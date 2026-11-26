@@ -7,7 +7,11 @@ import {
 	editField,
 	emptyDraft,
 } from "@/features/drafts/draft";
-import { removeSeries, type SeriesDraft } from "@/features/drafts/series-draft";
+import {
+	removeSeries,
+	type SeriesAddress,
+	type SeriesDraft,
+} from "@/features/drafts/series-draft";
 import {
 	clearSaved,
 	DRAFT_STORE,
@@ -1582,26 +1586,38 @@ const P_MAX_PU_OF_G1 = {
 	component: "g1",
 };
 
-const withSeriesCells = (part: SeriesDraft): SeriesDraft => ({
-	...part,
-	changes: SERIES,
-});
+const withCells =
+	(cells: Record<string, string>) =>
+	(part: SeriesDraft, at: SeriesAddress): SeriesDraft => ({
+		...part,
+		changes: {
+			...part.changes,
+			[at.type]: { [at.attribute]: { [at.component]: cells } },
+		},
+	});
+
+// What the store adds to a record it writes.
+const WRITTEN = { stamp: expect.any(String), life: expect.any(String) };
+
+const removing = (part: SeriesDraft, at: SeriesAddress) =>
+	removeSeries(part, at, true);
 
 test("a series edit is stored, and read back after a reload", async () => {
 	// Arrange
 	await loadDraft("p", "n");
 
 	// Act
-	updateSeries("p", "n", "v7", withSeriesCells);
+	updateSeries("p", "n", "v7", P_MAX_PU_OF_G1, withCells({ "0": "0.5" }));
 	await draftsSettled();
 	forgetLoadedDrafts();
 	await loadDraft("p", "n");
 
 	// Assert
-	expect(readDraftRecord("p", "n")).toMatchObject({
+	expect(readDraftRecord("p", "n")).toEqual({
 		baseVersion: "v7",
 		entries: [],
 		series: SERIES,
+		...WRITTEN,
 	});
 });
 
@@ -1610,7 +1626,9 @@ test("Undo takes a series edit back", async () => {
 	await loadDraft("p", "n");
 	useDraftUndo
 		.getState()
-		.undoable("p", "n", () => updateSeries("p", "n", "v7", withSeriesCells));
+		.undoable("p", "n", () =>
+			updateSeries("p", "n", "v7", P_MAX_PU_OF_G1, withCells({ "0": "0.5" })),
+		);
 	await draftsSettled();
 	expect(readDraftRecord("p", "n")?.series).toEqual(SERIES);
 
@@ -1633,7 +1651,7 @@ test("a series removal is stored as a marker in place of its edits, and read bac
 	await loadDraft("p", "n");
 
 	// Act
-	updateSeries("p", "n", "v7", (part) => removeSeries(part, P_MAX_PU_OF_G1));
+	updateSeries("p", "n", "v7", P_MAX_PU_OF_G1, removing);
 	await draftsSettled();
 	forgetLoadedDrafts();
 	await loadDraft("p", "n");
@@ -1644,11 +1662,34 @@ test("a series removal is stored as a marker in place of its edits, and read bac
 		entries: [],
 		series: {},
 		seriesRemoved: { generators: { p_max_pu: { g1: true } } },
+		...WRITTEN,
 	};
-	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject(
-		removed,
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toEqual(removed);
+	expect(readDraftRecord("p", "n")).toEqual(removed);
+});
+
+test("removing a series the base does not hold drops its edits and leaves no marker", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: SERIES,
+	});
+	await loadDraft("p", "n");
+
+	// Act
+	updateSeries("p", "n", "v7", P_MAX_PU_OF_G1, (part, at) =>
+		removeSeries(part, at, false),
 	);
-	expect(readDraftRecord("p", "n")).toMatchObject(removed);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toEqual({
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+		...WRITTEN,
+	});
 });
 
 test("Undo of a series removal brings back the edits it replaced", async () => {
@@ -1662,9 +1703,7 @@ test("Undo of a series removal brings back the edits it replaced", async () => {
 	useDraftUndo
 		.getState()
 		.undoable("p", "n", () =>
-			updateSeries("p", "n", "v7", (part) =>
-				removeSeries(part, P_MAX_PU_OF_G1),
-			),
+			updateSeries("p", "n", "v7", P_MAX_PU_OF_G1, removing),
 		);
 	await draftsSettled();
 	expect(readDraftRecord("p", "n")?.series).toEqual({});
@@ -1678,4 +1717,167 @@ test("Undo of a series removal brings back the edits it replaced", async () => {
 	expect(stored).toMatchObject({ series: SERIES });
 	expect(stored).not.toHaveProperty("seriesRemoved");
 	expect(readDraftRecord("p", "n")).not.toHaveProperty("seriesRemoved");
+});
+
+const NEW_SOLAR = {
+	op: "create" as const,
+	type: "generators",
+	name: "New solar",
+	id: "solar-1",
+	body: { bus: "b1" },
+};
+const P_MAX_PU_OF_NEW_SOLAR = {
+	type: "generators",
+	attribute: "p_max_pu",
+	component: "New solar",
+};
+
+// This tab's stored draft holds NEW_SOLAR; another tab then writes `theirs` unannounced,
+// so this tab's next write replays its edit over it.
+async function replayedOver(
+	theirs: object,
+	address: SeriesAddress,
+	edit: (part: SeriesDraft, at: SeriesAddress) => SeriesDraft,
+) {
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_SOLAR],
+		series: {},
+		stamp: "this tab",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		series: {},
+		...theirs,
+		stamp: "another tab",
+	});
+	const outcomes: string[] = [];
+	updateSeries("p", "n", "v7", address, edit, (outcome) =>
+		outcomes.push(outcome),
+	);
+	await draftsSettled();
+	return {
+		stored: storedInIndexedDb("conductor", DRAFT_STORE, "p/n"),
+		outcomes,
+	};
+}
+
+test("a series edit replayed over another tab's write keeps that write", async () => {
+	// Act
+	const { stored, outcomes } = await replayedOver(
+		{ entries: [NEW_SOLAR, ...edited.entries] },
+		P_MAX_PU_OF_NEW_SOLAR,
+		withCells({ "0": "0.5" }),
+	);
+
+	// Assert
+	expect(stored).toMatchObject({
+		entries: [NEW_SOLAR, ...edited.entries],
+		series: { generators: { p_max_pu: { "New solar": { "0": "0.5" } } } },
+	});
+	expect(outcomes).toEqual(["stored"]);
+});
+
+test("a series edit replayed over another tab's rename of its created component lands under the new name", async () => {
+	// Act
+	const { stored } = await replayedOver(
+		{ entries: [{ ...NEW_SOLAR, name: "Solar 2" }] },
+		P_MAX_PU_OF_NEW_SOLAR,
+		withCells({ "0": "0.5" }),
+	);
+
+	// Assert
+	expect(stored).toMatchObject({
+		series: { generators: { p_max_pu: { "Solar 2": { "0": "0.5" } } } },
+	});
+});
+
+test("a series edit replayed over another tab's delete of its created component is dropped as a conflict", async () => {
+	// Act
+	const { stored, outcomes } = await replayedOver(
+		{ entries: edited.entries },
+		P_MAX_PU_OF_NEW_SOLAR,
+		withCells({ "0": "0.5" }),
+	);
+
+	// Assert
+	expect(stored).toMatchObject({ entries: edited.entries, series: {} });
+	expect(outcomes).toEqual(["changed"]);
+});
+
+test("a series edit replayed over another tab's new create under its component's name is dropped as a conflict", async () => {
+	// Act
+	const { stored, outcomes } = await replayedOver(
+		{ entries: [{ ...NEW_SOLAR, id: "solar-2", body: { bus: "b2" } }] },
+		P_MAX_PU_OF_NEW_SOLAR,
+		withCells({ "0": "0.5" }),
+	);
+
+	// Assert
+	expect(stored).toMatchObject({ series: {} });
+	expect(outcomes).toEqual(["changed"]);
+});
+
+test("a series edit replayed over another tab's Re-apply onto another version is dropped as a conflict", async () => {
+	// Act
+	const { stored, outcomes } = await replayedOver(
+		{ baseVersion: "v8", entries: [NEW_SOLAR] },
+		P_MAX_PU_OF_NEW_SOLAR,
+		withCells({ "0": "0.5" }),
+	);
+
+	// Assert
+	expect(stored).toMatchObject({ baseVersion: "v8", series: {} });
+	expect(outcomes).toEqual(["changed"]);
+});
+
+test("a series edit replayed over another tab's Re-apply onto another time axis is dropped as a conflict", async () => {
+	// Act
+	const { stored, outcomes } = await replayedOver(
+		{
+			entries: [NEW_SOLAR],
+			series: { generators: { p_max_pu: { g1: { "0": "0.2" } } } },
+			seriesBaseAxis: { count: 2, first: "a", last: "b", digest: "x" },
+		},
+		P_MAX_PU_OF_NEW_SOLAR,
+		withCells({ "0": "0.5" }),
+	);
+
+	// Assert
+	expect(stored).toMatchObject({
+		series: { generators: { p_max_pu: { g1: { "0": "0.2" } } } },
+	});
+	expect(outcomes).toEqual(["changed"]);
+});
+
+test("a created component's removal marker follows its rename and leaves with its create", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_SOLAR, ...edited.entries],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { "New solar": true } } },
+	});
+	await loadDraft("p", "n");
+	const held = readDraft("p", "n");
+	if (held === undefined) throw new Error("no draft");
+
+	// Act
+	writeDraft("p", "n", {
+		...held,
+		entries: [{ ...NEW_SOLAR, name: "Solar 2" }, ...edited.entries],
+	});
+	const renamed = readDraftRecord("p", "n")?.seriesRemoved;
+	writeDraft("p", "n", { ...held, entries: edited.entries });
+	await draftsSettled();
+
+	// Assert
+	expect(renamed).toEqual({ generators: { p_max_pu: { "Solar 2": true } } });
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toEqual({
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+		...WRITTEN,
+	});
 });

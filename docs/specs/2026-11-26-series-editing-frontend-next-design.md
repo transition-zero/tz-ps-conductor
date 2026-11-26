@@ -27,30 +27,30 @@ The specs it follows: `docs/specs/2026-10-28-series-editing-redesign-design.md`,
 
 ## Mockups
 
-Canvas: https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta (private to the owner's account; 19 boards). Drawn in `frontend-next/`'s tokens; approved as the look (decision 4). A caption's "Proposal" is listed under Calls made in the mockups or as an Open decision below.
+The mockups are on epic #2644 (19 boards). Drawn in `frontend-next/`'s tokens; approved as the look (decision 4). A caption's "Proposal" is listed under Calls made in the mockups or as an Open decision below.
 
 | Board | What it draws |
 | --- | --- |
-| [Main](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Main) | The grid: "Series · 168 steps" chips, the hover card (mean over a max band, Mean, Peak), "+ Add series" on an empty cell, the header's "14 series" badge, a draft-only series in amber. |
-| [Panel](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Panel) | The side panel for one saved series: statistics, chart, value grid; Load CSV, Copy from…, Download, Remove, Open in editor. |
-| [Editing](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Editing) | Editing in the panel: amber cells, the range menu (Clear to the static value, Revert 6 cells), a cell that is not a number, the draft line over the saved one. |
-| [Empty](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Empty) | The panel for a field with no series yet. |
-| [LoadFile](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-LoadFile) | Load CSV: choose a file, or download the template. |
-| [LoadFit](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-LoadFit) | Load CSV: column picker, fit to the time axis, preview. |
-| [Copy](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Copy) | Copy from another series, same attribute first, with the fit. |
-| [Guard](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Guard) | `frontend/`'s guard against unsaved edits, now only before Import a sheet (decision 9); Remove series, into the draft. |
-| [Page](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Page) | The full page: one attribute, `frontend/`'s filters, 8 components a page, a line each. |
-| [One](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-One) | The full page for one component: the time window sets the grid's rows; the readout scrolls the grid. |
-| [Year](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Year) | The whole year: a daily mean line over a min–max band; dragging a window. |
-| [Import](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Import) | Import a sheet: a "goes to" per file column, the fit, the 20,000,000-value cap. |
-| [Older](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Older) | Read-only: an earlier version. |
-| [Output](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Output) | Read-only: an output series after a solve, on the full page. |
-| [Save](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Save) | Save version and Re-apply, with series lines. |
-| [AddPanel](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-AddPanel) | Series fields in the Edit and Add panels: "Time series · 168 steps" with Open; Load CSV and Copy under a field in Add. |
-| [DarkPanel](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-DarkPanel) | Dark: the side panel while editing. |
-| [DarkPage](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-DarkPage) | Dark: the full page. |
-| [States](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-States) | Loading, a failed read, a file over 50 MB, an import over the cap, a page loading 8 series. |
-| [Drop](https://claude.ai/artifact/8HyXQofhBx2DfNvbip1cta#artboard-Drop) | A `.csv` dropped on the window: the overlay's wording over the series panel, the full page and the open Load and Import dialogs. |
+| Main | The grid: "Series · 168 steps" chips, the hover card (mean over a max band, Mean, Peak), "+ Add series" on an empty cell, the header's "14 series" badge, a draft-only series in amber. |
+| Panel | The side panel for one saved series: statistics, chart, value grid; Load CSV, Copy from…, Download, Remove, Open in editor. |
+| Editing | Editing in the panel: amber cells, the range menu (Clear to the static value, Revert 6 cells), a cell that is not a number, the draft line over the saved one. |
+| Empty | The panel for a field with no series yet. |
+| LoadFile | Load CSV: choose a file, or download the template. |
+| LoadFit | Load CSV: column picker, fit to the time axis, preview. |
+| Copy | Copy from another series, same attribute first, with the fit. |
+| Guard | `frontend/`'s guard against unsaved edits, now only before Import a sheet (decision 9); Remove series, into the draft. |
+| Page | The full page: one attribute, `frontend/`'s filters, 8 components a page, a line each. |
+| One | The full page for one component: the time window sets the grid's rows; the readout scrolls the grid. |
+| Year | The whole year: a daily mean line over a min–max band; dragging a window. |
+| Import | Import a sheet: a "goes to" per file column, the fit, the 20,000,000-value cap. |
+| Older | Read-only: an earlier version. |
+| Output | Read-only: an output series after a solve, on the full page. |
+| Save | Save version and Re-apply, with series lines. |
+| AddPanel | Series fields in the Edit and Add panels: "Time series · 168 steps" with Open; Load CSV and Copy under a field in Add. |
+| DarkPanel | Dark: the side panel while editing. |
+| DarkPage | Dark: the full page. |
+| States | Loading, a failed read, a file over 50 MB, an import over the cap, a page loading 8 series. |
+| Drop | A `.csv` dropped on the window: the overlay's wording over the series panel, the full page and the open Load and Import dialogs. |
 
 ## Why this is not trivial
 

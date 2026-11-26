@@ -2991,6 +2991,67 @@ test("a series cell that is no number keeps the dialog open, naming the cell's t
 	expect(patches).toEqual([]);
 });
 
+test("a removal of a series whose component is gone from the base keeps the dialog open, naming it", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([], {
+		series: {},
+		extra: { seriesRemoved: { generators: { p_max_pu: { "Z9 gone": true } } } },
+	});
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Z9 gone is no longer in zonal."),
+	).toBeVisible();
+	expect(patches).toEqual([]);
+});
+
+test("a refused removal stays marked on its cell", async () => {
+	// Arrange
+	storeDraft([], {
+		series: {},
+		extra: { seriesRemoved: { generators: { p_max_pu: { "Z2 wind": true } } } },
+	});
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-uploaded-series",
+					title: "Invalid series",
+					status: 422,
+					detail: "One series is invalid.",
+					errors: [
+						{
+							location: "Generator.Z2 wind.p_max_pu",
+							message: "p_max_pu is required.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	expect(refusals.getByText("p_max_pu: p_max_pu is required.")).toBeVisible();
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
+		).getByTitle("p_max_pu is required."),
+	).toBeInTheDocument();
+});
+
 test("a series cell left empty keeps the dialog open, naming its timestep", async () => {
 	// Arrange
 	const patches = seriesWrites();

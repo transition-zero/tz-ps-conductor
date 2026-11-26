@@ -643,9 +643,14 @@ export function withoutSaved(
 	const keptCells: [SeriesAddress, SeriesCells][] = [];
 	const keptValues: [SeriesAddress, Float64Array][] = [];
 	const keptRemovals: [SeriesAddress, true][] = [];
+	// A marker holds nothing to compare but its base.
+	const removalsSent =
+		series?.baseVersion === (saved.seriesBaseVersion ?? saved.baseVersion)
+			? saved.seriesRemoved
+			: undefined;
 	for (const item of changedSeries(series)) {
 		if (item.removed) {
-			if (seriesAt(saved.seriesRemoved, item) === undefined)
+			if (seriesAt(removalsSent, item) === undefined)
 				keptRemovals.push([item, true]);
 			continue;
 		}

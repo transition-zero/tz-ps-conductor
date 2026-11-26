@@ -93,6 +93,21 @@ test("a series only the draft holds shows its steps, marked as a draft edit over
 	expect((await axe.run(held)).violations).toEqual([]);
 });
 
+test("a series only the draft holds offers no Revert, which only takes back component edits", async () => {
+	// Arrange
+	storeDraft(DRAFT_ONLY);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		within(cell("Z1 gas", "p_max_pu")).queryByRole("button", {
+			name: /^Revert/,
+		}),
+	).toBeNull();
+});
+
 test("a series only the draft holds as typed cells counts the network's timesteps", async () => {
 	// Arrange
 	storeDraft({
@@ -108,16 +123,24 @@ test("a series only the draft holds as typed cells counts the network's timestep
 	expect(within(held).getByTitle("Draft · saved value 0.8")).toBeVisible();
 });
 
-test("a series only the draft holds opens no editor", async () => {
+test("a series only the draft holds opens no editor and takes no typed value", async () => {
 	// Arrange
+	const user = userEvent.setup();
 	storeDraft(DRAFT_ONLY);
 	await open();
 
 	// Act
-	await userEvent.dblClick(cell("Z1 gas", "p_max_pu"));
+	await user.dblClick(cell("Z1 gas", "p_max_pu"));
+	const opened = screen.queryByRole("textbox", { name: "P max pu of Z1 gas" });
+	await user.click(cell("Z1 gas", "p_max_pu"));
+	await user.keyboard("0.5{Enter}");
 
 	// Assert
-	expect(screen.queryByRole("textbox", { name: /p_max_pu/ })).toBeNull();
+	expect(opened).toBeNull();
+	expect(
+		screen.queryByRole("textbox", { name: "P max pu of Z1 gas" }),
+	).toBeNull();
+	expect((await stored())?.entries).toEqual([]);
 	expect(cell("Z1 gas", "p_max_pu")).toHaveTextContent("Series · 24 steps");
 });
 

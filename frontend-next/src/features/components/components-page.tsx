@@ -168,6 +168,7 @@ function holdsRefused(
 	const at = { type: entry.type, attribute: field, component: entry.name };
 	const cells = seriesAt(record.series, at);
 	const values = seriesAt(record.values, at);
+	if (seriesAt(record.seriesRemoved, at) !== undefined) return true;
 	if (cells === undefined && values === undefined) return false;
 	if (sentCells === undefined && sentValues === undefined) return true;
 	return sameValue(cells, sentCells) && sameArray(values, sentValues);

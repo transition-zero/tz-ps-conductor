@@ -327,6 +327,7 @@ function DraftedCell({
 	label,
 	numeric,
 	saved,
+	revertible = true,
 	children,
 }: {
 	row: DraftRow;
@@ -334,6 +335,8 @@ function DraftedCell({
 	label: string;
 	numeric: boolean;
 	saved: string;
+	// Revert takes back component edits only.
+	revertible?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -349,6 +352,7 @@ function DraftedCell({
 		>
 			<DraftMark label={t`Edited in your draft`} />
 			{editing !== undefined &&
+				revertible &&
 				(field !== "name" || editing.rename !== undefined) &&
 				editing.revertible(row, field) && (
 					<button
@@ -612,30 +616,31 @@ export function ComponentGrid({
 		// leaves empty.
 		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
 			row?.status === "created" && requiredEmpty(field, row.body);
-		const savedText = (field: FieldDescription, row: DraftRow) => {
+		// A series only the draft holds was saved as the value the cell shows without it.
+		const savedText = (
+			field: FieldDescription,
+			row: DraftRow,
+			seriesHeld: boolean,
+		) => {
 			const saved = row.saved?.[field.name];
-			const text = shownOrEmpty(
-				i18n,
-				isNumeric(field) ? unboundedAsNumber(saved) : saved,
-			);
+			const held = seriesHeld
+				? shownOf(field, row.saved ?? row.body, row.key, NO_SERIES, i18n, words)
+				: undefined;
+			const text =
+				held === undefined
+					? shownOrEmpty(
+							i18n,
+							isNumeric(field) ? unboundedAsNumber(saved) : saved,
+						)
+					: held.kind === "none"
+						? t`empty`
+						: held.text;
 			return t`Draft · saved value ${text}`;
 		};
 		// A created row is the draft's whole, and a deleted one shows no edit.
 		const draftHeld = (field: FieldDescription, row: DraftRow) =>
 			(row.status === undefined || row.status === "updated") &&
 			stepsOf(draftSeries, field.name, row.key) !== undefined;
-		const staticText = (field: FieldDescription, row: DraftRow) => {
-			const held = shownOf(
-				field,
-				row.saved ?? row.body,
-				row.key,
-				NO_SERIES,
-				i18n,
-				words,
-			);
-			const text = held.kind === "none" ? t`empty` : held.text;
-			return t`Draft · saved value ${text}`;
-		};
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
 			const isBool = isTrueFalse(field);
@@ -732,7 +737,8 @@ export function ComponentGrid({
 							field={field.name}
 							label={field.display_name}
 							numeric={isNumeric(field)}
-							saved={held ? staticText(field, data) : savedText(field, data)}
+							saved={savedText(field, data, held)}
+							revertible={!held}
 						>
 							{value}
 						</DraftedCell>

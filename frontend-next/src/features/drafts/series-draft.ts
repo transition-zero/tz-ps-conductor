@@ -168,22 +168,34 @@ function without<T>(
 	);
 }
 
-// The draft with the series at `address` removed: its cells and values go, and a
-// marker takes their place.
+/**
+ * The draft with the series at `address` removed: its cells and values go, and, where
+ * the draft's base holds the series (`heldAtBase`), a marker takes their place. A series
+ * the base does not hold needs none: a marker would be saved as `null`, which unsets
+ * the attribute's static value.
+ */
 export function removeSeries(
 	draft: SeriesDraft,
 	address: SeriesAddress,
+	heldAtBase: boolean,
 ): SeriesDraft {
 	if (seriesAt(draft.removed, address) !== undefined) return draft;
 	const values = draft.values && without(draft.values, address);
+	const changes = without(draft.changes, address);
+	if (!heldAtBase && changes === draft.changes && values === draft.values)
+		return draft;
 	return {
 		...draft,
-		changes: without(draft.changes, address),
+		changes,
 		...(values === undefined ? {} : { values }),
-		removed: byComponent([
-			...addressed(draft.removed ?? {}),
-			[address, true as const],
-		]),
+		...(heldAtBase
+			? {
+					removed: byComponent([
+						...addressed(draft.removed ?? {}),
+						[address, true as const],
+					]),
+				}
+			: {}),
 	};
 }
 
