@@ -570,6 +570,29 @@ test("Full view fills the window under a bar naming the map, and Esc closes it",
 	expect(mapDouble.mounts).toBe(mounts);
 });
 
+test("in Full view a file dragged over the window shows no overlay, and a drop does nothing", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const dataTransfer = {
+		types: ["Files"],
+		files: [new File(["x"], "grid.nc")],
+		items: [{ webkitGetAsEntry: () => ({ isDirectory: false }) }],
+	};
+
+	// Act
+	fireEvent.dragEnter(document.body, { dataTransfer });
+	fireEvent.drop(document.body, { dataTransfer });
+
+	// Assert
+	expect(screen.queryByText("Drop to import a network")).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
 test("the map's icon buttons name themselves in a tooltip, inside Full view too", async () => {
 	// Arrange
 	serveMap(AURELIA);
@@ -3021,6 +3044,56 @@ test("the Legend ranks the carriers in use by capacity, shows six, and Show all 
 	// Assert
 	expect(legendRows(legend, "Carriers")).toHaveLength(6);
 	expect(legend.queryByRole("searchbox")).toBeNull();
+});
+
+test("with the cursor in the Legend's search, Ctrl+K opens the palette with its box focused, and Esc closes only the palette", async () => {
+	// Arrange
+	const legend = await openLegend(CARRIERS);
+	await userEvent.click(legend.getByRole("button", { name: "Show all 9" }));
+	const search = legend.getByRole("searchbox", { name: "Search carriers" });
+	await userEvent.type(search, "wind");
+
+	// Act
+	await userEvent.keyboard("{Control>}k{/Control}");
+
+	// Assert
+	const palette = within(
+		await screen.findByRole("dialog", { name: "Command palette" }),
+	);
+	expect(palette.getByRole("combobox", { name: "Search" })).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Command palette" }),
+		).toBeNull(),
+	);
+	expect(screen.getByRole("dialog", { name: "Legend" })).toBeVisible();
+	expect(search).toHaveValue("wind");
+	await waitFor(() => expect(search).toHaveFocus());
+	expect(screen.getByRole("link", { name: "Map" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+});
+
+test("Ctrl+K in Full view opens no palette and leaves Full view open", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+
+	// Act
+	await userEvent.keyboard("{Control>}k{/Control}");
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull();
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
 
 test("the Legend paints no carrier colour that refers to a variable", async () => {

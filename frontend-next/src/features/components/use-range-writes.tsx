@@ -15,6 +15,7 @@ import type {
 	PastedCell,
 } from "@/components/data-grid";
 import { SetCellsDialog } from "@/features/components/set-cells-dialog";
+import { SkippedList } from "@/features/components/skipped-list";
 import type {
 	EditScope,
 	WriteUndo,
@@ -23,6 +24,7 @@ import {
 	filledCells,
 	type GridCell,
 	isTrueFalse,
+	notWritten,
 	planCells,
 	revertedCells,
 	type SkippedCells,
@@ -33,50 +35,7 @@ import {
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { unguardFormula } from "@/lib/formula-guard";
-import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
-
-function notWritten(skipped: readonly SkippedCells[]) {
-	const count = skipped.reduce((sum, each) => sum + each.cells, 0);
-	return plural(count, {
-		one: "# cell not written",
-		other: "# cells not written",
-	});
-}
-
-const LISTED = 8;
-
-// A write that wrote nothing lists every cell, in a scrollable list; one that wrote
-// some lists the first eight.
-function SkippedList({
-	skipped,
-	limited = false,
-}: {
-	skipped: readonly SkippedCells[];
-	limited?: boolean;
-}) {
-	const { t, i18n } = useLingui();
-	const listed = limited ? skipped.slice(0, LISTED) : skipped;
-	const more = i18n.number(skipped.length - listed.length);
-	return (
-		<ScrollArea viewportClassName="max-h-48">
-			<ul aria-label={t`Not written`} className="flex flex-col gap-0.5">
-				{listed.map(({ key, name, reason }) => (
-					<li key={`${key}/${reason}`} className="flex gap-1.5">
-						<span
-							className="min-w-0 truncate font-medium text-foreground"
-							title={name}
-						>
-							{name}
-						</span>
-						<span>{reason}</span>
-					</li>
-				))}
-				{listed.length < skipped.length && <li>{t`and ${more} more`}</li>}
-			</ul>
-		</ScrollArea>
-	);
-}
 
 interface Written {
 	written: { rowId: string; colId: string }[];
@@ -137,7 +96,13 @@ export function useRangeWrites({
 	ticked,
 	shownTicked,
 	noun,
+	onEditRow,
+	onDuplicateRow,
+	onDeleteRows,
 }: {
+	onEditRow?: (row: DraftRow) => void;
+	onDuplicateRow?: (row: DraftRow) => void;
+	onDeleteRows?: (rows: DraftRow[]) => void;
 	editing: EditScope | undefined;
 	rows: readonly DraftRow[];
 	fields: readonly FieldDescription[];
@@ -371,7 +336,26 @@ export function useRangeWrites({
 			const space = t`Space`;
 			const deleting = rowsToDelete(range, rows, ticked, shownTicked);
 			const { one: item, other: items } = noun;
+			const only =
+				range.rowIds.length === 1
+					? rows.find(
+							(row) => row.key === range.rowIds[0] && row.status !== "deleted",
+						)
+					: undefined;
 			return [
+				...(only === undefined ||
+				onEditRow === undefined ||
+				onDuplicateRow === undefined
+					? []
+					: [
+							[
+								{ label: t`Edit…`, onSelect: () => onEditRow(only) },
+								{
+									label: t`Duplicate…`,
+									onSelect: () => onDuplicateRow(only),
+								},
+							],
+						]),
 				[
 					{
 						label: t`Set selected cells…`,
@@ -414,8 +398,8 @@ export function useRangeWrites({
 										other: `Delete # ${items}`,
 									}),
 									variant: "destructive" as const,
-									disabled: true,
-									onSelect: () => {},
+									disabled: onDeleteRows === undefined,
+									onSelect: () => onDeleteRows?.(deleting),
 								},
 							]),
 				],

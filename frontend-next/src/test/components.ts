@@ -4,8 +4,13 @@ import type {
 	ComponentBody,
 	ComponentOutputs,
 	ComponentTypeSummary,
+	Constraint,
+	DerivedValue,
 	FieldDescription,
+	FrameworkMeasures,
 	IncomingReference,
+	Network,
+	NetworkResults,
 	NetworkSeriesIndexSeries,
 	NetworkVersion,
 	PortFamily,
@@ -15,6 +20,7 @@ import type {
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkResultsMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSnapshotWeightingsMockHandler,
 	getGetNetworkVersionMockHandler,
@@ -25,9 +31,12 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
+	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse } from "msw";
 import { server } from "@/test/server";
 
 export const NETWORK = "/projects/gb/networks/zonal";
@@ -123,6 +132,15 @@ export function arrange({
 	series = {},
 	outputs = {},
 	versions = [],
+	measures = { measures: [], built_ins: [] },
+	derivedValues = [],
+	resultsRunId = null,
+	status = "not_run",
+	results,
+	currentVersion = "v7",
+	supportsConstraints = false,
+	constraints = [],
+	versionConstraints = constraints,
 }: {
 	framework?: string;
 	types?: ComponentTypeSummary[];
@@ -139,22 +157,52 @@ export function arrange({
 	// By url token, answered only to a read that asks for them.
 	outputs?: Record<string, ComponentOutputs>;
 	versions?: NetworkVersion[];
+	measures?: FrameworkMeasures;
+	// The network's own, at every version.
+	derivedValues?: DerivedValue[];
+	resultsRunId?: string | null;
+	status?: Network["status"];
+	// What `GET …/results` answers, at any version; absent, it answers that the version
+	// holds no solve.
+	results?: NetworkResults;
+	// The network's current version. The rows stay at v7 whatever it is, so a test can
+	// put the network ahead of them.
+	currentVersion?: string;
+	supportsConstraints?: boolean;
+	// The network's custom constraints, and an earlier version's.
+	constraints?: Constraint[];
+	versionConstraints?: Constraint[];
 } = {}) {
 	const network = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
 		framework,
-		version_id: "v7",
-		status: "not_run",
+		version_id: currentVersion,
+		status,
 		timesteps: [],
 		component_counts: counts,
+		derived_values: derivedValues,
+		results_run_id: resultsRunId,
+		constraints,
 	});
 	server.use(
 		getGetNetworkMockHandler(({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
 			return asked === null
 				? network
-				: { ...network, version_id: asked, component_counts: versionCounts };
+				: {
+						...network,
+						version_id: asked,
+						component_counts: versionCounts,
+						constraints: versionConstraints,
+					};
+		}),
+		getGetFrameworkMockHandler({
+			name: framework,
+			version: null,
+			revision: "r1",
+			component_type_count: types.length,
+			supports_constraints: supportsConstraints,
 		}),
 		getGetNetworkVersionMockHandler(({ params }) => ({
 			version_id: String(params.versionId),
@@ -166,7 +214,23 @@ export function arrange({
 			status: "not_run",
 		})),
 		getListNetworkVersionsMockHandler({ items: versions }),
+		getGetNetworkResultsMockHandler(() => {
+			if (results !== undefined) return results;
+			throw HttpResponse.json(
+				{
+					type: "/problems/network-not-solved",
+					title: "Not solved",
+					status: 409,
+					detail: "The version carries no results.",
+				},
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
 		getListFrameworkComponentTypesMockHandler({ items: types }),
+		getGetFrameworkMeasuresMockHandler(measures),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => {
 			const summary = types.find((each) => each.url_token === params.type);
 			return {

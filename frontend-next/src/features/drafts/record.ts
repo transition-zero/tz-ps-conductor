@@ -1,3 +1,4 @@
+import { constraintNameInUse } from "@/features/constraints/constraint-draft";
 import {
 	type CreateEntry,
 	currentName,
@@ -6,6 +7,7 @@ import {
 	deletedBy,
 	type EntryKey,
 	findEntry,
+	sameValue,
 } from "@/features/drafts/draft";
 import {
 	type AxisFingerprint,
@@ -27,10 +29,15 @@ import { own } from "@/lib/own";
 
 // One network's draft: the component entries, and the series edits keyed by each
 // component's entry key, so a series follows its component through a rename. The
-// format is `frontend/`'s, so a draft carries over between the two.
+// format is `frontend/`'s, so a draft carries over between the two; `frontend/` drops
+// `constraints`, which it does not know.
 export interface DraftRecord {
 	baseVersion: string;
 	entries: readonly DraftEntry[];
+	// The custom constraints' changes, on `baseVersion`, as entries of type
+	// `custom_constraints`: an update or delete keyed by the saved name, a create by its id.
+	// Absent while there are none.
+	constraints?: readonly DraftEntry[];
 	series: SeriesChanges;
 	values?: SeriesValues;
 	// Set only while the series part rests on another version than the components.
@@ -67,7 +74,10 @@ function isEntry(value: unknown): value is DraftEntry {
 			return (
 				typeof value.cascade === "boolean" &&
 				Array.isArray(value.referrers) &&
-				value.referrers.every(isKey)
+				value.referrers.every(isKey) &&
+				(value.restoredWith === undefined ||
+					(Array.isArray(value.restoredWith) &&
+						value.restoredWith.every(isKey)))
 			);
 		default:
 			return false;
@@ -87,6 +97,8 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
 	return (
 		isDraft(value) &&
 		isObject(value) &&
+		(value.constraints === undefined ||
+			(Array.isArray(value.constraints) && value.constraints.every(isEntry))) &&
 		isSeriesChanges(value.series) &&
 		(value.values === undefined || isSeriesValues(value.values)) &&
 		(value.seriesBaseVersion === undefined ||
@@ -98,12 +110,15 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
 }
 
 // Each part's draft stays its own base; a series part on another base than the
-// components is kept, flagged by `seriesBaseVersion`.
+// components is kept, flagged by `seriesBaseVersion`. The constraints rest on the
+// components' base whenever both hold changes.
 export function recordOf(
 	component: Draft | undefined,
 	series: SeriesDraft | undefined,
+	constraints: Draft | undefined,
 ): DraftRecord | undefined {
 	const entries = component?.entries ?? [];
+	const constrained = constraints?.entries ?? [];
 	const seriesBase =
 		series !== undefined && changedSeries(series).length > 0
 			? series.baseVersion
@@ -111,13 +126,16 @@ export function recordOf(
 	const baseVersion =
 		component !== undefined && entries.length > 0
 			? component.baseVersion
-			: seriesBase;
+			: constraints !== undefined && constrained.length > 0
+				? constraints.baseVersion
+				: seriesBase;
 	if (baseVersion === undefined) {
 		return undefined;
 	}
 	return {
 		baseVersion,
 		entries,
+		...(constrained.length > 0 ? { constraints: constrained } : {}),
 		series: seriesBase === undefined ? {} : (series?.changes ?? {}),
 		...(seriesBase !== undefined && series?.values !== undefined
 			? { values: series.values }
@@ -137,6 +155,7 @@ export function recordOf(
 // The same object for as long as the part is unchanged, so an Undo history can tell
 // its own write from another.
 const componentViews = new WeakMap<readonly DraftEntry[], Draft>();
+const constraintViews = new WeakMap<readonly DraftEntry[], Draft>();
 const seriesViews = new WeakMap<SeriesChanges, SeriesDraft>();
 
 export function componentPart(
@@ -151,6 +170,22 @@ export function componentPart(
 	}
 	const fresh = { baseVersion: record.baseVersion, entries: record.entries };
 	componentViews.set(record.entries, fresh);
+	return fresh;
+}
+
+export function constraintPart(
+	record: DraftRecord | undefined,
+): Draft | undefined {
+	const entries = record?.constraints;
+	if (record === undefined || entries === undefined || entries.length === 0) {
+		return undefined;
+	}
+	const view = constraintViews.get(entries);
+	if (view?.baseVersion === record.baseVersion) {
+		return view;
+	}
+	const fresh = { baseVersion: record.baseVersion, entries };
+	constraintViews.set(entries, fresh);
 	return fresh;
 }
 
@@ -308,6 +343,7 @@ export function followCreates(
 	}
 	if (
 		after.entries.length === 0 &&
+		after.constraints === undefined &&
 		changedSeries({
 			baseVersion: after.baseVersion,
 			changes: series,
@@ -400,6 +436,146 @@ export function sameArray(
 	);
 }
 
+// Each field an entry sets, as the version it writes holds it once saved.
+const fieldsOf = (entry: DraftEntry): Record<string, unknown> =>
+	entry.op === "create"
+		? { ...entry.body, name: entry.name }
+		: entry.op === "update"
+			? entry.patch
+			: {};
+
+// A blank description is the API's empty one, whatever the draft recorded for it.
+const settledValue = (field: string, value: unknown) =>
+	field === "description" &&
+	(value === null ||
+		value === undefined ||
+		(typeof value === "string" && value.trim() === ""))
+		? ""
+		: (value ?? null);
+
+// The same change in both lists: an add by its create id, any other by its saved name.
+const sameChange = (a: DraftEntry, b: DraftEntry) =>
+	a.op === "create" || b.op === "create"
+		? a.op === "create" &&
+			b.op === "create" &&
+			a.id !== undefined &&
+			b.id === a.id
+		: a.name === b.name && a.type === b.type;
+
+/**
+ * The constraint changes the draft holds that the save of `sent` did not land, each as
+ * a change of the constraint the save wrote, under the name it wrote: the fields an
+ * entry another tab changed while the save was in flight set otherwise, a field it no
+ * longer sets going back to its saved value; an edit it took back whole, undone; an add
+ * it took back, deleted; a delete, under the saved constraint's new name. A take-back
+ * holds only while the draft keeps another change: one that empties the draft deletes
+ * the record, as a Discard does. A delete another tab took back stays sent, as the
+ * draft holds nothing to restore it from. Without `takeBacks`, as for a draft begun
+ * after the one sent, nothing missing is taken back.
+ */
+function constraintsLeft(
+	current: readonly DraftEntry[] | undefined,
+	sent: readonly DraftEntry[] | undefined,
+	takeBacks: boolean,
+): DraftEntry[] {
+	const landed = sent ?? [];
+	const held = current ?? [];
+	const exactly = new Set(landed.map((entry) => JSON.stringify(entry)));
+	// An add taken back and another added under its name: one edit of the saved add.
+	const replacing = new Map<DraftEntry, DraftEntry>();
+	if (takeBacks)
+		for (const was of landed) {
+			if (was.op !== "create" || held.some((entry) => sameChange(was, entry)))
+				continue;
+			const next = held.find(
+				(entry) =>
+					entry.op === "create" &&
+					constraintNameInUse(entry.name, [was.name]) !== undefined &&
+					!landed.some((each) => sameChange(each, entry)),
+			);
+			if (next !== undefined) replacing.set(was, next);
+		}
+	const replaced = new Set(replacing.values());
+	const left = held.flatMap((entry): DraftEntry[] => {
+		if (exactly.has(JSON.stringify(entry)) || replaced.has(entry)) return [];
+		const was = landed.find((each) => sameChange(each, entry));
+		if (was === undefined || was.op === "delete") return [entry];
+		const writtenAs = was.op === "create" ? was.name : currentName(was);
+		if (entry.op === "delete") return [{ ...entry, name: writtenAs }];
+		return differences(entry, was, writtenAs, takeBacks);
+	});
+	const undone = landed.flatMap((was): DraftEntry[] => {
+		if (!takeBacks || held.some((entry) => sameChange(was, entry))) return [];
+		const next = replacing.get(was);
+		if (next !== undefined) return differences(next, was, was.name);
+		if (was.op === "create")
+			return [
+				{
+					op: "delete",
+					type: was.type,
+					name: was.name,
+					cascade: false,
+					referrers: [],
+				},
+			];
+		if (was.op !== "update") return [];
+		return [
+			{
+				op: "update",
+				type: was.type,
+				name: currentName(was),
+				patch: { ...was.before },
+				before: { ...was.patch },
+			},
+		];
+	});
+	return [...undone, ...left];
+}
+
+// The fields `entry` sets otherwise than `was` landed them, as an update of the
+// constraint the save wrote as `writtenAs`.
+function differences(
+	entry: DraftEntry,
+	was: DraftEntry,
+	writtenAs: string,
+	takeBacks = true,
+): DraftEntry[] {
+	const mine = fieldsOf(entry);
+	const theirs = fieldsOf(was);
+	// A revert takes a field out of both `patch` and `before`, so the saved value is
+	// read from the sent update when the entry no longer holds it.
+	const saved = (field: string) =>
+		entry.op === "update" && Object.hasOwn(entry.before, field)
+			? entry.before[field]
+			: was.op === "update" && Object.hasOwn(was.before, field)
+				? was.before[field]
+				: field === "name"
+					? entry.name
+					: null;
+	const patch: Record<string, unknown> = {};
+	const before: Record<string, unknown> = {};
+	// A draft of another life takes back nothing the save wrote: its own fields only.
+	for (const field of new Set([
+		...Object.keys(mine),
+		...(takeBacks ? Object.keys(theirs) : []),
+	])) {
+		const value = settledValue(
+			field,
+			Object.hasOwn(mine, field) ? mine[field] : saved(field),
+		);
+		const after = settledValue(
+			field,
+			Object.hasOwn(theirs, field) ? theirs[field] : saved(field),
+		);
+		if (sameValue(after, value)) continue;
+		patch[field] = value;
+		before[field] = after;
+	}
+	return Object.keys(patch).length === 0
+		? []
+		: [{ op: "update", type: entry.type, name: writtenAs, patch, before }];
+}
+
 // What the draft holds that the save of `saved` did not send: an entry, a series cell
 // or a whole series another tab changed while the save was in flight. Compared by
 // value, since a record another tab wrote is read back as new objects. A sent cell is
@@ -410,6 +586,7 @@ export function sameArray(
 export function withoutSaved(
 	current: DraftRecord | undefined,
 	saved: DraftRecord,
+	takeBacks = true,
 ): DraftRecord | undefined {
 	if (current === undefined || current === saved) {
 		return undefined;
@@ -461,6 +638,14 @@ export function withoutSaved(
 				},
 				sentEdits,
 			),
+		{
+			baseVersion: current.baseVersion,
+			entries: constraintsLeft(
+				current.constraints,
+				saved.constraints,
+				takeBacks,
+			),
+		},
 	);
 }
 

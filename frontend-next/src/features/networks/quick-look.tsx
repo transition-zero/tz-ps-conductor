@@ -125,7 +125,12 @@ function Look({
 			<ScrollArea className="min-h-0 flex-1">
 				<div className="p-3">
 					<div className="px-3 pt-2 pb-1">
-						<p className="truncate text-lg font-semibold">{name}</p>
+						<p
+							title={name}
+							className="line-clamp-2 text-lg font-semibold wrap-anywhere"
+						>
+							{name}
+						</p>
 						{data?.description && (
 							<p className="mt-1.5 leading-relaxed text-foreground-secondary">
 								{data.description}

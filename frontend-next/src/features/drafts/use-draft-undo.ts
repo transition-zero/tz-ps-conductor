@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import {
 	componentPart,
+	constraintPart,
 	type DraftRecord,
 	seriesPart,
 } from "@/features/drafts/record";
@@ -40,11 +41,13 @@ export const useDraftUndo = create<{
 	histories: Readonly<Record<string, History>>;
 	// Records the draft as it was before `change` writes it. `change` returns the edit's
 	// operation from `updateDraft` or `writeDraft`. Answers the step it recorded, none
-	// when the draft did not change or Undo cannot take it back.
+	// when the draft did not change or Undo cannot take it back. An edit that empties the
+	// draft clears the history unless `keepEmptied`.
 	undoable: (
 		project: string,
 		network: string,
 		change: () => number | undefined,
+		keepEmptied?: boolean,
 	) => number | undefined;
 	undo: (project: string, network: string) => void;
 	// Undoes `step` only while it is still the last one.
@@ -65,9 +68,12 @@ export const useDraftUndo = create<{
 		network: string,
 		past: History["past"],
 		step: number,
+		keepEmptied = false,
 	) => {
-		// An emptied draft has nothing to go back to.
-		const kept = readDraftRecord(project, network) === undefined ? [] : past;
+		const kept =
+			!keepEmptied && readDraftRecord(project, network) === undefined
+				? []
+				: past;
 		set(({ histories }) => ({
 			histories: {
 				...histories,
@@ -84,7 +90,7 @@ export const useDraftUndo = create<{
 	};
 	return {
 		histories: {},
-		undoable: (project, network, change) => {
+		undoable: (project, network, change, keepEmptied = false) => {
 			const held = get().histories[draftKey(project, network)];
 			const revision = draftRevision(project, network);
 			const before = readDraftRecord(project, network);
@@ -93,9 +99,11 @@ export const useDraftUndo = create<{
 			const past = pastAt(held, revision);
 			if (
 				componentPart(after) === componentPart(before) &&
-				seriesPart(after) === seriesPart(before)
+				seriesPart(after) === seriesPart(before) &&
+				constraintPart(after) === constraintPart(before)
 			) {
-				record(project, network, past, held?.step ?? 0);
+				// Nothing changed, so an emptied draft's kept history stays.
+				record(project, network, past, held?.step ?? 0, true);
 				return undefined;
 			}
 			const step = ++steps;
@@ -104,6 +112,7 @@ export const useDraftUndo = create<{
 				network,
 				[...past.slice(-(STEPS - 1)), { record: before, edit }],
 				step,
+				keepEmptied,
 			);
 			return kept.length > 0 ? step : undefined;
 		},
@@ -115,7 +124,8 @@ export const useDraftUndo = create<{
 			const step = past.at(-1);
 			if (step === undefined) return;
 			undoEdit(project, network, step.edit, step.record);
-			record(project, network, past.slice(0, -1), ++steps);
+			// Steps left before an emptied draft come from a `keepEmptied` edit.
+			record(project, network, past.slice(0, -1), ++steps, true);
 		},
 		undoStep: (project, network, step) => {
 			if (get().histories[draftKey(project, network)]?.step === step) {

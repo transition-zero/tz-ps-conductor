@@ -116,6 +116,21 @@ Feature: Running a network file import
     And the import is polled until it ends
     Then the only version of network "iberia" of "acme" is titled "Baseline"
 
+  Scenario: An import and its first version take the description sent
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" described as "Peak case"
+    And the import is polled until it ends
+    Then network "iberia" of "acme" reads back described as "Peak case"
+    And the only version of network "iberia" of "acme" is described as "Peak case"
+
+  Scenario: A blank description sent leaves the imported network's description as the file's
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" described as " "
+    And the import is polled until it ends
+    Then network "iberia" of "acme" reads back described as ""
+
   Scenario: A file that is not a network fails the import
     Given a running API against an empty warehouse
     And project "acme" exists for uploads

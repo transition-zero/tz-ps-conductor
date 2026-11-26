@@ -94,10 +94,12 @@ async function openTechNodes({
 	inputRank = null,
 	row,
 	values,
+	description = "",
 }: {
 	inputRank?: number | null;
 	row: Record<string, number | null>;
 	values: Record<string, number>;
+	description?: string;
 }) {
 	arrange({
 		framework: "calliope",
@@ -106,11 +108,14 @@ async function openTechNodes({
 		fields: {
 			tech_nodes: [
 				field("node", { value_type: "string", required: true }),
-				field("flow_cap_max", {
-					group: "capacity",
-					unit: "kW",
-					rank: inputRank,
-				}),
+				{
+					...field("flow_cap_max", {
+						group: "capacity",
+						unit: "kW",
+						rank: inputRank,
+					}),
+					description,
+				},
 				field("flow_cap", {
 					group: "capacity",
 					unit: "kW",
@@ -826,4 +831,28 @@ test("an outputs mark left without a column choice does not count, so an input t
 		"flow_cap_max[carriers=power]",
 		"flow_cap[carriers=power]",
 	]);
+});
+
+test("a dimensioned member's help card holds its family's description and unit", async () => {
+	// Arrange
+	await openTechNodes({
+		inputRank: 1,
+		row: { "flow_cap_max[carriers=gas]": 40 },
+		values: {},
+		description: "Maximum flow capacity.",
+	});
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "About Flow cap max [carriers=gas]",
+		}),
+	);
+
+	// Assert
+	const card = await screen.findByRole("dialog", {
+		name: "Flow cap max [carriers=gas]",
+	});
+	expect(within(card).getByText("Maximum flow capacity.")).toBeVisible();
+	expect(within(card).getByText(/kW/)).toBeVisible();
 });

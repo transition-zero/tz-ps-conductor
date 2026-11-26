@@ -122,7 +122,6 @@ export const MAP_GLYPHS: Record<string, string> = {
 	ring: "M6 .6a5.4 5.4 0 1 1 0 10.8A5.4 5.4 0 1 1 6 .6z",
 };
 
-export const SMALL_NETWORK_BUSES = 60;
 export const CLUSTER_RADIUS_PX = 52;
 export const CLUSTER_MAX_ZOOM = 9;
 export const FULL_SPACING_PX = 64;

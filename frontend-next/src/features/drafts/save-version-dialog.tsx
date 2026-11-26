@@ -1,14 +1,17 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
 	editComponentsWithFormData,
 	editComponentsWithJson,
+	getListComponentsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	ComponentBatch,
+	ComponentBody,
+	ComponentTypeDescription,
 	ComponentTypeSummaryPage,
 	Network,
 	Error as Problem,
@@ -33,14 +36,31 @@ import {
 	useState,
 } from "react";
 import {
+	componentTypeQueryOptions,
+	deletedMessage,
+	deletedReferenceIn,
+	gridFields,
+	requiredEmpty,
+	requiredMessage,
+	tickId,
+} from "@/features/components/utils";
+import {
+	constraintRows,
+	constraintsAfter,
+} from "@/features/constraints/constraint-draft";
+import {
+	type CreateEntry,
 	type Draft,
+	deletedBy,
 	type EntryKey,
 	emptyDraft,
 	toBatch,
+	type UpdateEntry,
 } from "@/features/drafts/draft";
 import {
 	afterBatch,
 	componentPart,
+	constraintPart,
 	type DraftRecord,
 	restsOn,
 	seriesPart,
@@ -49,6 +69,7 @@ import type { SeriesDraft } from "@/features/drafts/series-draft";
 import {
 	clearSaved,
 	draftKey,
+	draftLife,
 	draftsSettled,
 	readDraftRecord,
 } from "@/features/drafts/store";
@@ -65,12 +86,12 @@ import {
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
+import { FloatingField } from "@/features/forms/floating-field";
 import {
 	isStale,
 	typeLabel,
 	typeSingularLabel,
 } from "@/features/networks/utils";
-import { FloatingField } from "@/features/runs/floating-field";
 import { type Post, SolveForm } from "@/features/runs/solve-form";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -97,18 +118,37 @@ type Outcome =
 			kind: "refused";
 			draft: Draft | undefined;
 			series: SeriesDraft | undefined;
+			constraints: Draft | undefined;
 			refusals: BatchRefusal[];
 			form?: string[];
 	  }
 	| { kind: "failed"; messages: string[] };
 
-// A batch holds at least one operation, so a draft of series alone is written by the
-// series route, with the batch's title and description.
+// A batch holds at least one operation or the constraints, so a draft of series alone
+// is written by the series route, with the batch's title and description.
 type Write =
 	| { route: "batch"; batch: ComponentBatch; series: SeriesPatch | undefined }
 	| { route: "series"; batch: ComponentBatch; series: SeriesPatch };
 
 const SHOWN_WARNINGS = 5;
+
+type Parts = {
+	draft: Draft | undefined;
+	series: SeriesDraft | undefined;
+	constraints: Draft | undefined;
+};
+
+// The component and constraint changes as one list, as the title counts them.
+const withConstraints = (
+	draft: Draft | undefined,
+	constraints: Draft | undefined,
+): Draft | undefined =>
+	constraints === undefined
+		? draft
+		: {
+				baseVersion: constraints.baseVersion,
+				entries: [...(draft?.entries ?? []), ...constraints.entries],
+			};
 
 const unique = <T,>(items: readonly T[], key: (item: T) => string): T[] => [
 	...new Map(items.map((item) => [key(item), item])).values(),
@@ -121,6 +161,18 @@ type SavedVersion = { version: string; saved: boolean };
 
 const isOpen = (opened: OpenedSave | null): opened is OpenedSave =>
 	opened !== null && useSaveVersion.getState().network === opened;
+
+// Shared structurally by the query client, so a memo keyed on it holds while no read
+// changes.
+function readsOf<T>(
+	results: readonly { data: T | undefined; isError: boolean }[],
+) {
+	return {
+		data: results.map((each) => each.data),
+		reading: results.map((each) => each.data === undefined && !each.isError),
+		failed: results.map((each) => each.data === undefined && each.isError),
+	};
+}
 
 export function SaveVersionDialog() {
 	const network = useSaveVersion((state) => state.network);
@@ -198,6 +250,22 @@ export function SaveVersionDialog() {
 	);
 }
 
+function emptyRequired(
+	creates: readonly CreateEntry[],
+	described: (type: string) => ComponentTypeDescription | undefined,
+): BatchRefusal[] {
+	return creates.flatMap((entry) =>
+		(described(entry.type)?.fields ?? [])
+			.filter((field) => requiredEmpty(field, entry.body))
+			.map((field) => ({
+				entry: { type: entry.type, name: entry.name },
+				field: field.name,
+				message: requiredMessage(field),
+				part: undefined,
+			})),
+	);
+}
+
 function SaveVersionDialogBody({
 	project,
 	name,
@@ -245,6 +313,201 @@ function SaveVersionDialogBody({
 	);
 	const draft = componentPart(record);
 	const series = seriesPart(record);
+	const constraints = constraintPart(record);
+	// A create a cascade takes is not sent, so nothing of it is read or checked.
+	const written = useMemo(
+		() =>
+			draft === undefined
+				? []
+				: draft.entries.filter(
+						(entry): entry is CreateEntry | UpdateEntry =>
+							entry.op !== "delete" && deletedBy(draft, entry) === undefined,
+					),
+		[draft],
+	);
+	const creates = useMemo(
+		() => written.filter((entry) => entry.op === "create"),
+		[written],
+	);
+	const writtenTypes = useMemo(
+		() => [...new Set(written.map((entry) => entry.type))],
+		[written],
+	);
+	const described = useQueries({
+		queries: writtenTypes.map((type) => ({
+			...componentTypeQueryOptions(framework, type),
+			enabled: framework !== "",
+		})),
+		combine: readsOf,
+	});
+	const descriptionOf = useMemo(
+		() => new Map(writtenTypes.map((type, at) => [type, described.data[at]])),
+		[writtenTypes, described.data],
+	);
+	// An update's type is waited on only while the draft deletes something it could
+	// name; a create's always, for its required fields.
+	const deletes =
+		draft?.entries.some((entry) => entry.op === "delete") ?? false;
+	const waited = new Set(
+		(deletes ? written : creates).map((entry) => entry.type),
+	);
+	// Each type's typed required references, a field or a port family, read once.
+	const typedOf = useMemo(
+		() =>
+			new Map(
+				[...descriptionOf].map(([type, description]) => [
+					type,
+					description === undefined
+						? []
+						: [
+								...description.fields.map((field) => ({
+									matches: (attribute: string) => attribute === field.name,
+									references: field.references,
+								})),
+								...description.port_families.map((family) => {
+									const pattern = new RegExp(family.pattern);
+									return {
+										matches: (attribute: string) => pattern.test(attribute),
+										references: family.references,
+									};
+								}),
+							].flatMap(({ matches, references }) =>
+								references?.kind === "component" &&
+								references.strength === "required" &&
+								typeof references.type_from_field === "string"
+									? [{ matches, typeField: references.type_from_field }]
+									: [],
+							),
+				]),
+			),
+		[descriptionOf],
+	);
+	// The saved rows of each update that writes a typed required reference, or the type
+	// field of one: they hold the half of the pair the patch leaves out.
+	const updatedTypes = useMemo(
+		() => [
+			...new Set(
+				written
+					.filter(
+						(entry) =>
+							entry.op === "update" &&
+							(typedOf.get(entry.type) ?? []).some(
+								({ matches, typeField }) =>
+									typeField in entry.patch ||
+									Object.keys(entry.patch).some(matches),
+							),
+					)
+					.map((entry) => entry.type),
+			),
+		],
+		[written, typedOf],
+	);
+	const savedRows = useQueries({
+		queries: updatedTypes.map((type) => ({
+			...getListComponentsQueryOptions(project, name, type, {
+				version: draft?.baseVersion ?? "",
+			}),
+			enabled: deletes && draft !== undefined,
+		})),
+		combine: readsOf,
+	});
+	const savedByKey = useMemo(
+		() =>
+			new Map(
+				updatedTypes.flatMap((type, at) =>
+					(savedRows.data[at]?.items ?? []).map(
+						(body) => [JSON.stringify([type, body.name]), body] as const,
+					),
+				),
+			),
+		[updatedTypes, savedRows.data],
+	);
+	// The check of references to deleted components finds each referenced type through
+	// the type list: without it, nothing would be found deleted.
+	const typeListNeeded =
+		deletes &&
+		[...descriptionOf.values()].some((description) =>
+			[
+				...(description?.fields ?? []),
+				...(description?.port_families ?? []),
+			].some(
+				({ references }) =>
+					references?.kind === "component" &&
+					references.strength === "required",
+			),
+		);
+	const typeListUnread =
+		typeListNeeded && types.data === undefined && types.isError;
+	const typesReading =
+		writtenTypes.some(
+			(type, at) => waited.has(type) && described.reading[at] === true,
+		) ||
+		(deletes && savedRows.reading.some((each) => each)) ||
+		(typeListNeeded && types.data === undefined && !types.isError);
+	const unread = deletes
+		? updatedTypes.filter((_, at) => savedRows.failed[at] === true)
+		: [];
+	const undescribed = writtenTypes.filter(
+		(type, at) => waited.has(type) && described.failed[at] === true,
+	);
+	// A type the draft only changes is told with the rows it changes.
+	const createdTypes = new Set(creates.map((entry) => entry.type));
+	const changedUndescribed = undescribed.filter(
+		(type) => !createdTypes.has(type),
+	);
+	const addedUndescribed = undescribed.filter((type) => createdTypes.has(type));
+	const networkUnread =
+		creates.length > 0 && network.data === undefined && network.isError;
+	const empty = emptyRequired(creates, (type) => descriptionOf.get(type));
+	const tokens = useMemo(
+		() =>
+			new Map(
+				(types.data?.items ?? []).map((each) => [
+					each.component_type,
+					each.url_token,
+				]),
+			),
+		[types.data],
+	);
+	const gone: BatchRefusal[] = useMemo(() => {
+		if (draft === undefined || !deletes) return [];
+		const deletedReference = deletedReferenceIn(tokens, draft);
+		return written.flatMap((entry) => {
+			const own = entry.op === "create" ? entry.body : entry.patch;
+			const values =
+				entry.op === "create"
+					? own
+					: {
+							...savedByKey.get(JSON.stringify([entry.type, entry.name])),
+							...own,
+						};
+			const description = descriptionOf.get(entry.type);
+			// With the port members the entry writes, as the grid lists them.
+			const fields =
+				description === undefined
+					? []
+					: gridFields(description, [values as ComponentBody], {});
+			return fields.flatMap((field) => {
+				const typeField = field.references?.type_from_field;
+				if (
+					!(field.name in own) &&
+					!(typeof typeField === "string" && typeField in own)
+				)
+					return [];
+				const named = deletedReference(field, values);
+				return named === undefined
+					? []
+					: [
+							{
+								entry: { type: entry.type, name: entry.name },
+								field: field.name,
+								message: deletedMessage(i18n, named),
+								part: undefined,
+							},
+						];
+			});
+		});
+	}, [draft, deletes, written, descriptionOf, savedByKey, tokens, i18n]);
 	const form = useForm({
 		defaultValues: { title: undefined as string | undefined, description: "" },
 	});
@@ -252,7 +515,9 @@ function SaveVersionDialogBody({
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
 	const [landed, setLanded] = useState<{ title: string; count: number }>();
 	const title =
-		landed?.title ?? typed ?? suggestTitle(i18n, draft, series, names);
+		landed?.title ??
+		typed ??
+		suggestTitle(i18n, withConstraints(draft, constraints), series, names);
 	const [describing, setDescribing] = useState(false);
 	const [titleProblem, setTitleProblem] = useState<string>();
 	const [outcome, setOutcome] = useState<Outcome>();
@@ -298,7 +563,8 @@ function SaveVersionDialogBody({
 		sources: readonly EntryKey[],
 		sent: Draft,
 		sentSeries: SeriesPatch | undefined,
-		parts: { draft: Draft | undefined; series: SeriesDraft | undefined },
+		parts: Parts,
+		sentConstraints: readonly { key: string; name: string }[],
 	) => {
 		const problem = problemOf(error);
 		if (problem === null || problem === undefined) {
@@ -306,7 +572,15 @@ function SaveVersionDialogBody({
 			return;
 		}
 		const show = (typeList: ComponentTypeSummaryPage | undefined) =>
-			showRefusal(problem, typeList, sources, sent, sentSeries, parts);
+			showRefusal(
+				problem,
+				typeList,
+				sources,
+				sent,
+				sentSeries,
+				parts,
+				sentConstraints,
+			);
 		// A location by type and name is read through the type list. Until it answers,
 		// the server's messages are shown, so the dialog is not held on it.
 		const listed = getListFrameworkComponentTypesQueryOptions(framework);
@@ -329,7 +603,8 @@ function SaveVersionDialogBody({
 		sources: readonly EntryKey[],
 		sent: Draft,
 		sentSeries: SeriesPatch | undefined,
-		parts: { draft: Draft | undefined; series: SeriesDraft | undefined },
+		parts: Parts,
+		sentConstraints: readonly { key: string; name: string }[],
 	) => {
 		const tokens = new Map(
 			(typeList?.items ?? []).map((each) => [
@@ -344,6 +619,7 @@ function SaveVersionDialogBody({
 			tokens,
 			sentSeries,
 			parts.series,
+			sentConstraints,
 		);
 		// Go to cell opens the Components route, which cannot load without the type list.
 		if (typeList === undefined) {
@@ -392,8 +668,13 @@ function SaveVersionDialogBody({
 		return settle();
 	};
 
-	const clearDraft = async (sentRecord: DraftRecord, wrote: boolean) => {
-		if ((await clearSaved(project, name, sentRecord)) !== "refused") return;
+	const clearDraft = async (
+		sentRecord: DraftRecord,
+		life: string | undefined,
+		wrote: boolean,
+	) => {
+		if ((await clearSaved(project, name, sentRecord, life)) !== "refused")
+			return;
 		toast.add({
 			title: t`The draft was not cleared.`,
 			description: wrote
@@ -436,28 +717,52 @@ function SaveVersionDialogBody({
 			return settle();
 		}
 		const settled = readDraftRecord(project, name);
+		const life = draftLife(project, name);
 		if (settled === undefined) {
 			settle();
 			if (toSolve) return nothingToSave(record.baseVersion);
 			onDone();
 			return undefined;
 		}
-		const parts = {
+		const parts: Parts = {
 			draft: componentPart(settled),
 			series: seriesPart(settled),
+			constraints: constraintPart(settled),
 		};
-		if (parts.draft === undefined && parts.series === undefined) {
+		if (
+			parts.draft === undefined &&
+			parts.series === undefined &&
+			parts.constraints === undefined
+		) {
 			settle();
 			if (toSolve) return nothingToSave(settled.baseVersion);
 			onDone();
 			return undefined;
 		}
+		// A create that landed while the save waited was not checked by the rendered gate.
+		const settledCreates = (parts.draft?.entries ?? []).filter(
+			(entry) => entry.op === "create",
+		);
+		const described = (type: string) =>
+			queryClient.getQueryData(
+				componentTypeQueryOptions(framework, type).queryKey,
+			);
+		if (
+			settledCreates.some((entry) => described(entry.type) === undefined) ||
+			emptyRequired(settledCreates, described).length > 0
+		)
+			return settle();
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
 		const { batch, sources } = toBatch(
 			sent,
 			(
 				form.state.values.title ??
-				suggestTitle(i18n, parts.draft, parts.series, names)
+				suggestTitle(
+					i18n,
+					withConstraints(parts.draft, parts.constraints),
+					parts.series,
+					names,
+				)
 			).trim(),
 			form.state.values.description,
 		);
@@ -477,6 +782,26 @@ function SaveVersionDialogBody({
 		const unchecked = () =>
 			fail([t`Could not check the latest version. Your draft is kept.`]);
 		if (!restsOn(settled, settled.baseVersion)) return refusedStale();
+		// The list the draft leaves is built on the constraints the base holds, read afresh.
+		// A refusal at a constraint the batch leaves as saved is mapped by the base's list.
+		let sentConstraints: { key: string; name: string }[] = (
+			network.data?.constraints ?? []
+		).map(({ name: each }) => ({ key: each, name: each }));
+		if (parts.constraints !== undefined) {
+			const latest = await queryClient
+				.fetchQuery({
+					...getGetNetworkQueryOptions(project, name),
+					staleTime: 0,
+				})
+				.catch(() => undefined);
+			if (latest === undefined) return unchecked();
+			if (latest.version_id !== settled.baseVersion) return refusedStale();
+			const held = latest.constraints ?? [];
+			batch.constraints = constraintsAfter(parts.constraints, held);
+			sentConstraints = constraintRows(parts.constraints, held)
+				.filter((row) => row.status !== "deleted")
+				.map((row) => ({ key: tickId(row), name: String(row.body.name) }));
+		}
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
 		let sentSeries: SeriesPatch | undefined;
@@ -512,13 +837,13 @@ function SaveVersionDialogBody({
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
 			setTitleProblem(undefined);
-			await clearDraft(settled, false);
+			await clearDraft(settled, life, false);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			toast.add({ title: t`Nothing changed.`, type: "success" });
 			return saved.current;
 		};
 		const write: Write | undefined =
-			batch.operations.length > 0
+			batch.operations.length > 0 || batch.constraints !== undefined
 				? { route: "batch", batch, series: patch }
 				: patch === undefined
 					? undefined
@@ -541,7 +866,7 @@ function SaveVersionDialogBody({
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			// What is left of the draft stays on its base, to be re-applied.
-			await clearDraft(settled, true);
+			await clearDraft(settled, life, true);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			// Not awaited: it waits on every active query under the network, and the
 			// draft is already cleared.
@@ -601,7 +926,16 @@ function SaveVersionDialogBody({
 			// read at this version.
 			queryClient.setQueryData<Network>(
 				getGetNetworkQueryKey(project, name),
-				(was) => was && { ...was, version_id: written.version_id },
+				(was) =>
+					was && {
+						...was,
+						version_id: written.version_id,
+						// The list the version holds, so no constraint of the last one is edited
+						// against it while the network is read again.
+						...(batch.constraints !== undefined && {
+							constraints: batch.constraints,
+						}),
+					},
 			);
 			return saved.current;
 		} catch (error) {
@@ -616,7 +950,7 @@ function SaveVersionDialogBody({
 				if (moved === undefined) return unchecked();
 				if (moved) return refusedStale();
 			}
-			refuse(error, sources, sent, sentSeries, parts);
+			refuse(error, sources, sent, sentSeries, parts, sentConstraints);
 			return undefined;
 		} finally {
 			settle();
@@ -672,13 +1006,24 @@ function SaveVersionDialogBody({
 	const unchangedSinceRefusal =
 		outcome?.kind === "refused" &&
 		outcome.draft === draft &&
-		outcome.series === series;
+		outcome.series === series &&
+		outcome.constraints === constraints;
 	const blank = title.trim() === "";
 	const untitled = blank && record !== undefined && landed === undefined;
 	const cannotSave =
 		busy ||
 		(landed === undefined &&
-			(stale || blank || unchangedSinceRefusal || record === undefined));
+			(stale ||
+				blank ||
+				unchangedSinceRefusal ||
+				record === undefined ||
+				typesReading ||
+				undescribed.length > 0 ||
+				networkUnread ||
+				unread.length > 0 ||
+				typeListUnread ||
+				empty.length > 0 ||
+				gone.length > 0));
 	const next = current.data?.version_number;
 
 	const fields = (
@@ -696,11 +1041,10 @@ function SaveVersionDialogBody({
 				</p>
 			)}
 			<FloatingField
-				id="version-title"
+				htmlFor="version-title"
 				label={t`Title`}
-				help={undefined}
 				invalid={untitled || titleProblem !== undefined}
-				error={
+				below={
 					(untitled || titleProblem !== undefined) && (
 						<FieldError id="version-title-error" className="text-xs">
 							{titleProblem ?? t`A version needs a title.`}
@@ -735,6 +1079,93 @@ function SaveVersionDialogBody({
 					{plural(count, { one: "# change", other: "# changes" })}
 				</span>
 			</div>
+			{landed === undefined &&
+				(addedUndescribed.length > 0 || networkUnread) && (
+					<div className="flex items-center gap-3">
+						<p role="alert" className="flex-1 text-destructive text-sm">
+							{t`The fields of the components the draft adds could not be read.`}
+						</p>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => {
+								if (networkUnread) void network.refetch();
+								for (const type of addedUndescribed)
+									void queryClient.refetchQueries({
+										queryKey: componentTypeQueryOptions(framework, type)
+											.queryKey,
+									});
+							}}
+						>
+							{t`Try again`}
+						</Button>
+					</div>
+				)}
+			{landed === undefined &&
+				(unread.length > 0 ||
+					typeListUnread ||
+					changedUndescribed.length > 0) && (
+					<div className="flex items-center gap-3">
+						<p role="alert" className="flex-1 text-destructive text-sm">
+							{t`The components the draft changes could not be read.`}
+						</p>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => {
+								if (typeListUnread) void types.refetch();
+								for (const type of changedUndescribed)
+									void queryClient.refetchQueries({
+										queryKey: componentTypeQueryOptions(framework, type)
+											.queryKey,
+									});
+								for (const type of unread)
+									void queryClient.refetchQueries({
+										queryKey: getListComponentsQueryOptions(
+											project,
+											name,
+											type,
+											{
+												version: draft?.baseVersion ?? "",
+											},
+										).queryKey,
+									});
+							}}
+						>
+							{t`Try again`}
+						</Button>
+					</div>
+				)}
+			{landed === undefined && empty.length > 0 && (
+				<div className="flex flex-col gap-2">
+					<p className="text-destructive text-sm">
+						{t`Fill in the required fields to save.`}
+					</p>
+					<CellList
+						label={t`Required fields left empty`}
+						cells={empty}
+						withField={false}
+						busy={busy}
+						onGoTo={goTo}
+					/>
+				</div>
+			)}
+			{landed === undefined && gone.length > 0 && (
+				<div className="flex flex-col gap-2">
+					<p className="text-destructive text-sm">
+						{t`Point these at a component your draft keeps to save.`}
+					</p>
+					<CellList
+						label={t`References to deleted components`}
+						cells={gone}
+						withField={false}
+						busy={busy}
+						onGoTo={goTo}
+					/>
+				</div>
+			)}
 			{outcome?.kind === "refused" && (
 				<div className="flex flex-col gap-2">
 					<p role="alert" className="text-destructive text-sm">
@@ -744,40 +1175,12 @@ function SaveVersionDialogBody({
 							</span>
 						)) ?? t`Nothing was saved. Your draft is kept.`}
 					</p>
-					<ScrollArea className="max-h-60 min-h-0 rounded-xl border">
-						<ul aria-label={t`Refused changes`} className="divide-y">
-							{unique(outcome.refusals, refusalKey).map((refusal) => (
-								<li
-									key={refusalKey(refusal)}
-									className="flex items-center gap-3 px-3 py-2"
-								>
-									<span className="w-23 shrink-0 truncate text-muted-foreground text-xs">
-										{typeSingularLabel(refusal.entry.type) ??
-											typeLabel(refusal.entry.type)}
-									</span>
-									<span className="min-w-0 flex-1">
-										<span className="block truncate text-foreground text-sm">
-											{refusal.entry.name}
-										</span>
-										<span className="block text-destructive text-xs">
-											{refusal.field === undefined
-												? refusal.message
-												: `${refusal.field}: ${refusal.message}`}
-										</span>
-									</span>
-									<Button
-										type="button"
-										variant="link"
-										size="sm"
-										disabled={busy}
-										onClick={() => goTo(refusal)}
-									>
-										{t`Go to cell`}
-									</Button>
-								</li>
-							))}
-						</ul>
-					</ScrollArea>
+					<CellList
+						label={t`Refused changes`}
+						cells={outcome.refusals}
+						busy={busy}
+						onGoTo={goTo}
+					/>
 				</div>
 			)}
 			{describing ? (
@@ -877,5 +1280,57 @@ function SaveVersionDialogBody({
 				</Button>
 			</DialogFooter>
 		</form>
+	);
+}
+
+function CellList({
+	label,
+	cells,
+	withField = true,
+	busy,
+	onGoTo,
+}: {
+	label: string;
+	cells: readonly BatchRefusal[];
+	withField?: boolean;
+	busy: boolean;
+	onGoTo: (refusal: BatchRefusal) => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<ScrollArea className="max-h-60 min-h-0 rounded-xl border">
+			<ul aria-label={label} className="divide-y">
+				{unique(cells, refusalKey).map((refusal) => (
+					<li
+						key={refusalKey(refusal)}
+						className="flex items-center gap-3 px-3 py-2"
+					>
+						<span className="w-23 shrink-0 truncate text-muted-foreground text-xs">
+							{typeSingularLabel(refusal.entry.type) ??
+								typeLabel(refusal.entry.type)}
+						</span>
+						<span className="min-w-0 flex-1">
+							<span className="block truncate text-foreground text-sm">
+								{refusal.shownName ?? refusal.entry.name}
+							</span>
+							<span className="block text-destructive text-xs">
+								{refusal.field === undefined || !withField
+									? refusal.message
+									: `${refusal.field}: ${refusal.message}`}
+							</span>
+						</span>
+						<Button
+							type="button"
+							variant="link"
+							size="sm"
+							disabled={busy}
+							onClick={() => onGoTo(refusal)}
+						>
+							{t`Go to cell`}
+						</Button>
+					</li>
+				))}
+			</ul>
+		</ScrollArea>
 	);
 }
