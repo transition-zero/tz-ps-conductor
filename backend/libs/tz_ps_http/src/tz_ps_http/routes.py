@@ -2386,7 +2386,12 @@ def _list_form_write_guards(
         _refuse_a_stale_read_before_a_refusal(
             network,
             if_match,
-            (BatchRefusedError, SeriesChangeRefusedError, *_list_constraint_refusals(batch)),
+            (
+                BatchRefusedError,
+                SeriesChangeRefusedError,
+                InvalidConstraintsError,
+                ConstraintsNotSupportedError,
+            ),
         ),
         _validate_base_version_after_a_write_refusal(holder, network.name, read),
     ]

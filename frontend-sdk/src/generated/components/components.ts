@@ -432,7 +432,9 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * With a stale `If-Match`, an operation the network refuses, or a delete
  * still required, is answered 412, so the client re-reads first. An
  * invalid name or a series in a body, and a required reference left
- * naming no component, are answered 422 whatever the version.
+ * naming no component, are answered 422 whatever the version, except
+ * on a form that sends no `constraints`, where a value problem under a
+ * stale `If-Match` is answered 412.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.
@@ -558,7 +560,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * With a stale `If-Match`, an operation the network refuses, or a delete
  * still required, is answered 412, so the client re-reads first. An
  * invalid name or a series in a body, and a required reference left
- * naming no component, are answered 422 whatever the version.
+ * naming no component, are answered 422 whatever the version, except
+ * on a form that sends no `constraints`, where a value problem under a
+ * stale `If-Match` is answered 412.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.
@@ -652,7 +656,9 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * With a stale `If-Match`, an operation the network refuses, or a delete
  * still required, is answered 412, so the client re-reads first. An
  * invalid name or a series in a body, and a required reference left
- * naming no component, are answered 422 whatever the version.
+ * naming no component, are answered 422 whatever the version, except
+ * on a form that sends no `constraints`, where a value problem under a
+ * stale `If-Match` is answered 412.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.
@@ -778,7 +784,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * With a stale `If-Match`, an operation the network refuses, or a delete
  * still required, is answered 412, so the client re-reads first. An
  * invalid name or a series in a body, and a required reference left
- * naming no component, are answered 422 whatever the version.
+ * naming no component, are answered 422 whatever the version, except
+ * on a form that sends no `constraints`, where a value problem under a
+ * stale `If-Match` is answered 412.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.

@@ -278,6 +278,8 @@ Feature: Custom constraints in a component batch
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}], "constraints": []} is sent as a batch to "acme"/"baseline", if it is still at version "old"
     Then the API answers 412
     And the problem is a "precondition-failed"
+    And the problem detail names version "old" as the If-Match
+    And the problem detail names the current version of network "baseline" of "acme" as the one it is at
     When "generators/gas" of "acme"/"baseline" is looked up in its type's list
     Then the listed component carries "p_nom" as 100.0
 
@@ -359,6 +361,16 @@ Feature: Custom constraints in a component batch
     And {"operations": [], "constraints": [{"name": "broken", "expression": "sum(Generator.p_nom) > 5"}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
     Then the API answers 412
     And the problem is a "precondition-failed"
+    And the problem detail names version "read" as the If-Match
+
+  Scenario: A form with no operation and no constraints is refused as an empty batch
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "body.batch.operations"
+    And the refusal says "List should have at least 1 item after validation, not 0"
 
   Scenario: A framework that takes no constraints refuses a batch that carries some
     Given a running API against an empty warehouse

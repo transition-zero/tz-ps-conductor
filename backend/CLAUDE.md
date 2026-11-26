@@ -353,8 +353,8 @@ section keeps only what none of them states.
   it itself, with `_refuse_a_stale_if_match`, only before a refusal that depends on the
   network's content, or when it writes no version: `POST …/runs` is safe that way because
   the run's `NetworkRef` names the version it loaded. A batch that sends `constraints`
-  is guarded on the version it read; an `If-Match` naming another version refuses any
-  write, and a batch that changes nothing answers 200 on both routes. A project `DELETE`
+  is guarded on the version it read, and an `If-Match` naming another version refuses
+  any write it would make. A project `DELETE`
   takes no `If-Match`, because its storage takes no guard; a network `DELETE` takes none,
   though `NetworkWarehouse.delete` takes `expected_version_id`.
 - **A `Project` write that decides a warning returns it in its result,** as

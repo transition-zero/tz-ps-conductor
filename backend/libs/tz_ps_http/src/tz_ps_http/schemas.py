@@ -655,7 +655,11 @@ class ComponentBatch(BaseModel):
     ) -> list[ComponentOperation]:
         # A list that failed its own check is absent from `info.data`, and refused already.
         if not operations and "constraints" in info.data and info.data["constraints"] is None:
-            raise ValueError("a batch without constraints holds at least one operation")
+            raise PydanticCustomError(
+                "too_short",
+                "List should have at least {min_length} item after validation, not {actual_length}",
+                {"field_type": "List", "min_length": 1, "actual_length": 0},
+            )
         return operations
 
 

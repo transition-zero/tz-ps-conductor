@@ -6765,7 +6765,9 @@ paths:
         With a stale `If-Match`, an operation the network refuses, or a delete
         still required, is answered 412, so the client re-reads first. An
         invalid name or a series in a body, and a required reference left
-        naming no component, are answered 422 whatever the version.
+        naming no component, are answered 422 whatever the version, except
+        on a form that sends no `constraints`, where a value problem under a
+        stale `If-Match` is answered 412.
         A failing operation writes nothing, and the problem names it: `detail`
         starts with `operations[<n>]`, and each `errors` entry is located as
         `operations[<n>].<field>`.
@@ -6895,7 +6897,10 @@ paths:
             `PUT …/constraints` answers it, and a framework that takes no
             custom constraints answers `/problems/constraints-not-supported`
             for a batch that sends any. With a stale `If-Match`, either is
-            answered 412, as a refused operation is.
+            answered 412, as a refused operation is, only when the batch
+            sends `constraints`; a batch that leaves them out answers a
+            refusal of the constraints it keeps with 422 whatever the
+            version.
 
             A form with no `batch` part, a `series` part before it, or a
             `batch` part that is not a batch is `validation-failed`, located

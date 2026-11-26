@@ -176,6 +176,7 @@ Feature: Several component edits in one version
     Then the API answers 422
     And the problem is a "validation-failed"
     And the refusal locates "body.operations"
+    And the refusal says "List should have at least 1 item after validation, not 0"
 
   Scenario: An operation may name a component a later operation creates
     Given a running API against an empty warehouse

@@ -94,3 +94,15 @@ def _(
 def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
     detail: str = _body(lifecycle_context)["detail"]
     assert f"the If-Match names version {versions_context.by_label[label]!r}" in detail, detail
+
+
+@then(
+    parsers.parse(
+        'the problem detail names the current version of network "{network}" of "{project}" '
+        "as the one it is at"
+    )
+)
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    detail: str = _body(lifecycle_context)["detail"]
+    current = Project.get(project).get_network_record(network).version.version_id
+    assert detail.endswith(f"the network is now at {current!r}"), detail
