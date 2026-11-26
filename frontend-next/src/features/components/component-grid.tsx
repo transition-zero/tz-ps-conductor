@@ -251,19 +251,24 @@ const SeriesOpensContext = createContext<
 	((row: DraftRow, field: FieldDescription) => boolean) | undefined
 >(undefined);
 
+const SeriesCardSource = createContext<SeriesCardContext | undefined>(
+	undefined,
+);
+
 function SeriesChip({
 	row,
 	field,
 	text,
 	onOpen,
-	card,
+	savedSteps,
 }: {
 	row: DraftRow;
 	field: FieldDescription;
 	text: string;
 	onOpen: () => void;
-	card?: { context: SeriesCardContext; savedSteps: number | undefined };
+	savedSteps: number | undefined;
 }) {
+	const card = use(SeriesCardSource);
 	const opens = use(SeriesOpensContext);
 	if (opens !== undefined && !opens(row, field))
 		return (
@@ -286,10 +291,10 @@ function SeriesChip({
 		chip
 	) : (
 		<SeriesHoverCard
-			context={card.context}
+			context={card}
 			field={field}
 			row={row}
-			savedSteps={card.savedSteps}
+			savedSteps={savedSteps}
 		>
 			{chip}
 		</SeriesHoverCard>
@@ -877,14 +882,10 @@ export function ComponentGrid({
 								field={field}
 								text={cell.text}
 								onOpen={() => openSeries.current?.(data, field)}
-								card={
-									seriesCard && {
-										context: seriesCard,
-										savedSteps:
-											stepsOf(draftSeries, field.name, data.key) === undefined
-												? stepsOf(seriesOf(field, data), field.name, data.key)
-												: undefined,
-									}
+								savedSteps={
+									stepsOf(draftSeries, field.name, data.key) === undefined
+										? stepsOf(seriesOf(field, data), field.name, data.key)
+										: undefined
 								}
 							/>
 						) : (
@@ -1065,46 +1066,47 @@ export function ComponentGrid({
 		seriesCounts,
 		opensSeries,
 		addsSeries,
-		seriesCard,
 	]);
 
 	return (
 		<DeletedReferenceContext value={deletedReference}>
-			<SeriesOpensContext value={chipOpens}>
-				<EditScopeContext value={editorScope}>
-					<SetCellsContext value={writes?.set}>
-						<DataGrid<DraftRow>
-							{...grid}
-							ref={ref}
-							aria-label={label}
-							look="sheet"
-							fitContent
-							framed={false}
-							columns={columns}
-							rows={shownRows}
-							rowId={rowId}
-							rowClasses={shownClasses}
-							uncounted={isDeleted}
-							quickFilter={quickFilter}
-							rowFilter={rowFilter}
-							onShownChange={onShownChange}
-							noRows={noRows}
-							focusCell={focusCell}
-							onSelectionChange={onSelectionChange}
-							onShownSelectionChange={onShownSelectionChange}
-							selected={onSelectionChange && tickedKeys}
-							cellRange
-							onCellRangeClear={writes?.clear}
-							onCellRangeFillDown={writes?.fillDown}
-							onCellRangeSpace={writes?.space}
-							onPaste={writes?.paste}
-							menuItems={menuItems}
-							onFocusCellUsed={onFocusCellUsed}
-						/>
-					</SetCellsContext>
-					{writes?.dialog}
-				</EditScopeContext>
-			</SeriesOpensContext>
+			<SeriesCardSource value={seriesCard}>
+				<SeriesOpensContext value={chipOpens}>
+					<EditScopeContext value={editorScope}>
+						<SetCellsContext value={writes?.set}>
+							<DataGrid<DraftRow>
+								{...grid}
+								ref={ref}
+								aria-label={label}
+								look="sheet"
+								fitContent
+								framed={false}
+								columns={columns}
+								rows={shownRows}
+								rowId={rowId}
+								rowClasses={shownClasses}
+								uncounted={isDeleted}
+								quickFilter={quickFilter}
+								rowFilter={rowFilter}
+								onShownChange={onShownChange}
+								noRows={noRows}
+								focusCell={focusCell}
+								onSelectionChange={onSelectionChange}
+								onShownSelectionChange={onShownSelectionChange}
+								selected={onSelectionChange && tickedKeys}
+								cellRange
+								onCellRangeClear={writes?.clear}
+								onCellRangeFillDown={writes?.fillDown}
+								onCellRangeSpace={writes?.space}
+								onPaste={writes?.paste}
+								menuItems={menuItems}
+								onFocusCellUsed={onFocusCellUsed}
+							/>
+						</SetCellsContext>
+						{writes?.dialog}
+					</EditScopeContext>
+				</SeriesOpensContext>
+			</SeriesCardSource>
 		</DeletedReferenceContext>
 	);
 }
