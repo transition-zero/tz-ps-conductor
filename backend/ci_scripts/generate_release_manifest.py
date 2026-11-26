@@ -40,6 +40,8 @@ _NOT_RELEASED = frozenset(
         "tz-ps-solver-calliope",
         "tz-ps-sienna",
         "tz-ps-reader-sienna",
+        "tz-ps-writer-sienna",
+        "tz-ps-sienna-hdf5",
     }
 )
 ROOT_DISTRIBUTION = "tz-ps-composer-backend"

@@ -66,16 +66,27 @@ def list_solve_problems(model: NetworkModel) -> list[str]:
     ]
 
 
+NEEDS_RESOLUTION: Final = (
+    "the time axis needs timestamps and a resolution: "
+    "set them with set_time_axis(..., resolution=...)"
+)
+
+
 def _list_time_axis_problems(model: NetworkModel) -> list[str]:
     if not model.timesteps:
         return ["the network has no time axis, so there is nothing to solve"]
-    resolution = model.resolution or find_resolution(model.timesteps)
-    duration = None if resolution is None else parse_fixed_duration(resolution)
-    stamps = [parse_timestamp(label) for label in model.timesteps]
-    if duration is None or any(stamp is None for stamp in stamps):
-        return ["the time axis needs a resolution: set one with set_time_axis(..., resolution=...)"]
-    held = [stamp for stamp in stamps if stamp is not None]
-    return _list_irregular_gaps(model.timesteps, held, _Resolution(str(resolution), duration))
+    axis = _read_axis(model)
+    if axis is None:
+        return [NEEDS_RESOLUTION]
+    gap = _find_irregular_gap(model.timesteps, *axis)
+    return [] if gap is None else [gap]
+
+
+def find_irregular_gap(model: NetworkModel) -> str | None:
+    """The first gap between two snapshots that is not the resolution, described; None for a
+    regular axis, and for one that has no resolution or is not all timestamps."""
+    axis = _read_axis(model) if model.timesteps else None
+    return None if axis is None else _find_irregular_gap(model.timesteps, *axis)
 
 
 def _list_series_problems(model: NetworkModel) -> list[str]:
@@ -99,28 +110,38 @@ class _Resolution(NamedTuple):
     duration: timedelta
 
 
-def _list_irregular_gaps(
+def _read_axis(model: NetworkModel) -> tuple[list[datetime], _Resolution] | None:
+    resolution = model.resolution or find_resolution(model.timesteps)
+    duration = None if resolution is None else parse_fixed_duration(resolution)
+    stamps = [parse_timestamp(label) for label in model.timesteps]
+    if duration is None or any(stamp is None for stamp in stamps):
+        return None
+    held = [stamp for stamp in stamps if stamp is not None]
+    return held, _Resolution(str(resolution), duration)
+
+
+def _find_irregular_gap(
     labels: Sequence[str], stamps: Sequence[datetime], resolution: _Resolution
-) -> list[str]:
+) -> str | None:
     # A naive and an aware timestamp cannot be subtracted, so the axis must keep one form.
     for index, (first, second) in enumerate(zip(stamps, stamps[1:], strict=False)):
         if (first.tzinfo is None) != (second.tzinfo is None):
             without, with_offset = labels[index], labels[index + 1]
             if first.tzinfo is not None:
                 without, with_offset = with_offset, without
-            return [
+            return (
                 "the time axis mixes timestamps with and without an offset from UTC: "
                 f"{without} has none and {with_offset} has one"
-            ]
+            )
     for index, (first, second) in enumerate(zip(stamps, stamps[1:], strict=False)):
         gap = second - first
         if gap != resolution.duration:
-            return [
+            return (
                 f"the time axis is irregular: the gap from {labels[index]} to "
                 f"{labels[index + 1]} is {serialize_duration(gap)}, not the resolution "
                 f"{resolution.text}"
-            ]
-    return []
+            )
+    return None
 
 
 def _list_carried_type_problems(model: NetworkModel) -> list[str]:

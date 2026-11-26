@@ -19,6 +19,8 @@ from typing import Any
 
 import h5py
 import numpy as np
+import power_openapi_models
+from jsonschema import Draft7Validator
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "sienna"
 C_SYS5 = FIXTURES / "c_sys5.json"
@@ -168,6 +170,22 @@ def write_series_file(
 
 def _pool(row: Mapping[str, Any]) -> tuple[int, str]:
     return row["length"], row["resolution"]
+
+
+def list_schema_errors(document: dict[str, Any]) -> list[str]:
+    """Each place ``document`` breaks the strict bundle of its schema version, as
+    ``power-openapi-models`` ships it."""
+    bundle = (
+        Path(power_openapi_models.__file__).parent
+        / "bundles"
+        / document["schema_version"]
+        / "SystemDocument.json"
+    )
+    validator = Draft7Validator(json.loads(bundle.read_text(encoding="utf-8")))
+    return [
+        f"{'/'.join(map(str, error.absolute_path))}: {error.message}"
+        for error in validator.iter_errors(document)
+    ]
 
 
 def copy_system(system: SiennaSystem) -> SiennaSystem:

@@ -175,7 +175,9 @@ Every part of the document the import does not model is kept opaque as two attac
 the network (decision 23): `sienna/carried.json` (components of other types, supplemental
 attributes, association tables, `ext`, the document's `name`, `description` and
 `frequency`, and the association rows of every carried series) and `sienna/carried.h5` (the
-datasets of every carried series, as bytes). It is merged back on write unchanged. A carried
+datasets of every carried series, as bytes). It is merged back on write unchanged in value:
+ids, instants and array bytes are kept; the JSON text is re-serialised by `write_document`,
+so `…00.000Z` is written `…00Z`. A carried
 series takes no part in the common-axis check. The import log names each carried component
 type with its count, each carried association table and the number of carried forecasts;
 carried data is not an import warning. `network.list_carried()` lists each carried item
@@ -186,7 +188,10 @@ deferred.
 `SingleTimeSeries` and shares its array. Its row is carried, but its array is not: on
 write, the writer points the row at its series' new array, so the view stays in step with
 an edited series. `sienna/carried.h5` holds the arrays of every other carried row, even
-one whose array a modelled series shares (findings 3 and 12). The epic said every carried series is merged back unchanged.
+one whose array a modelled series shares (findings 3 and 12). The epic said every carried
+series is merged back unchanged. A view whose series was removed has no array to point
+at. The write is refused as `missing-series-array`, naming the row; restoring the series
+clears it.
 
 Rejected: a visible `SiennaCarried` component type; dropping with warnings (lossy);
 metadata as the store; a `System` component type for the source properties.
@@ -217,7 +222,8 @@ any attribute is `COMPONENT_BASE`; `active_power` within `active_power_limits`; 
 pair ordered; `rating` is positive; `rating_b` and `rating_c` are not negative. Comparisons
 across conventions are made in MW, multiplying a
 `COMPONENT_BASE` value by `base_power` for the comparison only; the base-power rule fires
-first. The runtime receives the document as written.
+first. A `TwoWindingTransformer`'s base is its `TransformerCircuit`'s `base_power`. The
+runtime receives the document as written.
 
 Rejected: normalising to natural units at import (changes the document on round trip); a
 "per-unit range" rule (no attribute-independent definition).
@@ -229,7 +235,8 @@ Rejected: normalising to natural units at import (changes the document on round 
 The time axis is regular, with an explicit resolution. At import it is the common axis of
 the modelled components' `SingleTimeSeries`; series that disagree refuse import with
 `mixed-time-axes`. An irregular axis is a solve preflight problem naming the first
-irregular gap, and refuses to write with `irregular-time-axis`; nothing is resampled. Each
+irregular gap, and refuses to write with `irregular-time-axis`; nothing is resampled. A
+calendar resolution, such as `P1M`, is refused at import with `unsupported-resolution`. Each
 snapshot lasts the resolution, so a single-snapshot network solves. Forecast kinds are
 carried data. A network with no series has no time axis; it imports, saves and writes, and
 its run is refused as a solve preflight problem.
@@ -598,7 +605,8 @@ Rejected for now: an editable `System` component.
 - **29. Attachment inheritance on publish:** as decision 23. Rejected: carrying attachments
   through the handover.
 - **30. Series on carried components:** carried with the component; no part in the
-  common-axis check; copied unchanged on write.
+  common-axis check; copied unchanged in value on write: ids, instants and array bytes are
+  kept; the JSON text is re-serialised by `write_document`, so `…00.000Z` is written `…00Z`.
 - **31. Sienna id edits:** as decision 5.
 - **32. Solver-required system settings:** none in this epic. A 50 Hz and a 60 Hz document
   solve the same, and the 50 Hz write states 50 Hz.
@@ -620,9 +628,10 @@ Rejected for now: an editable `System` component.
   `network.set_time_axis(snapshots, resolution=...)` and the time-axis endpoint, stored in
   the version document and carried in the handover. It must be a positive fixed duration of
   days, hours, minutes and seconds; zero, negative and calendar durations are refused at the
-  setter (422 over HTTP, `ValueError` in Python). Unset with two or more snapshots it is
-  inferred from the first gap; unset with one snapshot is a solve preflight problem. PyPSA
-  and Calliope ignore it.
+  setter (422 over HTTP, `ValueError` in Python). A document whose modelled series have a
+  calendar resolution is refused at import with `unsupported-resolution`. Unset with two or
+  more snapshots it is inferred from the first gap; unset with one snapshot is a solve
+  preflight problem. PyPSA and Calliope ignore it.
 - **37. Series values and scaling:** Composer stores exactly the HDF5 numbers. Each
   association row's non-value fields other than the time-axis fields are input attributes
   in a family addressed by the series name, `series_info[name=<series>].<field>`, matched by
@@ -656,6 +665,7 @@ flowchart TB
   end
   subgraph frameworks
     FSN[tz_ps_sienna<br/>registry, 13 types, rules, carried data,<br/>import_network, build_document]
+    HDF[tz_ps_sienna_hdf5<br/>the HDF5 series file]
     SS[tz_ps_solver_support]
     RS[tz_ps_reader_support]
   end
@@ -667,16 +677,21 @@ flowchart TB
   C -. tz_ps_composer.file_writers .-> WSN
   RN -. tz_ps_runner.solvers .-> SSN
   SSN --> FSN
+  SSN --> HDF
   SSN --> SS
   SSN -- run directory, exit status --> RT
   RSN --> FSN
   RSN --> RS
   WSN --> FSN
+  WSN --> HDF
 ```
 
 **Changed after the spike:** the epic's diagram showed 12 types and PowerSimulations.jl in
 the runtime (findings 1 and 5). The reader and writer use `h5py` and write InfraStore's
 HDF5 layout themselves (finding 3).
+
+The HDF5 series file is written by `tz_ps_sienna_hdf5`, which the writer and the solver
+share. `tz_ps_sienna` must not import it.
 
 ### The runtime protocol
 
@@ -753,7 +768,8 @@ container under its own memory limit, not a second process under the solve memor
 - `tz_ps_composer`, `tz_ps_http`: `Network.write_network_file`, the
   `tz_ps_composer.file_writers` entry point, `network.list_carried()`, the resolution
   setter, the import route's second file part.
-- New `tz_ps_sienna`, `tz_ps_reader_sienna`, `tz_ps_writer_sienna`, `tz_ps_solver_sienna`.
+- New `tz_ps_sienna`, `tz_ps_reader_sienna`, `tz_ps_writer_sienna`, `tz_ps_sienna_hdf5`,
+  `tz_ps_solver_sienna`.
 - New `backend/runtimes/sienna/` (Julia project) and `ci_scripts/generate_sienna_registry.py`.
 - Shared files: import-linter layers and framework-blind contracts, `root_packages`,
   coverage, `mypy_path`, uv sources, the release manifest's `_NOT_RELEASED`,
@@ -941,16 +957,19 @@ contract (decision 24), so these replace the bullets above where they differ:
 
 - **Import refusals** use the existing `LoadFailureReason` members, with the slug and the
   names in the detail. `missing-series-file` is `FILE_NOT_FOUND`. Every other import slug,
-  such as `unsupported-schema-version`, `mixed-time-axes`, `duplicate-component-name` and
-  `carried-data-too-large`, is `UNREADABLE_CONTENT`. A scenario's "refused with reason X"
+  such as `unsupported-schema-version`, `mixed-time-axes`, `unsupported-resolution`,
+  `duplicate-component-name` and `carried-data-too-large`, is `UNREADABLE_CONTENT`. A scenario's "refused with reason X"
   reads as the slug in the refusal's detail.
 - **A series file name that is not a basename** is refused before anything is opened, as
   `UNREADABLE_CONTENT` naming the value.
 - **An HDF5 external link or virtual dataset** refuses the import, naming the link.
 - **A component of a modelled type that `power-openapi-models` cannot validate** refuses the
   import, with the validation error in the detail. It is not carried.
-- **A write refusal** is a typed error beside the `FileWriter` port in `tz_ps_ports`. It
-  carries the slug, such as `irregular-time-axis`, and the path.
+- **A write refusal** is a typed error beside the `FileWriter` port in `tz_ps_ports`. The
+  write slugs are `irregular-time-axis`, `missing-time-axis` (a series on an axis with no
+  timestamps or no resolution), `unwritable-target` (a directory, a read-only file, an
+  unwritable directory, or a path that names its own series file), `missing-series-array`
+  and `write-failed` (an `OSError` while writing). Each carries the path.
 - **The attachment cap refusal** is a typed error in `tz_ps_datawarehouse` that names the
   total and the cap in bytes.
 - **A Sienna id in a merge patch** is 422 `invalid-component-attributes` at that attribute.
@@ -1041,7 +1060,9 @@ warehouse. #1190 stores all three there.
   first. The writer writes both files to temporary names in the target directory, the HDF5
   file first and the document last, and moves each into place with `os.replace`, so a
   failure leaves neither. An existing file is replaced. A read-only target or a directory is
-  refused, naming the path.
+  refused, naming the path. A SingleTimeSeries on a modelled component that Composer does
+  not model (not f64, or shaped) is carried, and the writer restores it to its component
+  by Sienna id.
 - **PowerSystems.jl reads in tests.** They run in a CI job with Julia. A pytest marker
   `julia`, declared beside `slow`, selects them; its description names the CI job. The
   Python job runs `-m "not julia"`, and the Julia job runs `-m julia`.
@@ -1068,7 +1089,8 @@ warehouse. #1190 stores all three there.
   `transformer-circuit-<id>`, from the Sienna id, because the document gives them no name.
 - **Series.** A Sienna series is held in the family `series[name=<series>]`, beside the
   constant the formulation multiplies it by. Decision 37's association fields are the
-  family `series_info[name=<series>,field=<field>]`.
+  family `series_info[name=<series>,field=<field>]`. Two series of one name on one
+  component refuse the import.
 - **Decision 6's ratings.** `rating` is positive; `rating_b` and `rating_c` are not
   negative, since zero means not set.
 - **The framework page.** Sienna on the frameworks page is checked through the API it
@@ -1525,6 +1547,10 @@ Rejected:
   BSD-3-Clause packages of the runtime. The GPL aggregation question still goes to counsel
   before GenX starts.
 - **User-validation owner:** @jed72.
+
+## Left to a later part
+
+- `TooManySeriesFilesError` has no HTTP mapping yet.
 
 ## Spike findings
 

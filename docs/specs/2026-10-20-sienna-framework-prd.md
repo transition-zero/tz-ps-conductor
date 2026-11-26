@@ -1104,7 +1104,8 @@ Sienna requires; series that disagree on resolution or range refuse import with
 `mixed-time-axes`. The resolution is a framework-neutral network field (decision 36). A
 network built in Composer declares its axis with a resolution, and an irregular axis is
 a solve preflight problem naming the first irregular gap and refuses to write with
-`irregular-time-axis`, because Sienna requires a resolution; nothing is resampled. The
+`irregular-time-axis`, because Sienna requires a resolution; nothing is resampled. A
+calendar resolution, such as `P1M`, is refused at import with `unsupported-resolution`. The
 duration of every snapshot, `dt`, is the resolution, so a single-snapshot network has a
 defined `dt` and solves. Forecast kinds (`Deterministic` and
 the others) are carried data, not series: they take no part in a solve and are written

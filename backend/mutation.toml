@@ -138,6 +138,10 @@ name = "tz_ps_sienna"
 path = "libs/tz_ps_sienna"
 
 [[packages]]
+name = "tz_ps_sienna_hdf5"
+path = "libs/tz_ps_sienna_hdf5"
+
+[[packages]]
 name = "tz_ps_solver_calliope"
 path = "libs/tz_ps_solver_calliope"
 
@@ -148,6 +152,10 @@ path = "libs/tz_ps_solver_pypsa"
 [[packages]]
 name = "tz_ps_solver_support"
 path = "libs/tz_ps_solver_support"
+
+[[packages]]
+name = "tz_ps_writer_sienna"
+path = "libs/tz_ps_writer_sienna"
 
 [[packages]]
 name = "tz_ps_workflow"

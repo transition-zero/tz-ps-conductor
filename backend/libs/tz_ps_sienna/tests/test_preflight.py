@@ -81,7 +81,8 @@ def test_an_axis_whose_resolution_is_unknown_needs_one(timesteps: tuple[str, ...
 
     # Act / Assert
     assert _problems(model) == [
-        "the time axis needs a resolution: set one with set_time_axis(..., resolution=...)"
+        "the time axis needs timestamps and a resolution: "
+        "set them with set_time_axis(..., resolution=...)"
     ]
 
 
