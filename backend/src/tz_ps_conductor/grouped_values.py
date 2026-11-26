@@ -118,7 +118,7 @@ def _build_window(
     window: TimeWindow, count: int, by_time: bool
 ) -> tuple[int, int, tuple[int, ...]]:
     start = window.offset
-    if start >= count and window != TimeWindow():
+    if start < 0 or (start >= count and window != TimeWindow()):
         raise InvalidValueQueryError("time.offset", f"the period has {count} snapshots")
     stop = count if window.limit is None else start + window.limit
     if stop > count:

@@ -254,3 +254,13 @@ def test_an_answer_of_no_values_is_held_to_the_limit_too(monkeypatch: pytest.Mon
     # Act / Assert
     with pytest.raises(QueryTooLargeError):
         build_grouped_values(nothing, {}, ValueQuery("x", group_by=("time",)))
+
+
+def test_a_negative_window_offset_is_refused() -> None:
+    # Arrange
+    cells = _build_cells([[1.0, 2.0, 3.0]])
+
+    # Act / Assert
+    with pytest.raises(InvalidValueQueryError) as refused:
+        build_grouped_values(cells, {}, ValueQuery("x", time=TimeWindow(offset=-1)))
+    assert refused.value.field == "time.offset"

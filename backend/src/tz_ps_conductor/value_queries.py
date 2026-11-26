@@ -29,6 +29,7 @@ from tz_ps_expressions.measures import CALLIOPE, CURRENCY
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    RESULTS_RUN_ID,
     TIME_KEY,
     Aggregate,
     ConstraintProblem,
@@ -107,19 +108,15 @@ def read_grouped_values(
         varies_over_time = measure.is_over_time
     else:
         validate_cell_count(_calculate_cell_count(expression, values, record))
-        # The grouping too: the lock bounds how many grids the process holds at once.
         with evaluation_lock:
-            cells = _calculate_cells(expression, values, framework)
-            keys = {
-                key: _build_key_values(key, cells, values, framework) for key in _list_keys(query)
-            }
-            groups = build_grouped_values(cells, keys, query)
-        component_types = tuple(sorted(set(cells.component_types)))
-        varies_over_time = cells.has_time
+            groups, component_types, varies_over_time = _calculate_groups(
+                expression, values, query, framework
+            )
+    run_id = record.metadata.get(RESULTS_RUN_ID)
     return GroupedValues(
         version_id=record.version.version_id,
-        results_run_id=record.version.authoring_run_id
-        if is_solved and has_result_reference(expression, values)
+        results_run_id=run_id
+        if isinstance(run_id, str) and is_solved and has_result_reference(expression, values)
         else None,
         expression=query.expression,
         unit=_find_unit(expression, values, framework),
@@ -130,6 +127,17 @@ def read_grouped_values(
         keys=groups.keys,
         series=groups.series,
     )
+
+
+def _calculate_groups(
+    expression: Expression, values: VersionValues, query: ValueQuery, framework: str
+) -> tuple[Groups, tuple[str, ...], bool]:
+    """The groups, the types and whether the formula varies over time. The grid goes when
+    this returns, so a caller holding the evaluation lock holds one grid at most."""
+    cells = _calculate_cells(expression, values, framework)
+    keys = {key: _build_key_values(key, cells, values, framework) for key in _list_keys(query)}
+    groups = build_grouped_values(cells, keys, query)
+    return groups, tuple(sorted(set(cells.component_types))), cells.has_time
 
 
 def _parse_checked(text: str, values: VersionValues, framework: str) -> tuple[Expression, Shape]:

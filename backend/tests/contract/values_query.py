@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping, Sequence
+import weakref
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
 from typing import Any
 
@@ -12,7 +13,9 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
+from tz_ps_expressions import calculate_derived_value
 from tz_ps_models import NetworkKey, ObjectKey, RunAttempt
+from tz_ps_models.expressions import Cells
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.paths import REPOSITORY
@@ -32,7 +35,7 @@ from tests.steps.api_client import (
     post,
     put,
 )
-from tz_ps_conductor import Network, Project, grouped_values
+from tz_ps_conductor import Network, Project, grouped_values, value_queries
 from tz_ps_conductor.dependencies import get_evaluation_lock, get_warehouse
 
 _CONTRACT = yaml.safe_load(
@@ -502,14 +505,15 @@ def test_a_measure_read_from_storage_over_time_is_counted_before_it_is_read(
 
 
 class _CountedLock:
-    def __init__(self) -> None:
+    def __init__(self, on_exit: Callable[[], None] = lambda: None) -> None:
         self.entered = 0
+        self._on_exit = on_exit
 
     def __enter__(self) -> None:
         self.entered += 1
 
     def __exit__(self, *_: object) -> None:
-        return None
+        self._on_exit()
 
 
 def test_a_mean_of_opex_is_counted_with_its_start_up_and_shut_down_grids(
@@ -826,3 +830,41 @@ def test_a_selection_that_matches_nothing_answers_alike_on_both_paths(
     for answer in (measure, engine):
         assert _series(answer) == series
         assert answer["component_types"] == []
+
+
+def test_a_derived_values_save_keeps_the_run_whose_results_the_formula_reads(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    derived = {"derived_values": [{"name": "dispatch", "expression": "sum(Generator.p)"}]}
+    _expect_ok(put(client, f"{network_url()}/derived-values", derived))
+
+    # Act
+    answer = _answer(client, {"expression": "Generator.p"})
+
+    # Assert
+    assert answer["results_run_id"] == solved
+
+
+def test_the_grid_is_released_before_the_evaluation_lock(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    held: list[weakref.ref[Cells]] = []
+
+    def calculate(*arguments: Any) -> Cells:
+        cells = calculate_derived_value(*arguments)
+        held.append(weakref.ref(cells))
+        return cells
+
+    monkeypatch.setattr(value_queries, "calculate_derived_value", calculate)
+    released: list[bool] = []
+    lock = _CountedLock(on_exit=lambda: released.append(held[-1]() is None))
+    client.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
+
+    # Act
+    response = _query(client, {"expression": "Generator.p", "group_by": ["carrier"]})
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert released == [True]
