@@ -85,6 +85,8 @@ function sliceEntry(entry: ChartEntry, start: number, end: number): ChartEntry {
 			lower: entry.band.lower.slice(start, end),
 			upper: entry.band.upper.slice(start, end),
 		},
+		reference: entry.reference?.slice(start, end),
+		readoutValues: entry.readoutValues?.slice(start, end),
 	};
 }
 

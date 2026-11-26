@@ -11,7 +11,7 @@ const finite = (value: number | undefined) =>
 
 /**
  * Stacked: from the lowest stack below zero to the highest above it; otherwise from the
- * lowest value to the highest, and, when `banded`, each band's ends. Undefined when every
+ * lowest value to the highest, and, when `banded`, each band's ends and reference. Undefined when every
  * value is zero.
  */
 export function valueRange(
@@ -41,11 +41,13 @@ export function valueRange(
 						above,
 						up + down,
 						banded ? finite(entry.band?.upper[position]) : above,
+						banded ? finite(entry.reference?.[position]) : above,
 					);
 					below = Math.min(
 						below,
 						up + down,
 						banded ? finite(entry.band?.lower[position]) : below,
+						banded ? finite(entry.reference?.[position]) : below,
 					);
 				}
 			}

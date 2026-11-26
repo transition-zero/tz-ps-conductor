@@ -106,10 +106,18 @@ export function bucketStarts(
 	resolution: Resolution,
 ): number[] | undefined {
 	if (resolution === "as-modelled") return undefined;
-	const times = parseLabels(labels);
-	if (!times?.length) return undefined;
+	return bucketStartsOf(parseLabels(labels), timeWindow, resolution);
+}
+
+/** `bucketStarts` over labels already read by `parseLabels`, for a caller that buckets one axis often. */
+export function bucketStartsOf(
+	times: readonly number[] | undefined,
+	timeWindow: ChartWindow | null,
+	resolution: Resolution,
+): number[] | undefined {
+	if (resolution === "as-modelled" || !times?.length) return undefined;
 	const firstDay = Math.floor((times[0] ?? 0) / DAY);
-	const { offset, length } = windowOf(labels, timeWindow);
+	const { offset, length } = timeWindow ?? { offset: 0, length: times.length };
 	const starts: number[] = [];
 	let previous: number | undefined;
 	const stop = Math.min(offset + length, times.length);
@@ -161,6 +169,30 @@ export function fittingResolution(
 		coarsest = candidate;
 	}
 	return coarsest;
+}
+
+/**
+ * The finest resolution whose bucket count fits a plot `width` pixels wide, else the
+ * coarsest, over `labelCount` labels already read by `parseLabels`.
+ */
+export function automaticResolutionOf(
+	times: readonly number[] | undefined,
+	labelCount: number,
+	timeWindow: ChartWindow | null,
+	width: number,
+): Resolution {
+	const counts = RESOLUTIONS.flatMap((resolution) => {
+		const count =
+			resolution === "as-modelled"
+				? (timeWindow ?? { length: labelCount }).length
+				: bucketStartsOf(times, timeWindow, resolution)?.length;
+		return count === undefined ? [] : [{ resolution, count }];
+	});
+	return (
+		counts.find(({ count }) => count <= width)?.resolution ??
+		counts.at(-1)?.resolution ??
+		"as-modelled"
+	);
 }
 
 export function timeQuery(

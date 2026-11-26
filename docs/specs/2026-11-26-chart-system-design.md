@@ -31,6 +31,9 @@ Added for the series chart:
 - **`dashed`** on an entry: a line chart draws its line dashed, under the solid lines, and its legend swatch as a dash.
 - **A value that is not finite** leaves a gap in a line and no readout row; a value with none either side draws as a dot.
 - **`id`** on an entry: its identity in place of its label, so a hidden entry stays hidden when its label changes.
+- **`reference`** on an entry: a line chart draws these values dashed in the entry's colour under its line, as part of the entry, with no legend entry or readout row of its own.
+- **`readoutValues`** on an entry: what the readout gives in place of its values, so a line may reach further than the readout reports.
+- **`bucketStartsOf` and `automaticResolutionOf`** take labels already read by `parseLabels`, for a caller that buckets one axis on every window or width change.
 - **`onHover`** on `Chart`: the hovered position as an index into its positions, so a zoomed chart reports a position in the whole period.
 
 The card, its settings and its request are part 2.

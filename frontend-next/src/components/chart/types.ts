@@ -27,6 +27,13 @@ export interface ChartEntry {
 	band?: { lower: readonly number[]; upper: readonly number[] };
 	/** A line chart draws the entry's line dashed. */
 	dashed?: boolean;
+	/**
+	 * A line chart draws these values dashed in the entry's colour under its line, as part
+	 * of the entry: hidden with it, with no legend entry or readout row of its own.
+	 */
+	reference?: readonly number[];
+	/** What the readout gives in place of `values`; a value that is not finite gives no row. */
+	readoutValues?: readonly number[];
 }
 
 export type ChartPositions =

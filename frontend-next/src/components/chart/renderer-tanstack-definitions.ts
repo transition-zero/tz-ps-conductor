@@ -448,6 +448,18 @@ function isolatedBands(bands: readonly BandRow[]) {
 	);
 }
 
+// No `value`, so the hover dots pass a reference by.
+function referenceRows({ entries }: PanelInput) {
+	return entries.flatMap((entry, index) =>
+		(entry.reference ?? []).map((reference, position) => ({
+			position,
+			series: `${index}:reference`,
+			reference,
+			colour: entry.colour,
+		})),
+	);
+}
+
 // A value with no value either side draws no line, so it takes a dot once the line's own
 // dots are off.
 function isolatedValues(rows: readonly Row[]) {
@@ -473,6 +485,7 @@ export function lineDefinition(input: PanelInput) {
 	const rows = netRows(input);
 	const thinned = thinnedEach(rows, input.columns);
 	const bands = bandRows(input);
+	const references = referenceRows(input);
 	const isDashed = (row: Row) => input.entries[row.entry]?.dashed === true;
 	const line = (lines: readonly Row[], dashed: boolean) =>
 		lineY(lines, {
@@ -502,6 +515,14 @@ export function lineDefinition(input: PanelInput) {
 				strokeOpacity: ISOLATED_BAND_OPACITY,
 				strokeWidth: ISOLATED_BAND_WIDTH,
 			}),
+			lineY(references, {
+				x: "position",
+				y: "reference",
+				z: "series",
+				stroke: (row) => row.colour,
+				strokeWidth: DASHED_WIDTH,
+				strokeDasharray: DASH,
+			}),
 			line(thinned.filter(isDashed), true),
 			line(
 				thinned.filter((row) => !isDashed(row)),
@@ -526,6 +547,7 @@ export function lineDefinition(input: PanelInput) {
 				extentOf([
 					...rows.map((row) => row.value),
 					...bands.flatMap((band) => [band.lower, band.upper]),
+					...references.map((row) => row.reference),
 				]),
 			),
 		},

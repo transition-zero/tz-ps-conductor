@@ -459,6 +459,101 @@ test("entries with one label and different ids hide apart", async () => {
 	).toEqual(["false", "true"]);
 });
 
+test("an entry's readout values stand in for its values in the readout, its line unbroken", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderLine({
+		entries: [
+			LOAD,
+			{
+				...SAVED,
+				readoutValues: SAVED.values.map((_, index) =>
+					index === 1 ? Number.NaN : 3,
+				),
+			},
+		],
+	});
+	plot().focus();
+
+	// Act
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	const rows = () =>
+		within(screen.getByRole("status"))
+			.getAllByRole("listitem")
+			.map((row) => row.textContent);
+	expect(rows()).toEqual(["Load10MW"]);
+	expect(linesOf(SAVED.colour)).toHaveLength(1);
+
+	// Act
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(rows()).toEqual(["Load10MW", "Saved3MW"]);
+});
+
+const REFERENCE = SAVED.values.map((_, index) =>
+	index >= 10 && index <= 12 ? 400 : Number.NaN,
+);
+
+test("an entry's reference draws dashed in its colour under its line, on the value axis, with no legend entry of its own", () => {
+	// Act
+	renderLine({
+		entries: [
+			{ ...LOAD, band: undefined },
+			{ ...SAVED, reference: REFERENCE },
+		],
+	});
+
+	// Assert
+	const paths = linesOf(SAVED.colour);
+	const dashed = paths.filter((path) => path.getAttribute("stroke-dasharray"));
+	const solid = paths.filter((path) => !path.getAttribute("stroke-dasharray"));
+	expect(dashed).toHaveLength(1);
+	expect(solid).toHaveLength(1);
+	expect(
+		(dashed[0] as Element).compareDocumentPosition(solid[0] as Element) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(ticks()).toContain("400");
+	expect(
+		screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent),
+	).toEqual(["Load", "Saved"]);
+});
+
+test("an entry's reference hides with it and follows the time window", async () => {
+	// Arrange
+	let rect: PlotRect | undefined;
+	renderLine({
+		entries: [
+			{ ...LOAD, band: undefined },
+			{ ...SAVED, reference: REFERENCE },
+		],
+		onPlot: (next) => {
+			rect = next;
+		},
+	});
+	const at = (position: number) =>
+		(rect?.x ?? 0) + ((rect?.width ?? 0) * (position - 0.4)) / (COUNT - 1);
+
+	// Act
+	drag(20, 40, at);
+
+	// Assert
+	expect(
+		linesOf(SAVED.colour).filter((path) =>
+			path.getAttribute("stroke-dasharray"),
+		),
+	).toHaveLength(0);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Saved" }));
+
+	// Assert
+	expect(linesOf(SAVED.colour)).toHaveLength(0);
+});
+
 test("axe finds nothing on a line with a band and a dashed entry", async () => {
 	// Arrange
 	const { container } = renderLine({
