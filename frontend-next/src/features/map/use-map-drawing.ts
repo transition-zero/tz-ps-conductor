@@ -24,7 +24,6 @@ export function useMapDrawing({
 		[network, selection],
 	);
 	const index = useMemo(() => clusterIndex(network, keep), [network, keep]);
-	const drawnZoom = index === null ? 0 : zoom;
 	const tabFade = useMemo(
 		() =>
 			tabType !== null && tabType !== "buses"
@@ -38,8 +37,8 @@ export function useMapDrawing({
 	);
 	const fade = filterFade ?? tabFade;
 	const drawn = useMemo(
-		() => drawZoom(network, drawnZoom, index, hidden, selection, fade, keep),
-		[network, drawnZoom, index, hidden, selection, fade, keep],
+		() => drawZoom(network, zoom, index, hidden, selection, fade, keep),
+		[network, zoom, index, hidden, selection, fade, keep],
 	);
 	return { index, drawn };
 }

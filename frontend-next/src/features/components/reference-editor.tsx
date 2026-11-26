@@ -164,6 +164,18 @@ export function ReferenceEditor({
 					close();
 					return;
 				}
+				// Base UI would close the popup on an Enter that picks nothing, then, once it
+				// has gone, wipe the search to the empty pick.
+				if (
+					event.key === "Enter" &&
+					event.target === input.current &&
+					highlighted.current === undefined &&
+					!highlighting
+				) {
+					event.preventDefault();
+					event.stopPropagation();
+					return;
+				}
 				if (event.key === "Escape") {
 					event.preventDefault();
 					event.stopPropagation();

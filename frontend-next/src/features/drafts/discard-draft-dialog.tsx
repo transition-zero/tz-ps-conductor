@@ -2,7 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useParams } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { DraftEntry } from "@/features/drafts/draft";
+import { DraftChangeList } from "@/features/drafts/draft-change-list";
 import { seriesPart } from "@/features/drafts/record";
 import { changedSeries } from "@/features/drafts/series-draft";
 import {
@@ -13,9 +13,7 @@ import {
 } from "@/features/drafts/store";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
-import { changeCount, shownOrEmpty } from "@/features/drafts/utils";
-import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
-import { cn } from "@/lib/utils";
+import { changeCount } from "@/features/drafts/utils";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -25,7 +23,6 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/ui/dialog";
-import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
 
 export function DiscardDraftDialog() {
@@ -78,7 +75,7 @@ function DiscardDraftDialogBody({
 	onDiscardingChange: (discarding: boolean) => void;
 	onDone: () => void;
 }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const [outcome, setOutcome] = useState<WriteOutcome>();
 	const record = useDraftRecord(project, name);
 	const revision = useSyncExternalStore(subscribeDrafts, () =>
@@ -94,27 +91,6 @@ function DiscardDraftDialogBody({
 		one: `Your # change to ${name} is lost.`,
 		other: `Your # changes to ${name} are lost.`,
 	})}`;
-	const detail = (entry: DraftEntry) => {
-		if (entry.op === "create") return t`Added`;
-		if (entry.op === "delete") return t`Removed`;
-		const fields = Object.keys(entry.patch);
-		const [only] = fields;
-		if (fields.length === 1 && only !== undefined) {
-			const before = shownOrEmpty(i18n, entry.before[only]);
-			const after = shownOrEmpty(i18n, entry.patch[only]);
-			return t`${only}: ${before} → ${after}`;
-		}
-		const listed = fields.slice(0, 3).join(", ");
-		return fields.length > 3
-			? t`${plural(fields.length, {
-					one: `# field: ${listed}…`,
-					other: `# fields: ${listed}…`,
-				})}`
-			: t`${plural(fields.length, {
-					one: `# field: ${listed}`,
-					other: `# fields: ${listed}`,
-				})}`;
-	};
 	const discard = async () => {
 		onDiscardingChange(true);
 		const settled = await discardDraft(project, name, revision);
@@ -132,40 +108,11 @@ function DiscardDraftDialogBody({
 					{lost} {t`The saved version stays as it is.`}
 				</DialogDescription>
 			</DialogHeader>
-			<ScrollArea className="max-h-80 min-h-0 rounded-xl border">
-				{entries.length > 0 && (
-					<ul aria-label={t`Changes to discard`} className="divide-y">
-						{entries.map((entry) => (
-							<DiscardDraftDialogRow
-								key={`${entry.op}/${entry.type}/${entry.name}`}
-								type={entry.type}
-								name={entry.name}
-								detail={detail(entry)}
-								removed={entry.op === "delete"}
-							/>
-						))}
-					</ul>
-				)}
-				{series.length > 0 && (
-					<ul
-						aria-label={t`Series to discard`}
-						className={cn("divide-y", entries.length > 0 && "border-t")}
-					>
-						{series.map((each) => (
-							<DiscardDraftDialogRow
-								key={JSON.stringify([
-									each.type,
-									each.attribute,
-									each.component,
-								])}
-								type={each.type}
-								name={each.component}
-								detail={each.attribute}
-							/>
-						))}
-					</ul>
-				)}
-			</ScrollArea>
+			<DraftChangeList
+				label={t`Changes to discard`}
+				rows={entries.map((entry) => ({ entry }))}
+				series={{ label: t`Series to discard`, rows: series }}
+			/>
 			{outcome !== undefined && outcome !== "stored" && (
 				<p
 					role="alert"
@@ -197,38 +144,5 @@ function DiscardDraftDialogBody({
 				</Button>
 			</DialogFooter>
 		</>
-	);
-}
-
-function DiscardDraftDialogRow({
-	type,
-	name,
-	detail,
-	removed = false,
-}: {
-	type: string;
-	name: string;
-	detail: string;
-	removed?: boolean;
-}) {
-	return (
-		<li className="flex items-center gap-3 px-3 py-2">
-			<span className="w-23 shrink-0 truncate text-xs text-muted-foreground">
-				{typeSingularLabel(type) ?? typeLabel(type)}
-			</span>
-			<span className="min-w-0 flex-1">
-				<span
-					className={cn(
-						"block truncate text-sm text-foreground",
-						removed && "line-through",
-					)}
-				>
-					{name}
-				</span>
-				<span className="block truncate text-xs text-muted-foreground tabular-nums">
-					{detail}
-				</span>
-			</span>
-		</li>
 	);
 }

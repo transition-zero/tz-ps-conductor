@@ -24,6 +24,10 @@ const PLUGIN = {
 		"The devtools load only from src/devtools.tsx: inside the route tree they throw on unmount under jsdom.",
 	render:
 		"Render through renderWithQuery or renderWithRouter from @/test/render.",
+	timeout:
+		"Wait on the event, not a longer timeout: src/test/setup.ts sets the one limit.",
+	viWait:
+		"Wait with waitFor from @/test/render, which takes the one limit src/test/setup.ts sets.",
 	hook: "A hook's file is use-<name>.ts: move it to a file of its own.",
 	lingui: "Pass this text through Lingui: t`…` from useLingui().",
 	logical:
@@ -259,6 +263,36 @@ test.each([
 		PLUGIN.render,
 	],
 	[
+		"a waitFor with its own timeout",
+		"src/features/x.test.tsx",
+		`import { waitFor } from "@testing-library/react";\nexport const x = () => waitFor(() => {}, { timeout: 5000 });`,
+		PLUGIN.timeout,
+	],
+	[
+		"a waitFor with a quoted timeout",
+		"src/features/x.test.tsx",
+		`import { waitFor } from "@testing-library/react";\nexport const x = () => waitFor(() => {}, { "timeout": 5000 });`,
+		PLUGIN.timeout,
+	],
+	[
+		"a wait through vi.waitFor",
+		"src/features/x.test.tsx",
+		`import { vi } from "vitest";\nexport const x = () => vi.waitFor(() => {}, { timeout: 5000 });`,
+		PLUGIN.viWait,
+	],
+	[
+		"a wait through vi.waitUntil",
+		"src/features/x.test.tsx",
+		`import { vi } from "vitest";\nexport const x = () => vi.waitUntil(() => true);`,
+		PLUGIN.viWait,
+	],
+	[
+		"a findBy query with its own timeout",
+		"src/features/x.test.tsx",
+		`import { screen } from "@testing-library/react";\nexport const x = () => screen.findByText("G1", {}, { timeout: 5000 });`,
+		PLUGIN.timeout,
+	],
+	[
 		"a hook outside a use-<name> file",
 		"src/features/shell/tab-links.ts",
 		`export function useTab(): string {\n\treturn "";\n}`,
@@ -429,6 +463,26 @@ test.each([
 });
 
 test.each([
+	[
+		"a wait without a timeout",
+		"src/features/x.test.tsx",
+		`import { screen, waitFor } from "@testing-library/react";\nexport const x = () => waitFor(() => screen.findByText("G1", {}, { exact: false }), { interval: 10 });`,
+	],
+	[
+		"a timeout inside a wait's callback",
+		"src/features/x.test.tsx",
+		`import { waitFor } from "@testing-library/react";\nexport const x = (read: (o: { timeout: number }) => void) => waitFor(() => read({ timeout: 1 }));`,
+	],
+	[
+		"a timeout passed to a lookup named like a query",
+		"src/features/x.ts",
+		`export const x = (service: { findById: (o: { timeout: number }) => void }) => service.findById({ timeout: 1 });`,
+	],
+	[
+		"a timeout outside a wait",
+		"src/features/x.test.ts",
+		`export const x = (run: (o: { timeout: number }) => void) => run({ timeout: 60_000 });`,
+	],
 	[
 		"an alias import",
 		"src/features/a/x.ts",

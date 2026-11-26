@@ -116,7 +116,7 @@ Out of scope, and the milestone that adds it:
 - the editor: milestone 8. It adds the steps, references and variables of this milestone;
 - an expression that gives a series or a value for each component, and an hourly series as a
   step output: milestone 6. This milestone takes one number only (decision 3);
-- the CFE steps of the 24/7 study: milestone 6;
+- the supply steps of the hourly supply study: milestone 6;
 - damping in a loop: "Later" in #817;
 - arithmetic in a condition other than `-`, `/` and `abs` (decision 6c);
 - a step that makes a network from no network, such as a file import. The rule for its
@@ -288,6 +288,18 @@ does not stop. Python's `not`, `and` and `or` cannot give a third value. So in a
 reads `Previous(...)`, the generator writes `Not`, `All` and `Any` as calls of three-valued
 functions (decision 6e). A division by zero in a condition fails the run with an error that
 names the test (decision 6d).
+
+`All` and `Any` take each condition as a `lambda`, and stop at the first condition that
+decides the test, as `and` and `or` do. So a guard can keep a division from running:
+
+```python
+    previous_wind_mw = current_pass.previous("wind-mw")
+    if All(
+        lambda: previous_wind_mw != 0.0,
+        lambda: abs(wind_mw_output - previous_wind_mw) / previous_wind_mw < tolerance,
+    ):
+        return Finished(solve_output.network)
+```
 
 ### A loop of a fixed number of passes
 
