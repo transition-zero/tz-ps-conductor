@@ -6,7 +6,6 @@ import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs"
 import { type ReactNode, useId } from "react";
 import { useDuration } from "@/features/runs/use-duration";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { defaultsFor } from "@/features/visualisation/use-chart-lists";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -55,8 +54,12 @@ export function RunSummary({ network }: { network: Network }) {
 		typeof objective === "number" && objective !== 0
 			? Math.floor(Math.log10(Math.abs(objective)))
 			: 0;
-	let leading = typeof objective === "number" ? objective / 10 ** power : 0;
-	if (Math.abs(Number(leading.toFixed(3))) >= 10) {
+	// Rounded once, so the rollover and the display agree.
+	let leading =
+		typeof objective === "number"
+			? Math.round((objective / 10 ** power) * 1000) / 1000
+			: 0;
+	if (Math.abs(leading) >= 10) {
 		power += 1;
 		leading /= 10;
 	}
@@ -108,7 +111,7 @@ export function RunSummary({ network }: { network: Network }) {
 						</>
 					)}
 				</RunSummaryFigure>
-				{(defaultsFor(network.framework).length > 0 ? RUN_FIGURES : []).map(
+				{(network.framework.toLowerCase() === "pypsa" ? RUN_FIGURES : []).map(
 					(figure) => (
 						<RunSummaryFormula
 							key={figure.expression}

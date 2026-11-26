@@ -255,7 +255,21 @@ function VisualisationTabCharts({
 			summary && { token: summary.url_token, glyph: summary.display.glyph }
 		);
 	};
-	if (shown.length === 0) return empty;
+	const hiddenNotice = hidden > 0 && (
+		<p className="text-muted-foreground text-sm">
+			{plural(hidden, {
+				one: "# result chart is hidden until this version is solved",
+				other: "# result charts are hidden until this version is solved",
+			})}
+		</p>
+	);
+	if (shown.length === 0)
+		return (
+			<>
+				{empty}
+				{hiddenNotice}
+			</>
+		);
 	const total = shown.length;
 	const said = (
 		source: Draggable | null,
@@ -348,14 +362,7 @@ function VisualisationTabCharts({
 					</div>
 				</div>
 			</DragDropProvider>
-			{hidden > 0 && (
-				<p className="text-muted-foreground text-sm">
-					{plural(hidden, {
-						one: "# result chart is hidden until this version is solved",
-						other: "# result charts are hidden until this version is solved",
-					})}
-				</p>
-			)}
+			{hiddenNotice}
 			<div>
 				<Button ref={addRef} variant="outline" onClick={add}>
 					<PlusIcon />

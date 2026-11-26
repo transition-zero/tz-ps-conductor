@@ -216,3 +216,18 @@ test("an objective whose leading figure rounds up to ten moves to the next power
 		expect(await figure("Objective")).toHaveTextContent(/^Objective1 × 107$/),
 	);
 });
+
+test("an objective is rounded once, so 9,999,500 never shows as ten", async () => {
+	// Arrange
+	run = { ...run, objective: 9_999_500 };
+
+	// Act
+	renderWithQuery(<RunSummary network={network} />);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Objective")).toHaveTextContent(
+			/^Objective(9\.999 × 106|1 × 107)$/,
+		),
+	);
+});

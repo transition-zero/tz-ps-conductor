@@ -20,6 +20,7 @@ import { typeLabel } from "@/features/networks/utils";
 import { FormulaPanel } from "@/features/visualisation/formula-panel";
 import {
 	AGGREGATES,
+	authored,
 	type ChartSettings,
 	divides,
 	type Formula,
@@ -107,7 +108,8 @@ function valueChange(
 			: [],
 	);
 	const nextX =
-		(choice.shape.time && x === "time") || groups.has(x)
+		(settings.type !== "pie" && choice.shape.time && x === "time") ||
+		groups.has(x)
 			? x
 			: groups.has("component")
 				? "component"
@@ -124,11 +126,13 @@ function valueChange(
 }
 
 export function Customise(props: CustomiseProps) {
-	const { i18n } = useLingui();
+	const { t, i18n } = useLingui();
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
+	const solved = network.results_run_id != null;
 	// Undefined while the formula panel is closed; `formula` undefined writes a new one.
 	const [writing, setWriting] = useState<{ formula?: Formula }>();
-	const onApply = (formula: Formula) =>
+	const onApply = (written: Formula) => {
+		const formula = { ...written, id: `formula:${written.name}` };
 		onChange(
 			valueChange(
 				i18n,
@@ -143,6 +147,7 @@ export function Customise(props: CustomiseProps) {
 				},
 			),
 		);
+	};
 	return (
 		<>
 			<FormulaPanel
@@ -152,6 +157,11 @@ export function Customise(props: CustomiseProps) {
 				open={writing !== undefined}
 				formula={writing?.formula}
 				readOnly={readOnly}
+				refusal={(expression) =>
+					!solved && readsResults(expression, catalogue.descriptions)
+						? t`Reads results; solve this version first.`
+						: undefined
+				}
 				onOpenChange={(open) => {
 					if (!open) setWriting(undefined);
 				}}
@@ -252,14 +262,19 @@ function CustomiseOptions({
 			groupings,
 		};
 	};
+	const own =
+		picked ??
+		(value
+			? formulaChoice(value, catalogue.descriptions, catalogue.measures)
+			: undefined);
 	const axes = axesOf(
-		picked?.shape ?? {
+		own?.shape ?? {
 			components: true,
 			time: answer?.varies_over_time ?? x === "time",
 		},
 		answer && answer.component_types.length > 1
 			? answer.component_types
-			: (picked?.types ?? [settings.componentType]),
+			: (own?.types ?? [settings.componentType]),
 	);
 	const colourItems = [none, ...axes.groupings].filter(
 		(item) => item.value === NONE || item.value !== x,
@@ -328,24 +343,26 @@ function CustomiseOptions({
 								</>
 							)}
 						</CustomiseValue>
-						{value && plainAttribute(value.expression) === undefined && (
-							<div className="flex min-w-0 items-center gap-1">
-								<p
-									className="min-w-0 flex-1 truncate font-mono text-muted-foreground text-xs"
-									title={value.expression}
-								>
-									{value.expression}
-								</p>
-								<Button
-									variant="ghost"
-									size="xs"
-									className="shrink-0"
-									onClick={() => onEditFormula(value)}
-								>
-									{t`Edit formula`}
-								</Button>
-							</div>
-						)}
+						{value &&
+							(plainAttribute(value.expression) === undefined ||
+								authored(value)) && (
+								<div className="flex min-w-0 items-center gap-1">
+									<p
+										className="min-w-0 flex-1 truncate font-mono text-muted-foreground text-xs"
+										title={value.expression}
+									>
+										{value.expression}
+									</p>
+									<Button
+										variant="ghost"
+										size="xs"
+										className="shrink-0"
+										onClick={() => onEditFormula(value)}
+									>
+										{t`Edit formula`}
+									</Button>
+								</div>
+							)}
 					</CustomiseOption>
 					{value && (
 						<>
@@ -583,7 +600,7 @@ function CustomiseValue({
 			>
 				{children}
 			</ComboboxTrigger>
-			<ComboboxContent className="min-w-72">
+			<ComboboxContent className="flex min-w-72 flex-col">
 				<ComboboxInput
 					showTrigger={false}
 					placeholder={t`Search values`}
@@ -610,7 +627,7 @@ function CustomiseValue({
 					)}
 				</ComboboxList>
 				{onWriteFormula && (
-					<div className="border-t p-1">
+					<div className="shrink-0 border-t p-1">
 						<Button
 							variant="ghost"
 							size="sm"

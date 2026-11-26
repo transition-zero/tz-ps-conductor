@@ -4317,6 +4317,10 @@ msgstr "Reading the file."
 msgid "Reading what refers to {label}…"
 msgstr "Reading what refers to {label}…"
 
+#: src/features/visualisation/customise.tsx
+msgid "Reads results; solve this version first."
+msgstr "Reads results; solve this version first."
+
 #: src/features/palette/command-palette.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Recent"

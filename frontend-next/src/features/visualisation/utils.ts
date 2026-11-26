@@ -45,6 +45,8 @@ import {
 } from "@/features/visualisation/constants";
 
 export interface Formula {
+	// `formula:<name>` for one written in the formula panel.
+	id?: string;
 	name: string;
 	expression: string;
 	unit: string | null;
@@ -474,10 +476,15 @@ export function dataTable(
 	};
 }
 
+/** Whether a formula was written in the formula panel rather than picked from a list. */
+export const authored = (formula: Formula) =>
+	formula.id?.startsWith("formula:") === true;
+
 /**
  * The charts a version can draw: each needs results when it reads them, and every
  * attribute and measure it reads in the registry. `descriptions` are of the types the
- * network holds components of, so a chart reading any other type is left out.
+ * network holds components of, so a chart reading any other type is left out, except a
+ * written formula, which shows its own empty or refused state.
  */
 export function availableCharts<T extends ChartSettings>(
 	charts: readonly T[],
@@ -498,6 +505,7 @@ export function availableCharts<T extends ChartSettings>(
 		({ result, value }) =>
 			(solved || !result) &&
 			(value === null ||
+				authored(value) ||
 				(namedReferences(value.expression).every(
 					({ type, step, attribute }) => {
 						if (!fields.has(type.name)) return false;
@@ -536,6 +544,7 @@ export function isCustomised(settings: ChartSettings): boolean {
 	if (preset === undefined) return false;
 	return (
 		settings.value?.expression !== preset.value?.expression ||
+		settings.value?.id !== preset.value?.id ||
 		OPTIONS.some((option) => settings[option] !== preset[option])
 	);
 }

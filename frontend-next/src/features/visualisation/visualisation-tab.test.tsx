@@ -2247,3 +2247,20 @@ test("an earlier version shows no unsaved-changes notice", async () => {
 		),
 	).toBeNull();
 });
+
+test("a version whose every chart reads results still says how many are hidden", async () => {
+	// Arrange
+	fields.generators = ["p", "carrier"];
+	current = { ...current, component_counts: { generators: 1423, carriers: 2 } };
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/result charts? (is|are) hidden until this version is solved/,
+		),
+	).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Add chart" })).toBeInTheDocument();
+});

@@ -40,6 +40,8 @@ export interface FormulaPanelProps {
 	// Undefined opens the panel empty, for Write a formula….
 	formula?: Formula;
 	readOnly: boolean;
+	// Why the version cannot chart a formula the check passes, such as one reading results.
+	refusal?: (expression: string) => string | undefined;
 	onOpenChange: (open: boolean) => void;
 	onApply: (formula: Formula) => void;
 }
@@ -66,6 +68,7 @@ function FormulaPanelForm({
 	version,
 	formula,
 	readOnly,
+	refusal,
 	onApply,
 	onClose,
 }: Omit<FormulaPanelProps, "open" | "onOpenChange"> & { onClose: () => void }) {
@@ -120,8 +123,12 @@ function FormulaPanelForm({
 	const problems = current
 		? (check.data.derived_values[0]?.problems ?? [])
 		: [];
+	const refused = current ? refusal?.(expression) : undefined;
 	const canApply =
-		current && named && !problems.some(({ severity }) => severity === "error");
+		current &&
+		named &&
+		refused === undefined &&
+		!problems.some(({ severity }) => severity === "error");
 
 	const title = readOnly
 		? t`Formula`
@@ -188,7 +195,10 @@ function FormulaPanelForm({
 											t`The formula could not be checked.`)
 										: undefined
 								}
-								checksOut={current && problems.length === 0}
+								refused={refused}
+								checksOut={
+									current && problems.length === 0 && refused === undefined
+								}
 							/>
 						)}
 					</form.Field>
@@ -269,6 +279,7 @@ function FormulaPanelExpression({
 	onChange,
 	problems,
 	failed,
+	refused,
 	checksOut,
 }: {
 	id: string;
@@ -277,6 +288,7 @@ function FormulaPanelExpression({
 	onChange: (value: string) => void;
 	problems: readonly ConstraintCheckProblem[];
 	failed?: string;
+	refused?: string;
 	checksOut: boolean;
 }) {
 	const { t } = useLingui();
@@ -296,6 +308,9 @@ function FormulaPanelExpression({
 					className="flex flex-col gap-1 text-xs"
 				>
 					{failed !== undefined && <p className="text-destructive">{failed}</p>}
+					{refused !== undefined && (
+						<p className="text-destructive">{refused}</p>
+					)}
 					{checksOut && (
 						<p className="flex items-center gap-1 text-success">
 							<CheckIcon className="size-3.5" />

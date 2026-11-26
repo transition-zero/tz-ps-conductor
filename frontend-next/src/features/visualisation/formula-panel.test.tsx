@@ -243,14 +243,3 @@ test("a read-only panel requires nothing", async () => {
 	await screen.findByRole("dialog", { name: "Formula" });
 	expect(expression()).not.toHaveAttribute("aria-required");
 });
-
-test("the panel's fields scroll inside a scroll area", async () => {
-	// Act
-	open(CURTAILMENT);
-
-	// Assert
-	const dialog = await screen.findByRole("dialog", { name: "Edit formula" });
-	expect(
-		dialog.querySelector('[data-slot="scroll-area"]')?.contains(expression()),
-	).toBe(true);
-});

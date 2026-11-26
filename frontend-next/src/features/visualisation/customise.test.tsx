@@ -24,7 +24,9 @@ import { HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
+import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
 import { useChartLists } from "@/features/visualisation/use-chart-lists";
+import type { ChartSettings } from "@/features/visualisation/utils";
 import {
 	act,
 	fireEvent,
@@ -1205,4 +1207,132 @@ test("after Apply the card shows loading, not the old formula's chart, until the
 	).toBeTruthy();
 	expect(within(chart).queryByRole("img")).toBeNull();
 	await act(async () => release());
+});
+
+test("a formula that reads results keeps Apply off on an unsolved version, and says why", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Name" }),
+		"Dispatch",
+	);
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		"Generator.p",
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByText("Reads results; solve this version first."),
+	).toBeTruthy();
+	expect(
+		within(panel).getByRole("button", { name: "Apply to chart" }),
+	).toBeDisabled();
+});
+
+test("a written formula over a type the network lacks keeps its card, which asks for it", async () => {
+	// Arrange
+	current = { ...current, component_counts: { generators: 1423, carriers: 2 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(panel, "Line capacity", "Line.s_nom");
+
+	// Assert
+	await waitFor(() => expect(sent("Line.s_nom").length).toBeGreaterThan(0));
+});
+
+test("a written plain reference can be edited again, and marks its preset card changed", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(panel, "My capacity", "Generator.p_nom");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Installed capacity by carrier" }),
+		).toBeNull(),
+	);
+	const [heading] = screen.getAllByRole("heading", { level: 2 });
+	const title = heading?.textContent ?? "";
+	const changed = await card(title);
+	const popover = await customise(title);
+	expect(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	).toBeTruthy();
+	expect(
+		within(changed).getByRole("button", {
+			name: "Customise, changed from its preset",
+		}),
+	).toBeTruthy();
+});
+
+test("a written formula that sums over components offers no Each component", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(panel, "Total", "sum(Generator.p_nom, over=components)");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent("sum(Generator.p_nom, over=components)").length,
+		).toBeGreaterThan(0),
+	);
+	const [heading] = await screen.findAllByRole("heading", { level: 2 });
+	const popover = await customise(heading?.textContent ?? "");
+	expect(await selectOptions(popover, "X axis")).not.toContain(
+		"Each component",
+	);
+});
+
+test("a formula over time written on a pie keeps it off the time axis", async () => {
+	// Arrange
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: [
+						{
+							...(DEFAULT_CHARTS[0] as ChartSettings),
+							id: "pie",
+							preset: null,
+							result: false,
+							value: {
+								name: "Availability",
+								expression: "Generator.p_max_pu",
+								unit: null,
+							},
+							x: "time",
+							colour: null,
+							type: "pie",
+						},
+					],
+				},
+			},
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const [heading] = await screen.findAllByRole("heading", { level: 2 });
+	const panel = await writeFormula(heading?.textContent ?? "");
+
+	// Act
+	await apply(panel, "Double availability", "Generator.p_max_pu * 2");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_max_pu * 2").length).toBeGreaterThan(0),
+	);
+	expect(
+		sent("Generator.p_max_pu * 2").map(({ group_by }) => group_by?.[0]),
+	).not.toContain("time");
 });
