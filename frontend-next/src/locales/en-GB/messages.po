@@ -1078,6 +1078,10 @@ msgstr "{word}, current version, {date}"
 msgid "+{0} more"
 msgstr "+{0} more"
 
+#: src/features/expressions/expression-editor.tsx
+msgid "⌃Space or ⌥Space lists the names you can use."
+msgstr "⌃Space or ⌥Space lists the names you can use."
+
 #: src/features/runs/run-controls.tsx
 msgid "⌘S"
 msgstr "⌘S"
@@ -1144,6 +1148,14 @@ msgstr "A project holds your networks and their versions."
 #: src/features/projects/new-project-dialog.tsx
 msgid "A project of that name already exists."
 msgstr "A project of that name already exists."
+
+#: src/features/expressions/expression-editor.tsx
+msgid "A quantity, a comparison, then a number or another quantity."
+msgstr "A quantity, a comparison, then a number or another quantity."
+
+#: src/features/expressions/expression-editor.tsx
+msgid "A quantity, or a reading of one over time or over components."
+msgstr "A quantity, or a reading of one over time or over components."
 
 #: src/features/drafts/store.ts
 msgid "A tab opened before an update holds them."
@@ -1700,6 +1712,10 @@ msgstr "Compare versions"
 msgid "Complete"
 msgstr "Complete"
 
+#: src/features/expressions/expression-editor.tsx
+msgid "Completions"
+msgstr "Completions"
+
 #: src/features/components/components-page.tsx
 msgctxt "a single component of an unknown type, inside a sentence"
 msgid "component"
@@ -2042,6 +2058,10 @@ msgstr "CSV (shown columns)"
 msgid "Ctrl+S"
 msgstr "Ctrl+S"
 
+#: src/features/expressions/expression-editor.tsx
+msgid "Ctrl+Space or Alt+Space lists the names you can use."
+msgstr "Ctrl+Space or Alt+Space lists the names you can use."
+
 #: src/features/drafts/draft-header-controls.tsx
 msgid "Ctrl+Z"
 msgstr "Ctrl+Z"
@@ -2350,6 +2370,10 @@ msgstr "Duplicate {0}"
 msgid "Duplicate…"
 msgstr "Duplicate…"
 
+#: src/features/expressions/expression-editor.tsx
+msgid "e.g. {example}"
+msgstr "e.g. {example}"
+
 #: src/features/networks/delete-networks-dialog.tsx
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
 msgstr "Each is deleted with every version. Their runs are kept. This cannot be undone."
@@ -2639,6 +2663,10 @@ msgstr "Fit to network"
 msgid "for"
 msgstr "for"
 
+#: src/features/expressions/expression-editor.tsx
+msgid "For example {shown}."
+msgstr "For example {shown}."
+
 #: src/features/networks/network-destination-fields.tsx
 msgid "Framework"
 msgstr "Framework"
@@ -2659,6 +2687,11 @@ msgstr "From version"
 #: src/features/map/map-controls.tsx
 msgid "Full view"
 msgstr "Full view"
+
+#: src/features/expressions/expression-editor.tsx
+msgctxt "a completion's kind"
+msgid "function"
+msgstr "function"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -2906,6 +2939,11 @@ msgstr "In progress"
 #: src/features/networks/use-network-status-labels.ts
 msgid "Infeasible"
 msgstr "Infeasible"
+
+#: src/features/expressions/expression-editor.tsx
+msgctxt "an attribute's kind"
+msgid "input"
+msgstr "input"
 
 #: src/features/components/use-statistic-fields.ts
 #: src/features/networks/installed-capacity.tsx
@@ -4228,6 +4266,11 @@ msgstr "Restore v{from}?"
 msgid "restored from {from}"
 msgstr "restored from {from}"
 
+#: src/features/expressions/expression-editor.tsx
+msgctxt "an attribute's kind"
+msgid "result"
+msgstr "result"
+
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
@@ -5475,6 +5518,11 @@ msgstr "Value"
 #: src/features/history/compare-table.tsx
 msgid "Values differ"
 msgstr "Values differ"
+
+#: src/features/expressions/expression-editor.tsx
+msgctxt "an attribute's kind"
+msgid "variable"
+msgstr "variable"
 
 #: src/features/networks/network-facts.tsx
 msgid "Version"

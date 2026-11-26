@@ -71,6 +71,10 @@
 	--color-type-load: var(--type-load);
 	--color-type-storage-unit: var(--type-storage-unit);
 	--color-type-store: var(--type-store);
+	--color-syntax-function: var(--syntax-function);
+	--color-syntax-keyword: var(--syntax-keyword);
+	--color-syntax-string: var(--syntax-string);
+	--color-syntax-number: var(--syntax-number);
 }
 
 /* The same in both modes: the easing curves and animations Tailwind has no utility for,
@@ -183,6 +187,10 @@
 	--type-load: #c9566f;
 	--type-storage-unit: #6f63d9;
 	--type-store: #3a88c4;
+	--syntax-function: #0f6b8f;
+	--syntax-keyword: #7c3aed;
+	--syntax-string: #a14d00;
+	--syntax-number: #0b7a3e;
 }
 
 .dark {
@@ -244,6 +252,10 @@
 	--type-load: #e2798f;
 	--type-storage-unit: #9a90ec;
 	--type-store: #64a6db;
+	--syntax-function: #4fb3d9;
+	--syntax-keyword: #b794f6;
+	--syntax-string: #f0a050;
+	--syntax-number: #4cc38a;
 }
 
 @layer base {
