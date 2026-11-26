@@ -16,6 +16,7 @@ import {
 	useState,
 } from "react";
 import { vi } from "vitest";
+import { FIT_MAX_ZOOM } from "@/features/map/constants";
 
 function drawing() {
 	return {
@@ -27,7 +28,7 @@ function drawing() {
 const Drawing = createContext(drawing());
 
 function createDouble() {
-	const camera = { zoom: 0 };
+	const camera = { zoom: FIT_MAX_ZOOM };
 	const instance = {
 		getZoom: () => camera.zoom,
 		setMissingStyleImageResolver: vi.fn(),

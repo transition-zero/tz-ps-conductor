@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { SearchPill } from "@/features/palette/search-pill";
 import {
 	NetworkCrumb,
 	ProjectCrumb,
@@ -15,7 +16,7 @@ export function TopBar() {
 	const { project, name } = useParams({ strict: false });
 
 	return (
-		<header className="flex h-12 shrink-0 items-center gap-4 border-b border-border/55 bg-card/90 px-3 backdrop-blur-md">
+		<header className="@container/bar flex h-12 shrink-0 items-center gap-4 border-b border-border/55 bg-card/90 px-3 backdrop-blur-md">
 			<div className="@container flex min-w-0 flex-1 items-center gap-2">
 				<Link
 					to="/"
@@ -50,6 +51,7 @@ export function TopBar() {
 			<div className="flex shrink-0 items-center gap-1.5">
 				<HelpMenu />
 				<ThemeToggle />
+				<SearchPill />
 			</div>
 		</header>
 	);

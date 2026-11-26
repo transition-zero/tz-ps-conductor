@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 from collections.abc import Callable
@@ -9,9 +8,6 @@ from typing import Any
 
 import pytest
 from dbos import DBOS
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
@@ -40,6 +36,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_testing.dbos_tables import list_dbos_workflow_names
 
 IMPORT_QUEUE_POLL_SECONDS = 0.1
 
@@ -116,20 +113,7 @@ def test_a_postgresql_warehouse_holds_the_workflows_in_its_dbos_schema(
         stop_durable_runtime()
 
     # Assert
-    assert _list_workflow_names(postgresql_url) == ["solve_durably"]
-
-
-def _list_workflow_names(url: str) -> list[str]:
-    async def read() -> list[str]:
-        engine = create_async_engine(url, poolclass=NullPool)
-        try:
-            async with engine.connect() as connection:
-                rows = await connection.execute(text("SELECT name FROM dbos.workflow_status"))
-                return list(rows.scalars())
-        finally:
-            await engine.dispose()
-
-    return asyncio.run(read())
+    assert list_dbos_workflow_names(postgresql_url) == ["solve_durably"]
 
 
 def test_relaunching_against_a_different_database_is_refused(

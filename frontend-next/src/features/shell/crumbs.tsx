@@ -20,6 +20,9 @@ import {
 } from "react";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
+import { useStaleDraft } from "@/features/drafts/use-stale-draft";
+import { useStaleWords } from "@/features/drafts/use-stale-words";
 import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
@@ -473,34 +476,66 @@ function DraftBlock({
 	name,
 	number,
 	count,
+	staleLine,
 }: {
 	project: string;
 	name: string;
-	number: string;
+	// Undefined only while a stale draft's newer version is read.
+	number: string | undefined;
 	count: number;
+	// While the draft is stale, what its changes rest on.
+	staleLine?: string;
 }) {
 	const { t } = useLingui();
-	const title = t`${plural(count, {
-		one: "Draft · # unsaved change",
-		other: "Draft · # unsaved changes",
-	})}`;
+	const title =
+		staleLine === undefined
+			? t`${plural(count, {
+					one: "Draft · # unsaved change",
+					other: "Draft · # unsaved changes",
+				})}`
+			: staleLine;
 	return (
 		<>
 			<div className="rounded-lg bg-background p-1">
 				<div className="flex min-h-9 items-center gap-2.5 px-2 text-sm font-medium text-foreground">
 					<span
 						aria-hidden
-						className="size-1.5 shrink-0 rounded-full bg-warning"
+						className={cn(
+							"size-1.5 shrink-0 rounded-full",
+							staleLine === undefined ? "bg-warning" : "bg-destructive",
+						)}
 					/>
 					<span className="min-w-0 flex-1 truncate">
 						{title}
-						<span className="ms-1 font-normal text-muted-foreground">
-							{t`· on v${number}`}
+						<span
+							className={cn(
+								"ms-1",
+								staleLine === undefined && "font-normal text-muted-foreground",
+							)}
+						>
+							{staleLine === undefined
+								? t`· on v${number}`
+								: number !== undefined && t`· now v${number}`}
 						</span>
 					</span>
 					<CheckIcon className="size-4 shrink-0" />
 				</div>
+				{staleLine !== undefined && (
+					<p className="ps-4.5 pe-2 pb-2 text-sm text-muted-foreground">
+						{t`Re-apply them on the newer version, or discard them.`}
+					</p>
+				)}
 				<div className="flex items-center gap-1 ps-4.5">
+					{staleLine !== undefined && (
+						<DropdownMenuItem
+							onClick={() => useReapplyDraft.getState().open({ project, name })}
+							className="h-8 w-auto border bg-card px-2.5"
+						>
+							{number === undefined
+								? t`Re-apply on the new version`
+								: t`Re-apply on v${number}`}
+						</DropdownMenuItem>
+					)}
 					<DropdownMenuItem
 						onClick={() => useDiscardDraft.getState().open({ project, name })}
 						className="ms-auto h-8 w-auto px-2.5 text-muted-foreground"
@@ -536,11 +571,21 @@ export function VersionBadge({
 		enabled: readOnly === null && currentId !== undefined,
 	});
 	const draft = useDraftRecord(project, name, readOnly === null);
+	const staleDraft = useStaleDraft(project, name, readOnly === null);
+	const stale = readOnly === null && staleDraft !== undefined;
+	const words = useStaleWords(
+		project,
+		name,
+		stale ? staleDraft.record : undefined,
+		staleDraft?.target,
+	);
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	const locked = readOnly !== null && keepsHistory;
-	if (number === undefined) return null;
+	// A stale draft's chip is drawn without the number, so Re-apply and Discard stay
+	// within reach while the version cannot be read.
+	if (number === undefined && !stale) return null;
 	const title = locked ? readOnly.title || undefined : undefined;
-	const shown = i18n.number(number);
+	const shown = number === undefined ? undefined : i18n.number(number);
 	const count = changeCount(draft);
 	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
 	const compact = i18n.number(count, { notation: "compact" });
@@ -549,6 +594,20 @@ export function VersionBadge({
 		count >= 1000
 			? t`${plural(count, { one: `${compact} change`, other: `${compact} changes` })}`
 			: changes;
+	const staleOn =
+		stale && words.on !== undefined ? i18n.number(words.on) : undefined;
+	const draftedOn = stale ? staleOn : shown;
+	const staleLine = !words.oneBase
+		? words.behind
+		: staleOn === undefined
+			? t`${plural(count, {
+					one: "# change drafted on an earlier version",
+					other: "# changes drafted on an earlier version",
+				})}`
+			: t`${plural(count, {
+					one: `# change drafted on v${staleOn}`,
+					other: `# changes drafted on v${staleOn}`,
+				})}`;
 
 	return (
 		<Switcher
@@ -556,17 +615,30 @@ export function VersionBadge({
 			label={
 				locked
 					? t`Version ${shown}, read-only, open versions`
-					: count > 0
-						? t`Version ${shown}, draft with ${changes}, open versions`
-						: t`Version ${shown}, open versions`
+					: stale
+						? staleOn === undefined
+							? t`Stale draft, open versions`
+							: t`Version ${staleOn}, stale draft, open versions`
+						: count > 0
+							? t`Version ${shown}, draft with ${changes}, open versions`
+							: t`Version ${shown}, open versions`
 			}
-			title={title ?? (count >= 1000 ? t`${changes} on v${shown}` : undefined)}
+			title={
+				title ??
+				(count < 1000
+					? undefined
+					: draftedOn === undefined
+						? t`${changes} on an earlier version`
+						: t`${changes} on v${draftedOn}`)
+			}
 			container={container}
 			className={cn(
 				"ms-1.5 h-7 min-w-0 ps-2.5 pe-2 font-medium",
-				count > 0
-					? "border border-warning/30 bg-warning/10 text-warning-text hover:bg-warning/20 hover:text-warning-text aria-expanded:bg-warning/20 aria-expanded:text-warning-text"
-					: "bg-foreground/5 text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10",
+				stale
+					? "border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive aria-expanded:bg-destructive/20 aria-expanded:text-destructive"
+					: count > 0
+						? "border border-warning/30 bg-warning/10 text-warning-text hover:bg-warning/20 hover:text-warning-text aria-expanded:bg-warning/20 aria-expanded:text-warning-text"
+						: "bg-foreground/5 text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10",
 			)}
 			trigger={
 				<>
@@ -574,9 +646,13 @@ export function VersionBadge({
 					<span className="min-w-0 max-w-60 truncate">
 						{title !== undefined
 							? t`V${shown} · ${title}`
-							: count > 0
-								? t`V${shown} · Draft · ${short}`
-								: t`V${shown}`}
+							: stale
+								? staleOn === undefined
+									? t`Stale`
+									: t`V${staleOn} · Stale`
+								: count > 0
+									? t`V${shown} · Draft · ${short}`
+									: t`V${shown}`}
 					</span>
 					<ChevronDownIcon
 						className={cn(
@@ -597,12 +673,13 @@ export function VersionBadge({
 					: undefined
 			}
 			lead={
-				count > 0 && (
+				(count > 0 || stale) && (
 					<DraftBlock
 						project={project}
 						name={name}
 						number={shown}
 						count={count}
+						staleLine={stale ? staleLine : undefined}
 					/>
 				)
 			}
@@ -638,7 +715,7 @@ export function VersionBadge({
 					project={project}
 					name={name}
 					query={query}
-					drafted={count > 0}
+					drafted={count > 0 || stale}
 				/>
 			) : undefined}
 		</Switcher>
