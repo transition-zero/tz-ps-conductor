@@ -4,6 +4,7 @@ import type { Network, ValueQuery } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo } from "react";
 import type { ChartWindow } from "@/components/chart";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { type ChartSettings, dataTable } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
@@ -15,6 +16,7 @@ export interface ChartDataProps {
 	project: string;
 	name: string;
 	network: Network;
+	current: boolean;
 	/** The chart's own request; the table keeps only its limit on the colour. */
 	request: ValueQuery;
 	settings: ChartSettings;
@@ -27,6 +29,7 @@ export function ChartData({
 	project,
 	name,
 	network,
+	current,
 	request,
 	settings,
 	window,
@@ -49,7 +52,9 @@ export function ChartData({
 		[i18n, query.data, settings, period, carriers, window],
 	);
 
-	const problem = problemOf(query.error);
+	const refreshing = useRefreshRetired(project, name, current, query.error);
+	const error = refreshing ? null : query.error;
+	const problem = problemOf(error);
 	if (problem?.type === "/problems/query-too-large")
 		return (
 			<ChartCardState title={t`Too much data`}>
@@ -57,10 +62,10 @@ export function ChartData({
 				<p>{t`Narrow the formula with a selection.`}</p>
 			</ChartCardState>
 		);
-	if (query.isError)
+	if (error !== null)
 		return (
 			<ReadFailed
-				error={query.error}
+				error={error}
 				onRetry={() => void query.refetch()}
 				className="items-center py-8 text-center"
 			/>
@@ -109,7 +114,9 @@ export function ChartData({
 									key={table.columns[leading + index]}
 									className="px-3 py-1.5 text-end"
 								>
-									{value === null ? "—" : i18n.number(value)}
+									{value === null
+										? "—"
+										: i18n.number(value, { maximumSignificantDigits: 15 })}
 								</td>
 							))}
 						</tr>
