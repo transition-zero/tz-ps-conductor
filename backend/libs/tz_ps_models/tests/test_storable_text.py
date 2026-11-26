@@ -141,6 +141,17 @@ def _find_nul_character_error(raised: Exception) -> NulCharacterError | None:
         pytest.param(lambda: _build_workflow_run(note=f"a{NUL}"), id="a workflow run note"),
         pytest.param(lambda: _build_workflow_run(executor_id=f"e{NUL}"), id="an executor id"),
         pytest.param(lambda: _build_import_request(), id="an imported file's name"),
+        pytest.param(
+            lambda: ImportRequest(
+                project="acme",
+                name="baseline",
+                framework="sienna",
+                file_name="system.json",
+                staged_file="staged",
+                series_file_name=f"series{NUL}.h5",
+            ),
+            id="an import's series file name",
+        ),
     ],
 )
 def test_no_stored_text_may_hold_the_nul_character(store: Callable[[], object]) -> None:

@@ -141,6 +141,7 @@ from tz_ps_composer.dependencies import (
 )
 from tz_ps_composer.errors import NetworkNotSolvedError
 from tz_ps_composer.measures_backfill import read_measure_status
+from tz_ps_composer.network_imports import UploadedFile
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_composer.release import get_release
 from tz_ps_composer.series_csv import WideSeriesCsv
@@ -184,9 +185,11 @@ from tz_ps_http.measures import (
 )
 from tz_ps_http.multipart import (
     FORM_MEDIA_TYPE,
+    SERIES_FILE_PART,
     LeadingAndStreamedParts,
     open_file_part,
     open_leading_and_streamed_parts,
+    open_series_form,
 )
 from tz_ps_http.results import (
     build_component_outputs,
@@ -3422,11 +3425,13 @@ IMPORT_FILE_PART = "file"
     tags=["imports"],
     description=(
         "Upload a network file to import as version 1 of a new network. The file is the "
-        "form's one part; the network's name, framework, title and description travel in "
-        "the query. The import is queued and runs as a job: poll the Location until it "
-        "ends. A missing project, a name the project holds and a framework this "
-        "deployment cannot read are refused before the file is kept, as is a file over "
-        "the server's size limit."
+        "form's part `file`; the network's name, framework, title and description travel in "
+        "the query. A framework whose document names a second file for its series, such as "
+        "Sienna, takes it as the part `series_file`, after `file`, and refuses any other "
+        "part. The import is queued and runs as a job: poll the Location until it ends. A "
+        "missing project, a name the project holds and a framework this deployment cannot "
+        "read are refused before the file is kept, as is a part over the server's size "
+        "limit."
     ),
     # Stated here because the route reads the form as it streams rather than through
     # FastAPI, which would leave nothing to describe it from.
@@ -3440,6 +3445,7 @@ IMPORT_FILE_PART = "file"
                         "required": [IMPORT_FILE_PART],
                         "properties": {
                             IMPORT_FILE_PART: {"type": "string", "format": "binary"},
+                            SERIES_FILE_PART: {"type": "string", "format": "binary"},
                         },
                     }
                 }
@@ -3462,7 +3468,19 @@ async def import_network(
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
 
     def submit() -> NetworkImport:
-        part = open_file_part(body, request.headers["content-type"], IMPORT_FILE_PART)
+        content_type = request.headers["content-type"]
+        series_files: Iterable[UploadedFile] = ()
+        # Decided by the reader's capability, never by the framework's name; every other
+        # import skips a part it does not take, as it always has.
+        if imports.can_import_series_file(framework):
+            form = open_series_form(body, content_type, IMPORT_FILE_PART)
+            part = form.file
+            series_files = (
+                UploadedFile(series.file_name, series.chunks)
+                for series in form.iterate_series_files()
+            )
+        else:
+            part = open_file_part(body, content_type, IMPORT_FILE_PART)
         return imports.submit(
             project,
             name,
@@ -3472,6 +3490,7 @@ async def import_network(
             max_bytes=max_bytes,
             title=title,
             description=description or _build_request_note(request),
+            series_files=series_files,
         )
 
     submitted = await asyncio.to_thread(submit)

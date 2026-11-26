@@ -208,3 +208,22 @@ def test_a_write_to_an_import_nobody_submitted_is_refused(
     # Act / Assert
     with pytest.raises(ImportNotFoundError):
         write(import_store)
+
+
+def test_a_series_file_reads_back_as_submitted(import_store: ImportStore) -> None:
+    # Arrange
+    request = ImportRequest(
+        project="acme",
+        name="c-sys",
+        framework="sienna",
+        file_name="c_sys5.json",
+        staged_file="0123.json",
+        staged_series_file="4567.h5",
+        series_file_name="c_sys5.h5",
+    )
+
+    # Act
+    import_id = import_store.submit(request).import_id
+
+    # Assert
+    assert import_store.get(import_id).request == request

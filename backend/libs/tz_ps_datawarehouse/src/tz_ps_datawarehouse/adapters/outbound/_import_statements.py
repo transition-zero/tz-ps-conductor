@@ -32,6 +32,8 @@ class ImportStatements:
             staged_file=request.staged_file,
             title=request.title,
             description=request.description,
+            staged_series_file=request.staged_series_file,
+            series_file_name=request.series_file_name,
             status=submitted.status.value,
             created_at=self._serialize_time(submitted.created_at),
         )

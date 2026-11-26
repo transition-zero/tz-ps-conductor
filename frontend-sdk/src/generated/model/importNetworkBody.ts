@@ -55,4 +55,5 @@
 
 export type ImportNetworkBody = {
   file: Blob | File;
+  series_file?: Blob | File;
 };

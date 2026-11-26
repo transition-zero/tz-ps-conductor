@@ -9,6 +9,7 @@ from typing import Any, Final, NamedTuple
 from tz_ps_models import NetworkModel
 
 from tz_ps_sienna.component_types import SIENNA_ID, URL_TOKENS
+from tz_ps_sienna.series import TIME_SERIES_ASSOCIATIONS, is_modelled_series, list_modelled_ids
 
 CARRIED_JSON: Final = "sienna/carried.json"
 CARRIED_H5: Final = "sienna/carried.h5"
@@ -35,8 +36,9 @@ class CarriedRecord(NamedTuple):
 
 
 def build_carried(document: Mapping[str, Any]) -> dict[str, Any]:
-    """The document with the components of every modelled type left out."""
-    return {
+    """The document with the components of every modelled type, and their series, left
+    out."""
+    carried = {
         **document,
         "components": {
             component_type: records
@@ -44,6 +46,14 @@ def build_carried(document: Mapping[str, Any]) -> dict[str, Any]:
             if component_type not in URL_TOKENS
         },
     }
+    if TIME_SERIES_ASSOCIATIONS in document:
+        modelled_ids = list_modelled_ids(document)
+        carried[TIME_SERIES_ASSOCIATIONS] = [
+            row
+            for row in document[TIME_SERIES_ASSOCIATIONS]
+            if not is_modelled_series(row, modelled_ids)
+        ]
+    return carried
 
 
 def encode_carried(carried: Mapping[str, Any]) -> bytes:

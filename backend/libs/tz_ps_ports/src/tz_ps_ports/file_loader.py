@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 FILE_LOADER_ENTRY_POINT_GROUP = "tz_ps_composer.file_loaders"
 """The entry-point group a framework's reader registers under.
@@ -24,3 +24,18 @@ Raises ``NetworkLoadError`` carrying a ``LoadFailureReason`` for anything that c
 be read, so a caller can branch on the reason rather than on an exception type it would
 have to know a framework to recognise.
 """
+
+
+@runtime_checkable
+class SeriesFileLoader(Protocol):
+    """A loader whose network file names a second file that holds its series. Called as a
+    ``FileLoader``, it finds that file beside the document."""
+
+    def load_with_series_file(
+        self, document: Path, series_file: Path | None, *, series_file_name: str | None
+    ) -> Any:
+        """Reads ``document`` with its series from ``series_file``, which was uploaded as
+        ``series_file_name``, or with none. It never looks beside ``document``, where an
+        upload's neighbours are other uploads. Raises ``NetworkLoadError`` as a
+        ``FileLoader`` does, also when the file given is not the one the document names."""
+        ...

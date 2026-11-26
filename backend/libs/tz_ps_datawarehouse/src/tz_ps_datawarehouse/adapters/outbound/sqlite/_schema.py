@@ -141,6 +141,8 @@ IMPORTS = Table(
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", String, nullable=True),
     Column("warnings", Text, nullable=True),
+    Column("staged_series_file", String, nullable=True),
+    Column("series_file_name", String, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(

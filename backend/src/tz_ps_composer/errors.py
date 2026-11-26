@@ -130,6 +130,14 @@ class NetworkNotSolvedError(ComposerError):
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
 
 
+class TooManySeriesFilesError(ComposerError):
+    """An import was given more than one series file. The HTTP form refuses a second
+    series part itself, so only a Python caller reaches this."""
+
+    def __init__(self) -> None:
+        super().__init__("an import takes one series file, and more than one was given")
+
+
 class UnsupportedImportFileError(ComposerError):
     """An uploaded file of a kind an import never reads. ``file_name`` is the name the
     client sent."""

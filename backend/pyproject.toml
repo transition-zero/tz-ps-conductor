@@ -38,7 +38,7 @@ calliope = ["tz-ps-calliope", "tz-ps-reader-calliope[yaml]", "tz-ps-solver-calli
 # Read a Calliope NetCDF file without Calliope itself, as pypsa-import does for PyPSA.
 calliope-import = ["tz-ps-calliope", "tz-ps-reader-calliope"]
 # The Sienna framework, outside the published wheel as Calliope is.
-sienna = ["tz-ps-sienna"]
+sienna = ["tz-ps-sienna", "tz-ps-reader-sienna"]
 # The database, named as `DATABASE` names it for the image and `make serve`. A
 # deployment installs exactly one; `git` is the default and keeps its runs in SQLite.
 git = ["tz-ps-datawarehouse[sqlite]"]
@@ -59,6 +59,8 @@ dev = [
     "ipykernel>=7.3.0",
     "pypsa==1.4.0",
     "calliope==0.7.0",
+    # The Sienna scenarios write HDF5 series files; the pin matches tz-ps-reader-sienna's.
+    "h5py==3.15.1",
     "pytest>=8",
     "pytest-cov>=5",
     "pytest-xdist>=3.6",
@@ -174,6 +176,7 @@ mypy_path = [
     "libs/tz_ps_solver_calliope/src",
     "libs/tz_ps_expressions/src",
     "libs/tz_ps_sienna/src",
+    "libs/tz_ps_reader_sienna/src",
     "libs/tz_ps_workflow/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so requires-python
@@ -204,6 +207,12 @@ follow_imports = "skip"
 # jsonschema ships no py.typed marker; only the scenarios import it.
 [[tool.mypy.overrides]]
 module = ["jsonschema.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+# h5py ships no py.typed marker; the Sienna reader and its scenarios import it.
+[[tool.mypy.overrides]]
+module = ["h5py.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
@@ -248,6 +257,7 @@ root_packages = [
     "tz_ps_solver_calliope",
     "tz_ps_expressions",
     "tz_ps_sienna",
+    "tz_ps_reader_sienna",
     "tz_ps_workflow",
 ]
 
@@ -270,6 +280,7 @@ source_modules = [
     "tz_ps_reader_pypsa",
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
+    "tz_ps_reader_sienna",
 ]
 forbidden_modules = ["tz_ps_datawarehouse.adapters"]
 # Without this, the library's own root -> factories -> adapter chain counts as an
@@ -295,6 +306,7 @@ source_modules = [
     "tz_ps_reader_pypsa",
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
+    "tz_ps_reader_sienna",
 ]
 forbidden_modules = ["tz_ps_local_objectstore"]
 # tz_ps_http -> tz_ps_composer -> tz_ps_local_objectstore is the composition root's own
@@ -315,7 +327,7 @@ layers = [
     "tz_ps_http",
     "tz_ps_workflow",
     "tz_ps_composer",
-    "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_solver_calliope | tz_ps_reader_calliope | tz_ps_runner | tz_ps_durable_runner",
+    "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_solver_calliope | tz_ps_reader_calliope | tz_ps_reader_sienna | tz_ps_runner | tz_ps_durable_runner",
     "tz_ps_pypsa | tz_ps_calliope | tz_ps_sienna | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
@@ -352,6 +364,7 @@ forbidden_modules = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
     "tz_ps_sienna",
+    "tz_ps_reader_sienna",
 ]
 
 # The runner reaches a framework only through the Solver contract, resolved by entry
@@ -368,6 +381,7 @@ forbidden_modules = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
     "tz_ps_sienna",
+    "tz_ps_reader_sienna",
 ]
 
 # The HTTP adapter stays solver-agnostic: it may use the composer, but binding a
@@ -384,6 +398,7 @@ forbidden_modules = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
     "tz_ps_sienna",
+    "tz_ps_reader_sienna",
 ]
 
 # The durable adapters must not reach the runner they plug into, nor any entry point,
@@ -403,6 +418,7 @@ forbidden_modules = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
     "tz_ps_sienna",
+    "tz_ps_reader_sienna",
 ]
 
 # Calliope and xarray stay in the reader and the solver: the framework package describes
@@ -456,6 +472,7 @@ forbidden_modules = [
     "tz_ps_reader_calliope",
     "tz_ps_solver_calliope",
     "tz_ps_sienna",
+    "tz_ps_reader_sienna",
 ]
 
 # The constraint grammar is shared by every framework, which supplies its own names. The
@@ -489,6 +506,7 @@ source = [
     "tz_ps_solver_calliope",
     "tz_ps_expressions",
     "tz_ps_sienna",
+    "tz_ps_reader_sienna",
     "tz_ps_workflow",
 ]
 branch = true
@@ -525,4 +543,5 @@ tz-ps-solver-support = { workspace = true }
 tz-ps-solver-calliope = { workspace = true }
 tz-ps-expressions = { workspace = true }
 tz-ps-sienna = { workspace = true }
+tz-ps-reader-sienna = { workspace = true }
 tz-ps-workflow = { workspace = true }

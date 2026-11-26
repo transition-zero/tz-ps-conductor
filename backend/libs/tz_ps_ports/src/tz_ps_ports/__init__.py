@@ -16,7 +16,7 @@ from tz_ps_ports.errors import (
     UnknownScheduledJobError,
 )
 from tz_ps_ports.executor import Executor, ImportExecutor, WorkflowRunExecutor
-from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader
+from tz_ps_ports.file_loader import FILE_LOADER_ENTRY_POINT_GROUP, FileLoader, SeriesFileLoader
 from tz_ps_ports.import_steps import ImportSteps
 from tz_ps_ports.library_loggers import LIBRARY_LOGGER_ENTRY_POINT_GROUP
 from tz_ps_ports.log_context import build_log_context, set_log_context
@@ -94,6 +94,7 @@ __all__ = [
     "InProcessStepRecorder",
     "StepNotRecordedError",
     "FileLoader",
+    "SeriesFileLoader",
     "FILE_LOADER_ENTRY_POINT_GROUP",
     "LIBRARY_LOGGER_ENTRY_POINT_GROUP",
     "LoadFailureReason",

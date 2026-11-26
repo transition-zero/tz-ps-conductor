@@ -122,6 +122,10 @@ name = "tz_ps_reader_pypsa"
 path = "libs/tz_ps_reader_pypsa"
 
 [[packages]]
+name = "tz_ps_reader_sienna"
+path = "libs/tz_ps_reader_sienna"
+
+[[packages]]
 name = "tz_ps_reader_support"
 path = "libs/tz_ps_reader_support"
 
