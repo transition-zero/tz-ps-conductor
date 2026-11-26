@@ -236,7 +236,6 @@ from tz_ps_models.solve_options import (
     SolveOption,
     SolveOptionCondition,
     SolveOptionGroup,
-    SolveOptionGroupSlug,
     SolveOptions,
     SolveOptionType,
 )
@@ -353,7 +352,6 @@ __all__ = [
     "SolveOption",
     "SolveOptionCondition",
     "SolveOptionGroup",
-    "SolveOptionGroupSlug",
     "SolveOptions",
     "SolveOptionType",
     "MalformedParameterError",

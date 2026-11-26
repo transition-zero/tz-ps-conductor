@@ -292,7 +292,6 @@ export * from './snapshotWeightingsComparison.ts';
 export * from './solveOption.ts';
 export * from './solveOptionCondition.ts';
 export * from './solveOptionGroup.ts';
-export * from './solveOptionGroupSlug.ts';
 export * from './solveOptionPage.ts';
 export * from './solveOptionType.ts';
 export * from './standardType.ts';

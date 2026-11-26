@@ -1,7 +1,7 @@
 import pytest
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.solve_options import ACCEPTED_PARAMETERS
-from tz_ps_models import InvalidSolveParamsError, SolveOptionGroup, SolveOptionGroupSlug
+from tz_ps_models import InvalidSolveParamsError, SolveOptionGroup
 
 
 def test_every_accepted_parameter_is_declared() -> None:
@@ -46,4 +46,4 @@ def test_every_option_of_every_method_is_in_the_calliope_group() -> None:
     }
 
     # Assert
-    assert groups == {SolveOptionGroup(slug=SolveOptionGroupSlug.CALLIOPE, label="Calliope")}
+    assert groups == {SolveOptionGroup(slug="calliope", label="Calliope")}

@@ -52,13 +52,16 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { SolveOptionGroupSlug } from './solveOptionGroupSlug.ts';
 
 /**
  * The group a client lists the option under. A client that lists more than one group switches between them.
  */
 export interface SolveOptionGroup {
-  slug: SolveOptionGroupSlug;
+  /**
+     * Each framework names its own groups, so a client must not assume a fixed set. A framework that names none gives `other`.
+     * @pattern ^[a-z][a-z0-9-]*$
+     */
+  slug: string;
   /** What a client shows for the group. */
   label: string;
 }

@@ -2744,21 +2744,15 @@ components:
         The group a client lists the option under. A client that lists more than one
         group switches between them.
       properties:
-        slug: {$ref: '#/components/schemas/SolveOptionGroupSlug'}
+        slug:
+          type: string
+          pattern: '^[a-z][a-z0-9-]*$'
+          description: >-
+            Each framework names its own groups, so a client must not assume a fixed
+            set. A framework that names none gives `other`.
         label:
           type: string
           description: What a client shows for the group.
-
-    SolveOptionGroupSlug:
-      type: string
-      enum:
-        - highs
-        - pypsa
-        - calliope
-        - other
-      description: >-
-        The group an option is listed under. A framework that says nothing gives
-        `other`.
 
     RunMethodPage:
       type: object

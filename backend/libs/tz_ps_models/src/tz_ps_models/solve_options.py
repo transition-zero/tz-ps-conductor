@@ -36,21 +36,16 @@ class SolveOptionCondition(BaseModel):
     values: tuple[JsonScalar, ...]
 
 
-class SolveOptionGroupSlug(StrEnum):
-    HIGHS = "highs"
-    PYPSA = "pypsa"
-    CALLIOPE = "calliope"
-    OTHER = "other"
-
-
 class SolveOptionGroup(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    slug: SolveOptionGroupSlug
+    slug: str = Field(pattern=r"^[a-z][a-z0-9-]*$")
+    """Named by the framework, so the set is open."""
+
     label: str
 
 
-_OTHER_GROUP = SolveOptionGroup(slug=SolveOptionGroupSlug.OTHER, label="Other")
+_OTHER_GROUP = SolveOptionGroup(slug="other", label="Other")
 
 
 class SolveOption(BaseModel):

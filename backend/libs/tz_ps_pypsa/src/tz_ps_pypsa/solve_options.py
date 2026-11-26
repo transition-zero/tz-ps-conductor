@@ -4,7 +4,6 @@ from tz_ps_models import (
     SolveOption,
     SolveOptionCondition,
     SolveOptionGroup,
-    SolveOptionGroupSlug,
     SolveOptions,
     SolveOptionType,
 )
@@ -75,8 +74,8 @@ def build_algorithm_description(offered: Iterable[str]) -> str:
 
 _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
 
-_HIGHS_GROUP = SolveOptionGroup(slug=SolveOptionGroupSlug.HIGHS, label="HiGHS")
-_PYPSA_GROUP = SolveOptionGroup(slug=SolveOptionGroupSlug.PYPSA, label="PyPSA")
+_HIGHS_GROUP = SolveOptionGroup(slug="highs", label="HiGHS")
+_PYPSA_GROUP = SolveOptionGroup(slug="pypsa", label="PyPSA")
 
 
 def _build_highs_option(

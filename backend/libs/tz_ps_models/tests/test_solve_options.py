@@ -3,12 +3,12 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_models import (
     InvalidSolveParamsError,
     SolveOption,
     SolveOptionCondition,
     SolveOptionGroup,
-    SolveOptionGroupSlug,
     SolveOptions,
     SolveOptionType,
 )
@@ -177,4 +177,22 @@ def test_an_option_built_without_a_group_is_listed_under_other() -> None:
     option = SolveOption(name="threads", value_type=SolveOptionType.INTEGER, description="Threads.")
 
     # Assert
-    assert option.group == SolveOptionGroup(slug=SolveOptionGroupSlug.OTHER, label="Other")
+    assert option.group == SolveOptionGroup(slug="other", label="Other")
+
+
+@pytest.mark.parametrize("slug", ["highs", "pypsa", "gurobi", "a", "copt-2"])
+def test_a_group_takes_any_slug_a_framework_names(slug: str) -> None:
+    # Act
+    group = SolveOptionGroup(slug=slug, label="Label")
+
+    # Assert
+    assert group.slug == slug
+
+
+@pytest.mark.parametrize(
+    "slug", ["", "HiGHS", "2opt", "-highs", "highs_mip", "highs mip", "highs\n"]
+)
+def test_a_group_refuses_a_slug_that_is_not_slug_shaped(slug: str) -> None:
+    # Act / Assert
+    with pytest.raises(ValidationError):
+        SolveOptionGroup(slug=slug, label="Label")

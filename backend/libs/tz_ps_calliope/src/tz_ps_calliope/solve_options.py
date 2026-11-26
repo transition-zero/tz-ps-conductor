@@ -3,7 +3,6 @@ from typing import Final
 from tz_ps_models import (
     SolveOption,
     SolveOptionGroup,
-    SolveOptionGroupSlug,
     SolveOptions,
     SolveOptionType,
 )
@@ -51,7 +50,7 @@ ACCEPTED_SOLVER_OPTIONS: Final = (
     "mip_feasibility_tolerance",
 )
 
-_CALLIOPE_GROUP = SolveOptionGroup(slug=SolveOptionGroupSlug.CALLIOPE, label="Calliope")
+_CALLIOPE_GROUP = SolveOptionGroup(slug="calliope", label="Calliope")
 
 CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
     options=(
