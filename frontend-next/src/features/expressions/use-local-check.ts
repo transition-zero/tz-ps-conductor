@@ -112,11 +112,13 @@ export function useLocalCheck({
 				? t`There is no component type ${name}.`
 				: t`${label} has no component type ${quoted}.`;
 		};
-		const noAttribute = (owner: string, name: string) => {
-			if (mode !== "constraint" || label !== "PyPSA") {
-				return t`${owner} has no attribute ${name}.`;
-			}
+		// A constraint names its quantities from the type it starts at; past a step, or
+		// in a derived value, a name is an attribute like any other.
+		const noAttribute = (owner: string, name: string, stepped: boolean) => {
 			const written = `\`${owner}.${name}\``;
+			if (mode !== "constraint" || label !== "PyPSA" || stepped) {
+				return t`${written} is not an attribute.`;
+			}
 			const held = quantities
 				.filter((quantity) => quantity.name.startsWith(`${owner}.`))
 				.map((quantity) => `\`${quantity.name}\``);
@@ -164,7 +166,7 @@ export function useLocalCheck({
 					const [owner, name] = [type.name, step.name];
 					return facts.wanted.has(type.name)
 						? []
-						: fault(noAttribute(owner, name), step);
+						: fault(noAttribute(owner, name, false), step);
 				}
 				const owner = step === undefined ? type.name : through?.references;
 				if (owner === undefined || attribute === undefined) {
@@ -172,7 +174,7 @@ export function useLocalCheck({
 				}
 				const name = attribute.name;
 				return facts.find(owner, name) === undefined && !facts.wanted.has(owner)
-					? fault(noAttribute(owner, name), attribute)
+					? fault(noAttribute(owner, name, step !== undefined), attribute)
 					: [];
 			},
 		);

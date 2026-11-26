@@ -11,6 +11,7 @@ import { signatureOf } from "@tz-ps-conductor/sdk/expressions/functions";
 import { referenceAt } from "@tz-ps-conductor/sdk/expressions/reference";
 import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type {
+	ConstraintCheckProblem,
 	ExpressionPreview,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -47,6 +48,7 @@ export function ExpressionReference({
 	text,
 	cursor,
 	preview,
+	listed,
 }: {
 	/** Prefixes the ids of "At the cursor" and "Matches", which describe the box. */
 	id: string;
@@ -56,6 +58,8 @@ export function ExpressionReference({
 	/** In UTF-16 units, as the textarea counts. */
 	cursor: number;
 	preview?: ExpressionPreviewSource;
+	/** The problems listed under the box, which Matches does not repeat. */
+	listed?: readonly ConstraintCheckProblem[];
 }) {
 	const { t, i18n } = useLingui();
 	const { framework } = network;
@@ -64,6 +68,11 @@ export function ExpressionReference({
 		[text, cursor, mode],
 	);
 	const previewed = useDebounced(reference?.text, PREVIEW_DELAY_MS);
+	// A preview's offsets count code points from the reference's start.
+	const before =
+		reference === undefined ? 0 : [...text.slice(0, reference.start)].length;
+	const shifted = (offset: number | null) =>
+		offset === null ? null : before + offset;
 	// Mounted whatever the text holds, so an edit the parser refuses cancels nothing.
 	const read = useQuery({
 		queryKey: [...(preview?.queryKey ?? []), previewed],
@@ -176,6 +185,14 @@ export function ExpressionReference({
 					previewed={previewed}
 					token={token}
 					read={read}
+					repeats={(problem) =>
+						listed?.some(
+							(held) =>
+								held.message === problem.message &&
+								held.position === shifted(problem.position) &&
+								held.end === shifted(problem.end),
+						) ?? false
+					}
 				/>
 			)}
 		</div>
@@ -210,6 +227,7 @@ function Matches({
 	previewed,
 	token,
 	read,
+	repeats,
 }: {
 	id: string;
 	reference: string;
@@ -218,6 +236,8 @@ function Matches({
 	/** The url token of the reference's type, which names its components. */
 	token: string | undefined;
 	read: UseQueryResult<ExpressionPreview>;
+	/** Whether the preview's problem is one already listed under the box. */
+	repeats: (problem: ConstraintCheckProblem) => boolean;
 }) {
 	const { t } = useLingui();
 	const shown =
@@ -229,7 +249,9 @@ function Matches({
 			<ExpressionProblemsFailure detail={problem?.detail ?? problem?.title} />
 		);
 	} else if (shown?.problem != null) {
-		body = <p className="text-muted-foreground">{shown.problem.message}</p>;
+		body = repeats(shown.problem) ? null : (
+			<p className="text-muted-foreground">{shown.problem.message}</p>
+		);
 	} else if (shown !== undefined && shown.matched === 0) {
 		body = <p className="text-muted-foreground">{t`Matches nothing`}</p>;
 	} else if (shown !== undefined) {

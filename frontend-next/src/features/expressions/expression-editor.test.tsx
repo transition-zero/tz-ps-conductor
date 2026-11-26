@@ -509,7 +509,6 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 function CheckedEditor({ initial, at = 1 }: { initial: string; at?: number }) {
 	const [value, setValue] = useState(initial);
-	const [name, setName] = useState("wind_share");
 	const check = useConstraintCheck({
 		network: NETWORK,
 		constraints: [{ name: "gas_cap", expression: "sum(Generator.p) <= 10" }],
@@ -517,22 +516,15 @@ function CheckedEditor({ initial, at = 1 }: { initial: string; at?: number }) {
 		expression: value,
 	});
 	return (
-		<>
-			<input
-				aria-label="Name"
-				value={name}
-				onChange={(event) => setName(event.target.value)}
-			/>
-			<ExpressionEditor
-				network={NETWORK}
-				mode="constraint"
-				label="Expression"
-				value={value}
-				onChange={setValue}
-				check={check}
-				preview={networkPreview(NETWORK, "constraint")}
-			/>
-		</>
+		<ExpressionEditor
+			network={NETWORK}
+			mode="constraint"
+			label="Expression"
+			value={value}
+			onChange={setValue}
+			check={check}
+			preview={networkPreview(NETWORK, "constraint")}
+		/>
 	);
 }
 
@@ -1169,28 +1161,34 @@ test("a preview that lands after the cursor moved on is not shown while the curs
 	serveCheck(() => []);
 	const gas = deferred();
 	onTestFinished(gas.release);
-	const { box, previewed } = renderChecked(
+	const gasReference = 'Generator[carrier="gas"].p';
+	const { box, previewed, queryClient } = renderChecked(
 		'sum(Generator[carrier="wind"].p) <= sum(Generator[carrier="gas"].p)',
 		{
-			matches: { 'Generator[carrier="gas"].p': ["Z1 gas"] },
-			hold: { 'Generator[carrier="gas"].p': gas.held },
+			matches: { [gasReference]: ["Z1 gas"] },
+			hold: { [gasReference]: gas.held },
 		},
 	);
-	await waitFor(() =>
-		expect(previewed).toEqual(['Generator[carrier="gas"].p']),
-	);
+	await waitFor(() => expect(previewed).toEqual([gasReference]));
 	await userEvent.click(box);
 	await userEvent.keyboard("{Home}{ArrowRight>6/}");
 
 	// Act
 	gas.release();
-	await settle();
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData([
+				...networkPreview(NETWORK, "constraint").queryKey,
+				gasReference,
+			]),
+		).toBeDefined(),
+	);
 
 	// Assert
-	expect(previewed).toEqual(['Generator[carrier="gas"].p']);
-	expect(screen.getByRole("region", { name: "Matches" })).not.toHaveTextContent(
-		"Z1 gas",
-	);
+	expect(previewed).toEqual([gasReference]);
+	const matches = screen.getByRole("region", { name: "Matches" });
+	expect(matches).toHaveTextContent('Generator[carrier="wind"].p');
+	expect(matches).not.toHaveTextContent("Z1 gas");
 });
 
 test("Matches asks only once the cursor has settled on a reference", async () => {
@@ -1837,21 +1835,21 @@ test("the server's answer replaces the browser's unknown name", async () => {
 	expect(screen.queryByText(UNKNOWN_P_NMO)).toBeNull();
 });
 
-test("changing only the name keeps the answer and asks nothing more", async () => {
+test("the constraint being written is checked under a fixed name", async () => {
 	// Arrange
-	serveCheck(() => [
-		{ severity: "error", message: "Too tight.", position: 4, end: 15 },
-	]);
-	renderChecked("sum(Generator.p) <= 1");
-	await screen.findByText("Too tight.");
+	serveCheck(() => []);
 
 	// Act
-	await userEvent.type(screen.getByLabelText("Name"), "_2");
-	await settle();
+	renderChecked("sum(Generator.p) <= 1");
+	await screen.findByText("Checks out");
 
 	// Assert
-	expect(screen.getByText("Too tight.")).toBeVisible();
-	expect(checkRequests).toHaveLength(1);
+	expect(checkRequests).toEqual([
+		[
+			{ name: "gas_cap", expression: "sum(Generator.p) <= 10" },
+			{ name: "Draft", expression: "sum(Generator.p) <= 1" },
+		],
+	]);
 });
 
 test("a preview in flight is not sent again after an edit the parser refuses", async () => {
@@ -1888,4 +1886,75 @@ test("a fault both the browser's checks find is listed once", async () => {
 	expect(
 		within(screen.getByRole("status")).getAllByRole("listitem"),
 	).toHaveLength(1);
+});
+
+test("after a step, an unknown attribute is named as the server names it", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+
+	// Act
+	renderChecked("sum(Generator.bus.v_nomm) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText("`Bus.v_nomm` is not an attribute."),
+	).toBeVisible();
+});
+
+test("Matches does not repeat a problem the check lists at the same place", async () => {
+	// Arrange
+	const message = "`Bus.v_nmo` is not an attribute.";
+	serveCheck(() => [{ severity: "error", message, position: 4, end: 13 }]);
+	const { box } = renderChecked("sum(Bus.v_nmo) <= 1");
+	server.use(
+		getPreviewNetworkExpressionMockHandler({
+			version_id: "v-7",
+			timesteps: [],
+			matched: 0,
+			components: [],
+			value: null,
+			problem: { severity: "error", message, position: 0, end: 9 },
+		}),
+	);
+
+	// Act
+	await userEvent.click(box);
+	const matches = await screen.findByRole("region", { name: "Matches" });
+	await waitFor(() => expect(screen.getAllByText(message)).toHaveLength(1));
+	await settle();
+
+	// Assert
+	expect(within(matches).queryByText(message)).toBeNull();
+});
+
+test("an answer that lands after an edit undone at once waits for the text to hold still", async () => {
+	// Arrange
+	const text = "sum(Generator.p) <= 1";
+	const answer = deferred();
+	onTestFinished(answer.release);
+	serveCheck(
+		() => [{ severity: "error", message: "Too tight.", position: 4, end: 15 }],
+		() => answer.held,
+	);
+	const { box } = renderChecked(text);
+	await waitFor(() => expect(checkRequests).toHaveLength(1));
+	await userEvent.click(box);
+	await userEvent.keyboard("0{Backspace}");
+
+	// Act
+	answer.release();
+	await waitFor(() => expect(box).toHaveAttribute("aria-invalid", "true"));
+
+	// Assert
+	expect(
+		within(screen.getByRole("status")).queryByText("Too tight."),
+	).toBeNull();
+	expect(
+		await within(screen.getByRole("status")).findByText("Too tight."),
+	).toBeVisible();
 });
