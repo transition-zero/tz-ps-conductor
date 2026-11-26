@@ -194,19 +194,19 @@ class _Comparison:
             self._compare_branch_list(old[keyword], new[keyword], f"{path}.{keyword}")
 
     def _compare_branch_list(self, before: list[Any], after: list[Any], path: str) -> None:
-        lost = []
-        for position, branch in enumerate(before):
-            match = _find_matching_branch(branch, position, before, after)
-            if match is None:
-                lost.append(branch)
-            else:
-                self.compare(branch, match, f"{path}[{position}]")
+        matches = _match_branches(before, after)
+        for position, index in sorted(matches.items()):
+            self.compare(before[position], after[index], f"{path}[{position}]")
+        lost = [branch for position, branch in enumerate(before) if position not in matches]
         if lost:
             self._flag("NARROWED", path, f"lost {json.dumps(lost)}")
 
     def _compare_unknown(self, old: dict[str, Any], new: dict[str, Any], path: str) -> None:
+        # A keyword the check does not walk, such as allOf, can hold a $ref, so it is
+        # compared with every definition it reaches laid in: a narrowed definition behind
+        # an unchanged $ref still stops the bump.
         for keyword in sorted((set(old) | set(new)) - _ANNOTATIONS - _UNITS - _COMPARED):
-            if old.get(keyword) != new.get(keyword):
+            if _expand(old.get(keyword), self._before) != _expand(new.get(keyword), self._after):
                 self._flag(
                     "UNKNOWN",
                     path,
@@ -215,29 +215,60 @@ class _Comparison:
                 )
 
 
-def _find_matching_branch(
-    branch: Any, position: int, before: list[Any], after: list[Any]
-) -> Any | None:
-    # A branch that names a definition keeps its identity through a reorder or an added
-    # branch, so it is compared with the branch naming the same definition, and a
-    # narrowing inside that definition is still found. An inline branch has no name: it
-    # matches an equal branch, or the one at its place when the count is unchanged.
+def _expand(node: Any, definitions: Mapping[str, Any], seen: frozenset[str] = frozenset()) -> Any:
+    if isinstance(node, list):
+        return [_expand(value, definitions, seen) for value in node]
+    if not isinstance(node, dict):
+        return node
+    expanded = {
+        key: _expand(value, definitions, seen)
+        for key, value in node.items()
+        if key not in _ANNOTATIONS
+    }
+    name = str(node.get("$ref", "")).removeprefix("#/definitions/")
+    if "$ref" in node and name not in seen:
+        expanded["$ref"] = _expand(definitions.get(name), definitions, seen | {name})
+    return expanded
+
+
+def _is_same_branch(branch: Any, candidate: Any) -> bool:
     if isinstance(branch, dict) and "$ref" in branch:
-        return next(
+        return isinstance(candidate, dict) and candidate.get("$ref") == branch["$ref"]
+    return bool(branch == candidate)
+
+
+def _names_definition(branch: Any) -> bool:
+    return isinstance(branch, dict) and "$ref" in branch
+
+
+def _match_branches(before: list[Any], after: list[Any]) -> dict[int, int]:
+    # A branch that names a definition keeps its identity through a reorder or an added
+    # branch, so it is compared with the branch naming the same definition. An inline
+    # branch matches an equal branch, or else the branch at its place when the count is
+    # unchanged. Each new branch matches once, or a narrowed branch could be compared
+    # with a wider one another branch already matched.
+    matches: dict[int, int] = {}
+    for position, branch in enumerate(before):
+        index = next(
             (
-                candidate
-                for candidate in after
-                if isinstance(candidate, dict) and candidate.get("$ref") == branch["$ref"]
+                index
+                for index, candidate in enumerate(after)
+                if index not in matches.values() and _is_same_branch(branch, candidate)
             ),
             None,
         )
-    if branch in after:
-        return branch
+        if index is not None:
+            matches[position] = index
     if len(after) == len(before):
-        candidate = after[position]
-        if not (isinstance(candidate, dict) and "$ref" in candidate):
-            return candidate
-    return None
+        for position, branch in enumerate(before):
+            if (
+                position not in matches
+                and position not in matches.values()
+                and not _names_definition(branch)
+                and not _names_definition(after[position])
+            ):
+                matches[position] = position
+    return matches
 
 
 def _find_types(node: Mapping[str, Any]) -> set[str] | None:

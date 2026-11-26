@@ -159,6 +159,36 @@ def test_a_narrowed_item_or_other_property_is_refused(
     assert "ThermalStandard.rating" in blocking[0]
 
 
+def test_a_narrowed_definition_behind_all_of_is_refused() -> None:
+    # Arrange
+    attribute = {"allOf": [{"$ref": "#/definitions/Limit"}]}
+    before = _build_document(attribute)
+    after = _build_document(attribute)
+    before["definitions"] = {"Limit": {"type": "number"}}
+    after["definitions"] = {"Limit": {"type": "number", "maximum": 1}}
+
+    # Act
+    blocking, _ = _check().compare(before, after)
+
+    # Assert
+    assert len(blocking) == 1
+    assert "allOf" in blocking[0]
+
+
+def test_a_narrowed_branch_in_a_reordered_list_is_refused() -> None:
+    # Arrange
+    wide = {"type": ["number", "string"]}
+    before = _build_document({"anyOf": [wide, {"type": "string", "maxLength": 10}]})
+    after = _build_document({"anyOf": [{"type": "string", "maxLength": 5}, wide]})
+
+    # Act
+    blocking, _ = _check().compare(before, after)
+
+    # Assert
+    assert len(blocking) == 1
+    assert "ThermalStandard.rating.anyOf" in blocking[0]
+
+
 def test_a_widening_bump_passes(tmp_path: Path) -> None:
     def widen(document: dict[str, Any]) -> None:
         rating = _properties(document, "ThermalStandard")["rating"]
