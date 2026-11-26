@@ -10,6 +10,7 @@ import type {
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getQueryNetworkValuesMockHandler,
@@ -20,10 +21,14 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
+import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import { editField } from "@/features/drafts/draft";
+import { updateDraft } from "@/features/drafts/store";
 import {
 	act,
 	renderWithRouter,
@@ -255,6 +260,16 @@ beforeEach(() => {
 				limit: null,
 				offset: 0,
 			};
+		}),
+		getGetRunMockHandler(({ params }) =>
+			getGetRunResponseMock({
+				id: String(params.id),
+				status: "succeeded",
+				solve_params: {},
+			}),
+		),
+		getCheckNetworkDerivedValuesMockHandler({
+			derived_values: [{ name: "formula", problems: [] }],
 		}),
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
@@ -905,4 +920,89 @@ test("the tab has no accessibility violations", async () => {
 
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
+});
+
+test("a version without results says how many result charts are hidden, and shows no run summary", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"7 result charts are hidden until this version is solved",
+		),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("figure", { name: "Objective" })).toBeNull();
+});
+
+test("a later failed run does not hide the results the version holds", async () => {
+	// Arrange
+	current = {
+		...current,
+		status: "failed",
+		results_run_id: "run-1",
+		component_counts: { generators: 1423, carriers: 2 },
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await card("Dispatch over time by carrier");
+	expect(
+		await screen.findByRole("figure", { name: "Objective" }),
+	).toBeInTheDocument();
+	expect(screen.queryByText(/result charts? (is|are) hidden/)).toBeNull();
+});
+
+test("while the draft has unsaved changes, one notice says the charts show the saved version", async () => {
+	// Arrange
+	act(() =>
+		updateDraft("gb", "zonal", "v7", (draft) =>
+			editField(
+				draft,
+				{ type: "generators", name: "g1" },
+				"p_nom",
+				20,
+				undefined,
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findAllByText(
+			"Charts show the saved version, not your unsaved changes.",
+		),
+	).toHaveLength(1);
+});
+
+test("Edit formula applies a new formula to the card", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { generators: 1423 },
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Curtailment by carrier");
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Edit formula" }),
+	);
+	const expression = await screen.findByRole("textbox", { name: "Expression" });
+	expect(expression).toHaveValue("curtailment(Generator)");
+
+	// Act
+	await userEvent.clear(expression);
+	await userEvent.type(expression, "Generator.p_nom * 2");
+	const apply = screen.getByRole("button", { name: "Apply to chart" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await within(chart).findByText("Sum of ƒ Generator.p_nom * 2 by carrier");
+	expect(sent("Generator.p_nom * 2")).toHaveLength(1);
 });

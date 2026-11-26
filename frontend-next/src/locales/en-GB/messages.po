@@ -689,12 +689,17 @@ msgid "{from}–{to} of {count}"
 msgstr "{from}–{to} of {count}"
 
 #: src/features/runs/run-status-label.tsx
+#: src/features/visualisation/run-summary.tsx
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "{head} and {last}"
 msgstr "{head} and {last}"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "{hidden, plural, one {# result chart is hidden until this version is solved} other {# result charts are hidden until this version is solved}}"
+msgstr "{hidden, plural, one {# result chart is hidden until this version is solved} other {# result charts are hidden until this version is solved}}"
 
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
@@ -732,6 +737,10 @@ msgstr "{label} ({numbered})"
 #: src/features/components/components-page.tsx
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "{label} could not be worked out"
+msgstr "{label} could not be worked out"
 
 #: src/features/components/utils.ts
 msgid "{label} is required."
@@ -783,8 +792,13 @@ msgid "{listed} names a unit other than its field's and is ignored."
 msgstr "{listed} names a unit other than its field's and is ignored."
 
 #: src/features/runs/run-status-label.tsx
+#: src/features/visualisation/run-summary.tsx
 msgid "{m}m {s}s"
 msgstr "{m}m {s}s"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "{mantissa} × 10"
+msgstr "{mantissa} × 10"
 
 #: src/lib/relative-time.ts
 msgid "{minutes}m ago"
@@ -938,6 +952,7 @@ msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
 #: src/features/runs/run-status-label.tsx
+#: src/features/visualisation/run-summary.tsx
 msgid "{s}s"
 msgstr "{s}s"
 
@@ -975,6 +990,7 @@ msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {o
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/imported-tile.tsx
+#: src/features/visualisation/run-summary.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
@@ -1327,6 +1343,10 @@ msgstr "Applies only when {name} is {first}."
 msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
 
+#: src/features/visualisation/formula-panel.tsx
+msgid "Apply to chart"
+msgstr "Apply to chart"
+
 #: src/features/component-panel/form-panel.tsx
 msgid "Apply to draft"
 msgstr "Apply to draft"
@@ -1382,6 +1402,7 @@ msgstr "Automatic (weekly)"
 msgid "Availability over time by carrier"
 msgstr "Availability over time by carrier"
 
+#: src/features/visualisation/formula-panel.tsx
 #: src/features/visualisation/utils.ts
 msgid "Average"
 msgstr "Average"
@@ -1489,6 +1510,7 @@ msgstr "Buses"
 #: src/features/runs/solve-form.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
+#: src/features/visualisation/formula-panel.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -1580,6 +1602,18 @@ msgstr "Changes to discard"
 msgid "Changes to re-apply"
 msgstr "Changes to re-apply"
 
+#: src/features/visualisation/formula-panel.tsx
+msgid "Chart value"
+msgstr "Chart value"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Charts show the saved version, not your unsaved changes."
+msgstr "Charts show the saved version, not your unsaved changes."
+
+#: src/features/visualisation/formula-panel.tsx
+msgid "Checks out"
+msgstr "Checks out"
+
 #: src/features/component-panel/panel-control.tsx
 msgid "Choose a {kinds}"
 msgstr "Choose a {kinds}"
@@ -1632,6 +1666,7 @@ msgstr "Click two versions in Version history on the left."
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/projects/project-details.tsx
+#: src/features/visualisation/formula-panel.tsx
 #: src/ui/command.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
@@ -1652,6 +1687,10 @@ msgstr "Close table"
 #: src/ui/toast.tsx
 msgid "Close toast"
 msgstr "Close toast"
+
+#: src/features/visualisation/constants.ts
+msgid "CO₂"
+msgstr "CO₂"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Column"
@@ -2047,6 +2086,7 @@ msgid "Current version"
 msgstr "Current version"
 
 #: src/features/components/use-statistic-fields.ts
+#: src/features/visualisation/constants.ts
 msgid "Curtailment"
 msgstr "Curtailment"
 
@@ -2374,6 +2414,11 @@ msgstr "Edit {label}"
 msgid "edit {parts}"
 msgstr "edit {parts}"
 
+#: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/formula-panel.tsx
+msgid "Edit formula"
+msgstr "Edit formula"
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Edit snapshot weightings"
 msgstr "Edit snapshot weightings"
@@ -2551,6 +2596,7 @@ msgid "Export selected"
 msgstr "Export selected"
 
 #: src/features/history/compare-table.tsx
+#: src/features/visualisation/formula-panel.tsx
 msgid "Expression"
 msgstr "Expression"
 
@@ -2636,6 +2682,10 @@ msgstr "Fit to network"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "for"
 msgstr "for"
+
+#: src/features/visualisation/formula-panel.tsx
+msgid "Formula"
+msgstr "Formula"
 
 #: src/features/networks/network-destination-fields.tsx
 msgid "Framework"
@@ -3307,6 +3357,7 @@ msgstr "MW installed"
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
+#: src/features/visualisation/formula-panel.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -3404,6 +3455,10 @@ msgstr "New {one}"
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "New blank network"
 msgstr "New blank network"
+
+#: src/features/visualisation/formula-panel.tsx
+msgid "New formula"
+msgstr "New formula"
 
 #: src/features/home/new-network-button.tsx
 #: src/features/palette/command-palette.tsx
@@ -3718,6 +3773,10 @@ msgstr "Nothing was saved. Your draft is kept."
 msgid "Now reads: {reads}"
 msgstr "Now reads: {reads}"
 
+#: src/features/visualisation/run-summary.tsx
+msgid "Objective"
+msgstr "Objective"
+
 #: src/features/networks/utils.ts
 msgctxt "snapshot weighting"
 msgid "Objective"
@@ -3884,6 +3943,10 @@ msgstr "Other projects"
 msgid "over the {limit} limit"
 msgstr "over the {limit} limit"
 
+#: src/features/visualisation/formula-panel.tsx
+msgid "Over time"
+msgstr "Over time"
+
 #: src/features/history/version-panel.tsx
 msgid "overtaken"
 msgstr "overtaken"
@@ -3903,6 +3966,10 @@ msgstr "Pagination"
 #: src/components/data-grid/range-menu.tsx
 msgid "Paste"
 msgstr "Paste"
+
+#: src/features/visualisation/constants.ts
+msgid "Peak line loading"
+msgstr "Peak line loading"
 
 #: src/features/history/compare-versions.tsx
 msgid "Pick again"
@@ -4296,6 +4363,10 @@ msgstr "Rows to import"
 msgid "Run {0} already solved this version with these options."
 msgstr "Run {0} already solved this version with these options."
 
+#: src/features/visualisation/run-summary.tsx
+msgid "Run summary"
+msgstr "Run summary"
+
 #: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/run-status-label.tsx
 #: src/features/runs/use-run-status-labels.ts
@@ -4673,6 +4744,16 @@ msgstr "Solve cancelled."
 msgid "Solve options"
 msgstr "Solve options"
 
+#. placeholder {0}: duration(seconds)
+#: src/features/visualisation/run-summary.tsx
+msgid "Solve time {0}"
+msgstr "Solve time {0}"
+
+#. placeholder {0}: relative(run.finished_at)
+#: src/features/visualisation/run-summary.tsx
+msgid "Solved {0}"
+msgstr "Solved {0}"
+
 #: src/components/data-grid/locale-text.ts
 msgid "some ticked"
 msgstr "some ticked"
@@ -4826,6 +4907,7 @@ msgstr "Succeeded"
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
 
+#: src/features/visualisation/formula-panel.tsx
 #: src/features/visualisation/utils.ts
 msgid "Sum"
 msgstr "Sum"
@@ -4990,6 +5072,10 @@ msgstr "The end is before the start."
 msgid "The fields of the components the draft adds could not be read."
 msgstr "The fields of the components the draft adds could not be read."
 
+#: src/features/visualisation/run-summary.tsx
+msgid "The figure could not be read."
+msgstr "The figure could not be read."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "The file could not be read."
 msgstr "The file could not be read."
@@ -5026,6 +5112,10 @@ msgstr "The file is over {megabytes} MB; at most {0} rows."
 #: src/features/components/import-dialog.tsx
 msgid "The file needs a header row and at least one row of values."
 msgstr "The file needs a header row and at least one row of values."
+
+#: src/features/visualisation/formula-panel.tsx
+msgid "The formula could not be checked."
+msgstr "The formula could not be checked."
 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
@@ -5371,6 +5461,7 @@ msgstr "Undo last edit"
 
 #: src/features/forms/field-help.tsx
 #: src/features/history/compare-table.tsx
+#: src/features/visualisation/formula-panel.tsx
 msgid "Unit"
 msgstr "Unit"
 

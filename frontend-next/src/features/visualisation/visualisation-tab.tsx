@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
@@ -10,10 +11,13 @@ import {
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo } from "react";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { ChartCard } from "@/features/visualisation/chart-card";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import { RunSummary } from "@/features/visualisation/run-summary";
 import {
 	availableCharts,
 	type ChartSettings,
@@ -35,6 +39,8 @@ export function VisualisationTab({
 	const { data: network, error } = useQuery(
 		networkOverviewQueryOptions(project, name, version),
 	);
+	const unsaved =
+		changeCount(useDraftRecord(project, name, version === undefined)) > 0;
 	if (isApiNotFound(error)) throw notFound();
 	if (network === undefined) {
 		if (error) throw error;
@@ -43,12 +49,27 @@ export function VisualisationTab({
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
-			<VisualisationTabCharts network={network} />
+			{network.results_run_id != null && <RunSummary network={network} />}
+			{unsaved && (
+				<p className="rounded-lg border bg-card px-4 py-2.5 text-foreground-secondary text-sm">
+					{t`Charts show the saved version, not your unsaved changes.`}
+				</p>
+			)}
+			<VisualisationTabCharts
+				network={network}
+				readOnly={version !== undefined}
+			/>
 		</div>
 	);
 }
 
-function VisualisationTabCharts({ network }: { network: Network }) {
+function VisualisationTabCharts({
+	network,
+	readOnly,
+}: {
+	network: Network;
+	readOnly: boolean;
+}) {
 	const { t } = useLingui();
 	const { project, name, framework } = network;
 	const counts = network.component_counts ?? {};
@@ -69,11 +90,11 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 	});
 	const capabilities = useQuery({
 		...getGetCapabilitiesQueryOptions(),
-		enabled: charts.length > 0 && solved,
+		enabled: charts.length > 0,
 	});
 	const measures = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
-		enabled: charts.length > 0 && solved,
+		enabled: charts.length > 0,
 	});
 	const carriers = useQuery({
 		...getListComponentsQueryOptions(
@@ -92,7 +113,8 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 	const reads = [
 		summaries,
 		...descriptions,
-		...(solved ? [capabilities, measures] : []),
+		capabilities,
+		measures,
 		...((counts.carriers ?? 0) > 0 ? [carriers] : []),
 	];
 	const failed = reads.filter((read) => read.isError);
@@ -113,19 +135,19 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			</div>
 		);
 
-	const shown = availableCharts(
-		charts,
-		solved,
-		descriptions.flatMap((description) =>
-			description.data ? [description.data] : [],
-		),
-		[
-			...((capabilities.data?.run_measures.is_available &&
-				measures.data?.measures) ||
-				[]),
-			...(measures.data?.built_ins ?? []),
-		].map((measure) => measure.name),
+	const held = descriptions.flatMap((description) =>
+		description.data ? [description.data] : [],
 	);
+	const measureNames = [
+		...((capabilities.data?.run_measures.is_available &&
+			measures.data?.measures) ||
+			[]),
+		...(measures.data?.built_ins ?? []),
+	].map((measure) => measure.name);
+	const shown = availableCharts(charts, solved, held, measureNames);
+	const hidden = solved
+		? 0
+		: availableCharts(charts, true, held, measureNames).length - shown.length;
 	const typeOf = (componentType: string) => {
 		const summary = summaries.data?.items.find(
 			(each) => each.component_type === componentType,
@@ -134,15 +156,28 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			summary && { token: summary.url_token, glyph: summary.display.glyph }
 		);
 	};
-	return shown.map((settings) => (
-		<ChartCard
-			key={`${network.version_id}/${settings.id}`}
-			project={project}
-			name={name}
-			network={network}
-			settings={settings}
-			componentType={typeOf(settings.componentType)}
-			carriers={looks}
-		/>
-	));
+	return (
+		<>
+			{shown.map((settings) => (
+				<ChartCard
+					key={`${network.version_id}/${settings.id}`}
+					project={project}
+					name={name}
+					network={network}
+					settings={settings}
+					componentType={typeOf(settings.componentType)}
+					carriers={looks}
+					readOnly={readOnly}
+				/>
+			))}
+			{hidden > 0 && (
+				<p className="text-muted-foreground text-sm">
+					{plural(hidden, {
+						one: "# result chart is hidden until this version is solved",
+						other: "# result charts are hidden until this version is solved",
+					})}
+				</p>
+			)}
+		</>
+	);
 }

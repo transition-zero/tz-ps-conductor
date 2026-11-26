@@ -256,3 +256,27 @@ export const DEFAULT_CHARTS: readonly ChartSettings[] = PYPSA.map((preset) => ({
 	...preset,
 	width: preset.x === "time" ? "full" : "half",
 }));
+
+export const CHECK_PAUSE = 350;
+
+export const RUN_FIGURES = [
+	{
+		label: msg`CO₂`,
+		expression:
+			"sum(supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)",
+		unit: "t",
+		scale: 1,
+	},
+	{
+		label: msg`Curtailment`,
+		expression: "sum(curtailment(Generator))",
+		unit: "MWh",
+		scale: 1,
+	},
+	{
+		label: msg`Peak line loading`,
+		expression: "max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
+		unit: "%",
+		scale: 100,
+	},
+] as const;

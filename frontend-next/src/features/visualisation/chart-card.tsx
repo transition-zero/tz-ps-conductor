@@ -24,17 +24,20 @@ import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
 import { ZOOM_PAUSE } from "@/features/visualisation/constants";
+import { FormulaPanel } from "@/features/visualisation/formula-panel";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import {
 	type ChartSettings,
 	type ChartView,
 	captionOf,
 	chartView,
+	type Formula,
 	limitTexts,
 	valueQuery,
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
+import { Button } from "@/ui/button";
 import {
 	Empty,
 	EmptyDescription,
@@ -42,7 +45,7 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@/ui/empty";
-import { ChartColumn } from "@/ui/icons";
+import { ChartColumn, SquareFunctionIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 const HEIGHT = 280;
@@ -65,17 +68,26 @@ export interface ChartCardProps {
 	settings: ChartSettings;
 	componentType?: { token: string; glyph: string };
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
+	readOnly?: boolean;
 }
 
 export function ChartCard({
 	project,
 	name,
 	network,
-	settings,
+	settings: given,
 	componentType,
 	carriers,
+	readOnly = false,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
+	// shortcut: the applied formula lives only as long as the card; #2581's card list store keeps it.
+	const [formula, setFormula] = useState<Formula>();
+	const [editing, setEditing] = useState(false);
+	const settings = useMemo(
+		() => (formula ? { ...given, value: formula } : given),
+		[given, formula],
+	);
 	const titleId = useId();
 	const title = i18n._(settings.title);
 	const period = network.timesteps ?? [];
@@ -228,6 +240,24 @@ export function ChartCard({
 				<h2 id={titleId} className="min-w-0 truncate font-medium">
 					{title}
 				</h2>
+				<Button
+					variant="ghost"
+					size="xs"
+					className="ms-auto"
+					onClick={() => setEditing(true)}
+				>
+					<SquareFunctionIcon />
+					{t`Edit formula`}
+				</Button>
+				<FormulaPanel
+					project={project}
+					name={name}
+					open={editing}
+					formula={settings.value}
+					readOnly={readOnly}
+					onOpenChange={setEditing}
+					onApply={setFormula}
+				/>
 			</header>
 			<div
 				ref={setBody}
