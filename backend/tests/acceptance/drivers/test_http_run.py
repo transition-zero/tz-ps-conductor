@@ -220,3 +220,73 @@ def test_a_second_submission_does_not_replay_the_first_runs_instruction(tmp_path
 
     # Assert
     assert not (tmp_path / "next.json").exists()
+
+
+def _build_driver_calculating(answers: list[httpx.Response], solver_harness: Path) -> HttpRunDriver:
+    driver = HttpRunDriver("http://127.0.0.1:1/", solver_harness)
+
+    def send(method: str, path: str, **arguments: Any) -> httpx.Response:
+        answer = answers.pop(0)
+        answer.request = httpx.Request(method, f"http://127.0.0.1:1/api{path}")
+        return answer
+
+    driver._send = send  # type: ignore[method-assign]
+    return driver
+
+
+def _build_refusal() -> httpx.Response:
+    return httpx.Response(
+        httpx.codes.CONFLICT,
+        json={"type": "/problems/network-not-solved"},
+        headers={"content-type": _PROBLEM_JSON},
+    )
+
+
+def _build_calculation() -> httpx.Response:
+    return httpx.Response(httpx.codes.OK, json={"timesteps": ["t1"], "derived_values": []})
+
+
+def test_a_calculation_after_a_refusal_is_not_taken_as_refused(tmp_path: Path) -> None:
+    # Arrange
+    driver = _build_driver_calculating([_build_refusal(), _build_calculation()], tmp_path)
+    driver.calculate_results_derived_values("acme", "baseline")
+
+    # Act
+    driver.calculate_results_derived_values("acme", "baseline")
+
+    # Assert
+    with pytest.raises(AssertionError, match="expected the derived values refused"):
+        driver.confirm_calculation_refused_as_unsolved()
+
+
+def test_a_refusal_after_a_calculation_leaves_no_values_to_check(tmp_path: Path) -> None:
+    # Arrange
+    driver = _build_driver_calculating([_build_calculation(), _build_refusal()], tmp_path)
+    driver.calculate_results_derived_values("acme", "baseline")
+
+    # Act
+    driver.calculate_results_derived_values("acme", "baseline")
+
+    # Assert
+    with pytest.raises(AssertionError, match="expected derived values worked out"):
+        driver.confirm_calculated_snapshots(["t1"])
+
+
+def test_a_group_named_twice_fails_the_group_names_check(tmp_path: Path) -> None:
+    # Arrange
+    driver = HttpRunDriver("http://127.0.0.1:1/", tmp_path)
+    driver._run = {"id": "run-1", "status": "succeeded"}
+
+    def send(method: str, path: str, **arguments: Any) -> httpx.Response:
+        rows = [{"group": {"techs": "ccgt"}, "total": 1.0} for _ in range(2)]
+        return httpx.Response(
+            httpx.codes.OK,
+            json={"measures": [{"rows": rows}]},
+            request=httpx.Request(method, f"http://127.0.0.1:1/api{path}"),
+        )
+
+    driver._send = send  # type: ignore[method-assign]
+
+    # Act and Assert
+    with pytest.raises(AssertionError):
+        driver.confirm_measure_group_names("opex", {}, "techs", ["ccgt"], over_time=False)

@@ -18,6 +18,18 @@ _READ = re.compile(r"reads the (?P<attribute>\w+)")
 _GIVEN = re.compile(r"the (?P<attribute>\w+) set to (?P<value>.+)")
 _HOURS = re.compile(r"the (?P<count>\d+) hours from (?P<first>.+)")
 _LABEL = re.compile(r'"([^"]*)"')
+_CHAINED = re.compile(
+    r'(?P<component_type>\w+) "(?P<name>[^"]+)"(?: on bus "(?P<bus>[^"]+)")?'
+    r"(?: with an? (?P<attribute>\w+) of (?P<value>.+))?"
+)
+_UNDECLARED = ("Widget", "w")
+_RESERVED_VALUES: dict[str, object] = {
+    "name": "b",
+    "component_type": "Generator",
+    "unmapped": {"x": 1.0},
+}
+_EVERY_COMPONENT = "components"
+_PLURALS = {"buses": "Bus", "transformers": "Transformer"}
 
 
 class NetworkObjectDsl:
@@ -70,8 +82,59 @@ class NetworkObjectDsl:
     def find_by_foreign_class(self) -> None:
         self._driver.find_by_foreign_class(*self._network)
 
-    def add_by_class(self, component_type: str, name: str) -> None:
-        self._driver.add_by_class(*self._network, COMPONENT_TYPES[component_type], name, {})
+    def add_by_class(
+        self, component_type: str, name: str, attribute: str | None = None, value: str = ""
+    ) -> None:
+        self._driver.add_by_class(
+            *self._network,
+            COMPONENT_TYPES[component_type],
+            name,
+            {} if attribute is None else {attribute: parse_value(value)},
+        )
+
+    def add_by_class_with_value_beside(
+        self, component_type: str, name: str, attribute: str, value: str, *, replace: bool
+    ) -> None:
+        self._driver.add_by_class_with_values_beside(
+            *self._network,
+            COMPONENT_TYPES[component_type],
+            name,
+            {attribute: parse_value(value)},
+            replace=replace,
+        )
+
+    def add_by_keyword(self, component_type: str, name: str) -> None:
+        self._driver.add_by_keyword(*self._network, COMPONENT_TYPES[component_type], name)
+
+    def add_with_reserved_keyword(
+        self, component_type: str, name: str, keyword: str, *, replace: bool
+    ) -> None:
+        self._driver.add(
+            *self._network,
+            COMPONENT_TYPES[component_type],
+            name,
+            {keyword: _RESERVED_VALUES[keyword]},
+            replace=replace,
+        )
+
+    def build_in_one_chain(self, labels: str, components: str) -> None:
+        """``labels`` is as ``"t0", "t1"``, and ``components`` each component after
+        ``, then adds``, as ``generator "wind" on bus "a" with a p_nom of 100``."""
+        built: list[tuple[str, str, dict[str, object]]] = []
+        for written in components.split(", then adds "):
+            found = _CHAINED.fullmatch(written)
+            if found is None:
+                raise ValueError(f"no component reads {written!r}")
+            attributes: dict[str, object] = {}
+            if found["bus"] is not None:
+                attributes["bus"] = found["bus"]
+            if found["attribute"] is not None:
+                attributes[found["attribute"]] = parse_value(found["value"])
+            built.append((COMPONENT_TYPES[found["component_type"]], found["name"], attributes))
+        self._driver.build_in_one_chain(*self._network, _LABEL.findall(labels), built)
+
+    def assign_snapshots(self, labels: str) -> None:
+        self._driver.assign_snapshots(*self._network, _LABEL.findall(labels))
 
     def add_or_replace_by_class(
         self, component_type: str, name: str, attribute: str, value: str
@@ -84,24 +147,30 @@ class NetworkObjectDsl:
             replace=True,
         )
 
-    def remove_by_class(self, component_type: str, name: str, *, if_present: bool = False) -> None:
-        self._driver.remove_by_class(
-            *self._network, COMPONENT_TYPES[component_type], name, if_present=if_present
-        )
+    def remove_by_form(
+        self, component_type: str, name: str, form: str, *, if_present: bool = False
+    ) -> None:
+        """``form`` is ``class`` or ``type and name``."""
+        remove = self._driver.remove_by_class if form == "class" else self._driver.remove_by_name
+        remove(*self._network, COMPONENT_TYPES[component_type], name, if_present=if_present)
+
+    def remove_undeclared(self, *, if_present: bool) -> None:
+        self._driver.remove_by_name(*self._network, *_UNDECLARED, if_present=if_present)
 
     def add_with_values(
         self,
         component_type: str,
         name: str,
         buses: Sequence[str],
-        values: str,
+        values: str | None,
         *,
         replace: bool = False,
     ) -> None:
         """``buses`` names the bus, or each port's bus in order. ``values`` is each value in
-        the modeller's words, as ``the p_max_pu set to 0.1, 0.4 and the p_nom set to 100``."""
+        the modeller's words, as ``the p_max_pu set to 0.1, 0.4 and the p_nom set to 100``,
+        or None for none."""
         attributes: dict[str, object] = _build_buses(buses)
-        for written in values.removeprefix("the ").split(" and the "):
+        for written in [] if values is None else values.removeprefix("the ").split(" and the "):
             found = _GIVEN.fullmatch(f"the {written}")
             if found is None:
                 raise ValueError(f"no value reads {written!r}")
@@ -173,6 +242,22 @@ class NetworkObjectDsl:
 
     def confirm_refused_as_undeclared_type(self) -> None:
         self._driver.confirm_refused_as_undeclared_type()
+
+    def confirm_undeclared_refused_as_not_held(self) -> None:
+        self._driver.confirm_refused_as_not_held(*_UNDECLARED)
+
+    def confirm_refused_as_call_not_taken(self) -> None:
+        self._driver.confirm_refused_as_call_not_taken()
+
+    def confirm_holds_none(self, components: str) -> None:
+        """``components`` is ``components`` for every type, or a type's plural."""
+        if components == _EVERY_COMPONENT:
+            self._driver.confirm_component_names(None, [])
+            return
+        self._driver.confirm_component_names(_PLURALS[components], [])
+
+    def confirm_holds_only(self, component_type: str, name: str) -> None:
+        self._driver.confirm_component_names(COMPONENT_TYPES[component_type], [name])
 
     def confirm_holds(self, component_type: str, name: str, attribute: str, value: str) -> None:
         self._driver.confirm_holds(

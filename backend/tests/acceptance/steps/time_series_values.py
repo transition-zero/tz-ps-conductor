@@ -17,7 +17,7 @@ def _has_network_over_no_snapshots(dsl: Dsl, framework: str) -> None:
 @when(
     parsers.re(
         rf"the modeller (?P<verb>adds or replaces|adds) {_COMPONENT}{_BUSES} to the network "
-        r"object, with (?P<values>the \w+ set to .+)"
+        r"object(?:, with (?P<values>the \w+ set to .+))?"
     )
 )
 def _add_with_values(
@@ -27,7 +27,7 @@ def _add_with_values(
     name: str,
     bus: str | None,
     buses: str | None,
-    values: str,
+    values: str | None,
 ) -> None:
     named = [bus] if bus is not None else _LABEL.findall(buses or "")
     dsl.network_object.add_with_values(

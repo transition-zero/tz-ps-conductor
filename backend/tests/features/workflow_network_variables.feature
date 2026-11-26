@@ -1,4 +1,4 @@
-# Bound to tests/steps/workflow_network_variables.py, with wordings from workflow_runs.py, and
+# Bound to tests/steps/workflow_network_variables.py, with wordings from main_bridge.py, and
 # run by tests/test_features.py.
 #
 # The proving network is the PyPSA network that workflow_infeasibility_diagnostics.feature

@@ -38,17 +38,17 @@ _ABSENT_NAME = "ghost"
 _EVERY_SNAPSHOT = "every snapshot"
 _ONE_SNAPSHOT = re.compile(r"(?P<position>\d+)(?:st|nd|rd|th) snapshot only")
 _FROM_SNAPSHOT = re.compile(r"snapshots from the (?P<position>\d+)(?:st|nd|rd|th)")
-_HELD = re.compile(r'the (?P<attribute>\w+) of (?P<component_type>\w+) "(?P<name>[^"]+)"')
-_NAMED = re.compile(r'(?P<component_type>\w+) "(?P<name>[^"]+)"')
+_HELD = re.compile(r'the (?P<attribute>\w+) of (?P<component_type>tech node|\w+) "(?P<name>[^"]+)"')
+_NAMED = re.compile(r'(?P<component_type>tech node|\w+) "(?P<name>[^"]+)"')
 _QUOTED = re.compile(r'"([^"]*)"')
 _TYPES_ONLY = re.compile(r"the (?P<plural>\w+)")
 _ATTRIBUTES_ONLY = re.compile(r"the (?P<attributes>\w+(?: and \w+)*) series")
 _ONE_SERIES = re.compile(
-    r'the (?P<attribute>\w+) series of (?P<component_type>\w+) "(?P<name>[^"]+)"'
+    r'the (?P<attribute>\w+) series of (?P<component_type>tech node|\w+) "(?P<name>[^"]+)"'
 )
 _GAP_AT = 2
 _INFINITY_AT = 1
-_NAMED_SERIES = r'the (?P<attribute>\w+) of (?P<component_type>\w+) "(?P<name>[^"]+)"'
+_NAMED_SERIES = r'the (?P<attribute>\w+) of (?P<component_type>tech node|\w+) "(?P<name>[^"]+)"'
 _VALUE = r"[-+]?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|NaN|Infinity)"
 _SET = re.compile(rf"{_NAMED_SERIES} to (?P<values>{_VALUE}(?:, {_VALUE})*)")
 _JOINED = " and "

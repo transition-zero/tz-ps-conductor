@@ -2,7 +2,7 @@ from pytest_bdd import given, parsers, then, when
 
 from tests.acceptance.dsl.root import Dsl
 
-_COMPONENT = r'(?P<component_type>\w+) "(?P<name>[^"]+)"'
+_COMPONENT = r'(?P<component_type>tech node|\w+) "(?P<name>[^"]+)"'
 
 
 def _parse_values(text: str) -> list[float]:
@@ -11,12 +11,14 @@ def _parse_values(text: str) -> list[float]:
 
 @given(
     parsers.re(
-        r"a project with an empty network(?: over (?P<snapshots>\d+) "
-        r"(?:(?P<spacing>[\w-]+) )?snapshots)?"
+        r"a project with an empty (?:(?P<framework>Calliope) )?network(?: over "
+        r"(?P<snapshots>\d+) (?:(?P<spacing>[\w-]+) )?snapshots)?"
     )
 )
-def _has_empty_network(dsl: Dsl, snapshots: str | None, spacing: str | None) -> None:
-    dsl.project.has_empty_network(None if snapshots is None else int(snapshots), spacing)
+def _has_empty_network(
+    dsl: Dsl, framework: str | None, snapshots: str | None, spacing: str | None
+) -> None:
+    dsl.project.has_empty_network(None if snapshots is None else int(snapshots), spacing, framework)
 
 
 @given(

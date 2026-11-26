@@ -4,7 +4,7 @@ from pytest_bdd import parsers, when
 
 from tests.steps.api_client import components_url
 from tests.steps.api_lifecycle import LifecycleContext
-from tests.steps.framework_description import (
+from tests.steps.read_revalidation import (
     FrameworkReadContext,
     _as_form,
     _first_etag,

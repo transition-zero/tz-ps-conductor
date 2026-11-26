@@ -21,7 +21,7 @@ from tz_ps_workflow.steps import (
     update_constraint,
 )
 
-from tests.steps.workflow_runs import WorkflowRunContext
+from tests.steps.main_bridge import WorkflowRunContext
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project

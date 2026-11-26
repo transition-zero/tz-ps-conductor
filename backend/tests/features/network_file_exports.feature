@@ -3,7 +3,7 @@
 # The export runs as a durable job on the app's own runtime, and writes its file in a
 # process of its own. "constraints-in-meta.nc" is generated in the upload steps; it holds
 # the constraints "cap" and "share". The notebook network, on Calliope, is "baseline" of
-# "acme": calliope_constraints.feature describes it. Its demand needs 48000 over ac, so a
+# "acme": tests/acceptance/features/calliope_constraints.feature describes it. Its demand needs 48000 over ac, so a
 # cap of 47000 leaves demand unmet, at the high cost that ensure_feasibility gives it.
 
 Feature: Exporting a network version to a file

@@ -5,17 +5,24 @@ import math
 from typing import Any
 
 import pytest
-from pytest_bdd import parsers, then, when
+
+# Imported here, at collection, for its effect: PostgresServer fixes its socket directory
+# from HOME when first imported, and isolated_home's HOME makes that path too long for a
+# socket, so a server first imported inside a scenario cannot start.
+import tz_ps_testing.postgresql  # noqa: F401
+from pytest_bdd import given, parsers, then, when
+from tz_ps_datawarehouse import WarehouseKind
 
 from tests.steps.api_client import (
     add_components,
+    build_client_on,
     create_network,
     create_project,
     network_url,
     patch,
     put,
 )
-from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
 
 TWO_GENERATOR_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Bus", "name": "b"},
@@ -209,3 +216,16 @@ def _(lifecycle_context: LifecycleContext, reason: str, named: str) -> None:
     run = _body(lifecycle_context)
     assert (run["status"], run["failure_reason"]) == ("failed", reason), run
     assert named in run["error"], run
+
+
+@given("a running API against an empty warehouse that keeps no run values")
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    storage = {
+        "warehouse_kind": WarehouseKind.POSTGRESQL.value,
+        "warehouse_settings": {"url": request.getfixturevalue("postgresql_url")},
+    }
+    _start(lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, storage))

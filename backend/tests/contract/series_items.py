@@ -444,3 +444,51 @@ def test_the_index_and_an_item_are_routed_beside_each_other(network: _Network) -
     # Assert
     assert index.json()["series"] == {"loads": {"p_set": {"demand": 2}}}
     assert item.json()["values"] == [30.0, 20.0]
+
+
+@pytest.fixture
+def calliope_network(client: httpx.Client, aliases: Aliases) -> _Network:
+    """A Calliope network over "t0" and "t1" with node "region1", supply tech "ccgt" and
+    tech node "ccgt@region1"."""
+    project = aliases.alias("calliope-series-items")
+    response = client.post("/projects", json={"name": project})
+    assert response.status_code == httpx.codes.CREATED, response.text
+    body = {"name": "baseline", "framework": "calliope", "timesteps": ["t0", "t1"]}
+    response = client.post(f"/projects/{project}/networks", json=body)
+    assert response.status_code == httpx.codes.CREATED, response.text
+    path = f"/projects/{project}/networks/baseline"
+    operations = [
+        {"op": "create", "type": "nodes", "name": "region1"},
+        {"op": "create", "type": "techs", "name": "ccgt", "body": {"base_tech": "supply"}},
+        {
+            "op": "create",
+            "type": "tech_nodes",
+            "name": "ccgt@region1",
+            "body": {"tech": "ccgt", "node": "region1"},
+        },
+    ]
+    response = client.post(f"{path}/components:batch", json={"operations": operations})
+    assert response.status_code == httpx.codes.OK, response.text
+    return _Network(client, path)
+
+
+@pytest.mark.parametrize(
+    ("item", "values", "located"),
+    [
+        ("techs/base_tech/ccgt", [1.0, 2.0], "Tech.ccgt.base_tech"),
+        ("tech_nodes/source_use_max/ccgt@region1", [0.5], "TechNode.ccgt@region1.source_use_max"),
+    ],
+)
+def test_a_calliope_put_the_network_cannot_take_is_422_located_on_that_series(
+    calliope_network: _Network, item: str, values: list[Any], located: str
+) -> None:
+    # Arrange
+    before = calliope_network.version_id
+
+    # Act
+    response = calliope_network.put(item, values)
+
+    # Assert
+    problem = _assert_problem(response, httpx.codes.UNPROCESSABLE_ENTITY, "invalid-uploaded-series")
+    assert [error["location"] for error in problem["errors"]] == [located]
+    assert calliope_network.version_id == before

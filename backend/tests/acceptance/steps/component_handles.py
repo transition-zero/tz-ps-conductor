@@ -104,7 +104,11 @@ def _confirm_refused_at(dsl: Dsl, attributes: str, set_curve: str | None) -> Non
     dsl.network_object.confirm_refused_at(attributes, names_set_curve=set_curve is not None)
 
 
-@then(parsers.re(rf"the handle is refused because the network object does not hold {_COMPONENT}"))
+@then(
+    parsers.re(
+        rf"the (?:handle|detach) is refused because the network object does not hold {_COMPONENT}"
+    )
+)
 def _confirm_refused_as_not_held(dsl: Dsl, component_type: str, name: str) -> None:
     dsl.network_object.confirm_refused_as_not_held(component_type, name)
 

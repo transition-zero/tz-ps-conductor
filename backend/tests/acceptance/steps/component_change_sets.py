@@ -2,7 +2,7 @@ from pytest_bdd import parsers, then, when
 
 from tests.acceptance.dsl.root import Dsl
 
-_COMPONENT = r'(?P<component_type>\w+) "(?P<name>[^"]+)"'
+_COMPONENT = r'(?P<component_type>tech node|\w+) "(?P<name>[^"]+)"'
 
 
 def _parse_values(text: str) -> list[float]:

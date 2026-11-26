@@ -15,9 +15,16 @@ def _find_by_foreign_class(dsl: Dsl) -> None:
     dsl.network_object.find_by_foreign_class()
 
 
-@when(parsers.re(rf"the modeller attaches {_COMPONENT} by its class"))
-def _add_by_class(dsl: Dsl, component_type: str, name: str) -> None:
-    dsl.network_object.add_by_class(component_type, name)
+@when(
+    parsers.re(
+        rf"the modeller attaches {_COMPONENT} by its class"
+        r"(?:, with an? (?P<attribute>\w+) of (?P<value>.+))?"
+    )
+)
+def _add_by_class(
+    dsl: Dsl, component_type: str, name: str, attribute: str | None, value: str | None
+) -> None:
+    dsl.network_object.add_by_class(component_type, name, attribute, value or "")
 
 
 @when(
@@ -32,9 +39,16 @@ def _add_or_replace_by_class(
     dsl.network_object.add_or_replace_by_class(component_type, name, attribute, value)
 
 
-@when(parsers.re(rf"the modeller detaches {_COMPONENT} by its class(?P<if_present>, if present)?"))
-def _remove_by_class(dsl: Dsl, component_type: str, name: str, if_present: str | None) -> None:
-    dsl.network_object.remove_by_class(component_type, name, if_present=if_present is not None)
+@when(
+    parsers.re(
+        rf"the modeller detaches {_COMPONENT} by its (?P<form>class|type and name)"
+        r"(?P<if_present>, if present)?"
+    )
+)
+def _remove_by_form(
+    dsl: Dsl, component_type: str, name: str, form: str, if_present: str | None
+) -> None:
+    dsl.network_object.remove_by_form(component_type, name, form, if_present=if_present is not None)
 
 
 @then(

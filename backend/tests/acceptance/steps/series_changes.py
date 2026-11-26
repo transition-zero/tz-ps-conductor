@@ -2,7 +2,7 @@ from pytest_bdd import given, parsers, then, when
 
 from tests.acceptance.dsl.root import Dsl
 
-_COMPONENT = r'(?P<component_type>\w+) "(?P<name>[^"]+)"'
+_COMPONENT = r'(?P<component_type>tech node|\w+) "(?P<name>[^"]+)"'
 _ONE_SERIES = rf"the (?P<attribute>\w+) of {_COMPONENT}"
 _VALUES = r"(?P<values>-?[\w.]+(?:, -?[\w.]+)*)"
 

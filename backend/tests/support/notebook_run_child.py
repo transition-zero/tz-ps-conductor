@@ -1,4 +1,4 @@
-"""Child process for the HTTP scenarios of workflow runs: a notebook on the storage root of the
+"""Child process for the route tests of workflow runs: a notebook on the storage root of the
 parent, which saves a network, runs a workflow of one load step in a project to its end, and
 writes the run id to a file.
 

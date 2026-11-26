@@ -2,7 +2,7 @@ from pytest_bdd import parsers, then, when
 
 from tests.acceptance.dsl.root import Dsl
 
-_COMPONENT = r'(?P<component_type>\w+) "(?P<name>[^"]+)"'
+_COMPONENT = r'(?P<component_type>tech node|\w+) "(?P<name>[^"]+)"'
 _UNRESOLVED = (
     rf'{_COMPONENT} names (?P<referred_type>\w+) "(?P<referred>[^"]+)", which the network '
     r"does not hold"

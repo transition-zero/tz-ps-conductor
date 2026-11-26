@@ -2,7 +2,7 @@ from pytest_bdd import given, parsers, then, when
 
 from tests.acceptance.dsl.root import Dsl
 
-_COMPONENT = r'(?P<component_type>\w+) "(?P<name>[^"]+)"'
+_COMPONENT = r'(?P<component_type>tech node|\w+) "(?P<name>[^"]+)"'
 
 
 @given(
@@ -20,7 +20,11 @@ def _remove_with_dependents(dsl: Dsl, component_type: str, name: str) -> None:
     dsl.component.remove(component_type, name, with_dependents=True)
 
 
-@then(parsers.re(r"the (?:removal makes|edits make|edit makes) one new version of the network"))
+@then(
+    parsers.re(
+        r"the (?:removal makes|addition makes|edits make|edit makes) one new version of the network"
+    )
+)
 def _confirm_new_version(dsl: Dsl) -> None:
     dsl.component.confirm_new_version()
 
