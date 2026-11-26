@@ -443,9 +443,7 @@ export function ChartCard({
 	);
 	const dataDisabled = settings.value === null || noSnapshots;
 	const typeCount =
-		count === undefined || count === null
-			? typeName
-			: `${typeName} · ${i18n.number(count)}`;
+		count === undefined ? typeName : `${typeName} · ${i18n.number(count)}`;
 	return (
 		<section
 			ref={ref}

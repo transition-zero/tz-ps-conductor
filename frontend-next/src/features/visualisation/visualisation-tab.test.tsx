@@ -2055,6 +2055,13 @@ test("Add chart appends a blank full-width card, scrolls to it and asks for noth
 	// Assert
 	expect(titles().at(-1)).toBe("New chart");
 	const added = await card("New chart");
+	await waitFor(() =>
+		expect(
+			within(screen.getByRole("dialog", { name: "Customise" })).getByLabelText(
+				"Component",
+			),
+		).toHaveFocus(),
+	);
 	expect(within(added).getByText("Set up this chart")).toBeVisible();
 	expect(scrolled.mock.contexts.at(-1)).toBe(added.parentElement);
 	expect(

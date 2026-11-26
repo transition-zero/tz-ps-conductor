@@ -2502,6 +2502,36 @@ test("Apply stays off in a new formula until something is written", async () => 
 	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
 });
 
+test("a second Apply while the Value row is tinted keeps the tint for its own 1.2 seconds", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Dispatch over time by carrier");
+	await userEvent.type(
+		within(drawer).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 2",
+	);
+	const first = within(drawer).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(first).toBeEnabled());
+	const tinted = () =>
+		within(drawer).getByLabelText("Value").closest(".bg-brand-soft") !== null;
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	await act(async () => fireEvent.click(first));
+	act(() => vi.advanceTimersByTime(900));
+	fireEvent.click(within(drawer).getByRole("button", { name: "Edit formula" }));
+
+	// Act
+	await act(async () =>
+		fireEvent.click(within(drawer).getByRole("button", { name: "Apply" })),
+	);
+	act(() => vi.advanceTimersByTime(1000));
+
+	// Assert
+	expect(tinted()).toBe(true);
+	act(() => vi.advanceTimersByTime(300));
+	expect(tinted()).toBe(false);
+});
+
 test("Back from Edit formula returns the focus to Edit formula", async () => {
 	// Arrange
 	solved();

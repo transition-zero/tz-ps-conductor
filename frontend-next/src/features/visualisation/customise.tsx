@@ -246,6 +246,7 @@ function CustomiseDrawer({
 	const customised = isCustomised(props.settings);
 	// Each open starts a fresh form: the last one stays mounted while the drawer slides out.
 	const [opens, setOpens] = useState(0);
+	const popup = useRef<HTMLDivElement>(null);
 	return (
 		<Drawer
 			open={open}
@@ -281,7 +282,13 @@ function CustomiseDrawer({
 					{customised ? t`Customise · changed from preset` : t`Customise`}
 				</TooltipContent>
 			</Tooltip>
-			<DrawerContent>
+			<DrawerContent
+				ref={popup}
+				// Component, the first option, takes the focus, as Add chart's card needs.
+				initialFocus={() =>
+					popup.current?.querySelector<HTMLElement>("[role=combobox]") ?? true
+				}
+			>
 				<CustomiseOptions key={opens} {...props} />
 			</DrawerContent>
 		</Drawer>
@@ -319,7 +326,6 @@ function CustomiseOptions({
 		setSession((count) => count + 1);
 		setWriting(expression);
 	};
-	// Only Apply, Cancel and Escape hand the focus back; a value or component change keeps it.
 	const closing = useRef(false);
 	const closeFormula = () => {
 		closing.current = true;
@@ -505,7 +511,8 @@ function CustomiseOptions({
 												"font-mono text-xs",
 										)}
 										title={
-											plainAttribute(value.expression) === undefined
+											plainAttribute(value.expression) === undefined ||
+											authored(value)
 												? value.expression
 												: undefined
 										}
