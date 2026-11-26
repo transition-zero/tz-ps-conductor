@@ -530,10 +530,10 @@ section keeps only what none of them states.
 - **`GIT` keeps the current version of every record in the layout `NON_VERSIONED`
   reads,** so switching back is a setting, not a conversion.
 - **Do not change the git backend's stored document format to make a save faster**
-  (owner, 2026-11-26). The format is not the cost: at 20,001 components the document is
-  2.1 MB, and a save spends 2 ms to compress it as a git object and 1 ms to write it,
-  against 38 ms to rebuild it from the parent version. A change also costs more than the
-  speed it buys:
+  (owner, 2026-11-26). The format is not the cost: at 20,001 components the stored document
+  is 2.9 MB, which git compresses to a 110 KB object, and the one `git hash-object` process
+  that writes it costs 29 ms of a 1.3s save. A change also costs more than the speed it
+  buys:
   - `NON_VERSIONED` reads the same layout, so a new format breaks switching between the
     two backends.
   - The desktop app ships the backend, so an older app version must still read the data a
