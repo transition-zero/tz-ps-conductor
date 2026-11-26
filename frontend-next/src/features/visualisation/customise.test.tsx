@@ -2459,7 +2459,7 @@ test("Apply stays off in a new formula until something is written", async () => 
 	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
 });
 
-test("changing Component drops an open formula", async () => {
+test("changing Component drops an open formula and leaves the focus on Component", async () => {
 	// Arrange
 	solved();
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2475,4 +2475,7 @@ test("changing Component drops an open formula", async () => {
 	expect(
 		within(popover).queryByRole("textbox", { name: "Expression" }),
 	).toBeNull();
+	await waitFor(() =>
+		expect(within(popover).getByLabelText("Component")).toHaveFocus(),
+	);
 });

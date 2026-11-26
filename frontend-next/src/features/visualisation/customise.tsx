@@ -280,13 +280,16 @@ function CustomiseOptions({
 		setSession((count) => count + 1);
 		setWriting(expression);
 	};
-	const wrote = useRef(false);
+	// Only Apply, Cancel and Escape hand the focus back; a value or component change keeps it.
+	const closing = useRef(false);
+	const closeFormula = () => {
+		closing.current = true;
+		setWriting(undefined);
+	};
 	useEffect(() => {
-		if (writing !== undefined) wrote.current = true;
-		else if (wrote.current) {
-			wrote.current = false;
-			document.getElementById(opener.current)?.focus();
-		}
+		if (writing !== undefined || !closing.current) return;
+		closing.current = false;
+		document.getElementById(opener.current)?.focus();
 	}, [writing]);
 	const groupLabels = useGroupLabels();
 	const { value, x, colour, facet } = settings;
@@ -432,11 +435,11 @@ function CustomiseOptions({
 								onApply={
 									onApplyFormula &&
 									((expression) => {
-										setWriting(undefined);
+										closeFormula();
 										onApplyFormula(expression);
 									})
 								}
-								onClose={() => setWriting(undefined)}
+								onClose={closeFormula}
 							/>
 						) : (
 							value &&
