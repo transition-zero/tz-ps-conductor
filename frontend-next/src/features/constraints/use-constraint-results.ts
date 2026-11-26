@@ -12,16 +12,17 @@ import { problemOf } from "@/lib/errors";
 export interface ConstraintResults {
 	// By the constraint's saved name; undefined until read, and where none are read.
 	resultOf: (name: string) => ShownResult | undefined;
-	// The problem's detail where the read failed other than for want of a solve.
-	failure?: string;
+	// Where the read failed other than for want of a solve, with the problem's detail
+	// when it has one.
+	failure?: { detail?: string };
 }
 
 const NOTHING = () => undefined;
 
-/** The results of the version `network` reports, read only while `shown` and only where it holds a solve. */
+/** The results of the version `network` reports, read only while `read`: the caller's word that they are shown and the version is solved. */
 export function useConstraintResults(
 	network: Network | undefined,
-	shown: boolean,
+	read: boolean,
 ): ConstraintResults {
 	const versionId = network?.version_id ?? undefined;
 	const query = useQuery({
@@ -30,15 +31,16 @@ export function useConstraintResults(
 			network?.name ?? "",
 			{ series: false, ...(versionId !== undefined && { version: versionId }) },
 		),
-		enabled:
-			shown && versionId !== undefined && network?.results_run_id != null,
+		enabled: read && versionId !== undefined,
 	});
 	const capabilities = useQuery({
 		...getGetCapabilitiesQueryOptions(),
-		enabled: shown,
+		enabled: read,
 	});
 	const runValues = capabilities.data?.run_measures;
-	const data = query.data;
+	// A read that fails after one that answered keeps that answer, which is no longer
+	// the version's to show.
+	const data = query.isError ? undefined : query.data;
 	const resultOf = useMemo(() => {
 		if (data === undefined) return NOTHING;
 		const byName = new Map(
@@ -60,7 +62,7 @@ export function useConstraintResults(
 		resultOf,
 		...(query.error !== null &&
 			problem?.status !== 409 && {
-				failure: problem?.detail ?? "",
+				failure: problem?.detail ? { detail: problem.detail } : {},
 			}),
 	};
 }

@@ -127,11 +127,37 @@ function reported(
 	return rangeOf(api, shown) ?? focusedRange(api);
 }
 
-function shownFrom(api: GridApi, rowIndex: number): string[] {
+type DetailRow<TRow> = ((row: TRow) => boolean) | undefined;
+
+const isDetail = <TRow>(
+	api: GridApi<TRow>,
+	id: string,
+	detailRow: DetailRow<TRow>,
+) => {
+	const data = api.getRowNode(id)?.data;
+	return detailRow !== undefined && data !== undefined && detailRow(data);
+};
+
+// The rows a write reaches, which pass a detail row by.
+function writable<TRow>(
+	api: GridApi<TRow>,
+	range: CellRange | undefined,
+	detailRow: DetailRow<TRow>,
+): CellRange | undefined {
+	if (range === undefined || detailRow === undefined) return range;
+	const rowIds = range.rowIds.filter((id) => !isDetail(api, id, detailRow));
+	return rowIds.length === 0 ? undefined : { ...range, rowIds };
+}
+
+function shownFrom<TRow>(
+	api: GridApi<TRow>,
+	rowIndex: number,
+	detailRow: DetailRow<TRow>,
+): string[] {
 	const ids: string[] = [];
 	for (let index = rowIndex; index < api.getDisplayedRowCount(); index++) {
 		const id = api.getDisplayedRowAtIndex(index)?.id;
-		if (id !== undefined) ids.push(id);
+		if (id !== undefined && !isDetail(api, id, detailRow)) ids.push(id);
 	}
 	return ids;
 }
@@ -189,6 +215,7 @@ interface CellRangeOptions<TRow> {
 	onClear: ((range: CellRange) => void) | undefined;
 	onFillDown: ((range: CellRange) => void) | undefined;
 	onSpace: ((range: CellRange) => boolean) | undefined;
+	detailRow?: (row: TRow) => boolean;
 }
 
 const ROW_CLASS = `${CELL_RANGE_CLASS}-row`;
@@ -218,6 +245,7 @@ export function useCellRange<TRow>({
 	onClear,
 	onFillDown,
 	onSpace,
+	detailRow,
 }: CellRangeOptions<TRow>) {
 	const [store] = useState(() =>
 		cellRangeStore(() => rangeColumnIds(api()), {
@@ -225,9 +253,23 @@ export function useCellRange<TRow>({
 			indexOf: (rowId) => api()?.getRowNode(rowId)?.rowIndex ?? undefined,
 		}),
 	);
-	const latest = useRef({ columns, onCopied, onClear, onFillDown, onSpace });
+	const latest = useRef({
+		columns,
+		onCopied,
+		onClear,
+		onFillDown,
+		onSpace,
+		detailRow,
+	});
 	useLayoutEffect(() => {
-		latest.current = { columns, onCopied, onClear, onFillDown, onSpace };
+		latest.current = {
+			columns,
+			onCopied,
+			onClear,
+			onFillDown,
+			onSpace,
+			detailRow,
+		};
 	});
 	const repaintQueued = useRef(false);
 	const dragging = useRef(false);
@@ -664,7 +706,7 @@ export function useCellRange<TRow>({
 				column !== undefined &&
 				column !== null &&
 				takesRange(column)
-					? rangeOf(grid, live())
+					? writable(grid, rangeOf(grid, live()), latest.current.detailRow)
 					: undefined;
 			let handled: boolean;
 			if (command && key === "a") {
@@ -672,14 +714,22 @@ export function useCellRange<TRow>({
 			} else if (command && key === "c") {
 				handled = event.shiftKey && copyRange(grid, true);
 			} else if (command && key === "d") {
-				const range = reported(grid, live());
+				const range = writable(
+					grid,
+					reported(grid, live()),
+					latest.current.detailRow,
+				);
 				handled = fillDown !== undefined && range !== undefined;
 				if (range !== undefined && range.rowIds.length > 1) fillDown?.(range);
 			} else if (
 				!command &&
 				(event.key === "Delete" || event.key === "Backspace")
 			) {
-				const range = reported(grid, live());
+				const range = writable(
+					grid,
+					reported(grid, live()),
+					latest.current.detailRow,
+				);
 				handled = clear !== undefined && range !== undefined;
 				if (handled && range !== undefined) clear?.(range);
 			} else if (
@@ -750,7 +800,9 @@ export function useCellRange<TRow>({
 			// The range, or else the focused cell: what the menu acts on.
 			current(): CellRange | undefined {
 				const grid = api();
-				return grid === undefined ? undefined : reported(grid, live());
+				return grid === undefined
+					? undefined
+					: writable(grid, reported(grid, live()), latest.current.detailRow);
 			},
 			// A menu opened by a long press has no contextmenu event for the grid's own
 			// listener to answer, so it presses the cell the same way.
@@ -759,7 +811,8 @@ export function useCellRange<TRow>({
 				const grid = api();
 				if (grid === undefined) return undefined;
 				const at = live();
-				const range = rangeOf(grid, at);
+				const { detailRow: detail } = latest.current;
+				const range = writable(grid, rangeOf(grid, at), detail);
 				const start =
 					range === undefined || at === undefined
 						? focusedCoord(grid)
@@ -778,7 +831,7 @@ export function useCellRange<TRow>({
 				}
 				return {
 					at: { rowId, colId: start.colId },
-					rows: shownFrom(grid, start.rowIndex),
+					rows: shownFrom(grid, start.rowIndex, detail),
 					columns: ids.slice(ids.indexOf(start.colId)),
 					range,
 				};
@@ -796,14 +849,12 @@ export function useCellRange<TRow>({
 				const left = ids.indexOf(at.colId);
 				const rowsUsed = new Set(cells.map(({ rowId }) => rowId));
 				const columnsUsed = new Set(cells.map(({ colId }) => colId));
+				const now = shownFrom(grid, top, latest.current.detailRow);
 				return (
 					left >= 0 &&
 					rows
 						.slice(0, rowsUsed.size)
-						.every(
-							(rowId, index) =>
-								grid.getDisplayedRowAtIndex(top + index)?.id === rowId,
-						) &&
+						.every((rowId, index) => now[index] === rowId) &&
 					columns
 						.slice(0, columnsUsed.size)
 						.every((colId, index) => ids[left + index] === colId)

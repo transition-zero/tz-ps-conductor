@@ -71,10 +71,11 @@ import {
 	ConstraintPanel,
 	type ConstraintPanelEditing,
 } from "@/features/constraints/constraint-panel";
-import type {
-	Figures,
-	ResultCell,
-	ShownResult,
+import {
+	cellsCsv,
+	type Figures,
+	type ResultCell,
+	type ShownResult,
 } from "@/features/constraints/constraint-results";
 import { useConstraintResults } from "@/features/constraints/use-constraint-results";
 import { type Draft, type DraftRow, toBatch } from "@/features/drafts/draft";
@@ -89,6 +90,7 @@ import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
+import { saveFile } from "@/lib/save-file";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -108,8 +110,12 @@ const NONE: Constraint[] = [];
 const NO_KEYS: readonly string[] = [];
 const NO_CHANGES: readonly string[] = [];
 
-// A cell of a constraint, opened under its row, or the row that opens the rest.
+// A cell of a constraint, opened under its row, or the line that ends them: the rest
+// to open, and the export.
 type Line = { of: string } & ({ cell: ResultCell } | { more: number });
+
+// No stored name holds it, so a line's id is never a constraint's.
+const LINE_SEPARATOR = "\u0000";
 
 interface GridRow extends DraftRow {
 	// Under Results. A line repeats its constraint's, so a sort or a filter keeps it with
@@ -146,19 +152,48 @@ const ROW_CLASSES = { "opacity-50": isDeleted, "bg-muted/50": isLine };
 
 type ResultField = keyof Figures;
 
-// Opens or closes a constraint's cells, or opens all of them; read by the cells so the
-// columns are not built again.
+// Opens or closes a constraint's cells, opens all of them, or exports them; read by the
+// cells so the columns are not built again.
 interface Opening {
 	toggle: (key: string) => void;
 	all: (key: string) => void;
+	exportCells: (key: string) => void;
 }
 
 const OpeningContext = createContext<Opening | undefined>(undefined);
+
+// What a sort and a filter read: a constraint's figure, or the summary its row shows of
+// its cells. A line reads its constraint's, so it stays with it.
+function sortValue(result: ShownResult | undefined, field: ResultField) {
+	if (result?.kind === "one") return result.figures[field];
+	if (result?.kind !== "cells") return null;
+	if (field === "value") return result.cells.length;
+	if (field === "slack") return result.slack;
+	if (field === "dual") return result.dual;
+	return null;
+}
 
 function figureOf(row: GridRow, field: ResultField) {
 	if (row.line !== undefined)
 		return "cell" in row.line ? row.line.cell.figures[field] : null;
 	return row.result?.kind === "one" ? row.result.figures[field] : null;
+}
+
+// The cell itself, which is what takes focus, says whether a constraint's cells are open.
+function ResultCellFigure(
+	props: DataGridCellProps<GridRow> & { field: ResultField },
+) {
+	const { data, field, eGridCell } = props;
+	const expands =
+		field === "value" &&
+		data?.line === undefined &&
+		data?.result?.kind === "cells";
+	const open = data?.open === true;
+	useLayoutEffect(() => {
+		if (expands) eGridCell.setAttribute("aria-expanded", String(open));
+		else eGridCell.removeAttribute("aria-expanded");
+	}, [eGridCell, expands, open]);
+	return <ResultFigure {...props} />;
 }
 
 function ResultFigure({
@@ -185,13 +220,21 @@ function ResultFigure({
 	if (line === undefined && result?.kind === "cells") {
 		const count = result.cells.length;
 		const least = field === "slack" ? result.slack : result.dual;
+		const binds = i18n.number(result.binds);
 		const of = i18n.number(count);
 		if (field === "value")
-			return plural(count, { one: "# cell", other: "# cells" });
+			return (
+				<>
+					{plural(count, { one: "# cell", other: "# cells" })}
+					<span className="sr-only">
+						{data.open ? t`Enter hides its cells` : t`Enter shows its cells`}
+					</span>
+				</>
+			);
 		if (field === "binding")
 			return (
 				<span className={cn(result.binds > 0 && "text-brand")}>
-					{t`${i18n.number(result.binds)} of ${of}`}
+					{t`${binds} of ${of}`}
 				</span>
 			);
 		return least === null ? faint("—") : t`min ${shownNumber(i18n, least)}`;
@@ -317,6 +360,7 @@ function LineName({ line }: { line: Line }) {
 	const { t } = useLingui();
 	const opening = use(OpeningContext);
 	if (!("cell" in line)) {
+		if (line.more === 0) return null;
 		const more = plural(line.more, { one: "# more", other: "# more" });
 		return (
 			<button
@@ -335,6 +379,23 @@ function LineName({ line }: { line: Line }) {
 			? t`${component} · ${timestep}`
 			: (component ?? timestep ?? "");
 	return <span className="block truncate ps-6 font-normal">{label}</span>;
+}
+
+function ExportCells({ line }: { line: Line }) {
+	const { t } = useLingui();
+	const opening = use(OpeningContext);
+	if ("cell" in line || opening === undefined) return null;
+	return (
+		<button
+			type="button"
+			tabIndex={-1}
+			onClick={() => opening.exportCells(line.of)}
+			className="flex items-center gap-1.5 text-foreground-secondary outline-none hover:text-foreground hover:underline"
+		>
+			<Download className="size-3.5" />
+			{t`Export cells`}
+		</button>
+	);
 }
 
 function OpenCells({ row }: { row: GridRow }) {
@@ -551,12 +612,17 @@ export function CustomConstraints({
 	const record = useDraftRecord(project, name, version === undefined);
 	const part = constraintPart(record);
 	const rows = useMemo(() => constraintRows(part, saved), [part, saved]);
-	const solved = network.data?.results_run_id != null;
+	// The banner reads the same status, so the two never disagree.
+	const solved = network.data?.status === "succeeded";
 	const [resultsShown, showResults] = useResultsShown(solved);
 	const { resultOf, failure } = useConstraintResults(
 		network.data,
-		resultsShown,
+		resultsShown && solved,
 	);
+	const latestResult = useRef(resultOf);
+	useLayoutEffect(() => {
+		latestResult.current = resultOf;
+	}, [resultOf]);
 	// Each constraint whose cells are open, and whether all of them are.
 	const [openCells, setOpenCells] = useState<ReadonlyMap<string, boolean>>(
 		() => new Map(),
@@ -571,8 +637,16 @@ export function CustomConstraints({
 					return next;
 				}),
 			all: (key) => setOpenCells((was) => new Map(was).set(key, true)),
+			exportCells: (key) => {
+				const result = latestResult.current(key);
+				if (result?.kind !== "cells") return;
+				saveFile(
+					`${name}-${key}.csv`,
+					new Blob([cellsCsv(result)], { type: "text/csv" }),
+				);
+			},
 		}),
-		[],
+		[name],
 	);
 	const gridRows = useMemo((): GridRow[] => {
 		if (!resultsShown) return rows;
@@ -586,28 +660,23 @@ export function CustomConstraints({
 			const shown = all ? result.cells : result.cells.slice(0, FIRST_CELLS);
 			const lines = shown.map(
 				(cell, at): GridRow => ({
-					key: `${row.key}/${at}`,
+					key: `${row.key}${LINE_SEPARATOR}${at}`,
 					body: row.body,
 					changed: NO_CHANGES,
 					result,
 					line: { of: row.key, cell },
 				}),
 			);
-			const rest = result.cells.length - shown.length;
 			return [
 				own,
 				...lines,
-				...(rest > 0
-					? [
-							{
-								key: `${row.key}/more`,
-								body: row.body,
-								changed: NO_CHANGES,
-								result,
-								line: { of: row.key, more: rest },
-							},
-						]
-					: []),
+				{
+					key: `${row.key}${LINE_SEPARATOR}end`,
+					body: row.body,
+					changed: NO_CHANGES,
+					result,
+					line: { of: row.key, more: result.cells.length - shown.length },
+				},
 			];
 		});
 	}, [rows, resultsShown, resultOf, openCells]);
@@ -846,6 +915,10 @@ export function CustomConstraints({
 				equals: () => false,
 				filter: "text",
 				pinned: "left",
+				onOpen: (row) => {
+					if (row.line !== undefined && !("cell" in row.line))
+						opening.all(row.line.of);
+				},
 				initialWidth: 200,
 				minWidth: 160,
 				cellClass: "font-medium",
@@ -866,14 +939,19 @@ export function CustomConstraints({
 				cellRenderer: (props: DataGridCellProps<GridRow>) =>
 					props.data?.line === undefined ? (
 						<RefusedExpression {...props} />
-					) : null,
+					) : (
+						<ExportCells line={props.data.line} />
+					),
 				exportValue: (row) => (isLine(row) ? "" : asText(row.body.expression)),
 				equals: () => false,
 				filter: "text",
 				flex: 2,
 				minWidth: 240,
 				onOpen: (row) => {
-					if (isLine(row)) return;
+					if (row.line !== undefined) {
+						if (!("cell" in row.line)) opening.exportCells(row.line.of);
+						return;
+					}
 					openPanel({
 						mode: editable && !isDeleted(row) ? "edit" : "read",
 						key: tickId(row),
@@ -915,17 +993,19 @@ export function CustomConstraints({
 							}[field],
 							headerEnd: <Key name={field} />,
 							exportHeader: field,
-							// A line sorts and filters as its constraint does.
 							valueGetter: ({ data }) => {
-								const figure =
-									data?.result?.kind === "one"
-										? data.result.figures[field]
-										: null;
+								const result = data?.result;
+								if (field === "binding" && result?.kind === "cells") {
+									const { binds } = result;
+									const of = result.cells.length;
+									return t`${binds} of ${of}`;
+								}
+								const figure = sortValue(result, field);
 								if (typeof figure !== "boolean") return figure;
 								return figure ? t`Yes` : t`No`;
 							},
 							cellRenderer: (props: DataGridCellProps<GridRow>) => (
-								<ResultFigure {...props} field={field} />
+								<ResultCellFigure {...props} field={field} />
 							),
 							exportValue: (row) =>
 								isConstraint(row) && row.result?.kind !== "one"
@@ -1452,7 +1532,9 @@ export function CustomConstraints({
 						role="alert"
 						className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
 					>
-						{t`Results could not be read. ${failure}`}
+						{failure.detail === undefined
+							? t`Results could not be read.`
+							: t`Results could not be read. ${failure.detail}`}
 					</p>
 				)}
 				{network.data === undefined && network.isError ? (
@@ -1489,7 +1571,7 @@ export function CustomConstraints({
 									{...(editable && {
 										onSelectionChange: (chosen: GridRow[]) =>
 											setTicked(chosen.map(tickId)),
-										tickable: isConstraint,
+										detailRow: isLine,
 										onShownSelectionChange: (shown: GridRow[]) =>
 											setShownTicked(shown.map(tickId)),
 										selected: tickedKeys,

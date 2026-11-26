@@ -326,11 +326,6 @@ msgstr "{0} MW"
 msgid "{0} MWh"
 msgstr "{0} MWh"
 
-#. placeholder {0}: i18n.number(result.binds)
-#: src/features/constraints/custom-constraints.tsx
-msgid "{0} of {of}"
-msgstr "{0} of {of}"
-
 #. placeholder {0}: i18n.number(group.removed.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
@@ -364,6 +359,10 @@ msgstr "{attribute} of {subject}"
 #: src/features/expressions/reading.ts
 msgid "{attribute} of the {step} of {subject}"
 msgstr "{attribute} of the {step} of {subject}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "{binds} of {of}"
+msgstr "{binds} of {of}"
 
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
@@ -2677,6 +2676,14 @@ msgstr "Enter a whole number of years of at least 1."
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Enter hides its cells"
+msgstr "Enter hides its cells"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Enter shows its cells"
+msgstr "Enter shows its cells"
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter the end date."
 msgstr "Enter the end date."
@@ -2750,6 +2757,10 @@ msgstr "Exit full view (Esc)"
 #: src/features/constraints/custom-constraints.tsx
 msgid "Export"
 msgstr "Export"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Export cells"
+msgstr "Export cells"
 
 #: src/features/shell/network-menu.tsx
 msgid "Export netCDF"
@@ -4460,8 +4471,13 @@ msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{
 msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 
 #: src/features/constraints/custom-constraints.tsx
-msgid "Results could not be read. {failure}"
-msgstr "Results could not be read. {failure}"
+msgid "Results could not be read."
+msgstr "Results could not be read."
+
+#. placeholder {0}: failure.detail
+#: src/features/constraints/custom-constraints.tsx
+msgid "Results could not be read. {0}"
+msgstr "Results could not be read. {0}"
 
 #: src/features/map/map-status.tsx
 #: src/features/networks/networks-page.tsx

@@ -164,9 +164,10 @@ export interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
-	// A row it turns down has no tick box, and ticking every row passes it by. Pass a
+	// A row that details the one above it, such as one of its cells: it has no tick box,
+	// ticking every row passes it by, and a paste, fill or clear writes past it. Pass a
 	// module constant or a memoised function.
-	tickable?: (row: TRow) => boolean;
+	detailRow?: (row: TRow) => boolean;
 	// The ticked rows the grid shows, after each tick, filter or change of rows.
 	onShownSelectionChange?: (rows: TRow[]) => void;
 	// The ids of the ticked rows, held by the page. New rows and a sort then keep their
@@ -277,7 +278,7 @@ export function DataGrid<TRow>({
 	onSortChange,
 	noRows,
 	onSelectionChange,
-	tickable,
+	detailRow,
 	onShownSelectionChange,
 	selected,
 	focusCell,
@@ -306,6 +307,7 @@ export function DataGrid<TRow>({
 		api: gridApi,
 		enabled: cellRange,
 		columns: leafColumns(identified),
+		detailRow,
 		onCopied: (cells, copied) =>
 			toast.add(
 				copied
@@ -345,15 +347,15 @@ export function DataGrid<TRow>({
 	const ticking = onSelectionChange !== undefined;
 	const rowSelection = useMemo(
 		() =>
-			tickable === undefined
+			detailRow === undefined
 				? ROW_SELECTION
 				: {
 						...ROW_SELECTION,
 						isRowSelectable: ({ data }: IRowNode<TRow>) =>
-							data !== undefined && tickable(data),
+							data !== undefined && !detailRow(data),
 						hideDisabledCheckboxes: true,
 					},
-		[tickable],
+		[detailRow],
 	);
 	const tickOnlyInCell = ticking && (cellRange || look === "sheet");
 	const defaultColumn = useMemo(
