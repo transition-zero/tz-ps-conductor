@@ -51,15 +51,18 @@ import {
 	constraintNameProblem,
 	constraintNameTaken,
 	constraintRows,
-	constraintsAfter,
 	copyName,
 	deleteConstraints,
+	descriptionProblem,
 	editConstraint,
 	namesTaken,
 	restoreConstraint,
 	revertConstraintCells,
 	revertConstraintField,
+	rowConstraint,
 	sameDescription,
+	takenBesides,
+	trimName,
 } from "@/features/constraints/constraint-draft";
 import {
 	ConstraintPanel,
@@ -90,7 +93,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 const NONE: Constraint[] = [];
 const NO_KEYS: readonly string[] = [];
-const rowId = (row: DraftRow) => row.key;
+// An added row by its create's id, so it is told from a saved one of the same name.
+const rowId = (row: DraftRow) => tickId(row);
 const isDeleted = (row: DraftRow) => row.status === "deleted";
 const ROW_CLASSES = { "opacity-50": isDeleted };
 
@@ -105,7 +109,6 @@ interface Editing {
 const EditingContext = createContext<Editing | undefined>(undefined);
 
 interface Written {
-	written: { rowId: string; colId: string }[];
 	count: number;
 	skipped: SkippedCells[];
 	// The write's Undo step; none when it wrote nothing.
@@ -254,7 +257,7 @@ function NameEditor({
 					constraintNameProblem(text) ??
 					(held === undefined ? undefined : t`${held} is already in use.`);
 				return problem === undefined
-					? { value: text.trim() }
+					? { value: trimName(text) }
 					: { error: problem };
 			}}
 			onCommit={(name) => editing?.rename(row, name)}
@@ -278,7 +281,10 @@ function DescriptionEditor({
 			initial={asText(row.body.description)}
 			typed={typed}
 			cell={cell}
-			check={(text) => ({ value: text })}
+			check={(text) => {
+				const problem = descriptionProblem(text);
+				return problem === undefined ? { value: text } : { error: problem };
+			}}
 			onCommit={(text) => editing?.describe(row, text)}
 			onKeep={() => {}}
 			close={close}
@@ -343,33 +349,57 @@ export function CustomConstraints({
 				: toBatch(components, "", "").batch.operations;
 		return { version_id: draftBase, operations };
 	}, [components, draftBase]);
-	const after = useMemo(() => constraintsAfter(part, saved), [part, saved]);
+	// `edit` runs again on another tab's draft until stored, and gives `refuse` each
+	// reason it left a change out of that draft. Once stored, `stored` hears the reasons
+	// of the run that landed.
 	const write = useCallback(
-		(edit: (part: Draft) => Draft, keepEmptied = false) => {
+		(
+			edit: (part: Draft, refuse: (why: string) => void) => Draft,
+			keepEmptied = false,
+			stored?: (refused: string[]) => void,
+		) => {
 			if (base === undefined) return undefined;
-			return useDraftUndo
-				.getState()
-				.undoable(
-					project,
-					name,
-					() => updateConstraints(project, name, base, edit),
-					keepEmptied,
-				);
+			let refused: string[] = [];
+			const replay = (part: Draft) => {
+				refused = [];
+				return edit(part, (why) => refused.push(why));
+			};
+			return useDraftUndo.getState().undoable(
+				project,
+				name,
+				() =>
+					updateConstraints(project, name, base, replay, (outcome) => {
+						if (outcome === "stored") stored?.(refused);
+					}),
+				keepEmptied,
+			);
 		},
 		[base, project, name],
+	);
+	// A change the draft refused, for a write that says nothing else.
+	const told = useCallback(
+		(row: Constraint | DraftRow, added = false) => {
+			const named = "body" in row ? asText(row.body.name) : row.name;
+			return (refused: string[]) => {
+				for (const why of refused)
+					toast.add({
+						title: added
+							? t`${named} was not added: ${why}`
+							: t`${named} was not changed: ${why}`,
+						type: "error",
+					});
+			};
+		},
+		[t],
 	);
 	const editable = base !== undefined;
 	const live = rows.filter((row) => !isDeleted(row));
 	const rowOf = (key: string | undefined) =>
-		key === undefined ? undefined : rows.find((row) => row.key === key);
+		key === undefined ? undefined : rows.find((row) => rowId(row) === key);
 	const shownRow = rowOf(opened?.key);
 	// The names another row holds where the edit lands, which may be another tab's draft.
 	const takenIn = useCallback(
-		(row: DraftRow) => (next: Draft) =>
-			namesTaken(constraintRows(next, saved)).filter(
-				(each) =>
-					each !== row.body.name && each !== (row.saved?.name ?? row.key),
-			),
+		(row?: DraftRow) => (next: Draft) => takenBesides(next, saved, row),
 		[saved],
 	);
 	const editing = useMemo(
@@ -377,22 +407,37 @@ export function CustomConstraints({
 			editable
 				? {
 						rename: (row, to) =>
-							void write((part) =>
-								editConstraint(part, row, {}, to, takenIn(row)),
+							void write(
+								(part, refuse) =>
+									editConstraint(part, row, {}, to, takenIn(row), refuse),
+								false,
+								told(row),
 							),
 						describe: (row, text) =>
-							void write((part) =>
-								editConstraint(part, row, { description: text }),
+							void write(
+								(part, refuse) =>
+									editConstraint(
+										part,
+										row,
+										{ description: text },
+										undefined,
+										undefined,
+										refuse,
+									),
+								false,
+								told(row),
 							),
 						revert: (row, field) =>
 							void write((part) => revertConstraintField(part, row, field)),
 						taken: (row) => namesTaken(rows, row),
 					}
 				: undefined,
-		[editable, write, rows, takenIn],
+		[editable, write, rows, takenIn, told],
 	);
 	const openRow = (mode: Opened["mode"], row: DraftRow) =>
-		setOpened(mode === "add" ? { mode, source: row } : { mode, key: row.key });
+		setOpened(
+			mode === "add" ? { mode, source: row } : { mode, key: rowId(row) },
+		);
 	const remove = (chosen: readonly DraftRow[]) => {
 		write((part) => deleteConstraints(part, chosen), true);
 		setTicked(NO_KEYS);
@@ -457,7 +502,7 @@ export function CustomConstraints({
 				onOpen: (row) =>
 					setOpened({
 						mode: editable && !isDeleted(row) ? "edit" : "read",
-						key: row.key,
+						key: rowId(row),
 					}),
 			},
 			{
@@ -479,25 +524,28 @@ export function CustomConstraints({
 		],
 		[t, editable],
 	);
-	const byKey = new Map(rows.map((row) => [row.key, row]));
+	const byKey = new Map(rows.map((row) => [rowId(row), row]));
 	// Name and Description are written over a range, each name checked as its own cell
 	// checks it and against the others written with it; an expression only in the panel.
+	// `report` hears what was stored, once it is: a replay over another tab's draft can
+	// refuse a rename there.
 	const writeCells = (
 		cells: readonly { rowId: string; colId: string; text: string }[],
-	): Written => {
+		report: (written: Written) => void,
+	): { rowId: string; colId: string }[] => {
 		const written: { rowId: string; colId: string }[] = [];
 		const skipped: SkippedCells[] = [];
 		const descriptions: { row: DraftRow; text: string }[] = [];
 		const renames: { row: DraftRow; to: string }[] = [];
 		const claimed: string[] = [];
-		const skip = (row: DraftRow, reason: string) => {
-			const held = skipped.find(
-				(each) => each.key === row.key && each.reason === reason,
+		const skip = (row: DraftRow, reason: string, into = skipped) => {
+			const held = into.find(
+				(each) => each.key === rowId(row) && each.reason === reason,
 			);
 			if (held !== undefined) held.cells += 1;
 			else
-				skipped.push({
-					key: row.key,
+				into.push({
+					key: rowId(row),
 					name: asText(row.body.name),
 					reason,
 					cells: 1,
@@ -511,6 +559,11 @@ export function CustomConstraints({
 				continue;
 			}
 			if (each.colId === "description") {
+				const problem = descriptionProblem(each.text);
+				if (problem !== undefined) {
+					skip(row, problem);
+					continue;
+				}
 				written.push({ rowId: each.rowId, colId: each.colId });
 				if (!sameDescription(each.text, row.body.description))
 					descriptions.push({ row, text: each.text });
@@ -520,7 +573,7 @@ export function CustomConstraints({
 				skip(row, t`expression is written in its panel`);
 				continue;
 			}
-			const to = each.text.trim();
+			const to = trimName(each.text);
 			const own = asText(row.body.name);
 			const held = nameInUse(to, [...namesTaken(rows, row), ...claimed]);
 			const problem =
@@ -537,22 +590,54 @@ export function CustomConstraints({
 			if (to !== own) renames.push({ row, to });
 		}
 		const count = descriptions.length + renames.length;
-		const step =
-			count === 0
-				? undefined
-				: write((part) => {
-						const described = descriptions.reduce(
-							(next, { row, text }) =>
-								editConstraint(next, row, { description: text }),
-							part,
-						);
-						return renames.reduce(
-							(next, { row, to }) =>
-								editConstraint(next, row, {}, to, takenIn(row)),
-							described,
-						);
-					});
-		return { written, count, skipped, step };
+		if (count === 0) {
+			report({ count: 0, skipped, step: undefined });
+			return written;
+		}
+		// Which rename each refusal of the last replay belongs to.
+		let refusedRows: DraftRow[] = [];
+		const step = write(
+			(part, refuse) => {
+				refusedRows = [];
+				const described = descriptions.reduce(
+					(next, { row, text }) =>
+						editConstraint(
+							next,
+							row,
+							{ description: text },
+							undefined,
+							undefined,
+							(why) => {
+								refusedRows.push(row);
+								refuse(why);
+							},
+						),
+					part,
+				);
+				return renames.reduce(
+					(next, { row, to }) =>
+						editConstraint(next, row, {}, to, takenIn(row), (why) => {
+							refusedRows.push(row);
+							refuse(why);
+						}),
+					described,
+				);
+			},
+			false,
+			(refused) => {
+				const later = [...skipped];
+				refused.forEach((why, at) => {
+					const row = refusedRows[at];
+					if (row !== undefined) skip(row, why, later);
+				});
+				report({
+					count: count - refused.length,
+					skipped: later,
+					step: refused.length === count ? undefined : step,
+				});
+			},
+		);
+		return written;
 	};
 	const announce = (
 		title: string,
@@ -606,39 +691,45 @@ export function CustomConstraints({
 			toast.update(id, { onClose: stop });
 		}
 	};
+	// As the component grid's: a clear speaks only of the cells it left.
+	const warnSkipped = ({ skipped, count }: Written) => {
+		if (skipped.length === 0) return;
+		toast.add({
+			title: notWritten(skipped),
+			description: <SkippedList skipped={skipped} limited={count > 0} />,
+			type: "warning",
+		});
+	};
 	const allCells = ({ rowIds, colIds }: CellRange, text: string) =>
 		rowIds.flatMap((rowId) => colIds.map((colId) => ({ rowId, colId, text })));
 	const onPaste = (cells: PastedCell[], dropped: number) => {
-		const result = writeCells(
+		const written = writeCells(
 			cells.map((each) => ({ ...each, text: unguardFormula(each.text) })),
+			(result) =>
+				announce(
+					plural(result.count, {
+						one: "Pasted into # cell",
+						other: "Pasted into # cells",
+					}),
+					result,
+					dropped > 0
+						? plural(dropped, {
+								one: "# pasted cell past the grid's edge left out.",
+								other: "# pasted cells past the grid's edge left out.",
+							})
+						: undefined,
+				),
 		);
-		announce(
-			plural(result.count, {
-				one: "Pasted into # cell",
-				other: "Pasted into # cells",
-			}),
-			result,
-			dropped > 0
-				? plural(dropped, {
-						one: "# pasted cell past the grid's edge left out.",
-						other: "# pasted cells past the grid's edge left out.",
-					})
-				: undefined,
-		);
-		return { cells: result.written, wrote: result.count > 0 };
+		return { cells: written, wrote: written.length > 0 };
 	};
 	const clear = (range: CellRange) => {
-		const result = writeCells(allCells(range, ""));
-		announce(
-			plural(result.count, { one: "Cleared # cell", other: "Cleared # cells" }),
-			result,
-		);
+		writeCells(allCells(range, ""), warnSkipped);
 	};
 	const fillDown = (range: CellRange) => {
 		const [first, ...below] = range.rowIds;
 		const top = byKey.get(first ?? "");
 		if (top === undefined || below.length === 0) return;
-		const result = writeCells(
+		writeCells(
 			range.colIds.flatMap((colId) =>
 				below.map((rowId) => ({
 					rowId,
@@ -646,10 +737,14 @@ export function CustomConstraints({
 					text: asText(top.body[colId]),
 				})),
 			),
-		);
-		announce(
-			plural(result.count, { one: "Filled # cell", other: "Filled # cells" }),
-			result,
+			(result) =>
+				announce(
+					plural(result.count, {
+						one: "Filled # cell",
+						other: "Filled # cells",
+					}),
+					result,
+				),
 		);
 	};
 	const tickedKeys = useMemo(() => {
@@ -726,14 +821,35 @@ export function CustomConstraints({
 			lower,
 			i18n,
 		});
+	// An Apply that placed focus on the row it wrote keeps it there.
+	const focused = useRef(false);
 	const close = () => {
 		const back = opened?.key ?? opened?.source?.key;
+		if (focused.current) focused.current = false;
 		// A focus request for a row a filter hides would wait, and take focus when it shows.
-		if (back !== undefined && byKey.has(back) && grid.current?.isShown(back))
+		else if (
+			back !== undefined &&
+			byKey.has(back) &&
+			grid.current?.isShown(back)
+		)
 			setFocus({ rowId: back, colId: "expression" });
 		else grid.current?.focus();
 		setOpened(undefined);
 	};
+	const focusOn = (rowId: string, colId: string) => {
+		focused.current = true;
+		setFocus({ rowId, colId });
+	};
+	// A stale draft can add a name the current version has since taken; the check takes
+	// each name once, the first, and Re-apply settles the clash.
+	const checked = live.filter(
+		(row, at) =>
+			nameInUse(
+				asText(row.body.name),
+				live.slice(0, at).map((each) => asText(each.body.name)),
+			) === undefined,
+	);
+	const checkList = checked.map(rowConstraint);
 	const panel = (():
 		| {
 				constraint: Constraint;
@@ -759,59 +875,62 @@ export function CustomConstraints({
 				...(editable && {
 					editing: {
 						kind: "add",
-						list: after,
-						at: after.length,
+						list: checkList,
+						at: checkList.length,
 						taken,
 						draft,
 						onApply: (added) => {
-							write((part) => addConstraint(part, added), true);
+							const id = crypto.randomUUID();
+							write(
+								(part, refuse) =>
+									addConstraint(part, added, id, takenIn()(part), refuse),
+								true,
+								told(added, true),
+							);
 							setQuickFilter("");
-							setFocus({ rowId: added.name, colId: "name" });
+							focusOn(id, "name");
 						},
 					},
 				}),
 			};
 		}
 		if (shownRow === undefined) return undefined;
-		const constraint: Constraint = {
-			name: asText(shownRow.body.name),
-			expression: asText(shownRow.body.expression),
-			...(typeof shownRow.body.description === "string"
-				? { description: shownRow.body.description }
-				: {}),
-		};
+		const constraint = rowConstraint(shownRow);
 		if (opened.mode === "read" || !editable || isDeleted(shownRow))
 			return { constraint };
 		const row = shownRow;
+		const at = checked.indexOf(row);
 		return {
 			constraint,
 			editing: {
 				kind: "edit",
-				list: after,
-				at: live.indexOf(row),
+				list: checkList,
+				at: at === -1 ? checkList.length : at,
 				taken: namesTaken(rows, row),
 				draft,
-				// Only what the panel changed, so an Apply writes no field it left alone.
-				onApply: (next) =>
+				onApply: (_, changed) => {
 					write(
-						(part) =>
+						(part, refuse) =>
 							editConstraint(
 								part,
 								row,
 								{
-									...(next.expression !== constraint.expression && {
-										expression: next.expression,
+									...(changed.expression !== undefined && {
+										expression: changed.expression,
 									}),
-									...(!sameDescription(
-										next.description,
-										constraint.description,
-									) && { description: next.description ?? "" }),
+									...(changed.description !== undefined && {
+										description: changed.description,
+									}),
 								},
-								next.name === constraint.name ? undefined : next.name,
+								changed.name,
 								takenIn(row),
+								refuse,
 							),
 						true,
-					),
+						told(row),
+					);
+					focusOn(rowId(row), "expression");
+				},
 			},
 		};
 	})();

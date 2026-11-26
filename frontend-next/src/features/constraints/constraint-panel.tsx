@@ -11,6 +11,9 @@ import { PanelRow } from "@/features/component-panel/panel-row";
 import {
 	constraintNameProblem,
 	constraintNameTaken,
+	descriptionProblem,
+	sameDescription,
+	trimName,
 } from "@/features/constraints/constraint-draft";
 import {
 	ExpressionEditor,
@@ -32,7 +35,8 @@ export interface ConstraintPanelEditing {
 	// The names the constraint may not take.
 	taken: readonly string[];
 	draft: ComponentDraft | undefined;
-	onApply: (constraint: Constraint) => void;
+	// `changed` holds only the fields the panel changed from what it opened with.
+	onApply: (constraint: Constraint, changed: Partial<Constraint>) => void;
 }
 
 export function ConstraintPanel({
@@ -152,23 +156,42 @@ function EditPanel({
 	const { t } = useLingui();
 	const ids = useId();
 	const { kind, list, at, taken, draft, onApply } = editing;
+	// What the panel opened with, which a later change to the row does not move.
+	const [start] = useState(() => ({
+		name: constraint.name,
+		expression: constraint.expression,
+		description: constraint.description ?? "",
+	}));
 	const form = useForm({
-		defaultValues: {
-			name: constraint.name,
-			expression: constraint.expression,
-			description: constraint.description ?? "",
-		},
+		defaultValues: start,
 		onSubmit: ({ value }) => {
-			onApply({
-				name: value.name.trim(),
-				expression: value.expression,
-				...(value.description.trim() === ""
-					? {}
-					: { description: value.description }),
-			});
+			const name = trimName(value.name);
+			onApply(
+				{
+					name,
+					expression: value.expression,
+					...(value.description.trim() === ""
+						? {}
+						: { description: value.description }),
+				},
+				{
+					...(name !== start.name && { name }),
+					...(value.expression !== start.expression && {
+						expression: value.expression,
+					}),
+					...(!sameDescription(value.description, start.description) && {
+						description: value.description,
+					}),
+				},
+			);
 			onClose();
 		},
 	});
+	const nameBox = useRef<HTMLInputElement>(null);
+	const expressionBox = useRef<HTMLTextAreaElement>(null);
+	useEffect(() => {
+		(start.name === "" ? nameBox : expressionBox).current?.focus();
+	}, [start.name]);
 	const values = useStore(form.store, (state) => state.values);
 	const own = kind === "edit" ? constraint.name : undefined;
 	const held = constraintNameTaken(values.name, own, taken);
@@ -199,8 +222,10 @@ function EditPanel({
 		attempted || nameBlurred || values.name !== constraint.name
 			? nameError
 			: undefined;
+	const descriptionError = descriptionProblem(values.description);
 	const ready =
 		nameError === undefined &&
+		descriptionError === undefined &&
 		values.expression.trim() !== "" &&
 		check.problems !== undefined &&
 		check.failure === undefined &&
@@ -239,6 +264,7 @@ function EditPanel({
 							>
 								<InputGroup className={BOXED}>
 									<InputGroupInput
+										ref={nameBox}
 										id={`${ids}-name`}
 										value={field.state.value}
 										aria-invalid={shownNameError !== undefined}
@@ -253,6 +279,7 @@ function EditPanel({
 					<form.Field name="expression">
 						{(field) => (
 							<ExpressionEditor
+								ref={expressionBox}
 								network={network}
 								mode="constraint"
 								label={t`Expression`}
@@ -272,9 +299,11 @@ function EditPanel({
 								id={`${ids}-description`}
 								label={t`Description`}
 								attribute="description"
+								error={descriptionError}
 							>
 								<Textarea
 									id={`${ids}-description`}
+									aria-invalid={descriptionError !== undefined}
 									value={field.state.value}
 									onBlur={field.handleBlur}
 									onChange={(event) => field.handleChange(event.target.value)}

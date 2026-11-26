@@ -156,11 +156,6 @@ msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgid "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 
-#. placeholder {0}: result.count
-#: src/features/constraints/custom-constraints.tsx
-msgid "{0, plural, one {Cleared # cell} other {Cleared # cells}}"
-msgstr "{0, plural, one {Cleared # cell} other {Cleared # cells}}"
-
 #. placeholder {0}: deleting.length
 #: src/features/components/use-range-writes.tsx
 msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
@@ -710,6 +705,7 @@ msgstr "{head} and {last}"
 msgid "{held} and {next}"
 msgstr "{held} and {next}"
 
+#: src/features/constraints/constraint-draft.ts
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/custom-constraints.tsx
 msgid "{held} is already in use."
@@ -971,6 +967,14 @@ msgstr "{name}: {error}"
 msgid "{name}'s {step}"
 msgstr "{name}'s {step}"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "{named} was not added: {why}"
+msgstr "{named} was not added: {why}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "{named} was not changed: {why}"
+msgstr "{named} was not changed: {why}"
+
 #: src/features/drafts/move-on-rename.ts
 msgid "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
 msgstr "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
@@ -1188,6 +1192,10 @@ msgstr "A component cannot be named {name}."
 #: src/features/networks/make-copy-dialog.tsx
 msgid "A copy you can change without touching the original."
 msgstr "A copy you can change without touching the original."
+
+#: src/features/constraints/constraint-draft.ts
+msgid "A description cannot hold the NUL character"
+msgstr "A description cannot hold the NUL character"
 
 #: src/features/drafts/store.ts
 msgid "A larger draft can slow this tab. Save it soon."
@@ -3104,6 +3112,10 @@ msgstr "It stays in this browser under the old name, {from}."
 #: src/features/components/use-type-edit-scope.ts
 msgid "It was deleted while the components that name it were read."
 msgstr "It was deleted while the components that name it were read."
+
+#: src/features/constraints/constraint-draft.ts
+msgid "It was removed in another tab."
+msgstr "It was removed in another tab."
 
 #: src/features/components/use-type-edit-scope.ts
 msgid "It was removed while the components that name it were read."

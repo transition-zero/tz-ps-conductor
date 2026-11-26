@@ -5,7 +5,6 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
-	createComponent,
 	type Draft,
 	type DraftEntry,
 	type DraftRow,
@@ -49,6 +48,9 @@ export const constraintRows = (
 		"",
 		saved as unknown as readonly ComponentBody[],
 	);
+
+/** The constraint a row shows. */
+export const rowConstraint = (row: DraftRow) => asConstraint(row.body);
 
 function asConstraint(body: ComponentBody): Constraint {
 	const description = body.description;
@@ -103,9 +105,36 @@ function targetOf(part: Draft, row: DraftRow): EntryKey | undefined {
 	return keyOf(row);
 }
 
+/** Whether `each` is `row`, as `part` holds it: an added row by its create's id. */
+const sameRow = (each: DraftRow, row: DraftRow) =>
+	row.status === "created"
+		? each.status === "created" && each.id === row.id && each.key === row.key
+		: each.status !== "created" && each.key === row.key;
+
+/**
+ * Every name the constraints `part` leaves hold, but `row`'s own: what an edit
+ * replayed on `part` may not rename it to, ignoring case.
+ */
+export function takenBesides(
+	part: Draft,
+	saved: readonly Constraint[],
+	row?: DraftRow,
+): string[] {
+	const key = row === undefined ? undefined : targetOf(part, row);
+	return constraintRows(part, saved)
+		.filter(
+			(each) =>
+				row === undefined ||
+				key === undefined ||
+				!sameRow(each, { ...row, key: key.name }),
+		)
+		.flatMap((each) => [each.body.name, each.saved?.name ?? each.key]);
+}
+
 /**
  * Sets `values` on the row's constraint, and renames it to `to` last. Changes nothing
- * once the row is gone from `part`, or `to` is a name `taken` holds there.
+ * once the row is gone from `part`, or `to` is a name `taken` holds there, and gives
+ * `refuse` the reason.
  */
 export function editConstraint(
 	part: Draft,
@@ -113,9 +142,13 @@ export function editConstraint(
 	values: Partial<Record<Exclude<ConstraintField, "name">, string>>,
 	to?: string,
 	taken?: (part: Draft) => readonly string[],
+	refuse?: (why: string) => void,
 ): Draft {
 	const key = targetOf(part, row);
-	if (key === undefined) return part;
+	if (key === undefined) {
+		refuse?.(t`It was removed in another tab.`);
+		return part;
+	}
 	let next = part;
 	for (const [field, value] of Object.entries(values)) {
 		next = editField(
@@ -127,19 +160,52 @@ export function editConstraint(
 		);
 	}
 	if (to === undefined || to === nameIn(next, key)) return next;
-	if (taken !== undefined && nameInUse(to, taken(next)) !== undefined)
+	const held = taken === undefined ? undefined : nameInUse(to, taken(next));
+	if (held !== undefined) {
+		refuse?.(t`${held} is already in use.`);
 		return part;
+	}
 	return renameComponent(next, key, to, row.saved, NO_REFERENCES);
 }
 
-export function addConstraint(part: Draft, constraint: Constraint): Draft {
-	const { description, ...rest } = constraint;
-	return createComponent(part, CUSTOM_CONSTRAINTS, {
-		...rest,
-		...(description === undefined || description.trim() === ""
-			? {}
-			: { description }),
-	});
+/**
+ * Adds the constraint under the create id `id`, made once so every replay adds the
+ * same row. Changes nothing when a name in `taken` holds its name, ignoring case, and
+ * tells `refuse` why.
+ */
+export function addConstraint(
+	part: Draft,
+	constraint: Constraint,
+	id: string,
+	taken: readonly string[] = [],
+	refuse?: (why: string) => void,
+): Draft {
+	const { name, description, expression } = constraint;
+	if (part.entries.some((entry) => entry.op === "create" && entry.id === id))
+		return part;
+	const held = nameInUse(name, taken);
+	if (held !== undefined) {
+		refuse?.(t`${held} is already in use.`);
+		return part;
+	}
+	return {
+		...part,
+		entries: [
+			...part.entries,
+			{
+				op: "create",
+				type: CUSTOM_CONSTRAINTS,
+				name,
+				id,
+				body: {
+					expression,
+					...(description === undefined || description.trim() === ""
+						? {}
+						: { description }),
+				},
+			},
+		],
+	};
 }
 
 /** A row the draft adds leaves it; a saved one is deleted, its edits with it. */
@@ -182,10 +248,25 @@ export const revertConstraintField = (
 
 /** Why `text` cannot name a constraint, by the API's rules: blank, or holding NUL. */
 export function constraintNameProblem(text: string): string | undefined {
-	if (text.trim() === "") return t`Enter a name`;
+	if (trimName(text) === "") return t`Enter a name`;
 	if (text.includes("\u0000")) return t`A name cannot hold the NUL character`;
 	return undefined;
 }
+
+/** Why the API refuses `text` as a description: it holds NUL, which no backend stores. */
+export const descriptionProblem = (text: string): string | undefined =>
+	text.includes("\u0000")
+		? t`A description cannot hold the NUL character`
+		: undefined;
+
+// Python's `str.isspace`, which the API strips a name of: JavaScript's `trim` leaves
+// U+001C–U+001F and U+0085 and takes U+FEFF, which Python keeps.
+const SPACE =
+	"\\t\\n\\v\\f\\r\\u001c-\\u001f \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+const EDGES = new RegExp(`^[${SPACE}]+|[${SPACE}]+$`, "gu");
+
+/** A name as the API takes it: without the whitespace Python strips at either end. */
+export const trimName = (text: string) => text.replace(EDGES, "");
 
 /**
  * The name for a copy of `source`: its trailing number counted on, or ` 2` and up,
@@ -227,7 +308,7 @@ export function constraintNameTaken(
 	own: string | undefined,
 	taken: readonly string[],
 ): string | undefined {
-	const name = text.trim();
+	const name = trimName(text);
 	if (own !== undefined && name.toLowerCase() === own.toLowerCase())
 		return undefined;
 	return nameInUse(name, taken);
