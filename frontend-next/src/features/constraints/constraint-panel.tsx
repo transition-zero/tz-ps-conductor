@@ -4,18 +4,20 @@ import type {
 	ComponentDraft,
 	Constraint,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { useEffect, useId, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { BOXED } from "@/features/component-panel/constants";
 import { PanelHeader } from "@/features/component-panel/panel-header";
 import { PanelRow } from "@/features/component-panel/panel-row";
-import { constraintNameTaken } from "@/features/constraints/constraint-draft";
+import {
+	constraintNameProblem,
+	constraintNameTaken,
+} from "@/features/constraints/constraint-draft";
 import {
 	ExpressionEditor,
 	type ExpressionNetwork,
 } from "@/features/expressions/expression-editor";
 import { networkPreview } from "@/features/expressions/preview";
 import { useConstraintCheck } from "@/features/expressions/use-constraint-check";
-import { nameProblem } from "@/features/forms/names";
 import { Button } from "@/ui/button";
 import { InputGroup, InputGroupInput } from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -171,7 +173,7 @@ function EditPanel({
 	const own = kind === "edit" ? constraint.name : undefined;
 	const held = constraintNameTaken(values.name, own, taken);
 	const nameError =
-		nameProblem(values.name) ??
+		constraintNameProblem(values.name) ??
 		(held === undefined ? undefined : t`${held} is already in use.`);
 	const check = useConstraintCheck({
 		network,
@@ -187,10 +189,21 @@ function EditPanel({
 	const errors = check.problems?.some(
 		(problem) => problem.severity === "error",
 	);
+	// Shown once the name is left or Apply tried, as the component panel shows its own.
+	const [attempted, setAttempted] = useState(false);
+	const nameBlurred = useStore(
+		form.store,
+		(state) => state.fieldMeta.name?.isBlurred ?? false,
+	);
+	const shownNameError =
+		attempted || nameBlurred || values.name !== constraint.name
+			? nameError
+			: undefined;
 	const ready =
 		nameError === undefined &&
 		values.expression.trim() !== "" &&
 		check.problems !== undefined &&
+		check.failure === undefined &&
 		!errors;
 	return (
 		<form
@@ -198,6 +211,7 @@ function EditPanel({
 			className="flex min-h-0 flex-1 flex-col"
 			onSubmit={(event) => {
 				event.preventDefault();
+				setAttempted(true);
 				if (ready) void form.handleSubmit();
 			}}
 		>
@@ -221,13 +235,13 @@ function EditPanel({
 								label={t`Name`}
 								attribute="name"
 								required
-								error={nameError}
+								error={shownNameError}
 							>
 								<InputGroup className={BOXED}>
 									<InputGroupInput
 										id={`${ids}-name`}
 										value={field.state.value}
-										aria-invalid={nameError !== undefined}
+										aria-invalid={shownNameError !== undefined}
 										onBlur={field.handleBlur}
 										onChange={(event) => field.handleChange(event.target.value)}
 										className="px-3"

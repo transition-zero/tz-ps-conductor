@@ -156,6 +156,11 @@ msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgid "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 
+#. placeholder {0}: result.count
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0, plural, one {Cleared # cell} other {Cleared # cells}}"
+msgstr "{0, plural, one {Cleared # cell} other {Cleared # cells}}"
+
 #. placeholder {0}: deleting.length
 #: src/features/components/use-range-writes.tsx
 msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
@@ -181,10 +186,20 @@ msgstr "{0, plural, one {Delete # custom constraint} other {Delete # custom cons
 msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
 msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
 
+#. placeholder {0}: result.count
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0, plural, one {Filled # cell} other {Filled # cells}}"
+msgstr "{0, plural, one {Filled # cell} other {Filled # cells}}"
+
 #. placeholder {0}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
+
+#. placeholder {0}: result.count
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
+msgstr "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 
 #. placeholder {0}: reverted.length
 #: src/features/components/use-range-writes.tsx
@@ -553,7 +568,6 @@ msgid "{count, plural, one {Draft · # unsaved change} other {Draft · # unsaved
 msgstr "{count, plural, one {Draft · # unsaved change} other {Draft · # unsaved changes}}"
 
 #: src/features/components/use-range-writes.tsx
-#: src/features/constraints/custom-constraints.tsx
 msgid "{count, plural, one {Filled # cell} other {Filled # cells}}"
 msgstr "{count, plural, one {Filled # cell} other {Filled # cells}}"
 
@@ -570,7 +584,6 @@ msgid "{count, plural, one {month} other {months}}"
 msgstr "{count, plural, one {month} other {months}}"
 
 #: src/features/components/use-range-writes.tsx
-#: src/features/constraints/custom-constraints.tsx
 msgid "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 msgstr "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 
@@ -1031,10 +1044,6 @@ msgstr "{shownCount} of {total} shown"
 msgid "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
 msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
 
-#: src/features/constraints/custom-constraints.tsx
-msgid "{skipped, plural, one {# cell not written} other {# cells not written}}"
-msgstr "{skipped, plural, one {# cell not written} other {# cells not written}}"
-
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
@@ -1195,6 +1204,10 @@ msgstr "A name cannot contain /, ? or #"
 #: src/features/forms/names.ts
 msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
+
+#: src/features/constraints/constraint-draft.ts
+msgid "A name cannot hold the NUL character"
+msgstr "A name cannot hold the NUL character"
 
 #: src/features/components/utils.ts
 msgid "A name is required."
@@ -1841,10 +1854,6 @@ msgstr "Conductor"
 msgid "Congestion rent"
 msgstr "Congestion rent"
 
-#: src/features/constraints/custom-constraints.tsx
-msgid "constraint"
-msgstr "constraint"
-
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Constraint"
@@ -2296,6 +2305,7 @@ msgid "Delete…"
 msgstr "Delete…"
 
 #: src/features/components/utils.ts
+#: src/features/constraints/custom-constraints.tsx
 msgid "Deleted"
 msgstr "Deleted"
 
@@ -2577,6 +2587,7 @@ msgstr "Energy"
 msgid "Enter 1, 5, 10, 15, 20 or 30 minutes."
 msgstr "Enter 1, 5, 10, 15, 20 or 30 minutes."
 
+#: src/features/constraints/constraint-draft.ts
 #: src/features/forms/names.ts
 msgid "Enter a name"
 msgstr "Enter a name"
@@ -2710,6 +2721,10 @@ msgstr "Export selected"
 #: src/features/history/compare-table.tsx
 msgid "Expression"
 msgstr "Expression"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "expression is written in its panel"
+msgstr "expression is written in its panel"
 
 #: src/features/networks/network-facts.tsx
 msgid "Facts"
@@ -3552,6 +3567,10 @@ msgstr "New {base}"
 msgid "New {one}"
 msgstr "New {one}"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "New constraint"
+msgstr "New constraint"
+
 #: src/features/constraints/constraint-panel.tsx
 msgid "New custom constraint"
 msgstr "New custom constraint"
@@ -3911,10 +3930,6 @@ msgstr "Only {label}"
 #: src/features/components/components-page.tsx
 msgid "Only {onlyCount} {lower}"
 msgstr "Only {onlyCount} {lower}"
-
-#: src/features/constraints/custom-constraints.tsx
-msgid "Only Description is written over a range."
-msgstr "Only Description is written over a range."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/quick-look.tsx
@@ -5474,6 +5489,7 @@ msgid "Type to search."
 msgstr "Type to search."
 
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Undo"
 msgstr "Undo"
 

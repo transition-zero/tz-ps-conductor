@@ -8,9 +8,16 @@ import {
 	getPreviewNetworkExpressionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import { editField } from "@/features/drafts/draft";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	updateDraft,
+} from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -32,7 +39,12 @@ const WIND = {
 	expression: 'sum(Generator[carrier="wind"].p) >= 0.4 * sum(Load.p_set)',
 	description: "At least 40% of demand from wind",
 };
-const GAS = { name: "gas_cap", expression: "sum(Generator.p_nom) <= 2000" };
+// The API answers a constraint with no description with an empty one.
+const GAS = {
+	name: "gas_cap",
+	expression: "sum(Generator.p_nom) <= 2000",
+	description: "",
+};
 
 let checks: ConstraintCheckRequest[];
 let previews: ExpressionPreviewRequest[];
@@ -304,7 +316,7 @@ test("Name and Description are edited in their cells, and a changed cell's Rever
 	expect(cell("wind_share", "name")).toHaveTextContent("wind_min");
 	expect(cell("gas_cap", "description")).toHaveTextContent("Cap on gas");
 	expect((await stored())?.constraints).toEqual([
-		update("gas_cap", { description: "Cap on gas" }, { description: null }),
+		update("gas_cap", { description: "Cap on gas" }, { description: "" }),
 		update("wind_share", { name: "wind_min" }, { name: "wind_share" }),
 	]);
 	await user.click(
@@ -357,7 +369,7 @@ test("a paste, a clear and a fill down write Description over a range", async ()
 			{ description: "first" },
 			{ description: "At least 40% of demand from wind" },
 		),
-		update("gas_cap", { description: "second" }, { description: null }),
+		update("gas_cap", { description: "second" }, { description: "" }),
 	]);
 	await user.click(cell("wind_share", "description"));
 	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
@@ -516,4 +528,498 @@ test("an earlier version offers no Add, no row menu and no cell edits", async ()
 	expect(
 		screen.queryByRole("textbox", { name: "Description of gas_cap" }),
 	).not.toBeInTheDocument();
+});
+
+const CHECK_URL = "*/projects/:project/networks/:name/constraints\\:check";
+
+const RAISE_Z1 = {
+	op: "update",
+	type: "generators",
+	name: "Z1 gas",
+	patch: { p_nom: 1800 },
+	before: { p_nom: 1600 },
+};
+
+const COAL = {
+	op: "create",
+	type: "custom_constraints",
+	name: "coal_out",
+	id: "c1",
+	body: { expression: "sum(Generator.p) == 0" },
+};
+
+function storeDraft(
+	entries: unknown[],
+	constraints: unknown[] | undefined,
+	baseVersion = "v7",
+) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion,
+		entries,
+		...(constraints === undefined ? {} : { constraints }),
+		series: {},
+	});
+}
+
+async function openPanelOn(row: string) {
+	fireEvent.doubleClick(cell(row, "expression"));
+	return screen.findByRole("region", { name: `Edit ${row}` });
+}
+
+test("New constraint under the grid opens the Add panel", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "New constraint" }));
+
+	// Assert
+	expect(
+		screen.getByRole("region", { name: "New custom constraint" }),
+	).toBeVisible();
+});
+
+test("an earlier version has no New constraint row", async () => {
+	// Act
+	await open(`${NETWORK}/versions/v3/components/custom_constraints`);
+
+	// Assert
+	expect(
+		screen.queryByRole("button", { name: "New constraint" }),
+	).not.toBeInTheDocument();
+});
+
+test("a paste into Name renames each row it can, and lists the names it refuses with why, in one Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "name"));
+
+	// Act
+	await user.paste("wind_min\nWIND_MIN");
+
+	// Assert
+	expect(await screen.findByText("Pasted into 1 cell")).toBeVisible();
+	const list = within(screen.getByRole("list", { name: "Not written" }));
+	expect(list.getByText("gas_cap")).toBeVisible();
+	expect(list.getByText("wind_min is already in use.")).toBeVisible();
+	expect((await stored())?.constraints).toEqual([
+		update("wind_share", { name: "wind_min" }, { name: "wind_share" }),
+	]);
+	await user.click(screen.getByRole("button", { name: "Undo" }));
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
+test("a clear and a fill down over Name refuse a blank or repeated name, and say why", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "name"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(await screen.findByText("2 cells not written")).toBeVisible();
+	expect(
+		within(screen.getByRole("list", { name: "Not written" })).getAllByText(
+			"Enter a name",
+		),
+	).toHaveLength(2);
+	await user.keyboard("{Control>}d{/Control}");
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a constraint-only draft is checked, and Matches previewed, on its base with no operations", async () => {
+	// Arrange
+	storeDraft(
+		[],
+		[
+			update(
+				"wind_share",
+				{ description: "x" },
+				{ description: "At least 40% of demand from wind" },
+			),
+		],
+		"v6",
+	);
+	await open();
+	await openPanelOn("gas_cap");
+
+	// Act
+	await typeExpression("sum(Generator.p_nom) <= 2400");
+	await userEvent.click(within(panel()).getByLabelText("Expression"));
+
+	// Assert
+	await waitFor(() =>
+		expect(checks.at(-1)?.draft).toEqual({ version_id: "v6", operations: [] }),
+	);
+	await waitFor(() =>
+		expect(previews.at(-1)?.draft).toEqual({
+			version_id: "v6",
+			operations: [],
+		}),
+	);
+});
+
+test("Matches carries the same component draft as the check, and both follow a component edit made while the panel is open", async () => {
+	// Arrange
+	storeDraft([RAISE_Z1], undefined);
+	await open();
+	await openPanelOn("gas_cap");
+	await typeExpression("sum(Generator.p_nom) <= 2400");
+	await userEvent.click(within(panel()).getByLabelText("Expression"));
+	const raised = {
+		version_id: "v7",
+		operations: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				body: { p_nom: 1800 },
+			},
+		],
+	};
+	await waitFor(() => expect(checks.at(-1)?.draft).toEqual(raised));
+	await waitFor(() => expect(previews.at(-1)?.draft).toEqual(raised));
+
+	// Act
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) =>
+			editField(draft, { type: "generators", name: "Z1 gas" }, "p_nom", 1900, {
+				component_type: "Generator",
+				name: "Z1 gas",
+				p_nom: 1600,
+			}),
+		);
+	});
+
+	// Assert
+	const again = {
+		version_id: "v7",
+		operations: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				body: { p_nom: 1900 },
+			},
+		],
+	};
+	await waitFor(() => expect(checks.at(-1)?.draft).toEqual(again));
+	await waitFor(() => expect(previews.at(-1)?.draft).toEqual(again));
+});
+
+test("a component edit after a constraint change keeps the constraint change and both counts", async () => {
+	// Arrange
+	storeDraft(
+		[],
+		[update("gas_cap", { description: "Cap" }, { description: "" })],
+	);
+	await open();
+
+	// Act
+	await act(async () => {
+		updateDraft("gb", "zonal", "v7", (draft) =>
+			editField(draft, { type: "generators", name: "Z1 gas" }, "p_nom", 1800, {
+				component_type: "Generator",
+				name: "Z1 gas",
+				p_nom: 1600,
+			}),
+		);
+		await draftsSettled();
+	});
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [RAISE_Z1],
+		constraints: [
+			update("gas_cap", { description: "Cap" }, { description: "" }),
+		],
+	});
+	expect(typeListCount()).toBe("1 edited in your draft");
+	expect(
+		await screen.findByRole("button", { name: /draft with 2 changes/ }),
+	).toBeVisible();
+});
+
+test("Discard on a draft of component and constraint changes lists both", async () => {
+	// Arrange
+	storeDraft(
+		[RAISE_Z1],
+		[update("gas_cap", { description: "Cap" }, { description: "" })],
+	);
+	await open();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+	// Assert
+	const list = within(
+		await screen.findByRole("list", { name: "Changes to discard" }),
+	);
+	expect(list.getByText("Z1 gas")).toBeVisible();
+	expect(list.getByText("gas_cap")).toBeVisible();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Discard changes" }),
+	);
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
+test("Undo brings back a draft emptied by deleting the one constraint it added", async () => {
+	// Arrange
+	storeDraft([], [COAL]);
+	await open();
+	await screen.findByTestId(gridTestId.cell("coal_out", "name"));
+	await userEvent.click(
+		within(cell("coal_out", "name")).getByRole("button", {
+			name: "coal_out row actions",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete" }),
+	);
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toEqual([COAL]),
+	);
+});
+
+test("a tick on an added row follows it through a rename", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft([], [COAL]);
+	await open();
+	await screen.findByTestId(gridTestId.cell("coal_out", "name"));
+	await user.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("coal_out")),
+	);
+
+	// Act
+	await user.dblClick(cell("coal_out", "name"));
+	const name = await screen.findByRole("textbox", { name: "Name of coal_out" });
+	await user.clear(name);
+	await user.type(name, "coal_zero{Enter}");
+
+	// Assert
+	await screen.findByTestId(gridTestId.cell("coal_zero", "name"));
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.selectionColumnCheckbox("coal_zero")),
+		).toBeChecked(),
+	);
+	expect(
+		within(screen.getByRole("toolbar", { name: "Selected" })).getByText(
+			"1 selected",
+		),
+	).toBeVisible();
+});
+
+test("Delete in the selection bar takes only the ticked rows the filter shows", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("wind_share")),
+	);
+	await user.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("gas_cap")),
+	);
+	await user.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"gas",
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("wind_share", "name")),
+		).toBeNull(),
+	);
+
+	// Act
+	await user.click(
+		within(screen.getByRole("toolbar", { name: "Selected" })).getByRole(
+			"button",
+			{ name: "Delete" },
+		),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toEqual([
+			{
+				op: "delete",
+				type: "custom_constraints",
+				name: "gas_cap",
+				cascade: false,
+				referrers: [],
+			},
+		]),
+	);
+});
+
+test("an Apply that changes only the expression records only the expression, the empty description left as the API holds it", async () => {
+	// Arrange
+	await open();
+	await openPanelOn("gas_cap");
+
+	// Act
+	await typeExpression("sum(Generator.p_nom) <= 2500");
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toEqual([
+			update(
+				"gas_cap",
+				{ expression: "sum(Generator.p_nom) <= 2500" },
+				{ expression: "sum(Generator.p_nom) <= 2000" },
+			),
+		]),
+	);
+});
+
+test("a name the API takes, such as gas/peak, is taken", async () => {
+	// Arrange
+	await open();
+	await openPanelOn("gas_cap");
+	const name = within(panel()).getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "gas/peak");
+	await userEvent.tab();
+
+	// Assert
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	expect(name).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("Duplicate suggests a name free of every other, ignoring case", async () => {
+	// Arrange
+	arrange({
+		supportsConstraints: true,
+		constraints: [WIND, GAS, { ...GAS, name: "GAS_CAP 2" }],
+	});
+	await open();
+
+	// Act
+	await userEvent.click(
+		within(cell("gas_cap", "name")).getByRole("button", {
+			name: "gas_cap row actions",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Duplicate…" }),
+	);
+
+	// Assert
+	expect(within(panel()).getByLabelText("Name")).toHaveValue("gas_cap 3");
+});
+
+test("the Add panel holds Apply off for a blank name but says so only once the name is left", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add constraint" }));
+
+	// Assert
+	expect(within(panel()).queryByText("Enter a name")).not.toBeInTheDocument();
+	expect(
+		within(panel()).getByRole("button", { name: "Apply to draft" }),
+	).toBeDisabled();
+	await userEvent.click(within(panel()).getByLabelText("Name"));
+	await userEvent.tab();
+	expect(await within(panel()).findByText("Enter a name")).toBeVisible();
+});
+
+test("a changed expression's cell carries no native title over its hover card", async () => {
+	// Arrange
+	storeDraft(
+		[],
+		[
+			update(
+				"gas_cap",
+				{ expression: "sum(Generator.p_nom) <= 2500" },
+				{ expression: "sum(Generator.p_nom) <= 2000" },
+			),
+		],
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(cell("gas_cap", "expression")).toHaveTextContent(
+		"Edited in your draft",
+	);
+	expect(cell("gas_cap", "expression").querySelector("[title]")).toBeNull();
+});
+
+test.each([
+	[
+		"refuses it",
+		() =>
+			HttpResponse.json(
+				{
+					type: "about:blank",
+					title: "Busy",
+					status: 503,
+					detail: "The network is being saved.",
+				},
+				{ status: 503 },
+			),
+		"Couldn't check: The network is being saved.",
+	],
+	[
+		"never answers",
+		async () => {
+			await delay("infinite");
+			return HttpResponse.json({});
+		},
+		undefined,
+	],
+] as const)(
+	"Apply to draft stays off while the server %s",
+	async (_, answer, shown) => {
+		// Arrange
+		server.use(http.post(CHECK_URL, answer));
+		await open();
+		await openPanelOn("gas_cap");
+
+		// Act
+		await typeExpression("sum(Generator.p_nom) <= 2500");
+
+		// Assert
+		if (shown !== undefined)
+			expect(await within(panel()).findByText(shown)).toBeVisible();
+		else await new Promise((resolve) => setTimeout(resolve, 700));
+		expect(
+			within(panel()).getByRole("button", { name: "Apply to draft" }),
+		).toBeDisabled();
+	},
+);
+
+test("a record written back without its constraints field reads as a draft of components", async () => {
+	// Arrange
+	storeDraft([RAISE_Z1], undefined);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(typeListCount()).toBeUndefined();
+	expect(
+		await screen.findByRole("button", { name: /draft with 1 change/ }),
+	).toBeVisible();
 });

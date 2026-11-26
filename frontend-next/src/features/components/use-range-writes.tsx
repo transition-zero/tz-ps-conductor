@@ -36,7 +36,7 @@ import { unguardFormula } from "@/lib/formula-guard";
 import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
 
-function notWritten(skipped: readonly SkippedCells[]) {
+export function notWritten(skipped: readonly SkippedCells[]) {
 	const count = skipped.reduce((sum, each) => sum + each.cells, 0);
 	return plural(count, {
 		one: "# cell not written",
@@ -48,7 +48,7 @@ const LISTED = 8;
 
 // A write that wrote nothing lists every cell, in a scrollable list; one that wrote
 // some lists the first eight.
-function SkippedList({
+export function SkippedList({
 	skipped,
 	limited = false,
 }: {
