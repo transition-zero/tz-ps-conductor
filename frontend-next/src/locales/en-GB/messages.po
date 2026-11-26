@@ -13,6 +13,14 @@ msgctxt "Last solve, after its status"
 msgid " · {0}"
 msgstr " · {0}"
 
+#: src/features/components/components-page.tsx
+msgid ".csv"
+msgstr ".csv"
+
+#: src/features/components/components-page.tsx
+msgid ".nc"
+msgstr ".nc"
+
 #: src/features/home/start-cards.tsx
 msgid ".nc file"
 msgstr ".nc file"
@@ -165,6 +173,11 @@ msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 #: src/features/component-panel/form-panel.tsx
 msgid "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
+
+#. placeholder {0}: files.length
+#: src/features/networks/use-network-file-drop.ts
+msgid "{0, plural, one {Couldn't import # file.} other {Couldn't import # files.}}"
+msgstr "{0, plural, one {Couldn't import # file.} other {Couldn't import # files.}}"
 
 #. placeholder {0}: deleting.length
 #: src/features/components/use-range-writes.tsx
@@ -1106,6 +1119,10 @@ msgstr "A name cannot contain control characters"
 msgid "A name is required."
 msgstr "A name is required."
 
+#: src/features/networks/new-network-dialog.tsx
+msgid "A network is already being created."
+msgstr "A network is already being created."
+
 #: src/features/networks/overview-header.tsx
 msgid "A network named {name} already exists in this project."
 msgstr "A network named {name} already exists in this project."
@@ -1234,6 +1251,10 @@ msgstr "Adding to draft…"
 msgid "Adds {list}."
 msgstr "Adds {list}."
 
+#: src/features/components/components-page.tsx
+msgid "adds rows to this {table} table"
+msgstr "adds rows to this {table} table"
+
 #: src/features/runs/solve-advanced.tsx
 msgid "Advanced"
 msgstr "Advanced"
@@ -1360,6 +1381,10 @@ msgstr "Base"
 #: src/features/components/use-group-labels.ts
 msgid "Basics"
 msgstr "Basics"
+
+#: src/features/components/components-page.tsx
+msgid "becomes a new network in <0>{project}</0>"
+msgstr "becomes a new network in <0>{project}</0>"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Before"
@@ -1949,15 +1974,16 @@ msgstr "Could not slice the time axis. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
+#. placeholder {0}: file.name
+#: src/features/shell/window-drop.tsx
+msgid "Couldn't import {0}."
+msgstr "Couldn't import {0}."
+
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray.tsx
 #: src/features/networks/use-import-failure-action.ts
 msgid "Couldn't import {name}"
 msgstr "Couldn't import {name}"
-
-#: src/features/components/components-page.tsx
-msgid "Couldn't import {refused}."
-msgstr "Couldn't import {refused}."
 
 #: src/features/palette/command-palette.tsx
 msgid "Couldn't load this project's networks."
@@ -2294,10 +2320,21 @@ msgstr "Drop a .csv file here"
 msgid "Drop a network file here, or <0>browse</0>"
 msgstr "Drop a network file here, or <0>browse</0>"
 
+#: src/features/networks/use-network-file-drop.ts
+msgid "Drop one .nc file at a time."
+msgstr "Drop one .nc file at a time."
+
 #: src/features/components/import-dialog.tsx
-#: src/features/networks/import-network-panel.tsx
 msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
+
+#: src/features/components/components-page.tsx
+msgid "Drop to import"
+msgstr "Drop to import"
+
+#: src/features/networks/network-file-drop.tsx
+msgid "Drop to import a network"
+msgstr "Drop to import a network"
 
 #: src/features/components/components-page.tsx
 msgid "Duplicate"
@@ -2895,13 +2932,26 @@ msgstr "into {project}"
 msgid "Invalid"
 msgstr "Invalid"
 
+#. placeholder {0}: place.project
+#: src/features/networks/network-file-drop.tsx
+msgid "It becomes a new network in <0><1/>{0}</0>"
+msgstr "It becomes a new network in <0><1/>{0}</0>"
+
 #: src/features/drafts/store.ts
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 msgstr "It is kept in this tab only and will be lost if the page reloads. Save it soon."
 
-#: src/features/components/components-page.tsx
-msgid "It isn't a .csv file."
-msgstr "It isn't a .csv file."
+#: src/features/shell/window-drop.tsx
+msgid "It isn't a {first} file."
+msgstr "It isn't a {first} file."
+
+#: src/features/shell/window-drop.tsx
+msgid "It isn't a {first} or {second} file."
+msgstr "It isn't a {first} or {second} file."
+
+#: src/features/networks/network-file-drop.tsx
+msgid "It opens in the Import file tab, keeping the project you chose"
+msgstr "It opens in the Import file tab, keeping the project you chose"
 
 #: src/features/drafts/move-on-rename.ts
 msgid "It stays in this browser under the old name, {from}."
@@ -3705,6 +3755,10 @@ msgstr "On the map"
 #: src/features/history/compare-versions.tsx
 msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
+
+#: src/features/networks/network-file-drop.tsx
+msgid "One PyPSA netCDF (.nc) file"
+msgstr "One PyPSA netCDF (.nc) file"
 
 #: src/features/map/show-on-map.tsx
 msgid "Only"
@@ -5580,6 +5634,10 @@ msgstr "Yearly"
 #: src/features/networks/import-network-panel.tsx
 msgid "You can close this. The import carries on and you will be told when it is done."
 msgstr "You can close this. The import carries on and you will be told when it is done."
+
+#: src/features/networks/network-file-drop.tsx
+msgid "You choose its name and project next"
+msgstr "You choose its name and project next"
 
 #: src/features/drafts/use-stale-words.ts
 msgid "Your component edits sit on {componentsWere}."

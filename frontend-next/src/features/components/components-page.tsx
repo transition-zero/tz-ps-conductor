@@ -1,5 +1,5 @@
 import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	useBlocker,
@@ -51,7 +51,6 @@ import { useStatisticValues } from "@/features/components/use-statistic-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
-import { useWindowFileDrop } from "@/features/components/use-window-file-drop";
 import {
 	carrierColours,
 	componentRowsQueryOptions,
@@ -89,12 +88,20 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { type BatchRefusal, sentCell, singular } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import {
 	networkOverviewQueryOptions,
 	typeLabel,
 	typeNoun,
 	typeNounOne,
 } from "@/features/networks/utils";
+import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
+import {
+	WindowDropKind,
+	WindowDropLine,
+	WindowDropTag,
+	WindowDropTitle,
+} from "@/features/shell/window-drop";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -879,33 +886,43 @@ export function ComponentsPageCard({
 	const [dropped, setDropped] = useState<DroppedFiles>();
 	const canImport = showsGrid && description.data !== undefined;
 	const canDrop = canImport && editing !== undefined;
-	useWindowFileDrop((files) => {
-		if (version !== undefined) return;
-		if (!canDrop) {
-			if (error) return;
-			toast.add({
-				title: t`Wait for the table to load, then drop the file again.`,
-				type: "warning",
-			});
-			return;
-		}
-		const [file] = files;
-		if (
-			files.length === 1 &&
-			file !== undefined &&
-			!file.name.toLowerCase().endsWith(".csv")
-		) {
-			const refused = file.name;
-			toast.add({
-				title: t`Couldn't import ${refused}.`,
-				description: t`It isn't a .csv file.`,
-				type: "error",
-			});
-			return;
-		}
-		setDropped({ files });
-		setImporting(true);
-	});
+	const networkFile = useNetworkFileDrop();
+	useWindowDropHandler(
+		version !== undefined
+			? undefined
+			: {
+					label: (
+						<ComponentsPageDropLabel
+							table={label}
+							project={networkFile.guides ? project : undefined}
+						/>
+					),
+					accept: [".csv"],
+					onDrop: (drop) => {
+						const has = (extension: string) =>
+							drop.files.some((file) =>
+								file.name.toLowerCase().endsWith(extension),
+							);
+						if (
+							drop.entries.some((entry) => entry.isDirectory) ||
+							(!has(".csv") && has(".nc"))
+						) {
+							networkFile.drop(drop);
+							return;
+						}
+						if (!canDrop) {
+							if (error) return;
+							toast.add({
+								title: t`Wait for the table to load, then drop the file again.`,
+								type: "warning",
+							});
+							return;
+						}
+						setDropped({ files: drop.files });
+						setImporting(true);
+					},
+				},
+	);
 	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
 	const duplicating = liveTicked.length === 1 ? liveTicked[0] : undefined;
@@ -1288,6 +1305,37 @@ export function ComponentsPageCard({
 
 const SKELETON_ROWS = ["a", "b", "c", "d", "e", "f"];
 const SKELETON_COLUMNS = ["a", "b", "c", "d", "e"];
+
+export function ComponentsPageDropLabel({
+	table,
+	project,
+}: {
+	table: string;
+	project: string | undefined;
+}) {
+	const { t } = useLingui();
+	return (
+		<>
+			<WindowDropTitle>{t`Drop to import`}</WindowDropTitle>
+			<div className="mt-1 flex flex-col gap-2.5">
+				<WindowDropLine className="gap-2.5">
+					<WindowDropKind>{t`.csv`}</WindowDropKind>
+					{t`adds rows to this ${table} table`}
+				</WindowDropLine>
+				{project !== undefined && (
+					<WindowDropLine className="gap-2.5">
+						<WindowDropKind>{t`.nc`}</WindowDropKind>
+						{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+						<Trans>
+							becomes a new network in <WindowDropTag>{project}</WindowDropTag>
+						</Trans>
+						{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+					</WindowDropLine>
+				)}
+			</div>
+		</>
+	);
+}
 
 function SkeletonRows() {
 	return (
