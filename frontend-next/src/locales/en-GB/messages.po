@@ -2823,7 +2823,6 @@ msgid "HiPO interior point (hipo)"
 msgstr "HiPO interior point (hipo)"
 
 #: src/features/shell/network-tabs.tsx
-#: src/features/shell/placeholder.tsx
 msgid "History"
 msgstr "History"
 
@@ -4044,7 +4043,6 @@ msgstr "Project name"
 #: src/features/projects/projects-page.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/shell/crumbs.tsx
-#: src/features/shell/placeholder.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Projects"
 msgstr "Projects"
