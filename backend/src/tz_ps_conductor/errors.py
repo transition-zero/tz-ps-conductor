@@ -117,6 +117,14 @@ class NetworkNotSolvedError(ConductorError):
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
 
 
+class MapNotSupportedError(ConductorError):
+    def __init__(self, name: str, framework_name: str) -> None:
+        super().__init__(
+            f"network {name!r} is a {framework_name} network, and {framework_name} networks "
+            "have no map"
+        )
+
+
 class NetworkNotSavedError(ConductorError):
     def __init__(self, project: str, name: str) -> None:
         super().__init__(
@@ -213,3 +221,15 @@ class MeasuresNotWorkedOutError(ConductorError):
     def __init__(self, framework: str) -> None:
         super().__init__(f"the {framework} solver cannot work out the measures of a run")
         self.framework = framework
+
+
+class DerivedValuesNotSupportedError(ConductorError):
+    def __init__(self, framework: str) -> None:
+        super().__init__(f"derived values cannot be calculated on {framework} yet")
+        self.framework = framework
+
+    def __reduce__(self) -> tuple[type[DerivedValuesNotSupportedError], tuple[str]]:
+        return (type(self), (self.framework,))
+
+
+class RunValuesNotHeldError(ConductorError): ...

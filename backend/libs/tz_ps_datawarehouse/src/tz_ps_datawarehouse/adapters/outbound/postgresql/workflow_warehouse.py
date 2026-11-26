@@ -25,6 +25,7 @@ from typing import Any, NoReturn
 
 from sqlalchemy import Row, Select, delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     VersionId,
@@ -35,12 +36,16 @@ from tz_ps_models import (
     WorkflowVersionInfo,
     build_workflow_code_key,
     hash_workflow_code,
+    validate_storable_text,
 )
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
+    BYTE_ORDER,
+    UNIQUE_VIOLATION,
     find_project_id,
+    is_violation,
     share_project_row,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
@@ -168,7 +173,7 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
                     & (WORKFLOW_VERSION.c.version_id == WORKFLOW.c.current_version_id),
                 )
             )
-            .order_by(PROJECT.c.project_id, WORKFLOW.c.workflow_id)
+            .order_by(PROJECT.c.name.collate(BYTE_ORDER), WORKFLOW.c.name.collate(BYTE_ORDER))
         )
         if project is not None:
             statement = statement.where(PROJECT.c.name == project)
@@ -212,8 +217,24 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
     async def rename(
         self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
     ) -> WorkflowRecord:
+        try:
+            return await self._rename_in_one_transaction(key, new_name, expected_version_id)
+        except IntegrityError as taken:
+            if not is_violation(taken, UNIQUE_VIOLATION):
+                raise
+            # Two renames onto one free name: each read the name as free before either
+            # committed, so the unique index is what refuses the second.
+            raise_logged(
+                logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)), taken
+            )
+
+    async def _rename_in_one_transaction(
+        self, key: WorkflowKey, new_name: str, expected_version_id: VersionId
+    ) -> WorkflowRecord:
         async with self._engine.begin() as connection:
             held = await _read(connection, key)
+            # After the source lookup, so an absent source still reports itself first.
+            validate_storable_text(new_name)
             if new_name == key.name:
                 _validate_current(key, held, expected_version_id)
             else:
@@ -233,6 +254,11 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
         async with self._engine.begin() as connection:
             held = await _read(connection, key)
             restored = await _read_version(connection, key, held.workflow_id, version_id)
+            # The one stored-text check, on the caller's title. It runs after the
+            # version lookup so an absent version still reports itself first, and
+            # before the current-version guard, as the rename orders the same two.
+            if title is not None:
+                validate_storable_text(title)
             if restored.version_id == held.current_version_id:
                 _validate_current(key, held, expected_version_id)
                 return _build_record(key, held, restored)
@@ -280,12 +306,15 @@ async def _append(
     expected: VersionId,
 ) -> WorkflowRecord:
     """Moves current first, guarded. Only the writer whose UPDATE matched can go on to take
-    the next version number, so the insert below cannot collide."""
+    the next version number, so the insert below cannot collide. The name is in the guard
+    because a rename keeps the version id: without it this writes to the renamed workflow
+    and answers a record under the name the caller asked for."""
     key = WorkflowKey(held.project_name, held.name)
     moved = await connection.execute(
         update(WORKFLOW)
         .where(
             WORKFLOW.c.workflow_id == held.workflow_id,
+            WORKFLOW.c.name == held.name,
             WORKFLOW.c.current_version_id == expected,
         )
         .values(
@@ -294,7 +323,7 @@ async def _append(
         )
     )
     if moved.rowcount == 0:
-        await _validate_current_version(connection, key, held.workflow_id, expected)
+        await _validate_the_append(connection, key, held, expected)
     await _write_version(connection, held.workflow_id, version)
     return WorkflowRecord(
         key=key,
@@ -312,12 +341,14 @@ async def _rename_the_row(
     expected: VersionId,
 ) -> None:
     """One guarded UPDATE, so a move that lost its race, or onto a name the project holds,
-    changes no row."""
+    changes no row. The source name is in the guard because a rename keeps the version id:
+    without it the guard still matches a row another rename already moved."""
     taken = WORKFLOW.alias("taken")
     moved = await connection.execute(
         update(WORKFLOW)
         .where(
             WORKFLOW.c.workflow_id == held.workflow_id,
+            WORKFLOW.c.name == key.name,
             WORKFLOW.c.current_version_id == expected,
             ~select(taken.c.workflow_id)
             .where(taken.c.project_id == held.project_id, taken.c.name == new_name)
@@ -336,10 +367,22 @@ async def _validate_the_rename(
     new_name: str,
     expected: VersionId,
 ) -> NoReturn:
-    """The UPDATE matched no row, so the project holds ``new_name``, the workflow moved
-    on, or it was deleted meanwhile."""
+    """The UPDATE matched no row, so the project holds ``new_name``, another rename moved
+    the source away, the workflow moved on, or it was deleted meanwhile."""
     if await _find_workflow_id(connection, held.project_id, new_name) is not None:
         raise_logged(logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)))
+    if await _find_workflow_id(connection, held.project_id, key.name) is None:
+        raise_logged(logger, WorkflowNotFoundError(key))
+    await _validate_current_version(connection, key, held.workflow_id, expected)
+
+
+async def _validate_the_append(
+    connection: AsyncConnection, key: WorkflowKey, held: Row[Any], expected: VersionId
+) -> NoReturn:
+    """The UPDATE matched no row, so a rename moved the workflow away from the name the
+    caller named, the workflow moved on, or it was deleted meanwhile."""
+    if await _find_workflow_id(connection, held.project_id, key.name) is None:
+        raise_logged(logger, WorkflowNotFoundError(key))
     await _validate_current_version(connection, key, held.workflow_id, expected)
 
 

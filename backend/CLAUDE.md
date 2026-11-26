@@ -77,7 +77,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
+| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker, which also serves `/api/mcp` when the config's `mcp.enabled` is true. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -596,8 +596,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   collaborators and is never given the workflow warehouse. On PostgreSQL the two are one
   object, because the key is the content hash.
 - **The engine reads every run from storage, the first attempt too.** `WorkflowEngine.run`
-  reads the record, reads the module by its hash, and parses it with `parse_generated_text`,
-  so no other Python from storage runs. A module that is missing
+  reads the record, reads the module by its hash, and parses it with `parse_stored_text`,
+  so no other Python from storage runs. **`Workflow.load_module` takes neither shim that
+  `parse_stored_text` takes.** A module that is missing
   (`StoredModuleNotFoundError`), that has another hash (`StoredModuleChangedError`) or that
   is not the exact generated text (`NotGeneratedCodeError`) fails the run with a
   `WorkflowRunRecord.note`, and runs no step. **Any other error before the first step fails
@@ -617,7 +618,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   replay. The recorder gets a function that runs the step and writes its output with
   `StepOutputs.write_output`, and records what that answers: the JSON record, never the
   output. When the step ran in this attempt, the engine passes on the output itself; on a
-  replay it reads the record back with `StepOutputs.load_output`, and writes nothing.
+  replay it reads the record back with `StepOutputs.load_output`, and writes nothing. Either
+  way a numpy number of a step that declares `float` or `int` comes as Python's own
+  (`StepOutputs.normalise_output`), so a division by zero in a condition raises.
   `DbosStepRecorder` passes `StepOptions(name=<step key>)`, so a replay that meets another
   step at a recorded place raises. **DBOS pickles a RECORD step's error,** and reads it back
   on a replay, so an error that pickle cannot carry there and back reaches the recorder as a
@@ -735,6 +738,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   the run's `solve_params` for the network's framework (decision 32 of the design). The run
   keys them by the registered framework name, because a stored network can spell it in
   another case (`pypsa` for `PyPSA`).
+- **A test of a name or a shape in an expression at `add_step` imports its framework
+  package,** such as `tz_ps_pypsa`. Discovery is off in the test process, so without the
+  import the order of the tests decides if the check reads more than the syntax.
 - **A step whose output is a `FeasibilityReport` with `is_feasible` False is `infeasible`,**
   and its `StepRecord.detail` holds the reason. `SolveResult` is the one such output.
 - **A change is a plain value of a step argument, and a `NetworkRef` is a plain value.**
@@ -1264,6 +1270,11 @@ above and stand as they are.
 - **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
   `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
   part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
+- **`LoopPass.previous` keeps its name, and so do `Not`, `All` and `Any` of
+  `tz_ps_workflow.three_valued`.** A generated module calls them in a loop test, as in
+  `previous_wind_mw = current_pass.previous("wind-mw")` and `if Not(change < tolerance):`,
+  so the test reads as the fluent test that it came from.
+  `tests/test_function_verbs.py` names each in `_EXCEPTIONS`.
 - **`bind_arguments` keeps its name.** It gives each argument of a step call under the name
   of its parameter, as `inspect.Signature.bind` does. But each entry of a `**` parameter
   comes under its own name. Decision 21 of

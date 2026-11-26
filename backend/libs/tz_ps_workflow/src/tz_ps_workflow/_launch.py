@@ -33,6 +33,7 @@ from tz_ps_workflow._run_values import (
     serialize_run_values,
 )
 from tz_ps_workflow._step_outputs import StepOutputs
+from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
 from tz_ps_workflow.errors import TypeMismatchError
@@ -95,7 +96,8 @@ def run_workflow(
         raise
     outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
     contents = RunContents(graph, values, run_params, outputs)
-    return WorkflowRun(run_id, store, lambda: contents, ended)
+    previews = StepPreviews(run_id, get_object_store())
+    return WorkflowRun(run_id, store, previews, lambda: contents, ended)
 
 
 def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
@@ -112,7 +114,10 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     get_runner()
     store = get_workflow_run_store()
     store.get(run_id)
-    return WorkflowRun(run_id, store, lambda: _load_contents(store, run_id), find_run_end(run_id))
+    previews = StepPreviews(run_id, get_object_store())
+    return WorkflowRun(
+        run_id, store, previews, lambda: _load_contents(store, run_id), find_run_end(run_id)
+    )
 
 
 def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
