@@ -9,7 +9,9 @@ import pytest
 from tz_ps_datawarehouse import CorruptRecordError
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_workflow_code_path,
     build_workflow_record_path,
+    build_workflow_version_code_path,
     encode_project_segment,
     encode_segment,
 )
@@ -21,6 +23,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_w
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (
     GitJsonWorkflowWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+    JsonWorkflowWarehouse,
 )
 from tz_ps_models import ProjectModel, WorkflowKey, WorkflowSave, hash_workflow_code
 
@@ -137,3 +142,34 @@ def test_an_add_whose_document_write_fails_leaves_no_ref_to_block_a_retry(
     assert _git.find_ref_sha(tmp_path, ref) is None
     retried = workflows.add(_build_save())
     assert retried.version.version_number == 1
+
+
+def test_a_commit_refuses_a_module_on_disk_that_no_longer_hashes_to_its_name(
+    tmp_path: Path, workflows: GitJsonWorkflowWarehouse
+) -> None:
+    """A first commit under a key reads every version's module from the directory, so
+    without the check it would carry an altered module under the hash of the original.
+    """
+    # Arrange: two versions written with no ref, so the commit has no parent to take
+    # blobs from and reads both modules from the disk.
+    without_git = JsonWorkflowWarehouse(tmp_path, lambda project: True)
+    first = without_git.add(_build_save())
+    without_git.save(
+        _build_save(code=_SECOND_CODE, title="Second"), expected_version_id=first.version.version_id
+    )
+    altered = build_workflow_version_code_path(tmp_path, *_KEY, first.version.code_hash)
+    altered.write_text("# altered\nTARGET = 9\n", encoding="utf-8")
+    current = build_workflow_code_path(tmp_path, *_KEY).read_text(encoding="utf-8")
+
+    # Act and assert
+    with pytest.raises(CorruptRecordError):
+        workflows.save(
+            _build_save(code="# third\n", title="Third"),
+            expected_version_id=without_git.get(_KEY).version.version_id,
+        )
+
+    ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(_KEY.project), encode_segment(_KEY.name)
+    )
+    assert _git.find_ref_sha(tmp_path, ref) is None
+    assert build_workflow_code_path(tmp_path, *_KEY).read_text(encoding="utf-8") == current
