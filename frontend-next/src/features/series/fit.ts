@@ -1112,11 +1112,13 @@ function minute(at: number): string {
 	return `${day(at)} ${time}`;
 }
 
-function listed(items: readonly string[]): string {
-	const named = items.slice(0, 3);
+function listed<T>(items: readonly T[], show: (item: T) => string): string {
+	const named = items.slice(0, 3).map(show);
 	const list = andList(named);
 	const more = i18n.number(items.length - named.length);
-	return items.length > named.length ? t(i18n)`${list} and ${more} more` : list;
+	return items.length > named.length
+		? t({ message: `${list} and ${more} more`, context: "a list cut short" })
+		: list;
 }
 
 export function resolution(step: number): string {
@@ -1208,6 +1210,8 @@ export function isExactFit(fit: Fit, column: FittedColumn): boolean {
 	);
 }
 
+const inYear = (year: number) => i18n.number(year, { useGrouping: false });
+
 /**
  * The fit's notes in plain sentences, in the order the dialog shows them. With a
  * `column` they include what its own gaps and ends needed; without one, only what holds
@@ -1233,11 +1237,14 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			);
 		}
 		if (file.zones.length > 0) {
-			const zones = listed(file.zones.map((zone) => `UTC${zone}`));
+			const zones = listed(file.zones, (zone) => `UTC${zone}`);
 			notes.push(t(i18n)`Times are converted from ${zones}.`);
 		}
 		if (file.yearsDiffer && choices.years === "calendar") {
-			const [fileYear, axisYear] = [file.fileYear, file.axisYear];
+			const [fileYear, axisYear] = [
+				inYear(file.fileYear),
+				inYear(file.axisYear),
+			];
 			notes.push(
 				say(
 					t(
@@ -1262,7 +1269,8 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 				),
 			);
 		}
-		for (const year of file.fromFebruary28) {
+		for (const leap of file.fromFebruary28) {
+			const year = inYear(leap);
 			notes.push(
 				say(
 					t(i18n)`29 Feb ${year} takes the file's 28 February values.`,
@@ -1272,8 +1280,9 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 				),
 			);
 		}
-		for (const year of file.leftOutLeapDays) {
-			const shifted = year - file.fileYear + file.axisYear;
+		for (const leap of file.leftOutLeapDays) {
+			const year = inYear(leap);
+			const shifted = inYear(leap - file.fileYear + file.axisYear);
 			notes.push(
 				say(
 					t(
@@ -1298,15 +1307,15 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			);
 		}
 		if (file.missing.length > 0) {
-			const times = listed(file.missing.map(minute));
+			const times = listed(file.missing, minute);
 			notes.push(
 				say(
 					plural(missing, {
-						one: `${times} is missing from the file, so it is filled the same way.`,
+						1: `${times} is missing from the file, so it is filled the same way.`,
 						other: `${times} are missing from the file, so they are filled the same way.`,
 					}),
 					plural(missing, {
-						one: `${times} is missing from the source network, so it is filled the same way.`,
+						1: `${times} is missing from the source network, so it is filled the same way.`,
 						other: `${times} are missing from the source network, so they are filled the same way.`,
 					}),
 				),
@@ -1352,11 +1361,13 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			notes.push(
 				say(
 					plural(held, {
-						one: `The file starts at ${start}, so the first timestep holds its first value.`,
+						1: `The file starts at ${start}, so the first timestep holds its first value.`,
+						one: `The file starts at ${start}, so the first # timestep holds its first value.`,
 						other: `The file starts at ${start}, so the first # timesteps hold its first value.`,
 					}),
 					plural(held, {
-						one: `The source network starts at ${start}, so the first timestep holds its first value.`,
+						1: `The source network starts at ${start}, so the first timestep holds its first value.`,
+						one: `The source network starts at ${start}, so the first # timestep holds its first value.`,
 						other: `The source network starts at ${start}, so the first # timesteps hold its first value.`,
 					}),
 				),
@@ -1367,11 +1378,13 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			notes.push(
 				say(
 					plural(held, {
-						one: `The file ends at ${end}, so the last timestep holds its last value.`,
+						1: `The file ends at ${end}, so the last timestep holds its last value.`,
+						one: `The file ends at ${end}, so the last # timestep holds its last value.`,
 						other: `The file ends at ${end}, so the last # timesteps hold its last value.`,
 					}),
 					plural(held, {
-						one: `The source network ends at ${end}, so the last timestep holds its last value.`,
+						1: `The source network ends at ${end}, so the last timestep holds its last value.`,
+						one: `The source network ends at ${end}, so the last # timestep holds its last value.`,
 						other: `The source network ends at ${end}, so the last # timesteps hold its last value.`,
 					}),
 				),
@@ -1389,11 +1402,11 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			);
 		}
 		if (file.repeated.length > 0) {
-			const repeated = listed(file.repeated);
+			const repeated = listed(file.repeated, String);
 			const repeatedCount = file.repeated.length;
 			notes.push(
 				plural(repeatedCount, {
-					one: `${repeated} appears twice, so the first value is kept.`,
+					1: `${repeated} appears twice, so the first value is kept.`,
 					other: `${repeated} appear twice, so the first value is kept.`,
 				}),
 			);

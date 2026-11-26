@@ -1,5 +1,6 @@
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { i18n } from "@/i18n";
 import { parseCsv } from "@/lib/csv";
 import {
 	axisSpan,
@@ -923,7 +924,11 @@ function fitOf(text: string, axis: string[], choices = HOLD) {
 	if ("problem" in fit) {
 		return fit;
 	}
-	return { fit, notes: fitSummary(fit, fit.columns[0] as never) };
+	const column = fit.columns[0];
+	if (column === undefined || "problem" in column) {
+		throw new Error("no column fitted");
+	}
+	return { fit, notes: fitSummary(fit, column) };
 }
 
 describe("a fit described in words", () => {
@@ -1054,8 +1059,35 @@ describe("a fit described in words", () => {
 
 		// Assert
 		if ("problem" in fit) throw new Error(fit.problem);
-		expect(fitSummary(fit, fit.columns[0] as never)).toContain(
+		const column = fit.columns[0];
+		if (column === undefined || "problem" in column) {
+			throw new Error("no column fitted");
+		}
+		expect(fitSummary(fit, column)).toContain(
 			"1 time of the source network falls outside the network's timesteps, so it is left out.",
 		);
+	});
+
+	test("a gap of thousands of missing times formats only the few it names", () => {
+		// Arrange
+		const times = [
+			...hours("2030-01-01T00:00", 20),
+			...hours("2031-03-04T00:00", 20),
+		];
+		const read = fitOf(
+			csv(times.map((time) => [time, "1"])),
+			hours("2030-01-01T00:00", 20),
+		);
+		if ("problem" in read) throw new Error(read.problem);
+		const column = read.fit.columns[0];
+		if (column === undefined || "problem" in column) throw new Error("none");
+		const formatted = vi.spyOn(i18n, "date");
+
+		// Act
+		const notes = fitSummary(read.fit, column);
+
+		// Assert
+		expect(notes.join(" ")).toContain("more are missing");
+		expect(formatted.mock.calls.length).toBeLessThan(40);
 	});
 });

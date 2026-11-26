@@ -459,6 +459,7 @@ msgid "{attribute} of the {step} of {subject}"
 msgstr "{attribute} of the {step} of {subject}"
 
 #: src/features/series/list.ts
+msgctxt "list separator"
 msgid "{before}, {after}"
 msgstr "{before}, {after}"
 
@@ -918,20 +919,20 @@ msgid "{head} and {last}"
 msgstr "{head} and {last}"
 
 #: src/features/series/fit.ts
-msgid "{held, plural, one {The file ends at {end}, so the last timestep holds its last value.} other {The file ends at {end}, so the last # timesteps hold its last value.}}"
-msgstr "{held, plural, one {The file ends at {end}, so the last timestep holds its last value.} other {The file ends at {end}, so the last # timesteps hold its last value.}}"
+msgid "{held, plural, =1 {The file ends at {end}, so the last timestep holds its last value.} one {The file ends at {end}, so the last # timestep holds its last value.} other {The file ends at {end}, so the last # timesteps hold its last value.}}"
+msgstr "{held, plural, =1 {The file ends at {end}, so the last timestep holds its last value.} one {The file ends at {end}, so the last # timestep holds its last value.} other {The file ends at {end}, so the last # timesteps hold its last value.}}"
 
 #: src/features/series/fit.ts
-msgid "{held, plural, one {The file starts at {start}, so the first timestep holds its first value.} other {The file starts at {start}, so the first # timesteps hold its first value.}}"
-msgstr "{held, plural, one {The file starts at {start}, so the first timestep holds its first value.} other {The file starts at {start}, so the first # timesteps hold its first value.}}"
+msgid "{held, plural, =1 {The file starts at {start}, so the first timestep holds its first value.} one {The file starts at {start}, so the first # timestep holds its first value.} other {The file starts at {start}, so the first # timesteps hold its first value.}}"
+msgstr "{held, plural, =1 {The file starts at {start}, so the first timestep holds its first value.} one {The file starts at {start}, so the first # timestep holds its first value.} other {The file starts at {start}, so the first # timesteps hold its first value.}}"
 
 #: src/features/series/fit.ts
-msgid "{held, plural, one {The source network ends at {end}, so the last timestep holds its last value.} other {The source network ends at {end}, so the last # timesteps hold its last value.}}"
-msgstr "{held, plural, one {The source network ends at {end}, so the last timestep holds its last value.} other {The source network ends at {end}, so the last # timesteps hold its last value.}}"
+msgid "{held, plural, =1 {The source network ends at {end}, so the last timestep holds its last value.} one {The source network ends at {end}, so the last # timestep holds its last value.} other {The source network ends at {end}, so the last # timesteps hold its last value.}}"
+msgstr "{held, plural, =1 {The source network ends at {end}, so the last timestep holds its last value.} one {The source network ends at {end}, so the last # timestep holds its last value.} other {The source network ends at {end}, so the last # timesteps hold its last value.}}"
 
 #: src/features/series/fit.ts
-msgid "{held, plural, one {The source network starts at {start}, so the first timestep holds its first value.} other {The source network starts at {start}, so the first # timesteps hold its first value.}}"
-msgstr "{held, plural, one {The source network starts at {start}, so the first timestep holds its first value.} other {The source network starts at {start}, so the first # timesteps hold its first value.}}"
+msgid "{held, plural, =1 {The source network starts at {start}, so the first timestep holds its first value.} one {The source network starts at {start}, so the first # timestep holds its first value.} other {The source network starts at {start}, so the first # timesteps hold its first value.}}"
+msgstr "{held, plural, =1 {The source network starts at {start}, so the first timestep holds its first value.} one {The source network starts at {start}, so the first # timestep holds its first value.} other {The source network starts at {start}, so the first # timesteps hold its first value.}}"
 
 #: src/features/expressions/reading.ts
 msgid "{held} and {next}"
@@ -1040,6 +1041,7 @@ msgid "{length, plural, one {# value} other {# values}}"
 msgstr "{length, plural, one {# value} other {# values}}"
 
 #: src/features/series/fit.ts
+msgctxt "a list cut short"
 msgid "{list} and {more} more"
 msgstr "{list} and {more} more"
 
@@ -1091,12 +1093,12 @@ msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
 
 #: src/features/series/fit.ts
-msgid "{missing, plural, one {{times} is missing from the file, so it is filled the same way.} other {{times} are missing from the file, so they are filled the same way.}}"
-msgstr "{missing, plural, one {{times} is missing from the file, so it is filled the same way.} other {{times} are missing from the file, so they are filled the same way.}}"
+msgid "{missing, plural, =1 {{times} is missing from the file, so it is filled the same way.} other {{times} are missing from the file, so they are filled the same way.}}"
+msgstr "{missing, plural, =1 {{times} is missing from the file, so it is filled the same way.} other {{times} are missing from the file, so they are filled the same way.}}"
 
 #: src/features/series/fit.ts
-msgid "{missing, plural, one {{times} is missing from the source network, so it is filled the same way.} other {{times} are missing from the source network, so they are filled the same way.}}"
-msgstr "{missing, plural, one {{times} is missing from the source network, so it is filled the same way.} other {{times} are missing from the source network, so they are filled the same way.}}"
+msgid "{missing, plural, =1 {{times} is missing from the source network, so it is filled the same way.} other {{times} are missing from the source network, so they are filled the same way.}}"
+msgstr "{missing, plural, =1 {{times} is missing from the source network, so it is filled the same way.} other {{times} are missing from the source network, so they are filled the same way.}}"
 
 #: src/features/expressions/expression-reference.tsx
 msgid "{more, plural, one {{names} and # more} other {{names} and # more}}"
@@ -1290,11 +1292,15 @@ msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
 #: src/features/series/fit.ts
-msgid "{repeatedCount, plural, one {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
-msgstr "{repeatedCount, plural, one {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
+msgid "{repeatedCount, plural, =1 {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
+msgstr "{repeatedCount, plural, =1 {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
 
 #: src/features/expressions/use-local-check.ts
+msgid "{rest} and {last}"
+msgstr "{rest} and {last}"
+
 #: src/features/series/list.ts
+msgctxt "list ending"
 msgid "{rest} and {last}"
 msgstr "{rest} and {last}"
 
