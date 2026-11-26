@@ -208,6 +208,44 @@ async function settle() {
 	});
 }
 
+// jsdom lays nothing out and has no Web Animations or IntersectionObserver, which dnd-kit
+// reads: each card is 400px below the last.
+function stubDrag() {
+	const stubbed = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function (this: Element) {
+		const items = [...document.querySelectorAll("[data-chart-id]")];
+		const index = items.indexOf(this);
+		if (index >= 0) return new DOMRect(0, index * 400, 600, 380);
+		return stubbed.call(this);
+	};
+	document.getAnimations = () => [];
+	Element.prototype.animate = () =>
+		({ finished: Promise.resolve() }) as unknown as Animation;
+	vi.stubGlobal(
+		"IntersectionObserver",
+		class {
+			observe() {}
+			unobserve() {}
+			disconnect() {}
+		},
+	);
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = stubbed;
+		delete (document as Partial<Pick<Document, "getAnimations">>).getAnimations;
+		delete (Element.prototype as Partial<Element>).animate;
+	});
+}
+
+async function pickUp(title: string) {
+	const handle = within(await card(title)).getByRole("button", {
+		name: `Drag ${title}`,
+	});
+	// dnd-kit sets up its live region a frame after the cards mount.
+	await waitFor(() => expect(handle).toHaveAttribute("aria-describedby"));
+	act(() => handle.focus());
+	await userEvent.keyboard(" ");
+}
+
 // dnd-kit writes an announcement on the animation frame after the drag event.
 async function announced(text: string) {
 	await waitFor(async () => {
@@ -233,6 +271,7 @@ function card(title: string) {
 }
 
 beforeEach(() => {
+	useChartLists.setState(useChartLists.getInitialState(), true);
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -1190,11 +1229,8 @@ async function choose(title: string, action: string) {
 
 test("Add chart appends a blank full-width card, scrolls to it and asks for nothing", async () => {
 	// Arrange
-	const scrolled = vi.fn();
-	Element.prototype.scrollIntoView = scrolled;
-	onTestFinished(() => {
-		delete (Element.prototype as Partial<Element>).scrollIntoView;
-	});
+	const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+	onTestFinished(() => scrolled.mockRestore());
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
@@ -1217,11 +1253,8 @@ test("Add chart appends a blank full-width card, scrolls to it and asks for noth
 
 test("a new card opens Customise and scrolls once, not again when it remounts on a new version", async () => {
 	// Arrange
-	const scrolled = vi.fn();
-	Element.prototype.scrollIntoView = scrolled;
-	onTestFinished(() => {
-		delete (Element.prototype as Partial<Element>).scrollIntoView;
-	});
+	const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+	onTestFinished(() => scrolled.mockRestore());
 	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
@@ -1246,10 +1279,6 @@ test("a new card opens Customise and scrolls once, not again when it remounts on
 
 test("Add chart opens Customise on Component, and the blank card's Customise opens it again", async () => {
 	// Arrange
-	Element.prototype.scrollIntoView = () => {};
-	onTestFinished(() => {
-		delete (Element.prototype as Partial<Element>).scrollIntoView;
-	});
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
@@ -1452,6 +1481,22 @@ test("a network with no default charts offers Add chart and no Restore", async (
 	).toBeNull();
 });
 
+test("Restore is not offered while the list holds every default", async () => {
+	// Arrange
+	current = { ...current, component_counts: {} };
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Add chart" }),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("button", { name: "Restore default charts" }),
+	).toBeNull();
+});
+
 test("two half-width cards share a row only where the list itself is wide enough", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1466,53 +1511,18 @@ test("two half-width cards share a row only where the list itself is wide enough
 	expect(full.parentElement).toHaveClass("@3xl:col-span-2");
 });
 
-test("a card is moved by keyboard from its drag handle", async () => {
+test("a card is moved by keyboard from its drag handle, and each step is announced", async () => {
 	// Arrange
-	const stubbed = Element.prototype.getBoundingClientRect;
-	Element.prototype.getBoundingClientRect = function (this: Element) {
-		const items = [...document.querySelectorAll("[data-chart-id]")];
-		const index = items.indexOf(this);
-		if (index >= 0) return new DOMRect(0, index * 400, 600, 380);
-		return stubbed.call(this);
-	};
-	// jsdom has no Web Animations or IntersectionObserver, which dnd-kit reads.
-	document.getAnimations = () => [];
-	Element.prototype.getAnimations = () => [];
-	Element.prototype.animate = () =>
-		({ finished: Promise.resolve() }) as unknown as Animation;
-	onTestFinished(() => {
-		const animated: Partial<Pick<Document, "getAnimations">> = document;
-		delete animated.getAnimations;
-		const element: Partial<Element> = Element.prototype;
-		delete element.getAnimations;
-		delete element.animate;
-	});
-	vi.stubGlobal(
-		"IntersectionObserver",
-		class {
-			observe() {}
-			unobserve() {}
-			disconnect() {}
-		},
-	);
+	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
-	const handle = within(await card("Installed capacity by carrier")).getByRole(
-		"button",
-		{
-			name: "Drag Installed capacity by carrier",
-		},
-	);
 
 	// Act
-	// dnd-kit sets up its live region a frame after the cards mount.
-	await waitFor(() => expect(handle).toHaveAttribute("aria-describedby"));
-	act(() => handle.focus());
-	await userEvent.keyboard(" ");
+	await pickUp("Installed capacity by carrier");
 	await announced(
 		"Picked up Installed capacity by carrier, at position 1 of 5.",
 	);
 	await userEvent.keyboard("{ArrowDown}");
-	await settle();
+	await announced("Installed capacity by carrier is at position 2 of 5.");
 	await userEvent.keyboard(" ");
 	await announced("Installed capacity by carrier dropped at position 2 of 5.");
 
@@ -1529,6 +1539,48 @@ test("a card is moved by keyboard from its drag handle", async () => {
 			{ name: "Move up" },
 		),
 	).not.toHaveAttribute("aria-disabled");
+});
+
+test("Escape puts a dragged card back, and says where", async () => {
+	// Arrange
+	stubDrag();
+	await renderWithRouter({ initialLocation: PAGE });
+	await pickUp("Installed capacity by carrier");
+	await userEvent.keyboard("{ArrowDown}");
+	await announced("Installed capacity by carrier is at position 2 of 5.");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await announced(
+		"Installed capacity by carrier was put back at position 1 of 5.",
+	);
+	expect(titles()[0]).toBe("Installed capacity by carrier");
+});
+
+test("a drag after Add chart and after Remove announces the list as it is then", async () => {
+	// Arrange
+	stubDrag();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
+	await screen.findByRole("dialog", { name: "Customise" });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+	// Act
+	await pickUp("New chart");
+	await announced("Picked up New chart, at position 6 of 6.");
+	await userEvent.keyboard("{Escape}");
+	await choose("Capital cost by carrier", "Remove");
+	await choose("New chart", "Remove");
+	await pickUp("Installed capacity by carrier");
+
+	// Assert
+	await announced(
+		"Picked up Installed capacity by carrier, at position 1 of 4.",
+	);
 });
 
 test("the ⋯ menu has no accessibility violations", async () => {
