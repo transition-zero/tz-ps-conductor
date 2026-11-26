@@ -7,6 +7,7 @@ import {
 	ChartStoreContext,
 	createChartStore,
 	type PlotRect,
+	POSITION_LABEL_ROOM,
 } from "@/components/chart";
 import {
 	COUNT,
@@ -193,6 +194,111 @@ test("band and reference values past the last position are left out", () => {
 			.concat(bandOf(SAVED.colour) ?? [])
 			.some((path) => path.getAttribute("d")?.includes("NaN")),
 	).toBe(false);
+});
+
+test("values past the last group are left out of every panel's value axis", () => {
+	// Arrange
+	const past = { ...SAVED, band: undefined, values: [1, 2, 3, 900] };
+
+	// Act
+	renderLine({
+		positions: { kind: "groups", names: ["a", "b", "c"] },
+		entries: [past, { ...LOAD, band: undefined, values: [1, 2, 3] }],
+		facets: {
+			panels: [
+				{ title: "North", entries: [past] },
+				{
+					title: "South",
+					entries: [{ ...LOAD, band: undefined, values: [1, 2, 3] }],
+				},
+			],
+			total: 2,
+		},
+	});
+
+	// Assert
+	for (const name of ["Dispatch: North", "Dispatch: South"])
+		expect(
+			[...screen.getByRole("img", { name }).querySelectorAll("text")].map(
+				(text) => text.textContent,
+			),
+		).not.toContain("800");
+});
+
+test("a value past the last group is left out of a single panel's value axis", () => {
+	// Act
+	renderLine({
+		positions: { kind: "groups", names: ["a", "b", "c"] },
+		entries: [{ ...SAVED, values: [1, 2, 3, 900] }],
+	});
+
+	// Assert
+	expect(ticks()).not.toContain("800");
+});
+
+test("a stale hover in the store is cleared when the chart mounts, and stays cleared when positions grow", () => {
+	// Arrange
+	const store = createChartStore();
+	store.getState().hover(5);
+	const onHover = vi.fn<(position: number | null) => void>();
+	const chart = (positions: ChartProps["positions"]) => (
+		<ChartStoreContext value={store}>
+			<Chart
+				type="line"
+				title="Dispatch"
+				entries={[{ ...LOAD, band: undefined }]}
+				positions={positions}
+				unit="MW"
+				width={WIDTH}
+				height={HEIGHT}
+				onHover={onHover}
+			/>
+		</ChartStoreContext>
+	);
+	stubPlotRect(WIDTH, HEIGHT);
+
+	// Act
+	const { rerender } = render(
+		chart({ kind: "time", snapshots: HOURS.snapshots.slice(0, 2) }),
+	);
+
+	// Assert
+	expect(store.getState().hovered).toBeNull();
+
+	// Act
+	rerender(chart(HOURS));
+
+	// Assert
+	expect(store.getState().hovered).toBeNull();
+	expect(screen.getByRole("status")).toBeEmptyDOMElement();
+	expect(onHover).not.toHaveBeenCalledWith(5);
+});
+
+test("a long last label is cut on the axis, so the plot keeps all but the label room, and the readout gives it whole", async () => {
+	// Arrange
+	const long = "a label far longer than any the axis has room for at its end";
+	let rect: PlotRect | undefined;
+
+	// Act
+	renderLine({
+		positions: { kind: "groups", names: ["a", "b", long] },
+		entries: [{ ...SAVED, values: [1, 2, 3] }],
+		onPlot: (next) => {
+			rect = next;
+		},
+	});
+	plot().focus();
+	await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+
+	// Assert
+	expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeGreaterThanOrEqual(
+		WIDTH - POSITION_LABEL_ROOM,
+	);
+	expect(ticks()).not.toContain(long);
+	expect(ticks().some((tick) => tick?.endsWith("…"))).toBe(true);
+	expect(
+		within(screen.getByRole("status")).getByText(long),
+	).toBeInTheDocument();
 });
 
 test("a band follows the time window", () => {

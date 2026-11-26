@@ -14,20 +14,28 @@ export const finiteSum = (values: readonly number[]) =>
 
 /**
  * Stacked: from the lowest stack below zero to the highest above it; otherwise from the
- * lowest value to the highest, and, when `banded`, each band's ends and reference.
+ * lowest value to the highest, and, when `banded`, each band's ends and reference. Only
+ * the first `positions` count: past them nothing is drawn.
  * Undefined when every value is zero.
  */
 export function valueRange(
 	panels: readonly (readonly ChartEntry[])[],
-	{ stacked, banded = false }: { stacked: boolean; banded?: boolean },
+	{
+		stacked,
+		banded = false,
+		positions = Number.POSITIVE_INFINITY,
+	}: { stacked: boolean; banded?: boolean; positions?: number },
 ): readonly [number, number] | undefined {
 	let low = 0;
 	let high = 0;
 	for (const entries of panels) {
-		const count = Math.max(
-			0,
-			...entries.map((entry) =>
-				Math.max(entry.values.length, entry.negative.length),
+		const count = Math.min(
+			positions,
+			Math.max(
+				0,
+				...entries.map((entry) =>
+					Math.max(entry.values.length, entry.negative.length),
+				),
 			),
 		);
 		for (let position = 0; position < count; position++) {

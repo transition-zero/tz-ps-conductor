@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { formatValue } from "@/components/chart/format";
-import { entryId, useChartStore } from "@/components/chart/store";
+import { entryId } from "@/components/chart/store";
 import { timeLabel } from "@/components/chart/time";
 import type { ChartEntry, ChartPositions } from "@/components/chart/types";
 
@@ -19,7 +19,10 @@ export function ChartReadout({
 	total,
 	room,
 	announce = true,
+	hovered,
 }: {
+	/** The position under the pointer or chosen by key, within `positions`. */
+	hovered: number | null;
 	entries: readonly ChartEntry[];
 	positions: ChartPositions;
 	unit: string | null;
@@ -29,7 +32,6 @@ export function ChartReadout({
 	announce?: boolean;
 }) {
 	const { t, i18n } = useLingui();
-	const hovered = useChartStore((state) => state.hovered);
 	const title =
 		hovered === null
 			? undefined

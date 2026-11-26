@@ -2,6 +2,7 @@ export { Chart } from "@/components/chart/chart";
 export { entryColours } from "@/components/chart/colours";
 export { STACKED } from "@/components/chart/range";
 export { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
+export { POSITION_LABEL_ROOM } from "@/components/chart/renderer-tanstack-definitions";
 export {
 	type ChartState,
 	type ChartStore,

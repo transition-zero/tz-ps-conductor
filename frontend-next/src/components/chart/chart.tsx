@@ -205,10 +205,13 @@ function ChartLayout({
 		shownPositions.kind === "time"
 			? shownPositions.snapshots.length
 			: shownPositions.names.length;
-	// Positions replaced under the hover can leave it past the last one. The panels then
-	// clear their cursor, which clears the hover in the store.
+	// A hover past the last position, left by replaced positions or set on a shared store
+	// before this chart mounted, is cleared; until then nothing reads it.
 	const shownHovered =
 		hovered !== null && hovered < shownCount ? hovered : null;
+	useEffect(() => {
+		if (hovered !== null && shownHovered === null) hover(null);
+	}, [hovered, shownHovered, hover]);
 	const hoveredPosition = shownHovered === null ? null : start + shownHovered;
 	const reported = useRef<number | null>(null);
 	const latestOnHover = useRef(onHover);
@@ -257,7 +260,7 @@ function ChartLayout({
 			facets && shareY && !pie
 				? valueRange(
 						drawn.map((facet) => facet.entries),
-						{ stacked, banded: type === "line" },
+						{ stacked, banded: type === "line", positions: shownCount },
 					)
 				: undefined;
 		if (!range) return undefined;
@@ -278,7 +281,17 @@ function ChartLayout({
 						Math.min(MAX_TICKS, Math.floor(plot / TICK_SPACING)),
 					);
 		return roundTicks(range, count);
-	}, [facets, shareY, pie, drawn, stacked, type, plotWidth, facetHeight]);
+	}, [
+		facets,
+		shareY,
+		pie,
+		drawn,
+		stacked,
+		type,
+		plotWidth,
+		facetHeight,
+		shownCount,
+	]);
 	// Under one axis, bar panels leave the same room for their totals, so a value draws
 	// at one length in every panel.
 	const labelRoom = useMemo(() => {
@@ -347,6 +360,7 @@ function ChartLayout({
 		};
 		const readout = (
 			<ChartReadout
+				hovered={shownHovered}
 				entries={facet.entries}
 				positions={shownPositions}
 				unit={unit}

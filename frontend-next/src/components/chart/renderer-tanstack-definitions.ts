@@ -132,10 +132,17 @@ const DIMMED = [
 	{ when: { focus: "unmatched" }, style: { fillOpacity: DIMMED_OPACITY } },
 ] as const;
 
-function netRows({ entries }: PanelInput): Row[] {
+// Every row stops at the last position: a value past it has nowhere to draw, so it is
+// left out of the marks and the value axis alike.
+function netRows({ entries, labels }: PanelInput): Row[] {
 	return entries.flatMap((entry, index) =>
 		Array.from(
-			{ length: Math.max(entry.values.length, entry.negative.length) },
+			{
+				length: Math.min(
+					labels.length,
+					Math.max(entry.values.length, entry.negative.length),
+				),
+			},
 			(_, position) => ({
 				position,
 				entry: index,
@@ -261,6 +268,32 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 			format: (position: number) => input.labels[position] ?? "",
 		},
 		tickLabels: { opacity: 1 },
+	} as const;
+}
+
+/**
+ * The most a point scale's last label may reach past the plot, in pixels: a longer label is
+ * cut with an ellipsis, so the plot keeps the chart's width less this and the value axis.
+ */
+export const POSITION_LABEL_ROOM = 100;
+// A label centred on the plot's end reaches half its width past it.
+const POINT_LABEL_CHARACTERS = Math.floor(
+	(2 * POSITION_LABEL_ROOM) / LABEL_GLYPH_WIDTH,
+);
+
+function pointAxis(input: PanelInput) {
+	const axis = positionAxis(input);
+	return {
+		...axis,
+		ticks: {
+			...axis.ticks,
+			format: (position: number) => {
+				const label = input.labels[position] ?? "";
+				return label.length > POINT_LABEL_CHARACTERS
+					? `${label.slice(0, POINT_LABEL_CHARACTERS - 1)}…`
+					: label;
+			},
+		},
 	} as const;
 }
 
@@ -416,8 +449,6 @@ export function barDefinition(input: PanelInput) {
 }
 
 // No `value`, so the hover dots pass a band by.
-// A value past the last position has nowhere to draw, so it is left out of the marks and
-// the value axis alike.
 function bandRows({ entries, labels }: PanelInput) {
 	return entries.flatMap((entry, index) =>
 		(entry.band?.lower ?? [])
@@ -564,7 +595,7 @@ export function lineDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: positionAxis(input),
+				axis: pointAxis(input),
 			},
 			y: valueAxis(
 				input,
@@ -603,7 +634,7 @@ export function areaDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: positionAxis(input),
+				axis: pointAxis(input),
 			},
 			y: valueAxis(input),
 		},
@@ -640,7 +671,7 @@ export function stackedAreaDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: positionAxis(input),
+				axis: pointAxis(input),
 			},
 			y: valueAxis(input),
 		},
@@ -679,7 +710,7 @@ export function stackedLineDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: positionAxis(input),
+				axis: pointAxis(input),
 			},
 			y: valueAxis(input, extent),
 		},
