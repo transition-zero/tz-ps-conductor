@@ -166,6 +166,32 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
         logger.info("workflow run %r ended %s", run_id, status.value)
         return RecordResult.APPLIED
 
+    async def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        use = STATEMENTS.build_outputs_use(run_id, used_at)
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(use)).rowcount:
+                await _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        return RecordResult.APPLIED
+
+    async def list_runs_with_unused_outputs(
+        self, unused_since: datetime
+    ) -> list[WorkflowRunRecord]:
+        statement = STATEMENTS.build_unused_outputs_query(unused_since)
+        async with self._engine.connect() as connection:
+            rows = await connection.execute(statement)
+            runs = [parse_workflow_run_or_none(row) for row in rows]
+        return [run for run in runs if run is not None]
+
+    async def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        deletion = STATEMENTS.build_outputs_deletion(run_id, used_at)
+        async with self._engine.begin() as connection:
+            if not (await connection.execute(deletion)).rowcount:
+                await _get_run(connection, run_id)
+                return RecordResult.CONFLICT
+        logger.info("deleted the step outputs of workflow run %r", run_id)
+        return RecordResult.APPLIED
+
     async def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:

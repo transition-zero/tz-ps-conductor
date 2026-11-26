@@ -25,8 +25,13 @@ export function NameEditor({
 				return error === undefined ? { value: text.trim() } : { error };
 			}}
 			onCommit={(name) => {
-				if (name === own) retry();
-				else rename?.(row, name);
+				if (name === own) {
+					retry();
+					return undefined;
+				}
+				if (rename === undefined) return undefined;
+				rename(row, name);
+				return { landed: (each) => each.body.name === name, rowId: name };
 			}}
 			onKeep={retry}
 			close={close}
