@@ -710,6 +710,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _publish_committed(self, key: NetworkKey, save: _Save, committed: _Committed) -> None:
         """Call under ``self._mirror.hold(key)``."""
         project, name = _build_segments(key)
+        keeps_attachments = self._can_mirror_keep_its_attachments(key, save)
         with TemporaryDirectory() as scratch:
             mtime_ns = self._mirror.save_network_over_partitions(
                 key,
@@ -717,9 +718,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 committed.partitions,
                 created_at=self._reads.read_root_commit_date(committed.commit_sha),
                 authoring_import_id=save.authoring_import_id,
-                attachments_from=_git.extract_attachments(
-                    self._root, committed.commit_sha, Path(scratch)
-                ),
+                attachments_from=None
+                if keeps_attachments
+                else _git.extract_attachments(self._root, committed.commit_sha, Path(scratch)),
+                keeps_held_attachments=keeps_attachments,
                 run_values=save.run_values,
                 authoring_step=_find_step_the_mirror_keeps(save.authoring_step, save.parent_sha),
             )
@@ -732,21 +734,42 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         while it holds the parent: one a failed publish left behind holds other numbers,
         so it takes the whole commit instead."""
         project, name = _build_segments(key)
-        ref = _git.build_network_mirror_ref(project, name)
-        published = _git.find_mirror_publish(self._root, ref)
-        path = build_network_record_path_from_segments(self._root, project, name)
-        if (
-            published is None
-            or published.commit_sha != save.parent_sha
-            or not path.exists()
-            or path.stat().st_mtime_ns != published.mtime_ns
-        ):
+        if save.parent_sha is None or not self._is_mirror_at(key, save.parent_sha):
             self._publish_version(key, project, name, commit_sha)
             return
         mtime_ns = self._mirror.save_network_onto_held_partitions(
             key, save.document, keeps_run_values=save.keeps_parent_run_values
         )
-        _git.record_mirror_publish(self._root, ref, mtime_ns, commit_sha)
+        _git.record_mirror_publish(
+            self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
+        )
+
+    def _is_mirror_at(self, key: NetworkKey, commit_sha: str) -> bool:
+        """Whether the mirror record is the one published for ``commit_sha``, unwritten
+        since."""
+        project, name = _build_segments(key)
+        published = _git.find_mirror_publish(
+            self._root, _git.build_network_mirror_ref(project, name)
+        )
+        path = build_network_record_path_from_segments(self._root, project, name)
+        return (
+            published is not None
+            and published.commit_sha == commit_sha
+            and path.exists()
+            and path.stat().st_mtime_ns == published.mtime_ns
+        )
+
+    def _can_mirror_keep_its_attachments(self, key: NetworkKey, save: _Save) -> bool:
+        """Call under ``self._mirror.hold(key)``. True when the version holds its parent's
+        attachment blobs and the mirror holds the parent, so a publish reads none of their
+        bytes out of git. False with no attachments, which cost nothing to extract, so a
+        save without them reads no more refs."""
+        return (
+            bool(save.attachments)
+            and save.parent_sha is not None
+            and dict(save.attachments) == _git.list_attachment_blobs(self._root, save.parent_sha)
+            and self._is_mirror_at(key, save.parent_sha)
+        )
 
     def _read_refs_of(
         self, key: NetworkKey, *versions: VersionId | str | None, also: Sequence[str] = ()
@@ -1246,10 +1269,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> dict[str, str]:
         """A whole model's attachments are written; every other form carries the parent's
         blobs by their sha, reading none of their bytes."""
-        if isinstance(write_request.content, NetworkModel):
-            return self._write_attachment_blobs(
-                write_request.key, write_request.content, parent_sha
-            )
+        network = write_request.whole_network
+        if network is not None:
+            return self._write_attachment_blobs(write_request.key, network, parent_sha)
         return _git.list_attachment_blobs(self._root, parent_sha)
 
     def _write_attachment_blobs(
