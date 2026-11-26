@@ -70,12 +70,14 @@ def _(workflow_run_reads_context: WorkflowRunReadsContext, label: str) -> None:
     assert engine.discard_unused_outputs(used_at + _ONE_SECOND) == [run_id]
 
 
-@then(parsers.parse('the API answers {status:d} with the problem "{slug}"'))
-def _(lifecycle_context: LifecycleContext, status: int, slug: str) -> None:
-    assert lifecycle_context.response is not None
-    body = _body(lifecycle_context)
-    assert lifecycle_context.response.status_code == status, body
-    assert body["type"].endswith(f"/{slug}"), body
+@when("the cache deletes the outputs of the run")
+def _(workflow_run_context: WorkflowRunContext) -> None:
+    store = get_workflow_run_store()
+    run_id = _get_run(workflow_run_context).run_id
+    used_at = store.get(run_id).outputs_used_at
+    assert used_at is not None, "the run has not ended, so its outputs have no last use"
+    engine = WorkflowEngine(store, get_object_store())
+    assert engine.discard_unused_outputs(used_at + _ONE_SECOND) == [run_id]
 
 
 @when(parsers.parse('the preview of the step "{step_key}" of workflow run "{label}" is read'))

@@ -3,9 +3,17 @@ import { resolve } from "node:path";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
-import { createRef, useState } from "react";
+import {
+	createContext,
+	createRef,
+	useContext,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
-import { gridTestId } from "@/components/data-grid/testing";
+import { SHEET_SELECTION_COLUMN } from "@/components/data-grid/data-grid";
+import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { gridTheme } from "@/components/data-grid/theme";
 import { captureDownloads } from "@/test/download";
 import {
@@ -22,7 +30,9 @@ import {
 import {
 	DataGrid,
 	type DataGridColumn,
+	type DataGridColumnGroup,
 	type DataGridColumnOrGroup,
+	type DataGridEditorProps,
 	type DataGridHandle,
 	gridEdition,
 } from ".";
@@ -458,20 +468,13 @@ test("a set filter and grouping map to the edition the grid has", async () => {
 				: gridTestId.autoGroupCell("row-group-technology-wind"),
 		),
 	).toHaveTextContent("wind");
-	// The filter popup can re-render after it opens, so the input is queried again until
-	// the one in the page is found, not held from a first render. On a loaded CI runner
-	// the popup outlasts waitFor's 1s default.
-	await waitFor(
-		() =>
-			expect(
-				screen.getByTestId(
-					community
-						? gridTestId.textFilterInstanceInput(technologyFilter)
-						: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
-				),
-			).toBeInTheDocument(),
-		{ timeout: 5000 },
-	);
+	expect(
+		await screen.findByTestId(
+			community
+				? gridTestId.textFilterInstanceInput(technologyFilter)
+				: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
+		),
+	).toBeInTheDocument();
 });
 
 test("a numeric column with a class of its own stays right-aligned", async () => {
@@ -629,16 +632,310 @@ test("a column filter speaks the active locale, not AG Grid's English", async ()
 	);
 
 	// Assert
-	// AG Grid builds the filter popup asynchronously; on a loaded CI runner it outlasts
-	// findBy's 1s default.
 	const popup = await screen.findByTestId(
 		gridTestId.textFilterInstanceInput({ source: "column-filter" }),
-		{},
-		{ timeout: 5000 },
 	);
 	expect(popup).toHaveAttribute("placeholder", "Traduit");
 	expect(document.body).not.toHaveTextContent("Contains");
 });
+
+test("a one-row grid with a foot opens a filter outside its own box, where a second condition applies and Escape closes it", async () => {
+	// Arrange
+	const filter = { source: "column-filter" } as const;
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{ field: "name", headerName: "Name" },
+				{ field: "capacity", headerName: "Capacity", filter: "number" },
+			]}
+			rows={PLANTS.slice(0, 1)}
+			foot={<span>Foot</span>}
+		/>,
+	);
+	const button = await screen.findByTestId(
+		gridTestId.headerFilterButton("capacity"),
+	);
+	const values = () =>
+		screen.getAllByRole("spinbutton", { name: "Filter Value" });
+
+	// Act
+	await userEvent.click(button);
+	await userEvent.type(
+		await screen.findByTestId(gridTestId.numberFilterInstanceInput(filter)),
+		"100",
+	);
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("p1", "name"))).toBeNull(),
+	);
+	// AG Grid names neither of its AND / OR radios.
+	const [, or] = screen.getAllByTestId(
+		gridTestId.filterConditionRadioButton(filter, ""),
+	);
+	await userEvent.click(or as HTMLElement);
+	await waitFor(() => expect(values()).toHaveLength(2));
+	const second = values()[1] as HTMLElement;
+	await userEvent.type(second, "520");
+
+	// Assert
+	expect(
+		screen.getByRole("grid", { name: "Plants" }).closest("[data-grid]"),
+	).not.toContainElement(second);
+	expect(
+		await screen.findByTestId(gridTestId.cell("p1", "name")),
+	).toHaveTextContent("Alqueva");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(second).not.toBeInTheDocument());
+});
+
+test("a grid with a foot watches the header of the grid that returns after its empty state", async () => {
+	// Arrange
+	const observers: { watching: Set<Element> }[] = [];
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			watching = new Set<Element>();
+			constructor() {
+				observers.push(this);
+			}
+			observe(element: Element) {
+				this.watching.add(element);
+			}
+			unobserve(element: Element) {
+				this.watching.delete(element);
+			}
+			disconnect() {
+				this.watching.clear();
+			}
+		},
+	);
+	vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+		function (this: HTMLElement) {
+			return this.classList.contains("ag-header") ? 30 : 0;
+		},
+	);
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+	const grid = (rows: Plant[]) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={rows}
+			empty={<p>Loading</p>}
+			foot={<span>Foot</span>}
+		/>
+	);
+	const { rerender } = render(grid(PLANTS));
+	await screen.findByTestId(gridTestId.cell("p1", "name"));
+	rerender(grid([]));
+	await screen.findByText("Loading");
+
+	// Act
+	rerender(grid(PLANTS));
+	await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+	// Assert
+	await waitFor(() => {
+		const headers = observers
+			.flatMap(({ watching }) => [...watching])
+			.filter((element) => element.classList.contains("ag-header"));
+		expect(headers).toHaveLength(1);
+		expect(headers[0]).toBeInTheDocument();
+	});
+});
+
+function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
+	const edit = useContext(PlantEdit);
+	const input = useRef<HTMLInputElement>(null);
+	useLayoutEffect(() => {
+		input.current?.focus();
+	}, []);
+	return (
+		<input
+			ref={input}
+			aria-label={`Capacity of ${row.name}`}
+			defaultValue={row.capacity}
+			onKeyDown={(event) => {
+				if (event.key !== "Enter") return;
+				const capacity = Number(event.currentTarget.value);
+				if (capacity === row.capacity) {
+					close("down");
+					return;
+				}
+				edit(row.id, capacity);
+				close("down", { landed: (each) => each.capacity === capacity });
+			}}
+		/>
+	);
+}
+
+const PlantEdit = createContext<(id: string, capacity: number) => void>(
+	() => {},
+);
+
+// Plants sorted by an editable capacity, whose edits land only in `edits`.
+const sortedByCapacity =
+	(
+		edits: { id: string; capacity: number }[],
+		rowFilter?: (row: Plant) => boolean,
+	) =>
+	(rows: Plant[]) => (
+		<PlantEdit value={(id, capacity) => edits.push({ id, capacity })}>
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={[
+					{ field: "name", headerName: "Name" },
+					{
+						field: "capacity",
+						headerName: "Capacity",
+						editable: true,
+						editor: CapacityEditor,
+					},
+				]}
+				rows={rows}
+				rowFilter={rowFilter}
+				sort={{ colId: "capacity", direction: "asc" }}
+				sortOnClient
+			/>
+		</PlantEdit>
+	);
+
+const rowIndexOf = (id: string) =>
+	screen
+		.getByTestId(gridTestId.cell(id, "capacity"))
+		.closest("[role=row]")
+		?.getAttribute("aria-rowindex");
+
+test("Enter after an edit follows its row's re-sort though another row's update lands first", async () => {
+	// Arrange
+	const edits: { id: string; capacity: number }[] = [];
+	const grid = sortedByCapacity(edits);
+	const { rerender } = render(grid(PLANTS));
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+	);
+	const input = await screen.findByRole("textbox", {
+		name: "Capacity of Tarifa",
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "400{Enter}");
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
+	);
+	const renamed = PLANTS.map((plant) =>
+		plant.id === "p1" ? { ...plant, name: "Alqueva II" } : plant,
+	);
+
+	// Act
+	rerender(grid(renamed));
+	await screen.findByText("Alqueva II");
+	rerender(
+		grid(
+			renamed.map((plant) =>
+				plant.id === "p3" ? { ...plant, capacity: 400 } : plant,
+			),
+		),
+	);
+
+	// Assert
+	expect(edits).toEqual([{ id: "p3", capacity: 400 }]);
+	await waitFor(() =>
+		expect(
+			screen
+				.getByTestId(gridTestId.cell("p3", "capacity"))
+				.closest("[role=row]"),
+		).toHaveAttribute("aria-rowindex", "3"),
+	);
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
+	);
+});
+
+const aboveFifty = (plant: Plant) => plant.capacity > 50;
+
+test("Enter after an edit that filters its own row out leaves the focus on the row that was below it", async () => {
+	// Arrange
+	const edits: { id: string; capacity: number }[] = [];
+	const grid = sortedByCapacity(edits, aboveFifty);
+	const { rerender } = render(grid(PLANTS));
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+	);
+	const input = await screen.findByRole("textbox", {
+		name: "Capacity of Tarifa",
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "10{Enter}");
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
+	);
+
+	// Act
+	rerender(
+		grid(
+			PLANTS.map((plant) =>
+				plant.id === "p3" ? { ...plant, capacity: 10 } : plant,
+			),
+		),
+	);
+
+	// Assert
+	expect(edits).toEqual([{ id: "p3", capacity: 10 }]);
+	await waitFor(() =>
+		expect(screen.queryByText("Tarifa")).not.toBeInTheDocument(),
+	);
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
+	);
+});
+
+test.each([
+	["Enter that changed nothing", "{Enter}", []],
+	["Enter whose edit never lands", "{Backspace}{Backspace}400{Enter}", [400]],
+])(
+	"%s leaves the focus where it is when a later update re-sorts its row",
+	async (_, keys, written) => {
+		// Arrange
+		const edits: { id: string; capacity: number }[] = [];
+		const grid = sortedByCapacity(edits);
+		const { rerender } = render(grid(PLANTS));
+		await userEvent.dblClick(
+			await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+		);
+		await userEvent.type(
+			await screen.findByRole("textbox", { name: "Capacity of Tarifa" }),
+			keys,
+		);
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("p2", "capacity")),
+			).toHaveFocus(),
+		);
+
+		// Act
+		rerender(
+			grid(
+				PLANTS.map((plant) =>
+					plant.id === "p3" ? { ...plant, capacity: 600 } : plant,
+				),
+			),
+		);
+
+		// Assert
+		expect(edits.map((each) => each.capacity)).toEqual(written);
+		await waitFor(() => expect(rowIndexOf("p3")).toBe("4"));
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("p1", "capacity")),
+			).toHaveFocus(),
+		);
+	},
+);
 
 const SORT_COLUMNS: DataGridColumn<Plant>[] = [
 	{ field: "name", headerName: "Name", sortingOrder: ["asc", "desc", null] },
@@ -792,6 +1089,34 @@ test("ticked rows are reported, and the header box ticks every row on the page",
 	expect(lastTicked(onSelectionChange)).toEqual(["p1", "p2", "p3"]);
 });
 
+test("a ticked row's leading value cell is tinted though it is not pinned", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			look="sheet"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			onSelectionChange={vi.fn()}
+		/>,
+	);
+	await screen.findByText("Cestas");
+
+	// Act
+	await tick("p1");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p1", "name"))).toHaveClass(
+			"data-grid-ticked",
+		),
+	);
+	expect(screen.getByTestId(gridTestId.cell("p1", "capacity"))).not.toHaveClass(
+		"data-grid-ticked",
+	);
+});
+
 test("new rows clear the ticks, and so does deselectAll", async () => {
 	// Arrange
 	const onSelectionChange = vi.fn();
@@ -828,6 +1153,39 @@ test("new rows clear the ticks, and so does deselectAll", async () => {
 	expect(lastTicked(onSelectionChange)).toEqual(["p3"]);
 	act(() => grid.current?.deselectAll());
 	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
+});
+
+test("ticks the page holds survive new rows, and follow the page", async () => {
+	// Arrange
+	const grid = (rows: Plant[], selected: string[]) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={rows}
+			onSelectionChange={() => {}}
+			selected={selected}
+		/>
+	);
+	const box = (rowId: string) =>
+		screen.getByTestId(gridTestId.selectionColumnCheckbox(rowId));
+	// The same array throughout, so only the new rows can move the ticks.
+	const ticks = ["p1", "p2"];
+	const added = { id: "p4", name: "Dunes", technology: "solar", capacity: 40 };
+	const { rerender } = render(grid(PLANTS, ticks));
+	await screen.findByText("Cestas");
+	await waitFor(() => expect(box("p2")).toBeChecked());
+
+	// Act
+	rerender(grid([...PLANTS, added], ticks));
+
+	// Assert
+	await waitFor(() => expect(box("p4")).toBeInTheDocument());
+	expect(box("p1")).toBeChecked();
+	expect(box("p2")).toBeChecked();
+	expect(box("p4")).not.toBeChecked();
+	rerender(grid([...PLANTS, added], []));
+	await waitFor(() => expect(box("p1")).not.toBeChecked());
 });
 
 test("a header click and a new sort each clear the ticks", async () => {
@@ -886,19 +1244,255 @@ test("a click in the tick column beside the box does not open the row", async ()
 	expect(onRowOpen).not.toHaveBeenCalled();
 });
 
+test.each([true, false])(
+	"with cellRange %s, Shift+Arrow selects a range only when it is on",
+	async (cellRange) => {
+		// Arrange
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				cellRange={cellRange}
+			/>,
+		);
+		await userEvent.click(await screen.findByText("520"));
+
+		// Act
+		await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen
+					.getByTestId(gridTestId.cell("p2", "capacity"))
+					.classList.contains("data-grid-range"),
+			).toBe(cellRange),
+		);
+	},
+);
+
+test("a drag across cells of one row selects them without opening the row", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onRowOpen={onRowOpen}
+		/>,
+	);
+	await screen.findByTestId(gridTestId.cell("p2", "capacity"));
+
+	// Act
+	await userEvent.pointer([
+		{
+			keys: "[MouseLeft>]",
+			target: screen.getByTestId(gridTestId.cell("p2", "name")),
+		},
+		{ target: screen.getByTestId(gridTestId.cell("p2", "capacity")) },
+		{ keys: "[/MouseLeft]" },
+	]);
+
+	// Assert
+	expect(
+		screen
+			.getByTestId(gridTestId.cell("p2", "capacity"))
+			.classList.contains("data-grid-range"),
+	).toBe(true);
+	expect(onRowOpen).not.toHaveBeenCalled();
+
+	// Act
+	await userEvent.click(screen.getByTestId(gridTestId.cell("p3", "name")));
+
+	// Assert
+	expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]);
+});
+
+// jsdom has no layout: a viewport from 0 to 300 pixels down with a 40-pixel header.
+function placeViewport() {
+	const measure = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function () {
+		if (this.classList.contains("ag-grid-viewport")) {
+			return new DOMRect(0, 0, 400, 300);
+		}
+		return this.classList.contains("ag-header")
+			? new DOMRect(0, 0, 400, 40)
+			: measure.call(this);
+	};
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = measure;
+	});
+}
+
+const inRange = (rowId: string, colId: string) =>
+	screen
+		.getByTestId(gridTestId.cell(rowId, colId))
+		.classList.contains("data-grid-range");
+
+test("a drag held below the rows goes on down them", async () => {
+	// Arrange
+	placeViewport();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await screen.findByTestId(gridTestId.cell("p3", "name"));
+	fireEvent.mouseDown(screen.getByTestId(gridTestId.cell("p1", "name")), {
+		button: 0,
+		clientY: 50,
+	});
+
+	// Act
+	fireEvent.mouseMove(window, { buttons: 1, clientY: 310 });
+
+	// Assert
+	await waitFor(() => expect(inRange("p3", "name")).toBe(true));
+	expect(inRange("p2", "name")).toBe(true);
+	fireEvent.mouseUp(window);
+});
+
+test("a drag whose button was let go outside the window does not scroll on", async () => {
+	// Arrange
+	placeViewport();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await screen.findByTestId(gridTestId.cell("p3", "name"));
+	fireEvent.mouseDown(screen.getByTestId(gridTestId.cell("p1", "name")), {
+		button: 0,
+		clientY: 50,
+	});
+
+	// Act
+	fireEvent.mouseMove(window, { buttons: 0, clientY: 400 });
+
+	// Assert
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(inRange("p3", "name")).toBe(false);
+});
+
+test("Shift+click selects down a column whose id holds an apostrophe", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					colId: "A'Chruach",
+					headerName: "A'Chruach",
+					valueGetter: ({ data }) => data?.name,
+				},
+			]}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await screen.findByText("Tarifa");
+
+	// Act
+	await user.click(screen.getByText("Alqueva"));
+	await user.keyboard("{Shift>}");
+	await user.click(screen.getByText("Tarifa"));
+	await user.keyboard("{/Shift}");
+
+	// Assert
+	const tinted = (name: string) =>
+		screen
+			.getByText(name)
+			.closest(".ag-cell")
+			?.classList.contains("data-grid-range");
+	await waitFor(() => expect(tinted("Cestas")).toBe(true));
+	expect(tinted("Tarifa")).toBe(true);
+});
+
+test("Delete in a column with no value is left alone by the range", async () => {
+	// Arrange
+	const onCellRangeClear = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onCellRangeClear={onCellRangeClear}
+			onSelectionChange={() => {}}
+		/>,
+	);
+	await screen.findByText("Cestas");
+	const tick = (
+		await screen.findByTestId(gridTestId.selectionColumnCheckbox("p1"))
+	).closest("[col-id=ag-Grid-SelectionColumn]") as Element;
+	await userEvent.click(tick);
+
+	// Act
+	const unprevented = fireEvent.keyDown(document.activeElement as Element, {
+		key: "Delete",
+	});
+
+	// Assert
+	expect(unprevented).toBe(true);
+	expect(onCellRangeClear).not.toHaveBeenCalled();
+});
+
+test("Ctrl+A in a grid with no column that holds a value is left to the browser", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[{ colId: "open", headerName: "Open" }]}
+			rows={PLANTS}
+			cellRange
+			onSelectionChange={() => {}}
+		/>,
+	);
+	const open = await screen.findByTestId(gridTestId.cell("p1", "open"));
+	await userEvent.click(open);
+
+	// Act
+	const unprevented = fireEvent.keyDown(document.activeElement as Element, {
+		key: "a",
+		ctrlKey: true,
+	});
+
+	// Assert
+	expect(unprevented).toBe(true);
+});
+
 describe("a sheet", () => {
 	const downloads = captureDownloads();
 
+	const BASICS: DataGridColumnGroup<Plant> = {
+		groupId: "basics",
+		headerName: "Basics",
+		band: "var(--color-foreground)",
+		children: [
+			{ colId: "technology", field: "technology", headerName: "technology" },
+		],
+	};
+
 	const GROUPED: DataGridColumnOrGroup<Plant>[] = [
 		{ colId: "name", field: "name", headerName: "name" },
-		{
-			groupId: "basics",
-			headerName: "Basics",
-			band: "var(--color-foreground)",
-			children: [
-				{ colId: "technology", field: "technology", headerName: "technology" },
-			],
-		},
+		BASICS,
 		{
 			groupId: "capacity",
 			headerName: "Capacity",
@@ -908,14 +1502,13 @@ describe("a sheet", () => {
 					colId: "capacity",
 					field: "capacity",
 					headerName: "capacity",
-					headerUnit: "MW",
 					numeric: true,
 				},
 			],
 		},
 	];
 
-	test("draws a band over each group of columns and a column's unit beside its name", async () => {
+	test("draws a band over each group of columns", async () => {
 		// Act
 		render(
 			<DataGrid
@@ -931,9 +1524,31 @@ describe("a sheet", () => {
 		await screen.findByText("Cestas");
 		const capacity = screen.getByRole("columnheader", { name: "Capacity" });
 		expect(capacity.getAttribute("style")).toContain("var(--color-brand)");
-		expect(
-			await screen.findByRole("columnheader", { name: /^capacity/ }),
-		).toHaveTextContent("capacityMW");
+	});
+
+	test("an empty cell in the first group's band sits over the tick column", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[{ ...BASICS, band: "red" }]}
+				rows={PLANTS}
+				onSelectionChange={() => {}}
+			/>,
+		);
+
+		// Assert
+		await screen.findByText("solar");
+		const [over] = document.querySelectorAll<HTMLElement>(
+			".ag-header-row-group .ag-header-group-cell",
+		);
+		expect(over).toHaveTextContent("");
+		expect(over).toHaveAttribute("aria-colindex", "1");
+		expect(getComputedStyle(over as HTMLElement).boxShadow).toBe(
+			"rgb(255, 0, 0) 0px -3px inset",
+		);
 	});
 
 	test("the quick filter keeps the rows whose text holds it", async () => {
@@ -1365,4 +1980,473 @@ describe("a sheet", () => {
 		// Assert
 		await waitFor(() => expect(header.style.width).toBe(opened));
 	});
+});
+
+test("a paste with focus on a select in a cell is the select's own", async () => {
+	// Arrange
+	const onPaste = vi.fn();
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					field: "name",
+					headerName: "Name",
+					cellRenderer: () => (
+						<select aria-label="Status">
+							<option>Open</option>
+						</select>
+					),
+				},
+			]}
+			rows={PLANTS}
+			cellRange
+			onPaste={onPaste}
+		/>,
+	);
+	const [status] = await screen.findAllByRole("combobox", { name: "Status" });
+	if (status === undefined) throw new Error("No select");
+	await user.click(status);
+
+	// Act
+	await user.paste("1");
+
+	// Assert
+	expect(onPaste).not.toHaveBeenCalled();
+});
+
+test("a paste on a column that takes no range does nothing", async () => {
+	// Arrange
+	const onPaste = vi.fn();
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				...COLUMNS,
+				{ colId: "open", headerName: "Open", cellRenderer: () => "Open" },
+			]}
+			rows={PLANTS}
+			cellRange
+			onPaste={onPaste}
+		/>,
+	);
+	await user.click(await screen.findByTestId(gridTestId.cell("p1", "open")));
+
+	// Act
+	await user.paste("1\t2");
+
+	// Assert
+	expect(onPaste).not.toHaveBeenCalled();
+});
+
+test("the sheet's tick column stays pinned however narrow the window", () => {
+	// Assert
+	expect(SHEET_SELECTION_COLUMN).toMatchObject({
+		pinned: "left",
+		lockPinned: true,
+	});
+});
+
+test("a paste with focus on a column header writes nothing, though a cell was focused before", async () => {
+	// Arrange
+	const onPaste = vi.fn();
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onPaste={onPaste}
+		/>,
+	);
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+	const header = screen.getByRole("columnheader", { name: /^Capacity/ });
+	act(() => header.focus());
+
+	// Act
+	await user.paste("1");
+
+	// Assert
+	expect(onPaste).not.toHaveBeenCalled();
+});
+
+type PasteResult = {
+	cells: { rowId: string; colId: string }[];
+	wrote: boolean;
+};
+
+function renderPasteTarget(onPaste: () => PasteResult) {
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onPaste={onPaste}
+		/>,
+	);
+}
+
+test("a paste selects the cells the page reports written, not the cells it was laid over", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderPasteTarget(() => ({
+		cells: [{ rowId: "p1", colId: "capacity" }],
+		wrote: true,
+	}));
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+
+	// Act
+	await user.paste("1\n2");
+
+	// Assert
+	await waitFor(() => expect(inRange("p1", "capacity")).toBe(true));
+	expect(inRange("p2", "capacity")).toBe(false);
+});
+
+test("a paste the page reports wrote nothing ends the range it was laid over", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderPasteTarget(() => ({ cells: [], wrote: false }));
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(true));
+
+	// Act
+	await user.paste("1\n2");
+
+	// Assert
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(false));
+});
+
+test("a paste the page reports a very large number of cells written selects them", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderPasteTarget(() => ({
+		cells: Array.from({ length: 200_000 }, () => ({
+			rowId: "p1",
+			colId: "capacity",
+		})),
+		wrote: true,
+	}));
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p2", "capacity")),
+	);
+
+	// Act
+	await user.paste("1");
+
+	// Assert
+	await waitFor(() => expect(inRange("p1", "capacity")).toBe(true));
+});
+
+test("a paste that wrote nothing leaves no selection for a later model update to apply", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const onPaste = () => ({
+		cells: [{ rowId: "p1", colId: "capacity" }],
+		wrote: false,
+	});
+	const grid = (columns: DataGridColumn<Plant>[]) => (
+		<>
+			<button type="button">Undo</button>
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={columns}
+				rows={PLANTS}
+				cellRange
+				onPaste={onPaste}
+			/>
+		</>
+	);
+	const { rerender } = render(grid(COLUMNS));
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p2", "capacity")),
+	);
+	await user.paste("520");
+	const undo = screen.getByRole("button", { name: "Undo" });
+	act(() => undo.focus());
+
+	// Act
+	rerender(grid(COLUMNS.slice(0, 1).concat(COLUMNS.slice(1))));
+	rerender(
+		grid([{ field: "technology", headerName: "Technology" }, ...COLUMNS]),
+	);
+
+	// Assert
+	await screen.findByRole("columnheader", { name: /^Technology/ });
+	await act(async () => {});
+	expect(undo).toHaveFocus();
+});
+
+const ABSENT_ROW = { rowId: "p3", colId: "name" };
+
+function FocusHost({ onFocusCellUsed }: { onFocusCellUsed: () => void }) {
+	const [rows, setRows] = useState(PLANTS.slice(0, 2));
+	return (
+		<>
+			<button type="button" onClick={() => setRows(PLANTS)}>
+				Add Tarifa
+			</button>
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={rows}
+				focusCell={ABSENT_ROW}
+				onFocusCellUsed={onFocusCellUsed}
+			/>
+		</>
+	);
+}
+
+test("a focus target for a row the grid does not hold is let go, not kept for a later row of that name", async () => {
+	// Arrange
+	const onFocusCellUsed = vi.fn();
+	render(<FocusHost onFocusCellUsed={onFocusCellUsed} />);
+	await screen.findByText("Cestas");
+	await waitFor(() => expect(onFocusCellUsed).toHaveBeenCalledTimes(1));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add Tarifa" }));
+
+	// Assert
+	await screen.findByText("Tarifa");
+	expect(screen.getByTestId(gridTestId.cell("p3", "name"))).not.toHaveClass(
+		"ag-cell-focus",
+	);
+});
+
+const MANY: Plant[] = Array.from({ length: 40 }, (_, i) => ({
+	id: `p${i}`,
+	name: `Plant ${i}`,
+	technology: "solar",
+	capacity: i,
+}));
+
+test("scrollToRow scrolls to a row the grid holds, and to no other", async () => {
+	// Arrange
+	const scrolled = watchScroll();
+	const grid = createRef<DataGridHandle>();
+	const { rerender } = render(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={MANY}
+		/>,
+	);
+	await screen.findByText("Plant 0");
+
+	// Act
+	let found: boolean | undefined;
+	act(() => {
+		found = grid.current?.scrollToRow("p30");
+	});
+
+	// Assert
+	expect(found).toBe(true);
+	const far = scrolled.at(-1) ?? 0;
+	expect(far).toBeGreaterThan(0);
+
+	// Act
+	act(() => {
+		found = grid.current?.scrollToRow("q5");
+	});
+	rerender(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={MANY.map((plant) => ({ ...plant, id: `q${plant.capacity}` }))}
+		/>,
+	);
+
+	// Assert
+	expect(found).toBe(false);
+	await screen.findByText("Plant 5");
+	expect(scrolled.at(-1)).toBe(far);
+});
+
+test("scrollToRow finds no row a filter has hidden", async () => {
+	// Arrange
+	const grid = createRef<DataGridHandle>();
+	render(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[{ field: "name", headerName: "Name", filter: "text" }]}
+			rows={PLANTS}
+		/>,
+	);
+	await userEvent.click(
+		await screen.findByTestId(gridTestId.headerFilterButton("name")),
+	);
+	await userEvent.type(
+		await screen.findByTestId(
+			gridTestId.textFilterInstanceInput({ source: "column-filter" }),
+		),
+		"Tarifa",
+	);
+	await waitFor(() => expect(screen.queryByText("Alqueva")).toBeNull());
+
+	// Act
+	let hidden: boolean | undefined;
+	let shown: boolean | undefined;
+	act(() => {
+		hidden = grid.current?.scrollToRow("p1");
+		shown = grid.current?.scrollToRow("p3");
+	});
+
+	// Assert
+	expect(hidden).toBe(false);
+	expect(shown).toBe(true);
+});
+
+test("scrollTo scrolls once its row arrives, and says so", async () => {
+	// Arrange
+	const scrolled = watchScroll();
+	const onScrolledTo = vi.fn();
+	const { rerender } = render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[]}
+			empty={<p>Loading</p>}
+			scrollTo="p30"
+			onScrolledTo={onScrolledTo}
+		/>,
+	);
+
+	// Act
+	rerender(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={MANY}
+			empty={<p>Loading</p>}
+			scrollTo="p30"
+			onScrolledTo={onScrolledTo}
+		/>,
+	);
+
+	// Assert
+	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
+	expect(onScrolledTo).toHaveBeenCalled();
+});
+
+test("a compact grid draws shorter rows than the default", async () => {
+	// Arrange
+	const heightOf = async () =>
+		Number.parseFloat(
+			(await screen.findByTestId(gridTestId.rowNode("p1"))).style.height,
+		);
+	const { rerender } = render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+		/>,
+	);
+	const tall = await heightOf();
+
+	// Act
+	rerender(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			compact
+		/>,
+	);
+
+	// Assert
+	await waitFor(async () => expect(await heightOf()).toBeLessThan(tall));
+});
+
+test("the selected row reads as selected, follows selectRow, and holds when rows arrive", async () => {
+	// Arrange
+	const grid = createRef<DataGridHandle>();
+	const { rerender } = render(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			selectOnArrival="p2"
+		/>,
+	);
+	const rowOf = (id: string) => screen.findByTestId(gridTestId.rowNode(id));
+	await waitFor(async () =>
+		expect(await rowOf("p2")).toHaveAttribute("aria-selected", "true"),
+	);
+
+	// Act
+	act(() => grid.current?.selectRow("p3"));
+
+	// Assert
+	await waitFor(async () => {
+		expect(await rowOf("p3")).toHaveAttribute("aria-selected", "true");
+		expect(await rowOf("p2")).toHaveAttribute("aria-selected", "false");
+	});
+
+	// Act
+	rerender(
+		<DataGrid
+			ref={grid}
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={[...PLANTS].reverse()}
+			selectOnArrival="p1"
+		/>,
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await rowOf("p1")).toHaveAttribute("aria-selected", "true"),
+	);
+});
+
+test("scrollTo is not acknowledged until its row is there", async () => {
+	// Arrange
+	const onScrolledTo = vi.fn();
+
+	// Act
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			scrollTo="gone"
+			onScrolledTo={onScrolledTo}
+		/>,
+	);
+	await screen.findByText("Cestas");
+
+	// Assert
+	expect(onScrolledTo).not.toHaveBeenCalled();
 });

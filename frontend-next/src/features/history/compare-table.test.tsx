@@ -225,10 +225,10 @@ beforeEach(() => {
 	frameworkAt = {};
 	// As PyPSA's registry names them.
 	labels = {
-		links: { p_nom: "P Nom" },
+		links: { p_nom: "Capacity" },
 		generators: {
-			p_nom: "P Nom",
-			marginal_cost: "Marginal Cost",
+			p_nom: "Capacity",
+			marginal_cost: "Marginal cost",
 			carrier: "Carrier",
 			committable: "Committable",
 			efficiency: "Efficiency",
@@ -307,6 +307,7 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
 });
@@ -347,12 +348,12 @@ test("a hand-built response shaped as mockup 1 groups each changed type by attri
 	// Assert
 	const links = await group("Links");
 	expect(
-		links.getByRole("button", { name: /2 changes to P Nom p_nom/ }),
+		links.getByRole("button", { name: /2 changes to Capacity p_nom/ }),
 	).toHaveTextContent("2 changed");
 	const generators = await group("Generators");
 	expect(
 		generators.getByRole("button", {
-			name: /1 change to Marginal Cost marginal_cost/,
+			name: /1 change to Marginal cost marginal_cost/,
 		}),
 	).toHaveTextContent("1 changed");
 	expect(
@@ -377,21 +378,23 @@ test("an attribute opens to its components with Base, Compare and the Delta", as
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const rows = await open("2 changes to P Nom p_nom");
+	const rows = await open("2 changes to Capacity p_nom");
 
 	// Assert
 	expect(
-		table().getByRole("table", { name: "Links · P Nom p_nom" }),
+		table().getByRole("table", { name: "Links · Capacity p_nom" }),
 	).toBeVisible();
 	expect(
 		rows.getAllByRole("columnheader").map((header) => header.textContent),
 	).toEqual(["Component", "Base", "Compare", "Delta"]);
 	const first = row(rows, "Z1_4-Z1_2");
 	expect(
-		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom p_nom, Base: 1,200" }),
+		first.getByRole("link", { name: "Z1_4-Z1_2, Capacity p_nom, Base: 1,200" }),
 	).toBeVisible();
 	expect(
-		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom p_nom, Compare: 900" }),
+		first.getByRole("link", {
+			name: "Z1_4-Z1_2, Capacity p_nom, Compare: 900",
+		}),
 	).toBeVisible();
 	expect(first.getAllByRole("cell").map((cell) => cell.textContent)).toEqual([
 		"1,200",
@@ -399,7 +402,7 @@ test("an attribute opens to its components with Base, Compare and the Delta", as
 		"↓ −300",
 	]);
 	expect(rows.getAllByRole("rowheader")).toHaveLength(2);
-	expect(table().getByRole("button", { name: /P Nom/ })).toHaveAttribute(
+	expect(table().getByRole("button", { name: /Capacity/ })).toHaveAttribute(
 		"aria-expanded",
 		"true",
 	);
@@ -432,7 +435,7 @@ test("Delta shows ↑ or ↓ for two numbers, and nothing for text or an unset v
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const costs = await open("2 changes to Marginal Cost marginal_cost");
+	const costs = await open("2 changes to Marginal cost marginal_cost");
 	const carriers = await open("1 change to carrier");
 
 	// Assert
@@ -440,12 +443,12 @@ test("Delta shows ↑ or ↓ for two numbers, and nothing for text or an unset v
 	const gas = row(costs, "Gas");
 	expect(
 		gas.getByRole("link", {
-			name: "Gas, Marginal Cost marginal_cost, Base: default",
+			name: "Gas, Marginal cost marginal_cost, Base: default",
 		}),
 	).toBeVisible();
 	expect(
 		gas.getByRole("link", {
-			name: "Gas, Marginal Cost marginal_cost, Compare: 40",
+			name: "Gas, Marginal cost marginal_cost, Compare: 40",
 		}),
 	).toBeVisible();
 	expect(gas.queryByText(/[↑↓]/)).toBeNull();
@@ -507,7 +510,7 @@ test("Open table goes to the type at Compare's version, and a value to its own c
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
 	// Act
-	const rows = await open("2 changes to P Nom p_nom");
+	const rows = await open("2 changes to Capacity p_nom");
 
 	// Assert
 	expect(
@@ -518,13 +521,15 @@ test("Open table goes to the type at Compare's version, and a value to its own c
 	);
 	const first = row(rows, "Z1_4-Z1_2");
 	expect(
-		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom p_nom, Base: 1,200" }),
+		first.getByRole("link", { name: "Z1_4-Z1_2, Capacity p_nom, Base: 1,200" }),
 	).toHaveAttribute(
 		"href",
 		"/projects/gb/networks/zonal/versions/v4/components/links?only=Z1_4-Z1_2",
 	);
 	expect(
-		first.getByRole("link", { name: "Z1_4-Z1_2, P Nom p_nom, Compare: 900" }),
+		first.getByRole("link", {
+			name: "Z1_4-Z1_2, Capacity p_nom, Compare: 900",
+		}),
 	).toHaveAttribute(
 		"href",
 		"/projects/gb/networks/zonal/versions/v6/components/links?only=Z1_4-Z1_2",
@@ -953,7 +958,9 @@ test("a section table names its rows Field and has no Delta column, while a comp
 		"Compare takes the remaining width",
 	).toHaveLength(3);
 	const links = within(
-		(await group("Links")).getByRole("table", { name: "Links · P Nom p_nom" }),
+		(await group("Links")).getByRole("table", {
+			name: "Links · Capacity p_nom",
+		}),
 	);
 	expect(
 		links.getAllByRole("columnheader").map((each) => each.textContent),
@@ -1485,7 +1492,7 @@ test("a version gone since the list loaded says so, and Pick again clears both p
 test("an open attribute stays open while an uncached pair reads", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
-	await open("2 changes to P Nom p_nom");
+	await open("2 changes to Capacity p_nom");
 	let release = () => {};
 	comparison = () =>
 		new Promise((resolve) => {
@@ -1504,7 +1511,7 @@ test("an open attribute stays open while an uncached pair reads", async () => {
 
 	// Assert
 	expect(
-		await table().findByRole("button", { name: /2 changes to P Nom p_nom/ }),
+		await table().findByRole("button", { name: /2 changes to Capacity p_nom/ }),
 	).toHaveAttribute("aria-expanded", "true");
 });
 
@@ -1542,8 +1549,8 @@ test("one component with several changed fields counts each, in the registry's f
 	expect(
 		generators.getAllByRole("button").map((button) => button.textContent),
 	).toEqual([
-		"1 change to P Nom p_nom 1 changed",
-		"2 changes to Marginal Cost marginal_cost 2 changed",
+		"1 change to Capacity p_nom 1 changed",
+		"2 changes to Marginal cost marginal_cost 2 changed",
 	]);
 	expect(table().getByText("3 changes")).toBeVisible();
 });
@@ -1649,12 +1656,16 @@ test("values read as the registry describes them: curves, lists, true and false,
 	expect(await cells("1 change to bus")).toEqual(['["Z1","Z2"]', '["Z1"]', ""]);
 	expect(await cells("1 change to p_set")).toEqual(['{"a":1}', '{"a":2}', ""]);
 	expect(await cells("1 change to committable")).toEqual(["false", "true", ""]);
-	expect(await cells("1 change to Marginal Cost marginal_cost")).toEqual([
+	expect(await cells("1 change to Marginal cost marginal_cost")).toEqual([
 		"1",
 		"1.0000001",
 		"↑ +0.0000001",
 	]);
-	expect(await cells("1 change to P Nom p_nom")).toEqual(["(empty)", "5", ""]);
+	expect(await cells("1 change to Capacity p_nom")).toEqual([
+		"(empty)",
+		"5",
+		"",
+	]);
 });
 
 test("while the framework's types are read, the card stays busy and draws no body", async () => {
@@ -1858,7 +1869,7 @@ test("each changed type takes its labels from the framework that declares it, an
 	frameworks = { pypsa: PYPSA, calliope: CALLIOPE };
 	frameworkAt = { v4: "pypsa", v6: "calliope" };
 	labels = {
-		generators: { marginal_cost: "Marginal Cost" },
+		generators: { marginal_cost: "Marginal cost" },
 		techs: { cost_storage_cap: "Storage cap cost" },
 	};
 	const one = (field: string) => ({
@@ -1887,7 +1898,7 @@ test("each changed type takes its labels from the framework that declares it, an
 	).toEqual(["Techs", "Generators", "Shapes"]);
 	expect(
 		(await group("Generators")).getByRole("button", {
-			name: "1 change to Marginal Cost marginal_cost",
+			name: "1 change to Marginal cost marginal_cost",
 		}),
 	).toBeVisible();
 	expect(

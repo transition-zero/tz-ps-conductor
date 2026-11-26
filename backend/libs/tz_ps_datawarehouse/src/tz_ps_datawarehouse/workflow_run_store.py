@@ -27,15 +27,28 @@ class WorkflowRunFilter(BaseModel):
     is_latest_of_each_workflow: bool = False
 
 
+class SavedProjectSpan(BaseModel):
+    """The saves that a run of ``project`` wrote at or after ``saved_from`` and before
+    ``saved_before``. A bound left None is open."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    project: str
+    saved_from: datetime | None = None
+    saved_before: datetime | None = None
+
+
 class SavedStepOutputFilter(BaseModel):
     """Each field given narrows the saves to those that match it; a field left None narrows
-    nothing."""
+    nothing. ``spans`` keeps the saves inside any one of them, so an empty tuple keeps none;
+    it names the project of the run, as ``project`` does, under each name a rename gave it."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     workflow_run_id: str | None = None
     project: str | None = None
     workflow_name: str | None = None
+    spans: tuple[SavedProjectSpan, ...] | None = None
 
 
 class WorkflowRunStore(Protocol):
@@ -96,8 +109,8 @@ class WorkflowRunStore(Protocol):
         self, run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
     ) -> RecordResult:
         """Ends a live run that ``held_by`` still runs. A process that another took the run from
-        gets CONFLICT. No recorded end is ever replaced. ``note`` says why a run failed before
-        any step could. Raises ValueError when ``status`` is not an end, and NulCharacterError
+        gets CONFLICT. No recorded end is ever replaced. ``note`` says why a run failed where no
+        step's row says it. Raises ValueError when ``status`` is not an end, and NulCharacterError
         when ``note`` holds the NUL character, writing nothing either way."""
         ...
 

@@ -53,13 +53,13 @@ export function ExportMenu({
 								})
 							: plural(total, { one: "All # row", other: "All # rows" })}
 					</DropdownMenuLabel>
-					<DropdownMenuItem onClick={() => onExport(false)}>
+					<DropdownMenuItem disabled={disabled} onClick={() => onExport(false)}>
 						{t`CSV (shown columns)`}
 						<DropdownMenuShortcut className="tracking-normal tabular-nums">
 							{i18n.number(shownColumns)}
 						</DropdownMenuShortcut>
 					</DropdownMenuItem>
-					<DropdownMenuItem onClick={() => onExport(true)}>
+					<DropdownMenuItem disabled={disabled} onClick={() => onExport(true)}>
 						{t`CSV (all columns)`}
 						<DropdownMenuShortcut className="tracking-normal tabular-nums">
 							{i18n.number(allColumns)}

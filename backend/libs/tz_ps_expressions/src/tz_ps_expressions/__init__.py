@@ -26,6 +26,7 @@ from tz_ps_expressions._tree import (
     Operator,
     ParsedConstraint,
     Sense,
+    iterate_calls,
     iterate_references,
 )
 from tz_ps_expressions.errors import (
@@ -46,6 +47,7 @@ from tz_ps_expressions.measures import (
 )
 from tz_ps_expressions.problems import (
     list_constraint_problems,
+    list_derived_form_problems,
     list_derived_syntax_problems,
     list_derived_value_problems,
     list_form_problems,
@@ -89,8 +91,10 @@ __all__ = [
     "build_derived_shape",
     "calculate_derived_value",
     "is_one_name",
+    "iterate_calls",
     "iterate_references",
     "list_constraint_problems",
+    "list_derived_form_problems",
     "list_derived_syntax_problems",
     "list_derived_value_problems",
     "list_form_problems",

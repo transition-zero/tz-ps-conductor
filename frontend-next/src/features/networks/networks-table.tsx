@@ -11,6 +11,7 @@ import {
 	type DataGridHandle,
 	type DataGridSort,
 } from "@/components/data-grid";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
 import { QuickLook } from "@/features/networks/quick-look";
@@ -23,7 +24,7 @@ import { Skeleton } from "@/ui/skeleton";
 
 type Cell<TValue = unknown> = DataGridCellProps<NetworkSummary, TValue>;
 
-const PLAIN = { sortable: false, resizable: false, suppressMovable: true };
+const PLAIN = { sortable: false, suppressMovable: true };
 type Cycle = Pick<DataGridColumn<NetworkSummary>, "sortingOrder">;
 const SORTS: Cycle = { sortingOrder: ["asc", "desc", null] };
 const FIRST_DOWN: Cycle = { sortingOrder: ["desc", "asc", null] };
@@ -41,13 +42,16 @@ function NameCell({ data, onQuickLook }: QuickLookCell) {
 	if (!data) return null;
 	return (
 		<div className="flex min-w-0 items-center gap-2.5">
-			<Link
-				to="/projects/$project/networks/$name"
-				params={{ project: data.project, name: data.name }}
-				className="truncate font-medium hover:underline"
-			>
-				{data.name}
-			</Link>
+			<OverflowTooltip
+				text={data.name}
+				render={
+					<Link
+						to="/projects/$project/networks/$name"
+						params={{ project: data.project, name: data.name }}
+						className="truncate font-medium hover:underline"
+					/>
+				}
+			/>
 			<Button
 				variant="ghost"
 				size="icon-xs"
@@ -150,7 +154,7 @@ export function NetworksTable({
 			colId: type,
 			headerName,
 			numeric: true,
-			width,
+			initialWidth: width,
 			minWidth: width,
 			valueGetter: ({ data }: { data?: NetworkSummary }) =>
 				data?.component_counts[type] ?? 0,
@@ -163,7 +167,8 @@ export function NetworksTable({
 				...SORTS,
 				field: "name",
 				headerName: t`Name`,
-				flex: 1,
+				initialFlex: 1,
+				minWidth: 180,
 				comparator: byName,
 				cellRenderer: (props: Cell) => (
 					<NameCell {...props} onQuickLook={onQuickLook} />
@@ -175,7 +180,7 @@ export function NetworksTable({
 				...SORTS,
 				field: "project",
 				headerName: t`Project`,
-				width: 236,
+				initialWidth: 236,
 				hide: !showProject,
 				cellRenderer: ProjectCell,
 			},
@@ -188,7 +193,7 @@ export function NetworksTable({
 				field: "snapshot_count",
 				headerName: t`Snapshots`,
 				numeric: true,
-				width: 116,
+				initialWidth: 116,
 				valueFormatter: ({ value }) => i18n.number(value),
 			},
 			{
@@ -196,7 +201,7 @@ export function NetworksTable({
 				...sorts,
 				colId: "last_solve",
 				headerName: t`Last solve`,
-				width: 130,
+				initialWidth: 130,
 				valueGetter: ({ data }) => data,
 				comparator: (a: NetworkSummary, b: NetworkSummary) =>
 					words[a.status].localeCompare(words[b.status]),
@@ -208,12 +213,13 @@ export function NetworksTable({
 				field: "updated_at",
 				comparator: byTime,
 				headerName: t`Updated`,
-				width: 120,
+				initialWidth: 120,
 				cellRenderer: UpdatedCell,
 			},
 			{
 				...PLAIN,
 				colId: "actions",
+				resizable: false,
 				headerName: "",
 				width: 48,
 				minWidth: 48,

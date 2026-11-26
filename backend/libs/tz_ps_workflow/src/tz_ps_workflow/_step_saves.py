@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import cast
 
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import AuthoringStep, NetworkRef, SavedStepOutput, UnpinnedNetworkError
 
-from tz_ps_conductor import Network, Project
-from tz_ps_conductor.project import run_in_project
+from tz_ps_conductor import Network
+from tz_ps_conductor.project import ProjectFactory, run_in_project
 from tz_ps_workflow.errors import SaveTargetError
 
 SAVE_TITLE = "save from a workflow run"
@@ -23,63 +24,79 @@ class SaveTarget:
 
 
 def save_step_network(
-    net: Network, target: SaveTarget, authored_by: AuthoringStep, store: WorkflowRunStore
+    net: Network, target: SaveTarget, authored_by: AuthoringStep, projects: ProjectFactory
 ) -> NetworkRef:
-    """Saves ``net``, records the save in ``store``, and answers the version it saved. A
-    replay answers the version the first save wrote, by the rule of ``Project
-    .save_step_version`` and ``Project.save_network_as``."""
-    saved = _save(net, target, authored_by)
-    _record_save(saved, authored_by, store)
-    return saved
+    """Saves ``net`` through ``projects`` and answers the version it saved. A replay answers
+    the version the first save wrote, by the rule of ``Project.save_step_version`` and
+    ``Project.save_network_as``. The caller records the save with ``record_step_save``, and
+    chooses what a row that cannot be written costs."""
+    return _save(net, target, authored_by, projects)
 
 
-def _save(net: Network, target: SaveTarget, authored_by: AuthoringStep) -> NetworkRef:
-    version_of, new_network = target.as_new_version_of, target.as_new_network
-    if version_of is not None and new_network is None:
-        return _save_as_new_version(net, version_of, target.title, authored_by)
-    if new_network is not None and version_of is None:
-        return _save_as_new_network(net, new_network, target.title, authored_by)
-    raise SaveTargetError(
-        "a save takes exactly one of as_new_version_of and as_new_network: name the "
-        "network it writes a new version of, or the network it writes for the first time"
-    )
+def validate_save_target(target: SaveTarget) -> None:
+    """Called before the output is read, so a call that names both references or neither
+    costs no read."""
+    named = [target.as_new_version_of, target.as_new_network]
+    if sum(reference is not None for reference in named) != 1:
+        raise SaveTargetError(
+            "a save takes exactly one of as_new_version_of and as_new_network: name the "
+            "network it writes a new version of, or the network it writes for the first time"
+        )
+
+
+def _save(
+    net: Network, target: SaveTarget, authored_by: AuthoringStep, projects: ProjectFactory
+) -> NetworkRef:
+    validate_save_target(target)
+    if target.as_new_version_of is not None:
+        return _save_as_new_version(net, target, authored_by, projects)
+    return _save_as_new_network(net, target, authored_by, projects)
 
 
 def _save_as_new_version(
-    net: Network, base: NetworkRef, title: str, authored_by: AuthoringStep
+    net: Network, target: SaveTarget, authored_by: AuthoringStep, projects: ProjectFactory
 ) -> NetworkRef:
+    base = cast(NetworkRef, target.as_new_version_of)
     if base.version_id is None:
         raise UnpinnedNetworkError(
             f"as_new_version_of names {base.name!r} with no version, so the save has no version "
             "to build on"
         )
-    info = Project.get(base.project).save_step_version(
-        net, base.name, parent_version_id=base.version_id, title=title, authored_by=authored_by
+    info = projects.get(base.project).save_step_version(
+        net,
+        base.name,
+        parent_version_id=base.version_id,
+        title=target.title,
+        authored_by=authored_by,
     )
     return base.model_copy(update={"version_id": info.version_id})
 
 
 def _save_as_new_network(
-    net: Network, target: NetworkRef, title: str, authored_by: AuthoringStep
+    net: Network, target: SaveTarget, authored_by: AuthoringStep, projects: ProjectFactory
 ) -> NetworkRef:
-    if target.version_id is not None:
+    new_network = cast(NetworkRef, target.as_new_network)
+    if new_network.version_id is not None:
         raise SaveTargetError(
-            f"as_new_network names the version {target.version_id!r}, and a new network has "
-            "none; to write a new version of that network, name it as_new_version_of instead"
+            f"as_new_network names the version {new_network.version_id!r}, and a new network "
+            "has none; to write a new version of that network, name it as_new_version_of "
+            "instead"
         )
     info = run_in_project(
-        Project.build_default_factory(),
-        target.project,
+        projects,
+        new_network.project,
         lambda project: project.save_network_as(
-            net, target.name, title=title, authored_by=authored_by
+            net, new_network.name, title=target.title, authored_by=authored_by
         ),
     )
-    return target.model_copy(update={"version_id": info.version_id})
+    return new_network.model_copy(update={"version_id": info.version_id})
 
 
-def _record_save(saved: NetworkRef, authored_by: AuthoringStep, store: WorkflowRunStore) -> None:
-    """After the warehouse write, so a process that stops between the two leaves no row; a
-    replay of the save writes the row then."""
+def record_step_save(
+    saved: NetworkRef, authored_by: AuthoringStep, store: WorkflowRunStore
+) -> None:
+    """Called after the warehouse write, so a process that stops between the two leaves no
+    row; a replay of the save writes the row then."""
     request = store.get(authored_by.workflow_run_id).request
     store.record_saved_step_output(
         SavedStepOutput(
@@ -93,10 +110,11 @@ def _record_save(saved: NetworkRef, authored_by: AuthoringStep, store: WorkflowR
     )
 
 
-def build_pinned_reference(base: NetworkRef) -> NetworkRef:
+def build_pinned_reference(base: NetworkRef, projects: ProjectFactory) -> NetworkRef:
     """A save from outside a run takes the version that is current when it starts, because
-    no run pinned the reference."""
+    no run pinned the reference. It reads the record, not the network, so a network with a
+    year of hourly results costs no load of its series."""
     if base.version_id is not None:
         return base
-    version = Project.get(base.project).get_network(base.name).version
-    return base.model_copy(update={"version_id": version})
+    record = projects.get(base.project).get_network_record(base.name)
+    return base.model_copy(update={"version_id": record.version.version_id})

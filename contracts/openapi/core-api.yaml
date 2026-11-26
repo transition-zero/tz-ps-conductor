@@ -589,11 +589,12 @@ components:
             - $ref: '#/components/schemas/NetworkReference'
             - type: 'null'
           description: >-
-            The name to save the output under as a new network. It carries no
-            `version_id`.
+            The name to save the output under as a new network. A `version_id` here is
+            a 422, because a new network has none.
         title:
           type: string
           minLength: 1
+          default: save from a workflow run
           description: The title of the version that the save writes.
 
     SavedStepOutput:
@@ -681,6 +682,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/CopiedFrom'
             - type: 'null'
+        authoring_step:
+          oneOf:
+            - $ref: '#/components/schemas/AuthoringStep'
+            - type: 'null'
+          description: The workflow run and the step that saved this version, or null.
         warnings:
           type: array
           items: {$ref: '#/components/schemas/WriteWarning'}
@@ -711,6 +717,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/CopiedFrom'
             - type: 'null'
+        authoring_step:
+          oneOf:
+            - $ref: '#/components/schemas/AuthoringStep'
+            - type: 'null'
+          description: The workflow run and the step that saved this version, or null.
         created:
           type: boolean
           description: >-
@@ -757,7 +768,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures, network_files]
+      required: [network_history, run_measures, network_files, mcp_server]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -783,6 +794,13 @@ components:
             Which network file formats the server can import or export. A format
             comes from an installed file package, so a server without that
             package does not list it.
+        mcp_server:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server mounts an MCP endpoint at `/api/mcp`. It does
+            so only when `mcp.enabled` is true and the server listens on a
+            loopback host. When it does not, `is_available` is false and
+            `reason` is `configured`.
 
     NetworkFilesCapability:
       description: >-
@@ -1486,6 +1504,7 @@ components:
           maximum: 100
           default: 5
           description: How many components, and how many timesteps, to show.
+        draft: {$ref: '#/components/schemas/ComponentDraft'}
 
     ExpressionPreview:
       type: object
@@ -1494,8 +1513,9 @@ components:
         version_id:
           type: string
           description: >-
-            The version read: in the derived mode, the one holding the latest
-            results where there is one, and the current version otherwise.
+            The version read: with a `draft`, the version the draft names;
+            without one, in the derived mode, the one holding the latest results
+            where there is one, and the current version otherwise.
         timesteps:
           type: array
           items: {type: string}
@@ -1721,8 +1741,9 @@ components:
         description:
           type: string
           description: >-
-            The copy's first version's description. Left out or blank, the description
-            is the request's note, `request urn:uuid:<id>`.
+            The copy's description, and its first version's. Left out or blank, the
+            copy keeps the source's description, and its first version's is the
+            request's note, `request urn:uuid:<id>`.
 
     NetworkUpdate:
       type: object
@@ -1854,6 +1875,46 @@ components:
             The saved version's title. A blank title, or one with a line break, is
             rejected with 422, since a version keeps only its title's first line.
             Left out, the title is `replace derived values`.
+
+    ComponentDraft:
+      type: object
+      additionalProperties: false
+      required: [version_id, operations]
+      description: |
+        Component edits not yet saved: a batch's operations and the version they
+        were made on. A check or a preview given one reads the operations applied
+        to that version, as `POST …/components:batch` would apply them, and writes
+        nothing.
+      properties:
+        version_id:
+          type: string
+          minLength: 1
+          pattern: '^[^@]'
+          description: >-
+            The stored version the operations were made on, as a version's
+            `version_id` names it. A reserved name such as `@latest` is refused
+            with 422.
+        operations:
+          type: array
+          items: {$ref: '#/components/schemas/ComponentOperation'}
+
+    ConstraintCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [constraints]
+      properties:
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: |
+            The constraints to check, in the order the answer gives them. Their
+            names must be distinct, ignoring case.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: Read as `PUT …/constraints` reads it, and unused.
+        draft: {$ref: '#/components/schemas/ComponentDraft'}
 
     ConstraintCheck:
       type: object
@@ -2131,6 +2192,137 @@ components:
           minLength: 1
           description: A name other than the component's own renames it. A `null` is refused.
 
+    MapNumbers:
+      type: array
+      items: {type: [number, 'null']}
+      description: >-
+        One number per component; null where the value is unset or not a finite
+        number.
+
+    MapTexts:
+      type: array
+      items: {type: [string, 'null']}
+      description: >-
+        One text per component; null where the value is not a string. An unconnected
+        `bus0` or `bus1` is `""`.
+
+    MapNames:
+      type: array
+      items: {type: string}
+
+    MapBuses:
+      type: object
+      required: [name, x, y, carrier, v_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        x:
+          $ref: '#/components/schemas/MapNumbers'
+          description: Longitude.
+        y:
+          $ref: '#/components/schemas/MapNumbers'
+          description: Latitude.
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        v_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapLines:
+      type: object
+      required: [name, bus0, bus1, s_nom, length]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus0: {$ref: '#/components/schemas/MapTexts'}
+        bus1: {$ref: '#/components/schemas/MapTexts'}
+        s_nom: {$ref: '#/components/schemas/MapNumbers'}
+        length: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapTransformers:
+      type: object
+      required: [name, bus0, bus1, s_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus0: {$ref: '#/components/schemas/MapTexts'}
+        bus1: {$ref: '#/components/schemas/MapTexts'}
+        s_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapLinks:
+      type: object
+      required: [name, bus0, bus1, carrier, p_nom, ports]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus0: {$ref: '#/components/schemas/MapTexts'}
+        bus1: {$ref: '#/components/schemas/MapTexts'}
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        p_nom: {$ref: '#/components/schemas/MapNumbers'}
+        ports:
+          type: object
+          description: >-
+            A column for each port beyond `bus1` that any link connects, keyed `bus2`
+            and on, null for a link that does not connect it.
+          additionalProperties: {$ref: '#/components/schemas/MapTexts'}
+
+    MapUnits:
+      type: object
+      description: Generators or storage units.
+      required: [name, bus, carrier, p_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus: {$ref: '#/components/schemas/MapTexts'}
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        p_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapLoads:
+      type: object
+      required: [name, bus, p_set]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus: {$ref: '#/components/schemas/MapTexts'}
+        p_set:
+          $ref: '#/components/schemas/MapNumbers'
+          description: The mean of the load's `p_set` series, or its static value.
+
+    MapStores:
+      type: object
+      required: [name, bus, carrier, e_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus: {$ref: '#/components/schemas/MapTexts'}
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        e_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapCarriers:
+      type: object
+      required: [name, color, nice_name]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        color: {$ref: '#/components/schemas/MapTexts'}
+        nice_name: {$ref: '#/components/schemas/MapTexts'}
+
+    NetworkMap:
+      type: object
+      required:
+        - version_id
+        - buses
+        - lines
+        - transformers
+        - links
+        - generators
+        - loads
+        - storage_units
+        - stores
+        - carriers
+      properties:
+        version_id:
+          type: string
+          description: The version the map was read from.
+        buses: {$ref: '#/components/schemas/MapBuses'}
+        lines: {$ref: '#/components/schemas/MapLines'}
+        transformers: {$ref: '#/components/schemas/MapTransformers'}
+        links: {$ref: '#/components/schemas/MapLinks'}
+        generators: {$ref: '#/components/schemas/MapUnits'}
+        loads: {$ref: '#/components/schemas/MapLoads'}
+        storage_units: {$ref: '#/components/schemas/MapUnits'}
+        stores: {$ref: '#/components/schemas/MapStores'}
+        carriers: {$ref: '#/components/schemas/MapCarriers'}
+
     ComponentPage:
       type: object
       required: [version_id, items, total, limit, offset]
@@ -2284,11 +2476,25 @@ components:
     ComponentBatch:
       type: object
       required: [operations]
+      anyOf:
+        - required: [constraints]
+        - properties:
+            operations: {minItems: 1}
       properties:
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: |
+            The network's custom constraints in the version the batch saves,
+            replacing every one it holds, as `PUT …/constraints` takes them.
+            Checked against the network the operations leave. Left out, the
+            version keeps the constraints it holds; empty removes them all;
+            `null` is refused with 422.
         operations:
           type: array
-          minItems: 1
           items: {$ref: '#/components/schemas/ComponentOperation'}
+          description: >-
+            At least one, unless `constraints` is sent.
         title:
           type: string
           minLength: 1
@@ -2296,7 +2502,10 @@ components:
           description: >-
             The saved version's title. A blank title, or one with a line break, is
             rejected with 422, since a version keeps only its title's first line.
-            Left out, the title counts the operations, as `edit 3 components`.
+            Left out, the title counts the operations, as `edit 3 components`,
+            followed by ` and replace constraints` when `constraints` changes the
+            network's list; with no operation it is `replace constraints`, or
+            `update series` for a form whose constraints change nothing.
         description:
           type: string
           description: >-
@@ -2689,7 +2898,7 @@ components:
 
     SolveOption:
       type: object
-      required: [name, value_type]
+      required: [name, value_type, group]
       properties:
         name:
           type: string
@@ -2730,6 +2939,24 @@ components:
           description: >-
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
+        group: {$ref: '#/components/schemas/SolveOptionGroup'}
+
+    SolveOptionGroup:
+      type: object
+      required: [slug, label]
+      description: >-
+        The group a client lists the option under. A client that lists more than one
+        group switches between them.
+      properties:
+        slug:
+          type: string
+          pattern: '^[a-z][a-z0-9-]*$'
+          description: >-
+            Each framework names its own groups, so a client must not assume a fixed
+            set. A framework that names none gives `other`.
+        label:
+          type: string
+          description: What a client shows for the group.
 
     RunMethodPage:
       type: object
@@ -3838,8 +4065,13 @@ components:
           * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
             step, or a field of it.
           * `{"$loop_input": {}}`: the input of the current pass of a loop.
+          * `{"$pass_number": {}}`: the number of the current pass of a loop, from 1.
+          * `{"$previous": <output>}`: what an `$output` gave in the pass before. In
+            pass 1 it gives no value, and a comparison with it does not hold.
           * `{"$set": <value>}`, `{"$add": <value>}`, `{"$scale": <value>}`: a change
             of one value of a component.
+          * `{"$subtract": [<value>, <value>]}`, `{"$divide": [<value>, <value>]}` and
+            `{"$abs": <value>}`: arithmetic in a comparison.
           * `{"$compare": {"left": <value>, "operator": <one of <, <=, >, >=, ==, !=>,
             "right": <value>}}`: a comparison.
           * `{"$all": [<condition>, ...]}`, `{"$any": [<condition>, ...]}` and
@@ -4703,8 +4935,9 @@ paths:
           required: false
           schema: {type: [string, 'null']}
           description: >-
-            The first version's description. Left out or empty, it is the request
-            note.
+            The network's description, and its first version's. Left out or blank, the
+            network keeps the file's description, and its first version's is the
+            request note.
       requestBody:
         required: true
         content:
@@ -5553,11 +5786,16 @@ paths:
         positions, and how many components each of its quantities matches. A save
         refuses a constraint holding an error and keeps one holding only warnings.
         Nothing is written.
+
+        With a `draft`, the constraints are checked against the draft's operations
+        applied to the version it names, so a component the draft adds is matched.
+        A draft whose operations no longer apply to that version is refused as its
+        batch would be, located at `operations[<n>]`.
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/NetworkConstraints'}
+            schema: {$ref: '#/components/schemas/ConstraintCheckRequest'}
       responses:
         '200':
           description: The check of each constraint, in the order sent.
@@ -5565,7 +5803,19 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ConstraintCheck'}
         '404':
-          description: Project or network not found (`project-not-found`, `network-not-found`).
+          description: >-
+            Project or network not found (`project-not-found`, `network-not-found`),
+            the draft's version not found (`version-not-found`), or a draft's
+            operation names a component the version does not hold
+            (`component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A draft's operation creates or renames onto a component the version
+            already holds (`/problems/component-exists`), or deletes one still
+            required (`/problems/component-has-referrers`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -5575,7 +5825,8 @@ paths:
             (`/problems/constraints-not-supported`). Or a validation error
             (`validation-failed`): the body names no constraints, or names another
             field, a name is blank or repeated, an expression is empty, or a
-            constraint names another field.
+            constraint names another field. A draft's operation that its batch
+            would refuse with 422 is refused here the same way.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -5653,6 +5904,12 @@ paths:
         constraint reads an input's values; a derived value also reads an output's,
         from the version holding the latest results. A reference the mode refuses
         answers its problem. Writes nothing.
+
+        With a `draft`, the preview reads the draft's operations applied to the
+        version it names, and `version_id` names that version. It reads the
+        version's saved input series, following a component the draft renames, and
+        no result, as an edit drops them. A draft whose operations no longer apply
+        to that version is refused as its batch would be.
       requestBody:
         required: true
         content:
@@ -5665,12 +5922,25 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ExpressionPreview'}
         '404':
-          description: Project or network not found.
+          description: >-
+            Project or network not found, the draft's version not found
+            (`version-not-found`), or a draft's operation names a component the
+            version does not hold (`component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A draft's operation creates or renames onto a component the version
+            already holds (`/problems/component-exists`), or deletes one still
+            required (`/problems/component-has-referrers`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: The body is not valid.
+          description: >-
+            The body is not valid, or a draft's operation is one its batch would
+            refuse with 422.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6647,11 +6917,20 @@ paths:
       description: |
         Applies the operations in order to the network as it stands, and saves
         them as one version titled `edit {n} components` (`edit 1 component` for
-        one): all of them or none. With a stale `If-Match`, an operation the
-        network refuses, or a delete still required, is answered 412, so the
-        client re-reads first. An invalid name or a series in a body, and a
-        required reference left naming no component, are answered 422 whatever
-        the version.
+        one): all of them or none. `constraints`, when sent, replaces the
+        network's custom constraints in the same version, checked after the
+        last operation as `PUT /projects/{project}/networks/{name}/constraints`
+        checks them. A batch that sends `constraints` is guarded on the version
+        it read, as that route is: another save landing meanwhile is answered
+        409 `version-conflict`, or 412 with an `If-Match`, and a stale `If-Match`
+        is answered 412.
+
+        With a stale `If-Match`, an operation the network refuses, or a delete
+        still required, is answered 412, so the client re-reads first. An
+        invalid name or a series in a body, and a required reference left
+        naming no component, are answered 422 whatever the version, except
+        on a form that sends no `constraints`, where a value problem under a
+        stale `If-Match` is answered 412.
         A failing operation writes nothing, and the problem names it: `detail`
         starts with `operations[<n>]`, and each `errors` entry is located as
         `operations[<n>].<field>`.
@@ -6689,7 +6968,8 @@ paths:
         `null` `name` is refused.
 
         A batch that leaves the network as it was, including one whose
-        operations undo each other, writes nothing, and the body reports the
+        operations undo each other and whose `constraints` are those it holds,
+        writes nothing, and the body reports the
         current version, whatever `If-Match` names. On a file-backed
         warehouse, which keeps one version, a batch is one write.
 
@@ -6700,11 +6980,15 @@ paths:
         the batch leaves it: by its new name after a rename, and a series of
         a component the batch creates is written with it; a series of a
         component the batch deletes, or under a name the batch renames away
-        from, is refused. A refused operation is located as above, and a
-        refused series as `PATCH /projects/{project}/networks/{name}/series`
-        locates it. A form whose operations and series change nothing writes
-        nothing, and the body reports the current version. Each part may be
-        sent as a field or as a file; any other part is skipped.
+        from, is refused. A refused operation is located as above, a refused
+        constraint as below, and a refused series as
+        `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+        whose operations, constraints and series change nothing writes
+        nothing, and the body reports the current version; one that sends
+        `constraints` reports the version it read, or answers 409
+        `version-conflict` (412 with an `If-Match`) when another save has
+        landed since. Each part may be sent as a field or as a file; any other
+        part is skipped.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -6754,8 +7038,8 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The body is not a list of at least one operation, a delete carries a
-            body, a create or update carries `cascade: true`, or the `If-Match`
+            The body holds no operation and no `constraints`, its constraints
+            are not a list of distinct names, a delete carries a body, a create or update carries `cascade: true`, or the `If-Match`
             is not one strong entity-tag
             (`validation-failed`). An operation would be refused by its item
             route: an unknown `type` (`unknown-component-type`), a body whose
@@ -6769,6 +7053,17 @@ paths:
             an operation wrote is located at `operations[n].<attribute>`, for
             the last operation that wrote it; every other problem keeps its
             own `<component_type>.<name>.<attribute>` location.
+
+            A constraint with an error is `/problems/invalid-constraints`, with
+            one `errors` entry per error located at
+            `body.constraints.<n>.expression` with its `position` and `end`, as
+            `PUT …/constraints` answers it, and a framework that takes no
+            custom constraints answers `/problems/constraints-not-supported`
+            for a batch that sends any. With a stale `If-Match`, either is
+            answered 412, as a refused operation is, only when the batch
+            sends `constraints`; a batch that leaves them out answers a
+            refusal of the constraints it keeps with 422 whatever the
+            version.
 
             A form with no `batch` part, a `series` part before it, or a
             `batch` part that is not a batch is `validation-failed`, located
@@ -7244,6 +7539,68 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/map:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_map
+      summary: Read what a geographic map of the network draws.
+      description: |
+        Every bus, line, transformer, link, generator, load, storage unit, store and
+        carrier, with the attributes a map draws and hovers, in one read. Each section
+        is keyed by url token, as in `Network.component_counts`, and holds one column
+        per attribute, named as the attributes of
+        `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+        component, by name in code-point order. A number column answers null for a
+        value that is not a finite number, and a text column for one that is not a
+        string. A type the network holds none of has empty columns.
+
+        An attribute held as a series answers the series' mean over every
+        timestep. A network whose framework has no map answers 422
+        `map-not-supported`; only PyPSA networks have one.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The map's columns. The ETag is the version id.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkMap'}
+        '304':
+          description: The map named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: Project, network or version not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The network's framework has no map (`map-not-supported`), or is not
+            registered in this deployment (`unknown-framework`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8452,7 +8809,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/SavedStepOutputPage'}
         '422':
-          description: The project name or the page is malformed (`invalid-request`).
+          description: The page is malformed (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8555,10 +8912,22 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            This server cannot read the code the run stored
+            (`workflow-run-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '410':
           description: >-
             The cache has deleted the outputs of this run (`step-output-expired`). A
             retry cannot bring them back; a saved network stays.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The step key is missing or malformed (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8590,21 +8959,26 @@ paths:
           headers:
             Location:
               schema: {type: string}
+            ETag:
+              description: The version the save wrote, as the body's `version_id` gives it.
+              schema: {type: string}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkReference'}
         '404':
           description: >-
-            Workflow run not found (`workflow-run-not-found`), or the step recorded no
-            output (`step-output-not-recorded`).
+            Workflow run not found (`workflow-run-not-found`), the step recorded no
+            output (`step-output-not-recorded`), or the destination does not exist
+            (`project-not-found`, `network-not-found`, `version-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
             The run kept no network of this step, because only a solve keeps one once
-            a run ends (`step-output-not-kept`); or another network already holds the
-            name (`network-exists`).
+            a run ends (`step-output-not-kept`); another network already holds the
+            name (`network-exists`); or this server cannot read the code the run
+            stored (`workflow-run-unreadable`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8617,8 +8991,8 @@ paths:
         '422':
           description: >-
             The output holds no network, or more than one
-            (`network-not-in-output`); or the request names no target, or both
-            (`invalid-request`).
+            (`network-not-in-output`); or the request names no target, or both, or a
+            field it holds is malformed (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -140,13 +140,18 @@ function Preview({
 	preview: StepPreview;
 }) {
 	const [saving, setSaving] = useState(false);
+	// Only a network can be saved, and a network's preview holds one table for each of its
+	// component types, so an output with no table has none to save.
+	const holdsNetwork = preview.tables.length > 0;
 	return (
 		<div className="flex flex-col gap-3">
 			<div className="flex items-center justify-between gap-2">
 				<p className="font-medium text-sm">{stepKey}</p>
-				<Button variant="outline" size="sm" onClick={() => setSaving(true)}>
-					Save output…
-				</Button>
+				{holdsNetwork && (
+					<Button variant="outline" size="sm" onClick={() => setSaving(true)}>
+						Save output…
+					</Button>
+				)}
 			</div>
 			<PreviewValue preview={preview} />
 			{preview.is_cut && (

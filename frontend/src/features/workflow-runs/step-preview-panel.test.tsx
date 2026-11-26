@@ -106,6 +106,27 @@ test("an opened step shows the first rows of its output and the whole count", as
 	expect(panel()).toHaveTextContent("objective");
 });
 
+test("a step whose output holds no network offers no save", async () => {
+	// Arrange: a plain output, such as a number, has no table of components.
+	answerRun();
+	server.use(
+		getGetWorkflowRunStepPreviewMockHandler({
+			...PREVIEW,
+			value: 42,
+			tables: [],
+		}),
+	);
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	await waitFor(() => expect(panel()).toHaveTextContent("42"));
+	expect(
+		screen.queryByRole("button", { name: "Save output…" }),
+	).not.toBeInTheDocument();
+});
+
 test("a value the server shortened says so", async () => {
 	// Arrange
 	answerRun();
