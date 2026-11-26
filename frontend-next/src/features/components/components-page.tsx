@@ -449,10 +449,16 @@ export function ComponentsPageCard({
 		indexed !== undefined && Object.hasOwn(indexed, type)
 			? (indexed[type] ?? NO_SERIES)
 			: NO_SERIES;
-	const timesteps = network.data?.timesteps?.length ?? 0;
+	const recordSeries = seriesPart(record);
+	// The network's axis counts a series only where the series part rests on its version.
+	const timesteps =
+		network.data !== undefined &&
+		network.data.version_id === recordSeries?.baseVersion
+			? network.data.timesteps?.length
+			: undefined;
 	const draftSeries = useMemo(
-		() => draftOnlySeries(savedSeries, seriesPart(record), type, timesteps),
-		[savedSeries, record, type, timesteps],
+		() => draftOnlySeries(savedSeries, recordSeries, type, timesteps),
+		[savedSeries, recordSeries, type, timesteps],
 	);
 	const series = useMemo(
 		() => withSeries(savedSeries, draftSeries),

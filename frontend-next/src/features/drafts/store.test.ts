@@ -1980,3 +1980,72 @@ test("a series edit settles with the outcome of the write that stores it, not of
 		series: SERIES,
 	});
 });
+
+test("a series write that leaves no cell keeps the removal", async () => {
+	// Arrange
+	const removed = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { g1: true } } },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", removed);
+	await loadDraft("p", "n");
+
+	// Act
+	updateSeries("p", "n", "v7", P_MAX_PU_OF_G1, withCells({}));
+	await draftsSettled();
+
+	// Assert
+	expect(readDraftRecord("p", "n")).toMatchObject({
+		seriesRemoved: removed.seriesRemoved,
+	});
+});
+
+test("a series edit the write's replay skipped settles as a conflict, though a refresh before the commit replays it over its own version", async () => {
+	// Arrange
+	const atV7 = { baseVersion: "v7", entries: edited.entries, series: {} };
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", { ...atV7, stamp: "a" });
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...atV7,
+		baseVersion: "v8",
+		stamp: "b",
+	});
+	const release = holdIndexedDbWrites();
+	const outcomes: string[] = [];
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
+	);
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G1,
+		withCells({ "0": "0.5" }),
+		(outcome) => outcomes.push(outcome),
+	);
+	for (let turns = 0; heldIndexedDbRequests() === 0; turns += 1) {
+		if (turns === 1000) throw new Error("No write was held");
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	}
+	useDraftUndo
+		.getState()
+		.undoable("p", "n", () =>
+			updateDraft("p", "n", "v7", (draft) =>
+				editField(draft, G2, "p_nom", 6, undefined),
+			),
+		);
+
+	// Act
+	useDraftUndo.getState().undo("p", "n");
+	release();
+	await draftsSettled();
+
+	// Assert
+	expect(outcomes).toEqual(["changed"]);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		baseVersion: "v8",
+		series: {},
+	});
+});

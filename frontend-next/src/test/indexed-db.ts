@@ -513,7 +513,6 @@ export function releaseIndexedDbWrites(): void {
 	releaseWrites();
 }
 
-// Returns the stop.
 export function refuseIndexedDbWrites(): () => void {
 	writes.refuse = true;
 	return () => {

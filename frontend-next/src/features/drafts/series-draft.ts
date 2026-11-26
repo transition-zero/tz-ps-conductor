@@ -200,17 +200,18 @@ export function removeSeries(
 }
 
 /**
- * The draft without the removal marker at `address` once it holds cells or values
- * there: a write over a removal takes its place, as a marker left beside it would be
- * saved as `null` and lose the write.
+ * The draft without the removal marker at `address` once it holds a cell or a whole
+ * series there: a write over a removal takes its place, as a marker left beside it
+ * would be saved as `null` and lose the write.
  */
 export function writtenOverRemoval(
 	draft: SeriesDraft,
 	address: SeriesAddress,
 ): SeriesDraft {
+	const cells = seriesAt(draft.changes, address);
 	if (
 		seriesAt(draft.removed, address) === undefined ||
-		(seriesAt(draft.changes, address) === undefined &&
+		(Object.keys(cells ?? {}).length === 0 &&
 			seriesAt(draft.values, address) === undefined)
 	)
 		return draft;
@@ -219,6 +220,7 @@ export function writtenOverRemoval(
 	return Object.keys(removed).length === 0 ? rest : { ...rest, removed };
 }
 
+/** Each leaf of a type → attribute → component map, with its address. */
 export function* addressed<T>(
 	byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
 ): Generator<readonly [SeriesAddress, T]> {

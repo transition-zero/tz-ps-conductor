@@ -868,10 +868,6 @@ msgstr "{hidden, plural, one {# result chart is hidden until this version is sol
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
 
-#: src/features/components/import-dialog.tsx
-msgid "{kept, plural, one {Series · # step} other {Series · # steps}}"
-msgstr "{kept, plural, one {Series · # step} other {Series · # steps}}"
-
 #: src/features/expressions/reading.ts
 msgid "{key} is {values}"
 msgstr "{key} is {values}"
@@ -1228,7 +1224,7 @@ msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {o
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
-#: src/features/components/component-grid.tsx
+#: src/features/components/utils.ts
 msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 
@@ -5592,6 +5588,7 @@ msgstr "Separate values"
 msgid "Separate values for {display}"
 msgstr "Separate values for {display}"
 
+#: src/features/components/utils.ts
 #: src/features/history/compare-table.tsx
 msgid "Series"
 msgstr "Series"

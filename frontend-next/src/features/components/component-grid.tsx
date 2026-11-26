@@ -1,5 +1,4 @@
 import type { I18n } from "@lingui/core";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
 	ComponentBody,
@@ -48,6 +47,7 @@ import {
 	type OutputValues,
 	requiredEmpty,
 	requiredMessage,
+	seriesLabel,
 	stepsOf,
 	type TypeSeries,
 	tickId,
@@ -287,7 +287,8 @@ function exportValue(
 	series: TypeSeries,
 ) {
 	const steps = stepsOf(series, field.name, key);
-	if (steps !== undefined) return `series · ${steps}`;
+	if (steps !== undefined)
+		return `series · ${Number.isNaN(steps) ? "?" : steps}`;
 	const value = row[field.name];
 	if (
 		typeof value === "string" ||
@@ -602,8 +603,7 @@ export function ComponentGrid({
 	);
 	const columns = useMemo(() => {
 		const words: Words = {
-			series: (steps) =>
-				plural(steps, { one: "Series · # step", other: "Series · # steps" }),
+			series: seriesLabel,
 		};
 		// A row the draft changes has no results of its own.
 		const seriesOf = (field: FieldDescription, row: DraftRow) =>
@@ -616,7 +616,7 @@ export function ComponentGrid({
 		// leaves empty.
 		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
 			row?.status === "created" && requiredEmpty(field, row.body);
-		// A series only the draft holds was saved as the value the cell shows without it.
+		// Under a series only the draft holds, the saved value is the static one.
 		const savedText = (
 			field: FieldDescription,
 			row: DraftRow,

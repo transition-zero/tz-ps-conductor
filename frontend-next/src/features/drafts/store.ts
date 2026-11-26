@@ -94,6 +94,9 @@ interface Operation {
 	reports?: boolean;
 	// The life the draft takes when this operation starts it.
 	life: string;
+	// Whether its last run applied nothing for a conflict: read straight after the
+	// write's replay runs it, as a refresh before the commit runs it again.
+	conflicted?: () => boolean;
 	writing: boolean;
 	// Whether the draft as shown took it; a replay that does not puts the shown draft
 	// right.
@@ -473,6 +476,7 @@ function flush(key: string): Promise<void> {
 			if (lands(key, operation, stored)) {
 				const before = shown.record;
 				shown = step(shown, operation);
+				if (operation.conflicted?.()) outcomes.set(operation, "changed");
 				discarded ||= operation.kind === "discard";
 				if (operation.kind !== "discard")
 					diverged ||= (shown.record !== before) !== operation.shown;
@@ -700,12 +704,13 @@ function change(
 	settle?: (outcome: WriteOutcome) => void,
 	reports?: boolean,
 	life?: string,
+	conflicted?: () => boolean,
 ): number | undefined {
 	let id: number | undefined;
 	whenLoaded(key, () => {
 		const operation = append(
 			key,
-			{ kind: "edit", apply, settle, reports },
+			{ kind: "edit", apply, settle, reports, conflicted },
 			life,
 		);
 		id = operation.id;
@@ -1113,7 +1118,6 @@ export function updateSeries(
 		}
 	}
 	let bound: { axis?: AxisFingerprint; createId?: string } | undefined;
-	// Of the last run, which is the one a settled write stored.
 	let conflicted = false;
 	const targetIn = (record: DraftRecord | undefined) => {
 		if (bound?.createId === undefined) return address;
@@ -1143,9 +1147,10 @@ export function updateSeries(
 				? current
 				: recordOf(componentPart(current), edited, constraintPart(current));
 		},
-		settle &&
-			((outcome) =>
-				settle(conflicted && outcome === "stored" ? "changed" : outcome)),
+		settle,
+		undefined,
+		undefined,
+		() => conflicted,
 	);
 }
 

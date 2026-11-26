@@ -123,6 +123,40 @@ test("a series only the draft holds as typed cells counts the network's timestep
 	expect(within(held).getByTitle("Draft · saved value 0.8")).toBeVisible();
 });
 
+test("a series only the draft holds as typed cells counts its series base's time axis", async () => {
+	// Arrange
+	storeDraft({
+		series: { generators: { p_max_pu: { "Z3 solar": { "0": "0.5" } } } },
+		seriesBaseAxis: { count: 5, first: "a", last: "e", digest: "x" },
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	expect(cell("Z3 solar", "p_max_pu")).toHaveTextContent("Series · 5 steps");
+});
+
+test("a series only the draft holds as typed cells, on a version the network has moved past, shows no count and opens no editor", async () => {
+	// Arrange
+	storeDraft({
+		baseVersion: "v6",
+		series: { generators: { p_max_pu: { "Z3 solar": { "0": "0.5" } } } },
+	});
+	await open();
+	const held = cell("Z3 solar", "p_max_pu");
+
+	// Act
+	await userEvent.dblClick(held);
+
+	// Assert
+	expect(held).toHaveTextContent("Series");
+	expect(held).not.toHaveTextContent(/step/);
+	expect(
+		screen.queryByRole("textbox", { name: "P max pu of Z3 solar" }),
+	).toBeNull();
+});
+
 test("a series only the draft holds opens no editor and takes no typed value", async () => {
 	// Arrange
 	const user = userEvent.setup();
