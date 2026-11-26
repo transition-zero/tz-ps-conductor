@@ -5,6 +5,7 @@ import {
 	type ChartEntry,
 	type ChartProps,
 	type ChartWindow,
+	type PlotRect,
 } from "@/components/chart";
 import {
 	COUNT,
@@ -35,16 +36,16 @@ const shifted = (by: number): ChartEntry => ({
 	...WIND,
 	values: WIND.values.map((value) => value + by),
 });
-// North's gas sets the shared range; without it South's wind does, up to 2,047.
+// Gas sets the shared range; without it South's wind does, up to 2,047.
 const PANELS = [
 	{ title: "North", entries: [WIND, GAS] },
-	{ title: "South", entries: [shifted(1000)] },
+	{ title: "South", entries: [shifted(1000), GAS] },
 	{ title: "East", entries: [WIND] },
 ];
 const TITLES = PANELS.map((panel) => panel.title);
 
-function renderFacets(props: Partial<ChartProps> = {}) {
-	stubPlotRect(WIDTH, HEIGHT);
+function renderFacets(props: Partial<ChartProps> = {}, width = WIDTH) {
+	stubPlotRect(width, HEIGHT);
 	return render(
 		<Chart
 			type="column"
@@ -52,7 +53,6 @@ function renderFacets(props: Partial<ChartProps> = {}) {
 			entries={[WIND, GAS]}
 			positions={HOURS}
 			unit="MW"
-			width={WIDTH}
 			silhouette={WIND.values}
 			facets={{ panels: PANELS, total: PANELS.length }}
 			{...props}
@@ -110,11 +110,15 @@ test("hiding an entry removes it from every panel and gives every panel the same
 	const before = ticks("North");
 	for (const title of TITLES) expect(ticks(title)).toEqual(before);
 
+	expect(marks("North", GAS.colour)).toBeGreaterThan(0);
+	expect(marks("South", GAS.colour)).toBeGreaterThan(0);
+
 	// Act
 	await user.click(screen.getByRole("button", { name: "Gas" }));
 
 	// Assert
 	expect(marks("North", GAS.colour)).toBe(0);
+	expect(marks("South", GAS.colour)).toBe(0);
 	const after = ticks("North");
 	expect(after).not.toEqual(before);
 	for (const title of TITLES) expect(ticks(title)).toEqual(after);
@@ -192,19 +196,21 @@ test("bar facets with different label widths share one value axis", () => {
 	const south: ChartEntry = { ...GAS, values: [1, 0], negative: [0, -1] };
 
 	// Act
-	renderFacets({
-		type: "bar",
-		width: 350,
-		positions: groups,
-		entries: [GAS],
-		facets: {
-			panels: [
-				{ title: "North", entries: [north] },
-				{ title: "South", entries: [south] },
-			],
-			total: 2,
+	renderFacets(
+		{
+			type: "bar",
+			positions: groups,
+			entries: [GAS],
+			facets: {
+				panels: [
+					{ title: "North", entries: [north] },
+					{ title: "South", entries: [south] },
+				],
+				total: 2,
+			},
 		},
-	});
+		350,
+	);
 
 	// Assert
 	const axis = (title: string) =>
@@ -226,19 +232,21 @@ test("bar facets with different label widths draw the same value at the same len
 	const south: ChartEntry = { ...GAS, values: [5000, 4], negative: [0, 0] };
 
 	// Act
-	renderFacets({
-		type: "bar",
-		width: 280,
-		positions: groups,
-		entries: [GAS],
-		facets: {
-			panels: [
-				{ title: "North", entries: [north] },
-				{ title: "South", entries: [south] },
-			],
-			total: 2,
+	renderFacets(
+		{
+			type: "bar",
+			positions: groups,
+			entries: [GAS],
+			facets: {
+				panels: [
+					{ title: "North", entries: [north] },
+					{ title: "South", entries: [south] },
+				],
+				total: 2,
+			},
 		},
-	});
+		280,
+	);
 
 	// Assert
 	const length = (title: string) =>
@@ -323,8 +331,8 @@ test("a readout in a panel lists only the rows that fit, then Total and how many
 
 	// Assert
 	const readout = screen.getByRole("status");
-	expect(within(readout).getAllByRole("listitem")).toHaveLength(2);
-	expect(within(readout).getByText("+ 10 more")).toBeInTheDocument();
+	expect(within(readout).getAllByRole("listitem")).toHaveLength(1);
+	expect(within(readout).getByText("+ 11 more")).toBeInTheDocument();
 	expect(within(readout).getByText("Total")).toBeInTheDocument();
 });
 
@@ -377,6 +385,29 @@ test("the strip sets the window on every panel", async () => {
 	// Assert
 	expect(screen.getAllByRole("slider")).toHaveLength(2);
 	for (const title of TITLES) expect(marks(title, WIND.colour)).toBe(24);
+});
+
+test("with facets, panels fill their grid cells whatever the width", () => {
+	// Act
+	renderFacets({ width: 600 });
+
+	// Assert
+	for (const title of TITLES) {
+		expect(panel(title).closest(".ts-chart-host")).toHaveStyle({
+			width: "100%",
+		});
+	}
+});
+
+test("the plot is reported once, from the first panel", () => {
+	// Arrange
+	const onPlot = vi.fn<(plot: PlotRect) => void>();
+
+	// Act
+	renderFacets({ onPlot });
+
+	// Assert
+	expect(onPlot).toHaveBeenCalledTimes(1);
 });
 
 test("more panels than drawn prints how many are shown", () => {

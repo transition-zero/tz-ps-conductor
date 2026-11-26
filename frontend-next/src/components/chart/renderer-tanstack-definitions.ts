@@ -275,15 +275,15 @@ export function stackedColumnDefinition(input: PanelInput) {
 	});
 }
 
-function barTotals(input: Pick<PanelInput, "entries" | "labels">) {
-	const above = input.labels.map(() => 0);
-	const below = input.labels.map(() => 0);
-	for (const row of signedRows(input)) {
+function barTotals(rows: readonly Row[], labels: readonly string[]) {
+	const above = labels.map(() => 0);
+	const below = labels.map(() => 0);
+	for (const row of rows) {
 		const sums = row.value > 0 ? above : below;
 		sums[row.position] = (sums[row.position] ?? 0) + row.value;
 	}
 	// A row with no part drawn prints no total; one whose parts cancel out prints 0.
-	const totals = input.labels.flatMap((_, position) => {
+	const totals = labels.flatMap((_, position) => {
 		const up = above[position] ?? 0;
 		const down = below[position] ?? 0;
 		if (up === 0 && down === 0) return [];
@@ -297,13 +297,22 @@ function barTotals(input: Pick<PanelInput, "entries" | "labels">) {
 export function barLabelRoom(
 	input: Pick<PanelInput, "entries" | "labels" | "formatValue">,
 ): readonly [number, number] {
-	const { totals } = barTotals(input);
+	return labelRoomOf(
+		barTotals(signedRows(input), input.labels).totals,
+		input.formatValue,
+	);
+}
+
+function labelRoomOf(
+	totals: readonly { total: number }[],
+	formatValue: (value: number) => string,
+): readonly [number, number] {
 	const room = (below: boolean) => {
 		const widest = Math.max(
 			0,
 			...totals
 				.filter((row) => row.total < 0 === below)
-				.map((row) => input.formatValue(row.total).length),
+				.map((row) => formatValue(row.total).length),
 		);
 		return widest > 0 ? widest * LABEL_GLYPH_WIDTH + LABEL_GAP : 0;
 	};
@@ -312,9 +321,10 @@ export function barLabelRoom(
 
 export function barDefinition(input: PanelInput) {
 	const rows = signedRows(input);
-	const { above, below, totals } = barTotals(input);
+	const { above, below, totals } = barTotals(rows, input.labels);
 	const extent = extentOf([...above, ...below]);
-	const [left, right] = input.labelRoom ?? barLabelRoom(input);
+	const [left, right] =
+		input.labelRoom ?? labelRoomOf(totals, input.formatValue);
 	return defineChart({
 		marks: [
 			barX(rows, {

@@ -181,7 +181,7 @@ function ChartLayout({
 
 	const shownCount = i18n.number(facets?.panels.length ?? 1);
 	const totalCount = i18n.number(facets?.total ?? 1);
-	const draw = (facet: ChartFacet) => {
+	const draw = (facet: ChartFacet, index: number) => {
 		const facetTitle = facet.title;
 		const props = {
 			...panel,
@@ -189,6 +189,8 @@ function ChartLayout({
 			// A panel with every entry hidden keeps its positions, so hover and keys still work.
 			entries: facet.entries.length > 0 || pie ? facet.entries : blank,
 			yRange: facets ? undefined : panel.yRange,
+			width: facets ? undefined : panel.width,
+			onPlot: index === 0 ? panel.onPlot : undefined,
 			yTicks,
 			labelRoom,
 			height,
@@ -199,7 +201,7 @@ function ChartLayout({
 				positions={shownPositions}
 				unit={unit}
 				total={STACKED.has(type)}
-				room={facets ? facetHeight - MARGIN.top : undefined}
+				room={facets ? facetHeight - MARGIN.top - MARGIN.bottom : undefined}
 			/>
 		);
 		return pie ? (
@@ -245,17 +247,17 @@ function ChartLayout({
 							"repeat(auto-fill, minmax(min(280px, 100%), 1fr))",
 					}}
 				>
-					{shown.map((facet) => (
+					{shown.map((facet, index) => (
 						<div key={facet.title} className="flex min-w-0 flex-col gap-1">
 							<span className="truncate font-medium text-sm">
 								{facet.title}
 							</span>
-							{draw(facet)}
+							{draw(facet, index)}
 						</div>
 					))}
 				</div>
 			) : (
-				shown[0] && draw(shown[0])
+				shown[0] && draw(shown[0], 0)
 			)}
 			{facets && facets.total > facets.panels.length && (
 				<span className="text-muted-foreground text-xs">

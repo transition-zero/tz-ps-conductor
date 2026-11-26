@@ -72,9 +72,9 @@ export interface ChartProps extends PanelProps {
 	onWindowChange?: (window: ChartWindow | null) => void;
 	/**
 	 * Splits the chart into one panel per facet group, all on the chart's positions,
-	 * each `width` wide when given and `height` tall (180 by default). `entries` is then
-	 * only the legend's, `silhouette` should be the total across panels, and `yRange`
-	 * is ignored. `total` counts every facet, drawn or not.
+	 * each filling its grid cell and `height` tall (180 by default). `entries` is then
+	 * only the legend's, `silhouette` should be the total across panels, `width` and
+	 * `yRange` are ignored, and `onPlot` reports the first panel's plot. `total` counts every facet, drawn or not.
 	 */
 	facets?: { panels: readonly ChartFacet[]; total: number };
 }

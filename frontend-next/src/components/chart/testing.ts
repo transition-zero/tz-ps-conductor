@@ -16,6 +16,9 @@ export function stubPlotRect(
 			return new DOMRect(0, 0, width, 34);
 		}
 		if (this instanceof SVGSVGElement) return new DOMRect(0, 0, width, height);
+		// A panel given no width measures the library's surface.
+		if (this.matches(".ts-chart-surface"))
+			return new DOMRect(0, 0, width, height);
 		if (this.matches('[data-slot="chart-readout"]')) {
 			return new DOMRect(0, 0, 240, readoutHeight);
 		}
