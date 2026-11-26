@@ -234,6 +234,12 @@ msgstr "{0} · {1} kV"
 msgid "{0} · copy"
 msgstr "{0} · copy"
 
+#. placeholder {0}: line.cell.component
+#. placeholder {0}: row.line.cell.component
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0} ({componentType})"
+msgstr "{0} ({componentType})"
+
 #. placeholder {0}: i18n.number(group.added.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
@@ -680,6 +686,10 @@ msgstr "{entryName}.{field} now names {on}'s {retargeted}."
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{entryName}.{field} was {theirs} in {on}; yours wins."
 msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "{field} is read-only"
+msgstr "{field} is read-only"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field} names {dangling}, which is not in {on}"

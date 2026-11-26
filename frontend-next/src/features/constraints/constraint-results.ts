@@ -15,6 +15,9 @@ export interface Figures {
 
 export interface ResultCell {
 	component: string | null;
+	componentType: string | null;
+	// Whether a component of another type shares the name, so the type tells them apart.
+	sharedName: boolean;
 	timestep: string | null;
 	figures: Figures;
 }
@@ -93,8 +96,19 @@ export function shownResult(
 	const values = rowsByKey(result.value);
 	const slacks = rowsByKey(result.slack);
 	const duals = rowsByKey(result.dual);
+	const typesOf = new Map<string, Set<string | null>>();
+	for (const row of binding.rows) {
+		const types = typesOf.get(row.component ?? "") ?? new Set();
+		types.add(row.component_type);
+		typesOf.set(row.component ?? "", types);
+	}
 	const cells: ResultCell[] = [];
 	for (const row of binding.rows) {
+		const own = {
+			componentType: byComponent ? row.component_type : null,
+			sharedName:
+				byComponent && (typesOf.get(row.component ?? "")?.size ?? 0) > 1,
+		};
 		const key = rowKey(row);
 		const component = byComponent ? row.component : null;
 		const figuresAt = (at: number | null, binds: number) => ({
@@ -106,6 +120,7 @@ export function shownResult(
 		if (row.values === null) {
 			cells.push({
 				component,
+				...own,
 				timestep: null,
 				figures: figuresAt(null, row.total),
 			});
@@ -115,6 +130,7 @@ export function shownResult(
 			if (binds !== null)
 				cells.push({
 					component,
+					...own,
 					timestep: snapshots[at] ?? null,
 					figures: figuresAt(at, binds),
 				});
@@ -151,7 +167,12 @@ export function cellsCsv(
 	const data = source.binding.rows.flatMap((row) => {
 		const key = rowKey(row);
 		const own = shaped.map((rows) => rows.get(key));
-		const component = byComponent ? [guardFormula(row.component ?? "")] : [];
+		const component = byComponent
+			? [
+					guardFormula(row.component_type ?? ""),
+					guardFormula(row.component ?? ""),
+				]
+			: [];
 		if (!overTime)
 			return [[...component, ...own.map((each) => csvNumber(each?.total))]];
 		return snapshots.map((timestep, at) => [
@@ -162,7 +183,7 @@ export function cellsCsv(
 	});
 	return Papa.unparse({
 		fields: [
-			...(byComponent ? ["component"] : []),
+			...(byComponent ? ["component_type", "component"] : []),
 			...(overTime ? ["timestep"] : []),
 			"value",
 			"slack",

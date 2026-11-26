@@ -272,8 +272,14 @@ test("an earlier version shows the results of that version", async () => {
 	solved([WIND], SINGLE);
 	server.use(
 		getGetNetworkResultsMockHandler(({ request }) => {
-			reads.push(new URL(request.url));
-			return results(SINGLE);
+			const url = new URL(request.url);
+			reads.push(url);
+			return url.searchParams.get("version") === "v3"
+				? {
+						...results([{ ...(SINGLE[0] as ConstraintResult), value: 111 }]),
+						version_id: "v3",
+					}
+				: results(SINGLE);
 		}),
 	);
 
@@ -281,7 +287,7 @@ test("an earlier version shows the results of that version", async () => {
 	await open(`${NETWORK}/versions/v3/components/custom_constraints`);
 
 	// Assert
-	await shown("wind_share", ["214,380", "0", "18.3", "Yes"]);
+	await shown("wind_share", ["111", "0", "18.3", "Yes"]);
 	expect(reads.map((url) => url.searchParams.get("version"))).toEqual(["v3"]);
 });
 
@@ -762,6 +768,33 @@ test("a paste over an open constraint's cells writes the constraints below it", 
 	expect(cell("battery_ratio", "description")).toHaveTextContent("second");
 });
 
+test("a paste that leaves an open constraint as it was keeps the pasted cells selected across its cells", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE, BATTERY], [CELLS, SINGLE[1] as ConstraintResult]);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	await user.click(
+		screen.getByRole("button", { name: "Show the cells of gas_per_zone" }),
+	);
+	await screen.findByTestId(gridTestId.rowNode(line("gas_per_zone", 0)));
+	await user.click(cell("gas_per_zone", "description"));
+
+	// Act
+	await user.paste("\nsecond");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("battery_ratio", "description")).toHaveTextContent("second"),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(
+		["gas_per_zone", "battery_ratio"].map((row) =>
+			cell(row, "description").classList.contains("data-grid-range"),
+		),
+	).toEqual([true, true]);
+});
+
 test("a per-cell constraint sorts and filters by its least dual, its cells with it", async () => {
 	// Arrange
 	solved(
@@ -980,6 +1013,10 @@ test("a cell is matched by its component's type as well as its name", async () =
 	await screen.findByTestId(gridTestId.rowNode(line("gas_per_zone", 1)));
 	expect(figures(line("gas_per_zone", 0))).toEqual(["10", "1", "-1", "No"]);
 	expect(figures(line("gas_per_zone", 1))).toEqual(["20", "2", "-2", "Yes"]);
+	expect(cell(line("gas_per_zone", 0), "name")).toHaveTextContent(
+		"Z1 (Generator)",
+	);
+	expect(cell(line("gas_per_zone", 1), "name")).toHaveTextContent("Z1 (Link)");
 });
 
 test("Export cells writes every cell of a per-cell constraint as CSV", async () => {
@@ -1024,10 +1061,10 @@ test("Export cells writes every cell of a per-cell constraint as CSV", async () 
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect(downloads[0]?.fileName).toBe("zonal-gas_per_zone.csv");
 	expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-		"component,timestep,value,slack,dual,binding",
-		"Z1 gas,t1,5,0,,1",
-		"Z1 gas,t2,,,,",
-		"Z1 gas,t3,7,2,,0",
+		"component_type,component,timestep,value,slack,dual,binding",
+		"Generator,Z1 gas,t1,5,0,,1",
+		"Generator,Z1 gas,t2,,,,",
+		"Generator,Z1 gas,t3,7,2,,0",
 	]);
 });
 
@@ -1300,4 +1337,22 @@ test("a per-cell constraint's cell count is no value a filter finds, and its bin
 
 	// Assert
 	await waitFor(() => expect(shownRows()).toEqual(["gas_per_zone"]));
+});
+
+test("a paste that reaches a results column lists it as read-only", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([WIND, BATTERY], SINGLE);
+	await open();
+	await shown("battery_ratio", ["1,500", "500", "0", "No"]);
+	await user.click(cell("battery_ratio", "description"));
+
+	// Act
+	await user.paste("pasted\t1");
+
+	// Assert
+	expect(await screen.findByText(/value is read-only/)).toBeVisible();
+	await waitFor(() =>
+		expect(cell("battery_ratio", "description")).toHaveTextContent("pasted"),
+	);
 });

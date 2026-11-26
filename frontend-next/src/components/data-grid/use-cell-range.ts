@@ -412,7 +412,15 @@ export function useCellRange<TRow>({
 				changed(store.clear());
 				return;
 			}
-			if (held.size !== (bottom - top + 1) * (right - left + 1)) {
+			// A detail row a write passed by lies inside the rectangle but holds none of its
+			// cells.
+			let rows = 0;
+			for (let index = top; index <= bottom; index++) {
+				const id = grid.getDisplayedRowAtIndex(index)?.id;
+				if (id === undefined || !isDetail(grid, id, latest.current.detailRow))
+					rows++;
+			}
+			if (held.size !== rows * (right - left + 1)) {
 				changed(store.clear());
 				return;
 			}

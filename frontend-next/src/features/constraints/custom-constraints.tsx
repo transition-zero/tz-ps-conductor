@@ -40,6 +40,7 @@ import {
 	TypeCardSkeleton,
 } from "@/features/components/type-card";
 import { useResultsShown } from "@/features/components/use-results-shown";
+
 import {
 	exportShown,
 	notWritten,
@@ -398,7 +399,11 @@ function LineName({ line }: { line: Line }) {
 			</button>
 		);
 	}
-	const { component, timestep } = line.cell;
+	const { componentType, sharedName, timestep } = line.cell;
+	const component =
+		sharedName && line.cell.component !== null && componentType !== null
+			? t`${line.cell.component} (${componentType})`
+			: line.cell.component;
 	const label =
 		component !== null && timestep !== null
 			? t`${component} · ${timestep}`
@@ -933,7 +938,13 @@ export function CustomConstraints({
 				exportValue: (row) => {
 					if (row.line === undefined) return asText(row.body.name);
 					if (!("cell" in row.line)) return "";
-					const { component, timestep } = row.line.cell;
+					const { componentType, sharedName, timestep } = row.line.cell;
+					const component =
+						sharedName &&
+						row.line.cell.component !== null &&
+						componentType !== null
+							? t`${row.line.cell.component} (${componentType})`
+							: row.line.cell.component;
 					return component !== null && timestep !== null
 						? t`${component} · ${timestep}`
 						: (component ?? timestep ?? "");
@@ -1101,6 +1112,11 @@ export function CustomConstraints({
 				written.push({ rowId: each.rowId, colId: each.colId });
 				if (!sameDescription(each.text, row.body.description))
 					descriptions.push({ row, text: each.text });
+				continue;
+			}
+			if (RESULT_FIELDS.some((field) => field === each.colId)) {
+				const field = each.colId;
+				skip(row, t`${field} is read-only`);
 				continue;
 			}
 			if (each.colId !== "name") {
