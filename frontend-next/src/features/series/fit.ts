@@ -37,7 +37,7 @@ interface DatedFile {
 	step: number;
 	zones: string[];
 	repeated: number[];
-	// The first few only; `missingCount` is how many.
+	// The first `NAMED_TIMES` only; `missingCount` is how many.
 	missing: number[];
 	missingCount: number;
 	yearsDiffer: boolean;
@@ -1110,10 +1110,14 @@ function day(at: number): string {
 
 const NAMED_TIMES = 3;
 
-function minute(at: number): string {
+// A step under a minute needs seconds to tell two listed times apart, and under a second
+// their fractions.
+function minute(at: number, step = 60_000): string {
 	const time = i18n.date(new Date(at), {
 		hour: "2-digit",
 		minute: "2-digit",
+		...(step < 60_000 && { second: "2-digit" }),
+		...(step < 1000 && { fractionalSecondDigits: 3 }),
 		hourCycle: "h23",
 		timeZone: "UTC",
 	});
@@ -1238,6 +1242,8 @@ const inYear = (year: number) => i18n.number(year, { useGrouping: false });
  */
 export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	const { file, choices } = fit;
+	const stamp = (at: number) =>
+		minute(at, file.kind === "dated" ? file.step : 60_000);
 	const ofFile = fit.source === undefined;
 	const say = (forFile: string, forNetwork: string) =>
 		ofFile ? forFile : forNetwork;
@@ -1276,7 +1282,7 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			);
 		}
 		if (file.yearsDiffer && choices.years === "position") {
-			const start = minute(file.start);
+			const start = stamp(file.start);
 			notes.push(
 				say(
 					t(
@@ -1314,7 +1320,7 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			);
 		}
 		for (const at of file.repeated.slice(0, 3)) {
-			const time = minute(at);
+			const time = stamp(at);
 			notes.push(t(i18n)`${time} appears twice, so its first value is kept.`);
 		}
 		if (file.repeated.length > 3) {
@@ -1326,7 +1332,7 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			);
 		}
 		if (file.missingCount > 0) {
-			const times = listed(file.missing, minute, file.missingCount);
+			const times = listed(file.missing, stamp, file.missingCount);
 			notes.push(
 				say(
 					plural(missing, {
@@ -1376,7 +1382,7 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			);
 		}
 		if (column !== undefined && column.heldStart > 0) {
-			const [start, held] = [minute(file.start), column.heldStart];
+			const [start, held] = [stamp(file.start), column.heldStart];
 			notes.push(
 				say(
 					plural(held, {
@@ -1393,7 +1399,7 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			);
 		}
 		if (column !== undefined && column.heldEnd > 0) {
-			const [end, held] = [minute(file.end), column.heldEnd];
+			const [end, held] = [stamp(file.end), column.heldEnd];
 			notes.push(
 				say(
 					plural(held, {

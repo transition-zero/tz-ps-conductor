@@ -1117,7 +1117,7 @@ describe("a fit described in words", () => {
 
 		// Assert
 		expect(note).toBe(
-			"1 Jan 2030 00:00, 1 Jan 2030 00:00 and 1 Jan 2030 00:00 and 157,679,997 more are missing from the file, so they are filled the same way.",
+			"1 Jan 2030 00:00:10, 1 Jan 2030 00:00:11 and 1 Jan 2030 00:00:12 and 157,679,997 more are missing from the file, so they are filled the same way.",
 		);
 	});
 });
