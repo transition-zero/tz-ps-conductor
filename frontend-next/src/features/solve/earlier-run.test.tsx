@@ -14,6 +14,8 @@ import {
 import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getCancelRunMockHandler,
+	getCreateRunMockHandler,
+	getGetRunLogMockHandler,
 	getGetRunMockHandler,
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
@@ -133,7 +135,7 @@ beforeEach(() => {
 				},
 			],
 		}),
-		http.post("*/projects/:project/networks/:name/runs", () => {
+		getCreateRunMockHandler(() => {
 			posted = true;
 			const started = run("started-run", "id6", {
 				status: "queued",
@@ -141,7 +143,7 @@ beforeEach(() => {
 				finished_at: null,
 			});
 			listed = [started, ...listed];
-			return HttpResponse.json(started, { status: 202 });
+			return started;
 		}),
 	);
 });
@@ -344,11 +346,11 @@ test("Solve on an earlier run's page leaves the user on the tab they are going t
 		drawMap = resolve;
 	});
 	server.use(
-		http.post("*/projects/:project/networks/:name/runs", async () => {
+		getCreateRunMockHandler(async () => {
 			await answered;
 			const started = run("started-run", "id6", { status: "queued" });
 			listed = [started, ...listed];
-			return HttpResponse.json(started, { status: 202 });
+			return started;
 		}),
 		getGetNetworkMapMockHandler(async () => {
 			await mapRead;
@@ -432,15 +434,10 @@ test("another network's run is not drawn while the page waits to learn whose it 
 	});
 	server.use(
 		getGetRunMockHandler(run("before-rename", "id1")),
-		http.get("*/runs/:id/log", ({ params }) => {
+		getGetRunLogMockHandler(({ params }) => {
 			logReads.push(String(params.id));
 			logRead();
-			return HttpResponse.json({
-				lines: [],
-				next_after: null,
-				complete: true,
-				attempt: null,
-			});
+			return { lines: [], next_after: null, complete: true, attempt: null };
 		}),
 		getListRunsMockHandler(async ({ request }) => {
 			const limit = Number(new URL(request.url).searchParams.get("limit"));
@@ -588,11 +585,11 @@ test("Solve on an earlier run's page leaves the user on another run they opened 
 		answer = resolve;
 	});
 	server.use(
-		http.post("*/projects/:project/networks/:name/runs", async () => {
+		getCreateRunMockHandler(async () => {
 			await answered;
 			const started = run("started-run", "id6", { status: "queued" });
 			listed = [started, ...listed];
-			return HttpResponse.json(started, { status: 202 });
+			return started;
 		}),
 	);
 	const { router, queryClient } = await openRun("earlier-run");

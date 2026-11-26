@@ -44,17 +44,17 @@ export function CancelSolve() {
 		staleTime: 0,
 	});
 	const listed = recent.data?.items.find((each) => each.id === target?.runId);
-	// A run the recent runs do not list, or could not be read for, is read by its id.
+	// A run the recent runs do not list is read by its id, as is any run once they
+	// cannot be read: a failed refetch keeps their last, perhaps stale, answer.
 	const beyond =
 		target !== null &&
-		listed === undefined &&
-		(recent.data !== undefined || recent.isError);
+		(recent.isError || (recent.data !== undefined && listed === undefined));
 	const byId = useQuery({
 		...runQueryOptions(target?.runId ?? ""),
 		enabled: beyond,
 		staleTime: 0,
 	});
-	const run = listed ?? (beyond ? byId.data : undefined);
+	const run = beyond ? (byId.data ?? listed) : listed;
 	const read = beyond ? byId : recent;
 	const live = isInFlight(run) ? run : undefined;
 	const versionId = run?.network?.version_id ?? "";
@@ -107,7 +107,6 @@ export function CancelSolve() {
 	const unread =
 		target !== null &&
 		!cancel.isPending &&
-		run === undefined &&
 		read.isError &&
 		read.errorUpdatedAt >= target.at;
 	useEffect(() => {

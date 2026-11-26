@@ -20,7 +20,14 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -923,4 +930,53 @@ test("a solve cancelled from another tab says so with Open to that run on the So
 		).toBeVisible(),
 	);
 	expect(router.state.location.href).toBe(`${NETWORK}/solve?run=r1`);
+});
+
+test("Cancel solve follows the run read by its id once the recent runs can no longer be read", async () => {
+	// Arrange
+	let down = false;
+	let answerById = () => {};
+	const byIdAnswered = new Promise<void>((resolve) => {
+		answerById = resolve;
+	});
+	onTestFinished(() => answerById());
+	server.use(
+		http.get("*/runs", () =>
+			down
+				? HttpResponse.json(
+						{ type: "/problems/unavailable", title: "Down", status: 503 },
+						{ status: 503 },
+					)
+				: HttpResponse.json({
+						items: runs,
+						total: runs.length,
+						limit: 1,
+						offset: 0,
+					}),
+		),
+		getGetRunMockHandler(async () => {
+			await byIdAnswered;
+			return run("succeeded");
+		}),
+	);
+	runs = [run("running", 121)];
+	await renderWithRouter({ initialLocation: NETWORK });
+	const open = await screen.findByRole("button", { name: "Cancel solve" });
+	down = true;
+	await userEvent.click(open);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	answerById();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(
+		screen.queryByText(
+			"Could not read the solve's status, so nothing was cancelled. Try again.",
+		),
+	).toBeNull();
+	expect(cancelled).toEqual([]);
 });
