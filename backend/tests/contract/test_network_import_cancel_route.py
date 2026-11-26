@@ -82,7 +82,7 @@ class _ImportGates:
 
 
 @pytest.fixture
-def import_gates(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ImportGates]:
+def import_gates(monkeypatch: pytest.MonkeyPatch) -> _ImportGates:
     gates = _ImportGates()
 
     def get_held_format(formats: Any, slug: str) -> Any:
@@ -106,9 +106,7 @@ def import_gates(monkeypatch: pytest.MonkeyPatch) -> Iterator[_ImportGates]:
 
     monkeypatch.setattr(network_module, "get_importable_format", get_held_format)
     monkeypatch.setattr(Project, "add_imported_network", add_then_hold)
-    yield gates
-    # Before the app stops, so no held import keeps a worker waiting out its deadline.
-    gates.let_everything_go()
+    return gates
 
 
 def _start(stack: ExitStack) -> TestClient:
@@ -117,10 +115,19 @@ def _start(stack: ExitStack) -> TestClient:
     return client
 
 
+def _start_gated(stack: ExitStack, gates: _ImportGates) -> TestClient:
+    client = build_client(stack)
+    # Registered after the client, so it runs before the app stops: a held import must
+    # not keep a worker waiting out its deadline through the shutdown.
+    stack.callback(gates.let_everything_go)
+    assert create_project(client).status_code == 201
+    return client
+
+
 @pytest.fixture
 def gated_client(import_gates: _ImportGates) -> Iterator[TestClient]:
     with ExitStack() as stack:
-        yield _start(stack)
+        yield _start_gated(stack, import_gates)
 
 
 @pytest.fixture
@@ -133,7 +140,7 @@ def one_at_a_time_client(
     monkeypatch.setenv(ENV_VAR, json.dumps(config))
     clear_dependencies()
     with ExitStack() as stack:
-        yield _start(stack)
+        yield _start_gated(stack, import_gates)
 
 
 @pytest.fixture
@@ -259,6 +266,7 @@ def test_a_queued_import_is_cancelled_before_it_starts_and_never_starts(
 ) -> None:
     # Arrange
     import_id = submit_import(held_client, _NETWORK)
+    assert held_imports.import_ids == [import_id]
 
     # Act
     response = cancel_import(held_client, import_id)
@@ -447,9 +455,12 @@ def test_a_cancelled_import_keeps_a_network_deleted_and_added_again_after_its_ch
     wait_until_nothing_is_staged()
 
 
-def test_cancelling_a_cancelled_import_changes_nothing(held_client: TestClient) -> None:
+def test_cancelling_a_cancelled_import_changes_nothing(
+    held_client: TestClient, held_imports: HeldImports
+) -> None:
     # Arrange
     import_id = submit_import(held_client, _NETWORK)
+    assert held_imports.import_ids == [import_id]
     cancel_import(held_client, import_id)
 
     # Act

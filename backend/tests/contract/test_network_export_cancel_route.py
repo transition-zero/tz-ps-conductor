@@ -82,11 +82,8 @@ def client() -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def export_gates() -> Iterator[_ExportGates]:
-    gates = _ExportGates()
-    yield gates
-    # Before the app stops, so no held export keeps a worker waiting out its deadline.
-    gates.let_finish.set()
+def export_gates() -> _ExportGates:
+    return _ExportGates()
 
 
 @pytest.fixture
@@ -107,6 +104,9 @@ def gated_client(
     monkeypatch.setattr(LocalProcessExporter, "write_file", write_when_let)
     with ExitStack() as stack:
         held = build_client(stack)
+        # Registered after the client, so it runs before the app stops: a held export must
+        # not keep a worker waiting out its deadline through the shutdown.
+        stack.callback(export_gates.let_finish.set)
         create_project(held)
         import_file(held, _NETWORK)
         yield held
@@ -125,6 +125,7 @@ def test_a_queued_export_is_cancelled_before_it_starts_and_never_starts(
 ) -> None:
     # Arrange
     export_id = submit_export(held_client, _NETWORK)
+    assert held_exports.export_ids == [export_id]
 
     # Act
     response = cancel_export(held_client, export_id)
@@ -183,9 +184,12 @@ def test_an_export_waiting_behind_another_is_cancelled_and_its_workflow_with_it(
     )
 
 
-def test_cancelling_a_cancelled_export_changes_nothing(held_client: TestClient) -> None:
+def test_cancelling_a_cancelled_export_changes_nothing(
+    held_client: TestClient, held_exports: HeldExports
+) -> None:
     # Arrange
     export_id = submit_export(held_client, _NETWORK)
+    assert held_exports.export_ids == [export_id]
     cancel_export(held_client, export_id)
 
     # Act

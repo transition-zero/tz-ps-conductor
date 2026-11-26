@@ -165,7 +165,7 @@ def _read_gas_dispatch(network: Network) -> list[float]:
         raise AssertionError(
             f"expected the gas to hold a dispatch for each hour, found {dispatch!r}"
         )
-    return [float(each) for each in dispatch]
+    return [float(value) for value in dispatch]
 
 
 def _is_same_solve(found: object, expected: object, tolerance: float = TOLERANCE) -> bool:
@@ -396,11 +396,11 @@ class PythonWorkflowDriver:
         current = get_project(project).get_network(network)
         found = [
             (
-                each.objective,
-                each.model.find_value(_WIND_KEY, "p_nom_opt"),
-                _read_gas_dispatch(each),
+                compared.objective,
+                compared.model.find_value(_WIND_KEY, "p_nom_opt"),
+                _read_gas_dispatch(compared),
             )
-            for each in (solved, current)
+            for compared in (solved, current)
         ]
         (objective, wind_mw, gas), (expected_objective, expected_wind_mw, expected_gas) = found
         is_same = (

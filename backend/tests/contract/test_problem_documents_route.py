@@ -227,7 +227,7 @@ def _run_a_curve_the_framework_cannot_build(client: TestClient) -> Response:
 
 def _run_a_component_write(client: TestClient) -> Response:
     # The project and the network are created, not updated, so only the component
-    # write reaches the warehouse method the superseding scenario refuses.
+    # write reaches the warehouse method the superseding test refuses.
     create_project(client)
     create_network(client)
     return post(client, components_url("buses"), {"component_type": "Bus", "name": "zone_1"})

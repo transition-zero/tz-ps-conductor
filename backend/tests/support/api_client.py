@@ -37,7 +37,7 @@ _TERMINAL = ("succeeded", "failed", "cancelled")
 
 def build_client(stack: ExitStack, allowed_origins: Sequence[str] = ()) -> TestClient:
     """A client over a fresh app. Server exceptions are returned rather than raised, so a
-    scenario can read the problem document the catch-all handler writes."""
+    test can read the problem document the catch-all handler writes."""
     app = build_app(allowed_origins=allowed_origins)
     return stack.enter_context(TestClient(app, raise_server_exceptions=False))
 
@@ -114,7 +114,7 @@ def delete(client: TestClient, url: str) -> Response:
 def patch_bytes(
     client: TestClient, url: str, body: bytes | Iterator[bytes], media_type: str
 ) -> Response:
-    """``body`` may be an iterator, so a scenario can stop sending it part way."""
+    """``body`` may be an iterator, so a test can stop sending it part way."""
     response: Response = client.patch(url, content=body, headers={"Content-Type": media_type})
     return response
 

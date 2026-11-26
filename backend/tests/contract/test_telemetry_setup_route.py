@@ -101,9 +101,9 @@ def _get_logger_provider() -> Any:
 def _record_all_three(context: TelemetryContext) -> None:
     with _get_tracer().start_as_current_span("telemetry-check") as span:
         context.last_span_is_recording = span.is_recording()
-    # Not the counter name the metric scenario checks: a counter is cumulative for the
+    # Not the counter name the metric test checks: a counter is cumulative for the
     # life of the process, because providers are never reset between tests, so a shared
-    # name would carry an earlier scenario's count into that one.
+    # name would carry an earlier test's count into that one.
     _get_meter().create_counter("telemetry.generic-check").add(1)
     _get_logger().emit(LogRecord(body="telemetry-check"))
 
@@ -126,7 +126,7 @@ def _start_in_process(context: TelemetryContext, monkeypatch: pytest.MonkeyPatch
         context.client = context.stack.enter_context(TestClient(build_app()))
         context.started = True
         context.error = None
-    except Exception as exc:  # the scenario's own Then narrows this
+    except Exception as exc:  # the test's own assertion narrows this
         context.started = False
         context.error = str(exc)
 

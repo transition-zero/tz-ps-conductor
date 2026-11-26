@@ -42,6 +42,8 @@ Feature: PyPSA runs a power flow, and a run whose snapshots do not all converge 
     When the modeller submits a run with method "pf" and solve option "x_tol" set to 1e-20
     Then the run's log holds no line from PyPSA containing "we didn't reach the required tolerance within"
     And the run's log holds 1 line from Conductor containing "t0, sub-network 0: did not converge after"
+    And the run's log holds 1 line from Conductor containing "t1, sub-network 0: did not converge after"
+    And the run's log holds 1 line from Conductor containing "t2, sub-network 0: did not converge after"
 
   Scenario: A power flow some snapshots of which do not converge succeeds with a warning naming them
     Given a project with a PyPSA grid whose line cannot carry its load at snapshot "t1"
