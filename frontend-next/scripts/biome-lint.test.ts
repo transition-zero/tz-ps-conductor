@@ -216,6 +216,7 @@ test.each([
 		`export * from "@tanstack/charts/polar";`,
 	],
 	["src/features/x.tsx", `export * from "d3-zoom";`],
+	["src/features/x.tsx", `export * from "d3";`],
 	["src/features/x.tsx", `export const x = () => import("@tanstack/charts");`],
 ])("importing the charting library in %s fails", (file, source) => {
 	// Act

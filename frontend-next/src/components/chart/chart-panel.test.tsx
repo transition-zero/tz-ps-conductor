@@ -172,6 +172,32 @@ test("a bar chart draws a row for each group with its value after the bar", () =
 	expect(screen.getByText("MVA")).toBeVisible();
 });
 
+test("a bar chart draws a row below zero leftward with its value at its end", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "bar",
+		positions: CARRIERS,
+		entries: [{ ...STORAGE, values: [0, 0, 300], negative: [-500, -800, 0] }],
+	});
+
+	// Assert
+	const zero = [...plot(container).querySelectorAll("text")].find(
+		(text) => text.textContent === "0",
+	);
+	const below = rectsOf(container, STORAGE.colour).filter(
+		(rect) => rect.width > 0 && rect.x < Number(zero?.getAttribute("x")) - 1,
+	);
+	expect(below).toHaveLength(2);
+	for (const rect of below) {
+		expect(rect.x + rect.width).toBeCloseTo(Number(zero?.getAttribute("x")), 1);
+	}
+	const label = [...plot(container).querySelectorAll("text")].find(
+		(text) => text.textContent === "-500",
+	);
+	expect(Number(label?.getAttribute("x"))).toBeLessThan(below[0]?.x ?? 0);
+	expect(label).toHaveAttribute("text-anchor", "end");
+});
+
 test("a bar chart over time draws columns", () => {
 	// Act
 	const { container } = renderPanel({ type: "bar" });
@@ -265,6 +291,30 @@ test("an area chart lays each entry over the others from zero", () => {
 	expect(Math.min(...gas)).toBeGreaterThan(Math.min(...wind));
 });
 
+test("a stacked line draws an entry wholly below zero once", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "stacked-line",
+		entries: [
+			WIND,
+			{ ...STORAGE, values: [0, 0, 0], negative: [-500, -800, -100] },
+		],
+	});
+
+	// Assert
+	expect(pathsOf(container, STORAGE.colour)).toHaveLength(1);
+});
+
+test("a pie's centre is the chart's own width", () => {
+	// Act
+	renderPanel({ type: "pie" });
+
+	// Assert
+	expect(screen.getByText("MW").closest("div.relative")).toHaveStyle({
+		width: "600px",
+	});
+});
+
 test("a pie draws one slice per entry and prints the total and unit in its centre", () => {
 	// Act
 	const { container } = renderPanel({
@@ -349,9 +399,21 @@ test("one entry takes the accent and Other the faint colour", () => {
 	expect(withOther[13]).toBe("var(--foreground-faint)");
 });
 
-test("has no accessibility violations", async () => {
+test.each([
+	"column",
+	"stacked-column",
+	"bar",
+	"line",
+	"area",
+	"stacked-area",
+	"stacked-line",
+	"pie",
+])("a %s chart has no accessibility violations", async (type) => {
 	// Act
-	const { container } = renderPanel({ type: "stacked-column" });
+	const { container } = renderPanel({
+		type: type as ChartType,
+		entries: [WIND, STORAGE],
+	});
 
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);

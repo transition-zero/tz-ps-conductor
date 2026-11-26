@@ -59,16 +59,14 @@ function signedRows({ entries }: PanelInput): Row[] {
 			value,
 			colour: entry.colour,
 		}));
-		if (entry.negative.every((value) => value === 0)) return above;
-		return [
-			...above,
-			...entry.negative.map((value, position) => ({
-				position,
-				series: `${index}-`,
-				value,
-				colour: entry.colour,
-			})),
-		];
+		const below = entry.negative.map((value, position) => ({
+			position,
+			series: `${index}-`,
+			value,
+			colour: entry.colour,
+		}));
+		const drawn = (rows: Row[]) => rows.some((row) => row.value !== 0);
+		return drawn(below) ? (drawn(above) ? [...above, ...below] : below) : above;
 	});
 }
 
@@ -143,10 +141,12 @@ export function barDefinition(input: PanelInput) {
 	const rows = signedRows(input);
 	const totals = positionsOf(input).map((position) => {
 		const at = rows.filter((row) => row.position === position);
+		const total = at.reduce((sum, row) => sum + row.value, 0);
+		const edge = total < 0 ? Math.min : Math.max;
 		return {
 			position,
-			total: at.reduce((sum, row) => sum + row.value, 0),
-			end: at.reduce((sum, row) => sum + Math.max(row.value, 0), 0),
+			total,
+			end: at.reduce((sum, row) => sum + edge(row.value, 0), 0),
 		};
 	});
 	return defineChart({
@@ -162,8 +162,8 @@ export function barDefinition(input: PanelInput) {
 				x: "end",
 				y: "position",
 				text: (row) => input.formatValue(row.total),
-				anchor: "start",
-				dx: 6,
+				anchor: (row) => (row.total < 0 ? "end" : "start"),
+				dx: (row) => (row.total < 0 ? -6 : 6),
 				fill: "currentColor",
 				fontSize: 11,
 			}),

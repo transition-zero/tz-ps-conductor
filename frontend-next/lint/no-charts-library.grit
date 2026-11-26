@@ -1,4 +1,4 @@
-// What: @tanstack/charts and d3-* are imported only by src/components/chart/renderer-tanstack*.
+// What: @tanstack/charts, d3 and d3-* are imported only by src/components/chart/renderer-tanstack*.
 // Why: the renderer is the one place that knows the library, so it can be swapped
 //   for another, and a second copy of D3 beside the library's pinned one crashes a
 //   zoomable chart.
@@ -16,6 +16,6 @@ or {
 		$source <: JsStringLiteralExpression()
 	}
 } where {
-	$source <: or { r"[\"']@tanstack/charts[/\"'].*", r"[\"']d3-.*" },
+	$source <: or { r"[\"']@tanstack/charts[/\"'].*", r"[\"']d3[\"']", r"[\"']d3[-/].*" },
 	register_diagnostic(span=$source, message="Only src/components/chart/renderer-tanstack* imports the charting library and D3.")
 }

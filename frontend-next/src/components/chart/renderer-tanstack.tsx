@@ -92,7 +92,7 @@ export function ChartPanel({
 			: 0;
 
 	return (
-		<div className="relative text-muted-foreground text-xs">
+		<div className="relative text-muted-foreground text-xs" style={{ width }}>
 			{chart}
 			{type === "pie" ? (
 				<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
