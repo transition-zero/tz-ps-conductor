@@ -81,7 +81,7 @@ function DiscardDraftDialogBody({
 	const revision = useSyncExternalStore(subscribeDrafts, () =>
 		draftRevision(project, name),
 	);
-	const entries = record?.entries ?? [];
+	const entries = [...(record?.entries ?? []), ...(record?.constraints ?? [])];
 	const series = changedSeries(seriesPart(record));
 	const count = changeCount(record);
 	useEffect(() => {

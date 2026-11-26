@@ -16,6 +16,7 @@ import {
 	componentSeriesQueryOptions,
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import { type DraftEntry, sameValue } from "@/features/drafts/draft";
 import {
 	DraftChangeList,
@@ -158,9 +159,13 @@ function ReapplyDraftDialogBody({
 
 	const rebase =
 		read !== undefined && "rebase" in read ? read.rebase : undefined;
-	const fieldValue = useFieldValue(project, name, [
-		...new Set((rebase?.items ?? []).map(({ entry }) => entry.type)),
-	]);
+	const fieldValue = useFieldValue(
+		project,
+		name,
+		[...new Set((rebase?.items ?? []).map(({ entry }) => entry.type))].filter(
+			(type) => type !== CUSTOM_CONSTRAINTS,
+		),
+	);
 	const target = rebase?.target ?? latest ?? undefined;
 	const targetNumber = useVersionNumber(project, name, target);
 	const { moved, oneBase, behind, drafted } = useStaleWords(

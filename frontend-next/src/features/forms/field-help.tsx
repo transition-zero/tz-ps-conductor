@@ -41,23 +41,26 @@ function DescriptionText({ text }: { text: string }) {
 }
 
 /**
- * The ⓘ that opens a field's help on click: its name, attribute, unit and description.
- * Renders nothing when there is neither a description nor a unit to show.
+ * The ⓘ that opens a field's help on click: its name, attribute, unit and description,
+ * or `children` in the description's place, shown as given.
+ * Renders nothing when there is none of them to show.
  */
 export function FieldHelp({
 	label,
 	attribute,
 	unit,
 	description,
+	children,
 }: {
 	label: string;
 	attribute?: string;
 	unit?: string | null;
 	description?: string | null;
+	children?: ReactNode;
 }) {
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
-	if (!hasFieldHelp({ description, unit })) return null;
+	if (children == null && !hasFieldHelp({ description, unit })) return null;
 	return (
 		<Popover>
 			<PopoverTrigger
@@ -91,10 +94,16 @@ export function FieldHelp({
 								<span className="wrap-anywhere">{unit}</span>
 							</p>
 						)}
-						{description && (
+						{children != null ? (
 							<PopoverDescription className="text-sm wrap-anywhere">
-								<DescriptionText text={description} />
+								{children}
 							</PopoverDescription>
+						) : (
+							description && (
+								<PopoverDescription className="text-sm wrap-anywhere">
+									<DescriptionText text={description} />
+								</PopoverDescription>
+							)
 						)}
 					</div>
 				</ScrollArea>
