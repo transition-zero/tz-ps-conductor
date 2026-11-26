@@ -92,6 +92,11 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 msgid "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 
+#. placeholder {0}: warnings.length
+#: src/features/networks/import-failure-notice.tsx
+msgid "{0, plural, one {# warning} other {# warnings}}"
+msgstr "{0, plural, one {# warning} other {# warnings}}"
+
 #. placeholder {0}: deleting.length
 #: src/features/components/use-range-writes.tsx
 msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
@@ -435,7 +440,7 @@ msgstr "{counted} of {of}"
 msgid "{days}d ago"
 msgstr "{days}d ago"
 
-#: src/features/networks/imported-tile.tsx
+#: src/features/networks/import-message-list.tsx
 msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 
@@ -1356,10 +1361,15 @@ msgstr "Controllable links such as HVDC"
 msgid "Copied from"
 msgstr "Copied from"
 
+#: src/components/copy-button.tsx
+msgid "Copied."
+msgstr "Copied."
+
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
 msgstr "Copies that version's inputs. Drafts, results and History stay with the original."
 
+#: src/components/copy-button.tsx
 #: src/components/data-grid/range-menu.tsx
 msgid "Copy"
 msgstr "Copy"
@@ -1400,6 +1410,10 @@ msgstr "Could not check the latest version. Your draft is kept."
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."
+
+#: src/components/copy-button.tsx
+msgid "Could not copy the text."
+msgstr "Could not copy the text."
 
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Could not create the network. Try again."
@@ -4077,7 +4091,7 @@ msgstr "The file is over {megabytes} MB; at most {0} rows."
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-failure-notice.tsx
 msgid "The import failed."
 msgstr "The import failed."
 

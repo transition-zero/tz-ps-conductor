@@ -95,10 +95,30 @@ The problem `type` slugs. The contract does not list them (decision 18), so this
 | `attribute-refused` | a component that the framework refuses (one problem for each refused attribute, never one for each pydantic error) |
 | `value-required` | a refused value that the component cannot be built without |
 | `series-misaligned` | a series whose rows do not match the timesteps |
+| `component-missing` | a series the file holds for a component it does not hold |
 | `structured-timesteps` | a time axis of pairs, such as `(2030, 2030-01-01 00:00)` |
 | `value-inconsistent` | an `Inconsistency` from the save check |
 | `reference-unresolved` | an `UnresolvedReference` from the save check |
 | `more-problems` | the last item after the cap, per decision 6 |
+
+A problem's `message` says what is wrong and what to do next, and nothing more. The three
+fields carry the place, so the message never names the component type, the name or the
+attribute again: a client renders the place and then the message, and a message that
+names its own place says it twice. The message reads as a sentence and opens with a
+capital, because a client also renders it alone. A diagnosis that opens with a value the
+file holds keeps that value as the file wrote it.
+
+**A warning follows the same rule.** Decision 16 gives a warning the same three fields,
+and decision 8 shows both lists in one view, so a warning that names its own place says
+it twice as a problem did. Two kinds of word are not a repeat of the place:
+
+- a value the file holds, which the message quotes as the file wrote it;
+- a key of the file, where a warning is located at a part of the file rather than at a
+  component. `constraints` and `meta` are those parts, and their words name the key the
+  reader read.
+
+A reason a library wrote, such as a `Parameter` refusal, opens with the attribute. The
+reader takes that opening off, because the location carries it.
 
 ## Test plan
 

@@ -9,9 +9,17 @@ from tz_ps_models import (
     LocatedMessage,
     NetworkFileWarning,
 )
+from tz_ps_models.component import ComponentKey
+from tz_ps_models.errors import Inconsistency
 from tz_ps_models.network_import import (
+    MAX_KEPT_PROBLEMS,
+    KeptProblems,
     build_message_text,
+    build_misaligned_series_problem,
+    build_missing_component_problem,
     build_refused_component_problems,
+    build_required_value_problems,
+    build_structured_timesteps_problem,
 )
 
 _REFUSED_ATTRIBUTE = "attribute-refused"
@@ -133,6 +141,18 @@ class TestTheReaderOfTheUntaggedComponentErrors:
         # Assert
         assert not [kind for kind in _UNION_MEMBER_KINDS if kind in problem.message]
 
+    def test_a_value_the_union_wholly_refuses_says_what_is_wrong_as_a_sentence(self) -> None:
+        # Arrange
+        refused = _refuse(component_type="Bus", name="b0", unmapped={"first": []})
+
+        # Act
+        [problem] = build_refused_component_problems(refused, "Bus", "b0")
+
+        # Assert
+        assert problem.message.startswith(
+            "The value in the file is not one this attribute can hold."
+        )
+
     def test_a_refusal_about_the_whole_component_names_no_attribute(self) -> None:
         # Arrange
         with pytest.raises(ValidationError) as refused:
@@ -226,3 +246,266 @@ class TestALocatedMessageKeepsNoNulCharacter:
             )
         )
         assert problem.message == "'x\ufffdy' is not valid"
+
+
+class TestTheProblemOfARefusedRequiredValue:
+    def test_a_refused_required_value_becomes_one_problem_that_names_its_place(self) -> None:
+        # Arrange
+        refused = Inconsistency("Link", "l0", "bus0", "the value 5 is not valid")
+
+        # Act
+        [problem] = build_required_value_problems([refused])
+
+        # Assert
+        assert (problem.type, problem.component_type, problem.name, problem.attribute) == (
+            "value-required",
+            "Link",
+            "l0",
+            "bus0",
+        )
+
+    def test_a_problem_says_what_is_wrong_and_then_what_to_do_next(self) -> None:
+        # Arrange
+        refused = Inconsistency("Link", "l0", "bus0", "the value 5 is not valid")
+
+        # Act
+        [problem] = build_required_value_problems([refused])
+
+        # Assert
+        assert problem.message == (
+            "The value 5 is not valid. Correct the value in the file, then import it again."
+        )
+
+    def test_a_reason_reaches_the_message_as_the_reader_wrote_it(self) -> None:
+        # Arrange
+        # The reader cleans a pydantic message where it enters, so this join must not
+        # read the words again and alter text the file itself holds.
+        refused = Inconsistency("Link", "l0", "bus0", "'Value error, dawn' is not a bus")
+
+        # Act
+        [problem] = build_required_value_problems([refused])
+
+        # Assert
+        assert problem.message.startswith("'Value error, dawn' is not a bus.")
+
+    def test_two_refused_required_values_become_two_problems(self) -> None:
+        # Arrange
+        refused = (
+            Inconsistency("Link", "l0", "bus0", "5 is not valid"),
+            Inconsistency("Link", "l0", "bus1", "6 is not valid"),
+        )
+
+        # Act
+        problems = build_required_value_problems(refused)
+
+        # Assert
+        assert [problem.attribute for problem in problems] == ["bus0", "bus1"]
+
+
+class TestTheProblemOfAMisalignedSeries:
+    def test_a_misaligned_series_names_its_type_and_its_attribute(self) -> None:
+        # Act
+        problem = build_misaligned_series_problem("Generator", "p_max_pu")
+
+        # Assert
+        assert (problem.type, problem.component_type, problem.name, problem.attribute) == (
+            "series-misaligned",
+            "Generator",
+            None,
+            "p_max_pu",
+        )
+
+    def test_the_problem_says_what_is_wrong_and_then_what_to_do_next(self) -> None:
+        # Act
+        problem = build_misaligned_series_problem("Generator", "p_max_pu")
+
+        # Assert
+        assert problem.message == (
+            "The series is written over rows that are not the network's own timesteps. "
+            "Write the series over the file's own timesteps, or leave it out, then import "
+            "the file again."
+        )
+
+
+class TestTheProblemOfASeriesNamingNoComponent:
+    def test_a_series_naming_no_component_names_its_type_name_and_attribute(self) -> None:
+        # Act
+        problem = build_missing_component_problem(
+            ComponentKey(name="ghost", component_type="Generator"), "p_max_pu"
+        )
+
+        # Assert
+        assert (problem.type, problem.component_type, problem.name, problem.attribute) == (
+            "component-missing",
+            "Generator",
+            "ghost",
+            "p_max_pu",
+        )
+
+    def test_the_problem_says_what_is_wrong_and_then_what_to_do_next(self) -> None:
+        # Act
+        problem = build_missing_component_problem(
+            ComponentKey(name="ghost", component_type="Generator"), "p_max_pu"
+        )
+
+        # Assert
+        assert problem.message == (
+            "The file holds this series, but it holds no such component. Add the component "
+            "to the file, or take the series out, then import it again."
+        )
+
+
+class TestTheProblemOfAStructuredTimeAxis:
+    def test_a_structured_time_axis_names_no_place_in_the_file(self) -> None:
+        # Act
+        problem = build_structured_timesteps_problem("the time axis holds ('2030', 'a')")
+
+        # Assert
+        assert (problem.type, problem.component_type, problem.name, problem.attribute) == (
+            "structured-timesteps",
+            None,
+            None,
+            None,
+        )
+
+    def test_the_problem_says_what_is_wrong_and_then_what_to_do_next(self) -> None:
+        # Act
+        problem = build_structured_timesteps_problem("the time axis holds ('2030', 'a')")
+
+        # Assert
+        assert problem.message == (
+            "The time axis holds ('2030', 'a'). Write the file's time axis as one flat list "
+            "of timesteps, then import it again."
+        )
+
+
+def _build_problems(count: int) -> tuple[LocatedMessage, ...]:
+    return tuple(
+        LocatedMessage(
+            type=_REFUSED_ATTRIBUTE,
+            component_type="Bus",
+            name=f"b{position}",
+            attribute="v_nom",
+            message="refused",
+        )
+        for position in range(count)
+    )
+
+
+class TestTheProblemsOneTranslateStepKeeps:
+    def test_it_keeps_the_problems_each_pass_answered_in_order(self) -> None:
+        # Arrange
+        kept = KeptProblems()
+
+        # Act
+        kept.add(_build_problems(2))
+        kept.add(_build_problems(1))
+
+        # Assert
+        assert [problem.name for problem in kept.list_problems()] == ["b0", "b1", "b0"]
+
+    def test_it_keeps_no_problem_until_a_pass_answers_one(self) -> None:
+        assert KeptProblems().list_problems() == []
+
+    def test_it_keeps_the_cap_and_says_how_many_more_there_are(self) -> None:
+        # Arrange
+        kept = KeptProblems()
+
+        # Act
+        kept.add(_build_problems(MAX_KEPT_PROBLEMS + 3))
+
+        # Assert
+        problems = kept.list_problems()
+        assert len(problems) == MAX_KEPT_PROBLEMS + 1
+        assert problems[-1].type == "more-problems"
+        assert problems[-1].message.startswith("The file holds 3 more problems than this list")
+
+    def test_the_last_item_names_no_place_in_the_file(self) -> None:
+        # Arrange
+        kept = KeptProblems()
+
+        # Act
+        kept.add(_build_problems(MAX_KEPT_PROBLEMS + 1))
+
+        # Assert
+        last = kept.list_problems()[-1]
+        assert (last.component_type, last.name, last.attribute) == (None, None, None)
+        assert last.message.startswith("The file holds 1 more problem than this list")
+
+    def test_a_file_exactly_at_the_cap_gains_no_last_item(self) -> None:
+        # Arrange
+        kept = KeptProblems()
+
+        # Act
+        kept.add(_build_problems(MAX_KEPT_PROBLEMS))
+
+        # Assert
+        assert len(kept.list_problems()) == MAX_KEPT_PROBLEMS
+        assert {problem.type for problem in kept.list_problems()} == {_REFUSED_ATTRIBUTE}
+
+    def test_a_problem_kept_first_leads_the_list(self) -> None:
+        # Arrange
+        kept = KeptProblems()
+        kept.add(_build_problems(2))
+
+        # Act
+        kept.add_first(LocatedMessage(type="structured-timesteps", message="the axis"))
+
+        # Assert
+        assert [problem.type for problem in kept.list_problems()][0] == "structured-timesteps"
+
+    def test_a_full_list_gives_up_its_last_problem_to_keep_one_first(self) -> None:
+        # Arrange
+        kept = KeptProblems()
+        kept.add(_build_problems(MAX_KEPT_PROBLEMS))
+
+        # Act
+        kept.add_first(LocatedMessage(type="structured-timesteps", message="the axis"))
+
+        # Assert
+        problems = kept.list_problems()
+        assert len(problems) == MAX_KEPT_PROBLEMS + 1
+        assert problems[0].type == "structured-timesteps"
+        assert problems[-1].message.startswith("The file holds 1 more problem ")
+        # The cap keeps the problems the reader found first, as the warnings cap does, so
+        # the last one gives up its place and the earliest ones stay.
+        kept_names = [problem.name for problem in problems[1:-1]]
+        assert kept_names == [f"b{position}" for position in range(MAX_KEPT_PROBLEMS - 1)]
+
+    def test_the_cap_is_one_hundred(self) -> None:
+        assert MAX_KEPT_PROBLEMS == 100
+
+    def test_a_pass_keeps_its_own_problems_under_the_same_cap(self) -> None:
+        # Arrange
+        pass_of_its_own = KeptProblems()
+
+        # Act
+        pass_of_its_own.add(_build_problems(MAX_KEPT_PROBLEMS + 2))
+
+        # Assert
+        assert len(pass_of_its_own.list_problems()) == MAX_KEPT_PROBLEMS + 1
+
+    def test_taking_in_a_pass_keeps_its_problems_and_the_count_it_dropped(self) -> None:
+        # Arrange
+        first = KeptProblems()
+        first.add(_build_problems(MAX_KEPT_PROBLEMS + 2))
+        step = KeptProblems()
+
+        # Act
+        step.add_kept(first)
+
+        # Assert
+        problems = step.list_problems()
+        assert len(problems) == MAX_KEPT_PROBLEMS + 1
+        assert problems[-1].message.startswith("The file holds 2 more problems")
+
+    def test_taking_in_two_passes_adds_up_what_each_dropped(self) -> None:
+        # Arrange
+        step = KeptProblems()
+        for _ in range(2):
+            one_pass = KeptProblems()
+            one_pass.add(_build_problems(MAX_KEPT_PROBLEMS + 1))
+            step.add_kept(one_pass)
+
+        # Assert
+        assert step.list_problems()[-1].message.startswith("The file holds 102 more problems")

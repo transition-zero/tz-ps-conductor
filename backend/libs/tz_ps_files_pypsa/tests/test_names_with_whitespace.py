@@ -15,6 +15,17 @@ pytestmark = pytest.mark.skipif(
 
 NBSP = "\xa0"
 
+# The reader's own words for each name change; the three location fields carry the
+# component type and the name it was imported under.
+_RENAMED = (
+    "The name in the file has whitespace at its start or end, "
+    "so the component was imported without it"
+)
+_LEFT_OUT = (
+    "Another row already holds this name, and this row differs from it only by "
+    "whitespace at its start or end, so this row was not imported"
+)
+
 
 def _import(network: Any, tmp_path: Path) -> NetworkModel:
     from tz_ps_files_pypsa.loader import load_pypsa_network
@@ -107,11 +118,8 @@ def test_each_changed_name_is_reported_at_its_new_name(
         _import(network, tmp_path)
 
     assert _list_located_warnings(caplog) == [
-        ("Bus.b0", "Bus 'b0\\xa0' has whitespace at its start or end, so it was imported as 'b0'"),
-        (
-            "Generator.g",
-            "Generator ' g\\xa0' has whitespace at its start or end, so it was imported as 'g'",
-        ),
+        ("Bus.b0", _RENAMED),
+        ("Generator.g", _RENAMED),
     ]
 
 
@@ -151,18 +159,7 @@ class TestTwoNamesThatAreTheSameOnceStripped:
             _import(clashing, tmp_path)
 
         assert _list_located_warnings(caplog) == [
-            (
-                "Generator.g",
-                "Generator 'g\\xa0' was not imported: without the whitespace at its start or "
-                "end it is 'g', the name of another Generator",
-            ),
-            (
-                "Generator.h",
-                "Generator 'h ' was not imported: without the whitespace at its start or end "
-                "it is 'h', the name of another Generator",
-            ),
-            (
-                "Generator.h",
-                "Generator 'h\\xa0' has whitespace at its start or end, so it was imported as 'h'",
-            ),
+            ("Generator.g", _LEFT_OUT),
+            ("Generator.h", _LEFT_OUT),
+            ("Generator.h", _RENAMED),
         ]

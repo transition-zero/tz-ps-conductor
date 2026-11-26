@@ -1,13 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import { useId } from "react";
+import { ImportMessageList } from "@/features/networks/import-message-list";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
 import { Button } from "@/ui/button";
 import { FileCheck2, X } from "@/ui/icons";
-import { ScrollArea } from "@/ui/scroll-area";
 
 function useSummaryLine() {
 	const { t } = useLingui();
@@ -29,27 +28,6 @@ function useSummaryLine() {
 			? t`${components} · ${axis}, ${from}`
 			: t`${components} · ${axis}, ${from} to ${to}`;
 	};
-}
-
-// An attribute with no name keeps the empty name part, so `Carrier..co2` does not read
-// as a component called `co2`.
-function located({ component_type, name, attribute }: LocatedMessage) {
-	const parts =
-		attribute === null
-			? [component_type, name]
-			: [component_type ?? "", name ?? "", attribute];
-	return parts.filter((part) => part !== null).join(".");
-}
-
-// Two warnings can read the same.
-function keyed(warnings: readonly LocatedMessage[]) {
-	const seen = new Map<string, number>();
-	return warnings.map((warning) => {
-		const text = `${located(warning)}: ${warning.message}`;
-		const n = seen.get(text) ?? 0;
-		seen.set(text, n + 1);
-		return { key: `${text}#${n}`, warning };
-	});
 }
 
 export function ImportedTile({ network }: { network: Network }) {
@@ -95,24 +73,13 @@ export function ImportedTile({ network }: { network: Network }) {
 					{summaryLine(imported.network)}
 				</span>
 				{warnings.length > 0 && (
-					<ScrollArea className="mt-1.5 flex max-h-40 min-h-0 flex-col">
-						<ul className="flex flex-col gap-0.5 text-warning">
-							{keyed(warnings).map(({ key, warning }) => (
-								<li key={key} className="wrap-anywhere whitespace-pre-wrap">
-									{located(warning)}: {warning.message}
-								</li>
-							))}
-						</ul>
-					</ScrollArea>
-				)}
-				{dropped > 0 && (
-					<span className="text-foreground-secondary">
-						{t`${plural(dropped, {
-							one: "# more warning was not kept; the server log holds it.",
-							other:
-								"# more warnings were not kept; the server log holds them all.",
-						})}`}
-					</span>
+					<div className="mt-1.5 flex min-w-0 flex-col">
+						<ImportMessageList
+							messages={warnings}
+							dropped={dropped}
+							className="text-warning"
+						/>
+					</div>
 				)}
 			</div>
 			<Button

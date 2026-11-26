@@ -1,6 +1,7 @@
 import { Link, Outlet } from "@tanstack/react-router";
 import { Explorer } from "#/features/explorer/explorer";
 import { FeedbackButton } from "#/features/feedback/feedback-button";
+import { ImportFailureHost } from "#/features/networks/import-failure-detail";
 import { ImportNetworksHost } from "#/features/networks/import-networks-dialog";
 import { NetworkDrop } from "#/features/networks/network-drop";
 import { UpdateBanner } from "#/features/updates/update-banner";
@@ -34,6 +35,7 @@ export function ShellLayout() {
 			</AppShell>
 			<NetworkDrop />
 			<ImportNetworksHost />
+			<ImportFailureHost />
 		</WindowDrop>
 	);
 }

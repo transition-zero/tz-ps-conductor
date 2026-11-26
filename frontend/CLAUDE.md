@@ -232,6 +232,9 @@ them is a review finding. Paths are under `src/`.
 | One toast that follows a long job; `dismissible: false` stops a swipe closing it | `progressToast` | `lib/progress-toast` |
 | A folder import, from anywhere | `startFolderImport`, `stopFolderImport`, `retryFolderImport`, `useFolderImport` | `features/networks/folder-imports` |
 | A network import's toast, or a whole import behind it | `importToast`, `importInBackground` | `features/networks/import-toasts` |
+| An import's problems or its warnings as a list, each place read from the three fields rather than split out of a dotted string, with the count of the warnings it dropped | `ImportMessageList` | `features/networks/import-message-list` |
+| Why an import failed: the words the user reads, and the raw text the detail view keeps closed | `importFailureWords`, `technicalDetailWords` | `features/networks/network-import` |
+| A failed import in detail, and the one host that shows it from a toast or a folder row | `ImportFailureDetail`, `ImportFailureHost`, `showImportFailure` | `features/networks/import-failure-detail`, `import-failure-opener` |
 | The formats the server imports, from the cache for a dialog or read fresh for a drop | `importableFormatsQueryOptions`, `readImportableFormats` | `features/capabilities/capabilities` |
 | A new network's preselected framework; an import's formats for a file, its preselected format, its file check and its extensions | `preselectFramework`, `formatsOf`, `preselectFormat`, `fileProblem`, `fileExtensions`, `extensionWords` | `features/networks/network-import` |
 | An import's Format select; the alert, with Try again, for a failed read of the formats | `FormatSelect`, `FormatsNotRead` | `features/networks/format-select` |

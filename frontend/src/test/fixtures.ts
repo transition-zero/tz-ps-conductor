@@ -11,6 +11,7 @@ import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldR
 import type { Framework } from "@tz-ps-conductor/sdk/generated/model/framework";
 import type { FrameworkMeasures } from "@tz-ps-conductor/sdk/generated/model/frameworkMeasures";
 import type { FrameworkPage } from "@tz-ps-conductor/sdk/generated/model/frameworkPage";
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { MeasureDescription } from "@tz-ps-conductor/sdk/generated/model/measureDescription";
 import type { MethodPrecondition } from "@tz-ps-conductor/sdk/generated/model/methodPrecondition";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
@@ -1010,3 +1011,126 @@ export function capabilitiesWithFormats(
 ): Capabilities {
 	return { ...capabilities(), network_files: networkFiles(formats) };
 }
+
+// What the server writes as an import's `error` for a file the reader could not open.
+// `_DIAGNOSIS_BY_LOAD_FAILURE` and `_REMEDY_BY_LOAD_FAILURE`, in
+// `backend/src/tz_ps_conductor/network_imports.py`, hold the two halves; the reader's
+// own words go between them when it gave any.
+export const UNREADABLE_WORDS =
+	"The server could not read this file as a file in this format. Check that the file is complete and that you chose the correct format. Then upload the file again.";
+
+export const NO_NETWORK_WORDS =
+	"The server read the file, but it found no network of this format in it. Choose the format that matches the file, or upload a file that holds a network.";
+
+// A pydantic refusal the reader did not type, in the form `build_validation_summary`
+// writes. Synthetic coverage of the shape: this one was made by building a
+// `ComponentModel` with numbers for its identifiers, which no file reaches, because the
+// projection and the translate step both hand the model strings.
+export const STRIPPED_REFUSAL =
+	"name: Input should be a valid string; component_type: Input should be a valid string";
+
+// Each message below is one the server writes. The problems come from the builders in
+// `backend/libs/tz_ps_models/src/tz_ps_models/network_import.py` and the warnings from
+// the reader's own log lines; both were read off a real import of a file that produces
+// them. A message never repeats the place that `component_type`, `name` and `attribute`
+// carry, so a client may put the place in front of it.
+export const REFUSED_LINK_BUS: LocatedMessage = {
+	type: "value-required",
+	component_type: "Link",
+	name: "l0",
+	attribute: "bus0",
+	message:
+		"The value 5 is not valid, and the component cannot be built without it: Input should be a valid string. Correct the value in the file, then import it again.",
+};
+
+// The one problem whose place names no component: one frame holds the series of every
+// component of its type. No NetCDF upload has been seen to make one, because the
+// projection gives every frame the network's own snapshot index, so only the view's
+// handling of the shape is covered here.
+export const MISALIGNED_SERIES: LocatedMessage = {
+	type: "series-misaligned",
+	component_type: "Generator",
+	name: null,
+	attribute: "p_max_pu",
+	message:
+		"The series is written over rows that are not the network's own timesteps. Write the series over the file's own timesteps, or leave it out, then import the file again.",
+};
+
+export const STRUCTURED_TIMESTEPS: LocatedMessage = {
+	type: "structured-timesteps",
+	component_type: null,
+	name: null,
+	attribute: null,
+	message:
+		"The time axis holds (2030, 2030-01-01 00:00:00), which is several labels rather than one timestep. Write the file's time axis as one flat list of timesteps, then import it again.",
+};
+
+export const SKIPPED_ROW: LocatedMessage = {
+	type: "network-file-warning",
+	component_type: "Carrier",
+	name: null,
+	attribute: null,
+	message:
+		"The file holds a row with no name, so it was skipped, losing the 'co2_emissions' it held: a component needs a name",
+};
+
+export const VALUE_LEFT_OUT: LocatedMessage = {
+	type: "network-file-value-left-out",
+	component_type: "Generator",
+	name: "g0",
+	attribute: "efficiency",
+	message:
+		"The value 'x' is not valid, so it was left unset: Input should be a valid number, unable to parse string as a number",
+};
+
+export const SERIES_LEFT_OUT: LocatedMessage = {
+	type: "network-file-value-left-out",
+	component_type: "Generator",
+	name: "g0",
+	attribute: "p_max_pu",
+	message:
+		"The series holds 'a' at 2030-01-01 00:00:00, which is not valid, so the series was left out: Input should be a valid number, unable to parse string as a number",
+};
+
+// The cap the collector keeps, `MAX_KEPT_PROBLEMS` in the same module, and the cap the
+// import keeps its warnings under, `MAX_KEPT_WARNINGS` in `network_imports.py`. A list
+// shorter than its cap never carries a count of what was left out.
+export const MAX_KEPT_PROBLEMS = 100;
+export const MAX_KEPT_WARNINGS = 500;
+
+// A file of many refused rows, each at a place of its own, as `_build_numbers_for_buses`
+// writes one.
+export function keptProblems(count = MAX_KEPT_PROBLEMS): LocatedMessage[] {
+	return Array.from({ length: count }, (_, at) => ({
+		...REFUSED_LINK_BUS,
+		name: `l${at}`,
+	}));
+}
+
+export function moreProblems(beyond: number): LocatedMessage {
+	return {
+		type: "more-problems",
+		component_type: null,
+		name: null,
+		attribute: null,
+		message: `The file holds ${beyond} more problem${beyond === 1 ? "" : "s"} than this list shows. Correct the problems listed here, then import the file again to see the rest.`,
+	};
+}
+
+export function keptWarnings(
+	first: LocatedMessage[] = [],
+	count = MAX_KEPT_WARNINGS,
+): LocatedMessage[] {
+	// Plain copies: the reader logs the same warning for each row that holds it, and
+	// `keyed` tells two of one text apart.
+	const rest = Array.from({ length: count - first.length }, () => SKIPPED_ROW);
+	return [...first, ...rest];
+}
+
+// A failed import's `error` holds the server's listing of the same problems, which the
+// view must never show while `problems` has items. The fixtures carry this sentinel in
+// its place: no server writes it, so any of it on screen is the view showing a field it
+// must not. The constants above are the texts the view does show, so those stay
+// faithful.
+export const UNSHOWN_ERROR =
+	"<<the server's listing of these problems, which no view may show>>";
