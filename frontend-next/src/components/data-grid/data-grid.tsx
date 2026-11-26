@@ -598,13 +598,22 @@ export function DataGrid<TRow>({
 			onPaste={
 				paste &&
 				((event) => {
-					const target = range.pasteTarget();
 					if (
-						target === undefined ||
 						!inCell(event.target) ||
 						typingIn(event.target) ||
 						range.editing()
 					) {
+						return;
+					}
+					const target = range.pasteTarget();
+					if (target === undefined) {
+						if (range.anchoredOnDetail()) {
+							event.preventDefault();
+							toast.add({
+								title: t`This row takes no paste.`,
+								type: "warning",
+							});
+						}
 						return;
 					}
 					event.preventDefault();
@@ -822,6 +831,7 @@ export function DataGrid<TRow>({
 		<RangeMenu
 			area={area}
 			current={range.current}
+			writableCurrent={range.writableCurrent}
 			press={range.press}
 			pasteTarget={range.pasteTarget}
 			onCopy={() => range.copy(false)}

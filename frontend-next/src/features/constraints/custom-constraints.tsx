@@ -640,10 +640,11 @@ export function CustomConstraints({
 	// The banner reads the same status, so the two never disagree.
 	const solved = network.data?.status === "succeeded";
 	const [resultsShown, showResults] = useResultsShown(solved);
-	const { resultOf, failure } = useConstraintResults(
-		network.data,
-		resultsShown && solved,
-	);
+	const {
+		resultOf,
+		loading: resultsLoading,
+		failure,
+	} = useConstraintResults(network.data, resultsShown && solved);
 	const latestResult = useRef(resultOf);
 	useLayoutEffect(() => {
 		latestResult.current = resultOf;
@@ -1539,7 +1540,9 @@ export function CustomConstraints({
 					/>
 					<Button
 						variant="ghost"
-						disabled={network.data === undefined}
+						disabled={
+							network.data === undefined || (resultsShown && resultsLoading)
+						}
 						onClick={exportCsv}
 					>
 						<Download />

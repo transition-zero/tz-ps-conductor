@@ -797,12 +797,29 @@ export function useCellRange<TRow>({
 				const grid = api();
 				if (grid !== undefined) copyRange(grid, headers);
 			},
-			// The range, or else the focused cell: what the menu acts on.
+			// The range, or else the focused cell: what the menu copies.
 			current(): CellRange | undefined {
+				const grid = api();
+				return grid === undefined ? undefined : reported(grid, live());
+			},
+			// What the menu's writes reach of it, which passes detail rows by.
+			writableCurrent(): CellRange | undefined {
 				const grid = api();
 				return grid === undefined
 					? undefined
 					: writable(grid, reported(grid, live()), latest.current.detailRow);
+			},
+			// Whether a paste would land on a lone detail row, which takes none.
+			anchoredOnDetail(): boolean {
+				const grid = api();
+				if (grid === undefined) return false;
+				const range = reported(grid, live());
+				const { detailRow: detail } = latest.current;
+				return (
+					range !== undefined &&
+					range.rowIds.length > 0 &&
+					range.rowIds.every((id) => isDetail(grid, id, detail))
+				);
 			},
 			// A menu opened by a long press has no contextmenu event for the grid's own
 			// listener to answer, so it presses the cell the same way.
@@ -813,10 +830,15 @@ export function useCellRange<TRow>({
 				const at = live();
 				const { detailRow: detail } = latest.current;
 				const range = writable(grid, rangeOf(grid, at), detail);
+				// A range that starts on a detail row is anchored on the first row it keeps.
+				const top =
+					range === undefined
+						? undefined
+						: grid.getRowNode(range.rowIds[0] ?? "")?.rowIndex;
 				const start =
-					range === undefined || at === undefined
+					range === undefined || at === undefined || top == null
 						? focusedCoord(grid)
-						: { rowIndex: at.top, colId: range.colIds[0] ?? "" };
+						: { rowIndex: top, colId: range.colIds[0] ?? "" };
 				const rowId =
 					start === undefined
 						? undefined

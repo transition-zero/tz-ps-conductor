@@ -5420,6 +5420,10 @@ msgstr "This network's buses have no coordinates"
 msgid "This row cannot be ticked"
 msgstr "This row cannot be ticked"
 
+#: src/components/data-grid/data-grid.tsx
+msgid "This row takes no paste."
+msgstr "This row takes no paste."
+
 #: src/features/networks/import-network-panel.tsx
 msgid "This server does not import {framework} files."
 msgstr "This server does not import {framework} files."

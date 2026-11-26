@@ -28,11 +28,14 @@ const COMMAND = MAC ? "⌘" : "Ctrl+";
 interface Held {
 	range: CellRange;
 	target: PasteTarget | undefined;
+	// What a write reaches of `range`.
+	writes: CellRange | undefined;
 }
 
 export function RangeMenu({
 	area,
 	current,
+	writableCurrent,
 	press,
 	pasteTarget,
 	onCopy,
@@ -43,6 +46,7 @@ export function RangeMenu({
 }: {
 	area: ReactElement;
 	current: () => CellRange | undefined;
+	writableCurrent: () => CellRange | undefined;
 	press: (event: Event) => boolean;
 	pasteTarget: () => PasteTarget | undefined;
 	onCopy: () => void;
@@ -76,9 +80,9 @@ export function RangeMenu({
 		if (mounted.current) onPaste?.(text, target);
 	};
 	const pageGroups =
-		held === undefined || groups === undefined
+		held?.writes === undefined || groups === undefined
 			? []
-			: groups(held.range).filter((group) => group.length > 0);
+			: groups(held.writes).filter((group) => group.length > 0);
 	return (
 		<ContextMenu
 			onOpenChange={(open, details) => {
@@ -89,7 +93,9 @@ export function RangeMenu({
 				}
 				const range = current();
 				setHeld(
-					range === undefined ? undefined : { range, target: pasteTarget() },
+					range === undefined
+						? undefined
+						: { range, writes: writableCurrent(), target: pasteTarget() },
 				);
 			}}
 			onOpenChangeComplete={(open) => {
@@ -116,8 +122,8 @@ export function RangeMenu({
 					)}
 					{onClear !== undefined && (
 						<ContextMenuItem
-							disabled={held === undefined}
-							onClick={() => held && onClear(held.range)}
+							disabled={held?.writes === undefined}
+							onClick={() => held?.writes && onClear(held.writes)}
 						>
 							{t`Clear`}
 							<ContextMenuShortcut>{MAC ? "⌫" : t`Delete`}</ContextMenuShortcut>
@@ -125,8 +131,10 @@ export function RangeMenu({
 					)}
 					{onFillDown !== undefined && (
 						<ContextMenuItem
-							disabled={held === undefined || held.range.rowIds.length < 2}
-							onClick={() => held && onFillDown(held.range)}
+							disabled={
+								held?.writes === undefined || held.writes.rowIds.length < 2
+							}
+							onClick={() => held?.writes && onFillDown(held.writes)}
 						>
 							{t`Fill down`}
 							<ContextMenuShortcut>{`${COMMAND}D`}</ContextMenuShortcut>

@@ -7,7 +7,7 @@ import type {
 	NetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
@@ -1051,8 +1051,127 @@ test("a paste anchored on a constraint's cell writes nothing", async () => {
 	await new Promise((resolve) => setTimeout(resolve, 50));
 
 	// Assert
+	expect(await screen.findByText("This row takes no paste.")).toBeVisible();
 	expect(screen.queryByText(/^Pasted into/)).toBeNull();
 	expect(cell("battery_ratio", "description")).toHaveTextContent("");
+});
+
+test("a paste over a range that starts on a constraint's cell writes the constraints the range holds", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE, BATTERY], [CELLS, SINGLE[1] as ConstraintResult]);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	await user.click(
+		screen.getByRole("button", { name: "Show the cells of gas_per_zone" }),
+	);
+	await user.click(
+		await screen.findByTestId(
+			gridTestId.cell(line("gas_per_zone", 3), "description"),
+		),
+	);
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.paste("pasted");
+
+	// Assert
+	expect(await screen.findByText("Pasted into 1 cell")).toBeVisible();
+	await waitFor(() =>
+		expect(cell("battery_ratio", "description")).toHaveTextContent("pasted"),
+	);
+});
+
+test("Copy is on offer over a constraint's cell", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE, BATTERY], [CELLS, SINGLE[1] as ConstraintResult]);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	await user.click(
+		screen.getByRole("button", { name: "Show the cells of gas_per_zone" }),
+	);
+	const target = await screen.findByTestId(
+		gridTestId.cell(line("gas_per_zone", 0), "value"),
+	);
+
+	// Act
+	await user.pointer({ keys: "[MouseRight]", target });
+
+	// Assert
+	const menu = within(await screen.findByRole("menu"));
+	expect(menu.getByRole("menuitem", { name: /^Copy/ })).not.toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+	expect(menu.getByRole("menuitem", { name: /^Paste/ })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+});
+
+test("Export waits while the results are read", async () => {
+	// Arrange
+	solved([WIND], SINGLE);
+	server.use(
+		getGetNetworkResultsMockHandler(async () => {
+			await delay("infinite");
+			return results(SINGLE);
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("value"));
+	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+});
+
+test("Export waits while a read that failed after one that answered is tried again", async () => {
+	// Arrange
+	solved([WIND], SINGLE);
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await shown("wind_share", ["214,380", "0", "18.3", "Yes"]);
+	const reread = () =>
+		queryClient.refetchQueries({
+			predicate: ({ queryKey }) => String(queryKey[0]).endsWith("/results"),
+		});
+	server.use(
+		getGetNetworkResultsMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/internal-error",
+					title: "Failed",
+					status: 500,
+					detail: "The store is down.",
+				},
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	await act(() => reread());
+	await screen.findByRole("alert");
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
+	server.use(
+		getGetNetworkResultsMockHandler(async () => {
+			await delay("infinite");
+			throw new Error("never answers");
+		}),
+	);
+
+	// Act
+	void reread();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
+	);
 });
 
 test("an earlier version no solve wrote says which version before it holds results, and opens it", async () => {
@@ -1102,18 +1221,28 @@ test("Binding sorts per-cell constraints by how many cells bind, and Value leave
 			byHour(Array.from({ length: total }, (_, at) => (at < binds ? 1 : 0))),
 		],
 	});
-	const perHour = (name: string, binds: number): ConstraintResult => ({
+	const perHour = (
+		name: string,
+		binds: number,
+		total = 12,
+	): ConstraintResult => ({
 		name,
-		value: many(0, 12),
-		slack: many(0, 12),
-		dual: many(0, 12),
-		binding: many(binds, 12),
+		value: many(0, total),
+		slack: many(0, total),
+		dual: many(0, total),
+		binding: many(binds, total),
 	});
 	solved(
-		[{ ...PER_ZONE, name: "ten" }, { ...PER_ZONE, name: "two" }, BATTERY],
+		[
+			{ ...PER_ZONE, name: "ten" },
+			{ ...PER_ZONE, name: "two" },
+			{ ...PER_ZONE, name: "four" },
+			BATTERY,
+		],
 		[
 			perHour("ten", 10),
 			perHour("two", 2),
+			perHour("four", 2, 4),
 			{ ...(SINGLE[1] as ConstraintResult), value: 2 },
 		],
 	);
@@ -1125,7 +1254,7 @@ test("Binding sorts per-cell constraints by how many cells bind, and Value leave
 
 	// Assert
 	await waitFor(() =>
-		expect(shownRows()).toEqual(["battery_ratio", "two", "ten"]),
+		expect(shownRows()).toEqual(["battery_ratio", "four", "two", "ten"]),
 	);
 
 	// Act
@@ -1133,6 +1262,42 @@ test("Binding sorts per-cell constraints by how many cells bind, and Value leave
 
 	// Assert
 	await waitFor(() =>
-		expect(shownRows()).toEqual(["ten", "two", "battery_ratio"]),
+		expect(shownRows()).toEqual(["ten", "two", "four", "battery_ratio"]),
 	);
+});
+
+test("a per-cell constraint's cell count is no value a filter finds, and its binding filters as it reads", async () => {
+	// Arrange
+	const hours = (values: number[]): CellValues => ({
+		dimensions: ["time"],
+		rows: [byHour(values)],
+	});
+	const zeros = Array.from({ length: 1234 }, () => 0);
+	solved(
+		[PER_ZONE],
+		[
+			{
+				name: "gas_per_zone",
+				value: hours(zeros),
+				slack: hours(zeros),
+				dual: hours(zeros),
+				binding: hours(zeros),
+			},
+		],
+	);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["1,234 cells", "min 0", "min 0", "0 of 1,234"]);
+
+	// Act
+	await userEvent.type(screen.getByRole("searchbox"), "1234");
+
+	// Assert
+	await waitFor(() => expect(shownRows()).toEqual([]));
+
+	// Act
+	await userEvent.clear(screen.getByRole("searchbox"));
+	await userEvent.type(screen.getByRole("searchbox"), "1,234");
+
+	// Assert
+	await waitFor(() => expect(shownRows()).toEqual(["gas_per_zone"]));
 });

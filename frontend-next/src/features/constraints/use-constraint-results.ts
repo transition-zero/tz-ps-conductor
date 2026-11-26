@@ -12,6 +12,8 @@ import { problemOf } from "@/lib/errors";
 export interface ConstraintResults {
 	// By the constraint's saved name; undefined until read, and where none are read.
 	resultOf: (name: string) => ShownResult | undefined;
+	// While a read is under way, a retry after a failure among them.
+	loading: boolean;
 	// Where the read failed other than for want of a solve, with the problem's detail
 	// when it has one.
 	failure?: { detail?: string };
@@ -60,6 +62,7 @@ export function useConstraintResults(
 	const problem = problemOf(query.error);
 	return {
 		resultOf,
+		loading: query.isFetching,
 		...(query.error !== null &&
 			problem?.status !== 409 && {
 				failure: problem?.detail ? { detail: problem.detail } : {},
