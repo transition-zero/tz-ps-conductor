@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { Network, ValueQuery } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo } from "react";
+import type { ChartWindow } from "@/components/chart";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { type ChartSettings, dataTable } from "@/features/visualisation/utils";
@@ -14,9 +15,10 @@ export interface ChartDataProps {
 	project: string;
 	name: string;
 	network: Network;
-	/** The chart's own request; the table drops its limit on the X axis. */
+	/** The chart's own request; the table keeps only its limit on the colour. */
 	request: ValueQuery;
 	settings: ChartSettings;
+	window: ChartWindow | null;
 	period: readonly string[];
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 }
@@ -27,17 +29,24 @@ export function ChartData({
 	network,
 	request,
 	settings,
+	window,
 	period,
 	carriers,
 }: ChartDataProps) {
 	const { t, i18n } = useLingui();
-	const { [settings.x]: _, ...limits } = request.limits ?? {};
+	const limits = Object.fromEntries(
+		Object.entries(request.limits ?? {}).filter(
+			([key]) => key === settings.colour,
+		),
+	);
 	const query = useQuery(
 		valuesQueryOptions(project, name, network, { ...request, limits }),
 	);
 	const table = useMemo(
-		() => query.data && dataTable(i18n, query.data, settings, period, carriers),
-		[i18n, query.data, settings, period, carriers],
+		() =>
+			query.data &&
+			dataTable(i18n, query.data, settings, period, carriers, window),
+		[i18n, query.data, settings, period, carriers, window],
 	);
 
 	const problem = problemOf(query.error);
@@ -61,7 +70,7 @@ export function ChartData({
 				<Skeleton className="h-40 w-full bg-foreground/8" />
 			</div>
 		);
-	const leading = table.columns.length - (table.rows[0]?.values.length ?? 0);
+	const leading = table.rows[0]?.labels.length ?? 0;
 	return (
 		<ScrollArea className="rounded-lg border" viewportClassName="max-h-90">
 			<table className="w-full text-sm tabular-nums">
@@ -99,7 +108,7 @@ export function ChartData({
 									key={table.columns[leading + index]}
 									className="px-3 py-1.5 text-end"
 								>
-									{i18n.number(value)}
+									{value === null ? "—" : i18n.number(value)}
 								</td>
 							))}
 						</tr>

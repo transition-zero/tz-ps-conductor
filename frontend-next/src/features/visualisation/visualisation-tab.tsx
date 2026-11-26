@@ -11,6 +11,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { ChartCard } from "@/features/visualisation/chart-card";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
@@ -43,18 +44,28 @@ export function VisualisationTab({
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
-			<VisualisationTabCharts network={network} />
+			<VisualisationTabCharts
+				network={network}
+				current={version === undefined}
+			/>
 		</div>
 	);
 }
 
-function VisualisationTabCharts({ network }: { network: Network }) {
+function VisualisationTabCharts({
+	network,
+	current,
+}: {
+	network: Network;
+	current: boolean;
+}) {
 	const { t } = useLingui();
 	const { project, name, framework } = network;
 	const counts = network.component_counts ?? {};
 	const charts: readonly ChartSettings[] =
 		framework.toLowerCase() === "pypsa" ? DEFAULT_CHARTS : [];
 	const solved = network.results_run_id != null;
+	const holdsCarriers = charts.length > 0 && (counts.carriers ?? 0) > 0;
 	const summaries = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
 		enabled: charts.length > 0,
@@ -82,8 +93,9 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			"carriers",
 			network.version_id == null ? undefined : { version: network.version_id },
 		),
-		enabled: (counts.carriers ?? 0) > 0,
+		enabled: holdsCarriers,
 	});
+	const refreshing = useRefreshRetired(project, name, current, carriers.error);
 	const looks = useMemo(
 		() => carrierLooks(carriers.data?.items ?? []),
 		[carriers.data],
@@ -93,9 +105,9 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		summaries,
 		...descriptions,
 		...(solved ? [capabilities, measures] : []),
-		...((counts.carriers ?? 0) > 0 ? [carriers] : []),
+		...(holdsCarriers ? [carriers] : []),
 	];
-	const failed = reads.filter((read) => read.isError);
+	const failed = refreshing ? [] : reads.filter((read) => read.isError);
 	if (charts.length === 0) return null;
 	if (failed.length > 0)
 		return (
@@ -143,6 +155,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			settings={settings}
 			componentType={typeOf(settings.componentType)}
 			carriers={looks}
+			current={current}
 		/>
 	));
 }

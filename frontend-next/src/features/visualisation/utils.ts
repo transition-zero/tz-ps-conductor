@@ -15,8 +15,10 @@ import type {
 	ValueQueryOverTime,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	bucketStarts,
 	type ChartEntry,
 	type ChartProps,
+	type ChartWindow,
 	entryColours,
 	type Resolution,
 	STACKED,
@@ -117,9 +119,11 @@ export function captionOf(
 	const aggregate = i18n._(AGGREGATES[settings.aggregate]);
 	const shown = i18n._(RESOLUTIONS[resolution]);
 	let caption =
-		x === "time"
-			? i18n._(msg`${aggregate} of ${what} across components, ${shown}`)
-			: i18n._(msg`${aggregate} of ${what} by ${x}`);
+		x !== "time"
+			? i18n._(msg`${aggregate} of ${what} by ${x}`)
+			: colour === "component"
+				? i18n._(msg`${aggregate} of ${what}, ${shown}`)
+				: i18n._(msg`${aggregate} of ${what} across components, ${shown}`);
 	if (colour !== null) caption += i18n._(msg`, coloured by ${colour}`);
 	if (facet !== null) caption += i18n._(msg`, per ${facet}`);
 	return caption;
@@ -155,12 +159,78 @@ export function carrierLooks(
 	);
 }
 
+/** The resolution an answer's buckets are at; as modelled for one point per snapshot. */
+export function answeredResolution(
+	period: readonly string[],
+	time: GroupedValues["time"] | undefined,
+): Resolution {
+	if (!time?.starts || time.starts.length === time.limit) return "as-modelled";
+	const window = { offset: time.offset, length: time.limit };
+	const starts = JSON.stringify(time.starts);
+	return (
+		(["daily", "weekly", "monthly"] as const).find(
+			(resolution) =>
+				JSON.stringify(bucketStarts(period, window, resolution)) === starts,
+		) ?? "as-modelled"
+	);
+}
+
 export interface ChartView {
 	props: Pick<ChartProps, "entries" | "positions" | "unit" | "facets">;
 	keys: GroupKey[];
 	time: GroupedValues["time"];
 	silhouette: number[];
 	empty: boolean;
+}
+
+// The answer's keys by role; over time, the X axis is the time window, not a key.
+function keyRoles(answer: GroupedValues, settings: ChartSettings) {
+	const overTime = settings.x === "time";
+	const rest = overTime ? answer.keys : answer.keys.slice(1);
+	const colour = settings.colour === null ? undefined : rest[0];
+	return {
+		along: overTime ? undefined : answer.keys[0],
+		colour,
+		facet: settings.facet === null ? undefined : rest[colour ? 1 : 0],
+		index: (key: GroupKey | undefined, groups: readonly number[]) =>
+			key === undefined ? 0 : (groups[rest.indexOf(key)] ?? 0),
+	};
+}
+
+// The legend toggles entries by label, so a label two groups share names its group.
+function groupLabels(
+	i18n: I18n,
+	key: GroupKey,
+	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
+): string[] {
+	const other = i18n._(msg`Other`);
+	const labels = key.values.map((value) =>
+		value === null
+			? "—"
+			: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
+				value),
+	);
+	const counts = new Map<string, number>();
+	for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+	const named = [
+		...labels.map((label, index) => {
+			const value = key.values[index];
+			return value != null &&
+				((key.has_other && label === other) || (counts.get(label) ?? 0) > 1)
+				? `${label} (${value})`
+				: label;
+		}),
+		...(key.has_other ? [other] : []),
+	];
+	const taken = new Set<string>(key.has_other ? [other] : []);
+	return named.map((label, index) => {
+		if (key.has_other && index === named.length - 1) return label;
+		let unique = label;
+		for (let count = 2; taken.has(unique); count++)
+			unique = `${label} (${count})`;
+		taken.add(unique);
+		return unique;
+	});
 }
 
 /**
@@ -175,34 +245,13 @@ export function chartView(
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
 ): ChartView {
 	const overTime = settings.x === "time";
-	const along = overTime ? undefined : answer.keys[0];
-	const rest = overTime ? answer.keys : answer.keys.slice(1);
-	const colourKey = settings.colour === null ? undefined : rest[0];
-	const facetKey =
-		settings.facet === null ? undefined : rest[colourKey ? 1 : 0];
-	const groupIndex = (key: GroupKey | undefined, groups: number[]) =>
-		key === undefined ? 0 : (groups[rest.indexOf(key)] ?? 0);
-	// The legend toggles entries by label, so a label two groups share names its group.
-	const other = i18n._(msg`Other`);
-	const labelsOf = (key: GroupKey) => {
-		const labels = key.values.map((value) =>
-			value === null
-				? "—"
-				: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
-					value),
-		);
-		return [
-			...labels.map((label, index) => {
-				const value = key.values[index];
-				return value != null &&
-					((key.has_other && label === other) ||
-						labels.indexOf(label) !== labels.lastIndexOf(label))
-					? `${label} (${value})`
-					: label;
-			}),
-			...(key.has_other ? [other] : []),
-		];
-	};
+	const {
+		along,
+		colour: colourKey,
+		facet: facetKey,
+		index: groupIndex,
+	} = keyRoles(answer, settings);
+	const labelsOf = (key: GroupKey) => groupLabels(i18n, key, carriers);
 	const coloursOf = (key: GroupKey | undefined) => {
 		const count = key ? key.values.length + (key.has_other ? 1 : 0) : 1;
 		const palette = entryColours(count, key?.has_other ?? false);
@@ -320,61 +369,80 @@ export function chartView(
 
 export interface DataTable {
 	columns: string[];
-	rows: { labels: string[]; values: number[] }[];
+	rows: { labels: string[]; values: (number | null)[] }[];
 }
 
-/**
- * The answer as Show data's table: the facet and the X axis lead each row, then a
- * column per shown legend entry, or one of the value when nothing colours the chart.
- */
 export function dataTable(
 	i18n: I18n,
 	answer: GroupedValues,
 	settings: ChartSettings,
 	period: readonly string[],
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
+	window: ChartWindow | null = null,
+	// Always empty until the chart system hands out its legend's hidden entries
+	// (an `onHiddenChange` beside `onWindowChange`); the card passes them then.
 	hidden: ReadonlySet<string> = new Set(),
 ): DataTable {
-	// A pie's slices are rows here, as the X axis groups of a column chart.
-	const { entries, positions, unit, facets } = chartView(
-		i18n,
-		answer,
-		{ ...settings, type: "column" },
-		period,
-		carriers,
-	).props;
-	const names =
-		positions.kind === "time"
-			? positions.snapshots.map(({ label }) => label)
-			: positions.names;
-	const coloured = settings.colour !== null;
-	const shown = coloured
-		? entries.filter(({ label }) => !hidden.has(label))
-		: entries;
+	const { along, colour, facet, index } = keyRoles(answer, settings);
+	const starts = answer.time?.starts;
+	const end = window ? window.offset + window.length : Infinity;
+	const positions = starts
+		? starts.flatMap((start, at) =>
+				window === null ||
+				(start < end && (starts[at + 1] ?? Infinity) > window.offset)
+					? [{ at, name: period[start] ?? String(start) }]
+					: [],
+			)
+		: (along ? groupLabels(i18n, along, carriers) : [""]).map((name, at) => ({
+				at,
+				name,
+			}));
+	const colourLabels = colour ? groupLabels(i18n, colour, carriers) : [""];
+	const facetLabels = facet ? groupLabels(i18n, facet, carriers) : [""];
+	const cells = new Map<string, (number | null)[]>();
+	for (const series of answer.series)
+		cells.set(
+			`${index(facet, series.groups)}/${index(colour, series.groups)}`,
+			series.values.map((value, at) =>
+				value === null ? null : value + (series.negative?.[at] ?? 0),
+			),
+		);
+	const used = (key: GroupKey | undefined) =>
+		[...new Set(answer.series.map(({ groups }) => index(key, groups)))].sort(
+			(a, b) => a - b,
+		);
+	const shown = used(colour).filter(
+		(group) => !hidden.has(colourLabels[group] ?? ""),
+	);
 	const aggregate = i18n._(AGGREGATES[settings.aggregate]);
 	const name = settings.value.name;
-	const heads = coloured
-		? shown.map(({ label }) => label)
+	const unit = answer.unit ?? settings.value.unit;
+	const heads = colour
+		? shown.map((group) => colourLabels[group] ?? "")
 		: [i18n._(msg`${aggregate} ${name}`)];
-	const panels = facets?.panels ?? [{ title: "", entries }];
 	return {
 		columns: [
-			...(facets && settings.facet !== null ? [settings.facet] : []),
+			...(facet ? [facet.by] : []),
 			settings.x === "time" ? i18n._(msg`Time`) : settings.x,
 			...heads.map((head) =>
 				unit === null ? head : i18n._(msg`${head} ${unit}`),
 			),
 		],
-		rows: panels.flatMap((panel) => {
-			const held = new Map(panel.entries.map((entry) => [entry.label, entry]));
-			return names.map((position, at) => ({
-				labels: facets ? [panel.title, position] : [position],
-				values: shown.map(({ label }) => {
-					const entry = held.get(label);
-					return (entry?.values[at] ?? 0) + (entry?.negative[at] ?? 0);
-				}),
-			}));
-		}),
+		rows: used(facet).flatMap((group) =>
+			positions.flatMap(({ at, name }) => {
+				const values = shown.map(
+					(entry) => cells.get(`${group}/${entry}`)?.[at] ?? null,
+				);
+				return values.every((value) => value === null)
+					? []
+					: [
+							{
+								labels: facet ? [facetLabels[group] ?? "", name] : [name],
+								values,
+							},
+						];
+			}),
+		),
 	};
 }
 

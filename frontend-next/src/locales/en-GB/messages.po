@@ -355,6 +355,10 @@ msgstr "{aggregate} of {what} across components, {shown}"
 msgid "{aggregate} of {what} by {x}"
 msgstr "{aggregate} of {what} by {x}"
 
+#: src/features/visualisation/utils.ts
+msgid "{aggregate} of {what}, {shown}"
+msgstr "{aggregate} of {what}, {shown}"
+
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
 msgstr "{bus} bus"
@@ -1046,6 +1050,10 @@ msgstr "{total} series changed length"
 msgid "{total} series removed"
 msgstr "{total} series removed"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "{type} · {title}"
+msgstr "{type} · {title}"
+
 #. placeholder {0}: target.component
 #: src/features/inspector/component-inspector.tsx
 msgid "{typeName} \"{0}\" no longer exists."
@@ -1523,10 +1531,6 @@ msgstr "Capacity"
 #: src/features/visualisation/constants.ts
 msgid "Capacity by bus, coloured by carrier"
 msgstr "Capacity by bus, coloured by carrier"
-
-#: src/features/visualisation/visualisation-tab.test.tsx
-msgid "Capacity by carrier, per bus"
-msgstr "Capacity by carrier, per bus"
 
 #: src/features/components/use-statistic-fields.ts
 msgid "Capacity factor"
@@ -2797,10 +2801,6 @@ msgstr "Hide advanced types"
 #: src/features/components/components-page.tsx
 msgid "Hide components list"
 msgstr "Hide components list"
-
-#: src/features/visualisation/chart-card.tsx
-msgid "Hide data"
-msgstr "Hide data"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
