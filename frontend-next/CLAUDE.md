@@ -32,7 +32,8 @@ person's approval first,** and states its reason.
   feature can do: routes, state, fetching, forms, validation, errors, tests, every
   option and state the API offers. Port a piece as-is where it fits, or read it and
   rebuild. Never take how it looks.
-- The desktop app, the image, the wheel and releases build from `frontend/`, not here.
+- The desktop app and the nightly accessibility audit build from here; the image, the
+  wheel and the GitHub Pages site build from `frontend/`.
 
 ## Code
 

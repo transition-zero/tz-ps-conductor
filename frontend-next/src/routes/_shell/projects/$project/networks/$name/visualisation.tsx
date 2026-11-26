@@ -1,8 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Placeholder } from "@/features/shell/placeholder";
+import { VisualisationTab } from "@/features/visualisation/visualisation-tab";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/visualisation",
 )({
-	component: () => <Placeholder page="visualisation" />,
+	component: function Visualisation() {
+		const { project, name } = Route.useParams();
+		return <VisualisationTab project={project} name={name} />;
+	},
 });

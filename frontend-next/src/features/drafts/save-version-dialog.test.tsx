@@ -281,7 +281,7 @@ async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	await screen.findByRole("button", {
-		name: /^Version 3, draft with 1 change/,
+		name: /^V3 · Draft · 1 change/,
 	});
 	return rendered;
 }
@@ -402,7 +402,7 @@ test("Save version sends one batch and clears the draft", async () => {
 		},
 	]);
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
@@ -468,7 +468,7 @@ test("a description is sent once added, and Keep editing sends nothing", async (
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -1514,7 +1514,7 @@ test("a later save that lands takes away a refusal of a cell it did not send", a
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(within(carrier()).queryByTitle("No carrier nuclear.")).toBeNull();
 });
@@ -2532,7 +2532,7 @@ test("a draft holding series saves them with its components, and its series part
 		series: { generators: { p_max_pu: { "Z2 wind": [0.5, 0.9, 0.8] } } },
 	});
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });
@@ -2585,7 +2585,7 @@ test("a draft of series alone is saved through the series route", async () => {
 	});
 	expect(batches).toEqual([]);
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });

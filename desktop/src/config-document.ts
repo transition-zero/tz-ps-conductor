@@ -78,8 +78,8 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 	"storage.warehouse_settings.git_path": undefined,
 	"compute.solve_memory_fraction": 0.8,
 	"compute.solve_memory_limit_bytes": undefined,
-	"compute.solve_memory_unlimited": false,
-	"durable.worker_concurrency": 2,
+	"compute.solve_memory_unlimited": true,
+	"durable.worker_concurrency": 1,
 	"durable.max_attempts": 3,
 	"durable.backoff_seconds": 2,
 	"durable.backoff_rate": 2,
@@ -92,9 +92,21 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 const OWNED_KEYS = Object.keys(DEFAULT_SETTINGS) as OwnedKey[];
 // The backend reads a missing `storage.warehouse_kind` as GIT only when git is
 // installed, and otherwise falls back to NON_VERSIONED; a written GIT never falls back.
+// A missing no limit reads as `readOwnedSettings` derives it, not as its default.
 const WRITTEN_AT_DEFAULT: ReadonlySet<OwnedKey> = new Set([
 	"storage.warehouse_kind",
+	"compute.solve_memory_unlimited",
 ]);
+const MEMORY_DERIVED_FROM: readonly OwnedKey[] = [
+	"durable.worker_concurrency",
+	"compute.solve_memory_fraction",
+	"compute.solve_memory_limit_bytes",
+];
+// The backend's own defaults are two solves, each with a share of memory.
+const LAID_OVER_BACKEND: readonly OwnedKey[] = [
+	"durable.worker_concurrency",
+	"compute.solve_memory_unlimited",
+];
 
 export interface Machine {
 	readonly cpus: number;
@@ -224,17 +236,49 @@ export function readOwnedSettings(document: ConfigDocument): OwnedSettings {
 					: undefined
 				: (value ?? DEFAULT_SETTINGS[key]);
 	}
+	if (readAt(document, ["compute", "solve_memory_unlimited"]) == null) {
+		settings["compute.solve_memory_unlimited"] =
+			readAt(document, ["compute", "solve_memory_limit_bytes"]) == null &&
+			readAt(document, ["compute", "solve_memory_fraction"]) == null &&
+			settings["durable.worker_concurrency"] === 1;
+	}
 	return settings as unknown as OwnedSettings;
+}
+
+/** The document the backend is given: the app's defaults written where it has none. */
+export function withAppDefaults(document: ConfigDocument): ConfigDocument {
+	const settings = readOwnedSettings(document);
+	const filled = structuredClone(document);
+	for (const key of LAID_OVER_BACKEND) {
+		const keys = key.split(".");
+		const section = readAt(filled, keys.slice(0, -1));
+		if (
+			section === undefined ||
+			(isMapping(section) && section[keys.at(-1) as string] == null)
+		) {
+			writeAt(filled, keys, settings[key]);
+		}
+	}
+	return filled;
 }
 
 /** Only the keys in `changes` are touched, so one the user left alone keeps what the
  * document says, even its default. A change back to the default removes the key, except
- * for the version history's kind. */
+ * for the version history's kind and no limit. A share of memory that the document
+ * leaves to be derived is written once a change could derive no limit from it. */
 export function applyChanges(
 	document: ConfigDocument,
 	changes: Partial<OwnedSettings>,
 ): ConfigDocument {
 	const changed = structuredClone(document);
+	if (
+		!Object.hasOwn(changes, "compute.solve_memory_unlimited") &&
+		MEMORY_DERIVED_FROM.some((key) => Object.hasOwn(changes, key)) &&
+		readAt(document, ["compute", "solve_memory_unlimited"]) == null &&
+		!readOwnedSettings(document)["compute.solve_memory_unlimited"]
+	) {
+		writeAt(changed, ["compute", "solve_memory_unlimited"], false);
+	}
 	for (const key of OWNED_KEYS) {
 		if (!Object.hasOwn(changes, key)) {
 			continue;
