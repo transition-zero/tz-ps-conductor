@@ -35,6 +35,7 @@ from tz_ps_datawarehouse import (
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
     WarehouseKind,
+    WorkflowChangedError,
     build_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
@@ -63,6 +64,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+    JsonWorkflowWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
@@ -73,6 +77,8 @@ from tz_ps_models import (
     RunAttempt,
     VersionId,
     VersionInfo,
+    WorkflowKey,
+    WorkflowSave,
 )
 from tz_ps_models.types import NetworkStatus
 
@@ -1386,3 +1392,49 @@ class TestASecondProcess:
         finally:
             child.kill()
             child.wait()
+
+
+class TestTwoWorkflowSavesRaceForTheNextVersion:
+    """Both writers name the same current version, so exactly one may append. The record
+    lock is what decides it: without it the two read that version together, and the second
+    write lands on top of the first rather than being refused.
+    """
+
+    @pytest.fixture
+    def workflows(self, tmp_path: Path) -> JsonWorkflowWarehouse:
+        networks = JsonNetworkWarehouse(tmp_path)
+        projects = JsonProjectWarehouse(tmp_path, networks)
+        projects.create(ProjectModel(name=PROJECT))
+        return JsonWorkflowWarehouse(tmp_path, projects.exists)
+
+    def test_the_second_save_waits_at_the_lock_and_is_then_refused(
+        self, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        current = workflows.add(_a_workflow_save("First")).version.version_id
+
+        with (
+            _every_write_held(monkeypatch) as blocked,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            saving = pool.submit(workflows.save, _a_workflow_save("A"), expected_version_id=current)
+            assert blocked.entered.wait(timeout=_HELD_WRITE_SECONDS), _why(saving)
+            waiting = pool.submit(
+                workflows.save, _a_workflow_save("B"), expected_version_id=current
+            )
+            assert not wait([waiting], timeout=_BLOCKED_SECONDS).done, (
+                "the second save proceeded while the first held the record lock"
+            )
+
+            blocked.release.set()
+            saving.result(timeout=_HELD_WRITE_SECONDS)
+            with pytest.raises(WorkflowChangedError):
+                waiting.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert len(workflows.list_versions(_WORKFLOW_KEY)) == 2
+
+
+_WORKFLOW_KEY = WorkflowKey(PROJECT, "raise-gas")
+
+
+def _a_workflow_save(title: str) -> WorkflowSave:
+    return WorkflowSave(key=_WORKFLOW_KEY, code=f"# {title}\nTARGET = 1\n", title=title)
