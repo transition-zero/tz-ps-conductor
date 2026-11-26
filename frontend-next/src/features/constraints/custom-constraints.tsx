@@ -479,17 +479,16 @@ export function CustomConstraints({
 	const settled = useCallback(
 		(cells: readonly { row: DraftRow; field?: string }[]) => {
 			const state = useSaveVersion.getState();
-			const named = (row: DraftRow) => tickId(row);
 			state.clearRefusals(
 				recordKey,
 				CUSTOM_CONSTRAINTS,
 				cells.flatMap(({ row, field }) =>
-					field === undefined ? [] : [{ name: named(row), field }],
+					field === undefined ? [] : [{ name: tickId(row), field }],
 				),
 			);
 			for (const { row, field } of cells)
 				if (field === undefined)
-					state.clearRefusal(recordKey, CUSTOM_CONSTRAINTS, named(row));
+					state.clearRefusal(recordKey, CUSTOM_CONSTRAINTS, tickId(row));
 		},
 		[recordKey],
 	);

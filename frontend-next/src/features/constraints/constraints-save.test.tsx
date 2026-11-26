@@ -312,10 +312,13 @@ test("a draft of series and constraint changes alone saves as one multipart batc
 	storeDraft([], [EDIT_GAS], {
 		generators: { p_max_pu: { "Z1 gas": { "0": "0.5" } } },
 	});
-	const sent: Record<string, string>[] = [];
+	const sent: { parts: Record<string, string>; ifMatch: string | null }[] = [];
 	server.use(
 		getEditComponentsWithFormDataMockHandler(async ({ request }) => {
-			sent.push(await partsOf(request));
+			sent.push({
+				parts: await partsOf(request),
+				ifMatch: request.headers.get("If-Match"),
+			});
 			current = "v8";
 			return { version_id: "v8", components: [], warnings: [], removed: [] };
 		}),
@@ -328,7 +331,24 @@ test("a draft of series and constraint changes alone saves as one multipart batc
 
 	// Assert
 	await waitFor(() => expect(sent).toHaveLength(1));
-	expect(JSON.parse(sent[0]?.batch ?? "").operations).toEqual([]);
+	const [only] = sent;
+	expect(only?.ifMatch).toBe('"v7"');
+	expect(Object.keys(only?.parts ?? {}).sort()).toEqual(["batch", "series"]);
+	expect(JSON.parse(only?.parts.batch ?? "")).toEqual({
+		title: "Edit 1 custom constraint; edit p_max_pu for 1 generator",
+		operations: [],
+		constraints: [
+			WIND,
+			{
+				name: "gas_cap",
+				expression: "sum(Generator.p_nom) <= 2500",
+				description: "",
+			},
+		],
+	});
+	expect(JSON.parse(only?.parts.series ?? "")).toEqual({
+		generators: { p_max_pu: { "Z1 gas": [0.5, 1] } },
+	});
 	expect(batches).toEqual([]);
 	expect(seriesPatches).toBe(0);
 });
@@ -697,8 +717,9 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 		).getByLabelText("Expression"),
 		{ target: { value: "sum(Generator.p) <= 0" } },
 	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
-	await user.click(screen.getByRole("button", { name: "Apply to draft" }));
+	const apply = screen.getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await user.click(apply);
 	await waitFor(() =>
 		expect(
 			within(expression()).queryByTitle("Expected an expression."),
@@ -774,10 +795,9 @@ test("a refusal's mark stays on its constraint through a rename, and no constrai
 	fireEvent.change(within(added).getByLabelText("Expression"), {
 		target: { value: "sum(Generator.p) <= 0" },
 	});
-	await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
-	await user.click(
-		within(added).getByRole("button", { name: "Apply to draft" }),
-	);
+	const apply = within(added).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await user.click(apply);
 	await act(() => draftsSettled());
 
 	// Assert

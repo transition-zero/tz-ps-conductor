@@ -253,14 +253,14 @@ const renamedFromOf = (
 			: [];
 	});
 
-// A field the target already holds at the draft's value clashes only while a rename's
-// choice may yet say that value names another component.
 // A constraint's description is the same blank whether none or empty, as the API holds it.
 const sameIn = (entry: DraftEntry, field: string) =>
 	entry.type === CUSTOM_CONSTRAINTS && field === "description"
 		? sameDescription
 		: sameValue;
 
+// A field the target already holds at the draft's value clashes only while a rename's
+// choice may yet say that value names another component.
 function conflictsOf(
 	entry: UpdateEntry,
 	before: Attributes,

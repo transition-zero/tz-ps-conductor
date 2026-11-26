@@ -435,7 +435,6 @@ export function sameArray(
 	);
 }
 
-// A field's value as the save left it: the sent patch's, or else the saved one before.
 // Each field an entry sets, as the version it writes holds it once saved.
 const fieldsOf = (entry: DraftEntry): Record<string, unknown> =>
 	entry.op === "create"
@@ -453,61 +452,101 @@ const settledValue = (field: string, value: unknown) =>
 		? ""
 		: (value ?? null);
 
+// The same change in both lists: an add by its create id, any other by its saved name.
+const sameChange = (a: DraftEntry, b: DraftEntry) =>
+	a.op === "create" || b.op === "create"
+		? a.op === "create" &&
+			b.op === "create" &&
+			a.id !== undefined &&
+			b.id === a.id
+		: a.name === b.name && a.type === b.type;
+
 /**
- * The constraint changes the draft holds that the save of `sent` did not land: an entry
- * another tab changed while the save was in flight keeps only the fields that differ
- * from what landed, a field it no longer sets going back to its saved value, as an
- * update of the constraint the save wrote, under the name it wrote.
+ * The constraint changes the draft holds that the save of `sent` did not land, each as
+ * a change of the constraint the save wrote, under the name it wrote: the fields an
+ * entry another tab changed while the save was in flight set otherwise, a field it no
+ * longer sets going back to its saved value; an edit it took back whole, undone; an add
+ * it took back, deleted; a delete, under the saved constraint's new name. A delete
+ * another tab took back stays sent, as the draft holds nothing to restore it from.
  */
 function constraintsLeft(
 	current: readonly DraftEntry[] | undefined,
 	sent: readonly DraftEntry[] | undefined,
 ): DraftEntry[] {
 	const landed = sent ?? [];
+	const held = current ?? [];
 	const exactly = new Set(landed.map((entry) => JSON.stringify(entry)));
-	return (current ?? []).flatMap((entry): DraftEntry[] => {
+	const left = held.flatMap((entry): DraftEntry[] => {
 		if (exactly.has(JSON.stringify(entry))) return [];
-		const was = landed.find((each) =>
-			entry.op === "create" || each.op === "create"
-				? entry.op === "create" &&
-					each.op === "create" &&
-					entry.id !== undefined &&
-					each.id === entry.id
-				: each.name === entry.name && each.type === entry.type,
-		);
-		if (was === undefined || was.op === "delete" || entry.op === "delete")
-			return [entry];
+		const was = landed.find((each) => sameChange(each, entry));
+		if (was === undefined || was.op === "delete") return [entry];
 		const writtenAs = was.op === "create" ? was.name : currentName(was);
-		const mine = fieldsOf(entry);
-		const theirs = fieldsOf(was);
-		const saved = (field: string) =>
-			entry.op === "update" && Object.hasOwn(entry.before, field)
-				? entry.before[field]
+		if (entry.op === "delete") return [{ ...entry, name: writtenAs }];
+		return differences(entry, was, writtenAs);
+	});
+	const undone = landed.flatMap((was): DraftEntry[] => {
+		if (held.some((entry) => sameChange(was, entry))) return [];
+		if (was.op === "create")
+			return [
+				{
+					op: "delete",
+					type: was.type,
+					name: was.name,
+					cascade: false,
+					referrers: [],
+				},
+			];
+		if (was.op !== "update") return [];
+		return [
+			{
+				op: "update",
+				type: was.type,
+				name: currentName(was),
+				patch: { ...was.before },
+				before: { ...was.patch },
+			},
+		];
+	});
+	return [...left, ...undone];
+}
+
+// The fields `entry` sets otherwise than `was` landed them, as an update of the
+// constraint the save wrote as `writtenAs`.
+function differences(
+	entry: DraftEntry,
+	was: DraftEntry,
+	writtenAs: string,
+): DraftEntry[] {
+	const mine = fieldsOf(entry);
+	const theirs = fieldsOf(was);
+	// A revert takes a field out of both `patch` and `before`, so the saved value is
+	// read from the sent update when the entry no longer holds it.
+	const saved = (field: string) =>
+		entry.op === "update" && Object.hasOwn(entry.before, field)
+			? entry.before[field]
+			: was.op === "update" && Object.hasOwn(was.before, field)
+				? was.before[field]
 				: field === "name"
 					? entry.name
 					: null;
-		const patch: Record<string, unknown> = {};
-		const before: Record<string, unknown> = {};
-		for (const field of new Set([
-			...Object.keys(mine),
-			...Object.keys(theirs),
-		])) {
-			const value = settledValue(
-				field,
-				Object.hasOwn(mine, field) ? mine[field] : saved(field),
-			);
-			const after = settledValue(
-				field,
-				Object.hasOwn(theirs, field) ? theirs[field] : saved(field),
-			);
-			if (sameValue(after, value)) continue;
-			patch[field] = value;
-			before[field] = after;
-		}
-		return Object.keys(patch).length === 0
-			? []
-			: [{ op: "update", type: entry.type, name: writtenAs, patch, before }];
-	});
+	const patch: Record<string, unknown> = {};
+	const before: Record<string, unknown> = {};
+	for (const field of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+		const value = settledValue(
+			field,
+			Object.hasOwn(mine, field) ? mine[field] : saved(field),
+		);
+		const after = settledValue(
+			field,
+			Object.hasOwn(theirs, field) ? theirs[field] : saved(field),
+		);
+		if (sameValue(after, value)) continue;
+		patch[field] = value;
+		before[field] = after;
+	}
+	return Object.keys(patch).length === 0
+		? []
+		: [{ op: "update", type: entry.type, name: writtenAs, patch, before }];
 }
 
 // What the draft holds that the save of `saved` did not send: an entry, a series cell

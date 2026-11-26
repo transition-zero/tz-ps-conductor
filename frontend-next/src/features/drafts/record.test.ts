@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { createEntry } from "@/features/drafts/draft";
+import { createEntry, type DraftEntry } from "@/features/drafts/draft";
 import {
 	type DraftRecord,
 	renamesOf,
@@ -205,6 +205,166 @@ test("a rename another tab took back while the save sent it renames the saved co
 			name: "thermal_cap",
 			patch: { name: "gas_cap" },
 			before: { name: "thermal_cap" },
+		},
+	]);
+});
+
+const constraintUpdate = (
+	name: string,
+	patch: Record<string, unknown>,
+	before: Record<string, unknown>,
+) => ({
+	op: "update" as const,
+	type: "custom_constraints",
+	name,
+	patch,
+	before,
+});
+
+const savedWith = (sent: DraftEntry[]): DraftRecord => ({
+	baseVersion: "v7",
+	entries: [],
+	constraints: sent,
+	series: {},
+});
+
+test("an expression another tab reverted while the save sent its edit goes back to its saved value", () => {
+	// Arrange
+	const saved = savedWith([
+		constraintUpdate(
+			"gas_cap",
+			{ expression: "x <= 2", description: "Cap" },
+			{ expression: "x <= 1", description: "" },
+		),
+	]);
+	const current = {
+		...saved,
+		constraints: [
+			constraintUpdate("gas_cap", { description: "Cap" }, { description: "" }),
+		],
+	};
+
+	// Act
+	const kept = withoutSaved(current, saved);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		constraintUpdate(
+			"gas_cap",
+			{ expression: "x <= 1" },
+			{ expression: "x <= 2" },
+		),
+	]);
+});
+
+test("a description another tab reverted while the save sent its edit goes back to its saved text", () => {
+	// Arrange
+	const saved = savedWith([
+		constraintUpdate(
+			"gas_cap",
+			{ expression: "x <= 2", description: "New" },
+			{ expression: "x <= 1", description: "Old" },
+		),
+	]);
+	const current = {
+		...saved,
+		constraints: [
+			constraintUpdate(
+				"gas_cap",
+				{ expression: "x <= 2" },
+				{ expression: "x <= 1" },
+			),
+		],
+	};
+
+	// Act
+	const kept = withoutSaved(current, saved);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		constraintUpdate("gas_cap", { description: "Old" }, { description: "New" }),
+	]);
+});
+
+test("an edit another tab reverted whole while the save sent it is taken back from the saved constraint", () => {
+	// Arrange
+	const saved = savedWith([
+		constraintUpdate(
+			"gas_cap",
+			{ name: "thermal_cap", expression: "x <= 2" },
+			{ name: "gas_cap", expression: "x <= 1" },
+		),
+	]);
+
+	// Act
+	const kept = withoutSaved({ ...saved, constraints: [] }, saved);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		constraintUpdate(
+			"thermal_cap",
+			{ name: "gas_cap", expression: "x <= 1" },
+			{ name: "thermal_cap", expression: "x <= 2" },
+		),
+	]);
+});
+
+test("an add another tab took back while the save sent it is deleted from the saved version", () => {
+	// Arrange
+	const saved = savedWith([
+		{
+			op: "create",
+			type: "custom_constraints",
+			name: "coal_out",
+			id: "c1",
+			body: { expression: "x == 0" },
+		},
+	]);
+
+	// Act
+	const kept = withoutSaved({ ...saved, constraints: [] }, saved);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		{
+			op: "delete",
+			type: "custom_constraints",
+			name: "coal_out",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+});
+
+test("a delete another tab made while the save renamed the constraint deletes it under its new name", () => {
+	// Arrange
+	const saved = savedWith([
+		constraintUpdate("gas_cap", { name: "thermal_cap" }, { name: "gas_cap" }),
+	]);
+	const current = {
+		...saved,
+		constraints: [
+			{
+				op: "delete" as const,
+				type: "custom_constraints",
+				name: "gas_cap",
+				cascade: false,
+				referrers: [],
+			},
+		],
+	};
+
+	// Act
+	const kept = withoutSaved(current, saved);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		{
+			op: "delete",
+			type: "custom_constraints",
+			name: "thermal_cap",
+			cascade: false,
+			referrers: [],
 		},
 	]);
 });
