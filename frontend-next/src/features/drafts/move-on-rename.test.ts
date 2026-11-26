@@ -53,6 +53,27 @@ test("a rename that this browser will not save the charts for still moves the dr
 	);
 });
 
+test("a chart change after a rename this browser would not save keeps the moved list", async () => {
+	// Arrange
+	useChartLists.setState({ lists: { gb: { zonal: [chart] } } });
+	const refuse = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementation(() => {
+			throw new DOMException("full", "QuotaExceededError");
+		});
+	await moveDraftOnRename("gb", "zonal", "nodal");
+	await draftsSettled();
+	refuse.mockRestore();
+
+	// Act
+	updateChart({ project: "gb", name: "nodal", framework: "pypsa" }, chart.id, {
+		type: "bar",
+	});
+
+	// Assert
+	expect(saved().gb).toEqual({ nodal: [{ ...chart, type: "bar" }] });
+});
+
 test("a project rename that this browser will not save the charts for still moves its drafts", async () => {
 	// Arrange
 	useChartLists.setState({ lists: { gb: { zonal: [chart] } } });

@@ -7,17 +7,22 @@ import { toast } from "@/ui/toast";
 
 type Lists = Record<string, Record<string, ChartSettings[]>>;
 
-export const useChartLists = create<{ lists: Lists }>()(
-	persist(() => ({ lists: {} as Lists }), {
+// `unsaved`: this tab holds a change the browser refused, which a re-read would drop.
+export const useChartLists = create<{ lists: Lists; unsaved: boolean }>()(
+	persist(() => ({ lists: {} as Lists, unsaved: false as boolean }), {
 		name: "conductor:chart-lists",
 		version: 1,
+		partialize: ({ lists }) => ({ lists }),
 	}),
 );
 
+const reread = () => {
+	if (!useChartLists.getState().unsaved) void useChartLists.persist.rehydrate();
+};
+
 // Another tab's save lands here before this tab writes over it.
 window.addEventListener("storage", (event) => {
-	if (event.key === useChartLists.persist.getOptions().name)
-		void useChartLists.persist.rehydrate();
+	if (event.key === useChartLists.persist.getOptions().name) reread();
 });
 
 const NO_CHARTS: readonly ChartSettings[] = [];
@@ -47,9 +52,14 @@ export function useChartList({
 
 function save(change: (lists: Lists) => Lists) {
 	// Another tab's save may not have reached this one through its storage event yet.
-	void useChartLists.persist.rehydrate();
+	reread();
 	try {
-		useChartLists.setState(({ lists }) => ({ lists: change(lists) }));
+		// A refused write throws after the state is set, so `unsaved` goes in with the change.
+		useChartLists.setState(({ lists }) => ({
+			lists: change(lists),
+			unsaved: true,
+		}));
+		useChartLists.setState({ unsaved: false });
 	} catch {
 		// The edit stands for this visit; a reload would lose it.
 		toast.add({
