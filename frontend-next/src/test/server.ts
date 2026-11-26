@@ -19,7 +19,10 @@ import {
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import {
+	getGetRunLogMockHandler,
+	getListRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { setupServer } from "msw/node";
 import { networkMap } from "@/test/network-map";
 
@@ -50,6 +53,12 @@ export const server = setupServer(
 		supports_constraints: false,
 	})),
 	getListRunsMockHandler(empty),
+	getGetRunLogMockHandler({
+		lines: [],
+		next_after: null,
+		complete: true,
+		attempt: null,
+	}),
 	getListProjectsMockHandler(empty),
 	getListNetworksMockHandler(empty),
 	getListAllNetworksMockHandler(empty),

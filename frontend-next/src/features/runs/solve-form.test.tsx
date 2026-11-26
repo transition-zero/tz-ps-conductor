@@ -1055,6 +1055,7 @@ test("a run answered already failed is solved again under a new key", async () =
 		const run = getGetRunResponseMock({
 			id: `r${sent.length}`,
 			status: "failed",
+			failure_reason: null,
 			network: { project: "gb", name: "zonal", version_id: versionId },
 		}) as Run;
 		listed = [run];
@@ -1062,7 +1063,7 @@ test("a run answered already failed is solved again under a new key", async () =
 	});
 	const dialog = await openSolve();
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-	await screen.findByRole("link", { name: "Failed" });
+	await screen.findByRole("button", { name: "Failed" });
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
 	);

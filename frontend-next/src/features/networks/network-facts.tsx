@@ -28,7 +28,11 @@ import {
 } from "@/features/networks/utils";
 import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { latestRunQueryOptions } from "@/features/runs/utils";
+import {
+	latestRunQueryOptions,
+	liveOrLatest,
+	recentRunsQueryOptions,
+} from "@/features/runs/utils";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
@@ -297,17 +301,24 @@ function LastSolveRow({
 	network,
 	version,
 	versions,
+	newestRun,
 }: {
 	network: Network;
 	version?: string;
 	versions: Versions;
+	newestRun: boolean;
 }) {
 	const { t } = useLingui();
 	const { project, name } = network;
-	const latest = useQuery({
+	const newest = useQuery({
 		...latestRunQueryOptions(project, name),
-		enabled: version === undefined,
+		enabled: version === undefined && newestRun,
 	});
+	const recent = useQuery({
+		...recentRunsQueryOptions(project, name),
+		enabled: version === undefined && !newestRun,
+	});
+	const latest = newestRun ? newest : recent;
 	const failed = version === undefined && latest.isError;
 	return (
 		<Row
@@ -321,7 +332,10 @@ function LastSolveRow({
 				) : latest.data === undefined ? (
 					<Skeleton className="h-4 w-28 bg-foreground/8" />
 				) : (
-					<RunOutcome run={latest.data.items[0]} versions={versions} />
+					<RunOutcome
+						run={liveOrLatest(latest.data.items)}
+						versions={versions}
+					/>
 				)
 			}
 			link={
@@ -438,12 +452,16 @@ function WeightingsRow({
 	);
 }
 
+// `newestRun` reads only the newest run, as a networks table row's Last solve does, so
+// a Quick look over the row shares its read rather than polling beside it.
 export function NetworkFacts({
 	network,
 	version,
+	newestRun = false,
 }: {
 	network: Network;
 	version?: string;
+	newestRun?: boolean;
 }) {
 	const { t } = useLingui();
 	const relative = useRelativeTime();
@@ -541,6 +559,7 @@ export function NetworkFacts({
 						network={network}
 						version={version}
 						versions={versions}
+						newestRun={newestRun}
 					/>
 				</li>
 				<li>
