@@ -529,7 +529,7 @@ test("a series only the draft holds as typed cells charts the static value at ev
 	).toHaveTextContent("1");
 	const line = within(shown)
 		.getByRole("img", { name: "p_max_pu of Z1 gas" })
-		.querySelector('path[stroke="var(--brand)"]');
+		.querySelector('path[stroke="var(--chart-1)"]');
 	const points =
 		((line?.getAttribute("d") ?? "").match(/-?\d+(\.\d+)?/g) ?? []).length / 2;
 	expect(points).toBe(3);
