@@ -148,6 +148,11 @@ export function CopyNetworkPanel({
 					chosen={source}
 					autoFocus={autoFocus}
 					onChoose={(chosen) => {
+						if (
+							chosen.project === source?.project &&
+							chosen.name === source?.name
+						)
+							return;
 						form.setFieldValue("source", chosen);
 						form.setFieldValue("version", undefined);
 					}}
@@ -167,6 +172,7 @@ export function CopyNetworkPanel({
 			<NewNetworkFields
 				fields={fields}
 				active={active}
+				framework={false}
 				suggestion={
 					source && networksSettled
 						? fields.freeName(t`Copy of ${source.name}`)
@@ -363,10 +369,15 @@ function CopyNetworkPanelVersion({
 			: t`v${i18n.number(version.version_number)} · ${version.title}`;
 
 	return (
-		<div className="mt-1 flex items-center justify-between gap-3">
-			<Label htmlFor={`${id}-version`} className="text-foreground-secondary">
-				{t`Version to copy`}
-			</Label>
+		<div className="mt-1 flex items-center gap-3">
+			<div className="grid min-w-0 shrink-0 basis-2/5">
+				<Label htmlFor={`${id}-version`} className="text-foreground-secondary">
+					{t`Version to copy`}
+				</Label>
+				<span className="truncate font-medium">
+					{source.name} · {source.project}
+				</span>
+			</div>
 			{versions.data && network.data ? (
 				<Select
 					value={value ?? current}
@@ -376,7 +387,7 @@ function CopyNetworkPanelVersion({
 						label: label(version),
 					}))}
 				>
-					<SelectTrigger id={`${id}-version`} className="w-50">
+					<SelectTrigger id={`${id}-version`} className="min-w-0 flex-1">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
@@ -388,7 +399,7 @@ function CopyNetworkPanelVersion({
 					</SelectContent>
 				</Select>
 			) : (
-				<Skeleton className="h-8 w-50 rounded-md" />
+				<Skeleton className="h-8 flex-1 rounded-md" />
 			)}
 		</div>
 	);

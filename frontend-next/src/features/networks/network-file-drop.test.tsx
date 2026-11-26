@@ -350,7 +350,11 @@ test("an import running in the background does not block a drop", async () => {
 	await userEvent.click(
 		progress.getByRole("button", { name: "Continue in background" }),
 	);
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("button", { name: "Continue in background" }),
+		).toBeNull(),
+	);
 
 	// Act
 	dropFiles([nc("next.nc")]);

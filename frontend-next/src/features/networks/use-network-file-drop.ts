@@ -39,8 +39,8 @@ export function useNetworkFileDrop() {
 			return;
 		}
 		const store = useNewNetwork.getState();
-		if (store.isOpen) store.dropFile(file);
-		else store.open("import", project, file);
+		if (!store.isOpen) store.open("import", project);
+		store.dropFile(file);
 	};
 
 	return { guides, off: !available, project, drop };

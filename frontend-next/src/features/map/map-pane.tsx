@@ -2,6 +2,8 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, type RefObject, useRef } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
+import { inGridPopup } from "@/components/data-grid";
+import { PopupContainer } from "@/components/popup-container";
 import { TooltipButton } from "@/components/tooltip-button";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { MAP_MIN_PX, TABLE_MAX, TABLE_PX } from "@/features/map/constants";
@@ -56,7 +58,7 @@ export function MapPane({
 			{...(full && { role: "dialog", "aria-modal": true })}
 			aria-label={full ? t`Map, full view` : t`Network map`}
 			onKeyDown={(event) => {
-				if (event.key === "Escape" && !menuOpen) {
+				if (event.key === "Escape" && !menuOpen && !inGridPopup(event.target)) {
 					const open = useInspector.getState().target;
 					if (open) open.onClose();
 					else if (full) onExitFull();
@@ -76,62 +78,69 @@ export function MapPane({
 					onExit={onExitFull}
 				/>
 			)}
-			<ResizablePanelGroup
-				orientation="vertical"
-				className={cn("min-h-0 flex-1", full && "border-t")}
-				onLayoutChanged={(layout, meta) => {
-					const map = mapPanel.current?.getSize();
-					const table = tablePanel.current?.getSize();
-					const share = layout["table-pane"];
-					if (!meta.isUserInteraction || !map || !table || share === undefined)
-						return;
-					const settled = settleTable(
-						(share / 100) * (map.inPixels + table.inPixels),
-					);
-					if (settled.split === false) {
-						tablePanel.current?.resize(TABLE_PX.default);
-						section.current?.focus();
-					}
-					useMapLayout.setState(settled);
-				}}
-			>
-				<ResizablePanel
-					id="map-pane"
-					panelRef={mapPanel}
-					minSize={MAP_MIN_PX}
-					className="flex"
+			<PopupContainer value={full ? section : undefined}>
+				<ResizablePanelGroup
+					orientation="vertical"
+					className={cn("min-h-0 flex-1", full && "border-t")}
+					onLayoutChanged={(layout, meta) => {
+						const map = mapPanel.current?.getSize();
+						const table = tablePanel.current?.getSize();
+						const share = layout["table-pane"];
+						if (
+							!meta.isUserInteraction ||
+							!map ||
+							!table ||
+							share === undefined
+						)
+							return;
+						const settled = settleTable(
+							(share / 100) * (map.inPixels + table.inPixels),
+						);
+						if (settled.split === false) {
+							tablePanel.current?.resize(TABLE_PX.default);
+							section.current?.focus();
+						}
+						useMapLayout.setState(settled);
+					}}
 				>
-					<div ref={attachPane} className="@container relative flex-1">
-						{children}
-					</div>
-				</ResizablePanel>
-				{split && (
-					<>
-						<ResizableHandle
-							withHandle
-							aria-label={t`Resize table`}
-							title={t`Drag to resize · double-click to reset`}
-							disableDoubleClick
-							onDoubleClick={() => {
-								tablePanel.current?.resize(TABLE_PX.default);
-								useMapLayout.setState({ height: TABLE_PX.default });
-							}}
-						/>
-						<ResizablePanel
-							id="table-pane"
-							panelRef={tablePanel}
-							defaultSize={height}
-							minSize={TABLE_PX.min}
-							maxSize={TABLE_MAX}
-							groupResizeBehavior="preserve-pixel-size"
-							className="flex flex-col"
-						>
-							{table(true)}
-						</ResizablePanel>
-					</>
-				)}
-			</ResizablePanelGroup>
-			{!split && table(false)}
+					<ResizablePanel
+						id="map-pane"
+						panelRef={mapPanel}
+						minSize={MAP_MIN_PX}
+						className="flex"
+					>
+						<div ref={attachPane} className="@container relative flex-1">
+							{children}
+						</div>
+					</ResizablePanel>
+					{split && (
+						<>
+							<ResizableHandle
+								withHandle
+								aria-label={t`Resize table`}
+								title={t`Drag to resize · double-click to reset`}
+								disableDoubleClick
+								onDoubleClick={() => {
+									tablePanel.current?.resize(TABLE_PX.default);
+									useMapLayout.setState({ height: TABLE_PX.default });
+								}}
+							/>
+							<ResizablePanel
+								id="table-pane"
+								panelRef={tablePanel}
+								defaultSize={height}
+								minSize={TABLE_PX.min}
+								maxSize={TABLE_MAX}
+								groupResizeBehavior="preserve-pixel-size"
+								className="flex flex-col"
+							>
+								{table(true)}
+							</ResizablePanel>
+						</>
+					)}
+				</ResizablePanelGroup>
+				{!split && table(false)}
+			</PopupContainer>
 		</section>
 	);
 }

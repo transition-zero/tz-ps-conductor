@@ -1,12 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BlankNetworkPanel } from "@/features/networks/blank-network-panel";
 import { CopyNetworkPanel } from "@/features/networks/copy-network-panel";
 import {
 	ImportNetworkPanel,
-	ImportNetworkPanelBackground,
+	ImportNetworkPanelTrackers,
 } from "@/features/networks/import-network-panel";
 import { NetworkFileDropLabel } from "@/features/networks/network-file-drop";
+import { useImportTray } from "@/features/networks/use-import-tray";
 import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import {
 	type NewNetworkTab,
@@ -20,19 +21,49 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { toast } from "@/ui/toast";
 
 export function NewNetworkDialog() {
+	const { t } = useLingui();
 	const isOpen = useNewNetwork((state) => state.isOpen);
 	const close = useNewNetwork((state) => state.close);
-	const background = useNewNetwork((state) => state.background);
-	const settle = useNewNetwork((state) => state.settle);
+	const retry = useNewNetwork((state) => state.retry);
 	const [busy, setBusy] = useState(false);
 	const [running, setRunning] = useState<string>();
+	const runningRef = useRef(running);
+	useEffect(() => {
+		runningRef.current = running;
+	}, [running]);
+	// Leaving the not-found page swaps its dialog for the shell's: a running import
+	// goes to the tray rather than losing its watcher.
+	useEffect(
+		() => () => {
+			if (runningRef.current) {
+				useImportTray.getState().watch(undefined);
+				useNewNetwork.getState().close();
+			}
+		},
+		[],
+	);
 
 	const toBackground = (id: string) => {
+		const name =
+			useImportTray.getState().entries.find((entry) => entry.id === id)?.name ??
+			"";
+		const shown = toast.add({
+			title: t`Importing ${name}`,
+			actionProps: {
+				children: t`Show`,
+				onClick: () => {
+					toast.close(shown);
+					useImportTray.getState().setOpen(true);
+				},
+			},
+		});
 		setRunning(undefined);
-		useNewNetwork.getState().toBackground(id);
+		useImportTray.getState().watch(undefined);
+		close();
 	};
 	const done = () => {
 		setRunning(undefined);
+		useImportTray.getState().watch(undefined);
 		close();
 	};
 
@@ -47,7 +78,9 @@ export function NewNetworkDialog() {
 				}}
 			>
 				<DialogContent className="sm:max-w-140" showCloseButton={!busy}>
+					{/* A retry starts the dialog over, even one sent while it shows the failure. */}
 					<NewNetworkDialogBody
+						key={retry?.replaces}
 						busy={busy}
 						refusesDrop={busy || running !== undefined}
 						onBusyChange={setBusy}
@@ -57,13 +90,7 @@ export function NewNetworkDialog() {
 					/>
 				</DialogContent>
 			</Dialog>
-			{background.map((id) => (
-				<ImportNetworkPanelBackground
-					key={id}
-					id={id}
-					onSettled={() => settle(id)}
-				/>
-			))}
+			<ImportNetworkPanelTrackers />
 		</>
 	);
 }
@@ -122,10 +149,7 @@ function NewNetworkDialogBody({
 	return (
 		<Tabs
 			value={tab}
-			onValueChange={(next: NewNetworkTab) => {
-				fields.setTaken(undefined);
-				setTab(next);
-			}}
+			onValueChange={(next: NewNetworkTab) => setTab(next)}
 			className="gap-5"
 		>
 			{!importing && (

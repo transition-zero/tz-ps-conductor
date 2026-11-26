@@ -3,8 +3,11 @@ import { expect, type Locator, type Page } from "@playwright/test";
 export interface ComponentSpec {
 	type: string;
 	name: string;
+	// By attribute key, which the sheet prints beside each label.
 	fields?: Record<string, string>;
+	// By label.
 	references?: Record<string, string>;
+	// By attribute key.
 	checked?: string[];
 }
 
@@ -83,8 +86,20 @@ async function pick(page: Page, sheet: Locator, field: string, name: string) {
 	).toHaveText(new RegExp(name));
 }
 
-async function field(sheet: Locator, label: string) {
-	const box = sheet.getByRole("textbox", { name: label, exact: true });
+// The control in the sheet row that prints attribute `key` beside its label.
+export function sheetInput(
+	scope: Locator,
+	key: string,
+	role: "textbox" | "checkbox" = "textbox",
+) {
+	return scope
+		.locator('[data-slot="field"]')
+		.filter({ has: scope.page().getByText(key, { exact: true }) })
+		.getByRole(role);
+}
+
+async function field(sheet: Locator, key: string) {
+	const box = sheetInput(sheet, key);
 	const all = sheet.getByRole("button", { name: /^Show all \d+ fields$/ });
 	if ((await box.count()) === 0 && (await all.count()) > 0) {
 		await all.click();
@@ -121,13 +136,11 @@ export async function addComponent(
 	for (const [label, name] of Object.entries(spec.references ?? {})) {
 		await pick(page, sheet, label, name);
 	}
-	for (const [label, value] of Object.entries(spec.fields ?? {})) {
-		await (await field(sheet, label)).fill(value);
+	for (const [key, value] of Object.entries(spec.fields ?? {})) {
+		await (await field(sheet, key)).fill(value);
 	}
-	for (const label of spec.checked ?? []) {
-		await sheet
-			.getByRole("checkbox", { name: new RegExp(`^${label}`) })
-			.check();
+	for (const key of spec.checked ?? []) {
+		await sheetInput(sheet, key, "checkbox").check();
 	}
 	await sheet.getByRole("button", { name: "Add to draft" }).click();
 	await expect(sheet).toBeHidden();

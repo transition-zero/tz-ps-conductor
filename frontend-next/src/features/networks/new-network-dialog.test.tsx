@@ -559,6 +559,28 @@ test("a 409 on Create shows under Name and keeps what was typed", async () => {
 	expect(router.history.location.pathname).toBe("/");
 });
 
+test("a 409 the listing does not show stays on Name across a tab change", async () => {
+	// Arrange
+	server.use(
+		getCreateNetworkMockHandler(() => {
+			throw problem(409, "network-exists", "taken");
+		}),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await switchTab(dialog, "Import file");
+	await switchTab(dialog, "Blank");
+
+	// Assert
+	expect(nameOf(dialog)).toHaveValue("Zonal");
+	expect(nameOf(dialog)).toBeInvalid();
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
 test("a name edited while Create waits is kept when the 409 arrives, with the refusal shown", async () => {
 	// Arrange
 	let answer = () => {};
@@ -1143,6 +1165,23 @@ test("each menu item opens its tab, and the main button opens the tab used last"
 		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	expect(tab(reopened, "Import file")).toHaveAttribute("aria-selected", "true");
+});
+
+test("where there is nothing to copy, the main button opens Blank rather than a Copy tab used last", async () => {
+	// Arrange
+	useNewNetwork.setState({ tab: "copy" });
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New network" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(tab(dialog, "Blank")).toHaveAttribute("aria-selected", "true");
 });
 
 test("the arrow keys move between the tabs", async () => {

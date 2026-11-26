@@ -55,6 +55,11 @@ msgstr "(unchanged)"
 msgid "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
 msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
 
+#. placeholder {0}: headers.length
+#: src/features/components/import-dialog.tsx
+msgid "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
+msgstr "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
+
 #. placeholder {0}: changed.length
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# {one} changed} other {# {other} changed}}"
@@ -64,6 +69,11 @@ msgstr "{0, plural, one {# {one} changed} other {# {other} changed}}"
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# {one} in the table isn't in the file and stays as it is} other {# {other} in the table aren't in the file and stay as they are}}"
 msgstr "{0, plural, one {# {one} in the table isn't in the file and stays as it is} other {# {other} in the table aren't in the file and stay as they are}}"
+
+#. placeholder {0}: counts.buses
+#: src/features/networks/use-imported-summary.ts
+msgid "{0, plural, one {# bus} other {# buses}}"
+msgstr "{0, plural, one {# bus} other {# buses}}"
 
 #. placeholder {0}: plan?.columns ?? 0
 #: src/features/components/import-dialog.tsx
@@ -99,6 +109,11 @@ msgstr "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
 #: src/features/drafts/draft-change-list.tsx
 msgid "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
 msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
+
+#. placeholder {0}: counts.lines
+#: src/features/networks/use-imported-summary.ts
+msgid "{0, plural, one {# line} other {# lines}}"
+msgstr "{0, plural, one {# line} other {# lines}}"
 
 #. placeholder {0}: count("lines")
 #. placeholder {1}: apparent(count("lineCapacity"))
@@ -136,6 +151,11 @@ msgstr "{0, plural, one {# new component is left out: it is deleted with what it
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# row} other {# rows}}"
 msgstr "{0, plural, one {# row} other {# rows}}"
+
+#. placeholder {0}: counts.snapshots
+#: src/features/networks/use-imported-summary.ts
+msgid "{0, plural, one {# snapshot} other {# snapshots}}"
+msgstr "{0, plural, one {# snapshot} other {# snapshots}}"
 
 #. placeholder {0}: labels.labels.length
 #. placeholder {0}: plan.count
@@ -320,6 +340,12 @@ msgstr "{0} removed"
 msgid "{0} to {1}"
 msgstr "{0} to {1}"
 
+#. placeholder {0}: statistic.name
+#. placeholder {1}: statistic.problem.message
+#: src/features/components/use-statistic-values.ts
+msgid "{0}: {1}"
+msgstr "{0}: {1}"
+
 #: src/features/components/import-dialog.tsx
 msgid "{added} added"
 msgstr "{added} added"
@@ -333,7 +359,6 @@ msgid "{bus} bus"
 msgstr "{bus} bus"
 
 #: src/features/map/map-tooltip.tsx
-#: src/features/networks/import-network-panel.tsx
 msgid "{buses, plural, one {# bus} other {# buses}}"
 msgstr "{buses, plural, one {# bus} other {# buses}}"
 
@@ -418,6 +443,7 @@ msgid "{count, plural, one {# {one}} other {# {other}}}"
 msgstr "{count, plural, one {# {one}} other {# {other}}}"
 
 #: src/features/map/map-page.tsx
+#: src/features/networks/network-card.tsx
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
 
@@ -635,6 +661,10 @@ msgstr "{entryName}.{field} now names {on}'s {retargeted}."
 msgid "{entryName}.{field} was {theirs} in {on}; yours wins."
 msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
 
+#: src/features/networks/import-tray.tsx
+msgid "{failedCount} failed"
+msgstr "{failedCount} failed"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field} names {dangling}, which is not in {on}"
 msgstr "{field} names {dangling}, which is not in {on}"
@@ -664,7 +694,7 @@ msgstr "{from} to {to}, {0, plural, one {# value} other {# values}}"
 msgid "{from}–{to} of {count}"
 msgstr "{from}–{to} of {count}"
 
-#: src/features/runs/run-status-label.tsx
+#: src/components/elapsed.tsx
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
@@ -719,13 +749,14 @@ msgstr "{label} is required."
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
 
+#. placeholder {0}: missing.detail
+#: src/features/components/use-statistic-values.ts
+msgid "{label}: {0}"
+msgstr "{label}: {0}"
+
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
 msgstr "{length, plural, one {# value} other {# values}}"
-
-#: src/features/networks/import-network-panel.tsx
-msgid "{lines, plural, one {# line} other {# lines}}"
-msgstr "{lines, plural, one {# line} other {# lines}}"
 
 #: src/features/component-panel/use-reference-names.ts
 #: src/features/components/import-dialog.tsx
@@ -753,7 +784,7 @@ msgstr "{listed} matches no field and is ignored."
 msgid "{listed} names a unit other than its field's and is ignored."
 msgstr "{listed} names a unit other than its field's and is ignored."
 
-#: src/features/runs/run-status-label.tsx
+#: src/components/elapsed.tsx
 msgid "{m}m {s}s"
 msgstr "{m}m {s}s"
 
@@ -908,13 +939,21 @@ msgstr "{planRows} · {planColumns}"
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
-#: src/features/runs/run-status-label.tsx
+#: src/features/networks/import-tray.tsx
+msgid "{runningCount} running"
+msgstr "{runningCount} running"
+
+#: src/components/elapsed.tsx
 msgid "{s}s"
 msgstr "{s}s"
 
 #: src/components/selection-bar.tsx
 msgid "{selected} selected"
 msgstr "{selected} selected"
+
+#: src/features/component-panel/grouped-fields.tsx
+msgid "{set} of {total} set"
+msgstr "{set} of {total} set"
 
 #: src/features/components/import-dialog.tsx
 msgid "{shown} and {more} more"
@@ -940,7 +979,6 @@ msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows a
 msgid "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
 msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
 
-#: src/features/networks/import-network-panel.tsx
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
@@ -1089,6 +1127,7 @@ msgstr "A network is already being created."
 msgid "A network named {name} already exists in this project."
 msgstr "A network named {name} already exists in this project."
 
+#: src/features/networks/import-network-panel.tsx
 #: src/features/networks/use-new-network-fields.ts
 msgid "A network of that name is already in this project."
 msgstr "A network of that name is already in this project."
@@ -1114,7 +1153,7 @@ msgstr "A tab opened before an update holds them."
 msgid "A version needs a title."
 msgstr "A version needs a title."
 
-#: src/features/runs/help-tooltip.tsx
+#: src/features/forms/field-help.tsx
 msgid "About {label}"
 msgstr "About {label}"
 
@@ -1147,8 +1186,16 @@ msgstr "add {parts}"
 msgid "Add a description"
 msgstr "Add a description"
 
+#: src/features/component-panel/grouped-fields.tsx
+msgid "Add a field"
+msgstr "Add a field"
+
+#: src/features/component-panel/grouped-fields.tsx
+msgid "Add a field, e.g. ramp, reactance, MW"
+msgstr "Add a field, e.g. ramp, reactance, MW"
+
 #: src/features/components/add-menu.tsx
-#: src/features/components/components-page.tsx
+#: src/features/components/add-row.tsx
 msgid "Add a row"
 msgstr "Add a row"
 
@@ -1160,6 +1207,10 @@ msgstr "Add another name"
 #: src/features/networks/new-network-fields.tsx
 msgid "Add description"
 msgstr "Add description"
+
+#: src/features/components/import-dialog.tsx
+msgid "Add each as a new {one} under the next free name"
+msgstr "Add each as a new {one} under the next free name"
 
 #: src/features/components/add-menu.tsx
 msgid "Add in a panel…"
@@ -1404,6 +1455,10 @@ msgstr "buses"
 msgid "Buses"
 msgstr "Buses"
 
+#: src/features/networks/import-tray.tsx
+msgid "Can't check on this import. Trying again."
+msgstr "Can't check on this import. Trying again."
+
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
 #: src/features/component-panel/form-panel.tsx
@@ -1417,6 +1472,7 @@ msgstr "Buses"
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/edit-weightings-dialog.tsx
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
@@ -1436,6 +1492,7 @@ msgstr "Cancel import"
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
+#: src/features/networks/import-tray.tsx
 #: src/features/runs/use-run-status-labels.ts
 msgid "Cancelled"
 msgstr "Cancelled"
@@ -1445,6 +1502,14 @@ msgstr "Cancelled"
 #: src/features/map/map-tooltip.tsx
 msgid "Capacity"
 msgstr "Capacity"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Capacity factor"
+msgstr "Capacity factor"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Capex"
+msgstr "Capex"
 
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
@@ -1517,6 +1582,10 @@ msgstr "Choose CSV"
 msgid "Choose file"
 msgstr "Choose file"
 
+#: src/features/networks/use-import-failure-action.ts
+msgid "Choose format"
+msgstr "Choose format"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Choose one"
 msgstr "Choose one"
@@ -1529,6 +1598,10 @@ msgstr "Clear"
 #: src/features/map/map-filter-chip.tsx
 msgid "Clear filter"
 msgstr "Clear filter"
+
+#: src/features/networks/import-tray.tsx
+msgid "Clear finished"
+msgstr "Clear finished"
 
 #: src/features/projects/projects-page.tsx
 msgid "Clear search"
@@ -1667,6 +1740,10 @@ msgstr "Components removed"
 msgid "Conductor"
 msgstr "Conductor"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Congestion rent"
+msgstr "Congestion rent"
+
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Constraint"
@@ -1741,6 +1818,7 @@ msgid "Costs"
 msgstr "Costs"
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Could not cancel the import. Try again."
 msgstr "Could not cancel the import. Try again."
 
@@ -1800,11 +1878,6 @@ msgstr "Could not delete the project. Try again."
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not finish storing your draft. Nothing was saved, and your draft is kept."
 msgstr "Could not finish storing your draft. Nothing was saved, and your draft is kept."
-
-#. placeholder {0}: imported.name
-#: src/features/networks/import-network-panel.tsx
-msgid "Could not import {0}"
-msgstr "Could not import {0}"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "Could not import {name}"
@@ -1906,6 +1979,12 @@ msgstr "Could not start the solve. Try again."
 msgid "Couldn't import {0}."
 msgstr "Couldn't import {0}."
 
+#: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
+#: src/features/networks/use-import-failure-action.ts
+msgid "Couldn't import {name}"
+msgstr "Couldn't import {name}"
+
 #: src/features/palette/command-palette.tsx
 msgid "Couldn't load this project's networks."
 msgstr "Couldn't load this project's networks."
@@ -1925,6 +2004,11 @@ msgstr "Couldn't read the components this type refers to. Close and try again."
 #: src/features/components/import-dialog.tsx
 msgid "Couldn't read the file. Choose it again."
 msgstr "Couldn't read the file. Choose it again."
+
+#: src/features/components/use-statistic-fields.ts
+#: src/features/components/use-statistic-values.ts
+msgid "Couldn't read the statistics."
+msgstr "Couldn't read the statistics."
 
 #: src/features/components/use-delete-components.ts
 msgid "Couldn't read what refers to {label}."
@@ -1969,6 +2053,10 @@ msgstr "current version"
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
 msgstr "Current version"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Curtailment"
+msgstr "Curtailment"
 
 #. placeholder {0}: points.length
 #: src/features/history/compare-table.tsx
@@ -2027,9 +2115,10 @@ msgstr "default"
 msgid "Default"
 msgstr "Default"
 
+#: src/features/component-panel/panel-control.tsx
 #: src/features/components/value-editor.tsx
-msgid "default {shown}"
-msgstr "default {shown}"
+msgid "default {defaultText}"
+msgstr "default {defaultText}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Default columns"
@@ -2170,6 +2259,7 @@ msgstr "Discard your input?"
 msgid "Dislike"
 msgstr "Dislike"
 
+#: src/features/networks/import-tray.tsx
 #: src/features/networks/imported-tile.tsx
 msgid "Dismiss"
 msgstr "Dismiss"
@@ -2217,6 +2307,10 @@ msgstr "Drop"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Drop {entryName}"
 msgstr "Drop {entryName}"
+
+#: src/features/networks/import-network-panel.tsx
+msgid "Drop {retryFileName} here again, or <0>browse</0>"
+msgstr "Drop {retryFileName} here again, or <0>browse</0>"
 
 #: src/features/components/import-dialog.tsx
 msgid "Drop a .csv file here"
@@ -2352,8 +2446,8 @@ msgid "Enter a number of 0 or more."
 msgstr "Enter a number of 0 or more."
 
 #: src/features/components/utils.ts
-msgid "Enter a number, Infinity, -Infinity or NaN."
-msgstr "Enter a number, Infinity, -Infinity or NaN."
+msgid "Enter a number, ∞, -∞ or NaN."
+msgstr "Enter a number, ∞, -∞ or NaN."
 
 #: src/features/components/utils.ts
 #: src/features/runs/utils.ts
@@ -2420,10 +2514,6 @@ msgstr "every"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Every"
 msgstr "Every"
-
-#: src/features/components/component-grid.tsx
-msgid "Every component needs a name"
-msgstr "Every component needs a name"
 
 #: src/features/components/column-chooser.tsx
 msgid "Every component needs a name, so it can't be hidden"
@@ -2746,6 +2836,10 @@ msgstr "Import a file…"
 msgid "Import a network"
 msgstr "Import a network"
 
+#: src/features/networks/use-import-failure-action.ts
+msgid "Import as {free}"
+msgstr "Import as {free}"
+
 #: src/features/networks/import-network-panel.tsx
 msgid "Import cancelled"
 msgstr "Import cancelled"
@@ -2771,6 +2865,7 @@ msgid "Imported {fileName}"
 msgstr "Imported {fileName}"
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Imported {name}"
 msgstr "Imported {name}"
 
@@ -2779,8 +2874,26 @@ msgid "Imported {name}, {count, plural, one {# value left out} other {# values l
 msgstr "Imported {name}, {count, plural, one {# value left out} other {# values left out}}"
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/new-network-dialog.tsx
 msgid "Importing {name}"
 msgstr "Importing {name}"
+
+#: src/features/networks/import-tray.tsx
+msgid "Importing {runningCount}"
+msgstr "Importing {runningCount}"
+
+#: src/features/networks/import-tray.tsx
+msgid "Imports"
+msgstr "Imports"
+
+#: src/features/networks/import-tray.tsx
+msgid "Imports started in this browser. They carry on if you close the tab and show again when you come back."
+msgstr "Imports started in this browser. They carry on if you close the tab and show again when you come back."
+
+#. placeholder {0}: counts.join(", ")
+#: src/features/networks/import-tray.tsx
+msgid "Imports: {0}"
+msgstr "Imports: {0}"
 
 #: src/features/palette/command-palette.tsx
 msgid "In {project}"
@@ -2794,6 +2907,7 @@ msgstr "In progress"
 msgid "Infeasible"
 msgstr "Infeasible"
 
+#: src/features/components/use-statistic-fields.ts
 #: src/features/networks/installed-capacity.tsx
 msgid "Installed capacity"
 msgstr "Installed capacity"
@@ -2802,9 +2916,17 @@ msgstr "Installed capacity"
 msgid "Installed capacity by carrier"
 msgstr "Installed capacity by carrier"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Installed energy capacity"
+msgstr "Installed energy capacity"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
+
+#: src/features/networks/import-tray.tsx
+msgid "into {project}"
+msgstr "into {project}"
 
 #: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
@@ -2902,6 +3024,18 @@ msgstr "Labels differ"
 #: src/features/networks/version-history.tsx
 msgid "lane {place}"
 msgstr "lane {place}"
+
+#: src/features/networks/import-tray.tsx
+msgid "Last seen reading the file, {ago}"
+msgstr "Last seen reading the file, {ago}"
+
+#: src/features/networks/import-tray.tsx
+msgid "Last seen saving components, {ago}"
+msgstr "Last seen saving components, {ago}"
+
+#: src/features/networks/import-tray.tsx
+msgid "Last seen waiting, {ago}"
+msgstr "Last seen waiting, {ago}"
 
 #: src/features/networks/network-facts.tsx
 msgid "Last snapshot"
@@ -3039,6 +3173,10 @@ msgctxt "component type"
 msgid "Load"
 msgstr "Load"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Load-weighted price"
+msgstr "Load-weighted price"
+
 #: src/features/networks/constraints-card.tsx
 msgid "Loading constraints"
 msgstr "Loading constraints"
@@ -3050,6 +3188,10 @@ msgstr "Loading global constraints"
 #: src/features/networks/installed-capacity.tsx
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
+
+#: src/features/networks/network-card.tsx
+msgid "Loading the map"
+msgstr "Loading the map"
 
 #: src/features/components/reference-editor.tsx
 #: src/features/palette/command-palette.tsx
@@ -3116,6 +3258,10 @@ msgstr "Map, full view"
 msgid "Maps are available for PyPSA networks"
 msgstr "Maps are available for PyPSA networks"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Market value"
+msgstr "Market value"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
 msgstr "Mention the page you're on"
@@ -3156,10 +3302,6 @@ msgstr "More ways to add {other}"
 #: src/features/home/new-network-button.tsx
 msgid "More ways to create a network"
 msgstr "More ways to create a network"
-
-#: src/features/runs/run-controls.tsx
-msgid "More ways to save"
-msgstr "More ways to save"
 
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
@@ -3424,6 +3566,11 @@ msgstr "No networks to copy yet."
 msgid "No networks yet"
 msgstr "No networks yet"
 
+#. placeholder {0}: query.trim()
+#: src/features/component-panel/grouped-fields.tsx
+msgid "No other field matches “{0}”."
+msgstr "No other field matches “{0}”."
+
 #: src/features/projects/projects-page.tsx
 msgid "No projects found"
 msgstr "No projects found"
@@ -3626,6 +3773,7 @@ msgid "Only {onlyCount} {lower}"
 msgstr "Only {onlyCount} {lower}"
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
 msgid "Open"
@@ -3690,6 +3838,10 @@ msgstr "Open table"
 msgid "Open table for {label}"
 msgstr "Open table for {label}"
 
+#: src/features/networks/network-card.tsx
+msgid "Open the map"
+msgstr "Open the map"
+
 #: src/features/components/results-banner.tsx
 msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
@@ -3698,6 +3850,18 @@ msgstr "Open v{solvedNumber}"
 #: src/features/components/use-group-labels.ts
 msgid "Operation"
 msgstr "Operation"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Opex"
+msgstr "Opex"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Optimal capacity"
+msgstr "Optimal capacity"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Optimal energy capacity"
+msgstr "Optimal energy capacity"
 
 #: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
@@ -3921,6 +4085,7 @@ msgid "Reading the {kinds} names…"
 msgstr "Reading the {kinds} names…"
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Reading the file"
 msgstr "Reading the file"
 
@@ -3977,6 +4142,7 @@ msgid "Removed"
 msgstr "Removed"
 
 #: src/components/rename-dialog.tsx
+#: src/features/components/import-dialog.tsx
 msgid "Rename"
 msgstr "Rename"
 
@@ -3993,6 +4159,11 @@ msgstr "Rename project"
 #: src/features/shell/network-menu.tsx
 msgid "Rename…"
 msgstr "Rename…"
+
+#. placeholder {0}: row.fileName
+#: src/features/components/import-dialog.tsx
+msgid "Renamed from {0}"
+msgstr "Renamed from {0}"
 
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-menu.tsx
@@ -4082,6 +4253,10 @@ msgstr "Retry"
 msgid "Retry the map refresh"
 msgstr "Retry the map refresh"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Revenue"
+msgstr "Revenue"
+
 #: src/features/components/component-grid.tsx
 msgid "Revert {label} of {component}"
 msgstr "Revert {label} of {component}"
@@ -4157,10 +4332,6 @@ msgstr "Save a new version"
 msgid "Save and solve"
 msgstr "Save and solve"
 
-#: src/features/runs/run-controls.tsx
-msgid "Save and solve…"
-msgstr "Save and solve…"
-
 #: src/features/runs/solve-form.tsx
 msgid "Save only"
 msgstr "Save only"
@@ -4175,12 +4346,9 @@ msgid "Save v{0}"
 msgstr "Save v{0}"
 
 #: src/features/drafts/save-version-dialog.tsx
+#: src/features/runs/run-controls.tsx
 msgid "Save version"
 msgstr "Save version"
-
-#: src/features/runs/run-controls.tsx
-msgid "Save version…"
-msgstr "Save version…"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Saved a new version"
@@ -4202,6 +4370,7 @@ msgid "Saves a new version. The network will need to be run again."
 msgstr "Saves a new version. The network will need to be run again."
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Saving components"
 msgstr "Saving components"
 
@@ -4362,6 +4531,10 @@ msgstr "shapes"
 msgid "Shapes"
 msgstr "Shapes"
 
+#: src/features/networks/new-network-dialog.tsx
+msgid "Show"
+msgstr "Show"
+
 #: src/features/components/import-dialog.tsx
 msgid "Show {more} more"
 msgstr "Show {more} more"
@@ -4445,6 +4618,10 @@ msgstr "shunt impedances"
 #: src/features/networks/utils.ts
 msgid "Shunt impedances"
 msgstr "Shunt impedances"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Shut-down opex"
+msgstr "Shut-down opex"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
@@ -4539,13 +4716,26 @@ msgstr "Stale draft."
 msgid "Start"
 msgstr "Start"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Start-up opex"
+msgstr "Start-up opex"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Starts"
 msgstr "Starts"
 
+#: src/features/components/column-chooser.tsx
+#: src/features/components/component-grid.tsx
+msgid "Statistics"
+msgstr "Statistics"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Step"
 msgstr "Step"
+
+#: src/features/networks/import-tray.tsx
+msgid "Stop following"
+msgstr "Stop following"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "Stopped"
@@ -4625,6 +4815,10 @@ msgstr "Succeeded"
 #: src/features/shell/help-menu.tsx
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Supply"
+msgstr "Supply"
 
 #: src/features/components/type-list.tsx
 msgid "Supply and demand"
@@ -4828,6 +5022,7 @@ msgid "The hours each snapshot stands for in a solve. A value here applies to ev
 msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "The import failed."
 msgstr "The import failed."
 
@@ -4860,6 +5055,7 @@ msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/use-import-failure-action.ts
 msgid "The server did not take the file. Try again."
 msgstr "The server did not take the file. Try again."
 
@@ -4968,6 +5164,7 @@ msgid "This network no longer exists."
 msgstr "This network no longer exists."
 
 #: src/features/map/map-page.tsx
+#: src/features/networks/network-card.tsx
 msgid "This network's buses have no coordinates"
 msgstr "This network's buses have no coordinates"
 
@@ -5115,6 +5312,10 @@ msgstr "Try again"
 msgid "Try again."
 msgstr "Try again."
 
+#: src/features/networks/use-import-failure-action.ts
+msgid "Try another file"
+msgstr "Try another file"
+
 #: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
 msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
@@ -5143,6 +5344,7 @@ msgstr "Undo import"
 msgid "Undo last edit"
 msgstr "Undo last edit"
 
+#: src/features/forms/field-help.tsx
 #: src/features/history/compare-table.tsx
 msgid "Unit"
 msgstr "Unit"
@@ -5340,6 +5542,7 @@ msgid "Wait for the table to load, then drop the file again."
 msgstr "Wait for the table to load, then drop the file again."
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Waiting"
 msgstr "Waiting"
 
@@ -5404,6 +5607,10 @@ msgstr "With == the total is held at the constant for {warnedNames}; a cap needs
 msgid "With == the total is held at the constant; a cap needs <=."
 msgstr "With == the total is held at the constant; a cap needs <=."
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Withdrawal"
+msgstr "Withdrawal"
+
 #: src/features/home/recent-runs.tsx
 msgid "Workflow run"
 msgstr "Workflow run"
@@ -5443,6 +5650,10 @@ msgstr "Your draft changed in another tab, so check it again."
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft is as it was. Try again."
 msgstr "Your draft is as it was. Try again."
+
+#: src/features/components/column-chooser.tsx
+msgid "Your measures"
+msgstr "Your measures"
 
 #: src/features/drafts/use-stale-words.ts
 msgid "Your series edits sit on {seriesWere}."

@@ -13,6 +13,7 @@ import {
 	type IncomingReference,
 	type Network,
 	ParameterGroup,
+	type PortFamily,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -20,7 +21,7 @@ import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import type { CellRange } from "@/components/data-grid";
+import type { CellRange, KeptEdit } from "@/components/data-grid";
 import {
 	type Attributes,
 	type Draft,
@@ -37,7 +38,8 @@ import {
 } from "@/features/drafts/draft";
 import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
-import { isApiNotFound } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
+import { unboundedAsNumber } from "@/lib/format-number";
 
 export function componentRowsQueryOptions(
 	project: string,
@@ -264,11 +266,69 @@ function memberField(
 			isPortNumber(suffix) && /\d+$/.test(base.display_name)
 				? base.display_name.replace(/\d+$/, suffix)
 				: `${base.display_name} ${suffix}`,
-		// The base's text names the base's port, as `bus1`'s calls it the first bus.
-		description: undefined,
+		// A port's text names the base's port, as `bus1`'s calls it the first bus.
+		description: isPortNumber(suffix) ? undefined : base.description,
 		required: false,
 		default_rank: null,
 	};
+}
+
+// The name the backend gave field `key` before fields were named by hand: the key
+// title-cased as Python's `str.title()` does it.
+function legacyDisplayName(key: string): string {
+	return key
+		.replaceAll("_", " ")
+		.toLowerCase()
+		.replace(
+			/(^|[^a-z])([a-z])/g,
+			(_, before: string, letter: string) => before + letter.toUpperCase(),
+		);
+}
+
+/**
+ * The key whose legacy display name `text` is, so an import still accepts a file headed
+ * that way. Only a field or a port's key may be looked up by it: `Name` or
+ * `Component Type` is a column of a file's own, not a legacy name.
+ *
+ * @example legacyKey("P Nom") // "p_nom"; legacyKey("Co2 Emissions") is "co2_emissions"
+ */
+export function legacyKey(text: string): string | undefined {
+	const key = text.toLowerCase().replaceAll(" ", "_");
+	return legacyDisplayName(key) === text ? key : undefined;
+}
+
+// The port number `text` names when `name` is a base's display name: the name with the
+// number in place of a trailing one, else after a space, as `memberField` names a member.
+function portIn(name: string, text: string): string | undefined {
+	const stem = /\d$/.test(name) ? name.replace(/\d+$/, "") : `${name} `;
+	const port = text.startsWith(stem) ? text.slice(stem.length) : "";
+	return isPortNumber(port) ? port : undefined;
+}
+
+/**
+ * The port number of the member of `family` whose legacy display name `text` is, as
+ * `memberField` would name it from the base's legacy name.
+ *
+ * @example legacyPort(link.cyclic_delay, "Cyclic Delay 2") // "2"; "Bus2" for bus1's is "2"
+ */
+export function legacyPort(
+	family: PortFamily,
+	text: string,
+): string | undefined {
+	return portIn(legacyDisplayName(family.base), text);
+}
+
+/**
+ * The port number of the member whose display name `text` is, as `memberField` names it
+ * from `base`'s display name, whether or not a row holds that member.
+ *
+ * @example displayedPort(bus1, "Bus 2") // "2" for a base named "Bus 1"
+ */
+export function displayedPort(
+	base: FieldDescription,
+	text: string,
+): string | undefined {
+	return portIn(base.display_name, text);
 }
 
 /**
@@ -343,6 +403,17 @@ export function gridFields(
 			.sort((a, b) => rank(a) - rank(b))
 			.flatMap((each) => [each, ...(members.get(each.name) ?? [])]),
 	);
+}
+
+/**
+ * Whether a value is no value: a number field's "NaN" is the framework's word for one,
+ * while a text field's "NaN" is text and its empty string is no value.
+ */
+export function hasNoValue(field: FieldDescription, value: unknown): boolean {
+	if (value === null || value === undefined) return true;
+	return field.value_type === "float" || field.value_type === "int"
+		? value === "NaN" || (typeof value === "number" && Number.isNaN(value))
+		: value === "";
 }
 
 export const isSet = (row: ComponentBody, key: string) =>
@@ -594,7 +665,8 @@ export function outputValuesBeside(
 	outputs: ComponentOutputs | undefined,
 	skip: ReadonlySet<string>,
 ): OutputValues {
-	const values: Record<string, Record<string, number>> = {};
+	// A component may be named `__proto__`.
+	const values: Record<string, Record<string, number>> = Object.create(null);
 	for (const [name, held] of Object.entries(outputs?.values ?? {})) {
 		if (!skip.has(name)) values[name] = held;
 	}
@@ -751,15 +823,16 @@ export function takesNonFinite(field: FieldDescription): boolean {
 	);
 }
 
-// A default of NaN reads as no default, as `frontend/` shows it.
 export function shownDefault(
 	i18n: I18n,
 	field: FieldDescription,
 ): string | undefined {
+	if (hasNoValue(field, field.default)) return undefined;
 	const fallback = field.default;
-	return fallback === null || fallback === "" || fallback === "NaN"
-		? undefined
-		: shownValue(i18n, fallback);
+	return shownValue(
+		i18n,
+		field.value_type === "float" ? unboundedAsNumber(fallback) : fallback,
+	);
 }
 
 export function resetLabel(i18n: I18n, field: FieldDescription): string {
@@ -767,6 +840,33 @@ export function resetLabel(i18n: I18n, field: FieldDescription): string {
 	return shown === undefined
 		? t`Reset to default`
 		: t`Reset to default (${shown})`;
+}
+
+/**
+ * `parseValue` for text a person types into a cell or the panel, which also takes the
+ * ∞ and -∞ an unbounded number is shown as.
+ */
+export function parseTyped(
+	field: FieldDescription,
+	text: string,
+): { value: unknown } | { error: string } {
+	return parseValue(
+		field,
+		field.value_type === "float"
+			? text.trim().replace(/^(-?)∞$/, "$1Infinity")
+			: text,
+	);
+}
+
+/** A float's saved "Infinity" or "-Infinity" as the ∞ or -∞ the panel shows; any other text as it is. */
+export function unboundedAsGlyph(
+	field: FieldDescription,
+	text: string,
+): string {
+	return field.value_type === "float" &&
+		(text === "Infinity" || text === "-Infinity")
+		? text.replace("Infinity", "∞")
+		: text;
 }
 
 // Text left empty resets the field to its default, which a required field refuses.
@@ -809,7 +909,7 @@ export function parseValue(
 			if (Number.isFinite(number)) return { value: number };
 			return {
 				error: takesNonFinite(field)
-					? t`Enter a number, Infinity, -Infinity or NaN.`
+					? t`Enter a number, ∞, -∞ or NaN.`
 					: t`Enter a number.`,
 			};
 		}
@@ -943,7 +1043,7 @@ export function planCells(
 		} else {
 			const parsed =
 				"text" in cell
-					? parseValue(field, cell.text)
+					? parseTyped(field, cell.text)
 					: { value: cell.value ?? null };
 			if ("error" in parsed) {
 				const { error } = parsed;
@@ -1285,3 +1385,97 @@ export function defaultOutputs(
 
 // A created row keeps its id through a rename, which changes its key.
 export const tickId = (row: DraftRow) => row.id ?? row.key;
+
+// The prefixes frontend/ gives a statistic column, so a column choice carries over.
+const MEASURE = "measure:";
+const CUSTOM = "statistic:";
+
+export type StatisticKind = "measure" | "custom";
+
+export function statisticKind(name: string): StatisticKind | undefined {
+	if (name.startsWith(MEASURE)) return "measure";
+	if (name.startsWith(CUSTOM)) return "custom";
+	return undefined;
+}
+
+export const isStatisticName = (name: string) =>
+	statisticKind(name) !== undefined;
+
+export const measureColumn = (measure: string) => MEASURE + measure;
+
+export const customColumn = (statistic: string) => CUSTOM + statistic;
+
+// The measure or custom statistic a statistic column reads.
+export const statisticOf = (column: string) =>
+	column.slice(column.indexOf(":") + 1);
+
+export function statisticField(
+	name: string,
+	displayName: string,
+	unit: string,
+	description: string,
+): FieldDescription {
+	return {
+		name,
+		display_name: displayName,
+		...(description !== "" && { description }),
+		value_type: "float",
+		unit: unit === "" ? null : unit,
+		default: null,
+		required: null,
+		series_support: "none",
+		is_output: true,
+		kind: "result",
+		curve: null,
+		references: null,
+		default_rank: null,
+		group: null,
+		paired_input: null,
+	};
+}
+
+const STORAGE_TYPES = ["Store", "StorageUnit"];
+
+export const defaultStatistics = (componentType: string): string[] =>
+	STORAGE_TYPES.includes(componentType)
+		? [
+				measureColumn("optimal_energy_capacity"),
+				measureColumn("installed_energy_capacity"),
+			]
+		: [];
+
+// `base` with each of `statistics` over it. `skip` keeps a component's statistics out,
+// not its values in `base`, which the caller leaves out itself.
+export function withStatistics(
+	base: OutputValues,
+	skip: ReadonlySet<string>,
+	...statistics: OutputValues[]
+): OutputValues {
+	const values: Record<
+		string,
+		Readonly<Record<string, number>>
+	> = Object.assign(Object.create(null), base);
+	for (const held of statistics) {
+		for (const [component, byColumn] of Object.entries(held)) {
+			if (!skip.has(component)) {
+				values[component] = { ...values[component], ...byColumn };
+			}
+		}
+	}
+	return values;
+}
+
+// What tells one failed read from another, for telling each once.
+export const signatureOf = (error: unknown) => {
+	const problem = problemOf(error);
+	return JSON.stringify([
+		problem?.type ?? null,
+		problem?.status ?? null,
+		problem?.detail ?? (error instanceof Error ? error.message : null),
+	]);
+};
+
+/** What the grid waits for after an edit sets `field` to `value`, which a reset can leave unmatched. */
+export const keptAs = (field: string, value: unknown): KeptEdit<DraftRow> => ({
+	landed: (row) => sameValue(row.body[field] ?? null, value),
+});

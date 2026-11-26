@@ -16,11 +16,13 @@ export function NewNetworkFields({
 	active,
 	suggestion,
 	autoFocus,
+	framework = true,
 }: {
 	fields: NewNetworkFieldsState;
 	active: boolean;
 	suggestion?: string;
 	autoFocus?: boolean;
+	framework?: boolean;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -34,9 +36,14 @@ export function NewNetworkFields({
 	);
 
 	useEffect(() => {
-		if (active && suggestion !== undefined && nameIsSuggested)
+		if (
+			active &&
+			suggestion !== undefined &&
+			nameIsSuggested &&
+			name !== suggestion
+		)
 			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
-	}, [form, active, suggestion, nameIsSuggested]);
+	}, [form, active, suggestion, nameIsSuggested, name]);
 
 	const nameInput = useRef<HTMLInputElement>(null);
 	const nameSelected = useRef(false);
@@ -110,7 +117,10 @@ export function NewNetworkFields({
 					)}
 				</form.Field>
 			)}
-			<NetworkDestinationFields destination={destination} />
+			<NetworkDestinationFields
+				destination={destination}
+				framework={framework}
+			/>
 		</>
 	);
 }

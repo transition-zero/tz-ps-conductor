@@ -950,7 +950,7 @@ test("Duplicate keeps a port family's numbered members, and Edit shows them", as
 	const edit = await rangeMenu("L1", "bus0");
 	await userEvent.click(edit.getByRole("menuitem", { name: "Edit…" }));
 	const editing = within(await screen.findByRole("form", { name: "Edit L1" }));
-	expect(editing.getByLabelText(/bus2/)).toHaveValue("Z3");
+	expect(editing.getByLabelText("Bus2")).toHaveValue("Z3");
 });
 
 test("Apply on a row the draft no longer holds keeps the panel open and says so", async () => {
@@ -1170,7 +1170,7 @@ test("replacing a panel that holds input asks first", async () => {
 	);
 
 	// Assert
-	expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("50");
+	expect(panel.getByRole("textbox", { name: "P nom" })).toHaveValue("50");
 	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
 });
 
@@ -1239,7 +1239,7 @@ test("closing a ?add panel replaces the address and keeps the rest as typed", as
 	expect(router.history.length).toBe(steps);
 });
 
-test("an empty type's Add a row makes the main click add a row", async () => {
+test("an empty type's foot Add a row leaves the main click opening the panel", async () => {
 	// Arrange
 	act(() => useAddWay.setState({ way: "panel" }));
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
@@ -1252,8 +1252,27 @@ test("an empty type's Add a row makes the main click add a row", async () => {
 	await userEvent.click(screen.getByRole("button", { name: "Add store" }));
 
 	// Assert
-	await screen.findByTestId(gridTestId.cell("New store 2", "name"));
-	expect(screen.queryByRole("form", { name: "Add stores" })).toBeNull();
+	expect(await screen.findByRole("form", { name: "Add stores" })).toBeVisible();
+	expect(
+		screen.queryByTestId(gridTestId.cell("New store 2", "name")),
+	).toBeNull();
+});
+
+test("the foot's Add a row leaves the remembered way alone", async () => {
+	// Arrange
+	act(() => useAddWay.setState({ way: "panel" }));
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+	await screen.findByTestId(gridTestId.cell("New generator 1", "name"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("form", { name: "Add generators" }),
+	).toBeVisible();
+	expect(useAddWay.getState().way).toBe("panel");
 });
 
 test("the name selects its text only the first time it takes focus", async () => {
@@ -1261,7 +1280,7 @@ test("the name selects its text only the first time it takes focus", async () =>
 	await open();
 	const panel = await openPanel();
 	const names = panel.getByRole("textbox", { name: "Name" });
-	await userEvent.click(panel.getByLabelText("P nom", { exact: false }));
+	await userEvent.click(panel.getByRole("textbox", { name: "P nom" }));
 
 	// Act
 	await userEvent.click(names);
@@ -1308,7 +1327,7 @@ test("a field whose name holds brackets is read and written under its own name",
 	const panel = within(
 		await screen.findByRole("form", { name: "Edit Z1 gas" }),
 	);
-	const input = panel.getByLabelText(/cost_flow_cap/);
+	const input = panel.getByLabelText("Cost flow cap[costs=monetary]");
 	expect(input).toHaveValue("5");
 
 	// Act
@@ -1370,7 +1389,7 @@ test("a panel reopened after its input was discarded starts afresh, and guards n
 
 	// Assert
 	panel = within(await screen.findByRole("form", { name: "Edit Z1 gas" }));
-	expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("1600");
+	expect(panel.getByRole("textbox", { name: "P nom" })).toHaveValue("1600");
 	await setText(panel, "P nom", "3000");
 	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
 	expect(
@@ -1625,7 +1644,7 @@ test("asking again for the open panel with input keeps it, without asking", asyn
 	expect(
 		screen.queryByRole("dialog", { name: "Discard your input?" }),
 	).toBeNull();
-	expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("50");
+	expect(panel.getByRole("textbox", { name: "P nom" })).toHaveValue("50");
 });
 
 test("Apply writes its field changes when the grid already made its rename", async () => {

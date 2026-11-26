@@ -21,7 +21,8 @@ import {
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useEffect, useState } from "react";
-import { FloatingField } from "@/features/runs/floating-field";
+import { FieldHelp } from "@/features/forms/field-help";
+import { FloatingField } from "@/features/forms/floating-field";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
 import { SolveOptionField } from "@/features/runs/solve-option-field";
@@ -568,11 +569,16 @@ function OptionsForm({
 				) : (
 					<FieldGroup className="gap-4">
 						<FloatingField
-							id="method"
+							htmlFor="method"
 							label={t`Method`}
-							help={method?.description}
+							end={
+								<FieldHelp
+									label={t`Method`}
+									description={method?.description}
+								/>
+							}
 							invalid={unavailable !== undefined}
-							error={
+							below={
 								unavailable !== undefined && (
 									<FieldError id="method-error">{unavailable}</FieldError>
 								)

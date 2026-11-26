@@ -20,21 +20,35 @@ import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/network
 import {
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
+	getListNetworksQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetProjectQueryKey,
 	getListProjectsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { MAX_IMPORT_BYTES } from "@/features/networks/constants";
+import {
+	CANT_CHECK_AFTER,
+	MAX_IMPORT_BYTES,
+} from "@/features/networks/constants";
 import {
 	NewNetworkFields,
 	NewNetworkFieldsInfo,
 	NewNetworkFieldsProblem,
 } from "@/features/networks/new-network-fields";
+import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
+import {
+	rememberUpload,
+	type TrayEntry,
+	useImportTray,
+} from "@/features/networks/use-import-tray";
+import { useImportedSummary } from "@/features/networks/use-imported-summary";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
+import { useOpenImported } from "@/features/networks/use-open-imported";
+import { countsOf, isFinished } from "@/features/networks/utils";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { RUN_POLL_MS } from "@/features/runs/constants";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -55,16 +69,19 @@ declare module "@tanstack/react-router" {
 }
 
 const POLL_MS = 1_000;
+const LOST_POLL_MS = 30_000;
+// The dialog and the tray poll one query, so both ask alike: each failed poll counts at
+// once (decision 8), and offline too, where a paused fetch would never fail.
+const POLL_OPTIONS = { retry: false, networkMode: "always" } as const;
 
-const isSettled = (imported: NetworkImport | undefined) =>
-	imported !== undefined &&
-	imported.status !== "queued" &&
-	imported.status !== "running";
+const isSettled = (imported: Pick<NetworkImport, "status"> | undefined) =>
+	imported !== undefined && isFinished(imported.status);
 
 function useImport(id: string) {
 	return useQuery(
 		getGetImportQueryOptions(id, {
 			query: {
+				...POLL_OPTIONS,
 				refetchInterval: (query) =>
 					isSettled(query.state.data) ? false : POLL_MS,
 			},
@@ -99,69 +116,151 @@ function useImportedTitle() {
 	};
 }
 
-function useImportedSummary() {
-	const { t } = useLingui();
-	return (imported: NetworkImport) => {
-		const network = imported.network;
-		if (!network) return undefined;
-		const buses = network.component_counts?.buses ?? 0;
-		const lines = network.component_counts?.lines ?? 0;
-		const snapshots = network.timesteps?.length ?? 0;
-		return [
-			t`${plural(buses, { one: "# bus", other: "# buses" })}`,
-			t`${plural(lines, { one: "# line", other: "# lines" })}`,
-			t`${plural(snapshots, { one: "# snapshot", other: "# snapshots" })}`,
-		].join(" · ");
-	};
+export function ImportNetworkPanelTrackers() {
+	const entries = useImportTray((state) => state.entries);
+	const watching = useImportTray((state) => state.watching);
+	return entries
+		.filter((entry) => !isSettled(entry))
+		.map((entry) => (
+			<TrackedImport
+				key={entry.id}
+				entry={entry}
+				watched={entry.id === watching}
+			/>
+		));
 }
 
-/** Polls an import left running when the dialog closed, and toasts how it ended. */
-export function ImportNetworkPanelBackground({
-	id,
-	onSettled,
+// Polls an import the tray lists, and reports how it ends unless the dialog shows it.
+function TrackedImport({
+	entry,
+	watched,
 }: {
-	id: string;
-	onSettled: () => void;
+	entry: TrayEntry;
+	watched: boolean;
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
-	const navigate = useNavigate();
 	const summary = useImportedSummary();
 	const title = useImportedTitle();
-	const imported = useImport(id).data;
-	const settled = isSettled(imported);
+	const failureAction = useImportFailureAction();
+	const openImported = useOpenImported();
+	const lost = entry.failedPolls >= CANT_CHECK_AFTER;
+	const poll = useQuery(
+		getGetImportQueryOptions(entry.id, {
+			query: {
+				...POLL_OPTIONS,
+				refetchInterval: (query) =>
+					isSettled(query.state.data)
+						? false
+						: lost
+							? LOST_POLL_MS
+							: RUN_POLL_MS,
+			},
+		}),
+	);
+	const { id } = entry;
+	const { data: imported, dataUpdatedAt, error, errorUpdateCount } = poll;
 	const told = useRef(false);
+	const countedErrors = useRef(errorUpdateCount);
 
 	useEffect(() => {
-		if (!settled || !imported || told.current) return;
+		const failures = errorUpdateCount - countedErrors.current;
+		if (failures <= 0) return;
+		countedErrors.current = errorUpdateCount;
+		const { forget, pollFailed } = useImportTray.getState();
+		if (problemOf(error)?.type === "/problems/import-not-found") forget(id);
+		else for (let i = 0; i < failures; i++) pollFailed(id);
+	}, [id, error, errorUpdateCount]);
+
+	// Every answered poll, even one that returns the same import, resets the count. An
+	// unchanged answer is stored at most every RUN_POLL_MS, though the dialog asks every
+	// second.
+	useEffect(() => {
+		if (dataUpdatedAt === 0 || !imported || isSettled(imported)) return;
+		const { entries, update } = useImportTray.getState();
+		const held = entries.find((entry) => entry.id === imported.id);
+		const unchanged =
+			held?.status === imported.status &&
+			held.phase === (imported.phase ?? null) &&
+			held.failedPolls === 0 &&
+			dataUpdatedAt - Date.parse(held.seenAt) < RUN_POLL_MS;
+		if (!unchanged) update(imported);
+	}, [imported, dataUpdatedAt]);
+
+	useEffect(() => {
+		if (!imported || !isSettled(imported) || told.current) return;
 		told.current = true;
+		const { forget, update } = useImportTray.getState();
+		// The dialog reports what it shows, but a failure also stays listed and toasts its
+		// next action. A taken name does neither: the dialog goes back to the form to
+		// rename it.
+		if (
+			watched &&
+			(imported.status !== "failed" ||
+				imported.failure_reason === "network-exists")
+		) {
+			forget(imported.id);
+			return;
+		}
+		update(imported);
+		const name = imported.name;
 		if (imported.status === "succeeded") {
 			landImported(queryClient, imported);
 			const shown = toast.add({
 				title: title(imported),
-				description: summary(imported),
+				description: summary(countsOf(imported)),
 				type: "success",
 				actionProps: {
 					children: t`Open`,
 					onClick: () => {
 						toast.close(shown);
-						void navigate({
-							to: "/projects/$project/networks/$name",
-							params: { project: imported.project, name: imported.name },
-							state: (previous) => ({ ...previous, imported }),
-						});
+						void openImported(imported, imported);
 					},
 				},
 			});
 		} else if (imported.status === "failed") {
-			toast.add({
-				title: t`Could not import ${imported.name}`,
-				description: imported.error ?? undefined,
-				type: "error",
+			const names: Promise<string[]> =
+				imported.failure_reason === "network-exists"
+					? queryClient
+							.fetchQuery({
+								...getListNetworksQueryOptions(imported.project),
+								staleTime: 0,
+							})
+							.then(
+								(networks) => networks.items.map((network) => network.name),
+								() => [],
+							)
+					: Promise.resolve([]);
+			void names.then((names) => {
+				const action = failureAction(
+					{ ...entry, failure_reason: imported.failure_reason ?? null },
+					names,
+				);
+				const shown = toast.add({
+					title: t`Couldn't import ${name}`,
+					description: imported.error ?? undefined,
+					type: "error",
+					actionProps: {
+						children: action.label,
+						onClick: () => {
+							toast.close(shown);
+							action.onClick();
+						},
+					},
+				});
 			});
 		}
-		onSettled();
-	}, [settled, imported, queryClient, navigate, summary, title, onSettled, t]);
+	}, [
+		imported,
+		watched,
+		entry,
+		queryClient,
+		summary,
+		title,
+		failureAction,
+		openImported,
+		t,
+	]);
 
 	return null;
 }
@@ -206,6 +305,7 @@ export function ImportNetworkPanel({
 	const importNetwork = useImportNetwork();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { destination } = fields;
+	const [retry, setRetry] = useState(() => useNewNetwork.getState().retry);
 	const fileInput = useRef<HTMLInputElement>(null);
 	const [problem, setProblem] = useState<string>();
 	const [importId, setImportIdState] = useState<string>();
@@ -213,6 +313,13 @@ export function ImportNetworkPanel({
 		setImportIdState(id);
 		onProgressChange(id !== undefined);
 	};
+	const mounted = useRef(false);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 
 	useEffect(() => {
 		if (active) return;
@@ -220,7 +327,7 @@ export function ImportNetworkPanel({
 	}, [active]);
 
 	const form = useForm({
-		defaultValues: { file: null as File | null },
+		defaultValues: { file: retry?.file ?? null },
 		onSubmit: async ({ value }) => {
 			if (!value.file) return;
 			setProblem(undefined);
@@ -253,6 +360,20 @@ export function ImportNetworkPanel({
 					},
 				});
 				queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
+				rememberUpload(accepted.id, { file: value.file, format });
+				const tray = useImportTray.getState();
+				tray.track(accepted);
+				if (retry) {
+					tray.forget(retry.replaces);
+					setRetry(undefined);
+				}
+				// The dialog left with its page before the 202, so only the tray can watch
+				// the import.
+				if (!mounted.current) {
+					useNewNetwork.getState().close();
+					return;
+				}
+				tray.watch(accepted.id);
 				setImportId(accepted.id);
 				onRunningChange(accepted.id);
 			} catch (error) {
@@ -273,10 +394,13 @@ export function ImportNetworkPanel({
 	const name = useStore(fields.form.store, (state) => state.values.name);
 
 	const stem = file?.name.replace(/\.[^.]*$/, "") ?? "";
-	const suggestion =
-		!destination.networksSettled || stem === ""
+	const suggestion = retry
+		? retry.name
+		: !destination.networksSettled || stem === ""
 			? undefined
 			: fields.freeName(stem);
+
+	const retryFileName = retry?.fileName;
 
 	const dropped = useNewNetwork((state) => state.file);
 	const takeDropped = useEffectEvent((chosen: File) => {
@@ -295,7 +419,7 @@ export function ImportNetworkPanel({
 	const take = (chosen: File) => {
 		setProblem(undefined);
 		form.setFieldValue("file", chosen);
-		// A refused name gives way to the new file's.
+		// A name in error gives way to the new file's.
 		if (fields.nameError !== undefined) fields.form.resetField("name");
 	};
 
@@ -349,13 +473,27 @@ export function ImportNetworkPanel({
 					void queryClient.invalidateQueries({
 						queryKey: getListNetworksQueryKey(imported.project),
 					});
-					fields.refuseName({ project: imported.project, name: imported.name });
+					if (
+						!fields.refuseName({
+							project: imported.project,
+							name: imported.name,
+						})
+					)
+						setProblem(
+							imported.error ??
+								t`A network of that name is already in this project.`,
+						);
 					setImportId(undefined);
 					onRunningChange(undefined);
 				}}
 				onEnded={() => onRunningChange(undefined)}
 				onChooseAnother={() => {
-					form.reset();
+					form.reset({ file: null }, { keepDefaultValues: true });
+					if (
+						fields.nameError !== undefined ||
+						!fields.form.getFieldMeta("name")?.isDirty
+					)
+						fields.form.resetField("name");
 					setImportId(undefined);
 				}}
 				onClose={onDone}
@@ -420,12 +558,21 @@ export function ImportNetworkPanel({
 						</span>
 						<span className="font-semibold">
 							{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
-							<Trans>
-								Drop a network file here, or{" "}
-								<span className="text-primary underline underline-offset-3">
-									browse
-								</span>
-							</Trans>
+							{retryFileName ? (
+								<Trans>
+									Drop {retryFileName} here again, or{" "}
+									<span className="text-primary underline underline-offset-3">
+										browse
+									</span>
+								</Trans>
+							) : (
+								<Trans>
+									Drop a network file here, or{" "}
+									<span className="text-primary underline underline-offset-3">
+										browse
+									</span>
+								</Trans>
+							)}
 							{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
 						</span>
 						<span className="text-foreground-secondary">{t`PyPSA netCDF (.nc)`}</span>
@@ -498,21 +645,24 @@ function ImportProgress({
 	const isOpen = useNewNetwork((state) => state.isOpen);
 	const handled = useRef(false);
 	useEffect(() => {
-		// Once the dialog closes on a running import, its background watcher owns it.
+		// Once the dialog closes on a running import, the tray owns it.
 		if (!isOpen) handled.current = true;
 		if (!imported || !isSettled(imported) || handled.current) return;
+		// Once the dialog lets the import go, even while it animates closed, the tray
+		// reports how it ends.
+		if (useImportTray.getState().watching !== id) return;
 		handled.current = true;
 		if (imported.status === "succeeded") {
 			onSucceeded(imported);
 			toast.add({
 				title: title(imported),
-				description: summary(imported),
+				description: summary(countsOf(imported)),
 				type: "success",
 			});
 		} else if (imported.failure_reason === "network-exists")
 			onNameTaken(imported);
 		else onEnded();
-	}, [isOpen, imported, onSucceeded, onNameTaken, onEnded, summary, title]);
+	}, [id, isOpen, imported, onSucceeded, onNameTaken, onEnded, summary, title]);
 
 	const steps = [
 		t`Waiting`,
@@ -553,8 +703,12 @@ function ImportProgress({
 		}
 	};
 
+	// One failed check is not lost: the dialog warns when the tray does.
+	const failedPolls = useImportTray(
+		(state) => state.entries.find((entry) => entry.id === id)?.failedPolls ?? 0,
+	);
 	const lost =
-		poll.error && !ended
+		poll.error && !ended && failedPolls >= CANT_CHECK_AFTER
 			? (problemOf(poll.error)?.detail ??
 				t`Could not check on the import. It may still be running.`)
 			: undefined;

@@ -24,7 +24,14 @@ export function NewNetworkButton({
 		<span className="inline-flex shrink-0 items-stretch">
 			<Button
 				size={size}
-				onClick={() => open(undefined, project)}
+				onClick={() =>
+					open(
+						!canCopy && useNewNetwork.getState().tab === "copy"
+							? "blank"
+							: undefined,
+						project,
+					)
+				}
 				className="rounded-e-none"
 			>
 				<PlusIcon />

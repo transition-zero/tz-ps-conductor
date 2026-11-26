@@ -119,6 +119,7 @@ const METHODS = [
 				value_type: "string",
 				default: "highs",
 				allowed_values: ["highs", "gurobi"],
+				group: { slug: "pypsa", label: "PyPSA" },
 			},
 		],
 	},
@@ -358,10 +359,7 @@ async function refuseAndGoTo() {
 
 async function openSave() {
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	return within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -426,7 +424,7 @@ test("a save that deleted a component leaves none of that component's series in 
 	);
 	saves();
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -522,6 +520,23 @@ test("Solve with a draft opens Save and solve, which saves and then solves the s
 	expect(solves).toHaveLength(1);
 	expect(solves[0]?.ifMatch).toBe('"v8"');
 	expect(await stored()).toBeUndefined();
+});
+
+test("a solve option's ⓘ in Save and solve opens its help card on a click", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "About Method" }));
+
+	// Assert
+	const help = within(await screen.findByRole("dialog", { name: "Method" }));
+	expect(help.getByText("Optimize the network.")).toBeVisible();
 });
 
 test("Save only in the combined dialog saves the draft and starts no solve", async () => {
@@ -1378,7 +1393,7 @@ test("the suggested title counts each type in its own words", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 
 	// Act
 	const dialog = await openSave();
@@ -1398,7 +1413,7 @@ test("one edit reads as one, before the type list has answered", async () => {
 		}),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 
 	// Act
 	const dialog = await openSave();
@@ -1561,7 +1576,7 @@ test("Go to cell on a type not yet visited waits for its fields, then shows the 
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 
 	// Act
 	await refuseAndGoTo();
@@ -1714,7 +1729,7 @@ test("a Save dialog whose component edits are taken away suggests a title from t
 		generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } },
 	});
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 	expect(dialog.getByText("2 changes")).toBeVisible();
 
@@ -2109,7 +2124,7 @@ test("a refusal that comes before the type list is shown at once, and linked to 
 		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
 	]);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 	await waitFor(() => expect(batches).toHaveLength(1));
@@ -2143,7 +2158,7 @@ test("a refusal when the type list cannot be read shows every message the server
 		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
 	]);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -2166,7 +2181,7 @@ test("a refusal addressed by operation offers no Go to cell when the type list c
 	);
 	refuses();
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -2190,7 +2205,7 @@ test("a refusal with two messages that name no cell shows both beside the cells 
 		{ location: "body", message: "The batch is invalid." },
 	]);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -2278,7 +2293,7 @@ test("a save the server finds unchanged takes away the refusals held from before
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	let dialog = await openSave();
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 	await dialog.findByRole("list", { name: "Refused changes" });
@@ -2382,7 +2397,7 @@ async function openSeriesSave() {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	return openSave();
 }
 
@@ -2481,7 +2496,7 @@ test("a draft holding series saves them with its components, and its series part
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 	expect(dialog.getByText("2 changes")).toBeVisible();
 
@@ -2541,7 +2556,7 @@ test("a draft of series alone is saved through the series route", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
 		"Edit p_max_pu for 1 generator",
@@ -2622,9 +2637,7 @@ test("a draft whose parts rest on different versions shows stale, and ⌘S opens
 	expect(
 		await screen.findByRole("region", { name: "Stale draft" }),
 	).toBeVisible();
-	expect(
-		screen.queryByRole("button", { name: "More ways to save" }),
-	).toBeNull();
+	expect(screen.queryByRole("button", { name: "Save version" })).toBeNull();
 
 	// Act
 	pressSave();
@@ -2896,7 +2909,7 @@ test("a partial edit of a port-family member series falls back on the member's o
 		}),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -3322,7 +3335,7 @@ test("a draft of 6,000 series sends each one in full", async () => {
 		}),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
 		"Edit p_max_pu for 6,000 generators",
@@ -3591,7 +3604,7 @@ test("a mixed draft of 6,000 series and 6,000 renames sends every series under i
 	);
 	const sent = multipartBatches();
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -4425,7 +4438,7 @@ test("Save version of a draft that settles away entirely closes without a batch"
 	saves();
 	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
