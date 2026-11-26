@@ -256,6 +256,19 @@ def test_split_by_sign_answers_the_negative_contributions_apart(inputs: TestClie
     ]
 
 
+def test_a_group_holding_an_unbounded_value_answers_it_as_infinity(inputs: TestClient) -> None:
+    # Arrange
+    unbounded = {"g4": ["Infinity"] * len(_SNAPSHOTS)}
+    _expect_ok(patch(inputs, f"{network_url()}/series", {"generators": {"p_max_pu": unbounded}}))
+
+    # Act
+    answer = _answer(inputs, {"expression": _AVAILABLE, "group_by": ["carrier"]})
+
+    # Assert
+    solar = answer["keys"][0]["values"].index("solar")
+    assert answer["series"][0]["values"][solar] == "Infinity"
+
+
 def test_a_formula_of_inputs_answers_on_an_unsolved_version_with_no_run(
     inputs: TestClient,
 ) -> None:

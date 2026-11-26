@@ -52,15 +52,16 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ExtendedFloat } from './extendedFloat.ts';
 
 export interface GroupedSeries {
   /** For each entry of `keys` the series does not run along, in order, the index of its group in that key's `values`; one past the last is the other group. */
   groups: number[];
   /** Null where no component of the group holds a value. With `split_by_sign`, the positive contributions alone. */
-  values: (number | null)[];
+  values: (ExtendedFloat | null)[];
   /**
      * With `split_by_sign`, the negative contributions; null otherwise.
      * @nullable
      */
-  negative: (number | null)[] | null;
+  negative: (ExtendedFloat | null)[] | null;
 }

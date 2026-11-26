@@ -17,12 +17,13 @@ export const useChartLists = create<{ lists: Lists; unsaved: boolean }>()(
 );
 
 const reread = () => {
-	if (!useChartLists.getState().unsaved) void useChartLists.persist.rehydrate();
+	if (!useChartLists.getState().unsaved)
+		void useChartLists.persist?.rehydrate();
 };
 
 // Another tab's save lands here before this tab writes over it.
 window.addEventListener("storage", (event) => {
-	if (event.key === useChartLists.persist.getOptions().name) reread();
+	if (event.key === useChartLists.persist?.getOptions().name) reread();
 });
 
 const NO_CHARTS: readonly ChartSettings[] = [];
