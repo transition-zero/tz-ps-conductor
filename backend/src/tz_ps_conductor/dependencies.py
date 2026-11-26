@@ -62,6 +62,7 @@ from tz_ps_runner import (
 from tz_ps_conductor.capabilities import (
     Capabilities,
     CapabilityReason,
+    build_mcp_server_capability,
     build_network_files,
     build_network_history,
     build_run_measures,
@@ -569,7 +570,7 @@ def _is_git_fallback(storage: StorageConfig) -> bool:
     )
 
 
-def build_capabilities() -> Capabilities:
+def build_capabilities(*, serves_mcp: bool = False) -> Capabilities:
     reason = (
         CapabilityReason.GIT_NOT_INSTALLED
         if _is_git_fallback(get_config(StorageConfig))
@@ -580,6 +581,7 @@ def build_capabilities() -> Capabilities:
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
         network_files=build_network_files(get_network_file_formats()),
+        mcp_server=build_mcp_server_capability(serves_mcp),
     )
 
 

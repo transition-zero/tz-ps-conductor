@@ -10,16 +10,16 @@ from __future__ import annotations
 import ast
 import inspect
 from collections.abc import Sequence
+from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, get_args
+from typing import Annotated, Any, get_args
 
 import pytest
-from pydantic import Field, JsonValue
+from pydantic import MISSING, Field, JsonValue
 from tz_ps_http import workflow_forms, workflow_replay
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepNode, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
-from tz_ps_models import NetworkRef
 from tz_ps_workflow import All, Branch, LoopBody, LoopInput, Not, Output, Var, Workflow
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import LoopStep, StepCall
@@ -36,11 +36,13 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
+pytestmark = pytest.mark.usefixtures("registered_frameworks")
+
 
 def _build_raise_gas() -> Workflow:
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
@@ -75,7 +77,7 @@ def _build_every_marker() -> Workflow:
     the loop and the references that `raise-gas` covers."""
     return (
         Workflow("every-marker")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("is_short", bool, default=False)
         .add_variable("cut", float, default=0.5)
         .add_step("load", load, Var("base"))
@@ -291,3 +293,115 @@ def test_a_float_default_too_large_for_a_float_is_a_located_refusal() -> None:
         workflow_replay.build_workflow(form)
 
     assert "big" in str(refusal.value.location) or "big" in str(refusal.value)
+
+
+def _build_with_a_framework_variable() -> Workflow:
+    return (
+        Workflow("framework-bound")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+    )
+
+
+def test_a_network_variable_keeps_its_framework_through_a_replay(
+    registered_frameworks: None,
+) -> None:
+    """The framework is what refuses a network of another framework at run time, and what
+    the generated code carries as its annotation, so a replay that drops it rebuilds a
+    different graph. The other replay round trips use a plain `NetworkRef` variable, which
+    declares none, so none of them reaches this."""
+    workflow = _build_with_a_framework_variable()
+
+    assert _replay(workflow) == build_workflow_form(workflow._graph)
+
+
+def test_a_whole_number_stays_an_integer_where_the_parameter_takes_either() -> None:
+    """`Set` takes `bool | int | float | str | None`, so a JSON 20 is a value the annotation
+    already holds. Reading it as 20.0 would change the generated code and its hash, while a
+    parameter annotated `float` alone must still read 20 as 20.0."""
+    assert workflow_replay._build_plain_value(20, int | float, "place") == 20
+    assert isinstance(workflow_replay._build_plain_value(20, int | float, "place"), int)
+    operand = bool | int | float | str | None
+    assert isinstance(workflow_replay._build_plain_value(20, operand, "place"), int)
+    assert isinstance(workflow_replay._build_plain_value(20, float, "place"), float)
+
+
+def test_an_any_annotation_holds_its_json_value_rather_than_raising() -> None:
+    """`isinstance` refuses `Any` as its second argument, so the predicate must answer
+    before it reaches the call. A step parameter annotated `Any` takes the JSON value."""
+    assert workflow_replay._build_plain_value(20, Any, "place") == 20
+
+
+def test_a_parameterized_union_member_holds_its_json_value() -> None:
+    """A generic alias is not a `type`, so the predicate asks its origin instead. Without
+    that the list is not held, and the tuple member converts the JSON list to a tuple."""
+    built = workflow_replay._build_plain_value(["a", "b"], list[str] | tuple[str, str], "place")
+
+    assert built == ["a", "b"]
+    assert isinstance(built, list)
+
+
+def test_an_annotated_union_is_split_into_its_members() -> None:
+    """`Annotated` wraps the union, so a replay that did not strip it first saw one member
+    and skipped the conversion of every branch."""
+    members = workflow_replay._list_union_members(Annotated[tuple[str, str] | None, "note"])
+
+    assert len(members) == 2
+
+
+def test_a_framework_on_a_variable_that_names_no_network_is_refused() -> None:
+    """`add_network_variable` ignores the declared type and makes a `NetworkRef` variable, so
+    without this a form declaring `int` with a framework and no default replayed as a network
+    variable. A variable that holds a default is refused by the builder instead, for naming a
+    default the network type does not hold, which names the wrong cause."""
+    form = build_workflow_form(_build_raise_gas()._graph)
+    held = form.variables[2]
+    assert held.type == "int"
+    held.framework = "pypsa"
+    held.default = MISSING
+
+    with pytest.raises(InvalidWorkflowError, match="framework"):
+        build_workflow(form)
+
+
+def test_a_list_of_enum_values_reads_back_as_its_members() -> None:
+    """A parameter annotated `list[OnInfeasible]` stores each member as its value, and the
+    predicate would otherwise hold the JSON list and leave the strings as they are."""
+    built = workflow_replay._build_plain_value(["continue"], list[OnInfeasible], "place")
+
+    assert built == [OnInfeasible.CONTINUE]
+    assert isinstance(built[0], OnInfeasible)
+
+
+def test_a_refused_workflow_name_is_reported_at_the_form_s_name() -> None:
+    """`Workflow` validates the name, and that refusal sat outside the translation, so it
+    escaped as this package's own error with no place in the form."""
+    form = build_workflow_form(_build_raise_gas()._graph)
+    form.name = "a name a path cannot carry: /"
+
+    with pytest.raises(InvalidWorkflowError) as refusal:
+        build_workflow(form)
+
+    assert refusal.value.location == "name"
+
+
+def test_an_enum_name_two_step_modules_define_is_refused_rather_than_guessed() -> None:
+    """A form names a variable's type by its class name alone, so two enums of one name
+    cannot be told apart, and binding to whichever signature was read last is a silent
+    choice between them. The first half is the detection, the second the refusal."""
+
+    class Mode(StrEnum):
+        FIRST = "first"
+
+    class Second(StrEnum):
+        SECOND = "second"
+
+    Second.__name__ = "Mode"
+    found: dict[str, type] = {}
+    workflow_replay._record_step_enum(found, Mode)
+    workflow_replay._record_step_enum(found, Second)
+    assert found["Mode"] is workflow_replay._AMBIGUOUS
+
+    catalog = workflow_replay._StepCatalog({}, found)
+    with pytest.raises(InvalidWorkflowError, match="more than one step module"):
+        catalog.get_variable_type("Mode", "variables.0.type")

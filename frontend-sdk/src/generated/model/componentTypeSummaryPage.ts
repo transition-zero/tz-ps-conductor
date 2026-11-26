@@ -55,6 +55,6 @@
 import type { ComponentTypeSummary } from './componentTypeSummary.ts';
 
 export interface ComponentTypeSummaryPage {
-  /** In `url_token` order. A client lists them by `display.rank`. */
+  /** In `url_token` order. A client lists them by `display.section.rank`, then `display.rank`, each type with a `display.parent` straight after its parent. */
   items: ComponentTypeSummary[];
 }

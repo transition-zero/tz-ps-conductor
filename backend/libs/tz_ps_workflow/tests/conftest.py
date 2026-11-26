@@ -46,6 +46,11 @@ def add_to_one(value: float = 1.0, /, **amounts: float) -> float:
 @step(name="keywordless.add_count", version=1, recovery=Recovery.RECOMPUTE)
 def add_count(value: float, *names: str, **amounts: float) -> float:
     return value + len(names) + sum(amounts.values())
+
+
+@step(name="keywordless.scale", version=1, recovery=Recovery.RECOMPUTE)
+def scale(value: float, factor: float, /, **amounts: float) -> float:
+    return value * factor + sum(amounts.values())
 """
 
 

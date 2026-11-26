@@ -20,7 +20,14 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import {
 	act,
 	renderWithRouter,
@@ -117,6 +124,23 @@ function serveSolving(
 	return served;
 }
 
+function declared(...tokens: string[]) {
+	return getListFrameworkComponentTypesMockHandler({
+		items: tokens.map((token) => ({
+			url_token: token,
+			component_type: token,
+			field_count: 1,
+			display: {
+				glyph: "generic",
+				rank: 0,
+				visibility: "always",
+				section: { slug: "other", rank: 0 },
+				parent: null,
+			},
+		})),
+	});
+}
+
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: items.length, offset: 0 };
 }
@@ -136,6 +160,7 @@ beforeEach(() => {
 			return page([project("gb")]);
 		}),
 		getListAllNetworksMockHandler(page([])),
+		getListFrameworkComponentTypesMockHandler({ items: [] }),
 	);
 });
 
@@ -475,11 +500,36 @@ test("the Networks section's View all opens every network with the Networks tab 
 	);
 });
 
+test("a count of a type the network's framework does not declare, and the network holds none of, is plain text", async () => {
+	// Arrange
+	server.use(
+		getListAllNetworksMockHandler(
+			page([network("bare", { framework: "Calliope", component_counts: {} })]),
+		),
+		declared("nodes", "techs"),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect((await networkRows()).map((row) => row.slice(2, 5))).toEqual([
+		["0", "0", "0"],
+	]);
+	expect(
+		(await section("Networks"))
+			.getAllByRole("gridcell")
+			.flatMap((cell) => within(cell).queryAllByRole("link"))
+			.map((link) => link.textContent),
+	).toEqual(["bare"]);
+});
+
 test("a network's bus count opens its buses, and the rest of its row opens the network", async () => {
 	// Arrange
 	server.use(
 		getListAllNetworksMockHandler(page([network("base")])),
 		getGetNetworkMockHandler(),
+		declared("buses", "lines", "generators"),
 	);
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const networks = await section("Networks");
@@ -780,14 +830,7 @@ function serveQuickLook(
 		getListAllNetworksMockHandler(page([network("base")])),
 		getGetNetworkMockHandler(read),
 		getListNetworkVersionsMockHandler({ items: [] }),
-		getListFrameworkComponentTypesMockHandler({
-			items: ["buses", "lines", "generators"].map((token) => ({
-				url_token: token,
-				component_type: token,
-				field_count: 1,
-				display: { glyph: "generic", rank: 0, visibility: "always" },
-			})),
-		}),
+		declared("buses", "lines", "generators"),
 		getGetNetworkSnapshotWeightingsMockHandler({
 			version_id: "v1",
 			weightings: { objective: [1, 1] },
@@ -995,6 +1038,10 @@ test("A Ctrl-click on a link in Quick look leaves it open", async () => {
 	await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 	const buses = await drawer.findByRole("link", { name: /^Buses/ });
+	// jsdom cannot open a new tab, so it would try to load the link as a document.
+	const openInNewTab = (event: MouseEvent) => event.preventDefault();
+	window.addEventListener("click", openInNewTab);
+	onTestFinished(() => window.removeEventListener("click", openInNewTab));
 
 	// Act
 	const user = userEvent.setup();

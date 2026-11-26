@@ -121,9 +121,7 @@ test.describe("the series sheet", () => {
 		});
 
 		// Act
-		await sheet
-			.getByRole("button", { name: "Copy from another series" })
-			.click();
+		await sheet.getByRole("button", { name: "Copy another" }).click();
 
 		// Assert
 		await expect(guard).toContainText("1 cell of p_max_pu is in the draft.");
@@ -140,9 +138,7 @@ test.describe("the series sheet", () => {
 		expect(await versionCount(request, project, network)).toBe(before);
 
 		// Act
-		await sheet
-			.getByRole("button", { name: "Copy from another series" })
-			.click();
+		await sheet.getByRole("button", { name: "Copy another" }).click();
 		await guard.getByRole("button", { name: "Discard edits" }).click();
 
 		// Assert
@@ -158,9 +154,7 @@ test.describe("the series sheet", () => {
 
 		// Act
 		await editSheetCell(sheet, 0, "pt-wind", "0.7");
-		await sheet
-			.getByRole("button", { name: "Copy from another series" })
-			.click();
+		await sheet.getByRole("button", { name: "Copy another" }).click();
 		await guard.getByRole("button", { name: "Save draft…" }).click();
 		const save = page.getByRole("dialog", { name: "Save the draft" });
 		await save.getByRole("button", { name: "Save version" }).click();
@@ -187,9 +181,7 @@ test.describe("the series sheet", () => {
 		const before = await versionCount(request, project, network);
 		const source = await heldSeries(request, project, network, "es-wind");
 		const sheet = await openSheet(page, project, network, "pt-wind");
-		await sheet
-			.getByRole("button", { name: "Copy from another series" })
-			.click();
+		await sheet.getByRole("button", { name: "Copy another" }).click();
 		const dialog = page.getByRole("dialog", {
 			name: "Copy from another series",
 		});
@@ -244,9 +236,7 @@ test.describe("the series sheet", () => {
 		});
 		const before = await versionCount(request, project, network);
 		const sheet = await openSheet(page, project, network, "pt-wind");
-		await sheet
-			.getByRole("button", { name: "Copy from another series" })
-			.click();
+		await sheet.getByRole("button", { name: "Copy another" }).click();
 		const dialog = page.getByRole("dialog", {
 			name: "Copy from another series",
 		});

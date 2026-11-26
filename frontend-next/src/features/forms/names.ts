@@ -47,3 +47,19 @@ export function nameRefusal(
 		check(name) ?? (nameInUse(name, names) === undefined ? undefined : taken)
 	);
 }
+
+/** As `nextNewName`, but compared exactly, as the API compares component names. */
+export function nextFreeName(base: string, names: Iterable<string>): string {
+	let highest = 0;
+	for (const name of names) {
+		if (name === base) {
+			highest = Math.max(highest, 1);
+		} else if (name.startsWith(`${base} `)) {
+			const rest = name.slice(base.length + 1);
+			if (/^\d+$/.test(rest)) {
+				highest = Math.max(highest, Number(rest));
+			}
+		}
+	}
+	return `${base} ${highest + 1}`;
+}

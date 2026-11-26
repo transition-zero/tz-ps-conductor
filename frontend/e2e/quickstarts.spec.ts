@@ -218,7 +218,7 @@ async function buildQuickstart3(
 		.click();
 	await page
 		.getByRole("dialog", { name: "solar · p_max_pu" })
-		.getByRole("button", { name: "Load from CSV" })
+		.getByRole("button", { name: "Load CSV", exact: true })
 		.click();
 	const upload = page.getByRole("dialog", {
 		name: "Load p_max_pu for solar",

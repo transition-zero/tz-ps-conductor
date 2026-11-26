@@ -1,4 +1,4 @@
-"""Reading and writing the two objects one handover holds.
+"""Reading and writing the objects one handover holds.
 
 The handover's format is fixed: the topology is JSON and the series are parquet, whatever
 the size of the network. That is the wire between the warehouse and the solver, and it is
@@ -9,6 +9,7 @@ series in a stored version.
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -101,6 +102,29 @@ def write_version_into_handover(
         # whole object.
         target.discard()
         raise
+
+
+def write_run_values_into_handover(source: StoredObject | None, target: NetworkHandover) -> None:
+    """A copy of ``source`` where ``target`` names run values, or no run values where
+    ``source`` holds none. A copy that fails discards every object of ``target``."""
+    destination = target.run_values
+    if destination is None:
+        return
+    try:
+        if source is not None and source.is_stored():
+            _write_copy(source, destination)
+        else:
+            destination.discard()
+    except Exception:
+        target.discard()
+        raise
+
+
+def _write_copy(source: StoredObject, destination: StoredObject) -> None:
+    # The read closes before the write commits, because the source can be the destination
+    # and Windows cannot replace an open file.
+    with destination.open_for_write() as written, source.open_for_read() as stream:
+        shutil.copyfileobj(stream, written)
 
 
 def _write_merged_series(
