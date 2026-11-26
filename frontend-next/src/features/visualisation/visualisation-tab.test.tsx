@@ -2753,7 +2753,7 @@ test("Show all on a bar chart grows it a row at a time, and scrolls it inside th
 	const chart = await card(/by bus/);
 	expect(
 		await within(chart).findByRole("img", { name: "p_nom by bus" }),
-	).toHaveAttribute("viewBox", "0 0 600 720");
+	).toHaveAttribute("viewBox", "0 0 600 680");
 	expect(chart.querySelector('[data-slot="chart-scroll"]')).toHaveStyle({
 		maxHeight: "560px",
 	});

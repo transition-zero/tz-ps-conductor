@@ -238,7 +238,7 @@ function CustomisePopover({
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
-				className="w-75 max-w-(--available-width) gap-3 border-0 bg-card p-3"
+				className="w-100 max-w-(--available-width) gap-3 border-0 bg-card p-3"
 				aria-label={t`Customise`}
 			>
 				<CustomiseOptions {...props} />
@@ -337,10 +337,12 @@ function CustomiseOptions({
 			colour: colour === next ? null : colour,
 			facet: facet === next ? null : facet,
 		});
-	const onValue = (choice: ValueChoice) =>
+	const onValue = (choice: ValueChoice) => {
+		setWriting(undefined);
 		onChange(
 			valueChange(i18n, settings, catalogue.descriptions, solved, choice),
 		);
+	};
 
 	return (
 		<>
@@ -648,7 +650,15 @@ function CustomiseFormulaWrite({
 			className="flex flex-col gap-2"
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (canApply) onApply(expression);
+				// An unchanged formula keeps the value it opened on, with its name and unit.
+				if (expression === initial) onClose();
+				else if (canApply) onApply(expression);
+			}}
+			onKeyDown={(event) => {
+				if (event.key !== "Escape") return;
+				event.preventDefault();
+				event.stopPropagation();
+				onClose();
 			}}
 		>
 			<ExpressionEditor

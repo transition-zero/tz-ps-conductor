@@ -24,7 +24,6 @@ import type {
 	ValueQuery,
 	ValueQueryAggregate,
 	ValueQueryLimits,
-	ValueQueryOverTime,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	bucketStarts,
@@ -56,7 +55,6 @@ export interface Formula {
 	name: string;
 	expression: string;
 	unit: string | null;
-	over_time?: ValueQueryOverTime;
 }
 
 /**
@@ -97,7 +95,6 @@ export function valueQuery(
 			(key): key is string => key !== null && key !== "",
 		),
 		aggregate,
-		...(value?.over_time && { over_time: value.over_time }),
 		...(time && { time }),
 		limits,
 		split_by_sign: STACKED.has(type) && aggregate === "sum",

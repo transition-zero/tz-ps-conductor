@@ -2219,7 +2219,7 @@ test("a formula applied over one other type moves Component to that type", async
 	);
 });
 
-test("a formula over several lines keeps its line breaks through Edit formula and Apply", async () => {
+test("a formula over several lines keeps its line breaks in the editor, and an unchanged Apply keeps the statistic", async () => {
 	// Arrange
 	const multiline = "Generator.p_nom\n* 2";
 	current = {
@@ -2233,32 +2233,21 @@ test("a formula over several lines keeps its line breaks through Edit formula an
 	await userEvent.click(
 		within(popover).getByRole("button", { name: "Edit formula" }),
 	);
-	const panel = popover;
 	expect(
-		within(panel).getByRole("textbox", { name: "Expression" }),
+		within(popover).getByRole("textbox", { name: "Expression" }),
 	).toHaveValue(multiline);
-	const button = within(panel).getByRole("button", { name: "Apply" });
+	const button = within(popover).getByRole("button", { name: "Apply" });
 	await waitFor(() => expect(button).toBeEnabled());
 
 	// Act
 	await userEvent.click(button);
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			useChartLists
-				.getState()
-				.lists.gb?.zonal?.some(
-					({ value }) => value?.id === "formula:Generator.p_nom * 2",
-				),
-		).toBe(true),
-	);
 	expect(
 		useChartLists
 			.getState()
-			.lists.gb?.zonal?.find(
-				({ value }) => value?.id === "formula:Generator.p_nom * 2",
-			)?.value?.expression,
+			.lists.gb?.zonal?.find(({ value }) => value?.id === "statistic:Doubled")
+			?.value?.expression,
 	).toBe(multiline);
 });
 
@@ -2312,4 +2301,139 @@ test("a formula the server's check finds an error in keeps Apply off and says wh
 		await within(popover).findByText("Generator has no attribute p_nomm."),
 	).toBeTruthy();
 	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a formula the check only warns about can be applied", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler({
+			derived_values: [
+				{
+					name: "formula",
+					problems: [
+						{
+							severity: "warning",
+							message: "Some generators have no efficiency.",
+							position: null,
+							end: null,
+						},
+					],
+				},
+			],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(popover, "Generator.p_nom * Generator.efficiency");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_nom * Generator.efficiency").length,
+		).toBeGreaterThan(0),
+	);
+});
+
+test("a check that fails says why and keeps Apply off", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/unavailable",
+					title: "Unavailable",
+					status: 503,
+					detail: "The checker is down.",
+				},
+				{
+					status: 503,
+					headers: { "Content-Type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 2",
+	);
+
+	// Assert
+	expect(
+		await within(popover).findByText(/The checker is down\./),
+	).toBeTruthy();
+	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Escape in the formula closes only the formula, and Apply with nothing changed keeps the value", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(popover);
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+	const button = within(popover).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(button).toBeEnabled());
+	await userEvent.click(button);
+
+	// Assert
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	expect(await card("Curtailment by carrier")).toBeTruthy();
+});
+
+test("picking another value closes an open formula", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Capacity \(p_nom\)/);
+
+	// Assert
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+});
+
+test("Customise with a formula open has no accessibility violations", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom",
+	);
+	await within(popover).findByText("Checks out");
+	await userEvent.tab();
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+
+	// Assert
+	expect((await axe.run(popover)).violations).toEqual([]);
 });

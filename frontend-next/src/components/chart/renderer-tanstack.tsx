@@ -24,6 +24,7 @@ import type {
 } from "@/components/chart/types";
 
 export const HEIGHT = 280;
+const PINNED_STRIP = 40;
 const READOUT_GAP = 12;
 // The readout card's width where the plot has room for it.
 const READOUT_WIDTH = 240;
@@ -186,7 +187,8 @@ export function ChartPanel({
 			chart: chartFor(type, overTime, input, {
 				ariaLabel: title,
 				width,
-				height,
+				// The pinned axis strip takes its height from the plot, so the panel keeps its own.
+				height: pinAxis ? height - PINNED_STRIP : height,
 				onRender: (context) => setScene(context.scene),
 			}),
 			total:
@@ -194,7 +196,7 @@ export function ChartPanel({
 					? pieTotals(input).reduce((sum, slice) => sum + slice.value, 0)
 					: 0,
 		}),
-		[type, overTime, input, title, width, height],
+		[type, overTime, input, title, width, height, pinAxis],
 	);
 	const anchor = readoutAnchor(scene, hovered, horizontal, readoutHeight);
 	// A key that moves past what a scrolling card shows brings the position into view.
@@ -218,13 +220,17 @@ export function ChartPanel({
 			onPointerMoveCapture={() => {
 				keyed.current = false;
 			}}
+			onBlurCapture={() => {
+				keyed.current = false;
+			}}
 		>
 			{chart}
 			{pinAxis && scene && (
 				<div
 					aria-hidden
 					data-slot="chart-pinned-axis"
-					className="sticky bottom-0 z-10 h-10 bg-card"
+					className="sticky bottom-0 z-10 bg-card"
+					style={{ height: PINNED_STRIP }}
 				>
 					{scene.scales.x?.ticks.map((tick) => (
 						<span
