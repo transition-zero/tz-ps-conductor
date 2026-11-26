@@ -1635,9 +1635,9 @@ msgstr "Applies only when {name} is {first}."
 msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
 
-#: src/features/visualisation/formula-panel.tsx
-msgid "Apply to chart"
-msgstr "Apply to chart"
+#: src/features/visualisation/customise.tsx
+msgid "Apply"
+msgstr "Apply"
 
 #: src/features/component-panel/form-panel.tsx
 #: src/features/constraints/constraint-panel.tsx
@@ -1707,7 +1707,6 @@ msgstr "Automatic (weekly)"
 msgid "Availability over time by carrier"
 msgstr "Availability over time by carrier"
 
-#: src/features/visualisation/formula-panel.tsx
 #: src/features/visualisation/utils.ts
 msgid "Average"
 msgstr "Average"
@@ -1843,7 +1842,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/runs/solve-form.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
-#: src/features/visualisation/formula-panel.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -1939,10 +1938,6 @@ msgstr "Changes to re-apply"
 msgid "Chart type"
 msgstr "Chart type"
 
-#: src/features/visualisation/formula-panel.tsx
-msgid "Chart value"
-msgstr "Chart value"
-
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Charts show the saved version, not your unsaved changes."
 msgstr "Charts show the saved version, not your unsaved changes."
@@ -2010,7 +2005,7 @@ msgstr "Click two versions in Version history on the left."
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/projects/project-details.tsx
-#: src/features/visualisation/formula-panel.tsx
+#: src/features/visualisation/customise.tsx
 #: src/ui/command.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
@@ -2910,7 +2905,6 @@ msgid "edit {parts}"
 msgstr "edit {parts}"
 
 #: src/features/visualisation/customise.tsx
-#: src/features/visualisation/formula-panel.tsx
 msgid "Edit formula"
 msgstr "Edit formula"
 
@@ -3127,7 +3121,7 @@ msgstr "Export selected"
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/history/compare-table.tsx
-#: src/features/visualisation/formula-panel.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Expression"
 msgstr "Expression"
 
@@ -3225,10 +3219,6 @@ msgstr "for"
 #: src/features/expressions/expression-editor.tsx
 msgid "For example {shown}."
 msgstr "For example {shown}."
-
-#: src/features/visualisation/formula-panel.tsx
-msgid "Formula"
-msgstr "Formula"
 
 #: src/features/networks/network-destination-fields.tsx
 msgid "Framework"
@@ -4020,7 +4010,6 @@ msgstr "MW installed"
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
-#: src/features/visualisation/formula-panel.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -4136,10 +4125,6 @@ msgstr "New constraint"
 #: src/features/constraints/constraint-panel.tsx
 msgid "New custom constraint"
 msgstr "New custom constraint"
-
-#: src/features/visualisation/formula-panel.tsx
-msgid "New formula"
-msgstr "New formula"
 
 #: src/features/home/new-network-button.tsx
 #: src/features/networks/new-network-dialog.tsx
@@ -4663,10 +4648,6 @@ msgstr "Others as one slice"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "over the {limit} limit"
 msgstr "over the {limit} limit"
-
-#: src/features/visualisation/formula-panel.tsx
-msgid "Over time"
-msgstr "Over time"
 
 #: src/features/history/version-panel.tsx
 msgid "overtaken"
@@ -5752,7 +5733,6 @@ msgstr "Succeeded"
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
 
-#: src/features/visualisation/formula-panel.tsx
 #: src/features/visualisation/utils.ts
 msgid "Sum"
 msgstr "Sum"
@@ -6341,7 +6321,6 @@ msgstr "Undo last edit"
 
 #: src/features/forms/field-help.tsx
 #: src/features/history/compare-table.tsx
-#: src/features/visualisation/formula-panel.tsx
 msgid "Unit"
 msgstr "Unit"
 

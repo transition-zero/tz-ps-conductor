@@ -9,7 +9,15 @@ import type {
 	MeasureDescription,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type RefObject, useId, useState } from "react";
+import {
+	type ReactNode,
+	type RefObject,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	type ChartWindow,
 	RESOLUTION_NAMES,
@@ -17,15 +25,17 @@ import {
 	resolutionsFor,
 } from "@/components/chart";
 import { useGroupLabels } from "@/features/components/use-group-labels";
+import { ExpressionEditor } from "@/features/expressions/expression-editor";
+import { networkPreview } from "@/features/expressions/preview";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
-import { FormulaPanel } from "@/features/visualisation/formula-panel";
+import { HEADER_TOGGLE } from "@/features/visualisation/constants";
+import { useFormulaCheck } from "@/features/visualisation/use-formula-check";
 import {
 	AGGREGATES,
 	authored,
 	type ChartSettings,
 	divides,
-	type Formula,
 	formulaChoice,
 	groupingsOf,
 	isCustomised,
@@ -151,12 +161,10 @@ export function Customise(props: CustomiseProps) {
 	const { t, i18n } = useLingui();
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
 	const solved = network.results_run_id != null;
-	// Undefined while the formula panel is closed; `formula` undefined writes a new one.
-	const [writing, setWriting] = useState<{ formula?: Formula }>();
-	// Closed while the formula panel is open, which a modal drawer does not do itself.
 	const [open, setOpen] = useState(props.defaultOpen ?? false);
-	const onApply = (written: Omit<Formula, "id">) => {
-		const formula = { ...written, id: `formula:${written.name}` };
+	const onApplyFormula = (expression: string) => {
+		const name = expression.replace(/\s+/g, " ").trim();
+		const formula = { id: `formula:${name}`, name, expression, unit: null };
 		const choice = formulaChoice(
 			formula,
 			catalogue.descriptions,
@@ -180,50 +188,26 @@ export function Customise(props: CustomiseProps) {
 			...(moved && { componentType: only }),
 		});
 	};
+	const refusal = (expression: string) =>
+		!solved &&
+		// A type the catalogue lacks may be read for its results alone.
+		(readsResults(expression, catalogue.descriptions) ||
+			namedReferences(expression).some(
+				({ type }) =>
+					!catalogue.descriptions.some(
+						({ component_type }) => component_type === type.name,
+					),
+			))
+			? t`Reads results; solve this version first.`
+			: undefined;
 	return (
-		<>
-			<FormulaPanel
-				network={network}
-				open={writing !== undefined}
-				formula={writing?.formula}
-				readOnly={readOnly}
-				finalFocus={props.triggerRef}
-				refusal={(expression) =>
-					!solved &&
-					// A type the catalogue lacks may be read for its results alone.
-					(readsResults(expression, catalogue.descriptions) ||
-						namedReferences(expression).some(
-							({ type }) =>
-								!catalogue.descriptions.some(
-									({ component_type }) => component_type === type.name,
-								),
-						))
-						? t`Reads results; solve this version first.`
-						: undefined
-				}
-				onOpenChange={(open) => {
-					if (!open) setWriting(undefined);
-				}}
-				onApply={onApply}
-			/>
-			<CustomisePopover
-				{...props}
-				open={open}
-				onOpenChange={setOpen}
-				onWriteFormula={
-					readOnly
-						? undefined
-						: () => {
-								setOpen(false);
-								setWriting({});
-							}
-				}
-				onEditFormula={(formula) => {
-					setOpen(false);
-					setWriting({ formula });
-				}}
-			/>
-		</>
+		<CustomisePopover
+			{...props}
+			open={open}
+			onOpenChange={setOpen}
+			onApplyFormula={readOnly ? undefined : onApplyFormula}
+			refusal={refusal}
+		/>
 	);
 }
 
@@ -244,7 +228,7 @@ function CustomisePopover({
 				aria-label={
 					customised ? t`Customise, changed from its preset` : undefined
 				}
-				className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 font-medium text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:underline [&_svg]:size-3.5"
+				className={HEADER_TOGGLE}
 			>
 				<SlidersHorizontal />
 				{t`Customise`}
@@ -264,8 +248,9 @@ function CustomisePopover({
 }
 
 interface CustomiseOptionsProps extends CustomiseProps {
-	onWriteFormula?: () => void;
-	onEditFormula: (formula: Formula) => void;
+	// Undefined on an earlier version, whose formula is only read.
+	onApplyFormula?: (expression: string) => void;
+	refusal: (expression: string) => string | undefined;
 }
 
 function CustomiseOptions({
@@ -276,12 +261,14 @@ function CustomiseOptions({
 	answer,
 	onChange,
 	onReset,
-	onWriteFormula,
-	onEditFormula,
+	onApplyFormula,
+	refusal,
 	readOnly = false,
 }: CustomiseOptionsProps) {
 	const { t, i18n } = useLingui();
 	const id = useId();
+	// The formula being written or read, open under the Value list.
+	const [writing, setWriting] = useState<string>();
 	const groupLabels = useGroupLabels();
 	const { value, x, colour, facet } = settings;
 	const solved = network.results_run_id != null;
@@ -390,7 +377,7 @@ function CustomiseOptions({
 							choices={choices}
 							picked={picked}
 							onPick={onValue}
-							onWriteFormula={onWriteFormula}
+							onWriteFormula={onApplyFormula && (() => setWriting(""))}
 						>
 							{value && (
 								<>
@@ -400,15 +387,30 @@ function CustomiseOptions({
 									<span className="truncate">
 										{current?.label ?? nameOf(i18n, value)}
 									</span>
-									{(value.unit ?? current?.formula.unit) && (
+									{(value.unit ?? current?.formula.unit ?? answer?.unit) && (
 										<span className="shrink-0 text-muted-foreground">
-											· {value.unit ?? current?.formula.unit}
+											· {value.unit ?? current?.formula.unit ?? answer?.unit}
 										</span>
 									)}
 								</>
 							)}
 						</CustomiseValue>
-						{value &&
+						{writing !== undefined ? (
+							<CustomiseFormula
+								network={network}
+								initial={writing}
+								refusal={refusal}
+								onApply={
+									onApplyFormula &&
+									((expression) => {
+										setWriting(undefined);
+										onApplyFormula(expression);
+									})
+								}
+								onClose={() => setWriting(undefined)}
+							/>
+						) : (
+							value &&
 							(plainAttribute(value.expression) === undefined ||
 								authored(value)) && (
 								<div className="flex min-w-0 items-center gap-1">
@@ -422,12 +424,13 @@ function CustomiseOptions({
 										variant="ghost"
 										size="xs"
 										className="shrink-0"
-										onClick={() => onEditFormula(value)}
+										onClick={() => setWriting(value.expression)}
 									>
 										{readOnly ? t`View formula` : t`Edit formula`}
 									</Button>
 								</div>
-							)}
+							)
+						)}
 					</CustomiseOption>
 					{value && (
 						<>
@@ -577,6 +580,100 @@ function CustomiseOptions({
 	);
 }
 
+function CustomiseFormula({
+	network,
+	initial,
+	refusal,
+	onApply,
+	onClose,
+}: {
+	network: Network;
+	initial: string;
+	refusal: (expression: string) => string | undefined;
+	// Undefined on an earlier version: the formula is read, not written.
+	onApply?: (expression: string) => void;
+	onClose: () => void;
+}) {
+	const { t } = useLingui();
+	const box = useRef<HTMLTextAreaElement>(null);
+	useEffect(() => box.current?.focus(), []);
+	return onApply ? (
+		<CustomiseFormulaWrite
+			network={network}
+			initial={initial}
+			refusal={refusal}
+			onApply={onApply}
+			onClose={onClose}
+			box={box}
+		/>
+	) : (
+		<div className="flex flex-col gap-2">
+			<ExpressionEditor
+				ref={box}
+				network={network}
+				mode="derived"
+				label={t`Expression`}
+				value={initial}
+				readOnly
+			/>
+			<Button variant="ghost" size="sm" className="self-end" onClick={onClose}>
+				{t`Close`}
+			</Button>
+		</div>
+	);
+}
+
+function CustomiseFormulaWrite({
+	network,
+	initial,
+	refusal,
+	onApply,
+	onClose,
+	box,
+}: {
+	network: Network;
+	initial: string;
+	refusal: (expression: string) => string | undefined;
+	onApply: (expression: string) => void;
+	onClose: () => void;
+	box: RefObject<HTMLTextAreaElement | null>;
+}) {
+	const { t } = useLingui();
+	const [expression, setExpression] = useState(initial);
+	const preview = useMemo(() => networkPreview(network, "derived"), [network]);
+	const { check, canApply } = useFormulaCheck(network, expression, refusal);
+	return (
+		<form
+			noValidate
+			className="flex flex-col gap-2"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (canApply) onApply(expression);
+			}}
+		>
+			<ExpressionEditor
+				ref={box}
+				network={network}
+				mode="derived"
+				label={t`Expression`}
+				required
+				value={expression}
+				onChange={setExpression}
+				check={check}
+				preview={preview}
+			/>
+			<div className="flex justify-end gap-2">
+				<Button type="button" variant="ghost" size="sm" onClick={onClose}>
+					{t`Cancel`}
+				</Button>
+				<Button type="submit" size="sm" disabled={!canApply}>
+					{t`Apply`}
+				</Button>
+			</div>
+		</form>
+	);
+}
+
 function CustomiseOption({
 	id,
 	icon,
@@ -682,8 +779,11 @@ function CustomiseValue({
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
+	const [open, setOpen] = useState(false);
 	return (
 		<Combobox<ValueChoice>
+			open={open}
+			onOpenChange={setOpen}
 			items={choices}
 			value={picked ?? null}
 			itemToStringLabel={(choice) => choice.label}
@@ -730,7 +830,10 @@ function CustomiseValue({
 							variant="ghost"
 							size="sm"
 							className="w-full justify-start"
-							onClick={onWriteFormula}
+							onClick={() => {
+								setOpen(false);
+								onWriteFormula();
+							}}
 						>
 							<span className="text-primary italic">{FORMULA}</span>
 							{t`Write a formula…`}

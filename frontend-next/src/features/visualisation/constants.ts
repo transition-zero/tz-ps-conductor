@@ -6,6 +6,9 @@ export const COLOUR_LIMIT = 12;
 export const FACET_LIMIT = 12;
 export const X_LIMIT = 20;
 export const ZOOM_PAUSE = 350;
+/** A card header's text toggle, Customise and Show data: underlined while open. */
+export const HEADER_TOGGLE =
+	"inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 font-medium text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-expanded:underline data-popup-open:underline [&_svg]:size-3.5";
 export const RUNNING_CHARTS = 2;
 export const EMISSIONS =
 	"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";

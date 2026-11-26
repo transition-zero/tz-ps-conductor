@@ -28,6 +28,7 @@ import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { ChartData } from "@/features/visualisation/chart-data";
 import {
 	FACET_LIMIT,
+	HEADER_TOGGLE,
 	X_LIMIT,
 	ZOOM_PAUSE,
 } from "@/features/visualisation/constants";
@@ -462,7 +463,7 @@ export function ChartCard({
 				{settings.preset === null && settings.value === null && (
 					<Badge variant="secondary">{t`New`}</Badge>
 				)}
-				<div className="ms-auto flex shrink-0 items-center @max-lg:w-full @max-lg:justify-end">
+				<div className="ms-auto flex shrink-0 items-center gap-3 @max-lg:w-full @max-lg:justify-end">
 					<Customise
 						settings={settings}
 						catalogue={catalogue}
@@ -478,9 +479,9 @@ export function ChartCard({
 						defaultOpen={defaultOpen}
 						triggerRef={customiseRef}
 					/>
-					<Button
-						variant="ghost"
-						size="sm"
+					<button
+						type="button"
+						className={HEADER_TOGGLE}
 						disabled={settings.value === null || noSnapshots}
 						aria-expanded={showData}
 						aria-controls={showData ? dataId : undefined}
@@ -488,7 +489,7 @@ export function ChartCard({
 					>
 						<Table2Icon />
 						{showData ? t`Hide data` : t`Show data`}
-					</Button>
+					</button>
 					{fullHeight === undefined && (
 						<ChartCardFullView
 							project={project}
