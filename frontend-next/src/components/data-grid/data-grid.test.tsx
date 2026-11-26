@@ -351,6 +351,42 @@ test("Enter on an editable cell holding an input in a label moves focus into the
 	expect(screen.queryByRole("textbox", { name: "Name of Cestas" })).toBeNull();
 });
 
+test("Enter on an editable cell whose only control is disabled opens its editor", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					field: "name",
+					headerName: "Name",
+					editable: true,
+					editor: NameEditor,
+					cellRenderer: ({ value }: { value: string }) => (
+						<button type="button" disabled>
+							{value}
+						</button>
+					),
+				},
+			]}
+			rows={PLANTS}
+		/>,
+	);
+	const cell = (await screen.findByRole("button", { name: "Cestas" })).closest(
+		".ag-cell",
+	);
+
+	// Act
+	(cell as HTMLElement).focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "Name of Cestas" }),
+	).toBeVisible();
+});
+
 test("Enter on an editable cell with no control opens its editor", async () => {
 	// Arrange
 	render(
