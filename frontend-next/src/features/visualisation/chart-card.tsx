@@ -16,7 +16,13 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Chart, type ChartWindow, timeQuery } from "@/components/chart";
+import {
+	automaticResolution,
+	bucketStarts,
+	Chart,
+	type ChartWindow,
+	timeQuery,
+} from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -169,12 +175,8 @@ export function ChartCard({
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	// Automatic asks for no more points than every series can hold in one answer.
-	const points = Math.min(
-		width,
-		Math.floor(
-			MAX_ANSWER_NUMBERS / seriesOf(valueQuery(settings, undefined, panels)),
-		),
-	);
+	const series = seriesOf(valueQuery(settings, undefined, panels));
+	const points = Math.min(width, Math.floor(MAX_ANSWER_NUMBERS / series));
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			settings,
@@ -198,8 +200,33 @@ export function ChartCard({
 		answeredFor.current = identity;
 		answeredBy.current = asking;
 	}
-	// The whole period, for the overview strip; the same query until a zoom.
-	const wholeRequest = request(null);
+	// The whole period, for the overview strip. Once zoomed, it comes at the window's
+	// resolution where one answer holds it, so a pan past the slice held draws at the
+	// resolution its own answer lands at, not a coarser one it then swaps out.
+	const zoomed =
+		overTime && asked !== null && settings.resolution === "automatic"
+			? automaticResolution(period, asked, points)
+			: undefined;
+	const zoomedCount =
+		zoomed === "as-modelled"
+			? period.length
+			: zoomed && bucketStarts(period, null, zoomed)?.length;
+	const wholeRequest = valueQuery(
+		settings,
+		overTime
+			? timeQuery(
+					period,
+					zoomed &&
+						zoomedCount !== undefined &&
+						zoomedCount * series <= MAX_ANSWER_NUMBERS
+						? zoomed
+						: settings.resolution,
+					null,
+					points,
+				)
+			: undefined,
+		panels,
+	);
 	const whole = useQuery({
 		...valuesQueryOptions(project, name, network, wholeRequest),
 		enabled: ready && overTime,
@@ -567,6 +594,7 @@ export function ChartCard({
 								period={period}
 								carriers={carriers}
 								labelledBy={titleId}
+								fullView={fullHeight !== undefined}
 							/>
 						)}
 					</div>

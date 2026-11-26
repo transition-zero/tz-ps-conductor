@@ -1,5 +1,5 @@
 import axe from "axe-core";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import {
 	Chart,
 	type ChartEntry,
@@ -613,4 +613,25 @@ test("a facet title its panel cuts off shows in full on hover", async () => {
 			document.querySelector("[data-slot=tooltip-content]"),
 		).toHaveTextContent("North"),
 	);
+});
+
+test("a key in one panel scrolls its readout into view once, and a pointer in another panel does not bring it back", async () => {
+	// Arrange
+	const scrolled = vi.fn();
+	Element.prototype.scrollIntoView = scrolled;
+	onTestFinished(() => {
+		Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+	});
+	const user = userEvent.setup();
+	renderFacets();
+	panel("North").focus();
+	await user.keyboard("{ArrowRight}");
+	const keyed = scrolled.mock.calls.length;
+	expect(keyed).toBeGreaterThan(0);
+
+	// Act
+	fireEvent.pointerMove(panel("South"), { clientX: centre(5), clientY: Y });
+
+	// Assert
+	expect(scrolled).toHaveBeenCalledTimes(keyed);
 });

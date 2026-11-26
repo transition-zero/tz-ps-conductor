@@ -266,6 +266,18 @@ function sent(expression: string) {
 	return bodies.filter(({ body }) => body.expression === expression);
 }
 
+// A zoom also asks the whole period again at the window's resolution; this leaves that out.
+function windowsSent(expression: string) {
+	return sent(expression).filter(
+		({ body }) =>
+			!(
+				body.time?.offset === 0 &&
+				body.time.limit === LABELS.length &&
+				body.time.bucket_starts === undefined
+			),
+	);
+}
+
 function titles() {
 	return screen
 		.getAllByRole("heading", { level: 2 })
@@ -1050,9 +1062,9 @@ test("a window change sends one request after the pause, and keeps the old chart
 	await within(chart).findByRole("img", {
 		name: "Nodal prices over time by bus",
 	});
-	expect(sent("Bus.marginal_price").map(({ body }) => body.time)).toEqual([
-		{ offset: 0, limit: 48, bucket_starts: [0, 24] },
-	]);
+	expect(
+		windowsSent("Bus.marginal_price").map(({ body }) => body.time),
+	).toEqual([{ offset: 0, limit: 48, bucket_starts: [0, 24] }]);
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
@@ -1065,14 +1077,14 @@ test("a window change sends one request after the pause, and keeps the old chart
 	await settle();
 
 	// Assert
-	expect(sent("Bus.marginal_price")).toHaveLength(1);
+	expect(windowsSent("Bus.marginal_price")).toHaveLength(1);
 	act(() => vi.advanceTimersByTime(1));
 	await settle();
-	expect(sent("Bus.marginal_price")).toHaveLength(2);
+	expect(windowsSent("Bus.marginal_price")).toHaveLength(2);
 	act(() => vi.advanceTimersByTime(1000));
 	await settle();
-	expect(sent("Bus.marginal_price")).toHaveLength(2);
-	expect(sent("Bus.marginal_price")[1]?.body.time).toEqual({
+	expect(windowsSent("Bus.marginal_price")).toHaveLength(2);
+	expect(windowsSent("Bus.marginal_price")[1]?.body.time).toEqual({
 		offset: 2,
 		limit: 10,
 	});
@@ -1133,7 +1145,9 @@ test("a failed zoom keeps the chart, and after Try again Reset zoom returns to t
 	expect(
 		within(chart).queryByRole("button", { name: "Reset zoom" }),
 	).toBeNull();
-	expect(sent("Bus.marginal_price").map(({ body }) => body.time)).toEqual([
+	expect(
+		windowsSent("Bus.marginal_price").map(({ body }) => body.time),
+	).toEqual([
 		{ offset: 0, limit: 48, bucket_starts: [0, 24] },
 		{ offset: 2, limit: 10 },
 		{ offset: 2, limit: 10 },
@@ -1166,10 +1180,14 @@ test("a window is checked against the answer it holds, not one shown while anoth
 	);
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
+	);
 	setDate("To", "2011-01-02T09:00");
 	setDate("From", "2011-01-02T00:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(3));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
+	);
 
 	// Act
 	setDate("From", "2011-01-01T04:00");
@@ -1177,7 +1195,9 @@ test("a window is checked against the answer it holds, not one shown while anoth
 
 	// Assert
 	await waitFor(() =>
-		expect(sent("Bus.marginal_price").map(({ body }) => body.time)).toEqual([
+		expect(
+			windowsSent("Bus.marginal_price").map(({ body }) => body.time),
+		).toEqual([
 			{ offset: 0, limit: 48, bucket_starts: [0, 24] },
 			{ offset: 2, limit: 10 },
 			{ offset: 24, limit: 10 },
@@ -1227,7 +1247,7 @@ test("a caption names the resolution of the answer drawn, not of one still on it
 	);
 });
 
-test("a window beyond the slice held draws, and tables, from the whole period while its own answer is asked for", async () => {
+test("a window beyond the slice held draws, and tables, from the whole period at the window's own resolution while its own answer is asked for", async () => {
 	// Arrange
 	current = {
 		...current,
@@ -1257,15 +1277,22 @@ test("a window beyond the slice held draws, and tables, from the whole period wh
 	);
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
+	);
 	await within(chart).findByText(
 		"Average of marginal_price, as modelled, coloured by component",
 	);
+	expect(
+		sent("Bus.marginal_price").map(({ body }) => body.time),
+	).toContainEqual({ offset: 0, limit: LABELS.length });
 
 	// Act
 	setDate("To", "2011-01-02T09:00");
 	setDate("From", "2011-01-02T00:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(3));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
+	);
 	await userEvent.keyboard("{Escape}");
 	act(() =>
 		within(chart)
@@ -1280,12 +1307,14 @@ test("a window beyond the slice held draws, and tables, from the whole period wh
 	await waitFor(() =>
 		expect(
 			texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
-		).toEqual(["2011-01-02 00:00"]),
+		).toEqual(
+			Array.from({ length: 10 }, (_, hour) => `2011-01-02 0${hour}:00`),
+		),
 	);
 	await act(async () => release());
 });
 
-test("a resize keeps the whole period's answer until the new one lands, so a pan past the slice still draws, and tables, from it", async () => {
+test("a resize while zoomed keeps the whole period at the window's resolution, so a pan past the slice still draws, and tables, from it", async () => {
 	// Arrange
 	current = {
 		...current,
@@ -1295,8 +1324,7 @@ test("a resize keeps the whole period's answer until the new one lands, so a pan
 	cardWidth = 40;
 	const held: (() => void)[] = [];
 	respond = async (body) => {
-		const whole = body.time?.offset === 0 && !body.time.bucket_starts;
-		if (whole || body.time?.offset === 24)
+		if (body.time?.offset === 24)
 			await new Promise<void>((resolve) => held.push(resolve));
 		return answer(body);
 	};
@@ -1314,7 +1342,9 @@ test("a resize keeps the whole period's answer until the new one lands, so a pan
 	);
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
+	);
 	await within(chart).findByText(
 		"Average of marginal_price, as modelled, coloured by component",
 	);
@@ -1326,12 +1356,15 @@ test("a resize keeps the whole period's answer until the new one lands, so a pan
 					{} as ResizeObserver,
 				);
 	});
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(3));
+	await settle();
+	expect(windowsSent("Bus.marginal_price")).toHaveLength(2);
 
 	// Act
 	setDate("To", "2011-01-02T09:00");
 	setDate("From", "2011-01-02T00:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(4));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
+	);
 	await userEvent.keyboard("{Escape}");
 	act(() =>
 		within(chart)
@@ -1346,7 +1379,9 @@ test("a resize keeps the whole period's answer until the new one lands, so a pan
 	await waitFor(() =>
 		expect(
 			texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
-		).toEqual(["2011-01-02 00:00"]),
+		).toEqual(
+			Array.from({ length: 10 }, (_, hour) => `2011-01-02 0${hour}:00`),
+		),
 	);
 	await act(async () => {
 		for (const release of held) release();
@@ -1901,7 +1936,9 @@ test("a Customise change in full view starts the card in the list over", async (
 	);
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
+	);
 	await userEvent.keyboard("{Escape}");
 	await userEvent.click(
 		within(chart).getByRole("button", { name: "Full view" }),
@@ -1928,12 +1965,13 @@ test("a Customise change in full view starts the card in the list over", async (
 	await card(/over time, coloured by component$/);
 	await waitFor(() =>
 		expect(
-			sent("Bus.marginal_price").filter(({ body }) => body.aggregate === "max")
-				.length,
+			windowsSent("Bus.marginal_price").filter(
+				({ body }) => body.aggregate === "max",
+			).length,
 		).toBeGreaterThan(0),
 	);
 	expect(
-		sent("Bus.marginal_price")
+		windowsSent("Bus.marginal_price")
 			.filter(({ body }) => body.aggregate === "max")
 			.map(({ body }) => body.time?.offset),
 	).not.toContain(2);
@@ -2007,7 +2045,9 @@ test("a zoom the drawn answer covers keeps the table at the drawn resolution whi
 	// Act
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
+	);
 
 	// Assert
 	expect(

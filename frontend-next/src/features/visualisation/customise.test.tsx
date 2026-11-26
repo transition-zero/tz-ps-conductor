@@ -2387,6 +2387,9 @@ test("Escape in the formula closes only the formula, and Apply with nothing chan
 	expect(
 		within(popover).queryByRole("textbox", { name: "Expression" }),
 	).toBeNull();
+	await waitFor(() =>
+		expect(within(popover).getByLabelText("Value")).toHaveFocus(),
+	);
 
 	// Act
 	await userEvent.click(
@@ -2436,4 +2439,25 @@ test("Customise with a formula open has no accessibility violations", async () =
 
 	// Assert
 	expect((await axe.run(popover)).violations).toEqual([]);
+});
+
+test("Write a formula… while a formula is open starts from an empty box", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Write a formula…/ }),
+	);
+
+	// Assert
+	expect(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue("");
 });

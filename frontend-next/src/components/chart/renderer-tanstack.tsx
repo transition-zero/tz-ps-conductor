@@ -202,8 +202,9 @@ export function ChartPanel({
 	// A key that moves past what a scrolling card shows brings the position into view.
 	const keyed = useRef(false);
 	useEffect(() => {
-		if (hovered !== null && keyed.current)
-			readoutRef.current?.scrollIntoView?.({ block: "nearest" });
+		if (hovered === null || !keyed.current) return;
+		keyed.current = false;
+		readoutRef.current?.scrollIntoView?.({ block: "nearest" });
 	}, [hovered]);
 	const dots =
 		CROSSHAIR_TYPES.has(type) && hovered !== null
@@ -229,7 +230,7 @@ export function ChartPanel({
 				<div
 					aria-hidden
 					data-slot="chart-pinned-axis"
-					className="sticky bottom-0 z-10 bg-card"
+					className="sticky bottom-0 z-20 bg-card"
 					style={{ height: PINNED_STRIP }}
 				>
 					{scene.scales.x?.ticks.map((tick) => (

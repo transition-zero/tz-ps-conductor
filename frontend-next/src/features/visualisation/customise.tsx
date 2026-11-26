@@ -1,5 +1,6 @@
 import type { I18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
+import { useForm, useStore } from "@tanstack/react-form";
 import type { Shape } from "@tz-ps-conductor/sdk/expressions/check";
 import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
@@ -269,6 +270,15 @@ function CustomiseOptions({
 	const id = useId();
 	// The formula being written or read, open under the Value list.
 	const [writing, setWriting] = useState<string>();
+	// Closing the formula unmounts the focused box, so the Value list takes the focus back.
+	const wrote = useRef(false);
+	useEffect(() => {
+		if (writing !== undefined) wrote.current = true;
+		else if (wrote.current) {
+			wrote.current = false;
+			document.getElementById(`${id}-value`)?.focus();
+		}
+	}, [writing, id]);
 	const groupLabels = useGroupLabels();
 	const { value, x, colour, facet } = settings;
 	const solved = network.results_run_id != null;
@@ -399,6 +409,7 @@ function CustomiseOptions({
 						</CustomiseValue>
 						{writing !== undefined ? (
 							<CustomiseFormula
+								key={writing}
 								network={network}
 								initial={writing}
 								refusal={refusal}
@@ -641,18 +652,23 @@ function CustomiseFormulaWrite({
 	box: RefObject<HTMLTextAreaElement | null>;
 }) {
 	const { t } = useLingui();
-	const [expression, setExpression] = useState(initial);
+	const form = useForm({
+		defaultValues: { expression: initial },
+		// An unchanged formula keeps the value it opened on, with its name and unit.
+		onSubmit: ({ value }) =>
+			value.expression === initial ? onClose() : onApply(value.expression),
+	});
+	const expression = useStore(form.store, (state) => state.values.expression);
 	const preview = useMemo(() => networkPreview(network, "derived"), [network]);
 	const { check, canApply } = useFormulaCheck(network, expression, refusal);
+	const unchanged = expression === initial;
 	return (
 		<form
 			noValidate
 			className="flex flex-col gap-2"
 			onSubmit={(event) => {
 				event.preventDefault();
-				// An unchanged formula keeps the value it opened on, with its name and unit.
-				if (expression === initial) onClose();
-				else if (canApply) onApply(expression);
+				if (canApply || unchanged) void form.handleSubmit();
 			}}
 			onKeyDown={(event) => {
 				if (event.key !== "Escape") return;
@@ -661,22 +677,27 @@ function CustomiseFormulaWrite({
 				onClose();
 			}}
 		>
-			<ExpressionEditor
-				ref={box}
-				network={network}
-				mode="derived"
-				label={t`Expression`}
-				required
-				value={expression}
-				onChange={setExpression}
-				check={check}
-				preview={preview}
-			/>
+			<form.Field name="expression">
+				{(field) => (
+					<ExpressionEditor
+						ref={box}
+						network={network}
+						mode="derived"
+						label={t`Expression`}
+						required
+						value={field.state.value}
+						onChange={field.handleChange}
+						onBlur={field.handleBlur}
+						check={check}
+						preview={preview}
+					/>
+				)}
+			</form.Field>
 			<div className="flex justify-end gap-2">
 				<Button type="button" variant="ghost" size="sm" onClick={onClose}>
 					{t`Cancel`}
 				</Button>
-				<Button type="submit" size="sm" disabled={!canApply}>
+				<Button type="submit" size="sm" disabled={!canApply && !unchanged}>
 					{t`Apply`}
 				</Button>
 			</div>
