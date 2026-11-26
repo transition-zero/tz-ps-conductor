@@ -68,7 +68,6 @@ export function ExpressionProblems({
 	);
 }
 
-/** "Couldn't check", with the server's reason, or that it did not answer. */
 export function ExpressionProblemsFailure({
 	detail,
 }: {

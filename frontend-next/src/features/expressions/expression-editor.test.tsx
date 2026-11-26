@@ -50,8 +50,13 @@ const NETWORK = {
 	version_id: "v-7",
 };
 
-const variable = (name: string, label: string): FieldDescription => ({
-	...field(name),
+// "At the cursor" reads a unit; the suggestions show none.
+const variable = (
+	name: string,
+	label: string,
+	unit: string,
+): FieldDescription => ({
+	...field(name, { unit }),
 	display_name: label,
 	kind: "variable",
 });
@@ -78,8 +83,8 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 			},
 		},
 		field("carrier", { value_type: "string" }),
-		variable("p", "Active power"),
-		variable("p_nom", "Nominal power"),
+		variable("p", "Active power", "MW"),
+		variable("p_nom", "Nominal power", "MW"),
 		{
 			...field("p_max_pu"),
 			display_name: "Max power",
@@ -1986,4 +1991,73 @@ test("an error colours the box, not the text under it", async () => {
 	expect(screen.getByRole("region", { name: "Matches" })).toHaveClass(
 		"text-foreground",
 	);
+});
+
+test("a check the server fails reads Couldn't check without first retrying", async () => {
+	// Arrange
+	serveCheck(() => []);
+	server.use(refusingCheck(503, "Down."));
+	const { box, queryClient } = renderChecked("sum(Generator.p) <=");
+	queryClient.setDefaultOptions({ queries: { retry: 3 } });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard(" 1");
+
+	// Assert
+	expect(await screen.findByText("Couldn't check: Down.")).toBeVisible();
+});
+
+test("a preview the server fails reads Couldn't check without first retrying", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const { box, queryClient } = renderChecked("sum(Generator.p) <=");
+	queryClient.setDefaultOptions({ queries: { retry: 3 } });
+	server.use(
+		getPreviewNetworkExpressionMockHandler(() => {
+			throw problem(503, "Saving.");
+		}),
+	);
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard(" 1");
+
+	// Assert
+	const matches = await screen.findByRole("region", { name: "Matches" });
+	await waitFor(() =>
+		expect(matches).toHaveTextContent("Couldn't check: Saving."),
+	);
+});
+
+test("a value with Windows line endings is checked, and marked, as the box holds it", async () => {
+	// Arrange
+	serveCheck((expression) => {
+		const at = expression.indexOf("Generator.p");
+		return [
+			{ severity: "error", message: "Too tight.", position: at, end: at + 11 },
+		];
+	});
+
+	// Act
+	const { container } = renderChecked("1 <=\r\nsum(Generator.p)");
+	await screen.findByText("Too tight.");
+
+	// Assert
+	expect(marked(container, "error")).toEqual(["Generator.p"]);
+});
+
+test("At the cursor quotes a name that starts with a quote whole", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const text = "sum(Generator['\"Alpha'].p) <= 1";
+	const { box } = renderChecked(text);
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+
+	// Assert
+	const here = await screen.findByRole("region", { name: "At the cursor" });
+	await waitFor(() => expect(here).toHaveTextContent('of Generator ""Alpha".'));
 });

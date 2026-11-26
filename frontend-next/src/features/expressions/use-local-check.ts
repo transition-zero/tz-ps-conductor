@@ -6,59 +6,46 @@ import {
 } from "@tanstack/react-query";
 import {
 	checkConstraint,
-	checkDerived,
 	type FindAttribute,
-	type FindMeasure,
 } from "@tz-ps-conductor/sdk/expressions/check";
 import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
-import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type {
 	ComponentTypeDescription,
 	ConstraintCheckProblem,
 	ConstraintQuantity,
 	FieldDescription,
-	MeasureDescription,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
-	getGetFrameworkMeasuresQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
 import { componentTypeQueryOptions } from "@/features/components/utils";
-import {
-	fieldOfFilterKey,
-	measuresOf,
-	wordsOf,
-} from "@/features/expressions/utils";
+import { fieldOfFilterKey, wordsOf } from "@/features/expressions/utils";
 
 // The framework's name as the server writes it in a refusal.
 const FRAMEWORKS: Record<string, string> = { pypsa: "PyPSA" };
 
 interface Facts {
 	find: FindAttribute;
-	findMeasure: FindMeasure;
 	isType: (type: string) => boolean | undefined;
-	/** Whether a fact asked for was still loading, or a measure was not listed. */
+	/** Whether a fact asked for was still loading. */
 	isUnsure: () => boolean;
 	/** The types whose fields were asked for and are not yet read. */
 	wanted: Set<string>;
 }
 
 /**
- * The problems the browser finds in `expression` from the framework's registry: the
- * names it does not have, then the constraint or derived-value check. A measure the
- * framework does not list is left to the server, which alone knows whether it is
- * unavailable, unpriced or not yet supported. Empty while a fact it needs is loading.
+ * The problems the browser finds in the constraint `expression` from the framework's
+ * registry: the names it does not have, then the constraint check. Empty while a fact
+ * it needs is loading.
  */
 export function useLocalCheck({
 	network,
-	mode,
 	expression,
 }: {
 	network: Pick<Network, "framework">;
-	mode: ExpressionMode;
 	expression: string;
 }): ConstraintCheckProblem[] {
 	const { t } = useLingui();
@@ -70,12 +57,8 @@ export function useLocalCheck({
 	}).data?.items;
 	const vocabulary = useQuery({
 		...getGetFrameworkConstraintVocabularyQueryOptions(framework),
-		enabled: !blank && mode === "constraint",
+		enabled: !blank,
 	}).data?.quantities;
-	const measures = useQuery({
-		...getGetFrameworkMeasuresQueryOptions(framework),
-		enabled: !blank && mode === "derived",
-	}).data;
 	const named = useMemo(() => namedReferences(expression), [expression]);
 	const [asked, setAsked] = useState<readonly string[]>([]);
 	const tokenOf = (type: string) =>
@@ -90,19 +73,17 @@ export function useLocalCheck({
 
 	const checked = useMemo(() => {
 		const none = { problems: [], wanted: new Set<string>() };
-		if (blank || (mode === "constraint" && vocabulary === undefined)) {
+		if (blank || vocabulary === undefined) {
 			return none;
 		}
-		const quantities = vocabulary ?? [];
+		const quantities = vocabulary;
 		const facts = factsOf({
-			mode,
 			vocabulary: quantities,
 			typeNames: types?.map(({ component_type }) => component_type),
 			fieldsOf: (type) => {
 				const index = asked.indexOf(type);
 				return index < 0 ? undefined : described[index];
 			},
-			measures: measures && ((name) => findMeasure(measures, name)),
 		});
 		// In the server's words, so the text holds when its answer comes.
 		const label = FRAMEWORKS[framework.toLowerCase()];
@@ -112,11 +93,11 @@ export function useLocalCheck({
 				? t`There is no component type ${name}.`
 				: t`${label} has no component type ${quoted}.`;
 		};
-		// A constraint names its quantities from the type it starts at; past a step, or
-		// in a derived value, a name is an attribute like any other.
+		// A constraint names its quantities from the type it starts at; past a step, a
+		// name is an attribute like any other.
 		const noAttribute = (owner: string, name: string, stepped: boolean) => {
 			const written = `\`${owner}.${name}\``;
-			if (mode !== "constraint" || label !== "PyPSA" || stepped) {
+			if (label !== "PyPSA" || stepped) {
 				return t`${written} is not an attribute.`;
 			}
 			const held = quantities
@@ -149,7 +130,6 @@ export function useLocalCheck({
 					return known === false ? fault(noType(name), type) : [];
 				}
 				if (
-					mode === "constraint" &&
 					step === undefined &&
 					quantities.some(
 						({ name }) => name === `${type.name}.${attribute?.name}`,
@@ -181,10 +161,7 @@ export function useLocalCheck({
 		if (unknown.length > 0) {
 			return { problems: unknown, wanted: facts.wanted };
 		}
-		const result =
-			mode === "constraint"
-				? checkConstraint(expression, facts.find)
-				: checkDerived(expression, facts.find, facts.findMeasure);
+		const result = checkConstraint(expression, facts.find);
 		const refusal =
 			"refusal" in result && !facts.isUnsure() ? result.refusal : undefined;
 		return {
@@ -196,12 +173,10 @@ export function useLocalCheck({
 		};
 	}, [
 		blank,
-		mode,
 		vocabulary,
 		types,
 		asked,
 		described,
-		measures,
 		expression,
 		named,
 		framework,
@@ -229,25 +204,14 @@ function descriptionsOf(
 	return results.map(({ data }) => data?.fields);
 }
 
-function findMeasure(
-	published: Parameters<typeof measuresOf>[0],
-	name: string,
-): MeasureDescription | undefined {
-	return measuresOf(published).find((measure) => measure.name === name);
-}
-
 function factsOf({
-	mode,
 	vocabulary,
 	typeNames,
 	fieldsOf,
-	measures,
 }: {
-	mode: ExpressionMode;
 	vocabulary: readonly ConstraintQuantity[];
 	typeNames: readonly string[] | undefined;
 	fieldsOf: (type: string) => readonly FieldDescription[] | undefined;
-	measures: ((name: string) => MeasureDescription | undefined) | undefined;
 }): Facts {
 	let unsure = false;
 	const wanted = new Set<string>();
@@ -255,7 +219,7 @@ function factsOf({
 		vocabulary.map(({ name }) => name.split(".")[0] ?? ""),
 	);
 	const isType = (type: string) => {
-		if (mode === "constraint" && vocabularyTypes.has(type)) {
+		if (vocabularyTypes.has(type)) {
 			return true;
 		}
 		return typeNames === undefined ? undefined : typeNames.includes(type);
@@ -282,34 +246,19 @@ function factsOf({
 			return undefined;
 		}
 		const words = wordsOf(fieldOfFilterKey(fields, attribute));
-		if (mode === "constraint") {
-			const quantity = vocabulary.find(
-				({ name }) => name === `${type}.${attribute}`,
-			);
-			if (quantity !== undefined) {
-				return {
+		const quantity = vocabulary.find(
+			({ name }) => name === `${type}.${attribute}`,
+		);
+		return quantity === undefined
+			? words
+			: {
 					kind: quantity.kind,
 					overTime: words?.overTime ?? false,
 					references: words?.references,
 				};
-			}
-		}
-		return words;
-	};
-	const findMeasureFacts: FindMeasure = (name) => {
-		const measure = measures?.(name);
-		if (measure === undefined) {
-			unsure = true;
-			return undefined;
-		}
-		return {
-			overTime: measure.dimensions.includes("time"),
-			componentTypes: measure.component_types ?? undefined,
-		};
 	};
 	return {
 		find,
-		findMeasure: findMeasureFacts,
 		isType,
 		isUnsure: () => unsure,
 		wanted,

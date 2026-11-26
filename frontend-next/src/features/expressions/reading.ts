@@ -14,8 +14,11 @@ const KINDS = {
 	result: msg`A result.`,
 };
 
+// A filter's value keeps its quotes; a shorthand name comes without them.
 const quoted = (value: string) =>
-	/^["']/.test(value) ? `"${value.slice(1, -1)}"` : `"${value}"`;
+	value.length >= 2 && /^["']/.test(value) && value.at(-1) === value[0]
+		? `"${value.slice(1, -1)}"`
+		: `"${value}"`;
 
 function listed(i18n: I18n, values: readonly string[]): string {
 	const shown = values.map(quoted);
@@ -77,8 +80,8 @@ function subjectOf(
 	return i18n._(msg`each ${type} whose ${clauses}`);
 }
 
-const capitalised = (text: string) =>
-	`${text.charAt(0).toLocaleUpperCase()}${text.slice(1)}`;
+const capitalised = (locale: string, text: string) =>
+	`${text.charAt(0).toLocaleUpperCase(locale)}${text.slice(1)}`;
 
 /** The reference in words: what it reads, of which components, and what kind of value it is. */
 export function readingOf(
@@ -92,14 +95,14 @@ export function readingOf(
 		words?.overTime ? i18n._(msg`${text}, at each timestep`) : text;
 	if (reference.attribute === undefined) {
 		if (reference.measure === undefined) {
-			return `${capitalised(subject)}.`;
+			return `${capitalised(i18n.locale, subject)}.`;
 		}
 		const words = measureFor(reference.measure);
 		const measure =
 			words === undefined
 				? reference.measure
 				: `${reference.measure} (${words.unit})`;
-		return `${capitalised(overTime(words, i18n._(msg`${measure} of ${subject}`)))}.`;
+		return `${capitalised(i18n.locale, overTime(words, i18n._(msg`${measure} of ${subject}`)))}.`;
 	}
 	const target =
 		reference.step === undefined
@@ -118,7 +121,7 @@ export function readingOf(
 			target === undefined ? reference.step : `${reference.step} (${target})`;
 		read = i18n._(msg`${attribute} of the ${step} of ${subject}`);
 	}
-	const sentence = `${capitalised(overTime(words, read))}.`;
+	const sentence = `${capitalised(i18n.locale, overTime(words, read))}.`;
 	return words === undefined
 		? sentence
 		: `${sentence} ${i18n._(KINDS[words.kind])}`;

@@ -67,7 +67,6 @@ export function heldValues(
 	return [...new Set(held)].sort((a, b) => a.localeCompare(b));
 }
 
-/** What "At the cursor" says of a field. */
 export function wordsOf(
 	field: FieldDescription | undefined,
 ): AttributeWords | undefined {

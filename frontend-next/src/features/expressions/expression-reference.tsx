@@ -82,6 +82,7 @@ export function ExpressionReference({
 				: ({ signal }) => preview.read(previewed, signal),
 		enabled: previewed === reference?.text,
 		placeholderData: keepPreviousData,
+		retry: false,
 	});
 	const call = useMemo(() => callAt(text, cursor), [text, cursor]);
 	const types = useQuery({

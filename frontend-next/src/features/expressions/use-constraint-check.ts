@@ -80,13 +80,15 @@ export function useConstraintCheck({
 	network,
 	constraints,
 	at,
-	expression,
+	expression: given,
 }: {
 	network: Pick<Network, "project" | "name" | "framework" | "version_id">;
 	constraints: readonly Constraint[];
 	at: number;
 	expression: string;
 }): ExpressionCheck {
+	// Checked as the textarea holds it, so positions fall where the box draws them.
+	const expression = given.replaceAll("\r\n", "\n");
 	const settled = useDebounced(expression, CHECK_DELAY_MS);
 	const placed = Number.isInteger(at) && at >= 0 && at <= constraints.length;
 	const sent = useMemo(
@@ -98,8 +100,10 @@ export function useConstraintCheck({
 	const check = useQuery({
 		...constraintCheckQueryOptions(network, sent),
 		enabled: sendable,
+		// A failure shows at once; the next edit asks again.
+		retry: false,
 	});
-	const local = useLocalCheck({ network, mode: "constraint", expression });
+	const local = useLocalCheck({ network, expression });
 	const refusal = useMemo(() => refusalOf(expression), [expression]);
 	const current = settled === expression;
 	const answered =

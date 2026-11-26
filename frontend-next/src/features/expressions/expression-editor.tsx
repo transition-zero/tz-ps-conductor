@@ -65,7 +65,10 @@ export type ExpressionNetwork = Pick<
 >;
 
 export interface ExpressionCheck {
-	/** Undefined until the check describes the text the box holds. */
+	/**
+	 * Undefined until the check describes the text the box holds. Positions count that
+	 * text with LF line endings, as the box does.
+	 */
 	problems: readonly ConstraintCheckProblem[] | undefined;
 	/** Set when the check could not be made, with the server's reason if it gave one: the text is unchecked. */
 	failure?: { detail: string | undefined };
