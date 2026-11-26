@@ -23,7 +23,7 @@ _MOVED = f"{_WORKFLOWS}/{_MOVED_NAME}"
 
 _FORM: Mapping[str, Any] = {
     "name": _NAME,
-    "variables": [{"name": "base", "type": "NetworkRef"}],
+    "variables": [{"name": "base", "type": "NetworkRef", "framework": "pypsa"}],
     "steps": [
         {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
         {
