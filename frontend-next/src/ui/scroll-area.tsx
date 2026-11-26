@@ -26,7 +26,12 @@ function ScrollArea({
 					viewportClassName,
 				)}
 			>
-				<ScrollAreaPrimitive.Content>{children}</ScrollAreaPrimitive.Content>
+				{/* Base UI's inline min-width: fit-content stops truncate working in a vertical area. */}
+				<ScrollAreaPrimitive.Content
+					style={orientation === "horizontal" ? undefined : { minWidth: 0 }}
+				>
+					{children}
+				</ScrollAreaPrimitive.Content>
 			</ScrollAreaPrimitive.Viewport>
 			{orientation !== "horizontal" && <ScrollBar orientation="vertical" />}
 			{orientation !== "vertical" && <ScrollBar orientation="horizontal" />}

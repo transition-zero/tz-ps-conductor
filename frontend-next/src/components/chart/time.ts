@@ -282,3 +282,26 @@ export function formatLabel(
 		timeZone: "UTC",
 	});
 }
+
+const showsHour = (snapshots: readonly { label: string }[]) =>
+	(snapshotStep(snapshots.slice(0, 2).map((snapshot) => snapshot.label)) ??
+		DAY) < DAY;
+
+export function timeLabels(
+	i18n: I18n,
+	snapshots: readonly { label: string }[],
+): string[] {
+	const hour = showsHour(snapshots);
+	return snapshots.map(({ label }) => formatLabel(i18n, label, { hour }));
+}
+
+export function timeLabel(
+	i18n: I18n,
+	snapshots: readonly { label: string }[],
+	position: number,
+): string | undefined {
+	const label = snapshots[position]?.label;
+	return label === undefined
+		? undefined
+		: formatLabel(i18n, label, { hour: showsHour(snapshots) });
+}

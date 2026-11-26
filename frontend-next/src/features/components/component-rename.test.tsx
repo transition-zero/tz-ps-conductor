@@ -3070,10 +3070,7 @@ function savesBatches() {
 
 async function saveVersion() {
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),

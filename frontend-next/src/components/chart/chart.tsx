@@ -31,7 +31,6 @@ import type {
 	PlotRect,
 } from "@/components/chart/types";
 import { ChartZoom } from "@/components/chart/zoom";
-import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 
 export function Chart({ onWindowChange, ...props }: ChartProps) {
@@ -76,8 +75,7 @@ function ChartLayout({
 	const zoom = useChartStore((state) => state.zoom);
 	const shareY = useChartStore((state) => state.shareY);
 	const pie = type === "pie";
-	const snapshots =
-		positions.kind === "time" && !pie ? positions.snapshots : undefined;
+	const snapshots = positions.kind === "time" ? positions.snapshots : undefined;
 	// Without the period, a snapshot no position starts is labelled "".
 	const labels = useMemo(() => {
 		if (period || !snapshots) return period ?? [];
@@ -125,6 +123,18 @@ function ChartLayout({
 					),
 			})),
 		[panels, hidden, snapshots, start, end],
+	);
+	// A pie's legend gives each entry's share of the window.
+	const legendEntries = useMemo(
+		() =>
+			pie && snapshots
+				? entries.map((entry) => ({
+						...entry,
+						values: entry.values.slice(start, end),
+						negative: entry.negative.slice(start, end),
+					}))
+				: entries,
+		[pie, snapshots, entries, start, end],
 	);
 	// A bar chart over groups stacks its entries in each row.
 	const stacked =
@@ -273,13 +283,18 @@ function ChartLayout({
 		);
 	};
 
+	const legend =
+		(entries.length > 1 || entries.some((entry) => hidden.has(entry.label))) &&
+		(pie ? (
+			<div className="@container min-w-0 flex-1">
+				<ChartLegend entries={legendEntries} pie />
+			</div>
+		) : (
+			<ChartLegend entries={entries} pie={false} />
+		));
+
 	return (
-		<div
-			className={cn(
-				"flex flex-col gap-2",
-				pie && !facets && "flex-row items-center",
-			)}
-		>
+		<div className="flex flex-col gap-2">
 			{(snapshots || (facets && !pie)) && (
 				<div className="flex items-center justify-end gap-3 empty:hidden">
 					{facets && !pie && <ChartShareYAxis />}
@@ -288,7 +303,7 @@ function ChartLayout({
 			)}
 			{facets ? (
 				<div className="@container">
-					<div className="grid grid-cols-1 gap-4 @3xl:grid-cols-3 @md:grid-cols-2">
+					<div className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
 						{drawn.map((facet, index) => (
 							<div key={facet.title} className="flex min-w-0 flex-col gap-1">
 								<span className="truncate font-medium text-sm">
@@ -298,6 +313,11 @@ function ChartLayout({
 							</div>
 						))}
 					</div>
+				</div>
+			) : pie ? (
+				<div className="flex flex-row items-center">
+					{drawn[0] && draw(drawn[0], 0)}
+					{legend}
 				</div>
 			) : (
 				drawn[0] && draw(drawn[0], 0)
@@ -325,15 +345,7 @@ function ChartLayout({
 					</div>
 				</div>
 			)}
-			{(entries.length > 1 ||
-				entries.some((entry) => hidden.has(entry.label))) &&
-				(pie ? (
-					<div className="@container min-w-0 flex-1">
-						<ChartLegend entries={entries} pie />
-					</div>
-				) : (
-					<ChartLegend entries={entries} pie={false} />
-				))}
+			{(facets || !pie) && legend}
 		</div>
 	);
 }

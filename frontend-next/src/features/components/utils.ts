@@ -1,5 +1,5 @@
 import type { I18n } from "@lingui/core";
-import { msg, t } from "@lingui/core/macro";
+import { msg, plural, t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
@@ -19,9 +19,18 @@ import {
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
+	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import type { CellRange, KeptEdit } from "@/components/data-grid";
+import type {
+	CellRange,
+	DataGridHandle,
+	KeptEdit,
+} from "@/components/data-grid";
+import {
+	CUSTOM_CONSTRAINTS,
+	GLOBAL_CONSTRAINTS,
+} from "@/features/constraints/constants";
 import {
 	type Attributes,
 	type Draft,
@@ -40,6 +49,7 @@ import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { unboundedAsNumber } from "@/lib/format-number";
+import { toast } from "@/ui/toast";
 
 export function componentRowsQueryOptions(
 	project: string,
@@ -102,11 +112,14 @@ export interface TypeListSection {
 }
 
 // `added` holds the types the draft creates a row of, which a when_present type counts
-// as presence though `counts` holds only the saved rows.
+// as presence though `counts` holds only the saved rows. `custom`, the count of the
+// network's custom constraints, lists them after Global constraints, else last in the
+// Network section; undefined, they are not listed.
 interface TypeSectionsOptions {
 	all: boolean;
 	shown?: string;
 	added?: ReadonlySet<string>;
+	custom?: number;
 }
 
 function inListOrder(
@@ -176,7 +189,7 @@ function listedTokens(
 export function typeSections(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
-	{ all, shown, added }: TypeSectionsOptions,
+	{ all, shown, added, custom }: TypeSectionsOptions,
 ): { sections: TypeListSection[]; hides: boolean } {
 	const ordered = inListOrder(declared);
 	const listed = listedTokens(ordered, counts, { all, shown, added });
@@ -199,6 +212,31 @@ export function typeSections(
 		if (parent) parent.children.push(entry);
 		else if (last?.slug === display.section.slug) last.types.push(entry);
 		else sections.push({ slug: display.section.slug, types: [entry] });
+	}
+	if (custom !== undefined) {
+		const entry: ListedType = {
+			token: CUSTOM_CONSTRAINTS,
+			glyph: "custom_constraint",
+			count: custom,
+			advanced: false,
+			children: [],
+		};
+		const network = sections.filter(({ slug }) => slug === "network").at(-1);
+		const other = sections.findIndex(({ slug }) => slug === "other");
+		if (network !== undefined) {
+			const global = network.types.findIndex(
+				({ token }) => token === GLOBAL_CONSTRAINTS,
+			);
+			network.types.splice(
+				global === -1 ? network.types.length : global + 1,
+				0,
+				entry,
+			);
+		} else
+			sections.splice(other === -1 ? sections.length : other, 0, {
+				slug: "network",
+				types: [entry],
+			});
 	}
 	return {
 		sections,
@@ -239,6 +277,63 @@ export async function loadComponentTypes(
 
 		throw error;
 	}
+}
+
+/** Exports the rows a Components tab grid shows as CSV, and says how many it wrote. */
+export function exportShown(
+	grid: DataGridHandle | null,
+	{
+		type,
+		allColumns,
+		shown,
+		total,
+		narrowed,
+		lower,
+		i18n,
+	}: {
+		type: string;
+		allColumns: boolean;
+		shown: number;
+		total: number;
+		narrowed: boolean;
+		// The rows' noun inside a sentence.
+		lower: string;
+		i18n: I18n;
+	},
+) {
+	if (grid === null) return;
+	grid.exportCsv({
+		fileName: narrowed ? `${type}-filtered` : type,
+		allColumns,
+	});
+	const of = i18n.number(total);
+	const count = i18n.number(shown);
+	toast.add({
+		title: plural(shown, {
+			one: "Exported # row as CSV",
+			other: "Exported # rows as CSV",
+		}),
+		description: narrowed
+			? t`Filtered view: ${count} of ${of} ${lower}`
+			: undefined,
+		type: "success",
+	});
+}
+
+/** Whether the Components tab has a page for `type`: a type the framework declares, or custom constraints where it takes them. */
+export async function hasTypePage(
+	queryClient: QueryClient,
+	framework: string,
+	types: readonly ComponentTypeSummary[],
+	type: string,
+): Promise<boolean> {
+	if (type !== CUSTOM_CONSTRAINTS)
+		return types.some(({ url_token }) => url_token === type);
+	const { supports_constraints } = await queryClient.query({
+		...getGetFrameworkQueryOptions(framework),
+		staleTime: "static",
+	});
+	return supports_constraints;
 }
 
 // attribute -> component name -> how many steps its series holds
@@ -1474,6 +1569,15 @@ export const signatureOf = (error: unknown) => {
 		problem?.detail ?? (error instanceof Error ? error.message : null),
 	]);
 };
+
+/** "N cells not written", counting every cell of the skipped entries. */
+export function notWritten(skipped: readonly SkippedCells[]) {
+	const count = skipped.reduce((sum, each) => sum + each.cells, 0);
+	return plural(count, {
+		one: "# cell not written",
+		other: "# cells not written",
+	});
+}
 
 /** What the grid waits for after an edit sets `field` to `value`, which a reset can leave unmatched. */
 export const keptAs = (field: string, value: unknown): KeptEdit<DraftRow> => ({

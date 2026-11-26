@@ -54,10 +54,7 @@ beforeEach(() => {
 
 async function openSave() {
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	return within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -234,10 +231,7 @@ test("a required field an added row leaves empty shows on its cell and blocks Sa
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -364,10 +358,7 @@ test("filling the required field lets Save through", async () => {
 
 	// Act
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version…/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 
 	// Assert
@@ -702,7 +693,7 @@ test("a failed read of the network leaves Save enabled for a draft that adds not
 		series: {},
 	});
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	server.use(
 		getGetNetworkMockHandler(() => {
 			throw HttpResponse.json(
@@ -737,7 +728,7 @@ test("a failed read of the network blocks Save with the error and Try again", as
 	// Arrange
 	storeCreate({ bus: "Z1" });
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	server.use(
 		getGetNetworkMockHandler(() => {
 			throw HttpResponse.json(

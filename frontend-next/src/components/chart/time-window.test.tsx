@@ -216,21 +216,6 @@ test("From and To keep the seconds of snapshots seconds apart", async () => {
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 10 });
 });
 
-test("a zoomed chart with its popover open has no accessibility violations", async () => {
-	// Arrange
-	const { container } = renderChart();
-	drag(2, 12);
-	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
-	const popup = document.querySelector<HTMLElement>(
-		'[data-slot="popover-content"]',
-	);
-	if (!popup) throw new Error("the popover is open");
-
-	// Assert
-	expect((await axe.run(container)).violations).toEqual([]);
-	expect((await axe.run(popup)).violations).toEqual([]);
-});
-
 test("From and To take dates of daily snapshots with seconds", async () => {
 	// Arrange
 	const snapshots = Array.from({ length: 12 }, (_, index) => ({
@@ -273,4 +258,42 @@ test("To in an hour the clocks repeat ends on its second run", async () => {
 
 	// Assert
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 9 });
+});
+
+test("a pie over time gives each entry's share of the window", async () => {
+	// Arrange
+	const gas = {
+		label: "Gas",
+		colour: "#e8833a",
+		values: Array.from({ length: COUNT }, (_, index) =>
+			index < 24 ? 1000 : 0,
+		),
+		negative: Array.from({ length: COUNT }, () => 0),
+	};
+	renderChart({ type: "pie", entries: [WIND, gas] });
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setDate("From", "2011-01-02T00:00");
+
+	// Assert
+	expect(
+		screen.getByRole("button", { name: "Wind", description: "100%" }),
+	).toBeInTheDocument();
+	expect(screen.getByRole("slider", { name: /start/i })).toBeInTheDocument();
+});
+
+test("a zoomed chart with its popover open has no accessibility violations", async () => {
+	// Arrange
+	const { container } = renderChart();
+	drag(2, 12);
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+	const popup = document.querySelector<HTMLElement>(
+		'[data-slot="popover-content"]',
+	);
+	if (!popup) throw new Error("the popover is open");
+
+	// Assert
+	expect((await axe.run(container)).violations).toEqual([]);
+	expect((await axe.run(popup)).violations).toEqual([]);
 });

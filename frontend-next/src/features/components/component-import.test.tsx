@@ -1,4 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { getGetCapabilitiesQueryKey } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
@@ -8,7 +10,11 @@ import type {
 	PortFamily,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { getListFrameworkStandardTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkResponseMock,
+	getListFrameworkStandardTypesMockHandler,
+	getListFrameworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -1031,11 +1037,127 @@ test("a file of another kind dropped on the window is refused with a toast", asy
 	await open();
 
 	// Act
-	const { drop } = dropOnWindow([new File(["x"], "network.nc")]);
+	const { drop } = dropOnWindow([new File(["x"], "notes.txt")]);
 
 	// Assert
 	expect(drop.defaultPrevented).toBe(true);
-	expect(await screen.findByText("Couldn't import network.nc.")).toBeVisible();
+	expect(await screen.findByText("Couldn't import notes.txt.")).toBeVisible();
+	expect(screen.getByText("It isn't a .csv or .nc file.")).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
+});
+
+test("a folder dropped on the window is refused, even one named as a .csv, and opens no import", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const folder = new File([""], "generators.csv");
+	fireEvent.drop(document.body, {
+		dataTransfer: {
+			files: [folder],
+			types: ["Files"],
+			items: [{ webkitGetAsEntry: () => ({ isDirectory: true }) }],
+		},
+	});
+
+	// Assert
+	expect(await screen.findByText("Couldn't import 1 file.")).toBeVisible();
+	expect(screen.getByText("Drop one .nc file at a time.")).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
+});
+
+test("dragging files over the table says a .csv adds rows to it and a .nc becomes a new network", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	fireEvent.dragEnter(document.body, {
+		dataTransfer: { types: ["Files"], files: [] },
+	});
+
+	// Assert
+	expect(screen.getByText("Drop to import").parentElement).toHaveTextContent(
+		".csvadds rows to this Generators table.ncbecomes a new network in gb",
+	);
+});
+
+test("where the server cannot read network files, the overlay over the table names only the .csv", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: { is_available: true, reason: "configured", detail: "" },
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			network_files: {
+				is_available: false,
+				reason: "configured",
+				detail: "No network files here.",
+				formats: [],
+			},
+		}),
+	);
+	const { queryClient } = await open();
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(getGetCapabilitiesQueryKey()),
+		).toBeDefined(),
+	);
+
+	// Act
+	fireEvent.dragEnter(document.body, {
+		dataTransfer: { types: ["Files"], files: [] },
+	});
+
+	// Assert
+	expect(screen.getByText("Drop to import").parentElement).toHaveTextContent(
+		/^Drop to import\.csvadds rows to this Generators table$/,
+	);
+
+	// Act
+	dropOnWindow([new File(["x"], "notes.txt")]);
+	dropOnWindow([new File(["x"], "network.nc")]);
+
+	// Assert
+	expect(await screen.findByText("It isn't a .csv file.")).toBeVisible();
+	expect(screen.getByText("No network files here.")).toBeVisible();
+});
+
+test("two .nc files dropped on the window are refused as network files, and open no import", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	dropOnWindow([new File(["x"], "a.nc"), new File(["x"], "b.nc")]);
+
+	// Assert
+	expect(await screen.findByText("Couldn't import 2 files.")).toBeVisible();
+	expect(screen.getByText("Drop one .nc file at a time.")).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
+});
+
+test("a .nc dropped on the window opens New network on Import file in the network's project", async () => {
+	// Arrange
+	server.use(
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
+	);
+	await open();
+
+	// Act
+	dropOnWindow([new File(["x"], "network.nc")]);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(dialog.getByText("network.nc")).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Import generators" }),
 	).toBeNull();

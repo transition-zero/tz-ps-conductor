@@ -117,13 +117,16 @@ const DIMMED = [
 
 function netRows({ entries }: PanelInput): Row[] {
 	return entries.flatMap((entry, index) =>
-		entry.values.map((value, position) => ({
-			position,
-			entry: index,
-			series: String(index),
-			value: value + (entry.negative[position] ?? 0),
-			colour: entry.colour,
-		})),
+		Array.from(
+			{ length: Math.max(entry.values.length, entry.negative.length) },
+			(_, position) => ({
+				position,
+				entry: index,
+				series: String(index),
+				value: (entry.values[position] ?? 0) + (entry.negative[position] ?? 0),
+				colour: entry.colour,
+			}),
+		),
 	);
 }
 

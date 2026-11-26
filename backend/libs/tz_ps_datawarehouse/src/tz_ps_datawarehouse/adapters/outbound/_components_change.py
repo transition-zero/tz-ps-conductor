@@ -11,6 +11,7 @@ from tz_ps_models import (
     ComponentModel,
     SeriesIdentity,
     ValueKind,
+    build_document_with_constraints,
     document_without_results,
     list_component_keys,
     list_input_parameters,
@@ -131,6 +132,8 @@ def build_document_with_components(
     }
     if change.network_description is not None:
         edited["description"] = change.network_description
+    if change.constraints is not None:
+        edited = build_document_with_constraints(edited, change.constraints)
     return document_without_results(edited)
 
 
@@ -149,7 +152,10 @@ def _list_put_parameters(
 
 def holds_changes(change: ComponentsChange | None) -> bool:
     return change is not None and bool(
-        change.removed_components or change.put_components or change.network_description is not None
+        change.removed_components
+        or change.put_components
+        or change.network_description is not None
+        or change.constraints is not None
     )
 
 

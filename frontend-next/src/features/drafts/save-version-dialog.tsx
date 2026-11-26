@@ -42,7 +42,12 @@ import {
 	gridFields,
 	requiredEmpty,
 	requiredMessage,
+	tickId,
 } from "@/features/components/utils";
+import {
+	constraintRows,
+	constraintsAfter,
+} from "@/features/constraints/constraint-draft";
 import {
 	type CreateEntry,
 	type Draft,
@@ -55,6 +60,7 @@ import {
 import {
 	afterBatch,
 	componentPart,
+	constraintPart,
 	type DraftRecord,
 	restsOn,
 	seriesPart,
@@ -63,6 +69,7 @@ import type { SeriesDraft } from "@/features/drafts/series-draft";
 import {
 	clearSaved,
 	draftKey,
+	draftLife,
 	draftsSettled,
 	readDraftRecord,
 } from "@/features/drafts/store";
@@ -111,18 +118,37 @@ type Outcome =
 			kind: "refused";
 			draft: Draft | undefined;
 			series: SeriesDraft | undefined;
+			constraints: Draft | undefined;
 			refusals: BatchRefusal[];
 			form?: string[];
 	  }
 	| { kind: "failed"; messages: string[] };
 
-// A batch holds at least one operation, so a draft of series alone is written by the
-// series route, with the batch's title and description.
+// A batch holds at least one operation or the constraints, so a draft of series alone
+// is written by the series route, with the batch's title and description.
 type Write =
 	| { route: "batch"; batch: ComponentBatch; series: SeriesPatch | undefined }
 	| { route: "series"; batch: ComponentBatch; series: SeriesPatch };
 
 const SHOWN_WARNINGS = 5;
+
+type Parts = {
+	draft: Draft | undefined;
+	series: SeriesDraft | undefined;
+	constraints: Draft | undefined;
+};
+
+// The component and constraint changes as one list, as the title counts them.
+const withConstraints = (
+	draft: Draft | undefined,
+	constraints: Draft | undefined,
+): Draft | undefined =>
+	constraints === undefined
+		? draft
+		: {
+				baseVersion: constraints.baseVersion,
+				entries: [...(draft?.entries ?? []), ...constraints.entries],
+			};
 
 const unique = <T,>(items: readonly T[], key: (item: T) => string): T[] => [
 	...new Map(items.map((item) => [key(item), item])).values(),
@@ -287,6 +313,7 @@ function SaveVersionDialogBody({
 	);
 	const draft = componentPart(record);
 	const series = seriesPart(record);
+	const constraints = constraintPart(record);
 	// A create a cascade takes is not sent, so nothing of it is read or checked.
 	const written = useMemo(
 		() =>
@@ -488,7 +515,9 @@ function SaveVersionDialogBody({
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
 	const [landed, setLanded] = useState<{ title: string; count: number }>();
 	const title =
-		landed?.title ?? typed ?? suggestTitle(i18n, draft, series, names);
+		landed?.title ??
+		typed ??
+		suggestTitle(i18n, withConstraints(draft, constraints), series, names);
 	const [describing, setDescribing] = useState(false);
 	const [titleProblem, setTitleProblem] = useState<string>();
 	const [outcome, setOutcome] = useState<Outcome>();
@@ -534,7 +563,8 @@ function SaveVersionDialogBody({
 		sources: readonly EntryKey[],
 		sent: Draft,
 		sentSeries: SeriesPatch | undefined,
-		parts: { draft: Draft | undefined; series: SeriesDraft | undefined },
+		parts: Parts,
+		sentConstraints: readonly { key: string; name: string }[],
 	) => {
 		const problem = problemOf(error);
 		if (problem === null || problem === undefined) {
@@ -542,7 +572,15 @@ function SaveVersionDialogBody({
 			return;
 		}
 		const show = (typeList: ComponentTypeSummaryPage | undefined) =>
-			showRefusal(problem, typeList, sources, sent, sentSeries, parts);
+			showRefusal(
+				problem,
+				typeList,
+				sources,
+				sent,
+				sentSeries,
+				parts,
+				sentConstraints,
+			);
 		// A location by type and name is read through the type list. Until it answers,
 		// the server's messages are shown, so the dialog is not held on it.
 		const listed = getListFrameworkComponentTypesQueryOptions(framework);
@@ -565,7 +603,8 @@ function SaveVersionDialogBody({
 		sources: readonly EntryKey[],
 		sent: Draft,
 		sentSeries: SeriesPatch | undefined,
-		parts: { draft: Draft | undefined; series: SeriesDraft | undefined },
+		parts: Parts,
+		sentConstraints: readonly { key: string; name: string }[],
 	) => {
 		const tokens = new Map(
 			(typeList?.items ?? []).map((each) => [
@@ -580,6 +619,7 @@ function SaveVersionDialogBody({
 			tokens,
 			sentSeries,
 			parts.series,
+			sentConstraints,
 		);
 		// Go to cell opens the Components route, which cannot load without the type list.
 		if (typeList === undefined) {
@@ -628,8 +668,13 @@ function SaveVersionDialogBody({
 		return settle();
 	};
 
-	const clearDraft = async (sentRecord: DraftRecord, wrote: boolean) => {
-		if ((await clearSaved(project, name, sentRecord)) !== "refused") return;
+	const clearDraft = async (
+		sentRecord: DraftRecord,
+		life: string | undefined,
+		wrote: boolean,
+	) => {
+		if ((await clearSaved(project, name, sentRecord, life)) !== "refused")
+			return;
 		toast.add({
 			title: t`The draft was not cleared.`,
 			description: wrote
@@ -672,17 +717,23 @@ function SaveVersionDialogBody({
 			return settle();
 		}
 		const settled = readDraftRecord(project, name);
+		const life = draftLife(project, name);
 		if (settled === undefined) {
 			settle();
 			if (toSolve) return nothingToSave(record.baseVersion);
 			onDone();
 			return undefined;
 		}
-		const parts = {
+		const parts: Parts = {
 			draft: componentPart(settled),
 			series: seriesPart(settled),
+			constraints: constraintPart(settled),
 		};
-		if (parts.draft === undefined && parts.series === undefined) {
+		if (
+			parts.draft === undefined &&
+			parts.series === undefined &&
+			parts.constraints === undefined
+		) {
 			settle();
 			if (toSolve) return nothingToSave(settled.baseVersion);
 			onDone();
@@ -706,7 +757,12 @@ function SaveVersionDialogBody({
 			sent,
 			(
 				form.state.values.title ??
-				suggestTitle(i18n, parts.draft, parts.series, names)
+				suggestTitle(
+					i18n,
+					withConstraints(parts.draft, parts.constraints),
+					parts.series,
+					names,
+				)
 			).trim(),
 			form.state.values.description,
 		);
@@ -726,6 +782,26 @@ function SaveVersionDialogBody({
 		const unchecked = () =>
 			fail([t`Could not check the latest version. Your draft is kept.`]);
 		if (!restsOn(settled, settled.baseVersion)) return refusedStale();
+		// The list the draft leaves is built on the constraints the base holds, read afresh.
+		// A refusal at a constraint the batch leaves as saved is mapped by the base's list.
+		let sentConstraints: { key: string; name: string }[] = (
+			network.data?.constraints ?? []
+		).map(({ name: each }) => ({ key: each, name: each }));
+		if (parts.constraints !== undefined) {
+			const latest = await queryClient
+				.fetchQuery({
+					...getGetNetworkQueryOptions(project, name),
+					staleTime: 0,
+				})
+				.catch(() => undefined);
+			if (latest === undefined) return unchecked();
+			if (latest.version_id !== settled.baseVersion) return refusedStale();
+			const held = latest.constraints ?? [];
+			batch.constraints = constraintsAfter(parts.constraints, held);
+			sentConstraints = constraintRows(parts.constraints, held)
+				.filter((row) => row.status !== "deleted")
+				.map((row) => ({ key: tickId(row), name: String(row.body.name) }));
+		}
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
 		let sentSeries: SeriesPatch | undefined;
@@ -761,13 +837,13 @@ function SaveVersionDialogBody({
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
 			setTitleProblem(undefined);
-			await clearDraft(settled, false);
+			await clearDraft(settled, life, false);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			toast.add({ title: t`Nothing changed.`, type: "success" });
 			return saved.current;
 		};
 		const write: Write | undefined =
-			batch.operations.length > 0
+			batch.operations.length > 0 || batch.constraints !== undefined
 				? { route: "batch", batch, series: patch }
 				: patch === undefined
 					? undefined
@@ -790,7 +866,7 @@ function SaveVersionDialogBody({
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			// What is left of the draft stays on its base, to be re-applied.
-			await clearDraft(settled, true);
+			await clearDraft(settled, life, true);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			// Not awaited: it waits on every active query under the network, and the
 			// draft is already cleared.
@@ -850,7 +926,16 @@ function SaveVersionDialogBody({
 			// read at this version.
 			queryClient.setQueryData<Network>(
 				getGetNetworkQueryKey(project, name),
-				(was) => was && { ...was, version_id: written.version_id },
+				(was) =>
+					was && {
+						...was,
+						version_id: written.version_id,
+						// The list the version holds, so no constraint of the last one is edited
+						// against it while the network is read again.
+						...(batch.constraints !== undefined && {
+							constraints: batch.constraints,
+						}),
+					},
 			);
 			return saved.current;
 		} catch (error) {
@@ -865,7 +950,7 @@ function SaveVersionDialogBody({
 				if (moved === undefined) return unchecked();
 				if (moved) return refusedStale();
 			}
-			refuse(error, sources, sent, sentSeries, parts);
+			refuse(error, sources, sent, sentSeries, parts, sentConstraints);
 			return undefined;
 		} finally {
 			settle();
@@ -921,7 +1006,8 @@ function SaveVersionDialogBody({
 	const unchangedSinceRefusal =
 		outcome?.kind === "refused" &&
 		outcome.draft === draft &&
-		outcome.series === series;
+		outcome.series === series &&
+		outcome.constraints === constraints;
 	const blank = title.trim() === "";
 	const untitled = blank && record !== undefined && landed === undefined;
 	const cannotSave =
@@ -1225,7 +1311,7 @@ function CellList({
 						</span>
 						<span className="min-w-0 flex-1">
 							<span className="block truncate text-foreground text-sm">
-								{refusal.entry.name}
+								{refusal.shownName ?? refusal.entry.name}
 							</span>
 							<span className="block text-destructive text-xs">
 								{refusal.field === undefined || !withField

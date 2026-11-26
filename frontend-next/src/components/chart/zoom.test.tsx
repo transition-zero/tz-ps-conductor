@@ -150,7 +150,7 @@ test("the readout shows the hovered snapshot of a zoomed chart", () => {
 
 	// Assert
 	const readout = screen.getByRole("status");
-	expect(within(readout).getByText("2011-01-01 11:00")).toBeTruthy();
+	expect(within(readout).getByText("1 Jan 2011, 11:00")).toBeTruthy();
 	expect(within(readout).getByText("1,011")).toBeTruthy();
 });
 
@@ -405,17 +405,6 @@ test("the plot lets a touch scroll the page up and down", () => {
 	expect(layer?.className).not.toContain("touch-none");
 });
 
-test("a zoomed chart has no accessibility violations", async () => {
-	// Arrange
-	const { container } = renderChart();
-
-	// Act
-	drag(2, 12);
-
-	// Assert
-	expect((await axe.run(container)).violations).toEqual([]);
-});
-
 test("a second pointer does not take over a press", () => {
 	// Arrange
 	renderChart();
@@ -488,4 +477,15 @@ test("a drag straight down a daily column does not zoom to its day", () => {
 	// Assert
 	expect(onWindowChange).not.toHaveBeenCalled();
 	expect(columns()).toBe(3);
+});
+
+test("a zoomed chart has no accessibility violations", async () => {
+	// Arrange
+	const { container } = renderChart();
+
+	// Act
+	drag(2, 12);
+
+	// Assert
+	expect((await axe.run(container)).violations).toEqual([]);
 });

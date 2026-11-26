@@ -63,6 +63,7 @@ import type {
 
 import type {
   ConstraintCheck,
+  ConstraintCheckRequest,
   DerivedValueCheck,
   DerivedValueResults,
   ExpressionPreview,
@@ -279,8 +280,8 @@ export const getWriteNetworkDerivedValuesMockHandler = (overrideResponse?: Netwo
   }, options)
 }
 
-export const getCheckNetworkConstraintsMockHandler = (overrideResponse?: ConstraintCheck | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }, NetworkConstraints>>[0]) => Promise<ConstraintCheck> | ConstraintCheck), options?: RequestHandlerOptions) => {
-  return http.post<{ project: string; name: string }, NetworkConstraints>('*/projects/:project/networks/:name/constraints\\:check', async (info: Parameters<HttpResponseResolver<{ project: string; name: string }, NetworkConstraints>>[0]) => {
+export const getCheckNetworkConstraintsMockHandler = (overrideResponse?: ConstraintCheck | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }, ConstraintCheckRequest>>[0]) => Promise<ConstraintCheck> | ConstraintCheck), options?: RequestHandlerOptions) => {
+  return http.post<{ project: string; name: string }, ConstraintCheckRequest>('*/projects/:project/networks/:name/constraints\\:check', async (info: Parameters<HttpResponseResolver<{ project: string; name: string }, ConstraintCheckRequest>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined

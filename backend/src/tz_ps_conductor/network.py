@@ -40,6 +40,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    ConstraintCheck,
     CustomConstraint,
     DerivedValue,
     Framework,
@@ -111,6 +112,7 @@ from tz_ps_conductor.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
+    build_constraint_check,
     has_result_reference,
     remove_refused_constraints,
     validate_constraints,
@@ -374,7 +376,7 @@ class Network:
         """Dump this Network model into a dictionary."""
         return self._model.model_dump()
 
-    def validate(self) -> None:
+    def validate(self, *, constraints: bool = True) -> None:
         """Raise InvalidNetworkValuesError listing every problem, or return if there is none.
 
         Checks that each required reference names a component the network holds, that
@@ -386,13 +388,20 @@ class Network:
 
         Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
         custom constraints, raising InvalidConstraintsError, or
-        ConstraintsNotSupportedError for a framework that takes none, and then the derived
-        values, raising InvalidDerivedValuesError.
+        ConstraintsNotSupportedError for a framework that takes none, unless ``constraints``
+        is False, and then the derived values, raising InvalidDerivedValuesError.
         """
         self._model.validate_values()
         self._model.validate_snapshot_weightings()
-        validate_constraints(self._model)
+        if constraints:
+            validate_constraints(self._model)
         validate_derived_values(self._model)
+
+    def build_constraint_check(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
+        """Check ``constraints`` against this network as it stands, as a save would, warnings
+        included, and write nothing. No series is read. Raises ConstraintsNotSupportedError
+        for a framework that takes none."""
+        return build_constraint_check(self._model, constraints)
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None

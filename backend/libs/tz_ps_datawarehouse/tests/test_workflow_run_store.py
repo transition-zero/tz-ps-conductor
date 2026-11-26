@@ -6,16 +6,21 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import (
+    SavedProjectSpan,
+    SavedStepOutputFilter,
     WorkflowRunAlreadyExistsError,
     WorkflowRunFilter,
     WorkflowRunNotFoundError,
     WorkflowRunStore,
 )
 from tz_ps_models import (
+    NetworkRef,
     NulCharacterError,
     RecordResult,
+    SavedStepOutput,
     StepRecord,
     StepStatus,
+    VersionId,
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
@@ -714,3 +719,128 @@ def test_the_end_of_a_run_leaves_a_later_use_that_a_read_already_wrote(
     store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
 
     assert store.get(_RUN).outputs_used_at == later
+
+
+def _build_save(step_key: str, name: str, run_id: str = _RUN) -> SavedStepOutput:
+    return SavedStepOutput(
+        workflow_run_id=run_id,
+        step_key=step_key,
+        project="Demo",
+        workflow_name="grid-price-sweep",
+        network=NetworkRef(project="Demo", name=name, version_id=VersionId("3f2c")),
+        saved_at=_STARTED,
+    )
+
+
+def test_a_recorded_save_reads_back_with_its_run_its_step_and_its_version(
+    store: WorkflowRunStore,
+) -> None:
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+
+    store.record_saved_step_output(saved)
+
+    assert store.list_saved_step_outputs(SavedStepOutputFilter(workflow_run_id=_RUN)) == [saved]
+
+
+def test_one_save_written_twice_is_one_row(store: WorkflowRunStore) -> None:
+    """A replay of the ``save`` step, or a second ``save_step_output`` of one output to one
+    name, writes the row again."""
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(saved)
+
+    store.record_saved_step_output(saved.model_copy(update={"saved_at": _ENDED}))
+
+    assert store.list_saved_step_outputs() == [saved]
+
+
+def test_a_save_that_answers_another_version_moves_the_row_to_it(
+    store: WorkflowRunStore,
+) -> None:
+    """The warehouse answers a new version for one output and one name after a delete and a
+    second save, and on a NON_VERSIONED warehouse, and the list must answer the live one."""
+    # Arrange
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(saved)
+    again = saved.model_copy(
+        update={
+            "network": saved.network.model_copy(update={"version_id": VersionId("9d1b")}),
+            "saved_at": _ENDED,
+        }
+    )
+
+    # Act
+    store.record_saved_step_output(again)
+
+    # Assert
+    assert store.list_saved_step_outputs() == [again]
+
+
+def test_a_save_is_listed_only_under_the_project_of_its_own_run(
+    store: WorkflowRunStore,
+) -> None:
+    """Two projects can run a workflow of one name, and each project's list answers its own
+    saves alone."""
+    # Arrange
+    _end_run(store)
+    _end_run(store, "run-elsewhere")
+    here = _build_save("solve", "data-centre-160")
+    elsewhere = _build_save("solve", "data-centre-160", run_id="run-elsewhere").model_copy(
+        update={"project": "Other"}
+    )
+    store.record_saved_step_output(here)
+    store.record_saved_step_output(elsewhere)
+
+    # Act
+    listed = [
+        store.list_saved_step_outputs(
+            SavedStepOutputFilter(project=project, workflow_name="grid-price-sweep")
+        )
+        for project in ("Demo", "Other")
+    ]
+
+    # Assert
+    assert listed == [[here], [elsewhere]]
+
+
+def test_a_span_keeps_the_saves_of_its_project_inside_its_window(
+    store: WorkflowRunStore,
+) -> None:
+    """A project that took its name in a rename holds only the saves written after it: the
+    earlier ones belong to whatever project held that name then."""
+    # Arrange
+    _end_run(store)
+    early = _build_save("early", "data-centre-160")
+    late = _build_save("late", "data-centre-180").model_copy(update={"saved_at": _ENDED})
+    store.record_saved_step_output(early)
+    store.record_saved_step_output(late)
+
+    # Act
+    listed = store.list_saved_step_outputs(
+        SavedStepOutputFilter(spans=(SavedProjectSpan(project="Demo", saved_from=_ENDED),))
+    )
+
+    # Assert
+    assert listed == [late]
+
+
+def test_a_save_of_a_run_that_nobody_created_is_refused(store: WorkflowRunStore) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.record_saved_step_output(_build_save("solve", "data-centre-160"))
+
+
+def test_the_saves_of_one_workflow_leave_out_another_workflow(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    mine = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(mine)
+    store.record_saved_step_output(
+        mine.model_copy(update={"workflow_name": "another", "step_key": "solve"})
+    )
+
+    listed = store.list_saved_step_outputs(
+        SavedStepOutputFilter(project="Demo", workflow_name="grid-price-sweep")
+    )
+
+    assert listed == [mine]

@@ -1,26 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ReactNode } from "react";
 
-type Page = "projects" | "history" | "solve";
+type Page = "solve";
 
-export function Placeholder({
-	page,
-	title,
-}: {
-	page: Page;
-	title?: ReactNode;
-}) {
+export function Placeholder({ page }: { page: Page }) {
 	const { t } = useLingui();
 	const titles: Record<Page, string> = {
-		projects: t`Projects`,
-		history: t`History`,
 		solve: t`Solve`,
 	};
 	return (
 		<section className="flex flex-col gap-2 p-6">
-			<h1 className="font-heading text-2xl font-semibold">
-				{title ?? titles[page]}
-			</h1>
+			<h1 className="font-heading text-2xl font-semibold">{titles[page]}</h1>
 			<p className="text-foreground-secondary">{t`Coming soon`}</p>
 		</section>
 	);

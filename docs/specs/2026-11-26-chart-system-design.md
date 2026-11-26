@@ -14,7 +14,7 @@ A reusable chart system for `frontend-next/`, in `src/components/chart/`. It tak
 - **Time window:** the range shown, set by a drag across the plot (at least 6 snapshots), the overview strip, or From and To. Double-click or "Reset zoom" clears it.
 - **Resolution:** how values are grouped inside the window: as modelled, daily, weekly or monthly. Automatic picks the finest that fits the card's width.
 - **The overview strip** under the chart is a silhouette of the whole period with a window box and two handles.
-- **Facets:** one chart split into panels that share one legend, one y-axis range, one hover position with a readout on every panel, and one time window with one overview strip. A **Share y-axis** switch, on by default, lets each panel fit its own data instead. Panels arrange themselves by the card's own width: about 2 in a half-width card, 3 at full width, 4 in full view.
+- **Facets:** one chart split into panels that share one legend, one y-axis range, one hover position with a readout on every panel, and one time window with one overview strip. A **Share y-axis** switch, on by default, lets each panel fit its own data instead. Panels arrange themselves by the card's own width: one column in a narrow card, two from 512px, and never more than two.
 - **Limits:** a card draws at most 12 legend entries plus "Other", 12 panels (40 in full view), and no more points per entry than its plot is wide. Target: under 150 ms for a legend click or a zoom step at 12 panels × 12 entries.
 
 ### How it is built

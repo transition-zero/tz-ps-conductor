@@ -1274,8 +1274,8 @@ test("a window beyond the slice held draws, and tables, from the whole period wh
 
 	// Assert
 	const readout = chart.querySelector('[data-slot="chart-readout"]');
-	expect(readout).toHaveTextContent("2011-01-02");
-	expect(readout).not.toHaveTextContent("2011-01-01");
+	expect(readout).toHaveTextContent("2 Jan 2011");
+	expect(readout).not.toHaveTextContent("1 Jan 2011");
 	await waitFor(() =>
 		expect(
 			texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
@@ -1340,8 +1340,8 @@ test("a resize keeps the whole period's answer until the new one lands, so a pan
 
 	// Assert
 	const readout = chart.querySelector('[data-slot="chart-readout"]');
-	expect(readout).toHaveTextContent("2011-01-02");
-	expect(readout).not.toHaveTextContent("2011-01-01");
+	expect(readout).toHaveTextContent("2 Jan 2011");
+	expect(readout).not.toHaveTextContent("1 Jan 2011");
 	await waitFor(() =>
 		expect(
 			texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),

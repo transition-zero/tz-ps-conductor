@@ -9,8 +9,10 @@ from typing import Any, Final
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import Row
 from tz_ps_models import (
+    NetworkRef,
     RecordResult,
     RequiredStep,
+    SavedStepOutput,
     StepRecord,
     WorkflowRunRecord,
     WorkflowRunRequest,
@@ -64,6 +66,19 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         is_cancel_requested=row.is_cancel_requested,
         outputs_used_at=parse_timestamp(row.outputs_used_at),
         outputs_deleted_at=parse_timestamp(row.outputs_deleted_at),
+    )
+
+
+def build_saved_step_output(row: Row[Any]) -> SavedStepOutput:
+    return SavedStepOutput(
+        workflow_run_id=row.run_id,
+        step_key=row.step_key,
+        project=row.project,
+        workflow_name=row.workflow_name,
+        network=NetworkRef(
+            project=row.network_project, name=row.network_name, version_id=row.version_id
+        ),
+        saved_at=parse_time(row.saved_at),
     )
 
 
