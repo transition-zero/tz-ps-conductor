@@ -1,0 +1,47 @@
+import { t } from "@lingui/core/macro";
+import { moveDraft, moveProjectDrafts } from "@/features/drafts/store";
+import { toast } from "@/ui/toast";
+
+// After a rename the server accepted: a draft that cannot move stays under the old
+// name, and the person is told where it is.
+export async function moveDraftOnRename(
+	project: string,
+	from: string,
+	to: string,
+): Promise<void> {
+	const moved = await moveDraft(project, from, to);
+	if (moved === "kept") {
+		toast.add({
+			title: t`${to} already had a draft in this browser, so the draft made on ${from} was not moved.`,
+			type: "warning",
+		});
+	}
+	if (moved === "refused") {
+		toast.add({
+			title: t`This browser would not move your draft to ${to}.`,
+			description: t`It stays in this browser under the old name, ${from}.`,
+			type: "warning",
+		});
+	}
+}
+
+export async function moveProjectDraftsOnRename(
+	from: string,
+	to: string,
+): Promise<void> {
+	for (const { network, moved } of await moveProjectDrafts(from, to)) {
+		if (moved === "kept") {
+			toast.add({
+				title: t`${network} in ${to} already had a draft in this browser, so the draft made in ${from} was not moved.`,
+				type: "warning",
+			});
+		}
+		if (moved === "refused") {
+			toast.add({
+				title: t`This browser would not move your draft of ${network} to ${to}.`,
+				description: t`It stays in this browser under the old name, ${from}.`,
+				type: "warning",
+			});
+		}
+	}
+}

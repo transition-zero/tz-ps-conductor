@@ -281,10 +281,11 @@ class Network:
         return new_self
 
     def __eq__(self, other: object) -> bool:
-        if isinstance(other, Network):
-            return self._model == other._model
-        else:
-            return False
+        """NotImplemented, not False, for anything else: a sentinel such as the loop's
+        NO_VALUE answers the comparison only when both sides decline it."""
+        if not isinstance(other, Network):
+            return NotImplemented
+        return self._model == other._model
 
     @classmethod
     def import_network(
