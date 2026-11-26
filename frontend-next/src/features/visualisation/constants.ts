@@ -21,8 +21,16 @@ const plain = (
 	expression: string,
 	name = expression.split(".").at(-1) ?? "",
 ) => ({
+	id: `attribute:${expression}`,
 	name,
 	expression,
+	unit: null,
+});
+
+const measure = (name: string, label: string) => ({
+	id: `measure:${name}(Generator)`,
+	name: label,
+	expression: `${name}(Generator)`,
 	unit: null,
 });
 
@@ -43,7 +51,7 @@ const PYPSA: readonly Preset[] = [
 		title: msg`Generation share by carrier`,
 		result: true,
 		componentType: "Generator",
-		value: { name: "Supply", expression: "supply(Generator)", unit: null },
+		value: measure("supply", "Supply"),
 		x: "carrier",
 		colour: null,
 		aggregate: "sum",
@@ -76,11 +84,7 @@ const PYPSA: readonly Preset[] = [
 		title: msg`Curtailment by carrier`,
 		result: true,
 		componentType: "Generator",
-		value: {
-			name: "Curtailment",
-			expression: "curtailment(Generator)",
-			unit: null,
-		},
+		value: measure("curtailment", "Curtailment"),
 		x: "carrier",
 		colour: null,
 		aggregate: "sum",
@@ -92,6 +96,7 @@ const PYPSA: readonly Preset[] = [
 		result: true,
 		componentType: "Generator",
 		value: {
+			id: "calculated:emissions",
 			name: "Emissions",
 			expression:
 				"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)",
@@ -108,6 +113,7 @@ const PYPSA: readonly Preset[] = [
 		result: true,
 		componentType: "Line",
 		value: {
+			id: "calculated:line-loading",
 			name: "Line loading",
 			expression:
 				"where(Line.s_nom_opt > 0, max(abs(Line.p0), over=time) / Line.s_nom_opt)",
@@ -123,7 +129,7 @@ const PYPSA: readonly Preset[] = [
 		title: msg`Investment cost by carrier`,
 		result: true,
 		componentType: "Generator",
-		value: { name: "Capex", expression: "capex(Generator)", unit: null },
+		value: measure("capex", "Capex"),
 		x: "carrier",
 		colour: null,
 		aggregate: "sum",
@@ -134,7 +140,7 @@ const PYPSA: readonly Preset[] = [
 		title: msg`Operating cost by carrier`,
 		result: true,
 		componentType: "Generator",
-		value: { name: "Opex", expression: "opex(Generator)", unit: null },
+		value: measure("opex", "Opex"),
 		x: "carrier",
 		colour: null,
 		aggregate: "sum",
@@ -224,6 +230,7 @@ const PYPSA: readonly Preset[] = [
 		result: false,
 		componentType: "StorageUnit",
 		value: {
+			id: "calculated:storage-energy",
 			name: "Energy capacity",
 			expression: "StorageUnit.p_nom * StorageUnit.max_hours",
 			unit: "MWh",

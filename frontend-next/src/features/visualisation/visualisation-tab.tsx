@@ -235,14 +235,6 @@ function VisualisationTabCharts({
 		catalogue.descriptions,
 		catalogue.measures.map((measure) => measure.name),
 	);
-	const typeOf = (componentType: string) => {
-		const summary = summaries.data?.items.find(
-			(each) => each.component_type === componentType,
-		);
-		return (
-			summary && { token: summary.url_token, glyph: summary.display.glyph }
-		);
-	};
 	if (shown.length === 0) return empty;
 	const total = i18n.number(shown.length);
 	const said = (
@@ -311,7 +303,6 @@ function VisualisationTabCharts({
 									name={name}
 									network={network}
 									settings={settings}
-									componentType={typeOf(settings.componentType)}
 									carriers={looks}
 									catalogue={catalogue}
 									current={current}

@@ -19,7 +19,7 @@ import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
 // A Store's capacity is its energy capacity, in MWh, so it has no row of these.
-function isOffered(measure: string, componentType: string) {
+export function isOffered(measure: string, componentType: string) {
 	return !(
 		componentType === "Store" &&
 		(measure === "optimal_capacity" || measure === "installed_capacity")
