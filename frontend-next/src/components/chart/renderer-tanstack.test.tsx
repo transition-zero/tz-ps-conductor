@@ -5,7 +5,6 @@ import {
 	ChartPanel,
 	type ChartPanelProps,
 	type ChartType,
-	entryColours,
 } from "@/components/chart";
 import { renderWithQuery as render, screen } from "@/test/render";
 
@@ -627,16 +626,20 @@ test.each([
 	expect(tickTexts(container)).toContain(printed);
 });
 
-test("one entry takes the accent and Other the faint colour", () => {
+test("a bar's value label stays inside the panel", () => {
 	// Act
-	const single = entryColours(1);
-	const withOther = entryColours(14, true);
+	const { container } = renderPanel({
+		type: "bar",
+		positions: { kind: "groups", names: ["A", "B"] },
+		entries: [{ ...WIND, values: [9_950_000, 100], negative: [0, 0] }],
+	});
 
 	// Assert
-	expect(single).toEqual(["var(--brand)"]);
-	expect(withOther.slice(0, 2)).toEqual(["var(--chart-1)", "var(--chart-2)"]);
-	expect(withOther[12]).toBe("var(--chart-1)");
-	expect(withOther[13]).toBe("var(--foreground-faint)");
+	const label = [...plot(container).querySelectorAll("text")].find(
+		(text) => text.textContent === "9,950,000",
+	);
+	// "9,950,000" printed at 11px is about 60px wide, drawn rightward from its anchor.
+	expect(Number(label?.getAttribute("x")) + 60).toBeLessThanOrEqual(600);
 });
 
 test.each([

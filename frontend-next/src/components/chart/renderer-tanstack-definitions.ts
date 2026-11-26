@@ -36,7 +36,7 @@ const MARGIN = { left: 48, right: 12, top: 24, bottom: 30 };
 // measured to fit it.
 const POINT_MARGIN = { left: 48, top: 24, bottom: 30 };
 // shortcut: a bar's value label is taken as this many pixels per character at 11px,
-// to leave room for one below zero; measure the text if a label still overlaps.
+// to leave room for it on either side; measure the text if a label still overlaps.
 const LABEL_GLYPH_WIDTH = 6.6;
 const LABEL_GAP = 6;
 const TICK_PADDING = 4;
@@ -204,14 +204,15 @@ export function barDefinition(input: PanelInput) {
 		return { position, total, end: end ?? 0 };
 	});
 	const extent = extentOf([...above, ...below]);
-	// A label below zero prints left of its bar, where the group names are.
-	const widest = Math.max(
-		0,
-		...totals
-			.filter((row) => row.total < 0)
-			.map((row) => input.formatValue(row.total).length),
-	);
-	const room = widest > 0 ? widest * LABEL_GLYPH_WIDTH + LABEL_GAP : 0;
+	const room = (below: boolean) => {
+		const widest = Math.max(
+			0,
+			...totals
+				.filter((row) => row.total < 0 === below)
+				.map((row) => input.formatValue(row.total).length),
+		);
+		return widest > 0 ? widest * LABEL_GLYPH_WIDTH + LABEL_GAP : 0;
+	};
 	return defineChart({
 		marks: [
 			barX(rows, {
@@ -235,10 +236,11 @@ export function barDefinition(input: PanelInput) {
 			x: valueAxis(input, extent, input.unit ?? undefined),
 			y: {
 				scale: scaleBand<number>().domain(positionsOf(input)).padding(0.25),
-				axis: positionAxis(input, TICK_PADDING + room),
+				// A label below zero prints left of its bar, where the group names are.
+				axis: positionAxis(input, TICK_PADDING + room(true)),
 			},
 		},
-		margin: { top: MARGIN.top },
+		margin: { top: MARGIN.top, right: Math.max(MARGIN.right, room(false)) },
 	});
 }
 
