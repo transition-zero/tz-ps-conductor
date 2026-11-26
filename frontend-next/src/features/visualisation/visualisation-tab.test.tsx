@@ -2740,13 +2740,42 @@ test("a card under 420px wide moves Show data and Full view into its menu, and i
 		),
 	).toBeVisible();
 	await user.keyboard("{Escape}");
-	await user.hover(
-		chart.querySelector("header [data-slot=tooltip-trigger]") as Element,
-	);
+	const glyph = within(chart).getByRole("img", {
+		name: "Generators · 1,423",
+	});
+	act(() => glyph.focus());
 	await waitFor(() =>
 		expect(
 			document.querySelector("[data-slot=tooltip-content]"),
 		).toHaveTextContent("Generators · 1,423"),
+	);
+	expect(within(chart).queryByText("Generators")).toBeNull();
+});
+
+test("Full view opened from a narrow card's menu gives the focus back to the menu button", async () => {
+	// Arrange
+	cardWidth = 400;
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+
+	// Act
+	await user.click(
+		within(await cardMenu("Installed capacity by carrier")).getByRole(
+			"menuitem",
+			{ name: "Full view" },
+		),
+	);
+	await screen.findByRole("button", { name: "Exit full view" });
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", {
+				name: "Installed capacity by carrier actions",
+			}),
+		).toHaveFocus(),
 	);
 });
 

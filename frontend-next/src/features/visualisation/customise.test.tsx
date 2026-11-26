@@ -2502,6 +2502,48 @@ test("Apply stays off in a new formula until something is written", async () => 
 	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
 });
 
+test("Back from Edit formula returns the focus to Edit formula", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Back to Customise" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(drawer).getByRole("button", { name: "Edit formula" }),
+		).toHaveFocus(),
+	);
+});
+
+test("closing Customise drops an unapplied formula, so it opens on the form again", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(drawer).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 3",
+	);
+
+	// Act
+	await userEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+	const reopened = await customise("Installed capacity by carrier");
+
+	// Assert
+	expect(
+		within(reopened).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	expect(within(reopened).getByLabelText("Value")).toBeTruthy();
+});
+
 test("the formula view's footer holds Cancel and Apply alone", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });

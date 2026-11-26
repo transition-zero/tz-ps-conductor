@@ -244,10 +244,15 @@ function CustomiseDrawer({
 }) {
 	const { t } = useLingui();
 	const customised = isCustomised(props.settings);
+	// Each open starts a fresh form: the last one stays mounted while the drawer slides out.
+	const [opens, setOpens] = useState(0);
 	return (
 		<Drawer
 			open={open}
-			onOpenChange={onOpenChange}
+			onOpenChange={(next) => {
+				if (next) setOpens((count) => count + 1);
+				onOpenChange(next);
+			}}
 			swipeDirection="right"
 			modal={false}
 		>
@@ -268,7 +273,7 @@ function CustomiseDrawer({
 					{customised && (
 						<span
 							aria-hidden
-							className="size-1.5 rounded-full bg-primary @max-[40rem]:absolute @max-[40rem]:end-0.5 @max-[40rem]:top-0.5 @max-[40rem]:ring-2 @max-[40rem]:ring-card"
+							className="size-1.5 rounded-full bg-primary @max-[640px]:absolute @max-[640px]:end-0.5 @max-[640px]:top-0.5 @max-[640px]:ring-2 @max-[640px]:ring-card"
 						/>
 					)}
 				</TooltipTrigger>
@@ -277,7 +282,7 @@ function CustomiseDrawer({
 				</TooltipContent>
 			</Tooltip>
 			<DrawerContent>
-				<CustomiseOptions {...props} />
+				<CustomiseOptions key={opens} {...props} />
 			</DrawerContent>
 		</Drawer>
 	);
@@ -303,12 +308,11 @@ function CustomiseOptions({
 }: CustomiseOptionsProps) {
 	const { t, i18n } = useLingui();
 	const id = useId();
-	// The formula being written or read, open under the Value list.
 	const [writing, setWriting] = useState<string>();
 	// Each open starts a fresh draft, even a second Write a formula… in a row.
 	const [session, setSession] = useState(0);
-	// Closing the formula unmounts the focused box, so the control that opened it takes the
-	// focus back: Edit formula, or the Value list for Write a formula…, whose button is gone.
+	// Leaving the formula unmounts the focused box, so focus goes back to what opened it:
+	// Edit formula, or the Value list for Write a formula… and for Apply.
 	const opener = useRef(`${id}-value`);
 	const openFormula = (expression: string, from: string) => {
 		opener.current = from;
@@ -327,10 +331,11 @@ function CustomiseOptions({
 		document.getElementById(opener.current)?.focus();
 	}, [writing]);
 	// Apply tints the Value row for a moment, to show where the formula landed.
-	const [applied, setApplied] = useState(false);
+	// A count, so a second Apply inside the tint restarts it.
+	const [applied, setApplied] = useState(0);
 	useEffect(() => {
-		if (!applied) return;
-		const timer = setTimeout(() => setApplied(false), APPLIED_TINT);
+		if (applied === 0) return;
+		const timer = setTimeout(() => setApplied(0), APPLIED_TINT);
 		return () => clearTimeout(timer);
 	}, [applied]);
 	const groupLabels = useGroupLabels();
@@ -426,7 +431,7 @@ function CustomiseOptions({
 						opener.current = `${id}-value`;
 						closeFormula();
 						if (expression !== writing) onApplyFormula(expression);
-						setApplied(true);
+						setApplied((count) => count + 1);
 					})
 				}
 				onClose={closeFormula}
@@ -475,7 +480,7 @@ function CustomiseOptions({
 						label={t`Value`}
 						className={cn(
 							"-mx-2 -my-1.5 rounded-lg px-2 py-1.5 transition-colors duration-300",
-							applied && "bg-brand-soft",
+							applied > 0 && "bg-brand-soft",
 						)}
 					>
 						<CustomiseValue

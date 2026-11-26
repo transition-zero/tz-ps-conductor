@@ -88,10 +88,8 @@ const FULL_PANEL_HEIGHT = 240;
 // shortcut: room under a full view's plot for its header, legend, overview strip and
 // caption, fixed; measure the chart's own parts if a wrapped legend pushes the strip off.
 const FULL_CHROME = 230;
-// Screen readers keep the component's name and count where a narrow card hides them.
-const NARROW_HIDDEN = "@max-[26.25rem]:sr-only";
 // What a narrow card moves into its menu.
-const MOVED = "@max-[26.25rem]:hidden";
+const MOVED = "@max-[420px]:hidden";
 
 // The series an answer to the query can hold: each limited key's groups, Other
 // included, and each sign apart when split.
@@ -444,6 +442,10 @@ export function ChartCard({
 		<ComponentGlyph glyph={componentType.display.glyph} />
 	);
 	const dataDisabled = settings.value === null || noSnapshots;
+	const typeCount =
+		count === undefined || count === null
+			? typeName
+			: `${typeName} · ${i18n.number(count)}`;
 	return (
 		<section
 			ref={ref}
@@ -456,43 +458,35 @@ export function ChartCard({
 				{several ? (
 					<span className="shrink-0 font-medium">{t`Several types`}</span>
 				) : (
-					componentType && (
+					componentType &&
+					(narrow ? (
+						<Tooltip>
+							<TooltipTrigger
+								role="img"
+								aria-label={typeCount}
+								tabIndex={0}
+								render={
+									<span className="flex shrink-0 rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
+								}
+							>
+								{glyph}
+							</TooltipTrigger>
+							<TooltipContent>{typeCount}</TooltipContent>
+						</Tooltip>
+					) : (
 						<>
-							{narrow ? (
-								<Tooltip>
-									<TooltipTrigger render={<span className="flex shrink-0" />}>
-										{glyph}
-									</TooltipTrigger>
-									<TooltipContent>
-										{count === undefined
-											? typeName
-											: `${typeName} · ${i18n.number(count)}`}
-									</TooltipContent>
-								</Tooltip>
-							) : (
-								glyph
-							)}
-							<span className={cn("shrink-0 font-medium", NARROW_HIDDEN)}>
-								{typeName}
-							</span>
+							{glyph}
+							<span className="shrink-0 font-medium">{typeName}</span>
 							{count !== undefined && (
-								<span
-									className={cn(
-										"shrink-0 text-muted-foreground tabular-nums",
-										NARROW_HIDDEN,
-									)}
-								>
+								<span className="shrink-0 text-muted-foreground tabular-nums">
 									{i18n.number(count)}
 								</span>
 							)}
 						</>
-					)
+					))
 				)}
-				{(several || componentType) && (
-					<span
-						aria-hidden
-						className={cn("text-muted-foreground", !several && NARROW_HIDDEN)}
-					>
+				{(several || (componentType && !narrow)) && (
+					<span aria-hidden className="text-muted-foreground">
 						/
 					</span>
 				)}
@@ -506,7 +500,7 @@ export function ChartCard({
 				{settings.preset === null && settings.value === null && (
 					<Badge variant="secondary">{t`New`}</Badge>
 				)}
-				<div className="ms-auto flex shrink-0 items-center gap-3 @max-[40rem]:gap-1">
+				<div className="ms-auto flex shrink-0 items-center gap-3 @max-[640px]:gap-1">
 					<Customise
 						settings={settings}
 						catalogue={catalogue}
@@ -558,6 +552,14 @@ export function ChartCard({
 							open={fullView}
 							onOpenChange={setFullView}
 							className={menu && MOVED}
+							// Opened from the menu, the hidden trigger cannot take the focus back.
+							finalFocus={() =>
+								(narrow &&
+									card?.querySelector<HTMLElement>(
+										"[data-slot=dropdown-menu-trigger]",
+									)) ||
+								true
+							}
 							type={several ? t`Several types` : typeName}
 						/>
 					)}
@@ -684,12 +686,14 @@ function ChartCardFullView({
 	open,
 	onOpenChange,
 	className,
+	finalFocus,
 	...props
 }: Omit<ChartCardProps, "fullHeight" | "handle" | "defaultOpen" | "menu"> & {
 	type?: string;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	className?: string;
+	finalFocus?: () => HTMLElement | null | true;
 }) {
 	const { t, i18n } = useLingui();
 	const readOnly = useReadOnlyVersion();
@@ -720,6 +724,7 @@ function ChartCardFullView({
 			</DialogTrigger>
 			<DialogContent
 				showCloseButton={false}
+				finalFocus={finalFocus}
 				className="@container fixed inset-0 flex max-w-none flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none sm:max-w-none"
 			>
 				<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 px-3 py-1.5">
