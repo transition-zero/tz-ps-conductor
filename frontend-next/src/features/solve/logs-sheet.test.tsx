@@ -151,12 +151,12 @@ test("the sheet names the network, the version the run solved and the run's stat
 	expect(within(sheet).getByPlaceholderText("Search logs")).toBeVisible();
 });
 
-test("Wrap is on at first, offered as Turn off wrap, and reads Wrap lines once off", async () => {
+test("Wrap lines is on at first and turns off, keeping its name while it is pressed or not", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
 	await userEvent.click(await pill());
 	const sheet = await screen.findByRole("region", { name: "Solver logs" });
-	const wrap = within(sheet).getByRole("button", { name: "Turn off wrap" });
+	const wrap = within(sheet).getByRole("button", { name: "Wrap lines" });
 	expect(wrap).toHaveAttribute("aria-pressed", "true");
 
 	// Act

@@ -231,7 +231,7 @@ export function SolverLog({
 					</InputGroup>
 					{sheet ? (
 						<TooltipButton
-							label={wrap ? t`Turn off wrap` : t`Wrap lines`}
+							label={t`Wrap lines`}
 							variant="ghost"
 							size="icon"
 							aria-pressed={wrap}

@@ -6314,10 +6314,6 @@ msgstr "Try again."
 msgid "Try another file"
 msgstr "Try another file"
 
-#: src/features/solve/solver-log.tsx
-msgid "Turn off wrap"
-msgstr "Turn off wrap"
-
 #: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
 msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
