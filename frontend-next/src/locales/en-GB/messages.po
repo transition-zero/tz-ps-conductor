@@ -237,6 +237,11 @@ msgstr "{0} avg"
 msgid "{0} changed"
 msgstr "{0} changed"
 
+#. placeholder {0}: settings.x
+#: src/features/visualisation/chart-card.tsx
+msgid "{0} groups"
+msgstr "{0} groups"
+
 #. placeholder {0}: number(mva / 1000, 1)
 #: src/features/map/map-tooltip.tsx
 msgid "{0} GVA"
@@ -1315,6 +1320,10 @@ msgstr "Aggregation"
 #: src/features/networks/constraints-card.tsx
 msgid "All {0}"
 msgstr "All {0}"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "All {total} {noun}, by {by}"
+msgstr "All {total} {noun}, by {by}"
 
 #: src/features/networks/network-facts.tsx
 msgid "All components"
@@ -2512,6 +2521,7 @@ msgstr "Electrical"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
+#: src/features/visualisation/constants.ts
 msgid "Emissions"
 msgstr "Emissions"
 
@@ -2542,6 +2552,10 @@ msgstr "Ends with"
 #: src/features/map/map-tooltip.tsx
 msgid "Energy"
 msgstr "Energy"
+
+#: src/features/visualisation/constants.ts
+msgid "Energy capacity"
+msgstr "Energy capacity"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter 1, 5, 10, 15, 20 or 30 minutes."
@@ -4735,20 +4749,21 @@ msgid "Show advanced types"
 msgstr "Show advanced types"
 
 #: src/components/chart/legend.tsx
-#: src/features/visualisation/chart-card.tsx
 msgid "Show all"
 msgstr "Show all"
 
-#. placeholder {0}: i18n.number(along.total)
 #. placeholder {0}: i18n.number(carriers.length)
 #: src/features/map/map-legend.tsx
-#: src/features/visualisation/chart-card.tsx
 msgid "Show all {0}"
 msgstr "Show all {0}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Show all {label} columns"
 msgstr "Show all {label} columns"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Show all {total}"
+msgstr "Show all {total}"
 
 #: src/features/networks/network-facts.tsx
 msgid "Show all types"
@@ -4794,6 +4809,10 @@ msgstr "Show on the map"
 #: src/features/map/map-table.tsx
 msgid "Show table"
 msgstr "Show table"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Show the top {top}"
+msgstr "Show the top {top}"
 
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"
@@ -5492,6 +5511,10 @@ msgstr "Toggle attribution"
 #: src/features/visualisation/chart-data.tsx
 msgid "Too much data"
 msgstr "Too much data"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Top {top} of {total} {noun}, by {by}"
+msgstr "Top {top} of {total} {noun}, by {by}"
 
 #: src/components/chart/readout.tsx
 msgid "Total"

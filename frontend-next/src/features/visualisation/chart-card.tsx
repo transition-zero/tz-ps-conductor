@@ -45,6 +45,7 @@ import {
 	captionOf,
 	chartView,
 	limitTexts,
+	nameOf,
 	titleOf,
 	typesRead,
 	valueQuery,
@@ -329,33 +330,64 @@ export function ChartCard({
 	const count =
 		componentType && network.component_counts?.[componentType.url_token];
 	const along = overTime ? undefined : chart?.keys[0];
-	const xLimit = (choice: "all" | "other") =>
-		updateChart(network, id, {
-			xLimit: settings.xLimit === choice ? "largest" : choice,
-		});
-	// A failed Show all keeps its way back to the largest groups.
-	const limits = settings.x !== "time" &&
+	const setLimit = (xLimit: ChartSettings["xLimit"]) =>
+		updateChart(network, id, { xLimit });
+	// What the x axis lays out, in the design's words: "lines" for each component, or
+	// the type a grouping names.
+	const groupType = catalogue.descriptions
+		.flatMap(({ fields }) => fields)
+		.find(({ name }) => name === settings.x)?.references?.component_types?.[0];
+	const named =
+		settings.x === "component"
+			? componentType
+			: catalogue.types.find(
+					({ component_type }) => component_type === groupType,
+				);
+	const noun = named
+		? typeLabel(named.url_token).toLocaleLowerCase()
+		: t`${settings.x} groups`;
+	const ranked = settings.value ? nameOf(i18n, settings.value) : "";
+	const by =
+		ranked.length > 1 && ranked[1] === ranked[1]?.toLocaleUpperCase()
+			? ranked
+			: ranked.charAt(0).toLocaleLowerCase() + ranked.slice(1);
+	const limited =
+		settings.x !== "time" &&
 		settings.x !== "" &&
-		((along?.total ?? 0) > X_LIMIT || settings.xLimit !== "largest") && (
-			<div className="flex gap-1 text-muted-foreground text-xs">
-				<Button
-					variant="ghost"
-					size="xs"
-					aria-pressed={settings.xLimit === "all"}
-					onClick={() => xLimit("all")}
-				>
-					{along ? t`Show all ${i18n.number(along.total)}` : t`Show all`}
-				</Button>
-				<Button
-					variant="ghost"
-					size="xs"
-					aria-pressed={settings.xLimit === "other"}
-					onClick={() => xLimit("other")}
-				>
-					{t`Others as one bar`}
-				</Button>
-			</div>
-		);
+		((along?.total ?? 0) > X_LIMIT || settings.xLimit !== "largest");
+	const total = along && i18n.number(along.total);
+	const top = i18n.number(X_LIMIT);
+	// A failed Show all keeps its way back to the largest groups.
+	const limits = limited && (
+		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
+			{along && (
+				<span>
+					{settings.xLimit === "all"
+						? t`All ${total} ${noun}, by ${by}`
+						: t`Top ${top} of ${total} ${noun}, by ${by}`}
+				</span>
+			)}
+			{settings.xLimit === "all" || !along ? (
+				<ChartCardLimit onClick={() => setLimit("largest")}>
+					{t`Show the top ${top}`}
+				</ChartCardLimit>
+			) : (
+				<>
+					<ChartCardLimit pressed={false} onClick={() => setLimit("all")}>
+						{t`Show all ${total}`}
+					</ChartCardLimit>
+					<ChartCardLimit
+						pressed={settings.xLimit === "other"}
+						onClick={() =>
+							setLimit(settings.xLimit === "other" ? "largest" : "other")
+						}
+					>
+						{t`Others as one bar`}
+					</ChartCardLimit>
+				</>
+			)}
+		</div>
+	);
 	return (
 		<section
 			ref={cardRef}
@@ -397,7 +429,7 @@ export function ChartCard({
 						settings={settings}
 						catalogue={catalogue}
 						network={network}
-						window={asked}
+						window={shown}
 						answer={answered}
 						onChange={(change) => {
 							startOver();
@@ -462,10 +494,13 @@ export function ChartCard({
 				{chart && state}
 				{chart ? (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
-						{limitTexts(i18n, chart.keys).map((line) => (
+						{limits}
+						{limitTexts(
+							i18n,
+							chart.keys.filter((key) => !limited || key !== along),
+						).map((line) => (
 							<span key={line}>{line}</span>
 						))}
-						{limits}
 						<p className="truncate" title={caption ?? undefined}>
 							{caption}
 						</p>
@@ -499,6 +534,27 @@ export function ChartCard({
 				)}
 			</div>
 		</section>
+	);
+}
+
+function ChartCardLimit({
+	pressed,
+	onClick,
+	children,
+}: {
+	pressed?: boolean;
+	onClick: () => void;
+	children: ReactNode;
+}) {
+	return (
+		<button
+			type="button"
+			aria-pressed={pressed}
+			onClick={onClick}
+			className="cursor-pointer rounded-sm text-foreground-secondary underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:font-medium aria-pressed:text-foreground"
+		>
+			{children}
+		</button>
 	);
 }
 
