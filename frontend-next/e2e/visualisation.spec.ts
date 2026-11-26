@@ -336,11 +336,13 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await choose(page, options, "Component", "Generators");
 		await options.getByLabel("Value", { exact: true }).click();
 		await page.getByRole("button", { name: "Write a formula…" }).click();
-		await options
+		const formula = page.getByRole("dialog", { name: "Write a formula" });
+		await formula
 			.getByRole("textbox", { name: "Expression" })
 			.fill("Generator.p_nom * 2");
-		await expect(options.getByText("Checks out")).toBeVisible();
-		await options.getByRole("button", { name: "Apply" }).click();
+		await expect(formula.getByText("Checks out")).toBeVisible();
+		await formula.getByRole("button", { name: "Apply" }).click();
+		await expect(options.getByLabel("Value", { exact: true })).toBeFocused();
 		await close(page);
 
 		const added = page.locator("[data-chart-id]").last().getByRole("region");

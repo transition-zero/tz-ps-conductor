@@ -814,6 +814,31 @@ test("a line chart of more points than a canvas column chart holds still dims on
 	).not.toBeNull();
 });
 
+test("a stacked column chart whose entries each hold one sign counts each once, and dims on hover", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const length = 2000;
+	const zeros = Array.from({ length }, () => 0);
+	const ones = Array.from({ length }, () => 1);
+	renderChart({
+		type: "stacked-column",
+		entries: [
+			{ ...WIND, values: zeros, negative: ones },
+			{ ...GAS, values: ones, negative: zeros },
+		],
+		positions: {
+			kind: "groups",
+			names: Array.from({ length }, (_, index) => `${index}`),
+		},
+	});
+
+	// Act
+	await user.hover(legendEntry("Gas"));
+
+	// Assert
+	expect(rectsOf(dimmed(WIND.colour)).length).toBeGreaterThan(0);
+});
+
 test("hiding the entry under the pointer leaves the rest at full colour", async () => {
 	// Arrange
 	const user = userEvent.setup();

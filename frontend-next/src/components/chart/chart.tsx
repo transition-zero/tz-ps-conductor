@@ -120,7 +120,10 @@ function ChartLayout({
 		[facets, title, entries],
 	);
 	// shortcut: a column chart on a canvas redraws every bar to dim, so it does not; dim on
-	// the canvas alone if wanted. A stacked entry counts twice once it has a value below zero.
+	// the canvas alone if wanted. As `signedRows` draws it, a stacked entry counts twice
+	// only when its shown values hold both signs.
+	const signs = (values: readonly number[]) =>
+		values.slice(start, end).some((value) => value !== 0);
 	const canvas =
 		(type === "column" || type === "stacked-column") &&
 		panels.some(
@@ -132,7 +135,8 @@ function ChartLayout({
 							: rows +
 								(Math.min(end, entry.values.length) - start) *
 									(type === "stacked-column" &&
-									entry.negative.some((value) => value !== 0)
+									signs(entry.negative) &&
+									signs(entry.values)
 										? 2
 										: 1),
 					0,
