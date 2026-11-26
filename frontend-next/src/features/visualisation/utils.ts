@@ -22,6 +22,7 @@ import type {
 	ValueQueryOverTime,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	bucketStarts,
 	type ChartEntry,
 	type ChartProps,
 	entryColours,
@@ -132,11 +133,13 @@ export function captionOf(
 	const aggregate = i18n._(AGGREGATES[settings.aggregate]);
 	const shown = i18n._(RESOLUTIONS[resolution]);
 	let caption =
-		x === "time"
-			? i18n._(msg`${aggregate} of ${what} across components, ${shown}`)
-			: x === ""
-				? i18n._(msg`${aggregate} of ${what}`)
-				: i18n._(msg`${aggregate} of ${what} by ${x}`);
+		x === ""
+			? i18n._(msg`${aggregate} of ${what}`)
+			: x !== "time"
+				? i18n._(msg`${aggregate} of ${what} by ${x}`)
+				: colour === "component"
+					? i18n._(msg`${aggregate} of ${what}, ${shown}`)
+					: i18n._(msg`${aggregate} of ${what} across components, ${shown}`);
 	if (colour !== null) caption += i18n._(msg`, coloured by ${colour}`);
 	if (facet !== null) caption += i18n._(msg`, per ${facet}`);
 	return caption;
@@ -169,6 +172,22 @@ export function carrierLooks(
 				},
 			];
 		}),
+	);
+}
+
+/** The resolution an answer's buckets are at; as modelled for one point per snapshot. */
+export function answeredResolution(
+	period: readonly string[],
+	time: GroupedValues["time"] | undefined,
+): Resolution {
+	if (!time?.starts || time.starts.length === time.limit) return "as-modelled";
+	const window = { offset: time.offset, length: time.limit };
+	const starts = JSON.stringify(time.starts);
+	return (
+		(["daily", "weekly", "monthly"] as const).find(
+			(resolution) =>
+				JSON.stringify(bucketStarts(period, window, resolution)) === starts,
+		) ?? "as-modelled"
 	);
 }
 
@@ -208,7 +227,7 @@ export function chartView(
 				: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
 					value),
 		);
-		return [
+		const named = [
 			...labels.map((label, index) => {
 				const value = key.values[index];
 				return value != null &&
@@ -219,6 +238,15 @@ export function chartView(
 			}),
 			...(key.has_other ? [other] : []),
 		];
+		const taken = new Set<string>(key.has_other ? [other] : []);
+		return named.map((label, index) => {
+			if (key.has_other && index === named.length - 1) return label;
+			let unique = label;
+			for (let count = 2; taken.has(unique); count++)
+				unique = `${label} (${count})`;
+			taken.add(unique);
+			return unique;
+		});
 	};
 	const coloursOf = (key: GroupKey | undefined) => {
 		const count = key ? key.values.length + (key.has_other ? 1 : 0) : 1;

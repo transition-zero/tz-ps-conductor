@@ -222,12 +222,22 @@ beforeEach(() => {
 	bodies = [];
 	respond = answer;
 	stubPlotRect(600, 280);
-	const stubbed = Element.prototype.getBoundingClientRect;
-	Element.prototype.getBoundingClientRect = function (this: Element) {
-		if (this.matches('[data-slot="chart-card-body"]'))
-			return new DOMRect(0, 0, 600, 280);
-		return stubbed.call(this);
-	};
+	// A browser reports an observed element's size as soon as it is observed.
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			constructor(public callback: ResizeObserverCallback) {}
+			observe(target: Element) {
+				if (target.matches('[data-slot="chart-card-body"]'))
+					this.callback(
+						[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
+						this as unknown as ResizeObserver,
+					);
+			}
+			unobserve() {}
+			disconnect() {}
+		},
+	);
 	server.use(
 		getGetNetworkMockHandler(({ params, request }) => ({
 			...current,
@@ -289,11 +299,9 @@ beforeEach(() => {
 	);
 });
 
-const unstubbed = Element.prototype.getBoundingClientRect;
-
 afterEach(() => {
-	Element.prototype.getBoundingClientRect = unstubbed;
 	vi.useRealTimers();
+	vi.unstubAllGlobals();
 });
 
 test("changing Component changes the Value list and resets the other options", async () => {
