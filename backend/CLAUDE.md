@@ -368,7 +368,8 @@ section keeps only what none of them states.
   default `LogCap` (1,000 head and 9,000 tail lines), so a whole log takes about one read.
 - **A `tz_ps_http` schema that reuses a domain model puts it on the wire** (`RunLogLine`,
   `NetworkRef`), so a change to that model is a contract change. `SolveOption` is the
-  exception: its wire type subclasses it to make `description` opt-in.
+  exception: its wire type subclasses it to make `description` opt-in and `group`
+  required.
 - **A route holding a network builds `ComponentTypeSpellings` from that network's
   framework, never from a mapping flattened across frameworks:** flattened, a second
   framework declaring the same `url_token` would silently win. Do not memoise one on a

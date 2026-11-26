@@ -119,6 +119,7 @@ const METHODS = [
 				value_type: "string",
 				default: "highs",
 				allowed_values: ["highs", "gurobi"],
+				group: { slug: "pypsa", label: "PyPSA" },
 			},
 		],
 	},

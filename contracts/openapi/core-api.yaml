@@ -2695,7 +2695,7 @@ components:
 
     SolveOption:
       type: object
-      required: [name, value_type]
+      required: [name, value_type, group]
       properties:
         name:
           type: string
@@ -2736,6 +2736,24 @@ components:
           description: >-
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
+        group: {$ref: '#/components/schemas/SolveOptionGroup'}
+
+    SolveOptionGroup:
+      type: object
+      required: [slug, label]
+      description: >-
+        The group a client lists the option under. A client that lists more than one
+        group switches between them.
+      properties:
+        slug:
+          type: string
+          pattern: '^[a-z][a-z0-9-]*$'
+          description: >-
+            Each framework names its own groups, so a client must not assume a fixed
+            set. A framework that names none gives `other`.
+        label:
+          type: string
+          description: What a client shows for the group.
 
     RunMethodPage:
       type: object

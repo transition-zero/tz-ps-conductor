@@ -40,7 +40,13 @@ function option(
 	value_type: SolveOption["value_type"],
 	extra: Partial<SolveOption> = {},
 ): SolveOption {
-	return { name, value_type, default: null, ...extra };
+	return {
+		name,
+		value_type,
+		default: null,
+		group: { slug: "pypsa", label: "PyPSA" },
+		...extra,
+	};
 }
 
 function method(name: string, label: string, options: SolveOption[]) {
