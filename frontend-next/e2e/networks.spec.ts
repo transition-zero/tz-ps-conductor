@@ -99,8 +99,9 @@ test("a width the user drags survives a sort", async ({ page, request }) => {
 	const header = (column: string) =>
 		grid.locator(`.ag-header-cell[col-id="${column}"]`);
 	const widthOf = (column: string) =>
-		header(column).evaluate((cell) => cell.style.width);
+		header(column).evaluate((cell) => Number.parseFloat(cell.style.width));
 	const widen = async (column: string, by: number) => {
+		const before = await widthOf(column);
 		const grip = header(column).locator(".ag-header-cell-resize");
 		const box = await grip.boundingBox();
 		if (box === null) throw new Error(`${column} has no drag edge`);
@@ -109,6 +110,7 @@ test("a width the user drags survives a sort", async ({ page, request }) => {
 		await page.mouse.down();
 		await page.mouse.move(box.x + box.width / 2 + by, y, { steps: 8 });
 		await page.mouse.up();
+		await expect.poll(() => widthOf(column)).toBeGreaterThan(before + by / 2);
 	};
 	await widen("name", 60);
 	await widen("project", 60);
@@ -118,15 +120,21 @@ test("a width the user drags survives a sort", async ({ page, request }) => {
 	};
 
 	// Act
+	const sorted = page.waitForResponse(
+		(response) =>
+			/\/networks\?.*sort=project/.test(response.url()) &&
+			response.request().resourceType() === "fetch",
+	);
 	await grid
 		.getByRole("columnheader", { name: /^Project/ })
 		.locator(".ag-header-cell-label")
 		.click();
+	await sorted;
 
-	// Assert
+	// Assert. The grid rebuilds its columns from the new sort, so a width it
+	// reapplied there is already visible once the header reports the sort.
 	await expect(page).toHaveURL(/sort=project/);
-	await expect(async () => {
-		expect(await widthOf("name")).toBe(dragged.name);
-		expect(await widthOf("project")).toBe(dragged.project);
-	}).toPass({ timeout: 5000 });
+	await expect(header("project")).toHaveAttribute("aria-sort", "ascending");
+	expect(await widthOf("name")).toBe(dragged.name);
+	expect(await widthOf("project")).toBe(dragged.project);
 });

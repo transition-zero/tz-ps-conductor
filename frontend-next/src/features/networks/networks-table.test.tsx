@@ -11,8 +11,9 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { clipEvery } from "@/test/clipping";
 import {
 	fireEvent,
 	renderWithRouter,
@@ -23,17 +24,6 @@ import {
 import { server } from "@/test/server";
 
 const LONG_NAME = "second-generation-decarbonisation-pathway";
-
-// jsdom lays nothing out, so every element measures zero and nothing is ever clipped.
-function clipEveryLink() {
-	Object.defineProperty(HTMLAnchorElement.prototype, "scrollWidth", {
-		configurable: true,
-		get: () => 400,
-	});
-	onTestFinished(() => {
-		Reflect.deleteProperty(HTMLAnchorElement.prototype, "scrollWidth");
-	});
-}
 
 const page = <T,>(items: T[]) => ({
 	items,
@@ -72,7 +62,7 @@ beforeEach(() => {
 
 test("a hover over a name the column clips shows the name in full", async () => {
 	// Arrange
-	clipEveryLink();
+	clipEvery(HTMLAnchorElement);
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: "/" });
 
