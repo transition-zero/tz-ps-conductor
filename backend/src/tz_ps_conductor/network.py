@@ -396,11 +396,16 @@ class Network:
         ConstraintsNotSupportedError for a framework that takes none, unless ``constraints``
         is False, and then the derived values, raising InvalidDerivedValuesError.
         """
-        self._model.validate_values()
+        self._model.validate_values(self._find_unresolved_references())
         self._model.validate_snapshot_weightings()
         if constraints:
             validate_constraints(self._model)
         validate_derived_values(self._model)
+
+    def _find_unresolved_references(self) -> list[UnresolvedReference] | None:
+        """What ``validate`` checks the required references against. None: this network holds
+        every component, so the model walks them itself."""
+        return None
 
     def build_constraint_check(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
         """Check ``constraints`` against this network as it stands, as a save would, warnings

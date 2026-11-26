@@ -30,6 +30,8 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
+    ComponentReferenceRules,
     ComponentSelection,
     ConstraintCheck,
     ConstraintProblem,
@@ -60,10 +62,12 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     parse_network_no_series,
 )
+from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.snapshot_weightings import (
     OBJECTIVE_WEIGHTING,
     build_kept_snapshot_weightings,
@@ -386,6 +390,75 @@ class Project:
         return parse_network_no_series(
             self._warehouse.networks.get_document(key, version_id=version_id, components=components)
         )
+
+    def get_components_to_edit(
+        self,
+        name: str,
+        component_type: str,
+        names: Collection[str],
+        *,
+        version_id: VersionId | None = None,
+    ) -> NetworkWithoutSeriesValues:
+        """One of this project's networks holding only the named components of one type, for
+        a caller that edits those and no other.
+
+        A save writes what it changed, and its check asks storage about the components it
+        does not hold, so a write is still refused while any component of the version holds
+        a required reference that names nothing. Raises what ``get_network`` raises.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        document = self._warehouse.networks.get_document(
+            key,
+            version_id=version_id,
+            components=ComponentSelection(component_type, names=frozenset(names)),
+        )
+        network = NetworkWithoutSeriesValues.build_from_selected_document(document)
+        network._set_project(self, self._projects)
+        return network
+
+    def list_unresolved_references(
+        self,
+        name: str,
+        rules: ComponentReferenceRules,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        """Every reference of one stored version that names no component it holds, read from
+        storage rather than from a parsed network. Raises what ``get_network`` raises."""
+        return self._warehouse.networks.list_unresolved_references(
+            NetworkKey(project=self.name, name=name),
+            rules,
+            version_id=version_id,
+            strength=strength,
+        )
+
+    def list_held_component_keys(
+        self,
+        name: str,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        """Which of ``keys`` one stored version holds, read without parsing its components,
+        for a caller resolving the references of a component it is about to write. One read
+        for each type the keys name."""
+        key = NetworkKey(project=self.name, name=name)
+        names_by_type: dict[str, set[str]] = {}
+        for held in keys:
+            names_by_type.setdefault(held.component_type, set()).add(held.name)
+        found: list[ComponentKey] = []
+        for component_type, names in names_by_type.items():
+            document = self._warehouse.networks.get_document(
+                key,
+                version_id=version_id,
+                components=ComponentSelection(component_type, names=frozenset(names)),
+            )
+            found.extend(
+                ComponentKey(name=body["name"], component_type=body["component_type"])
+                for body in document.document.get("components", ())
+            )
+        return found
 
     def read_network_map(self, record: NetworkRecord, description: MapDescription) -> NetworkMap:
         key = record.key

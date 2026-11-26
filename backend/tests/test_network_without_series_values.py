@@ -37,8 +37,10 @@ from tz_ps_models import (
     ProjectModel,
     SeriesIdentity,
     ValueKind,
+    VersionId,
     VersionInfo,
 )
+from tz_ps_models.errors import InvalidNetworkValuesError
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
@@ -484,3 +486,133 @@ def test_a_put_component_holds_no_stand_in(
     (put,) = change.put_components
     assert isinstance(put, PutComponent)
     assert put.component.find_parameter("p_max_pu") is None
+
+
+class TestAnEditOfSomeComponents:
+    """A write that reads only the components it changes. The refusal a whole-network write
+    makes must hold here too, because the version's other components are unchanged by it."""
+
+    def test_it_saves_a_change_holding_only_what_it_read(
+        self, project: Project, saved_changes: list[ComponentsChange]
+    ) -> None:
+        # Arrange
+        network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+
+        # Act
+        network.get_component_handle("Generator", "gas").set(p_nom=140.0)
+        _save(network)
+
+        # Assert
+        (change,) = saved_changes
+        assert [put.component.name for put in change.put_components] == ["gas"]
+        assert change.removed_components == frozenset()
+
+    def test_it_reads_no_other_component(self, project: Project) -> None:
+        # Act
+        network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+
+        # Assert
+        assert [component.name for component in network.components] == ["gas"]
+
+    def test_it_keeps_the_series_of_what_it_read(
+        self, project: Project, saved_changes: list[ComponentsChange]
+    ) -> None:
+        """A component the write puts keeps the stored series it names, which the stand-ins
+        carry. Without them the save would drop the series it did not read."""
+        # Arrange
+        network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+
+        # Act
+        network.get_component_handle("Generator", "gas").set(p_nom=140.0)
+        _save(network)
+
+        # Assert
+        (change,) = saved_changes
+        (put,) = change.put_components
+        assert {held.attribute for held in put.kept_series} == {"p_max_pu"}
+
+    def test_a_write_is_refused_while_another_component_names_nothing(
+        self, project: Project
+    ) -> None:
+        """The rule the owner kept: a write to one component is refused while another holds a
+        required reference that names nothing. The other component is not read here, so the
+        refusal comes from storage."""
+        # Arrange
+        _write_a_dangling_reference(project)
+        network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+        network.get_component_handle("Generator", "gas").set(p_nom=140.0)
+
+        # Act / Assert
+        with pytest.raises(InvalidNetworkValuesError) as refused:
+            _save(network)
+        assert [problem.location for problem in refused.value.problems] == ["Generator.wind.bus"]
+
+    def test_a_write_that_fixes_the_dangling_reference_is_saved(self, project: Project) -> None:
+        """What the version stores about a component the write changes is stale, so the write
+        must not be refused by the state it is fixing."""
+        # Arrange
+        _write_a_dangling_reference(project)
+        network = project.get_components_to_edit("baseline", "Generator", ["wind"])
+
+        # Act
+        network.get_component_handle("Generator", "wind").set(bus="zone_1")
+        info = _save(network)
+
+        # Assert
+        assert info.version_id
+        whole = project.get_network_without_series_values("baseline")
+        wind = whole.find_component("Generator", "wind")
+        assert wind is not None
+        assert wind.find_metadata_value("bus") == "zone_1"
+
+    def test_a_write_whose_own_reference_names_nothing_is_refused(self, project: Project) -> None:
+        """The written component's references are resolved against the components the version
+        holds, which this network does not hold."""
+        # Arrange
+        network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+        network.get_component_handle("Generator", "gas").set(bus="nowhere")
+
+        # Act / Assert
+        with pytest.raises(InvalidNetworkValuesError) as refused:
+            _save(network)
+        assert [problem.location for problem in refused.value.problems] == ["Generator.gas.bus"]
+
+    def test_a_write_naming_a_component_the_version_holds_is_saved(self, project: Project) -> None:
+        # Arrange
+        whole = project.get_network_without_series_values("baseline")
+        whole.add_component("Bus", "zone_2")
+        whole.save(title="a second bus")
+        network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+
+        # Act
+        network.get_component_handle("Generator", "gas").set(bus="zone_2")
+        info = _save(network)
+
+        # Assert
+        assert info.version_id
+
+
+def _write_a_dangling_reference(project: Project) -> None:
+    """A version holding a required reference that names nothing, which a write of its own
+    components cannot make: the warehouse takes the change without the model's check."""
+    network = project.get_network_without_series_values("baseline")
+    wind = network.find_component("Generator", "wind")
+    assert wind is not None
+    moved = wind.model_copy()
+    moved.bus = "nowhere"
+    held = [parameter.attribute for parameter in moved.parameters]
+    for attribute in held:
+        moved.remove_parameter(attribute)
+    project.update_components(
+        "baseline",
+        ComponentsChange(
+            put_components=(
+                PutComponent(
+                    moved,
+                    frozenset(SeriesIdentity("Generator", "wind", attribute) for attribute in held),
+                ),
+            )
+        ),
+        title="dangle a reference",
+        parent_version_id=VersionId(network.version or ""),
+    )

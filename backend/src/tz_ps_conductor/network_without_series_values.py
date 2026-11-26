@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -21,6 +21,7 @@ from tz_ps_models import (
     NetworkStatus,
     Parameter,
     SeriesIdentity,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     parse_network_without_series,
@@ -127,17 +128,106 @@ class NetworkWithoutSeriesValues(Network):
     _saved_constraints: tuple[CustomConstraint, ...]
     _saved_results: _Results
 
+    _holds_every_component: bool
+    """False for a network read with a selection, whose check asks storage about the
+    components it does not hold."""
+
     @classmethod
     def build_from_document(cls, stored: NetworkDocument) -> NetworkWithoutSeriesValues:
         """The record's key wins over the names the document holds, as a full load's
         does. Raises CorruptRecordError for a series of a component the document lacks."""
+        return cls._build_from_stored(stored, holds_every_component=True)
+
+    @classmethod
+    def build_from_selected_document(cls, stored: NetworkDocument) -> NetworkWithoutSeriesValues:
+        """One selection's components alone, for a caller that edits those and no other.
+
+        Its save writes what it changed, as a whole network's does. Its check asks storage
+        which references of the version name nothing, because the rule that a write is
+        refused while any component holds a required reference that names nothing covers
+        every component the version holds.
+        """
+        return cls._build_from_stored(stored, holds_every_component=False)
+
+    @classmethod
+    def _build_from_stored(
+        cls, stored: NetworkDocument, *, holds_every_component: bool
+    ) -> NetworkWithoutSeriesValues:
         model = parse_network_without_series(stored.document)
         model.project_name, model.name = stored.record.key
         network = cls._build_around(model)
+        network._holds_every_component = holds_every_component
         network._stand_ins = SeriesStandIns()
         network._add_stand_ins(stored.series)
         network._set_saved_version(stored.record.version)
         return network
+
+    def _find_unresolved_references(self) -> list[UnresolvedReference] | None:
+        """Every reference of the version that names nothing, less the components this
+        network holds, plus the references those hold now.
+
+        A component this network holds is about to change, so what the version stores about
+        it is stale: its own references are walked here instead, against the components the
+        version holds. That is what keeps a write that fixes a dangling reference from being
+        refused by the state it is fixing.
+        """
+        if self._holds_every_component:
+            return None
+        read = self._version_info
+        assert read is not None
+        rules = self._model.build_reference_rules()
+        if rules.is_empty:
+            return []
+        held = {component.component_key for component in self._model.components}
+        stored = self.project.list_unresolved_references(
+            self.name, rules, version_id=read.version_id
+        )
+        return [
+            *(
+                unresolved
+                for unresolved in stored
+                if ComponentKey(name=unresolved.name, component_type=unresolved.component_type)
+                not in held
+            ),
+            *self._list_unresolved_references_held(),
+        ]
+
+    def list_unresolved_references(
+        self, components: Collection[ComponentModel] | None = None
+    ) -> list[UnresolvedReference]:
+        """As ``Network.list_unresolved_references``, except that a network holding part of
+        its components resolves each reference against the components the version holds as
+        well as those it holds itself."""
+        if self._holds_every_component:
+            return super().list_unresolved_references(components)
+        return self._list_unresolved_references_held(components)
+
+    def _list_unresolved_references_held(
+        self, components: Collection[ComponentModel] | None = None
+    ) -> list[UnresolvedReference]:
+        """The references of the components this network holds, resolved against the
+        components the version holds as well as these."""
+        walked = self._model.list_unresolved_references(components)
+        if not walked:
+            return []
+        read = self._version_info
+        assert read is not None
+        named = {
+            ComponentKey(name=unresolved.value, component_type=target)
+            for unresolved in walked
+            for target in unresolved.target_types
+        }
+        resolved = set(
+            self.project.list_held_component_keys(self.name, named, version_id=read.version_id)
+        )
+        return [
+            unresolved
+            for unresolved in walked
+            if not any(
+                ComponentKey(name=unresolved.value, component_type=target) in resolved
+                for target in unresolved.target_types
+            )
+        ]
 
     def _add_stand_ins(self, series: Iterable[HeldSeries]) -> None:
         for held in series:

@@ -58,7 +58,12 @@ from tz_ps_models.errors import (
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
 from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
-from tz_ps_models.references import UnresolvedReference, list_unresolved_references
+from tz_ps_models.references import (
+    ComponentReferenceRules,
+    UnresolvedReference,
+    build_component_reference_rules,
+    list_unresolved_references,
+)
 from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.series_table import HeldSeries, SeriesIdentity
 from tz_ps_models.snapshot_weightings import (
@@ -712,21 +717,37 @@ class NetworkModel(NamedModel):
         if not Framework.is_registered(self.framework_name):
             return []
         framework = self.framework
-        standard_types = {
+        return list_unresolved_references(
+            self._components.values() if components is None else components,
+            framework.component_types,
+            self._build_standard_type_names(),
+            resolved_by=self._components.values(),
+        )
+
+    def build_reference_rules(self) -> ComponentReferenceRules:
+        """What a storage question about references takes: every attribute this network's
+        framework declares that can name a component, and the catalogue names a value may
+        name instead. A framework nothing registers declares nothing, so it answers no
+        rule."""
+        if not Framework.is_registered(self.framework_name):
+            return build_component_reference_rules((), {})
+        return build_component_reference_rules(
+            self.framework.component_types, self._build_standard_type_names()
+        )
+
+    def _build_standard_type_names(self) -> dict[str, list[str]]:
+        framework = self.framework
+        return {
             component_type.name: [
                 standard_type.name
                 for standard_type in framework.list_standard_types(component_type.name)
             ]
             for component_type in framework.component_types
         }
-        return list_unresolved_references(
-            self._components.values() if components is None else components,
-            framework.component_types,
-            standard_types,
-            resolved_by=self._components.values(),
-        )
 
-    def validate_values(self) -> None:
+    def validate_values(
+        self, unresolved_references: Sequence[UnresolvedReference] | None = None
+    ) -> None:
         """Check every held parameter against what its framework declares, every
         required reference against the components held, and the network against the
         framework's own rules (``Framework.list_network_problems``), and raise one error
@@ -742,6 +763,10 @@ class NetworkModel(NamedModel):
         refused while another holds a required reference that names nothing
         (``component_references.feature``).
 
+        ``unresolved_references`` is what a caller holding part of a network read from
+        storage, because a reference of a component this model does not hold cannot be
+        walked here. Left out, the walk reads every component this model holds.
+
         Called explicitly, and by save and solve. Not called when a parameter or a
         component is attached: a component does not know the network's timesteps,
         and a network may be built in any order, so a reference need not resolve
@@ -753,10 +778,13 @@ class NetworkModel(NamedModel):
                 problems.extend(
                     self._list_parameter_problems(component.component_key, component, parameter)
                 )
+        held = (
+            self.list_unresolved_references()
+            if unresolved_references is None
+            else unresolved_references
+        )
         problems.extend(
-            unresolved
-            for unresolved in self.list_unresolved_references()
-            if unresolved.strength is ReferenceStrength.REQUIRED
+            unresolved for unresolved in held if unresolved.strength is ReferenceStrength.REQUIRED
         )
         problems.extend(self._list_framework_problems())
         if problems:

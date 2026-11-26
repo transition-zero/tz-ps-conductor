@@ -18,7 +18,7 @@ from collections.abc import (
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from functools import partial
 from operator import attrgetter
-from typing import Annotated, Any, Final, TypeVar, override
+from typing import Annotated, Any, Final, NamedTuple, TypeVar, override
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
@@ -109,6 +109,7 @@ from tz_ps_models import (
     validate_storable_text,
 )
 from tz_ps_models.float_array import normalise_metadata_value
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import (
@@ -2335,7 +2336,7 @@ def edit_components(
     if_match: IfMatch = None,
 ) -> schemas.ComponentBatchWrite:
     _validate_operation_bodies(batch.operations)
-    network = _get_network_without_series_values(project, name, projects)
+    network = _get_network_to_edit(project, name, batch, projects)
     edits = _build_edits(network, batch.operations, if_match)
     changes_constraints = _set_constraints(network, batch)
     version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
@@ -2460,6 +2461,60 @@ def _validate_operation_bodies(operations: Sequence[schemas.ComponentOperation])
     for index, operation in enumerate(operations):
         with _locate_operation(index):
             _validate_operation_body(operation)
+
+
+class _ComponentsToEdit(NamedTuple):
+    """What a batch writes, when it writes components of one type and nothing else."""
+
+    url_token: str
+    names: frozenset[str]
+
+
+def _get_network_to_edit(
+    project: str, name: str, batch: schemas.ComponentBatch, projects: ProjectFactory
+) -> Network:
+    """The components a batch writes, where it writes nothing else, or the whole network.
+
+    A batch of updates to one type changes no other component, so the read holds only those:
+    parsing a network of 26,000 components costs about half a second, and nothing this batch
+    does reads the rest. The check still refuses a write while any component of the version
+    holds a required reference that names nothing, because the warehouse answers that.
+    """
+    held = projects.get(project)
+    wanted = _find_components_to_edit(batch)
+    if wanted is None:
+        return held.get_network_without_series_values(name)
+    record = held.get_network_record(name)
+    if get_framework_or_fallback(record.framework_name).has_whole_network_rules:
+        return held.get_network_without_series_values(name)
+    declared = ComponentTypeSpellings.build_for_framework(
+        record.framework_name
+    ).get_component_type_by_url_token(wanted.url_token)
+    return held.get_components_to_edit(name, declared.name, wanted.names)
+
+
+def _find_components_to_edit(batch: schemas.ComponentBatch) -> _ComponentsToEdit | None:
+    """The components a batch of updates to one type names, or None for every other batch.
+
+    A create, a delete and a rename each reach components the batch does not name: a create
+    is refused against the whole network's values, a delete reads what required the component,
+    and a rename moves every reference to it. A batch that sends constraints needs every
+    component too, because a constraint reads them.
+    """
+    if batch.constraints is not None or not batch.operations:
+        return None
+    tokens = {operation.type for operation in batch.operations}
+    if len(tokens) != 1:
+        return None
+    for operation in batch.operations:
+        if operation.op is not schemas.ComponentOperationKind.UPDATE:
+            return None
+        body = operation.body
+        if body is not None and "name" in body.model_fields_set:
+            return None
+    return _ComponentsToEdit(
+        tokens.pop(), frozenset(operation.name for operation in batch.operations)
+    )
 
 
 def _build_edits(
