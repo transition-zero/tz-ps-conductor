@@ -187,6 +187,11 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 msgid "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 
+#. placeholder {0}: warnings.length
+#: src/features/networks/import-failure-notice.tsx
+msgid "{0, plural, one {# warning} other {# warnings}}"
+msgstr "{0, plural, one {# warning} other {# warnings}}"
+
 #. placeholder {0}: names.length
 #: src/features/component-panel/form-panel.tsx
 msgid "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
@@ -771,7 +776,7 @@ msgstr "{display} for {name}"
 msgid "{display} for {name}: {refused}"
 msgstr "{display} for {name}: {refused}"
 
-#: src/features/networks/imported-tile.tsx
+#: src/features/networks/import-message-list.tsx
 msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 
@@ -2293,6 +2298,7 @@ msgstr "Copy saved"
 msgid "Copy tab"
 msgstr "Copy tab"
 
+#: src/features/networks/import-failure-notice.tsx
 #: src/features/solve/failure-card.tsx
 msgid "Copy the error"
 msgstr "Copy the error"
@@ -6378,8 +6384,7 @@ msgstr "The file needs a header row and at least one row of values."
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 
-#: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/use-import-failure-words.ts
 msgid "The import failed."
 msgstr "The import failed."
 

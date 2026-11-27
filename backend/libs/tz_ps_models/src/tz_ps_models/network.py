@@ -53,6 +53,7 @@ from tz_ps_models.errors import (
     InvalidSnapshotWeightingsError,
     MalformedParameterError,
     SeriesLengthMismatchError,
+    StructuredTimestepsError,
     UndeclaredComponentWarning,
 )
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
@@ -130,12 +131,22 @@ def normalise_timesteps(value: Any) -> tuple[str, ...]:
     except TypeError as exc:
         raise ValueError("timesteps must be an iterable") from exc
 
-    timesteps = [validate_storable_text(normalise_timestep(item)) for item in raw]
+    timesteps = [validate_storable_text(_normalise_one_timestep(item)) for item in raw]
 
     duplicates = sorted({s for s, count in Counter(timesteps).items() if count > 1})
     if duplicates:
         raise ValueError(f"timesteps are not unique after canonicalisation: {duplicates}")
     return tuple(timesteps)
+
+
+def _normalise_one_timestep(item: Any) -> str:
+    """One timestep of the network's own axis, which names that axis when it refuses a
+    label: the same refusal also reads one series's index, where the axis is not at fault.
+    """
+    try:
+        return normalise_timestep(item)
+    except StructuredTimestepsError as structured:
+        raise StructuredTimestepsError(f"the time axis holds {structured}") from structured
 
 
 def _build_problem(key: ComponentKey, parameter: Parameter, message: str) -> Inconsistency:

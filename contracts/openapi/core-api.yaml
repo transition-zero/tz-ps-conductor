@@ -2602,6 +2602,40 @@ components:
           description: The value the warning is about.
         message: {type: string}
 
+    LocatedMessage:
+      type: object
+      description: >-
+        One message about one place in a network file, or in a network no file could be
+        written from: a problem that failed the job, or a warning that did not. More than
+        one resource carries it.
+      required: [type, component_type, name, attribute, message]
+      properties:
+        type:
+          type: string
+          description: >-
+            What the message is about, as a slug to match on. It also says which list the
+            message belongs to, so `problems` and `warnings` hold no slug in common.
+        component_type:
+          type: [string, 'null']
+          description: >-
+            The component type the message is about, as the framework spells it
+            (`Generator`). Null when the file names no component type.
+        name:
+          type: [string, 'null']
+          description: >-
+            The component the message is about. Null when the file names no component. Read
+            this field rather than splitting a dotted path, because a name may hold a `.`.
+        attribute:
+          type: [string, 'null']
+          description: >-
+            The attribute the message is about. Null when the file names no attribute.
+        message:
+          type: string
+          description: >-
+            What is wrong, in words. A problem also says what to do next; a warning may
+            say what is wrong alone, because the import carried on. The server writes
+            every word, so a client shows this text as it is.
+
     RemovedComponent:
       type: object
       required: [type, name]
@@ -3766,7 +3800,9 @@ components:
       type: object
       description: >-
         An upload waiting to become version 1 of a new network, or one that has.
-      required: [id, status, project, name, framework, format, file_name, submitted_at, warnings, dropped_warnings]
+      required:
+        [id, status, project, name, framework, format, file_name, submitted_at, problems,
+         warnings, dropped_warnings]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ImportStatus'}
@@ -3809,8 +3845,11 @@ components:
         error:
           type: [string, 'null']
           description: >-
-            Why the import failed, in words; it names the file as it was uploaded. Null
-            unless `status` is `failed`.
+            Why the import failed, in words; it names the file as it was uploaded. For a
+            file the reader could not open, which `load_failure_reason` names, it is a
+            complete text the server wrote: a plain diagnosis, then the reader's own words
+            where it gave any, then the remedy. A client shows it as received and adds
+            nothing of its own. Null unless `status` is `failed`.
         failure_reason:
           oneOf:
             - $ref: '#/components/schemas/ImportFailureReason'
@@ -3832,19 +3871,29 @@ components:
             The network at the version the import wrote, with its component counts and
             time axis. Null until the import succeeds, and once that version, or the
             network, is gone or renamed.
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/LocatedMessage'}
+          description: >-
+            Why the import failed, one message for each place in the file that it was
+            refused at. Empty until the import ends, and empty unless `failure_reason` is
+            `invalid-network-values`: every other failure is about the file as a whole,
+            and `error` holds its words. Each `type` is a slug this list alone uses,
+            apart from `more-problems`, which counts what a capped list left out and
+            which an export's `problems` holds too.
         warnings:
           type: array
-          items: {$ref: '#/components/schemas/WriteWarning'}
+          items: {$ref: '#/components/schemas/LocatedMessage'}
           description: >-
             What the file reader could not carry into the network, such as a row with no
-            name. Each has a location of the component type, then its name and attribute
-            where known (`Carrier`, `Generator.gen1.p_nom`). A value the framework
-            refuses, or a series holding one, is left out of the network and reported
-            with type `network-file-value-left-out`, its message naming the value and
-            the reason; every other warning has type `network-file-warning`. Empty until
-            the import ends; a failed import keeps those raised before it failed. At
-            most 500 are kept, the first in the order the reader logged them; the server
-            log holds every one.
+            name. Each names the component type, then its name and attribute where the
+            file names them. A value the framework refuses, or a series holding one, is
+            left out of the network and reported with type
+            `network-file-value-left-out`, its message naming the value and the reason;
+            every other warning has type `network-file-warning`. Empty until the import
+            ends; a failed import keeps those raised before it failed. At most 500 are
+            kept, the first in the order the reader logged them; the server log holds
+            every one.
         dropped_warnings:
           type: integer
           minimum: 0
@@ -3871,7 +3920,7 @@ components:
         file from `/exports/{id}/file` once `status` is `succeeded`.
       required:
         [id, status, project, name, version_id, framework, format, file_name, has_file,
-         submitted_at]
+         submitted_at, problems]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ExportStatus'}
@@ -3925,6 +3974,17 @@ components:
             - $ref: '#/components/schemas/ExportFailureReason'
             - type: 'null'
           description: Why the export failed, as a category. Null unless `status` is `failed`.
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/LocatedMessage'}
+          description: >-
+            Why the export failed, one message for each place in the network the format's
+            writer refused. Empty until the export ends, and empty unless `failure_reason`
+            is `network-file-unwritable`: every other failure is about the export as a
+            whole, and `error` holds its words. It is also empty where the writer located
+            nothing, such as a network the framework refused as a whole. Each `type` is a
+            slug a writer uses, apart from `more-problems`, which counts what a capped
+            list left out and which an import's `problems` holds too.
 
     ExportStatus:
       type: string
@@ -3939,7 +3999,8 @@ components:
         Why an export failed. The not-found names and `unknown-file-format` match the
         problem slugs a refusal at submit uses, for a project, network, version or format
         that went away while the export waited. `network-file-unwritable` is a network
-        the format's writer refused, `out-of-memory` a write over the solve memory limit,
+        the format's writer refused, which `problems` then lists each refused place of,
+        `out-of-memory` a write over the solve memory limit,
         `dispatch-error` an export nothing would queue, and `unknown` anything else, which
         the server log explains.
       enum:
@@ -3957,9 +4018,17 @@ components:
       description: >-
         Why an import failed. The names match the problem slugs a refusal at upload
         uses: `network-exists` is a name another write took while the import waited, and
-        `network-file-unreadable` a file that is not a network the framework can read or
-        model. `dispatch-error` is an import nothing would queue; `unknown` is anything
-        else, which the server log explains.
+        `network-file-unreadable` a file the framework cannot read as a network, or one
+        that read and then stopped the reader at a fault it reports as no problem of its
+        own.
+        `invalid-network-values` is a file that read, and whose content was then
+        refused: it covers both the values a saved network cannot hold and a file the
+        translate step refused. `problems` then lists each place it was refused at, and
+        is empty where no reader located one: an import this server recorded before it
+        kept them, and a framework whose reader does not locate its refusals yet, which
+        answers its text in `error` alone.
+        `dispatch-error` is an import nothing would queue; `unknown` is anything else,
+        which the server log explains.
       enum:
         - network-file-unreadable
         - network-exists

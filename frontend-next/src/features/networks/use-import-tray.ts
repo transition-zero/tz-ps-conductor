@@ -1,3 +1,4 @@
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { create } from "zustand";
 import {
@@ -20,10 +21,11 @@ export type TrayEntry = Pick<
 	| "submitted_at"
 	| "started_at"
 	| "finished_at"
-	| "error"
 	| "failure_reason"
 > & {
 	counts: ImportedCounts | null;
+	// The first problem only: a failed import can answer 100, and every row is stored.
+	problem: LocatedMessage | null;
 	seenAt: string;
 	failedPolls: number;
 };
@@ -38,9 +40,9 @@ const entryOf = (imported: NetworkImport): TrayEntry => ({
 	submitted_at: imported.submitted_at,
 	started_at: imported.started_at ?? null,
 	finished_at: imported.finished_at ?? null,
-	error: imported.error ?? null,
 	failure_reason: imported.failure_reason ?? null,
 	counts: countsOf(imported),
+	problem: imported.problems[0] ?? null,
 	seenAt: new Date().toISOString(),
 	failedPolls: 0,
 });
@@ -57,16 +59,21 @@ function readStored(now = Date.now()): TrayEntry[] | undefined {
 		if (raw === null) return [];
 		const parsed: unknown = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
-		return parsed.filter(
-			(entry): entry is TrayEntry =>
-				typeof entry?.id === "string" &&
-				typeof entry.status === "string" &&
-				(entry.counts === null || typeof entry.counts === "object") &&
-				!(
-					isFinished(entry.status) &&
-					now - Date.parse(entry.finished_at ?? entry.submitted_at) >
-						KEEP_FINISHED_MS
-				),
+		return (
+			parsed
+				.filter(
+					(entry): entry is TrayEntry =>
+						typeof entry?.id === "string" &&
+						typeof entry.status === "string" &&
+						(entry.counts === null || typeof entry.counts === "object") &&
+						!(
+							isFinished(entry.status) &&
+							now - Date.parse(entry.finished_at ?? entry.submitted_at) >
+								KEEP_FINISHED_MS
+						),
+				)
+				// A row an earlier session stored holds no problem at all.
+				.map((entry) => ({ ...entry, problem: entry.problem ?? null }))
 		);
 	} catch {
 		return undefined;
