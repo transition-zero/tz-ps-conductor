@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, NamedTuple
 
 from sqlalchemy import Boolean, Integer, Select, Text, column, func, literal_column, select, values
+from sqlalchemy.dialects.postgresql import distinct_on
 from tz_ps_models import ComponentReferenceRule, ComponentReferenceRules
 from tz_ps_models.parameter import ReferenceStrength
 
@@ -169,7 +170,13 @@ def _build_chosen_family_query(lineage: Lineage, rules: ComponentReferenceRules)
             (families.c.referrer_key == _normalise(in_values.c.component_type))
             & _build_pattern_condition(in_values, families.c.pattern),
         )
-        .distinct(in_values.c.component_type, in_values.c.component_name, in_values.c.attribute)
+        .ext(
+            distinct_on(
+                in_values.c.component_type,
+                in_values.c.component_name,
+                in_values.c.attribute,
+            )
+        )
         .order_by(
             in_values.c.component_type,
             in_values.c.component_name,
