@@ -52,10 +52,10 @@ import {
 	seriesStatistics,
 } from "@/features/series/series-read";
 import {
-	SeriesValueEditingContext,
 	SeriesValueEditor,
 	type SeriesValueRow,
 } from "@/features/series/series-value-editor";
+import { SeriesValueEditingContext } from "@/features/series/use-series-value-editing";
 import {
 	type SeriesWrites,
 	useSeriesWrites,
@@ -172,7 +172,6 @@ export function SeriesPanel({
 		[description.url_token, field.name, component],
 	);
 	const part = seriesPart(record);
-	// A draft's edits are by position, so they hold only on the axis they were made on.
 	const draft = useMemo(() => {
 		const cells = seriesAt(part?.changes, address);
 		const values = seriesAt(part?.values, address);
@@ -192,11 +191,14 @@ export function SeriesPanel({
 	// A draft's edits are by position: they hold only on the version they were made on,
 	// and never on an axis known to differ.
 	const base = part?.baseVersion ?? record?.baseVersion;
+	const axisChanged =
+		labels !== undefined &&
+		part?.baseAxis !== undefined &&
+		matchAxis(part.baseAxis, axisFingerprint(labels)) === "changed";
 	const compatible =
 		labels !== undefined &&
 		(base === undefined || base === version) &&
-		(part?.baseAxis === undefined ||
-			matchAxis(part.baseAxis, axisFingerprint(labels)) !== "changed");
+		!axisChanged;
 	const applies = draft !== undefined && compatible;
 	const kept = seriesKept(
 		componentPart(record),
@@ -331,7 +333,9 @@ export function SeriesPanel({
 				) : stale ? (
 					<div className="flex flex-col items-start gap-2 px-4 py-3.5 text-sm">
 						<p className="text-foreground-secondary">
-							{t`Your draft holds this series on another time axis. Re-apply the draft to see it.`}
+							{axisChanged
+								? t`Your draft holds this series on another time axis. Re-apply the draft to see it.`
+								: t`Your draft holds this series on another version. Re-apply the draft to see it.`}
 						</p>
 						<Button
 							variant="outline"
@@ -724,7 +728,10 @@ export function SeriesPanelValues({
 			return [
 				[
 					own.copy,
-					own.paste,
+					own.paste && {
+						...own.paste,
+						disabled: own.paste.disabled || steps === 0,
+					},
 					set,
 					own.fillDown && {
 						...own.fillDown,

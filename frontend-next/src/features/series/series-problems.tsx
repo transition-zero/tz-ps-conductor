@@ -62,9 +62,10 @@ export function SeriesProblems({
 							one: "# cell in other series of the draft.",
 							other: "# cells in other series of the draft.",
 						})} `}
-					{count === 1
-						? t`Save stays off until it is fixed.`
-						: t`Save stays off until they are fixed.`}
+					{plural(count, {
+						one: "Save stays off until it is fixed.",
+						other: "Save stays off until they are fixed.",
+					})}
 				</span>
 			</div>
 			{first !== undefined && (

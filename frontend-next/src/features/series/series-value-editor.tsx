@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
-import { createContext, use, useState } from "react";
-import type { CellRange, DataGridEditorProps } from "@/components/data-grid";
+import { use, useState } from "react";
+import type { DataGridEditorProps } from "@/components/data-grid";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
+import { SeriesValueEditingContext } from "@/features/series/use-series-value-editing";
 
 export interface SeriesValueRow {
 	id: string;
@@ -12,17 +13,6 @@ export interface SeriesValueRow {
 	text: string;
 	state: "held" | "edited" | "invalid";
 }
-
-export interface SeriesValueEditing {
-	attribute: string;
-	write: (cells: Readonly<Record<string, string>>) => void;
-	set: (range: CellRange, text: string) => void;
-	retry: () => void;
-}
-
-export const SeriesValueEditingContext = createContext<
-	SeriesValueEditing | undefined
->(undefined);
 
 // Takes any text: one that is not a number is kept, shown red, and keeps Save off.
 export function SeriesValueEditor({

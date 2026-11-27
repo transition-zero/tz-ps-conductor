@@ -1626,6 +1626,31 @@ test("a series only the draft holds on another time axis says the draft needs re
 	expect(within(shown).queryByRole("grid")).toBeNull();
 });
 
+test("a series only the draft holds on another version of the same time axis says so, not that the axis differs", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	storeDraft({
+		...DRAFT_ONLY,
+		baseVersion: "v6",
+		seriesBaseVersion: "v6",
+		seriesBaseAxis: axisFingerprint(LABELS),
+	});
+	await open();
+
+	// Act
+	await user.click(chip("Z1 gas"));
+
+	// Assert
+	const shown = await screen.findByRole("region", { name: "Z1 gas" });
+	expect(
+		await within(shown).findByText(
+			"Your draft holds this series on another version. Re-apply the draft to see it.",
+		),
+	).toBeVisible();
+	expect(within(shown).queryByText(/another time axis/)).toBeNull();
+});
+
 test("a save whose new version cannot be read ends the panel's wait", async () => {
 	// Arrange
 	const user = userEvent.setup();

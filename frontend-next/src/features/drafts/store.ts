@@ -1208,7 +1208,6 @@ const createAt = (
 			entry.op === "create" && entry.type === type && entry.name === name,
 	);
 
-/** The id of the draft's create of the component named `name`, if the draft creates it. */
 export const createIdOf = (
 	record: DraftRecord | undefined,
 	type: string,
