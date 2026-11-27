@@ -69,7 +69,9 @@ export function ImportQueue({
 		destination.networksSettled &&
 		tooBig.length === 0 &&
 		!busy;
-	const bytes = rows.reduce((total, row) => total + row.file.size, 0);
+	const size = fileSizeWords(
+		rows.reduce((total, row) => total + row.file.size, 0),
+	);
 	const done = rows.filter(
 		(row) => row.status === "sent" || row.status === "refused",
 	).length;
@@ -138,8 +140,8 @@ export function ImportQueue({
 						<>
 							<span className="flex-1 font-semibold">
 								{plural(rows.length, {
-									one: `# file · ${fileSizeWords(bytes)}`,
-									other: `# files · ${fileSizeWords(bytes)}`,
+									one: `# file · ${size}`,
+									other: `# files · ${size}`,
 								})}
 							</span>
 							<span className="w-37.5">{t`Becomes network`}</span>
@@ -260,17 +262,22 @@ function ImportQueueEnded({
 					other: "# files are importing in the tray.",
 				});
 	if (stopped) {
-		const notSent = plural(left, {
-			one: "The # below was not sent.",
-			other: "The # below were not sent.",
-		});
+		const notSent =
+			left === 0
+				? ""
+				: plural(left, {
+						one: "The # below was not sent.",
+						other: "The # below were not sent.",
+					});
 		return (
 			<p
 				role="status"
 				className="flex items-start gap-2.5 rounded-sm border border-border-strong bg-muted px-3 py-2.5"
 			>
 				<InfoIcon className="mt-0.5 size-4 shrink-0" />
-				<span>{[t`Stopped.`, importing, notSent].join(" ")}</span>
+				<span>
+					{[t`Stopped.`, importing, notSent].filter(Boolean).join(" ")}
+				</span>
 			</p>
 		);
 	}

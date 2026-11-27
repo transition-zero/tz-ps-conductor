@@ -66,7 +66,7 @@ export function NewNetworkDialog() {
 	const done = () => {
 		// A list never sent goes as a form's file does; one a send left behind stays.
 		const queue = useImportQueue.getState();
-		if (queue.ended === undefined) queue.clear();
+		if (queue.rows.every((row) => row.status === "waiting")) queue.clear();
 		setRunning(undefined);
 		useImportTray.getState().watch(undefined);
 		close();

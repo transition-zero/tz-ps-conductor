@@ -412,7 +412,9 @@ export function ImportNetworkPanel({
 
 	// The queue holds two files or more, or any it could not send; one left goes back
 	// to the form.
-	const rows = useImportQueue((state) => state.rows);
+	const held = useImportQueue((state) => state.rows);
+	const discarding = useImportQueue((state) => state.discarding);
+	const rows = discarding ? [] : held;
 	const [lone] = rows;
 	const loneFile =
 		rows.length === 1 && lone?.status === "waiting" ? lone.file : undefined;

@@ -124,11 +124,9 @@ msgid "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
 msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
 
 #. placeholder {0}: rows.length
-#. placeholder {1}: fileSizeWords(bytes)
-#. placeholder {2}: fileSizeWords(bytes)
 #: src/features/networks/import-queue.tsx
-msgid "{0, plural, one {# file · {1}} other {# files · {2}}}"
-msgstr "{0, plural, one {# file · {1}} other {# files · {2}}}"
+msgid "{0, plural, one {# file · {size}} other {# files · {size}}}"
+msgstr "{0, plural, one {# file · {size}} other {# files · {size}}}"
 
 #. placeholder {0}: counts.lines
 #: src/features/networks/use-imported-summary.ts
@@ -2560,8 +2558,6 @@ msgid "Couldn't check: the server did not answer."
 msgstr "Couldn't check: the server did not answer."
 
 #. placeholder {0}: file.name
-#. placeholder {0}: folder.name
-#: src/features/networks/use-network-file-drop.ts
 #: src/features/shell/window-drop.tsx
 msgid "Couldn't import {0}."
 msgstr "Couldn't import {0}."
@@ -2571,6 +2567,10 @@ msgstr "Couldn't import {0}."
 #: src/features/networks/use-import-failure-action.ts
 msgid "Couldn't import {name}"
 msgstr "Couldn't import {name}"
+
+#: src/features/networks/use-network-file-drop.ts
+msgid "Couldn't import {name}."
+msgstr "Couldn't import {name}."
 
 #: src/features/palette/command-palette.tsx
 msgid "Couldn't load this project's networks."

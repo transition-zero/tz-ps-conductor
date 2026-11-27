@@ -28,6 +28,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useImportQueue } from "@/features/networks/use-import-queue";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
@@ -1772,4 +1773,93 @@ test("several files chosen with one that is not .nc are refused whole", async ()
 		screen.getByText("notes.txt isn't a .nc file. Drop only .nc files."),
 	).toBeVisible();
 	expect(dialog.queryByText("a.nc")).toBeNull();
+});
+
+test("Import as during a send lets the list go and opens the retry form once the upload in flight is accepted", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 3" });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+
+	// Act
+	act(() => {
+		useImportQueue.getState().clear();
+		useNewNetwork
+			.getState()
+			.open("import", "vn", { replaces: "imp-old", name: "old" });
+	});
+	release();
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(await reopened.findByRole("textbox", { name: "Name" })).toHaveValue(
+		"old",
+	);
+	expect(reopened.queryByText("b.nc")).toBeNull();
+	expect(useNewNetwork.getState().isOpen).toBe(true);
+});
+
+test("files added after a Stop do not let Cancel drop the files not sent", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 3" });
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+	release();
+	await dialog.findByRole("status");
+	await userEvent.upload(fileInput(), [ncFile("d.nc")]);
+
+	// Act
+	await userEvent.click(dialog.getByText("Close", { selector: "button" }));
+
+	// Assert
+	expect(useImportQueue.getState().rows.map((row) => row.file.name)).toEqual([
+		"b.nc",
+		"c.nc",
+		"d.nc",
+	]);
 });

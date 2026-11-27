@@ -25,8 +25,9 @@ export function useNetworkFileDrop() {
 		}
 		const folder = entries.find((entry) => entry.isDirectory);
 		if (folder !== undefined) {
+			const name = folder.name;
 			toast.add({
-				title: t`Couldn't import ${folder.name}.`,
+				title: t`Couldn't import ${name}.`,
 				description: t`Folders can't be imported. Open it and drop the .nc files inside.`,
 				type: "error",
 			});

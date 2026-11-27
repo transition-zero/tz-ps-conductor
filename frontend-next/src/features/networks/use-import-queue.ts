@@ -39,6 +39,8 @@ type ImportQueue = {
 	// Set when the dialog closed mid-send, so the send's end does not close a dialog
 	// opened since.
 	closed: boolean;
+	// Set by a clear mid-send: the list goes once the upload in flight is accepted.
+	discarding: boolean;
 	// How the last send ended, while it left rows behind.
 	ended?: { stopped: boolean; sent: number };
 	add: (files: File[]) => void;
@@ -102,22 +104,26 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 		sending: false,
 		stopping: false,
 		closed: false,
+		discarding: false,
 		add: (files) =>
 			set(({ rows }) => {
 				const added: QueuedFile[] = [];
 				for (const file of files)
 					if (![...rows, ...added].some((row) => sameFile(row.file, file)))
 						added.push({ file, status: "waiting" });
-				return { rows: [...rows, ...added], ended: undefined };
+				return { rows: [...rows, ...added] };
 			}),
 		remove: (file) =>
 			set(({ rows, ended }) => {
 				const left = rows.filter((row) => row.file !== file);
 				return { rows: left, ended: left.length === 0 ? undefined : ended };
 			}),
-		clear: () => {
-			if (!get().sending) set({ rows: [], ended: undefined });
-		},
+		clear: () =>
+			set(({ sending }) =>
+				sending
+					? { stopping: true, discarding: true }
+					: { rows: [], ended: undefined },
+			),
 		stop: (closed = false) => set({ stopping: true, closed }),
 		send: async (job) => {
 			set(({ rows }) => ({
@@ -150,22 +156,26 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					patch(row.file, { status: "refused", reason: refusalOf(error) });
 				}
 			}
-			const { stopping: stopped, closed } = get();
-			const left = get()
-				.rows.filter((row) => row.status !== "sent")
-				.map((row) => ({
-					...row,
-					name: undefined,
-					status: row.status === "waiting" ? ("not-sent" as const) : row.status,
-				}));
+			const { stopping: stopped, closed, discarding } = get();
+			const left = discarding
+				? []
+				: get()
+						.rows.filter((row) => row.status !== "sent")
+						.map((row) => ({
+							...row,
+							name: undefined,
+							status:
+								row.status === "waiting" ? ("not-sent" as const) : row.status,
+						}));
 			set({
 				sending: false,
 				stopping: false,
 				closed: false,
+				discarding: false,
 				rows: left,
 				ended: left.length === 0 ? undefined : { stopped, sent },
 			});
-			if (left.length > 0) return;
+			if (left.length > 0 || discarding) return;
 			if (!closed) useNewNetwork.getState().close();
 			useImportTray.getState().setOpen(true);
 		},
