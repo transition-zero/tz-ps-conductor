@@ -87,6 +87,7 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					(networks) => networks.items.map((network) => network.name),
 					() => [],
 				);
+			if (get().stopping) throw error;
 			const others = get().rows.flatMap((each) => each.name ?? []);
 			return importNetwork(
 				job.project,
@@ -124,7 +125,8 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					? { stopping: true, discarding: true }
 					: { rows: [], ended: undefined },
 			),
-		stop: (closed = false) => set({ stopping: true, closed }),
+		stop: (closed = false) =>
+			set((state) => ({ stopping: true, closed: state.closed || closed })),
 		send: async (job) => {
 			set(({ rows }) => ({
 				sending: true,

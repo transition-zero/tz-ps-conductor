@@ -597,7 +597,9 @@ export const fileSizeWords = (bytes: number) =>
 		? t`${i18n.number(bytes / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`
 		: t`${i18n.number(Math.max(1, Math.round(bytes / 1e3)))} kB`;
 
-export const stemOf = (file: File) => file.name.replace(/\.[^.]*$/, "");
+// A name that is all extension, such as `.nc`, is its own stem: a network needs a name.
+export const stemOf = (file: File) =>
+	file.name.replace(/\.[^.]*$/, "") || file.name;
 
 /** `base`, or the next numbered name after it when `names` holds it. */
 export const freeName = (base: string, names: readonly string[]) =>

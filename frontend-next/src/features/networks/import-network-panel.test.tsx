@@ -1863,3 +1863,15 @@ test("files added after a Stop do not let Cancel drop the files not sent", async
 		"d.nc",
 	]);
 });
+
+test("a file named only .nc gets a name in the list", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	await chooseFiles(dialog, [ncFile(".nc"), ncFile("b.nc")]);
+
+	// Assert
+	// The file name, and the network name it becomes.
+	expect(rowOf(dialog, ".nc").getAllByText(".nc")).toHaveLength(2);
+});
