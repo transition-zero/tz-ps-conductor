@@ -905,21 +905,26 @@ test("from the keyboard, the full page's readout highlights the hour, its time w
 
 	// Act
 	await pressUntilFocused(page, "Tab", chart);
-	await page.keyboard.press("End");
-	await expect(highlightedHours(page)).toHaveText(["2030-01-01 23:00"]);
+	// The chart takes keys only once it has laid out, which can come after its focus.
+	await expect(async () => {
+		await page.keyboard.press("End");
+		await expect(highlightedHours(page)).toHaveText(["2030-01-01 23:00"], {
+			timeout: 1_000,
+		});
+	}).toPass({ timeout: 15_000 });
 	const timeWindow = page.getByRole("button", { name: /^Time window/ });
 	await pressUntilFocused(page, "Shift+Tab", timeWindow);
 	await page.keyboard.press("Enter");
-	for (const [label, typed] of [
-		["From", "010120300600A"],
-		["To", "010120301100A"],
-	] as const) {
-		const bound = page.getByLabel(label, { exact: true });
-		await pressUntilFocused(page, "Tab", bound);
-		await expect(bound).toBeFocused();
-		await page.keyboard.type(typed);
-		await page.keyboard.press("Enter");
-	}
+	const from = page.getByLabel("From", { exact: true });
+	const to = page.getByLabel("To", { exact: true });
+	await expect(from).toBeFocused();
+	await page.keyboard.type("010120300600A");
+	await page.keyboard.press("Enter");
+	await pressUntilFocused(page, "Tab", to);
+	await page.keyboard.type("010120301100A");
+	await page.keyboard.press("Enter");
+	await pressUntilFocused(page, "Shift+Tab", from);
+	await expect(from).toHaveValue("2030-01-01T06:00");
 	await page.keyboard.press("Escape");
 	await expect(
 		page.getByText("6 of 24 timesteps · 1 Jan 06:00 to 1 Jan 11:00"),
