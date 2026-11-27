@@ -58,6 +58,7 @@ import {
 	withWrite,
 } from "@/features/series/cell-edits";
 import {
+	byTimestep,
 	exactFit,
 	readAxis,
 	readSeriesTable,
@@ -831,6 +832,11 @@ export function SeriesPageValues({
 	// A pasted table with a time column that fits the axis exactly, every column naming
 	// a different component on the page that holds a series, lands as cell edits.
 	const axis = useMemo(() => readAxis(labels), [labels]);
+	const numbered =
+		axis.kind === "labels" &&
+		axis.labels.every(
+			(label) => label.trim() !== "" && Number.isFinite(Number(label)),
+		);
 	const pasteIntoDraft = (into: Editing, text: string): boolean => {
 		const table = readSeriesTable(text, axis);
 		const exact = "rows" in table ? exactFit(table, axis) : undefined;
@@ -853,9 +859,15 @@ export function SeriesPageValues({
 			)
 				return false;
 		}
-		// The times must be the one column headed as them: on a numbered axis another
-		// column of numbers can pass for the times.
-		if (exact.time !== timeHeadingOf(table, axis)) return false;
+		// On a numbered axis another column of numbers can pass for the times, so there
+		// the times must be the one column headed as them; elsewhere they are read by
+		// their content.
+		if (
+			numbered &&
+			byTimestep(table, axis.labels) === undefined &&
+			exact.time !== timeHeadingOf(table, axis)
+		)
+			return false;
 		const byName = new Map(
 			columns.map((column) => [column.row.body.name, column]),
 		);
@@ -867,18 +879,6 @@ export function SeriesPageValues({
 				return undefined;
 			return byName.get(names.has(header) ? header : unitless);
 		};
-		// A heading in another unit is left to Import a sheet, which warns of it. A
-		// component's whole name, such as `wind [north]`, carries no unit.
-		if (
-			exact.columns.some(({ header }) => {
-				const unit =
-					header === undefined || names.has(header)
-						? undefined
-						: splitHeading(header).unit;
-				return unit !== undefined && unit !== (field.unit ?? undefined);
-			})
-		)
-			return false;
 		const named = exact.columns.map((column) => ({
 			source: sourceOf(column.header),
 			values: column.values,
@@ -888,24 +888,24 @@ export function SeriesPageValues({
 			new Set(named.map(({ source }) => source?.row.key)).size !== named.length
 		)
 			return false;
-		// Every cell is sent: one this tab shows as pasted is written where the draft
-		// stored meanwhile holds another value.
+		// Only the cells the paste changes in this tab's view are written, so another
+		// tab's edit to a cell this one shows as pasted stays.
 		const typed: Typed = Object.create(null);
 		let changed = 0;
 		for (const { source, values } of named) {
 			if (source === undefined) continue;
 			const cells: Record<string, string> = Object.create(null);
-			typed[source.row.key] = cells;
 			values.forEach((value, index) => {
 				const text = String(value);
-				cells[String(index)] = text;
 				// As the write tells a change: by the text, so 0.1 over a typed 0.10 is one.
-				if (into.textOf(source.row.key, String(index)) !== cellText(text))
-					changed += 1;
+				if (into.textOf(source.row.key, String(index)) === cellText(text))
+					return;
+				cells[String(index)] = text;
+				changed += 1;
 			});
+			if (Object.keys(cells).length > 0) typed[source.row.key] = cells;
 		}
-		void into.write(typed).landed.then((outcome) => {
-			if (outcome !== "stored") return;
+		const told = () =>
 			toast.add({
 				title:
 					changed === 0
@@ -915,7 +915,11 @@ export function SeriesPageValues({
 								other: "Pasted # changed values into the draft.",
 							}),
 			});
-		});
+		if (changed === 0) told();
+		else
+			void into.write(typed).landed.then((outcome) => {
+				if (outcome === "stored") told();
+			});
 		return true;
 	};
 	useLayoutEffect(() => {

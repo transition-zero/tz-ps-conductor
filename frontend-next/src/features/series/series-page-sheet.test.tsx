@@ -312,7 +312,7 @@ const blur = () =>
 
 const timed = (...rows: string[]) => ["timestep\tG2\tG3", ...rows].join("\n");
 
-test("a pasted cell this tab shows as pasted is still written where another tab stored another value", async () => {
+test("a pasted cell this tab already shows is not written, so another tab's value there stays", async () => {
 	// Arrange
 	const { user } = await open();
 	fromAnotherTab(
@@ -328,14 +328,14 @@ test("a pasted cell this tab shows as pasted is still written where another tab 
 	expect(await storedSeries()).toEqual({
 		generators: {
 			p_max_pu: {
-				G2: { "0": "0.1", "1": "0.2", "2": "0.5" },
+				G2: { "0": "0.1", "1": "0.2", "2": "0.9" },
 				G3: { "0": "0.4", "2": "0.6" },
 			},
 		},
 	});
 });
 
-test("a paste that matches what this tab shows still writes them over another tab's edit", async () => {
+test("a paste that matches what this tab shows writes nothing, so another tab's edit stays", async () => {
 	// Arrange
 	const { user } = await open();
 	fromAnotherTab(
@@ -354,12 +354,13 @@ test("a paste that matches what this tab shows still writes them over another ta
 	);
 
 	// Assert
-	expect(await storedSeries()).toEqual({
-		generators: { p_max_pu: { G2: { "2": "0.5" } } },
-	});
 	expect(
 		await screen.findByText("The pasted values match the series."),
 	).toBeVisible();
+	expect(await storedSeries()).toEqual({
+		generators: { p_max_pu: { G2: { "2": "0.9" } } },
+	});
+	expect(screen.getByText("The pasted values match the series.")).toBeVisible();
 });
 
 test("a paste the draft refuses says so and claims nothing pasted", async () => {
@@ -619,7 +620,7 @@ test("a timed table whose first label is mistyped, pasted on a cell, opens Impor
 	expect(await storedSeries()).toBeUndefined();
 });
 
-test("a pasted column headed in another unit opens Import a sheet, which warns of it", async () => {
+test("a pasted column headed in another unit lands as cell edits, read by its name", async () => {
 	// Arrange
 	const { user } = await open();
 	await blur();
@@ -628,20 +629,17 @@ test("a pasted column headed in another unit opens Import a sheet, which warns o
 	await user.paste(
 		[
 			"timestep\tG2 [MW]",
-			"2019-01-07 00:00\t1",
-			"2019-01-07 01:00\t2",
-			"2019-01-07 02:00\t3",
+			"2019-01-07 00:00\t0.1",
+			"2019-01-07 01:00\t0.2",
+			"2019-01-07 02:00\t0.5",
 		].join("\n"),
 	);
 
 	// Assert
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
-	);
-	expect(
-		await dialog.findByText("Headed MW; p_max_pu is in p.u.."),
-	).toBeVisible();
-	expect(await storedSeries()).toBeUndefined();
+	expect(await storedSeries()).toEqual({
+		generators: { p_max_pu: { G2: { "0": "0.1", "1": "0.2" } } },
+	});
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
 });
 
 test("on a numbered axis, a column that only looks like the times is not taken as them", async () => {
@@ -1071,4 +1069,69 @@ test("a .csv of one column dropped on a component whose Load is off opens Import
 	);
 	expect(await dialog.findByText("g2.csv")).toBeVisible();
 	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+});
+
+for (const heading of ["Hour", "utc_timestamp"])
+	test(`a timed table whose times are headed ${heading} lands as cell edits, the times read by their content`, async () => {
+		// Arrange
+		const { user } = await open();
+		await blur();
+
+		// Act
+		await user.paste(
+			[
+				`${heading}\tG2`,
+				"2019-01-07 00:00\t0.1",
+				"2019-01-07 01:00\t0.2",
+				"2019-01-07 02:00\t0.5",
+			].join("\n"),
+		);
+
+		// Assert
+		expect(await storedSeries()).toEqual({
+			generators: { p_max_pu: { G2: { "0": "0.1", "1": "0.2" } } },
+		});
+	});
+
+test("a single headed column as long as the axis lands as cell edits, one value per timestep", async () => {
+	// Arrange
+	const { user } = await open();
+	await blur();
+
+	// Act
+	await user.paste(["G2", "0.1", "0.2", "0.5"].join("\n"));
+
+	// Assert
+	expect(await storedSeries()).toEqual({
+		generators: { p_max_pu: { G2: { "0": "0.1", "1": "0.2" } } },
+	});
+});
+
+test("a component whose name holds a time word takes a timed paste as cell edits", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["night time wind", "G2"].map(generator) },
+		series: { generators: { p_max_pu: { "night time wind": 3, G2: 3 } } },
+		timesteps: LABELS,
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("grid", { name: "Values" });
+	await blur();
+
+	// Act
+	await user.paste(
+		[
+			"timestep\tnight time wind",
+			"2019-01-07 00:00\t0.1",
+			"2019-01-07 01:00\t0.2",
+			"2019-01-07 02:00\t0.5",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(await storedSeries()).toEqual({
+		generators: { p_max_pu: { "night time wind": { "0": "0.1", "1": "0.2" } } },
+	});
 });
