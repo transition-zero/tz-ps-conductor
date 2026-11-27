@@ -19,6 +19,7 @@ import {
 	type Ref,
 	useCallback,
 	useContext,
+	useDeferredValue,
 	useEffect,
 	useId,
 	useImperativeHandle,
@@ -620,6 +621,10 @@ export function DataGrid<TRow>({
 		[rowClasses],
 	);
 
+	// The grid filters on the text of the last keystroke the browser has painted, and
+	// leaves out the ones in between, so typing stays quick over many rows.
+	const filterText = useDeferredValue(quickFilter);
+
 	if (rows.length === 0 && empty !== undefined) {
 		return <>{empty}</>;
 	}
@@ -652,7 +657,8 @@ export function DataGrid<TRow>({
 		onShownSelectionChange &&
 		((api: GridApi<TRow>) => {
 			const shown: TRow[] = [];
-			for (let index = 0; index < api.getDisplayedRowCount(); index++) {
+			const count = api.getDisplayedRowCount();
+			for (let index = 0; index < count; index++) {
 				const node = api.getDisplayedRowAtIndex(index);
 				if (node?.isSelected() && node.data !== undefined)
 					shown.push(node.data);
@@ -728,7 +734,11 @@ export function DataGrid<TRow>({
 					rowsRead.current = true;
 					tryFocus(api);
 				}}
-				quickFilterText={quickFilter}
+				quickFilterText={filterText}
+				// The grid drops a row's text when its data or one of its cells changes, and
+				// every row's when the columns change, so a column that reads a value from
+				// outside both would match on its old text.
+				cacheQuickFilter
 				isExternalFilterPresent={externalFilter?.present}
 				doesExternalFilterPass={externalFilter?.passes}
 				onModelUpdated={({ api }) => {
@@ -1004,9 +1014,10 @@ function shownCount<TRow>(
 	api: GridApi<TRow>,
 	uncounted: ((row: TRow) => boolean) | undefined,
 ): number {
-	if (uncounted === undefined) return api.getDisplayedRowCount();
+	const shown = api.getDisplayedRowCount();
+	if (uncounted === undefined) return shown;
 	let count = 0;
-	for (let index = 0; index < api.getDisplayedRowCount(); index += 1) {
+	for (let index = 0; index < shown; index += 1) {
 		const data = api.getDisplayedRowAtIndex(index)?.data;
 		if (data !== undefined && !uncounted(data)) count += 1;
 	}

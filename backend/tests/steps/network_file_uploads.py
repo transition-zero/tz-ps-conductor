@@ -35,6 +35,7 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
+    get_evaluation_lock,
     get_import_executor,
     get_import_staging_space,
     get_import_store,
@@ -504,7 +505,9 @@ def _() -> None:
 def _(held_imports: HeldImports) -> None:
     (import_id,) = held_imports.import_ids
     imports = NetworkImports(
-        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        projects=Project.build_factory(
+            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+        ),
         store=get_import_store(),
         staging=get_import_staging_space(),
         executor=held_imports,

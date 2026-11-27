@@ -165,7 +165,7 @@ test("a version bump makes the draft stale: the chip turns red, the band shows a
 	storeDraft([RAISE_Z1]);
 	const { queryClient } = await open();
 	await screen.findByRole("button", {
-		name: /^Version 3, draft with 1 change/,
+		name: /^V3 · Draft · 1 change/,
 	});
 	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
 
@@ -187,7 +187,7 @@ test("a version bump makes the draft stale: the chip turns red, the band shows a
 	expect(shown.getByRole("button", { name: "Discard" })).toBeVisible();
 	expect(shown.getByRole("button", { name: "Re-apply on v4…" })).toBeVisible();
 	const chip = await screen.findByRole("button", {
-		name: "Version 3, stale draft, open versions",
+		name: "V3 · Stale draft, open versions",
 	});
 	expect(chip).toHaveTextContent("V3 · Stale");
 	expect(screen.getAllByRole("button", { name: "Discard" })).toHaveLength(1);
@@ -249,7 +249,7 @@ test("another tab's version shows the draft stale once this tab is back in focus
 	storeDraft([RAISE_Z1]);
 	await open();
 	await screen.findByRole("button", {
-		name: /^Version 3, draft with 1 change/,
+		name: /^V3 · Draft · 1 change/,
 	});
 
 	// Act
@@ -311,7 +311,7 @@ test("Re-apply replays the draft on the new version, yours winning a clash, and 
 	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
 	expect(
 		await screen.findByRole("button", {
-			name: /^Version 4, draft with 1 change/,
+			name: /^V4 · Draft · 1 change/,
 		}),
 	).toBeVisible();
 	expect(await stored()).toMatchObject({
@@ -1185,7 +1185,7 @@ async function refusedReapply() {
 	expect(screen.queryByText("Re-applied on v4")).toBeNull();
 	expect(
 		screen.getByRole("button", {
-			name: "Version 3, stale draft, open versions",
+			name: "V3 · Stale draft, open versions",
 			hidden: true,
 		}),
 	).toBeInTheDocument();
@@ -1437,7 +1437,7 @@ test("a draft whose series rest on an older version of a network that has not mo
 		),
 	);
 	const chip = await screen.findByRole("button", {
-		name: "Version 3, stale draft, open versions",
+		name: "V3 · Stale draft, open versions",
 	});
 	expect(chip).toHaveTextContent("V3 · Stale");
 	await userEvent.click(chip);
@@ -1518,7 +1518,7 @@ test("a save that lands never shows the draft stale on its way", async () => {
 	await userEvent.click(save.getByRole("button", { name: "Save v4" }));
 
 	// Assert
-	await screen.findByRole("button", { name: /^Version 5, open versions/ });
+	await screen.findByRole("button", { name: /^V5, open versions/ });
 	expect(await stored()).toBeUndefined();
 	watch.disconnect();
 	expect(seen).toBe(false);
@@ -1944,7 +1944,7 @@ test("a stale draft's chip names the version it was drafted on in its tooltip to
 	// Assert
 	expect(
 		await screen.findByRole("button", {
-			name: "Version 3, stale draft, open versions",
+			name: "V3 · Stale draft, open versions",
 		}),
 	).toHaveAttribute("title", "1,234 changes on v3");
 });

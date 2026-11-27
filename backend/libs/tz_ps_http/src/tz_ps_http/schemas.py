@@ -25,6 +25,7 @@ from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    Aggregate,
     Dimension,
     ExportFailureReason,
     ExportStatus,
@@ -40,6 +41,7 @@ from tz_ps_models import (
     NetworkRef,
     NetworkStatus,
     ObjectKey,
+    OverTime,
     ParameterGroup,
     ProblemSeverity,
     ReferenceKind,
@@ -64,7 +66,7 @@ from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.float_array import normalise_metadata_value
-from tz_ps_models.values import MetadataValue
+from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
 from tz_ps_workflow.graph import NodeStatus
@@ -1480,6 +1482,74 @@ class ExpressionPreviewRequest(BaseModel):
     reference: Annotated[StorableText, Field(min_length=1)]
     limit: Annotated[int, Field(ge=1, le=100)] = 5
     draft: ComponentDraft | None = None
+
+
+class TimeWindow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offset: Annotated[int, Field(ge=0)] = 0
+    limit: Annotated[int, Field(ge=1)] | None = None
+    bucket_starts: Annotated[list[Annotated[int, Field(ge=0)]], Field(min_length=1)] | None = None
+
+
+class GroupLimit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    count: Annotated[int, Field(ge=1)]
+    other: bool = False
+
+
+class ValueQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expression: Annotated[str, Field(min_length=1)]
+    group_by: Annotated[list[Annotated[str, Field(min_length=1)]], Field(max_length=3)] = []
+    aggregate: Aggregate = Aggregate.SUM
+    over_time: OverTime | None = None
+    time: TimeWindow | None = None
+    limits: dict[str, GroupLimit] = {}
+    split_by_sign: bool = False
+
+
+class ReducedTime(BaseModel):
+    offset: int
+    limit: int
+    reduced_by: OverTime
+    starts: list[int] | None
+
+
+class GroupKey(BaseModel):
+    by: str
+    values: list[str | None]
+    total: int
+    has_other: bool
+
+
+class GroupedSeries(BaseModel):
+    groups: list[int]
+    values: list[ExtendedFloat | None]
+    negative: list[ExtendedFloat | None] | None
+
+    # Pydantic writes a non-finite float as null, which here means "no value".
+    @field_validator("values", "negative", mode="before")
+    @classmethod
+    def _encode_non_finite(cls, values: object) -> object:
+        if not isinstance(values, list | tuple):
+            return values
+        return [normalise_extended_float(value) for value in values]
+
+
+class GroupedValues(BaseModel):
+    version_id: str
+    results_run_id: str | None
+    expression: str
+    unit: str | None
+    varies_over_time: bool
+    component_types: list[str]
+    aggregate: Aggregate
+    time: ReducedTime | None
+    keys: list[GroupKey]
+    series: list[GroupedSeries]
 
 
 class PreviewedComponent(BaseModel):

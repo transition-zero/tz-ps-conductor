@@ -1501,7 +1501,7 @@ test("an open attribute stays open while an uncached pair reads", async () => {
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "v5, Edit 5" }),
+		await screen.findByRole("button", { name: /^v5, Edit 5, / }),
 	);
 	await waitFor(() =>
 		expect(compared).toContainEqual({ from: "v5", to: "v6" }),

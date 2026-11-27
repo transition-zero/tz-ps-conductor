@@ -314,7 +314,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 		)
 	) {
 		throw new Error(
-			"The frontend is not bundled into tz_ps_app; run the root `make bundle` first",
+			"The frontend is not bundled into tz_ps_app; run the root `make bundle FRONTEND=frontend-next` first",
 		);
 	}
 	const cache = path.join(work, "downloads");

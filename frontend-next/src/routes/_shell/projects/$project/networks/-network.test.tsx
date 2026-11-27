@@ -237,22 +237,6 @@ test("a URL that is no page shows Page not found inside the shell", async () => 
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
 
-test.each([
-	["/visualisation", "Visualisation"],
-	["/versions/v1/visualisation", "Visualisation"],
-])(
-	"%s shows the %s placeholder under the network's tabs",
-	async (path, title) => {
-		// Act
-		await renderWithRouter({ initialLocation: `${NETWORK}${path}` });
-
-		// Assert
-		expect(await screen.findByRole("heading", { name: title })).toBeVisible();
-		expect(screen.getByText("Coming soon")).toBeVisible();
-		expect(tabs().getAllByRole("link")).toHaveLength(5);
-	},
-);
-
 test("the redirect reads the network afresh, not a current version cached earlier", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({
