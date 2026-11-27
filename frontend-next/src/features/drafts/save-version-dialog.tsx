@@ -183,11 +183,18 @@ function readsOf<T>(
 function sentOf(record: DraftRecord): SaveSent {
 	return {
 		baseVersion: record.baseVersion,
+		// A cascading delete takes the components that required it too.
 		moved: (componentPart(record)?.entries ?? []).flatMap((entry) =>
-			entry.op === "delete" ||
-			(entry.op === "update" && typeof entry.patch.name === "string")
-				? [{ type: entry.type, name: entry.name }]
-				: [],
+			entry.op === "delete"
+				? [
+						{ type: entry.type, name: entry.name },
+						...(entry.cascade
+							? entry.referrers.map(({ type, name }) => ({ type, name }))
+							: []),
+					]
+				: entry.op === "update" && typeof entry.patch.name === "string"
+					? [{ type: entry.type, name: entry.name }]
+					: [],
 		),
 	};
 }

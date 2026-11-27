@@ -692,6 +692,50 @@ test("a save that renames a component the import writes to imports nothing, and 
 	expect(patches).toEqual([]);
 });
 
+test("a save whose cascading delete takes a component the import writes to imports nothing, and says why", async () => {
+	// Arrange
+	const patches = capturePatches();
+	server.use(
+		getEditComponentsWithFormDataMockHandler({
+			version_id: "v8",
+			components: [null],
+			warnings: [],
+			removed: [],
+		}),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "buses",
+				name: "Z1",
+				cascade: true,
+				referrers: [{ type: "generators", name: "G2" }],
+			},
+		],
+		series: { generators: { p_max_pu: { G3: { "0": "0.9" } } } },
+	});
+	const { user, dialog } = await choose();
+	await user.click(dialog.getByRole("button", { name: /^Import \d series$/ }));
+	const guard = within(await screen.findByRole("alertdialog"));
+
+	// Act
+	await user.click(guard.getByRole("button", { name: "Save draft…" }));
+	const save = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await user.click(save.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The save renamed or removed components this import writes to. Check the columns, then import again.",
+		),
+	).toBeVisible();
+	expect(patches).toEqual([]);
+});
+
 test("Reload after a stale refusal matches the columns again on the new version, and Import is asked again", async () => {
 	// Arrange
 	const patches = capturePatches(() =>
@@ -1581,4 +1625,51 @@ test("an import refused as stale after its Discard says the edits were discarded
 	).toBeVisible();
 	expect(dialog.getByRole("button", { name: "Reload" })).toBeVisible();
 	expect(patches).toHaveLength(1);
+});
+
+test("a heading that exactly names a component the draft creates is not matched to a saved one", async () => {
+	// Arrange
+	arrangePage(["G1", "north solar"]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "North_Solar",
+				id: "north-1",
+				body: { bus: "Z1" },
+			},
+		],
+		series: {},
+	});
+	const sheet = csv([
+		"timestep,North_Solar",
+		"2019-01-07 00:00,1",
+		"2019-01-07 01:00,2",
+		"2019-01-07 02:00,3",
+	]);
+
+	// Act
+	const { dialog } = await choose(sheet);
+
+	// Assert
+	expect(
+		dialog.getByRole("combobox", { name: "North_Solar goes to" }),
+	).toHaveTextContent("Not imported");
+	expect(result(dialog, "North_Solar")).toHaveTextContent(
+		"North_Solar is not saved yet",
+	);
+});
+
+test("the column list scrolls in the app's scroll area", async () => {
+	// Arrange / Act
+	const { dialog } = await choose();
+
+	// Assert
+	expect(
+		dialog
+			.getByRole("list", { name: "Columns" })
+			.closest('[data-slot="scroll-area"]'),
+	).not.toBeNull();
 });

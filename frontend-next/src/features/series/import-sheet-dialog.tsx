@@ -268,10 +268,16 @@ function ImportSheet({
 				{ length: table.columns },
 				(_, index) => index,
 			).filter((index) => index !== time);
+			// A heading that exactly names a component the draft creates is left out
+			// before any saved name is tried loosely against it.
+			const creates = new Set(created);
 			const found = matchByName(
-				indexes.map((index) =>
-					headers?.[index] ? splitHeading(headers[index]).name : undefined,
-				),
+				indexes.map((index) => {
+					const name = headers?.[index]
+						? splitHeading(headers[index]).name
+						: undefined;
+					return name === undefined || creates.has(name) ? undefined : name;
+				}),
 				components,
 			);
 			return Object.fromEntries(
@@ -281,7 +287,17 @@ function ImportSheet({
 				]),
 			);
 		},
-		[axis, components],
+		[axis, components, created],
+	);
+
+	// Stable, so a column row redraws only when its own props change.
+	const setTarget = useCallback(
+		(column: number, target: string) =>
+			form.setFieldValue("targets", (current) => ({
+				...current,
+				[column]: target,
+			})),
+		[form],
 	);
 
 	const load = (file: File | undefined) => {
@@ -981,12 +997,7 @@ function ImportSheet({
 						noun={one}
 						rows={rows}
 						disabled={busy}
-						onTarget={(column, target) =>
-							form.setFieldValue("targets", (current) => ({
-								...current,
-								[column]: target,
-							}))
-						}
+						onTarget={setTarget}
 					/>
 					{fitted !== undefined && (
 						<FitSection

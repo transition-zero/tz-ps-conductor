@@ -3,6 +3,7 @@ import { memo, useState } from "react";
 import { cn } from "@/lib/utils";
 import { ArrowRightIcon } from "@/ui/icons";
 import { Label } from "@/ui/label";
+import { ScrollArea } from "@/ui/scroll-area";
 import {
 	Select,
 	SelectContent,
@@ -47,24 +48,23 @@ export function ImportSheetColumns({
 }) {
 	const { t } = useLingui();
 	return (
-		<ul
-			aria-label={t`Columns`}
-			className="m-0 max-h-80 list-none divide-y overflow-auto rounded-lg border p-0"
-		>
-			{columns.map((index) => (
-				<ColumnRow
-					key={index}
-					index={index}
-					name={names[index] ?? ""}
-					target={targets[index] ?? NOT_IMPORTED}
-					components={components}
-					noun={noun}
-					row={rows.get(index)}
-					disabled={disabled}
-					onTarget={onTarget}
-				/>
-			))}
-		</ul>
+		<ScrollArea className="flex max-h-80 min-h-0 flex-col rounded-lg border">
+			<ul aria-label={t`Columns`} className="m-0 list-none divide-y p-0">
+				{columns.map((index) => (
+					<ColumnRow
+						key={index}
+						index={index}
+						name={names[index] ?? ""}
+						target={targets[index] ?? NOT_IMPORTED}
+						components={components}
+						noun={noun}
+						row={rows.get(index)}
+						disabled={disabled}
+						onTarget={onTarget}
+					/>
+				))}
+			</ul>
+		</ScrollArea>
 	);
 }
 
