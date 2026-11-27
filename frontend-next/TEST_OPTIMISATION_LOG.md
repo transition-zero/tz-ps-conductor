@@ -101,3 +101,22 @@ machine, so `make e2e` could not start. Its CI time above is the only figure, an
   takes the path a browser with classic scrollbars takes, where before it took the
   not-yet-laid-out path that no browser stays on.
 - **Risk.** A test that depended on the unmeasured path would have failed; none did.
+
+### 2. Advance the clock by the tray's poll, not the dialog's (accepted)
+
+- **Hypothesis.** Five tests near 5 s each are waiting in real time for a timer.
+- **Root cause.** Each sends an import to the background, where the tray polls every
+  5 s (`RUN_POLL_MS`), then advanced the fake clock by the dialog's 1 s poll. With
+  `shouldAdvanceTime` the remaining 4 s passed in real time inside `findByText`.
+- **Change.** Those tests advance 5 s, as the file's `trayPoll` already does elsewhere.
+- **Files.** `src/features/networks/import-network-panel.test.tsx` (4 tests),
+  `src/routes/_shell/projects/$project/-index.test.tsx` (1 test).
+- **Targeted benchmark,** each file alone: 41.2 s to 24.3 s, and 26.5 s to 20.4 s, of
+  summed test time. This is idle time, so CPU does not change, and the full suite's
+  wall time does not either while a longer file sets it.
+- **Coverage.** No assertion changed. With the tray's poll turned off in
+  `import-network-panel.tsx`, all five tests fail.
+- **Left alone.** "Escape during an import closes the dialog" still takes 5.8 s: the
+  dialog is gone only 5 s of clock after Escape, in the `waitFor` before the poll. That
+  is the app's behaviour under jsdom, not a wait the test adds, and may be worth a
+  person's look in a browser.

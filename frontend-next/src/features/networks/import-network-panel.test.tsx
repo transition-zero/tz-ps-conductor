@@ -572,7 +572,7 @@ test("an import sent to the background from a missing page still toasts after le
 	// Act
 	await act(() => router.navigate({ to: "/" }));
 	current = succeeded();
-	await poll();
+	await trayPoll();
 
 	// Assert
 	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
@@ -591,7 +591,7 @@ test("Escape during an import closes the dialog and the import carries on", asyn
 		).toBeNull(),
 	);
 	current = succeeded();
-	await poll();
+	await trayPoll();
 
 	// Assert
 	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
@@ -917,7 +917,7 @@ test("Back off a missing page mid-import leaves the import to the background", a
 	// Act
 	await act(() => router.navigate({ to: "/" }));
 	current = succeeded();
-	await poll();
+	await trayPoll();
 
 	// Assert
 	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
@@ -956,7 +956,7 @@ test("leaving a missing page before the upload is accepted leaves the import to 
 		),
 	);
 	current = succeeded();
-	await poll();
+	await trayPoll();
 
 	// Assert
 	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
