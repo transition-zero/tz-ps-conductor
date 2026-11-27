@@ -4386,10 +4386,6 @@ msgstr "Network to copy"
 msgid "Networks"
 msgstr "Networks"
 
-#: src/features/shell/crumbs.tsx
-msgid "Networks in this project"
-msgstr "Networks in this project"
-
 #: src/features/networks/networks-page.tsx
 msgid "Networks you create or import appear here."
 msgstr "Networks you create or import appear here."
@@ -4867,10 +4863,6 @@ msgstr "Open"
 msgid "Open {name} {number}"
 msgstr "Open {name} {number}"
 
-#: src/features/shell/crumbs.tsx
-msgid "Open {project}"
-msgstr "Open {project}"
-
 #: src/features/networks/networks-table.tsx
 msgid "Open buses"
 msgstr "Open buses"
@@ -5154,7 +5146,6 @@ msgstr "Project name"
 #: src/features/palette/command-palette.tsx
 #: src/features/projects/projects-page.tsx
 #: src/features/projects/projects-table.tsx
-#: src/features/shell/crumbs.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Projects"
 msgstr "Projects"

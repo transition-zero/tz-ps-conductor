@@ -167,6 +167,24 @@ test("the project switcher lists the projects and opens the one chosen", async (
 	);
 });
 
+test("inside a network the project switcher lists the projects and All projects", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/projects/gb/networks/zonal" });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Project gb, switch project" }),
+	);
+	await screen.findByRole("menuitem", { name: "gb" });
+
+	// Assert
+	expect(menuItems()).toEqual([
+		"gb",
+		"Aurelia · small demo networks",
+		"All projects",
+	]);
+});
+
 test("the version badge reads the current version's number", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: "/projects/gb/networks/zonal" });
