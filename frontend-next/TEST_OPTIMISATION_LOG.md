@@ -120,3 +120,19 @@ machine, so `make e2e` could not start. Its CI time above is the only figure, an
   dialog is gone only 5 s of clock after Escape, in the `waitFor` before the poll. That
   is the app's behaviour under jsdom, not a wait the test adds, and may be worth a
   person's look in a browser.
+
+### 3. Memoise a solver log line (accepted; production change, approved by the owner)
+
+- **Hypothesis.** The three slowest tests are slow because the page is, not the tests.
+- **Root cause.** They feed the log 2,000 one-line pages. A profile put 79% of the time
+  in React rendering and 29% in `SolverLogLine`: every 2 s poll rendered every line
+  already shown, so the work grew with the square of the lines. A user watching a long
+  live log pays the same.
+- **Change.** `SolverLogLine` is wrapped in `memo`. A line's props do not change once
+  it is shown, and it still reads the locale from Lingui's context.
+- **Files.** `src/features/solve/solver-log.tsx`.
+- **Targeted benchmark,** `solver-log.test.tsx` alone: 45.2 s to 21.0 s of test time
+  (46.7 s to about 22 s wall); the two 2,000-page tests 18.3 s to 6.2 s each.
+- **Coverage.** No test changed; the 171 tests under `src/features/solve` pass.
+- **Risk.** A prop added later that changes on every render would undo the gain, not
+  break the log.
