@@ -1689,3 +1689,65 @@ test("closing the dialog while the queue sends stops it, and the files not sent 
 	expect(rowOf(reopened, "b.nc").getByText(/Not sent/)).toBeVisible();
 	expect(rowOf(reopened, "c.nc").getByText(/Not sent/)).toBeVisible();
 });
+
+test("a dialog reopened before the last upload is accepted stays open when it is", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			if (name === "b") await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc"].map((name) => new NodeFile(["netcdf"], name) as File),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 2 of 2" });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	act(() => useNewNetwork.getState().open("blank"));
+	await screen.findByRole("dialog", { name: "New network" });
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() => expect(useImportTray.getState().entries).toHaveLength(2));
+	expect(useNewNetwork.getState().isOpen).toBe(true);
+});
+
+test("Cancel lets go of a list never sent, so a later file opens the form", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc")]);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	act(() => {
+		useNewNetwork.getState().open("import");
+		useNewNetwork.getState().dropFiles([ncFile("c.nc")]);
+	});
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(await reopened.findByRole("textbox", { name: "Name" })).toHaveValue(
+		"c",
+	);
+	expect(reopened.queryByText("a.nc")).toBeNull();
+});

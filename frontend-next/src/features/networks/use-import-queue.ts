@@ -7,12 +7,13 @@ import {
 } from "@tz-ps-conductor/sdk/generated/imports/imports";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { create } from "zustand";
-import { nameInUse, nextNewName } from "@/features/forms/names";
+import { nextNewName } from "@/features/forms/names";
 import {
 	rememberUpload,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
 import { useNewNetwork } from "@/features/networks/use-new-network";
+import { stemOf } from "@/features/networks/utils";
 import { problemOf } from "@/lib/errors";
 
 export type QueuedFile = {
@@ -35,36 +36,20 @@ type ImportQueue = {
 	rows: QueuedFile[];
 	sending: boolean;
 	stopping: boolean;
+	// Set when the dialog closed mid-send, so the send's end does not close a dialog
+	// opened since.
+	closed: boolean;
 	// How the last send ended, while it left rows behind.
 	ended?: { stopped: boolean; sent: number };
 	add: (files: File[]) => void;
 	remove: (file: File) => void;
 	clear: () => void;
-	stop: () => void;
+	stop: (closed?: boolean) => void;
 	send: (job: QueueJob) => Promise<void>;
 };
 
 const sameFile = (a: File, b: File) =>
 	a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
-
-export const stemOf = (file: File) => file.name.replace(/\.[^.]*$/, "");
-
-/** The network each row becomes: its fixed name, or its stem made free of the
- * project's names and the rows above it. */
-export function queueNames(rows: QueuedFile[], held: readonly string[]) {
-	const names: string[] = [];
-	for (const row of rows) {
-		const taken = [...held, ...names];
-		const stem = stemOf(row.file);
-		names.push(
-			row.name ??
-				(nameInUse(stem, taken) === undefined
-					? stem
-					: nextNewName(stem, taken)),
-		);
-	}
-	return names;
-}
 
 const refusalOf = (error: unknown) =>
 	error instanceof ApiError
@@ -116,25 +101,29 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 		rows: [],
 		sending: false,
 		stopping: false,
+		closed: false,
 		add: (files) =>
 			set(({ rows }) => {
 				const added: QueuedFile[] = [];
 				for (const file of files)
 					if (![...rows, ...added].some((row) => sameFile(row.file, file)))
 						added.push({ file, status: "waiting" });
-				return { rows: [...rows, ...added] };
+				return { rows: [...rows, ...added], ended: undefined };
 			}),
 		remove: (file) =>
 			set(({ rows, ended }) => {
 				const left = rows.filter((row) => row.file !== file);
 				return { rows: left, ended: left.length === 0 ? undefined : ended };
 			}),
-		clear: () => set({ rows: [], ended: undefined }),
-		stop: () => set({ stopping: true }),
+		clear: () => {
+			if (!get().sending) set({ rows: [], ended: undefined });
+		},
+		stop: (closed = false) => set({ stopping: true, closed }),
 		send: async (job) => {
 			set(({ rows }) => ({
 				sending: true,
 				stopping: false,
+				closed: false,
 				ended: undefined,
 				rows: rows.map((row, i) => ({
 					file: row.file,
@@ -161,7 +150,7 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					patch(row.file, { status: "refused", reason: refusalOf(error) });
 				}
 			}
-			const stopped = get().stopping;
+			const { stopping: stopped, closed } = get();
 			const left = get()
 				.rows.filter((row) => row.status !== "sent")
 				.map((row) => ({
@@ -172,11 +161,12 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 			set({
 				sending: false,
 				stopping: false,
+				closed: false,
 				rows: left,
 				ended: left.length === 0 ? undefined : { stopped, sent },
 			});
 			if (left.length > 0) return;
-			useNewNetwork.getState().close();
+			if (!closed) useNewNetwork.getState().close();
 			useImportTray.getState().setOpen(true);
 		},
 	};

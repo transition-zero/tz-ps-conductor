@@ -52,6 +52,7 @@ import {
 	fileSizeWords,
 	findImportFormat,
 	isFinished,
+	stemOf,
 } from "@/features/networks/utils";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
@@ -385,7 +386,7 @@ export function ImportNetworkPanel({
 	const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
 	const name = useStore(fields.form.store, (state) => state.values.name);
 
-	const stem = file?.name.replace(/\.[^.]*$/, "") ?? "";
+	const stem = file ? stemOf(file) : "";
 	const suggestion = retry
 		? retry.name
 		: !destination.networksSettled || stem === ""
@@ -524,7 +525,14 @@ export function ImportNetworkPanel({
 		);
 
 	if (rows.length > 0 && loneFile === undefined)
-		return <ImportQueue fields={fields} onFiles={takeFiles} onDone={onDone} />;
+		return (
+			<ImportQueue
+				fields={fields}
+				onBusyChange={onBusyChange}
+				onFiles={takeFiles}
+				onDone={onDone}
+			/>
+		);
 
 	const size = file ? fileSizeWords(file.size) : "";
 

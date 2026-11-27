@@ -11,8 +11,10 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { nameInUse, nextNewName } from "@/features/forms/names";
 import { NETWORKS_PAGE_SIZE } from "@/features/networks/constants";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
+import type { QueuedFile } from "@/features/networks/use-import-queue";
 import { pageNumber, searchText } from "@/features/projects/utils";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -593,3 +595,20 @@ export const fileSizeWords = (bytes: number) =>
 	bytes > 1e6
 		? t`${i18n.number(bytes / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`
 		: t`${i18n.number(Math.max(1, Math.round(bytes / 1e3)))} kB`;
+
+export const stemOf = (file: File) => file.name.replace(/\.[^.]*$/, "");
+
+/** `base`, or the next numbered name after it when `names` holds it. */
+export const freeName = (base: string, names: readonly string[]) =>
+	nameInUse(base, names) === undefined ? base : nextNewName(base, names);
+
+/** The network each row becomes: its fixed name, or its stem made free of the
+ * project's names and the rows above it. */
+export function queueNames(rows: QueuedFile[], held: readonly string[]) {
+	const names: string[] = [];
+	for (const row of rows) {
+		const taken = [...held, ...names];
+		names.push(row.name ?? freeName(stemOf(row.file), taken));
+	}
+	return names;
+}

@@ -11,12 +11,15 @@ import {
 } from "@/features/networks/new-network-fields";
 import {
 	type QueuedFile,
-	queueNames,
-	stemOf,
 	useImportQueue,
 } from "@/features/networks/use-import-queue";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
-import { fileSizeWords, findImportFormat } from "@/features/networks/utils";
+import {
+	fileSizeWords,
+	findImportFormat,
+	queueNames,
+	stemOf,
+} from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { DialogFooter } from "@/ui/dialog";
@@ -32,10 +35,12 @@ import {
 /** Two or more files, each sent as its own import into one project. */
 export function ImportQueue({
 	fields,
+	onBusyChange,
 	onFiles,
 	onDone,
 }: {
 	fields: NewNetworkFieldsState;
+	onBusyChange: (busy: boolean) => void;
 	onFiles: (files: File[]) => void;
 	onDone: () => void;
 }) {
@@ -73,6 +78,7 @@ export function ImportQueue({
 	const send = async () => {
 		setProblem(undefined);
 		setStarting(true);
+		onBusyChange(true);
 		try {
 			const project = await destination.ensureProject(setProblem);
 			if (project === undefined) return;
@@ -88,6 +94,7 @@ export function ImportQueue({
 			});
 		} finally {
 			setStarting(false);
+			onBusyChange(false);
 		}
 	};
 
@@ -108,7 +115,11 @@ export function ImportQueue({
 				<ImportQueueEnded
 					stopped={ended.stopped}
 					sent={ended.sent}
-					left={rows.length}
+					left={
+						rows.filter(
+							(row) => row.status === (ended.stopped ? "not-sent" : "refused"),
+						).length
+					}
 				/>
 			)}
 			<div className="overflow-hidden rounded-lg border bg-background">
@@ -135,6 +146,7 @@ export function ImportQueue({
 								variant="ghost"
 								size="sm"
 								className="text-foreground-secondary"
+								disabled={starting}
 								onClick={() => fileInput.current?.click()}
 							>
 								<PlusIcon />
@@ -151,6 +163,7 @@ export function ImportQueue({
 							name={names[i] ?? ""}
 							format={format?.title}
 							sending={sending}
+							locked={starting}
 						/>
 					))}
 				</ul>
@@ -279,11 +292,13 @@ function ImportQueueRow({
 	name,
 	format,
 	sending,
+	locked,
 }: {
 	row: QueuedFile;
 	name: string;
 	format?: string;
 	sending: boolean;
+	locked: boolean;
 }) {
 	const { t } = useLingui();
 	const { file, status } = row;
@@ -369,6 +384,7 @@ function ImportQueueRow({
 					size="icon-sm"
 					aria-label={t`Remove ${fileName}`}
 					className="text-muted-foreground"
+					disabled={locked}
 					onClick={() => useImportQueue.getState().remove(file)}
 				>
 					<XIcon className="size-3.5" />

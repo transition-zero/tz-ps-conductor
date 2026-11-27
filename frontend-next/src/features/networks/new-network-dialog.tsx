@@ -64,6 +64,9 @@ export function NewNetworkDialog() {
 		close();
 	};
 	const done = () => {
+		// A list never sent goes as a form's file does; one a send left behind stays.
+		const queue = useImportQueue.getState();
+		if (queue.ended === undefined) queue.clear();
 		setRunning(undefined);
 		useImportTray.getState().watch(undefined);
 		close();
@@ -77,7 +80,7 @@ export function NewNetworkDialog() {
 					if (next) return;
 					// The file uploading finishes and goes to the tray; the rest stay listed.
 					if (sending) {
-						useImportQueue.getState().stop();
+						useImportQueue.getState().stop(true);
 						done();
 						return;
 					}
