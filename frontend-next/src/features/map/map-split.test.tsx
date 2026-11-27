@@ -1586,6 +1586,7 @@ describe("the draft", () => {
 			series: {},
 		});
 		await openSplit();
+		await screen.findByRole("region", { name: "Stale draft" });
 		await userEvent.click(tab(/^Lines/));
 		const power = await cell("n-c", "s_nom");
 
