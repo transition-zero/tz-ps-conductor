@@ -461,8 +461,8 @@ export function tableHeaders(
  * Reads a CSV, with a second header row (region, then technology) joined into the first,
  * one name per column with a space between the parts. A first-row name over blank cells
  * heads them too, as a merged cell is saved, and a pandas frame's third row, the index
- * name alone above a timed row, names the time column. With `axis`, a second row whose
- * time is one of its labels is data, so its value is checked rather than joined.
+ * name alone above a timed row, names the time column. With `axis`, a first or second row
+ * holding one of its labels is data, so its value is checked rather than joined.
  */
 export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 	const table = parseCsv(text);
@@ -476,7 +476,7 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 		),
 	);
 	const [first, second, third] = rows;
-	const secondColumn = timeColumnOf({ ...table, rows: rows.slice(2) });
+	const secondColumn = timeColumnOf({ ...table, rows: rows.slice(2) }, axis);
 	if (
 		first === undefined ||
 		second === undefined ||
@@ -492,7 +492,7 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 		return table;
 	}
 	const rest = rows.slice(3);
-	const restTime = timeColumnOf({ ...table, rows: rest });
+	const restTime = timeColumnOf({ ...table, rows: rest }, axis);
 	const indexName =
 		isHeader(third.cells, table.delimiter) &&
 		third.cells.filter((text) => text.trim() !== "").length === 1 &&
@@ -502,7 +502,7 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 			? third
 			: undefined;
 	const body = rows.slice(indexName === undefined ? 2 : 3);
-	const time = timeColumnOf({ ...table, rows: body });
+	const time = timeColumnOf({ ...table, rows: body }, axis);
 	let region = "";
 	const joined = Array.from({ length: table.columns }, (_, index) => {
 		if (index === time) {
@@ -536,8 +536,8 @@ export function blankColumns(table: CsvTable, axis?: TimeAxis): Set<number> {
 /**
  * The first column whose first value row reads as a date and time, else the first.
  */
-export function timeColumnOf(table: CsvTable): number {
-	const row = bodyRows(table).find((candidate) => !isBlankRow(candidate));
+export function timeColumnOf(table: CsvTable, axis?: TimeAxis): number {
+	const row = bodyRows(table, axis).find((candidate) => !isBlankRow(candidate));
 	const found = Array.from({ length: table.columns }, (_, index) =>
 		readsAsTime(cell(row?.cells ?? [], index)),
 	).findIndex(Boolean);
@@ -555,8 +555,9 @@ export function byTimestep(
 	if (table.columns !== 1) {
 		return undefined;
 	}
-	const head = table.rows[headerRow(table, undefined)?.at ?? -1];
-	const body = bodyRows(table);
+	const axis: TimeAxis = { kind: "labels", labels };
+	const head = table.rows[headerRow(table, axis)?.at ?? -1];
+	const body = bodyRows(table, axis);
 	if (
 		body.length !== labels.length ||
 		body.some(
@@ -629,7 +630,9 @@ function onAxis(table: CsvTable, time: number, axis: TimeAxis): boolean {
 	if (axis.kind !== "dated") {
 		return false;
 	}
-	const body = bodyRows(table).filter(({ cells }) => cell(cells, time) !== "");
+	const body = bodyRows(table, axis).filter(
+		({ cells }) => cell(cells, time) !== "",
+	);
 	return (
 		body.length === axis.times.length &&
 		body.every(
@@ -643,8 +646,8 @@ function onAxis(table: CsvTable, time: number, axis: TimeAxis): boolean {
 // label, and a column of numbers only under a header row, as an axis numbered 0, 1, 2…
 // would otherwise take pasted whole numbers for times; else the first column of dates.
 function timeColumns(table: CsvTable, axis: TimeAxis): number[] {
-	const headed = tableHeaders(table) !== undefined;
-	const body = bodyRows(table).filter((row) => !isBlankRow(row));
+	const headed = tableHeaders(table, axis) !== undefined;
+	const body = bodyRows(table, axis).filter((row) => !isBlankRow(row));
 	if (body.length === 0) {
 		return [];
 	}

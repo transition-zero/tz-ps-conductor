@@ -15,7 +15,10 @@ import {
 	seriesAt,
 } from "@/features/drafts/series-draft";
 import {
+	draftKey,
 	draftsSettled,
+	readDraftRecord,
+	type SeriesRefusal,
 	updateSeries,
 	type WriteOutcome,
 } from "@/features/drafts/store";
@@ -24,7 +27,8 @@ import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 /**
  * Puts a series of `value` along `labels` into the draft, as one Undo step, and settles
  * with how that went, and whether the draft's version or time axis made it take
- * nothing. A series the draft already holds at `address`, from another tab, is kept.
+ * nothing. A series the draft already holds at `address`, from another tab, is kept,
+ * and `lost` says so.
  */
 export function addSeries(
 	project: string,
@@ -33,13 +37,20 @@ export function addSeries(
 	address: SeriesAddress,
 	labels: readonly string[],
 	value: ExtendedFloat,
-	settled: (outcome: WriteOutcome, skipped: boolean) => void,
+	settled: (
+		outcome: WriteOutcome,
+		skipped: boolean,
+		reason?: SeriesRefusal,
+		// Another tab's series, or none, is what the draft holds where this one was added.
+		lost?: boolean,
+	) => void,
 	createId?: string,
 ): void {
 	const values = new Float64Array(labels.length).fill(Number(value));
 	let operation: number | undefined;
 	let skipped = false;
-	useDraftUndo.getState().undoable(project, network, () => {
+	let step: number | undefined;
+	step = useDraftUndo.getState().undoable(project, network, () => {
 		operation = updateSeries(
 			project,
 			network,
@@ -76,9 +87,28 @@ export function addSeries(
 					}),
 				};
 			},
-			(outcome) => {
+			(outcome, reason) => {
 				if (outcome === "stored") {
-					settled(outcome, skipped);
+					void draftsSettled().then(() => {
+						const held = seriesAt(
+							seriesPart(readDraftRecord(project, network))?.values,
+							address,
+						);
+						settled(
+							outcome,
+							skipped,
+							undefined,
+							!skipped &&
+								// An Undo or a later edit of the person's own has moved the history on.
+								useDraftUndo.getState().histories[draftKey(project, network)]
+									?.step === step &&
+								(held === undefined ||
+									held.length !== values.length ||
+									!Array.from(held).every((each) =>
+										Object.is(each, values[0]),
+									)),
+						);
+					});
 					return;
 				}
 				// A refused edit stays queued for the next write, which would land it later;
@@ -91,9 +121,15 @@ export function addSeries(
 						);
 				// The store settles this edit before it takes the draft it found, so the
 				// caller looks at the draft once it has.
-				void draftsSettled().then(() => settled(outcome, skipped));
+				void draftsSettled().then(() =>
+					settled(
+						outcome,
+						skipped || reason === "version" || reason === "axis",
+						reason,
+					),
+				);
 			},
-			{ createId, reports: true },
+			{ createId, reports: true, axis: axisFingerprint(labels) },
 		);
 		return operation;
 	});

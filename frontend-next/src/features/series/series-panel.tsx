@@ -5,7 +5,14 @@ import type {
 	ExtendedFloat,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type Ref, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type Ref,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	type CellRange,
 	DataGrid,
@@ -21,18 +28,25 @@ import { useTypeName } from "@/features/component-panel/use-type-name";
 import { SetCellsDialog } from "@/features/components/set-cells-dialog";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
+	axisFingerprint,
 	extendedFloat,
 	readValue,
 	type SeriesCells,
 } from "@/features/drafts/series-draft";
-import { createIdOf } from "@/features/drafts/store";
+import { createBindingOf, createIdOf } from "@/features/drafts/store";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { invalidCells } from "@/features/drafts/utils";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
+import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import { shortId } from "@/features/runs/utils";
 import { cellText } from "@/features/series/cell-edits";
+import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
+import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
+import { removeSeriesFromDraft } from "@/features/series/remove-series";
+import { RemoveSeriesDialog } from "@/features/series/remove-series-dialog";
 import { SeriesChart } from "@/features/series/series-chart";
+import { SeriesPanelStatistics } from "@/features/series/series-panel-statistics";
 import {
 	type BadCell,
 	SeriesProblems,
@@ -48,10 +62,16 @@ import {
 	type SeriesWrites,
 	useSeriesWrites,
 } from "@/features/series/use-series-writes";
+import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
+import {
+	WindowDropKind,
+	WindowDropLine,
+	WindowDropNote,
+	WindowDropTitle,
+} from "@/features/shell/window-drop";
 import { problemOf } from "@/lib/errors";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
-import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import {
@@ -60,7 +80,14 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { ChevronDown, CircleAlertIcon, Download } from "@/ui/icons";
+import {
+	ChevronDown,
+	CircleAlertIcon,
+	CopyIcon,
+	Download,
+	FileUpIcon,
+	Trash2Icon,
+} from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
@@ -168,13 +195,98 @@ export function SeriesPanel({
 	const writable = !readOnly && compatible && kept;
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
 
+	const createId = createIdOf(record, description.url_token, component);
+	const binding = createBindingOf(record, description.url_token, component);
+	// The create the component had when the dialog opened: a load is bound to it, and the
+	// dialog goes when another tab replaces it.
+	const [loadBound, setLoadBound] = useState<{
+		createId: string | null | undefined;
+	}>();
+	if (loadBound !== undefined && (!writable || loadBound.createId !== binding))
+		setLoadBound(undefined);
+	const [copyBound, setCopyBound] = useState<{
+		createId: string | null | undefined;
+	}>();
+	if (copyBound !== undefined && (!writable || copyBound.createId !== binding))
+		setCopyBound(undefined);
+	// What the Remove confirmation was opened on: it goes, with a note, when the draft stops
+	// being what it showed.
+	const [removeBound, setRemoveBound] = useState<{
+		createId: string | null | undefined;
+	}>();
+	const [dropped, setDropped] = useState<File>();
+	const name = row.body.name;
+	const networkFile = useNetworkFileDrop();
+	useWindowDropHandler(
+		readOnly || !writable
+			? undefined
+			: {
+					label: (
+						<>
+							<WindowDropTitle>
+								{t`Drop to load into ${name} · ${field.name}`}
+							</WindowDropTitle>
+							<WindowDropLine>
+								<WindowDropKind>{t`.csv`}</WindowDropKind>
+								{t`opens Load CSV with the file`}
+							</WindowDropLine>
+							<WindowDropNote>
+								{t`Close the panel to add rows to the table instead.`}
+							</WindowDropNote>
+						</>
+					),
+					accept: [".csv"],
+					onDrop: (drop) => {
+						const [only] = drop.files;
+						if (
+							drop.files.length > 1 &&
+							drop.entries.every((entry) => !entry.isDirectory) &&
+							drop.files.every((file) =>
+								file.name.toLowerCase().endsWith(".csv"),
+							)
+						) {
+							toast.add({
+								title: t`Drop one .csv file at a time.`,
+								type: "error",
+							});
+							return;
+						}
+						if (
+							only === undefined ||
+							drop.files.length !== 1 ||
+							drop.entries.some((entry) => entry.isDirectory)
+						) {
+							networkFile.drop(drop);
+							return;
+						}
+						setDropped(only);
+						setLoadBound({ createId: binding });
+					},
+				},
+	);
+	const openLoad = () => {
+		setDropped(undefined);
+		setLoadBound({ createId: binding });
+	};
+	useEffect(() => {
+		if (
+			removeBound !== undefined &&
+			(!writable || removeBound.createId !== binding)
+		) {
+			setRemoveBound(undefined);
+			toast.add({
+				title: t`The draft changed while the confirmation was open, so it was closed.`,
+				type: "warning",
+			});
+		}
+	}, [removeBound, writable, binding, t]);
 	const writes = useSeriesWrites({
 		project,
 		network,
 		baseVersion: version,
 		address,
 		labels: labels ?? timesteps ?? NO_LABELS,
-		createId: createIdOf(record, description.url_token, component),
+		createId,
 	});
 	const cells = applies ? draft?.cells : undefined;
 	const bad = useMemo(
@@ -293,9 +405,93 @@ export function SeriesPanel({
 						fileName={`${component}-${field.name}`}
 						readOnly={readOnly}
 						earlier={earlier}
+						onLoad={openLoad}
+						onCopy={() => setCopyBound({ createId: binding })}
+						onRemove={
+							readOnly ? undefined : () => setRemoveBound({ createId: binding })
+						}
+						unavailable={
+							!readOnly && !writable
+								? kept
+									? t`Changes are off: the draft rests on another version or time axis. Save or discard the draft first.`
+									: t`Changes are off: the draft deletes this component.`
+								: undefined
+						}
 					/>
 				)}
 			</div>
+			{writable && labels !== undefined && (
+				<LoadSeriesDialog
+					open={loadBound !== undefined}
+					onOpenChange={(open) =>
+						setLoadBound(open ? { createId: binding } : undefined)
+					}
+					project={project}
+					network={network}
+					version={version}
+					address={address}
+					createId={loadBound === undefined ? null : loadBound.createId}
+					unit={field.unit}
+					timesteps={labels}
+					held={shown?.length}
+					fallback={fallback}
+					file={dropped}
+				/>
+			)}
+			{writable && labels !== undefined && (
+				<CopySeriesDialog
+					open={copyBound !== undefined}
+					onOpenChange={(open) =>
+						setCopyBound(open ? { createId: binding } : undefined)
+					}
+					project={project}
+					network={network}
+					version={version}
+					address={address}
+					componentName={name}
+					unit={field.unit}
+					timesteps={labels}
+					createId={copyBound === undefined ? null : copyBound.createId}
+				/>
+			)}
+			{!readOnly && (
+				<RemoveSeriesDialog
+					open={removeBound !== undefined}
+					onOpenChange={(open) =>
+						setRemoveBound(open ? { createId: binding } : undefined)
+					}
+					attribute={field.name}
+					component={name}
+					leavesUnset={savedSteps !== undefined}
+					backTo={
+						fallback === undefined
+							? undefined
+							: shownNumber(i18n, Number(fallback))
+					}
+					onRemove={async () => {
+						const outcome = await removeSeriesFromDraft(
+							project,
+							network,
+							version,
+							address,
+							savedSteps !== undefined,
+							removeBound === undefined ? null : removeBound.createId,
+							labels === undefined ? undefined : axisFingerprint(labels),
+						);
+						if (outcome === "changed")
+							toast.add({
+								title: t`The series was not removed: the draft changed while it waited.`,
+								type: "error",
+							});
+						else if (outcome === "refused")
+							toast.add({
+								title: t`The series was not removed: it was not saved to your draft.`,
+								type: "error",
+							});
+						return outcome;
+					}}
+				/>
+			)}
 		</>
 	);
 }
@@ -318,6 +514,10 @@ function SeriesPanelBody({
 	fileName,
 	readOnly,
 	earlier,
+	onLoad,
+	onCopy,
+	onRemove,
+	unavailable,
 }: {
 	title: string;
 	component: string;
@@ -337,6 +537,11 @@ function SeriesPanelBody({
 	fileName: string;
 	readOnly: boolean;
 	earlier: boolean;
+	onLoad: () => void;
+	onCopy: () => void;
+	onRemove: (() => void) | undefined;
+	// Why Load CSV and Remove are off, where they are.
+	unavailable: string | undefined;
 }) {
 	const { t } = useLingui();
 	const grid = useRef<DataGridHandle>(null);
@@ -416,7 +621,48 @@ function SeriesPanelBody({
 							: t`An output is read-only.`}
 					</span>
 				)}
-				<span className={cn(readOnly && "ms-auto")}>
+				{unavailable !== undefined && (
+					<span
+						role="status"
+						className="basis-full text-foreground-secondary text-sm"
+					>
+						{unavailable}
+					</span>
+				)}
+				{!readOnly && (
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={writes === undefined}
+						onClick={onLoad}
+					>
+						<FileUpIcon />
+						{t`Load CSV`}
+					</Button>
+				)}
+				{!readOnly && (
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={writes === undefined}
+						onClick={onCopy}
+					>
+						<CopyIcon />
+						{t`Copy from…`}
+					</Button>
+				)}
+				{onRemove !== undefined && (
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={writes === undefined}
+						onClick={onRemove}
+					>
+						<Trash2Icon />
+						{t`Remove`}
+					</Button>
+				)}
+				<span className="ms-auto">
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={<Button variant="outline" size="sm" />}
@@ -438,34 +684,6 @@ function SeriesPanelBody({
 				</span>
 			</div>
 		</>
-	);
-}
-
-export function SeriesPanelStatistics({
-	statistics,
-}: {
-	statistics: SeriesStatistics;
-}) {
-	const { t, i18n } = useLingui();
-	const figure = (value: number | undefined) =>
-		value === undefined ? "—" : shownNumber(i18n, value);
-	const tiles: [string, string][] = [
-		[t`Length`, i18n.number(statistics.length)],
-		[t`Min`, figure(statistics.min)],
-		[t`Max`, figure(statistics.max)],
-		[t`Mean`, figure(statistics.mean)],
-		[t`NaN`, i18n.number(statistics.nan)],
-		[t`±Infinity`, i18n.number(statistics.infinite)],
-	];
-	return (
-		<dl className="m-0 grid shrink-0 grid-cols-3 gap-px overflow-hidden rounded-lg border bg-border">
-			{tiles.map(([term, shown]) => (
-				<div key={term} className="flex flex-col gap-px bg-card px-3 py-1.5">
-					<dt className="text-foreground-secondary text-xs">{term}</dt>
-					<dd className="m-0 text-sm tabular-nums">{shown}</dd>
-				</div>
-			))}
-		</dl>
 	);
 }
 

@@ -27,6 +27,7 @@ import {
 import {
 	type AxisFingerprint,
 	changedSeries,
+	matchAxis,
 	type SeriesAddress,
 	type SeriesDraft,
 	writtenOverRemoval,
@@ -60,6 +61,10 @@ type Change = (
 ) => DraftRecord | undefined;
 
 export type WriteOutcome = "stored" | "refused" | "changed";
+
+// Why a write to series applied nothing: the draft's series rest on another version or
+// axis, or a component it was bound to is gone.
+export type SeriesRefusal = "version" | "axis" | "gone" | "series";
 
 // A record as stored under a draft's key. `present` tells a record with no stamp, which
 // `frontend/`'s migration writes, from no record at all.
@@ -1214,6 +1219,16 @@ export const createIdOf = (
 	name: string,
 ): string | undefined => createAt(record, type, name)?.id;
 
+/** `null` where the draft creates no such component, `undefined` for a create without an id. */
+export const createBindingOf = (
+	record: DraftRecord | undefined,
+	type: string,
+	name: string,
+): string | null | undefined => {
+	const create = createAt(record, type, name);
+	return create === undefined ? null : create.id;
+};
+
 /**
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
  * each draft the edit is replayed over. `baseVersion` is the version the edit was made
@@ -1232,12 +1247,21 @@ export function updateSeries(
 	baseVersion: string,
 	address: SeriesAddress,
 	edit: (series: SeriesDraft, at: SeriesAddress) => SeriesDraft,
-	settle?: (outcome: WriteOutcome) => void,
+	settle?: (outcome: WriteOutcome, reason?: SeriesRefusal) => void,
 	{
 		createId,
 		conditional = false,
 		reports = false,
-	}: { createId?: string; conditional?: boolean; reports?: boolean } = {},
+		axis,
+	}: {
+		// `null` binds the edit to a component the draft does not create.
+		createId?: string | null;
+		conditional?: boolean;
+		reports?: boolean;
+		// The axis the edit was made on: a run over series recorded on another one applies
+		// nothing and settles as changed, for that reason.
+		axis?: AxisFingerprint;
+	} = {},
 ): number | undefined {
 	const key = draftKey(project, network);
 	const partOf = (record: DraftRecord | undefined): SeriesDraft =>
@@ -1245,11 +1269,23 @@ export function updateSeries(
 			baseVersion: record?.baseVersion ?? baseVersion,
 			changes: {},
 		};
+	// A recorded axis that is not the edit's by its count and ends, whether or not it
+	// was recorded with a digest.
+	const otherAxis = (part: SeriesDraft) =>
+		axis !== undefined &&
+		part.baseAxis !== undefined &&
+		(part.baseAxis.count !== axis.count ||
+			part.baseAxis.first !== axis.first ||
+			part.baseAxis.last !== axis.last ||
+			matchAxis(part.baseAxis, axis) === "changed");
 	const held = loaded.get(key);
 	if (held !== undefined) {
 		const prev = partOf(held.record);
-		if (prev.baseVersion !== baseVersion) {
-			settle?.("changed");
+		if (prev.baseVersion !== baseVersion || otherAxis(prev)) {
+			settle?.(
+				"changed",
+				prev.baseVersion !== baseVersion ? "version" : "axis",
+			);
 			return undefined;
 		}
 		if (!conditional && edit(prev, address) === prev) {
@@ -1259,10 +1295,14 @@ export function updateSeries(
 			return undefined;
 		}
 	}
-	let bound: { axis?: AxisFingerprint; createId?: string } | undefined;
-	let conflicted = false;
+	let bound: { axis?: AxisFingerprint; createId?: string | null } | undefined;
+	let refusal: SeriesRefusal | undefined;
 	const targetIn = (record: DraftRecord | undefined) => {
 		if (bound?.createId === undefined) return address;
+		if (bound.createId === null)
+			return createAt(record, address.type, address.component) === undefined
+				? address
+				: undefined;
 		const id = bound.createId;
 		const entry = componentPart(record)?.entries.find(
 			(each) =>
@@ -1277,12 +1317,17 @@ export function updateSeries(
 			bound ??= {
 				axis: part.baseAxis,
 				createId:
-					createId ?? createAt(current, address.type, address.component)?.id,
+					createId !== undefined
+						? createId
+						: createAt(current, address.type, address.component)?.id,
 			};
-			const target =
-				part.baseVersion === baseVersion && axesAgree(part.baseAxis, bound.axis)
-					? targetIn(current)
-					: undefined;
+			refusal =
+				part.baseVersion !== baseVersion
+					? "version"
+					: !axesAgree(part.baseAxis, bound.axis) || otherAxis(part)
+						? "axis"
+						: undefined;
+			const target = refusal === undefined ? targetIn(current) : undefined;
 			const components = componentPart(current);
 			const at =
 				target !== undefined &&
@@ -1293,14 +1338,21 @@ export function updateSeries(
 					}) === undefined)
 					? target
 					: undefined;
-			conflicted = at === undefined;
+			if (refusal === undefined && at === undefined) refusal = "gone";
 			if (at === undefined) return current;
 			const edited = writtenOverRemoval(edit(part, at), at);
 			return edited === part
 				? current
 				: recordOf(componentPart(current), edited, constraintPart(current));
 		},
-		{ settle, reports, conflicted: () => conflicted },
+		{
+			settle:
+				settle &&
+				((outcome) =>
+					settle(outcome, outcome === "changed" ? refusal : undefined)),
+			reports,
+			conflicted: () => refusal !== undefined,
+		},
 	);
 }
 
