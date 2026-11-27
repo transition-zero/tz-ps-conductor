@@ -14,11 +14,11 @@ import {
 	ChartStoreContext,
 	type ChartWindow,
 	createChartStore,
-	entryColours,
 	POSITION_LABEL_ROOM,
 	parseLabels,
 	VALUE_AXIS_ROOM,
 } from "@/components/chart";
+import { SINGLE_SERIES_COLOUR } from "@/features/series/constants";
 import {
 	editedBuckets,
 	overlaid,
@@ -26,6 +26,7 @@ import {
 	type SeriesDraftOverlay,
 	seriesBuckets,
 } from "@/features/series/reduce";
+import { seriesColours } from "@/features/series/utils";
 
 export interface SeriesChartSeries {
 	/** Identifies the series across renders; its position in `series` when left out. */
@@ -55,13 +56,6 @@ export interface SeriesChartProps {
 	timeWindowControl?: boolean;
 }
 
-// The design draws one series in the first palette colour in both themes, so its edits
-// in amber stand apart from it; the accent is amber in the dark theme.
-const SINGLE = "var(--chart-1)";
-
-/** Each series' colour on the chart, in order; one series takes the first palette colour. */
-export const seriesColours = (count: number): readonly string[] =>
-	count === 1 ? [SINGLE] : entryColours(count);
 const EDITED = "var(--warning)";
 const SAVED = "var(--foreground-faint)";
 const WIDTH = 600;
@@ -155,7 +149,7 @@ export function SeriesChart({
 			(start, bucket) => (starts[bucket + 1] ?? end) - start > 1,
 		);
 		return lines.flatMap(({ one, id, values, edited }, index): ChartEntry[] => {
-			const colour = colours[index] ?? SINGLE;
+			const colour = colours[index] ?? SINGLE_SERIES_COLOUR;
 			const name = one.label;
 			const now = reduceBuckets(values, starts, end);
 			const band = reduced ? { lower: now.min, upper: now.max } : undefined;

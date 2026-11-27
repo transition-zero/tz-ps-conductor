@@ -15,6 +15,7 @@ import {
 	useState,
 } from "react";
 import {
+	type ChartStore,
 	ChartStoreContext,
 	ChartTimeWindow,
 	type ChartWindow,
@@ -32,20 +33,16 @@ import {
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import {
-	type DraftRow,
-	overlayRows,
-	typeCounts,
-} from "@/features/drafts/draft";
+import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
 import { seriesPart } from "@/features/drafts/record";
 import {
+	axisCompatible,
 	axisFingerprint,
 	changedSeries,
 	editedSeries,
 	extendedFloat,
 	fallbackOf,
-	matchAxis,
 	type SeriesDraft,
 	seriesAt,
 } from "@/features/drafts/series-draft";
@@ -65,7 +62,6 @@ import { shortId } from "@/features/runs/utils";
 import {
 	SeriesChart,
 	type SeriesChartSeries,
-	seriesColours,
 } from "@/features/series/series-chart";
 import { SeriesPageDownload } from "@/features/series/series-page-download";
 import { SeriesPageFilters } from "@/features/series/series-page-filters";
@@ -90,6 +86,7 @@ import {
 	takesSeries,
 } from "@/features/series/series-set";
 import { useShownSeriesPage } from "@/features/series/use-shown-series-page";
+import { seriesColours } from "@/features/series/utils";
 import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
 import { own } from "@/lib/own";
 import { cn } from "@/lib/utils";
@@ -116,10 +113,6 @@ export interface SeriesPageProps {
 	search: SeriesSetSearch;
 	onSearch: (search: SeriesSetSearch, replace?: boolean) => void;
 }
-
-// One component of the page: what it shows at every timestep, and whether a series is
-// behind it or its static value.
-type Column = SeriesPageColumn;
 
 // The grid sits beside the chart while it is narrow enough: one component on board One,
 // four on board Output; eight stack under the chart on board Page.
@@ -185,9 +178,11 @@ export function SeriesPage({
 	// A draft's edits are by position, so they hold only on the axis they were made on.
 	const part = useMemo(() => {
 		const held = seriesPart(record);
+		// As the panel: a draft on another version takes no write here, so it shows none.
 		return held !== undefined &&
-			(held.baseVersion === rowsVersion ||
-				matchAxis(held.baseAxis, axisFingerprint(timesteps)) === "same")
+			held.baseVersion === rowsVersion &&
+			(held.baseAxis === undefined ||
+				axisCompatible(held.baseAxis, axisFingerprint(timesteps)))
 			? held
 			: undefined;
 	}, [record, rowsVersion, timesteps]);
@@ -288,8 +283,17 @@ export function SeriesPage({
 			: inputs;
 	const attribute = field?.name;
 	const output = field?.is_output === true;
-	const readOnly = earlier || output;
+	// The rows are of a version the network has moved past, such as one a save just
+	// wrote: an edit there would start a draft on the version saved over.
+	const behind =
+		!earlier &&
+		network.data !== undefined &&
+		rows.data !== undefined &&
+		rows.data.version_id !== network.data.version_id;
+	const readOnly = earlier || output || behind;
 	// Bound to the version it opened on, as its cells' indices are.
+	const chartStore = useState(createChartStore)[0];
+	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
 	const [setting, setSetting] = useState<{
 		cells: number;
 		set: (text: string) => void;
@@ -306,6 +310,19 @@ export function SeriesPage({
 				references,
 			).filter((row) => row.status !== "deleted"),
 		[output, draft, type, componentType, rows.data, references],
+	);
+	// Any component of the type the draft changes, a cascade from another type's delete
+	// included: a change may move one into or out of the matches.
+	const touched = useMemo(
+		() =>
+			overlayRows(
+				draft,
+				type,
+				componentType,
+				rows.data?.items ?? [],
+				references,
+			).some((row) => row.status !== undefined || row.changed.length > 0),
+		[draft, type, componentType, rows.data, references],
 	);
 	const held = output ? outputSeries : inputSeries;
 	const holds = useCallback(
@@ -413,7 +430,7 @@ export function SeriesPage({
 						)}
 						version={rows.data.version_id}
 						ready={loaded}
-						unsaved={!readOnly && hasUnsaved(record, type)}
+						unsaved={!readOnly && (touched || seriesUnsaved(record, type))}
 					/>
 				)}
 			</div>
@@ -477,6 +494,10 @@ export function SeriesPage({
 					part={readOnly ? undefined : part}
 					editable={!readOnly}
 					noun={noun}
+					run={output ? (atRows.data?.results_run_id ?? null) : null}
+					store={chartStore}
+					timeWindow={timeWindow}
+					onTimeWindow={setTimeWindow}
 					onSetCells={(cells, set) =>
 						setSetting({ cells, set, version: rows.data.version_id })
 					}
@@ -484,13 +505,14 @@ export function SeriesPage({
 			)}
 			{/* Above the board, which a change of the page's rows remounts or takes away,
 			    so a refusal of what it sets is still told. */}
-			{!readOnly && (
+			{!earlier && !output && (
 				<SetCellsDialog
 					cells={setting?.cells}
 					onClose={() => setSetting(undefined)}
 					onSet={(text) => {
 						if (setting === undefined) return;
-						if (setting.version === rows.data?.version_id) setting.set(text);
+						if (setting.version === rows.data?.version_id && !behind)
+							setting.set(text);
 						else
 							toast.add({
 								title: t`The draft moved to another version, so the change was not made.`,
@@ -503,13 +525,11 @@ export function SeriesPage({
 	);
 }
 
-// Any draft change to this type's components or series, as the type's change count
-// has them: the file the server writes holds only saved values, and a change may move a
-// component into or out of the matches.
-function hasUnsaved(record: DraftRecord | undefined, type: string): boolean {
+// Any series edit of the type in the draft: the file the server writes holds only saved
+// values.
+function seriesUnsaved(record: DraftRecord | undefined, type: string): boolean {
 	const part = seriesPart(record);
 	return (
-		(typeCounts(record).get(type) ?? 0) > 0 ||
 		changedSeries(part).some((each) => each.type === type) ||
 		Object.hasOwn(part?.values ?? {}, type) ||
 		Object.hasOwn(part?.removed ?? {}, type)
@@ -703,6 +723,10 @@ function SeriesPageBoard({
 	part,
 	editable,
 	noun,
+	run,
+	store,
+	timeWindow,
+	onTimeWindow,
 	onSetCells,
 }: {
 	project: string;
@@ -717,6 +741,11 @@ function SeriesPageBoard({
 	part: SeriesDraft | undefined;
 	editable: boolean;
 	noun: string;
+	run: string | null;
+	// Held by the page, so the window stays as the pager or a filter changes the board.
+	store: ChartStore;
+	timeWindow: ChartWindow | null;
+	onTimeWindow: (window: ChartWindow | null) => void;
 	onSetCells: (cells: number, set: (text: string) => void) => void;
 }) {
 	const { t, i18n } = useLingui();
@@ -747,6 +776,7 @@ function SeriesPageBoard({
 			version,
 			steps: timesteps.length,
 			output,
+			run,
 		}),
 		enabled: holders.length > 0,
 		// The grid stays through a change of the components read, such as another tab's
@@ -758,7 +788,7 @@ function SeriesPageBoard({
 				: undefined,
 	});
 	const labels = read.data?.timesteps ?? timesteps;
-	const columns = useMemo((): Column[] => {
+	const columns = useMemo((): SeriesPageColumn[] => {
 		const colours = seriesColours(rows.length);
 		return rows.map((row, at) => {
 			const address = { type, attribute: field.name, component: row.key };
@@ -837,8 +867,6 @@ function SeriesPageBoard({
 		[columns, t],
 	);
 
-	const store = useState(createChartStore)[0];
-	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
 	const [hovered, setHovered] = useState<{ from: number; to: number } | null>(
 		null,
 	);
@@ -938,7 +966,7 @@ function SeriesPageBoard({
 						series={chartSeries}
 						height={beside ? BESIDE_HEIGHT : STACKED_HEIGHT}
 						timeWindowControl={false}
-						onWindowChange={setTimeWindow}
+						onWindowChange={onTimeWindow}
 						onHover={hover}
 					/>
 				</Card>

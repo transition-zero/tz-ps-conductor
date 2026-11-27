@@ -1286,9 +1286,9 @@ export function updateSeries(
 /**
  * As `updateSeries`, for the series at every one of `addresses` in one change, which
  * one Undo takes back. `edit` is given each address as it stands in the draft, in the
- * order given, and the whole draft it runs over: each is bound to its own create, or
- * to its entry of `createIds`, and a run over a draft that no longer holds any one of
- * them, or that deletes any one of their components, applies nothing at all. So does a run where `refuse` holds of the
+ * order given, and the whole draft it runs over. Each address is bound to its own
+ * create, or to its entry of `createIds`; a run over a draft that no longer holds any
+ * one of them, or that deletes any one of their components, applies nothing at all. So does a run where `refuse` holds of the
  * series as they stand, before the edit, or where they rest on an axis other than
  * `axis`, the one the edit was made on.
  */

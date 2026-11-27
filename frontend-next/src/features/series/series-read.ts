@@ -88,6 +88,8 @@ export interface SeriesSetAddress {
 	// The time axis' length at `version`, which sizes the read's parts.
 	steps: number;
 	output?: boolean;
+	// An output's run: another solve of the version writes other values.
+	run?: string | null;
 }
 
 /** One attribute's series for a set of components, each whole, at a version. */
@@ -100,6 +102,7 @@ export function seriesSetQueryOptions({
 	version,
 	steps,
 	output = false,
+	run = null,
 }: SeriesSetAddress) {
 	const key = output
 		? getGetNetworkOutputSeriesQueryKey
@@ -115,6 +118,7 @@ export function seriesSetQueryOptions({
 			// Not "whole": one component's set would share the panel's key, which holds
 			// another shape.
 			"set",
+			...(output ? [run] : []),
 		],
 		queryFn: ({ signal }) =>
 			readAttributeSeries(

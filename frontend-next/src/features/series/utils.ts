@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
+import { entryColours } from "@/components/chart";
 import {
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
@@ -9,6 +10,7 @@ import {
 	outputSeriesOf,
 } from "@/features/components/utils";
 import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
+import { SINGLE_SERIES_COLOUR } from "@/features/series/constants";
 import { seriesField } from "@/features/series/series-set";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -93,3 +95,7 @@ export function prefetchSeriesPage(
 		)
 		.catch(() => {});
 }
+
+/** Each series' colour on the chart, in order; one series takes the first palette colour. */
+export const seriesColours = (count: number): readonly string[] =>
+	count === 1 ? [SINGLE_SERIES_COLOUR] : entryColours(count);

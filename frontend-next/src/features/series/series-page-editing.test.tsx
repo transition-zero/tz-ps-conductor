@@ -15,6 +15,7 @@ import { delay } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { setDate, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId } from "@/components/data-grid/testing";
+import { axisFingerprint } from "@/features/drafts/series-draft";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -1798,4 +1799,45 @@ test("a whole series the draft puts in place shows each step it changes as an ed
 	).toBeInTheDocument();
 	expect(cell(1, "G2")).toHaveClass("bg-warning/15");
 	expect(within(cell(0, "G2")).queryByText("Edited in your draft")).toBeNull();
+});
+
+test("a draft on another version leaves the saved values, though its axis is the page's", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v6",
+		entries: [],
+		series: { generators: { p_max_pu: { G2: { "0": "0.9" } } } },
+		seriesBaseAxis: axisFingerprint(LABELS),
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	expect(cell(0, "G2")).toHaveTextContent("0.2");
+});
+
+test("the page edits nothing while the network has moved past the version it shows", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [
+				generator("G1", { bus: "Z1", p_max_pu: 0.5 }),
+				generator("G2", { bus: "Z1" }),
+				generator("G3", { bus: "Z2", p_max_pu: 0.4 }),
+			],
+		},
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
+		currentVersion: "v8",
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		screen.queryByRole("button", { name: "Add series for p_max_pu of G1" }),
+	).toBeNull();
 });

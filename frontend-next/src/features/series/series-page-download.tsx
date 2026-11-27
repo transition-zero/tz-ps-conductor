@@ -32,7 +32,6 @@ export interface SeriesPageDownloadProps {
 	ready: boolean;
 }
 
-/** Download's menu: the server's CSV of every matched component, at the shown version. */
 export function SeriesPageDownload({
 	project,
 	network,

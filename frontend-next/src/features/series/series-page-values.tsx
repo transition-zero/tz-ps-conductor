@@ -120,7 +120,7 @@ const stands = (
 			Object.keys(seriesAt(draft.changes, at) ?? {}).length > 0;
 
 // How the draft took a write, when it settles, with why where it refused.
-export type SeriesPageOutcome = WriteOutcome | SeriesRefusal;
+type SeriesPageOutcome = WriteOutcome | SeriesRefusal;
 
 // Keyed by component (`key`), not by the grid's column id.
 interface Editing {
@@ -192,7 +192,6 @@ export interface SeriesPageValuesProps {
 	ref?: Ref<DataGridHandle>;
 }
 
-/** The page's grid of values, one column a component, which edits into the draft. */
 export function SeriesPageValues({
 	project,
 	network,
@@ -885,7 +884,7 @@ function SeriesPageValueCell({
 }
 
 /** Takes any text: one that is not a number is kept, shown red, and keeps Save off. */
-export function SeriesPageValueEditor({
+function SeriesPageValueEditor({
 	row,
 	colId,
 	close,

@@ -1,4 +1,3 @@
-import { QueryClient } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
@@ -23,9 +22,8 @@ import { beforeEach, expect, test } from "vitest";
 import { handles, setDate, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
-import { seriesColours } from "@/features/series/series-chart";
 import { seriesQueryOptions } from "@/features/series/series-read";
-import { loadSeriesPage } from "@/features/series/utils";
+import { seriesColours } from "@/features/series/utils";
 import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -1607,31 +1605,28 @@ test("a label's seconds stay in the extent", async () => {
 	).toBeVisible();
 });
 
-test("the page's loader lets go of a vanished output within the page, and finds no page on arrival", async () => {
+test("an earlier version's page whose output goes falls back there, keeping the version", async () => {
 	// Arrange
+	arrangeSolved();
+	const { queryClient, router } = await open(
+		`${NETWORK}/versions/v3/components/generators/series?attribute=p`,
+	);
 	arrange({
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: HELD } },
 		timesteps: LABELS,
 	});
-	const queryClient = new QueryClient();
-	const address = {
-		project: "gb",
-		name: "zonal",
-		type: "generators",
-		attribute: "p",
-	};
+	countReads();
 
 	// Act
-	const within_ = await loadSeriesPage(queryClient, {
-		...address,
-		inPage: true,
-	});
-	const arriving = loadSeriesPage(queryClient, address);
+	await act(() => queryClient.invalidateQueries());
 
 	// Assert
-	expect(within_).toBe("vanished");
-	await expect(arriving).rejects.toMatchObject({ isNotFound: true });
+	await waitFor(() => expect(searchOf(router).has("attribute")).toBe(false));
+	expect(router.state.location.pathname).toBe(
+		`${NETWORK}/versions/v3/components/generators/series`,
+	);
 });
 
 test("another version's page for an output that version's solve does not hold is not found", async () => {
@@ -1871,4 +1866,81 @@ test("a label whose time is no real time is shown as it is", async () => {
 			"2 timesteps · 2030-01-05 25:00 to 2030-01-05 26:00",
 		),
 	).toBeVisible();
+});
+
+test("the time window holds as Next page steps to the next components", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrangeTwoDays();
+	stubPlotRect(600, 280);
+	await open(`${PAGE}?attribute=p_max_pu`);
+	await user.click(screen.getByRole("button", { name: /^Time window/ }));
+	setDate("To", "2019-01-08T23:00");
+	setDate("From", "2019-01-08T00:00");
+	await user.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(cell("24", "timestep")).toHaveTextContent("2019-01-08 00:00"),
+	);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Next page" }));
+
+	// Assert
+	await waitFor(() => expect(headers()).toEqual(["timestep", "G09", "G10"]));
+	expect(
+		screen.getByText("24 of 48 timesteps · 8 Jan 00:00 to 8 Jan 23:00"),
+	).toBeVisible();
+});
+
+test("a cascade from another type that takes matched components keeps Download off until saved", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "buses",
+				name: "Z1",
+				cascade: true,
+				referrers: ["G01", "G02", "G03", "G04", "G05"].map((name) => ({
+					type: "generators",
+					name,
+				})),
+			},
+		],
+		series: {},
+	});
+	await open(`${PAGE}?attribute=p_max_pu`);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Download" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: /^CSV of the/ }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("an output is read again after another solve of the same version", async () => {
+	// Arrange
+	const reads = arrangeSolved();
+	const { queryClient } = await open(`${PAGE}?attribute=p`);
+	await waitFor(() => expect(reads).toHaveLength(1));
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: HELD } },
+		outputs: { generators: SOLVED },
+		resultsRunId: "run-2",
+		timesteps: LABELS,
+	});
+	const again = countReads(getGetNetworkOutputSeriesMockHandler);
+
+	// Act
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	await waitFor(() => expect(again).toHaveLength(1));
 });

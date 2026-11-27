@@ -130,6 +130,7 @@ import {
 import { addSeries } from "@/features/series/add-series";
 import type { SeriesCardContext } from "@/features/series/series-hover-card";
 import { SeriesPanel } from "@/features/series/series-panel";
+import { seriesPageLink } from "@/features/shell/tab-links";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import {
 	WindowDropKind,
@@ -769,6 +770,11 @@ export function ComponentsPageCard({
 				? addedFocus
 				: { rowId: target.key, colId: targetColumn },
 		[target, targetColumn, addedFocus],
+	);
+	const seriesLink = useCallback(
+		(attribute: string) =>
+			seriesPageLink(project, name, version ?? null, type, attribute),
+		[project, name, version, type],
 	);
 	const onFocusCellUsed = useCallback(() => {
 		if (target === undefined) setAddedFocus(undefined);
@@ -1449,6 +1455,7 @@ export function ComponentsPageCard({
 					<ComponentGrid
 						ref={grid}
 						label={label}
+						seriesLink={seriesLink}
 						fields={columnFields}
 						visible={visible}
 						rows={draftRows}
