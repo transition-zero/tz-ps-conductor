@@ -30,6 +30,18 @@ test("the sweep drops an id whose run is no longer returned as finished", () => 
 	expect(stored()).toEqual(["kept"]);
 });
 
+test("the sweep keeps the list another tab stored, even one as long as this tab's", () => {
+	// Arrange
+	useDismissedRuns.getState().dismiss(["mine"]);
+	localStorage.setItem("conductor.dismissed-runs", '["theirs"]');
+
+	// Act
+	useDismissedRuns.getState().sweep(["theirs"]);
+
+	// Assert
+	expect(useDismissedRuns.getState().ids).toEqual(["theirs"]);
+});
+
 test("a run another tab dismisses reaches this tab", () => {
 	// Arrange
 	localStorage.setItem("conductor.dismissed-runs", '["elsewhere"]');

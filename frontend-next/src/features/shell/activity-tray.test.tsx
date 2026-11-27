@@ -299,6 +299,28 @@ test("a run that finished over 24 hours ago, or was dismissed, is left out", asy
 	expect(useDismissedRuns.getState().ids).toEqual(["dismissed"]);
 });
 
+test("a finished run leaves when its 24 hours run out, with nothing else happening", async () => {
+	// Arrange
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setTimeout", "clearTimeout", "Date"],
+	});
+	await showTray(
+		aRun({
+			status: "failed",
+			failure_reason: "infeasible",
+			finished_at: minutesAgo(24 * 60 - 1),
+		}),
+	);
+	await screen.findByRole("button", { name: "Activity: 1 failed" });
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(2 * 60_000));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Activity" })).toBeVisible();
+});
+
 test("entries are ordered running, queued, failed, then finished", async () => {
 	// Arrange
 	const named = (name: string) => ({

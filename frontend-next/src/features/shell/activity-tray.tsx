@@ -59,35 +59,52 @@ export function ActivityTray() {
 	const cantCheck = errorUpdateCount - answered.errors >= CANT_CHECK_AFTER;
 
 	const runs = (data?.items ?? []).filter(
-		(run) =>
-			isInFlight(run) ||
-			(!dismissed.includes(run.id) &&
-				isRecent(run.finished_at ?? run.started_at ?? run.submitted_at)),
+		(run) => isInFlight(run) || !dismissed.includes(run.id),
 	);
 	const rows = [
-		...imports
-			.filter(
-				(entry) =>
-					!isFinished(entry.status) ||
-					isRecent(entry.finished_at ?? entry.submitted_at),
-			)
-			.map((entry) => ({
-				id: entry.id,
-				status: entry.status,
-				submitted_at: entry.submitted_at,
-				row: <ImportTrayRow entry={entry} />,
-			})),
+		...imports.map((entry) => ({
+			id: entry.id,
+			status: entry.status,
+			submitted_at: entry.submitted_at,
+			finished_at: isFinished(entry.status)
+				? (entry.finished_at ?? entry.submitted_at)
+				: undefined,
+			row: <ImportTrayRow entry={entry} />,
+		})),
 		...runs.map((run) => ({
 			id: run.id,
 			status: run.status,
 			submitted_at: run.submitted_at,
+			finished_at: isInFlight(run)
+				? undefined
+				: (run.finished_at ?? run.started_at ?? run.submitted_at),
 			row: <RunTrayRow run={run} onView={() => setOpen(false)} />,
 		})),
-	].sort(
-		(a, b) =>
-			RANK[a.status] - RANK[b.status] ||
-			Date.parse(b.submitted_at) - Date.parse(a.submitted_at),
+	]
+		.filter((row) => row.finished_at === undefined || isRecent(row.finished_at))
+		.sort(
+			(a, b) =>
+				RANK[a.status] - RANK[b.status] ||
+				Date.parse(b.submitted_at) - Date.parse(a.submitted_at),
+		);
+
+	const nextExpiry = Math.min(
+		...rows.map((row) =>
+			row.finished_at === undefined
+				? Number.POSITIVE_INFINITY
+				: Date.parse(row.finished_at) + KEEP_FINISHED_MS,
+		),
 	);
+	const [, setExpired] = useState(0);
+	useEffect(() => {
+		if (!Number.isFinite(nextExpiry)) return;
+		// One past the cutoff: isRecent still keeps an entry at exactly 24 hours.
+		const timer = setTimeout(
+			() => setExpired(nextExpiry),
+			nextExpiry - Date.now() + 1,
+		);
+		return () => clearTimeout(timer);
+	}, [nextExpiry]);
 
 	const running = rows.filter((row) => RANK[row.status] < RANK.failed).length;
 	const failed = rows.filter((row) => row.status === "failed").length;

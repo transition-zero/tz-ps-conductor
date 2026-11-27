@@ -39,7 +39,9 @@ export const useDismissedRuns = create<DismissedRuns>((set) => ({
 		set((state) => {
 			const held = latest(state.ids);
 			const kept = held.filter((id) => finished.includes(id));
-			return kept.length === state.ids.length && kept.length === held.length
+			return kept.length === held.length &&
+				kept.length === state.ids.length &&
+				kept.every((id) => state.ids.includes(id))
 				? state
 				: { ids: kept };
 		}),
