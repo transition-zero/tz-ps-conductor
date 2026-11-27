@@ -414,6 +414,16 @@ function ImportSheet({
 		[parsed, time, mapped, axis, years, between, finer, overCap],
 	);
 	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
+	// By file column: the fit's columns are in the order of `mapped`.
+	const fittedAt = useMemo(
+		() =>
+			new Map(
+				fitted === undefined
+					? []
+					: mapped.map((index, at) => [index, fitted.columns[at]]),
+			),
+		[fitted, mapped],
+	);
 
 	const rows = useMemo(() => {
 		const result = new Map<number, ImportSheetRow>();
@@ -443,7 +453,7 @@ function ImportSheet({
 				continue;
 			}
 			taken.set(target, index);
-			const read = fitted?.columns[mapped.indexOf(index)];
+			const read = fittedAt.get(index);
 			if (read === undefined) continue;
 			if ("problem" in read) {
 				result.set(index, { kind: "refused", problem: read.problem });
@@ -473,8 +483,7 @@ function ImportSheet({
 		blank,
 		columnNames,
 		one,
-		fitted,
-		mapped,
+		fittedAt,
 		headers,
 		created,
 		held,
