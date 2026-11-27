@@ -31,10 +31,12 @@ export function SeriesField({
 		>
 			<ChartLineIcon className="size-3.5 shrink-0 text-muted-foreground" />
 			<span className="min-w-0 truncate text-sm">
-				{plural(steps, {
-					one: "Time series · # step",
-					other: "Time series · # steps",
-				})}
+				{Number.isFinite(steps)
+					? plural(steps, {
+							one: "Time series · # step",
+							other: "Time series · # steps",
+						})
+					: t`Time series`}
 			</span>
 			<span className="ms-auto flex gap-0.5">
 				{onOpen !== undefined && (
