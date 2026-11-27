@@ -123,6 +123,13 @@ msgstr "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
 msgid "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
 msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
 
+#. placeholder {0}: rows.length
+#. placeholder {1}: fileSizeWords(bytes)
+#. placeholder {2}: fileSizeWords(bytes)
+#: src/features/networks/import-queue.tsx
+msgid "{0, plural, one {# file · {1}} other {# files · {2}}}"
+msgstr "{0, plural, one {# file · {1}} other {# files · {2}}}"
+
 #. placeholder {0}: counts.lines
 #: src/features/networks/use-imported-summary.ts
 msgid "{0, plural, one {# line} other {# lines}}"
@@ -227,6 +234,11 @@ msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selec
 msgid "{0, plural, one {Filled # cell} other {Filled # cells}}"
 msgstr "{0, plural, one {Filled # cell} other {Filled # cells}}"
 
+#. placeholder {0}: rows.length
+#: src/features/networks/import-queue.tsx
+msgid "{0, plural, one {Import # network} other {Import # networks}}"
+msgstr "{0, plural, one {Import # network} other {Import # networks}}"
+
 #. placeholder {0}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
@@ -328,8 +340,8 @@ msgstr "{0} GWh"
 msgid "{0} is not a .nc file."
 msgstr "{0} is not a .nc file."
 
-#. placeholder {0}: i18n.number(Math.max(1, Math.round(file.size / 1e3)))
-#: src/features/networks/import-network-panel.tsx
+#. placeholder {0}: i18n.number(Math.max(1, Math.round(bytes / 1e3)))
+#: src/features/networks/utils.ts
 msgid "{0} kB"
 msgstr "{0} kB"
 
@@ -343,8 +355,8 @@ msgstr "{0} km"
 msgid "{0} kV"
 msgstr "{0} kV"
 
-#. placeholder {0}: i18n.number(file.size / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })
-#: src/features/networks/import-network-panel.tsx
+#. placeholder {0}: i18n.number(bytes / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })
+#: src/features/networks/utils.ts
 msgid "{0} MB"
 msgstr "{0} MB"
 
@@ -948,6 +960,14 @@ msgstr "{label}: {0}"
 msgid "{label}: {reason}"
 msgstr "{label}: {reason}"
 
+#: src/features/networks/import-queue.tsx
+msgid "{left, plural, one {The # below was not sent.} other {The # below were not sent.}}"
+msgstr "{left, plural, one {The # below was not sent.} other {The # below were not sent.}}"
+
+#: src/features/networks/import-queue.tsx
+msgid "{left, plural, one {The server did not take the # below. Import sends it again.} other {The server did not take the # below. Import sends them again.}}"
+msgstr "{left, plural, one {The server did not take the # below. Import sends it again.} other {The server did not take the # below. Import sends them again.}}"
+
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
 msgstr "{length, plural, one {# value} other {# values}}"
@@ -1113,6 +1133,10 @@ msgstr "{name} is read-only"
 msgid "{name} is required"
 msgstr "{name} is required"
 
+#: src/features/networks/use-network-file-drop.ts
+msgid "{name} isn't a .nc file. Drop only .nc files."
+msgstr "{name} isn't a .nc file. Drop only .nc files."
+
 #: src/features/runs/solve-form.tsx
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
@@ -1158,6 +1182,10 @@ msgstr "{only}: {before} → {after}"
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
+#: src/features/networks/import-queue.tsx
+msgid "{others, plural, one {Remove {tooBigNames} to import the other # file.} other {Remove {tooBigNames} to import the other # files.}}"
+msgstr "{others, plural, one {Remove {tooBigNames} to import the other # file.} other {Remove {tooBigNames} to import the other # files.}}"
+
 #: src/features/components/import-dialog.tsx
 msgid "{planRows} · {planColumns}"
 msgstr "{planRows} · {planColumns}"
@@ -1191,6 +1219,10 @@ msgstr "{seconds}s"
 msgid "{selected} selected"
 msgstr "{selected} selected"
 
+#: src/features/networks/import-queue.tsx
+msgid "{sent, plural, one {# file is importing in the tray.} other {# files are importing in the tray.}}"
+msgstr "{sent, plural, one {# file is importing in the tray.} other {# files are importing in the tray.}}"
+
 #: src/features/component-panel/grouped-fields.tsx
 msgid "{set} of {total} set"
 msgstr "{set} of {total} set"
@@ -1215,6 +1247,14 @@ msgstr "{shown} is no longer in the draft, so nothing was applied."
 msgid "{shownCount} of {total} shown"
 msgstr "{shownCount} of {total} shown"
 
+#: src/features/networks/import-queue.tsx
+msgid "{size} · Not sent"
+msgstr "{size} · Not sent"
+
+#: src/features/networks/import-queue.tsx
+msgid "{size} · Over 1 GiB, the most the server takes"
+msgstr "{size} · Over 1 GiB, the most the server takes"
+
 #: src/features/components/import-dialog.tsx
 msgid "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
 msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
@@ -1223,6 +1263,10 @@ msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {o
 #: src/features/visualisation/run-summary.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
+
+#: src/features/networks/import-queue.tsx
+msgid "{stem} is taken"
+msgstr "{stem} is taken"
 
 #: src/features/components/component-grid.tsx
 msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"
@@ -1550,6 +1594,10 @@ msgstr "Add description"
 msgid "Add each as a new {one} under the next free name"
 msgstr "Add each as a new {one} under the next free name"
 
+#: src/features/networks/import-queue.tsx
+msgid "Add files"
+msgstr "Add files"
+
 #: src/features/components/add-menu.tsx
 msgid "Add in a panel…"
 msgstr "Add in a panel…"
@@ -1788,6 +1836,10 @@ msgstr "Basics"
 msgid "becomes a new network in <0>{project}</0>"
 msgstr "becomes a new network in <0>{project}</0>"
 
+#: src/features/networks/import-queue.tsx
+msgid "Becomes network"
+msgstr "Becomes network"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Before"
 msgstr "Before"
@@ -1884,6 +1936,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/edit-weightings-dialog.tsx
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
@@ -2054,6 +2107,7 @@ msgstr "Click two versions in Version history on the left."
 #: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-queue.tsx
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/projects/project-details.tsx
@@ -2505,6 +2559,8 @@ msgid "Couldn't check: the server did not answer."
 msgstr "Couldn't check: the server did not answer."
 
 #. placeholder {0}: file.name
+#. placeholder {0}: folder.name
+#: src/features/networks/use-network-file-drop.ts
 #: src/features/shell/window-drop.tsx
 msgid "Couldn't import {0}."
 msgstr "Couldn't import {0}."
@@ -2941,10 +2997,6 @@ msgstr "Drop a .csv file here"
 msgid "Drop a network file here, or <0>browse</0>"
 msgstr "Drop a network file here, or <0>browse</0>"
 
-#: src/features/networks/use-network-file-drop.ts
-msgid "Drop one .nc file at a time."
-msgstr "Drop one .nc file at a time."
-
 #: src/features/components/import-dialog.tsx
 msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
@@ -2954,8 +3006,8 @@ msgid "Drop to import"
 msgstr "Drop to import"
 
 #: src/features/networks/network-file-drop.tsx
-msgid "Drop to import a network"
-msgstr "Drop to import a network"
+msgid "Drop to import networks"
+msgstr "Drop to import networks"
 
 #: src/features/constraints/custom-constraints.tsx
 msgid "Dual"
@@ -2997,6 +3049,15 @@ msgstr "each {type} whose {clauses}"
 #: src/features/visualisation/utils.ts
 msgid "Each component"
 msgstr "Each component"
+
+#. placeholder {0}: place.project
+#: src/features/networks/network-file-drop.tsx
+msgid "Each file becomes a new network in <0><1/>{0}</0>"
+msgstr "Each file becomes a new network in <0><1/>{0}</0>"
+
+#: src/features/networks/import-queue.tsx
+msgid "Each file becomes its own network, named after the file. Framework, snapshots and time axis come from each file."
+msgstr "Each file becomes its own network, named after the file. Framework, snapshots and time axis come from each file."
 
 #: src/features/networks/delete-networks-dialog.tsx
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
@@ -3359,6 +3420,10 @@ msgstr "First-order PDLP (pdlp)"
 msgid "Fit to network"
 msgstr "Fit to network"
 
+#: src/features/networks/use-network-file-drop.ts
+msgid "Folders can't be imported. Open it and drop the .nc files inside."
+msgstr "Folders can't be imported. Open it and drop the .nc files inside."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "for"
 msgstr "for"
@@ -3716,11 +3781,6 @@ msgstr "Invalid network"
 #: src/features/visualisation/constants.ts
 msgid "Investment cost by carrier"
 msgstr "Investment cost by carrier"
-
-#. placeholder {0}: place.project
-#: src/features/networks/network-file-drop.tsx
-msgid "It becomes a new network in <0><1/>{0}</0>"
-msgstr "It becomes a new network in <0><1/>{0}</0>"
 
 #: src/features/drafts/store.ts
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
@@ -4731,10 +4791,6 @@ msgstr "On the map"
 msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
 
-#: src/features/networks/network-file-drop.tsx
-msgid "One PyPSA netCDF (.nc) file"
-msgstr "One PyPSA netCDF (.nc) file"
-
 #: src/features/map/show-on-map.tsx
 msgid "Only"
 msgstr "Only"
@@ -5044,6 +5100,10 @@ msgstr "Projects"
 msgid "PyPSA netCDF (.nc)"
 msgstr "PyPSA netCDF (.nc)"
 
+#: src/features/networks/network-file-drop.tsx
+msgid "PyPSA netCDF (.nc) files"
+msgstr "PyPSA netCDF (.nc) files"
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "quarterly"
 msgstr "quarterly"
@@ -5152,6 +5212,10 @@ msgstr "References to deleted components"
 msgid "refers to {name}"
 msgstr "refers to {name}"
 
+#: src/features/networks/import-queue.tsx
+msgid "Refused"
+msgstr "Refused"
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Refused changes"
 msgstr "Refused changes"
@@ -5173,6 +5237,10 @@ msgstr "Reload"
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Remove"
 msgstr "Remove"
+
+#: src/features/networks/import-queue.tsx
+msgid "Remove {fileName}"
+msgstr "Remove {fileName}"
 
 #: src/features/component-panel/names-field.tsx
 msgid "Remove name {number}"
@@ -5578,6 +5646,20 @@ msgstr "Selected"
 #: src/features/shell/help-menu.tsx
 msgid "Send feedback"
 msgstr "Send feedback"
+
+#. placeholder {0}: Math.min(done + 1, rows.length)
+#. placeholder {1}: rows.length
+#: src/features/networks/import-queue.tsx
+msgid "Sending {0} of {1}"
+msgstr "Sending {0} of {1}"
+
+#: src/features/networks/import-queue.tsx
+msgid "Sent"
+msgstr "Sent"
+
+#: src/features/networks/import-queue.tsx
+msgid "Sent files are already importing; follow them in the import tray. Stop lets the file uploading finish and sends no more."
+msgstr "Sent files are already importing; follow them in the import tray. Stop lets the file uploading finish and sends no more."
 
 #: src/features/component-panel/form-panel.tsx
 msgid "Separate values"
@@ -6027,9 +6109,17 @@ msgstr "Starts"
 msgid "Statistics"
 msgstr "Statistics"
 
+#: src/features/networks/import-queue.tsx
+msgid "Status"
+msgstr "Status"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Step"
 msgstr "Step"
+
+#: src/features/networks/import-queue.tsx
+msgid "Stop"
+msgstr "Stop"
 
 #: src/features/networks/import-tray.tsx
 msgid "Stop following"
@@ -6038,6 +6128,10 @@ msgstr "Stop following"
 #: src/features/networks/import-network-panel.tsx
 msgid "Stopped"
 msgstr "Stopped"
+
+#: src/features/networks/import-queue.tsx
+msgid "Stopped."
+msgstr "Stopped."
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/type-list.tsx
@@ -6255,6 +6349,10 @@ msgstr "The components that name it could not be read."
 msgid "The components the draft changes could not be read."
 msgstr "The components the draft changes could not be read."
 
+#: src/features/networks/use-import-queue.ts
+msgid "The connection dropped while uploading."
+msgstr "The connection dropped while uploading."
+
 #: src/features/networks/copy-network-panel.tsx
 msgid "The copy keeps the source’s framework and time axis."
 msgstr "The copy keeps the source’s framework and time axis."
@@ -6427,6 +6525,7 @@ msgstr "The server could not say why the run failed."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/use-import-failure-action.ts
+#: src/features/networks/use-import-queue.ts
 msgid "The server did not take the file. Try again."
 msgstr "The server did not take the file. Try again."
 
@@ -6601,6 +6700,7 @@ msgid "This row takes no paste."
 msgstr "This row takes no paste."
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-queue.tsx
 msgid "This server does not import {framework} files."
 msgstr "This server does not import {framework} files."
 
@@ -6878,6 +6978,10 @@ msgstr "Updating…"
 msgid "Upload CSV"
 msgstr "Upload CSV"
 
+#: src/features/networks/import-queue.tsx
+msgid "Uploading"
+msgstr "Uploading"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion}"
 msgstr "Use {suggestion}"
@@ -7034,6 +7138,7 @@ msgid "Wait for the table to load, then drop the file again."
 msgstr "Wait for the table to load, then drop the file again."
 
 #: src/features/networks/import-network-panel.tsx
+#: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray.tsx
 msgid "Waiting"
 msgstr "Waiting"

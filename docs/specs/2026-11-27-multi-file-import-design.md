@@ -28,13 +28,16 @@ tray already tracks each job on its own.
 4. **A drop holding any file that is not `.nc` is refused whole,** with a toast that
    counts the files and says only `.nc` files import. `WindowDrop` hands a drop of
    several files to the deepest handler without checking extensions
-   (`features/shell/window-drop.tsx`), so `useNetworkFileDrop` checks.
+   (`features/shell/window-drop.tsx`), so `useNetworkFileDrop` checks. The toast reads
+   "Couldn't import 6 files." and "summary.csv isn't a .nc file. Drop only .nc files.";
+   a folder's reads "Couldn't import pypsa-eur-runs." and "Folders can't be imported.
+   Open it and drop the .nc files inside."
 
 ### One file
 
 5. **One file is unchanged:** today's form (name, title, description) and the dialog
    watching its import. The queue shows only at two or more files. Removing rows down to
-   one goes back to the form.
+   one goes back to the form, unless that row was refused or not sent (decision 19).
 
 ### The queue (two or more files)
 
@@ -44,9 +47,12 @@ tray already tracks each job on its own.
    title names the file, the description is the file's.
 8. **One row per file:** file name, size, the network name it gets, and a remove ✕.
    One project picker below; the button reads "Import N networks". A drop while the
-   dialog is open adds its files to the list.
+   dialog is open adds its files to the list, as does **Add files** in the list's header,
+   which opens the picker with `multiple`. Over the one-file form, a drop replaces its
+   file as today; a drop of several makes them the list.
 9. **A file over `MAX_IMPORT_BYTES`** is marked "Over 1 GiB" on its row, and Import is
-   disabled until it is removed.
+   disabled until it is removed. A box under the fields says so: "Remove
+   elec_s_1024_ec.nc to import the other 4 files."
 10. **A file already in the list** (same name, size and last-modified time) is skipped
     without a message.
 
@@ -67,12 +73,20 @@ tray already tracks each job on its own.
     ends with refused rows, the dialog stays open on them, and Import sends them again.
 16. **While the queue uploads, the footer button reads Stop,** and closing the dialog
     stops too. The file uploading finishes and goes to the tray; the files not yet sent
-    stay in the list, which a close keeps. An upload is never aborted halfway.
+    stay in the list, which a close keeps. An upload is never aborted halfway. The primary
+    button is disabled and reads "Sending 3 of 5", with a spinner.
 17. **When every file is accepted, the dialog closes and the tray opens.** No toast.
+
+19. **A list that holds a refused or unsent row stays a list,** even with one row left,
+    so its reason and the summary above it stay in view. The summary reads "Stopped. 3
+    files are importing in the tray. The 2 below were not sent." after Stop, and "3 files
+    are importing in the tray. The server did not take the 2 below. Import sends them
+    again." after a refusal. An unsent row reads "Not sent"; a refused one, its reason.
 
 ### The window overlay
 
-18. The overlay reads "Drop to import networks" and "PyPSA netCDF (.nc) files". A drop
+18. The overlay reads "Drop to import networks", "Each file becomes a new network in
+    [project]" and "PyPSA netCDF (.nc) files". A drop
     of several files opens the Import tab with the route's project, as one file does.
 
 ## Tests

@@ -115,8 +115,8 @@ function transfer(files: File[], folder = false) {
 	return {
 		types: ["Files"],
 		files,
-		items: files.map(() => ({
-			webkitGetAsEntry: () => ({ isDirectory: folder }),
+		items: files.map((file) => ({
+			webkitGetAsEntry: () => ({ isDirectory: folder, name: file.name }),
 		})),
 	};
 }
@@ -132,7 +132,7 @@ function dropFiles(files: File[], folder = false) {
 	return drop;
 }
 
-const overlay = (title = "Drop to import a network") =>
+const overlay = (title = "Drop to import networks") =>
 	screen.getByText(title).parentElement;
 
 async function newNetwork() {
@@ -171,21 +171,21 @@ test("dragging files over a project page shows the overlay naming the project, a
 	});
 
 	// Assert
-	expect(screen.queryByText("Drop to import a network")).toBeNull();
+	expect(screen.queryByText("Drop to import networks")).toBeNull();
 
 	// Act
 	dragFiles();
 
 	// Assert
 	expect(overlay()).toHaveTextContent(
-		"It becomes a new network in vnOne PyPSA netCDF (.nc) file",
+		"Each file becomes a new network in vnPyPSA netCDF (.nc) files",
 	);
 
 	// Act
 	fireEvent.dragLeave(document.body, { dataTransfer: transfer([]) });
 
 	// Assert
-	expect(screen.queryByText("Drop to import a network")).toBeNull();
+	expect(screen.queryByText("Drop to import networks")).toBeNull();
 });
 
 test("dragging files over Home says the name and project come next", async () => {
@@ -210,7 +210,7 @@ test("a .nc dropped on a project page opens New network on Import file with the 
 
 	// Assert
 	expect(drop.defaultPrevented).toBe(true);
-	expect(screen.queryByText("Drop to import a network")).toBeNull();
+	expect(screen.queryByText("Drop to import networks")).toBeNull();
 	const dialog = await newNetwork();
 	expect(dialog.getByRole("tab", { name: "Import file" })).toHaveAttribute(
 		"aria-selected",
@@ -375,29 +375,73 @@ test("with another dialog open there is no overlay, and a drop does nothing thou
 	const drop = dropFiles([nc("grid.nc")]);
 
 	// Assert
-	expect(screen.queryByText("Drop to import a network")).toBeNull();
+	expect(screen.queryByText("Drop to import networks")).toBeNull();
 	expect(drop.defaultPrevented).toBe(true);
 	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
 });
 
-test("a file of another kind, several files or a folder are refused with a toast", async () => {
+test("several .nc files dropped on a project page open the queue with each file, in that project", async () => {
+	// Arrange
+	await openOn("/projects/gb", "gb");
+
+	// Act
+	dropFiles([nc("a.nc"), nc("b.nc"), nc("c.nc")]);
+
+	// Assert
+	const dialog = await newNetwork();
+	expect(dialog.getByText("a.nc")).toBeVisible();
+	expect(dialog.getByText("b.nc")).toBeVisible();
+	expect(dialog.getByText("c.nc")).toBeVisible();
+	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+		"gb",
+	);
+	expect(
+		await dialog.findByRole("button", { name: "Import 3 networks" }),
+	).toBeVisible();
+});
+
+test("a drop on the open dialog's list adds its files", async () => {
+	// Arrange
+	await openOn("/projects/vn", "vn");
+	dropFiles([nc("a.nc"), nc("b.nc")]);
+	const dialog = await newNetwork();
+	await dialog.findByRole("button", { name: "Import 2 networks" });
+
+	// Act
+	dropFiles([nc("c.nc")]);
+
+	// Assert
+	expect(
+		await dialog.findByRole("button", { name: "Import 3 networks" }),
+	).toBeVisible();
+	expect(dialog.getByText("a.nc")).toBeVisible();
+	expect(dialog.getByText("c.nc")).toBeVisible();
+});
+
+test("a file of another kind, a mix holding one, or a folder are refused with a toast", async () => {
 	// Arrange
 	await openOn("/projects/vn", "vn");
 
 	// Act
 	dropFiles([new File(["x"], "notes.txt")]);
-	dropFiles([nc("a.nc"), nc("b.nc"), nc("c.nc")]);
-	dropFiles([new File([""], "networks")], true);
+	dropFiles([nc("a.nc"), nc("b.nc"), new File(["x"], "summary.csv")]);
+	dropFiles([new File([""], "pypsa-eur-runs")], true);
 
 	// Assert
 	expect(await screen.findByText("Couldn't import notes.txt.")).toBeVisible();
 	expect(screen.getByText("It isn't a .nc file.")).toBeVisible();
 	expect(screen.getByText("Couldn't import 3 files.")).toBeVisible();
-	expect(screen.getByText("Couldn't import 1 file.")).toBeVisible();
-	expect(screen.getAllByText("Drop one .nc file at a time.")).toHaveLength(2);
+	expect(
+		screen.getByText("summary.csv isn't a .nc file. Drop only .nc files."),
+	).toBeVisible();
+	expect(screen.getByText("Couldn't import pypsa-eur-runs.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"Folders can't be imported. Open it and drop the .nc files inside.",
+		),
+	).toBeVisible();
 	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
 });
-
 test("a drag while the server's capabilities load shows no overlay", async () => {
 	// Arrange
 	server.use(
@@ -411,7 +455,7 @@ test("a drag while the server's capabilities load shows no overlay", async () =>
 	dragFiles();
 
 	// Assert
-	expect(screen.queryByText("Drop to import a network")).toBeNull();
+	expect(screen.queryByText("Drop to import networks")).toBeNull();
 });
 
 test("where the server cannot read network files there is no overlay, and a drop says why", async () => {
@@ -433,7 +477,7 @@ test("where the server cannot read network files there is no overlay, and a drop
 	dragFiles();
 
 	// Assert
-	expect(screen.queryByText("Drop to import a network")).toBeNull();
+	expect(screen.queryByText("Drop to import networks")).toBeNull();
 
 	// Act
 	const drop = dropFiles([nc("grid.nc")]);
@@ -484,7 +528,7 @@ test("with the command palette open there is no overlay, and a drop does nothing
 	const drop = dropFiles([nc("grid.nc")]);
 
 	// Assert
-	expect(screen.queryByText("Drop to import a network")).toBeNull();
+	expect(screen.queryByText("Drop to import networks")).toBeNull();
 	expect(drop.defaultPrevented).toBe(true);
 	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
 });

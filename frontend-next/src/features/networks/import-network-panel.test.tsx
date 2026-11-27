@@ -1370,3 +1370,322 @@ test("Choose another file after a retry that reopened with a file starts from th
 		await screen.findByRole("dialog", { name: "New network" }),
 	).toHaveTextContent("Drop a network file here");
 });
+
+async function chooseFiles(dialog: ReturnType<typeof within>, files: File[]) {
+	await userEvent.upload(fileInput(), files);
+	await waitFor(() =>
+		expect(dialog.getByRole("combobox", { name: "Project" })).toBeEnabled(),
+	);
+}
+
+const rowOf = (dialog: ReturnType<typeof within>, fileName: string) =>
+	within(dialog.getByRole("listitem", { name: fileName }));
+
+// Answers each upload with its own import, named as sent, and records the order.
+function acceptUploads() {
+	const sent: string[] = [];
+	let inFlight = 0;
+	let mostInFlight = 0;
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			inFlight += 1;
+			mostInFlight = Math.max(mostInFlight, inFlight);
+			await delay(10);
+			inFlight -= 1;
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			sent.push(name);
+			return anImport({ id: `imp-${name}`, name, file_name: `${name}.nc` });
+		}),
+	);
+	return { sent, mostInFlight: () => mostInFlight };
+}
+
+test("two chosen files show the queue without Name or Description, each named for its stem and a taken one suffixed", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	await chooseFiles(dialog, [ncFile("scigrid-de.nc"), ncFile("elec.nc")]);
+
+	// Assert
+	expect(
+		rowOf(dialog, "scigrid-de.nc").getByText("scigrid-de 2"),
+	).toBeVisible();
+	expect(
+		rowOf(dialog, "scigrid-de.nc").getByText("scigrid-de is taken"),
+	).toBeVisible();
+	expect(rowOf(dialog, "elec.nc").getByText("elec")).toBeVisible();
+	expect(dialog.queryByRole("textbox", { name: "Name" })).toBeNull();
+	expect(dialog.queryByRole("button", { name: "Add description" })).toBeNull();
+	expect(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	).toBeEnabled();
+});
+
+test("a file over 1 GiB in the queue is marked and disables Import until it is removed", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		ncFile("a.nc"),
+		ncFile("b.nc"),
+		ncFile("big.nc", 2 ** 30 + 1),
+	]);
+
+	// Assert
+	expect(
+		rowOf(dialog, "big.nc").getByText(/Over 1 GiB, the most the server takes/),
+	).toBeVisible();
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"Remove big.nc to import the other 2 files.",
+	);
+	expect(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	).toBeDisabled();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Remove big.nc" }));
+
+	// Assert
+	expect(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	).toBeEnabled();
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("a file already in the queue is skipped, and removing rows down to one shows the form again", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	const a = ncFile("a.nc");
+	await chooseFiles(dialog, [a, ncFile("b.nc")]);
+
+	// Act
+	await userEvent.upload(fileInput(), [a, ncFile("c.nc")]);
+
+	// Assert
+	expect(dialog.getAllByRole("listitem")).toHaveLength(3);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Remove b.nc" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Remove c.nc" }));
+
+	// Assert
+	expect(await dialog.findByRole("textbox", { name: "Name" })).toHaveValue("a");
+	expect(dialog.getByText("a.nc")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Import network" })).toBeEnabled();
+});
+
+test("the queue uploads one file at a time, tracks each in the tray, then closes and opens the tray", async () => {
+	// Arrange
+	const uploads = acceptUploads();
+	const { dialog } = await openDialog();
+	// A held upload streams its body, which a jsdom File cannot give.
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	expect(uploads.sent).toEqual(["a", "b", "c"]);
+	expect(uploads.mostInFlight()).toBe(1);
+	expect(useImportTray.getState().entries.map((entry) => entry.name)).toEqual([
+		"c",
+		"b",
+		"a",
+	]);
+	expect(useImportTray.getState().open).toBe(true);
+});
+
+test("a name taken by the time a queued file uploads is sent once more under the next free name", async () => {
+	// Arrange
+	const held = { vn: ["scigrid-de"] };
+	const sent: string[] = [];
+	server.use(
+		listNetworksOf(held),
+		http.post("*/projects/:project/networks\\:import", ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			sent.push(name);
+			if (name === "elec") {
+				held.vn.push("elec");
+				return problem(409, "network-exists", "That name is taken.");
+			}
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("elec.nc"), ncFile("grid.nc")]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	expect(sent).toEqual(["elec", "elec 2", "grid"]);
+});
+
+test("a refused upload stays in the list with its reason while the rest carry on, and Import sends it again", async () => {
+	// Arrange
+	let refuse = true;
+	const sent: string[] = [];
+	server.use(
+		http.post("*/projects/:project/networks\\:import", ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			sent.push(name);
+			if (name === "a" && refuse)
+				return problem(
+					503,
+					"storage-unavailable",
+					"The server cannot write to its storage. Try again shortly.",
+				);
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc"), ncFile("c.nc")]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"2 files are importing in the tray. The server did not take the 1 below. Import sends it again.",
+	);
+	expect(sent).toEqual(["a", "b", "c"]);
+	expect(dialog.getAllByRole("listitem")).toHaveLength(1);
+	expect(
+		rowOf(dialog, "a.nc").getByText(
+			"The server cannot write to its storage. Try again shortly.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByRole("textbox", { name: "Name" })).toBeNull();
+
+	// Act
+	refuse = false;
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 network" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	expect(sent).toEqual(["a", "b", "c", "a"]);
+});
+
+test("Stop lets the file uploading finish and sends no further file", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent: string[] = [];
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			sent.push(name);
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	// A held upload streams its body, which a jsdom File cannot give.
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "a.nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+		new NodeFile(["netcdf"], "c.nc") as File,
+	]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	expect(
+		await dialog.findByRole("button", { name: "Sending 1 of 3" }),
+	).toBeDisabled();
+	expect(rowOf(dialog, "a.nc").getByText("Uploading")).toBeVisible();
+	expect(rowOf(dialog, "b.nc").getByText("Waiting")).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+	release();
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Stopped. 1 file is importing in the tray. The 2 below were not sent.",
+	);
+	expect(sent).toEqual(["a"]);
+	expect(rowOf(dialog, "b.nc").getByText(/Not sent/)).toBeVisible();
+	expect(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	).toBeEnabled();
+});
+
+test("closing the dialog while the queue sends stops it, and the files not sent are listed when it reopens", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent: string[] = [];
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			sent.push(name);
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 3" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	await waitFor(() =>
+		expect(useImportTray.getState().entries.map((entry) => entry.name)).toEqual(
+			["a"],
+		),
+	);
+	expect(sent).toEqual(["a"]);
+
+	// Act
+	act(() => useNewNetwork.getState().open("import"));
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(rowOf(reopened, "b.nc").getByText(/Not sent/)).toBeVisible();
+	expect(rowOf(reopened, "c.nc").getByText(/Not sent/)).toBeVisible();
+});

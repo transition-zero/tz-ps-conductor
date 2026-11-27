@@ -38,12 +38,12 @@ export function NetworkFileDropLabel({
 	const { t } = useLingui();
 	return (
 		<>
-			<WindowDropTitle>{t`Drop to import a network`}</WindowDropTitle>
+			<WindowDropTitle>{t`Drop to import networks`}</WindowDropTitle>
 			{"project" in place ? (
 				<WindowDropLine>
 					{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
 					<Trans>
-						It becomes a new network in{" "}
+						Each file becomes a new network in{" "}
 						<WindowDropTag>
 							<FolderIcon className="size-3.5" />
 							{place.project}
@@ -58,7 +58,7 @@ export function NetworkFileDropLabel({
 						: t`You choose its name and project next`}
 				</WindowDropLine>
 			)}
-			<WindowDropNote>{t`One PyPSA netCDF (.nc) file`}</WindowDropNote>
+			<WindowDropNote>{t`PyPSA netCDF (.nc) files`}</WindowDropNote>
 		</>
 	);
 }

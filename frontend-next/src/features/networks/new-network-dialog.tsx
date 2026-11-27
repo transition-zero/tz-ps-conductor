@@ -7,6 +7,7 @@ import {
 	ImportNetworkPanelTrackers,
 } from "@/features/networks/import-network-panel";
 import { NetworkFileDropLabel } from "@/features/networks/network-file-drop";
+import { useImportQueue } from "@/features/networks/use-import-queue";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import {
@@ -26,6 +27,7 @@ export function NewNetworkDialog() {
 	const close = useNewNetwork((state) => state.close);
 	const retry = useNewNetwork((state) => state.retry);
 	const [busy, setBusy] = useState(false);
+	const sending = useImportQueue((state) => state.sending);
 	const [running, setRunning] = useState<string>();
 	const runningRef = useRef(running);
 	useEffect(() => {
@@ -72,17 +74,27 @@ export function NewNetworkDialog() {
 			<Dialog
 				open={isOpen}
 				onOpenChange={(next) => {
-					if (next || busy) return;
+					if (next) return;
+					// The file uploading finishes and goes to the tray; the rest stay listed.
+					if (sending) {
+						useImportQueue.getState().stop();
+						done();
+						return;
+					}
+					if (busy) return;
 					if (running) toBackground(running);
 					else done();
 				}}
 			>
-				<DialogContent className="sm:max-w-140" showCloseButton={!busy}>
+				<DialogContent
+					className="sm:max-w-140"
+					showCloseButton={!busy && !sending}
+				>
 					{/* A retry starts the dialog over, even one sent while it shows the failure. */}
 					<NewNetworkDialogBody
 						key={retry?.replaces}
-						busy={busy}
-						refusesDrop={busy || running !== undefined}
+						busy={busy || sending}
+						refusesDrop={busy || sending || running !== undefined}
 						onBusyChange={setBusy}
 						onRunningChange={setRunning}
 						onBackground={toBackground}

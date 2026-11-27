@@ -5,6 +5,7 @@ import type {
 	ComponentTypeDescription,
 	ComponentTypeSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
+import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model/capabilities";
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
@@ -573,3 +574,22 @@ export const countsOf = (imported: NetworkImport): ImportedCounts | null =>
 
 export const isFinished = (status: NetworkImport["status"]) =>
 	status !== "queued" && status !== "running";
+
+/** The import format for a file in a framework; only the server knows which it reads. */
+export function findImportFormat(
+	capabilities: Capabilities | undefined,
+	framework: string,
+	fileName: string,
+) {
+	return capabilities?.network_files.formats?.find(
+		(format) =>
+			format.can_import &&
+			format.framework.toLowerCase() === framework.toLowerCase() &&
+			fileName.toLowerCase().endsWith(format.file_extension.toLowerCase()),
+	);
+}
+
+export const fileSizeWords = (bytes: number) =>
+	bytes > 1e6
+		? t`${i18n.number(bytes / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`
+		: t`${i18n.number(Math.max(1, Math.round(bytes / 1e3)))} kB`;

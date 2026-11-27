@@ -1058,13 +1058,26 @@ test("a folder dropped on the window is refused, even one named as a .csv, and o
 		dataTransfer: {
 			files: [folder],
 			types: ["Files"],
-			items: [{ webkitGetAsEntry: () => ({ isDirectory: true }) }],
+			items: [
+				{
+					webkitGetAsEntry: () => ({
+						isDirectory: true,
+						name: "generators.csv",
+					}),
+				},
+			],
 		},
 	});
 
 	// Assert
-	expect(await screen.findByText("Couldn't import 1 file.")).toBeVisible();
-	expect(screen.getByText("Drop one .nc file at a time.")).toBeVisible();
+	expect(
+		await screen.findByText("Couldn't import generators.csv."),
+	).toBeVisible();
+	expect(
+		screen.getByText(
+			"Folders can't be imported. Open it and drop the .nc files inside.",
+		),
+	).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Import generators" }),
 	).toBeNull();
@@ -1126,16 +1139,24 @@ test("where the server cannot read network files, the overlay over the table nam
 	expect(screen.getByText("No network files here.")).toBeVisible();
 });
 
-test("two .nc files dropped on the window are refused as network files, and open no import", async () => {
+test("two .nc files dropped on the window open New network with both, and no component import", async () => {
 	// Arrange
+	server.use(
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
+	);
 	await open();
 
 	// Act
 	dropOnWindow([new File(["x"], "a.nc"), new File(["x"], "b.nc")]);
 
 	// Assert
-	expect(await screen.findByText("Couldn't import 2 files.")).toBeVisible();
-	expect(screen.getByText("Drop one .nc file at a time.")).toBeVisible();
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(dialog.getByText("a.nc")).toBeVisible();
+	expect(dialog.getByText("b.nc")).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Import generators" }),
 	).toBeNull();
