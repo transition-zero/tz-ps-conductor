@@ -280,6 +280,10 @@ export function FormPanel({
 		axis: seriesAxis ?? NO_AXIS,
 	});
 	const [seeded, setSeeded] = useState<Pending>();
+	// Fields whose series was removed by hand, which seeding leaves alone.
+	const [removedByHand, setRemovedByHand] = useState<ReadonlySet<string>>(
+		() => new Set(),
+	);
 	const seeding =
 		duplicate !== undefined &&
 		sourceHeld.length > 0 &&
@@ -609,8 +613,9 @@ export function FormPanel({
 			Object.entries(source.series)
 				.filter(
 					([attribute]) =>
+						!removedByHand.has(attribute) &&
 						(values.values[keyOf(attribute)] ?? "") ===
-						(defaults.values[keyOf(attribute)] ?? ""),
+							(defaults.values[keyOf(attribute)] ?? ""),
 				)
 				.map(([attribute, copy]) => [
 					attribute,
@@ -892,9 +897,12 @@ export function FormPanel({
 									steps={held.values.length}
 									label={display}
 									loaded
-									onRemove={() =>
-										setPending(({ [field.name]: _, ...rest }) => rest)
-									}
+									onRemove={() => {
+										setPending(({ [field.name]: _, ...rest }) => rest);
+										setRemovedByHand((current) =>
+											new Set(current).add(field.name),
+										);
+									}}
 								/>
 							</PanelRow>
 						);

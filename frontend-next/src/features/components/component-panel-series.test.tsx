@@ -567,6 +567,42 @@ test("a duplicate waits for the series it copies: a value typed meanwhile is kep
 	);
 });
 
+test("a series loaded and then removed while a duplicate reads its source's series is not copied back", async () => {
+	// Arrange
+	let answer: () => void = () => undefined;
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(async () => {
+			await answered;
+			return {
+				version_id: "v7",
+				timesteps: LABELS,
+				series: { generators: { p_max_pu: { "Z2 wind": [0.4, 0.5, 0.6] } } },
+			};
+		}),
+	);
+	const user = await open();
+	const duplicate = await openDuplicate(user);
+
+	// Act
+	await loadWindFile(user, duplicate);
+	await user.click(
+		duplicate.getByRole("button", { name: "Remove the P max pu series" }),
+	);
+	answer();
+	await waitFor(() =>
+		expect(
+			duplicate.getByRole("button", { name: "Add to draft" }),
+		).toBeEnabled(),
+	);
+
+	// Assert
+	expect(duplicate.queryByText(/^Time series/)).toBeNull();
+	expect(duplicate.getByRole("textbox", { name: /P max pu/ })).toBeVisible();
+});
+
 test("a duplicate with no time axis to run its series along cannot be added yet, and says why", async () => {
 	// Arrange
 	arrange({
