@@ -29,6 +29,7 @@ import {
 	vi,
 } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { isActivityRead } from "@/test/activity";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -131,7 +132,9 @@ beforeEach(() => {
 		),
 		getListNetworkVersionsMockHandler({ items: [] }),
 		getGetCapabilitiesMockHandler(),
-		getListRunsMockHandler(() => {
+		getListRunsMockHandler(({ request }) => {
+			if (isActivityRead(request))
+				return { items: [], total: 0, limit: 200, offset: 0 };
 			runReads += 1;
 			return { items: runs, total: runs.length, limit: 1, offset: 0 };
 		}),
@@ -241,8 +244,8 @@ test("a poll answered 4xx keeps the run shown and stops polling", async () => {
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("link", { name: /^Running · / });
 	server.use(
-		http.get("*/runs", () => {
-			runReads += 1;
+		http.get("*/runs", ({ request }) => {
+			if (!isActivityRead(request)) runReads += 1;
 			return HttpResponse.json(
 				{ title: "Not Found", status: 404, detail: "Gone." },
 				{ status: 404 },

@@ -22,6 +22,7 @@ msgid ", per {facet}"
 msgstr ", per {facet}"
 
 #: src/features/components/components-page.tsx
+#: src/features/series/series-panel.tsx
 msgid ".csv"
 msgstr ".csv"
 
@@ -180,6 +181,12 @@ msgstr "{0, plural, one {# new component is left out: it is deleted with what it
 msgid "{0, plural, one {# row} other {# rows}}"
 msgstr "{0, plural, one {# row} other {# rows}}"
 
+#. placeholder {0}: read.rows.length - (tableHeaders(read, axis) === undefined ? 0 : 1)
+#. placeholder {1}: read.columns
+#: src/features/series/load-series-dialog.tsx
+msgid "{0, plural, one {# row} other {# rows}} · {1, plural, one {# column} other {# columns}}"
+msgstr "{0, plural, one {# row} other {# rows}} · {1, plural, one {# column} other {# columns}}"
+
 #. placeholder {0}: counts.snapshots
 #: src/features/networks/use-imported-summary.ts
 msgid "{0, plural, one {# snapshot} other {# snapshots}}"
@@ -190,6 +197,11 @@ msgstr "{0, plural, one {# snapshot} other {# snapshots}}"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
+
+#. placeholder {0}: other.length
+#: src/features/series/copy-source.ts
+msgid "{0, plural, one {# timestep, not {total}} other {# timesteps, not {total}}}"
+msgstr "{0, plural, one {# timestep, not {total}} other {# timesteps, not {total}}}"
 
 #. placeholder {0}: count("transformers")
 #. placeholder {1}: apparent(count("transformerCapacity"))
@@ -345,6 +357,16 @@ msgstr "{0} GW"
 #: src/features/map/map-tooltip.tsx
 msgid "{0} GWh"
 msgstr "{0} GWh"
+
+#. placeholder {0}: chosen.network
+#: src/features/series/copy-series-dialog.tsx
+msgid "{0} holds no {attribute} series."
+msgstr "{0} holds no {attribute} series."
+
+#. placeholder {0}: chosen.network
+#: src/features/series/copy-series-dialog.tsx
+msgid "{0} holds no series to copy."
+msgstr "{0} holds no series to copy."
 
 #. placeholder {0}: file.name
 #: src/features/networks/import-network-panel.tsx
@@ -521,6 +543,8 @@ msgid "{changed} changed"
 msgstr "{changed} changed"
 
 #: src/features/history/compare-versions.tsx
+#: src/features/series/copy-series-dialog.tsx
+#: src/features/series/load-series-dialog.tsx
 msgid "{changes, plural, one {# change} other {# changes}}"
 msgstr "{changes, plural, one {# change} other {# changes}}"
 
@@ -886,7 +910,7 @@ msgstr "{entryName}.{field} now names {on}'s {retargeted}."
 msgid "{entryName}.{field} was {theirs} in {on}; yours wins."
 msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
 
-#: src/features/networks/import-tray.tsx
+#: src/features/shell/activity-tray.tsx
 msgid "{failedCount} failed"
 msgstr "{failedCount} failed"
 
@@ -963,6 +987,10 @@ msgstr "{held, plural, =1 {The source network ends at {end}, so the last timeste
 #: src/features/series/fit.ts
 msgid "{held, plural, =1 {The source network starts at {start}, so the first timestep holds its first value.} one {The source network starts at {start}, so the first # timestep holds its first value.} other {The source network starts at {start}, so the first # timesteps hold its first value.}}"
 msgstr "{held, plural, =1 {The source network starts at {start}, so the first timestep holds its first value.} one {The source network starts at {start}, so the first # timestep holds its first value.} other {The source network starts at {start}, so the first # timesteps hold its first value.}}"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "{held, plural, one {A series of # value} other {A series of # values}}"
+msgstr "{held, plural, one {A series of # value} other {A series of # values}}"
 
 #: src/features/expressions/reading.ts
 msgid "{held} and {next}"
@@ -1297,6 +1325,18 @@ msgstr "{named} was not changed: {why}"
 msgid "{named} was not deleted: {why}"
 msgstr "{named} was not deleted: {why}"
 
+#: src/features/series/copy-series-dialog.tsx
+msgid "{network} (this network)"
+msgstr "{network} (this network)"
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "{network} holds no other {attribute} series."
+msgstr "{network} holds no other {attribute} series."
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "{network} holds no other series to copy."
+msgstr "{network} holds no other series to copy."
+
 #: src/features/drafts/move-on-rename.ts
 msgid "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
 msgstr "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
@@ -1366,7 +1406,7 @@ msgstr "{rest} or {last}"
 msgid "{rows, plural, one {# row} other {# rows}}"
 msgstr "{rows, plural, one {# row} other {# rows}}"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/shell/activity-tray.tsx
 msgid "{runningCount} running"
 msgstr "{runningCount} running"
 
@@ -1436,6 +1476,14 @@ msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgid "{source}'s timestep {row} is not a date and time."
 msgstr "{source}'s timestep {row} is not a date and time."
 
+#: src/features/series/copy-series-dialog.tsx
+msgid "{sourceUnit} into {unit}"
+msgstr "{sourceUnit} into {unit}"
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "{sourceUnit} into no unit"
+msgstr "{sourceUnit} into no unit"
+
 #: src/features/networks/import-queue.tsx
 msgid "{stem} is taken"
 msgstr "{stem} is taken"
@@ -1488,6 +1536,10 @@ msgstr "{title} was put back at position {at} of {total}."
 #: src/components/chart/chart.tsx
 msgid "{title}: {facetTitle}"
 msgstr "{title}: {facetTitle}"
+
+#: src/features/runs/run-tray-row.tsx
+msgid "{title}. {meaning}"
+msgstr "{title}. {meaning}"
 
 #: src/features/drafts/move-on-rename.ts
 msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
@@ -1609,7 +1661,7 @@ msgstr "+ {0} more"
 msgid "+{0} more"
 msgstr "+{0} more"
 
-#: src/features/series/series-panel.tsx
+#: src/features/series/series-panel-statistics.tsx
 msgid "±Infinity"
 msgstr "±Infinity"
 
@@ -1637,6 +1689,10 @@ msgstr "29 Feb {year} takes the file's 28 February values."
 msgid "29 Feb {year} takes the source network's 28 February values."
 msgstr "29 Feb {year} takes the source network's 28 February values."
 
+#: src/features/shell/activity-tray.tsx
+msgid "99+"
+msgstr "99+"
+
 #: src/features/components/utils.ts
 msgid "A component cannot be named {name}."
 msgstr "A component cannot be named {name}."
@@ -1649,6 +1705,10 @@ msgstr "A copy you can change without touching the original."
 #: src/features/constraints/constraint-draft.ts
 msgid "A description cannot hold the NUL character"
 msgstr "A description cannot hold the NUL character"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too."
+msgstr "A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too."
 
 #: src/features/drafts/store.ts
 msgid "A larger draft can slow this tab. Save it soon."
@@ -1746,6 +1806,15 @@ msgstr "Actions for {0}"
 #: src/features/networks/network-menu.tsx
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
+
+#: src/features/shell/activity-tray.tsx
+msgid "Activity"
+msgstr "Activity"
+
+#. placeholder {0}: counts.join(", ")
+#: src/features/shell/activity-tray.tsx
+msgid "Activity: {0}"
+msgstr "Activity: {0}"
 
 #: src/features/components/add-menu.tsx
 msgid "Add {one}"
@@ -1954,6 +2023,10 @@ msgstr "and {more} more"
 msgid "Another tab changed the draft, so Undo was not applied."
 msgstr "Another tab changed the draft, so Undo was not applied."
 
+#: src/features/series/copy-series-dialog.tsx
+msgid "Any attribute"
+msgstr "Any attribute"
+
 #: src/features/runs/solve-form.tsx
 msgid "Applies only when {name} is {first} or {second}."
 msgstr "Applies only when {name} is {first} or {second}."
@@ -2014,6 +2087,10 @@ msgstr "At most {0} timesteps; the file has {1}."
 msgid "At the cursor"
 msgstr "At the cursor"
 
+#: src/features/series/copy-series-dialog.tsx
+msgid "Attribute"
+msgstr "Attribute"
+
 #: src/features/visualisation/constants.ts
 msgid "Availability over time by carrier"
 msgstr "Availability over time by carrier"
@@ -2069,6 +2146,14 @@ msgstr "Begins with"
 #: src/components/data-grid/locale-text.ts
 msgid "Between"
 msgstr "Between"
+
+#: src/features/series/fit-section.tsx
+msgid "Between the file's values"
+msgstr "Between the file's values"
+
+#: src/features/series/fit-section.tsx
+msgid "Between the source's values"
+msgstr "Between the source's values"
 
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/constraints/use-global-constraint-results.ts
@@ -2136,7 +2221,11 @@ msgstr "Buses"
 msgid "Calculated"
 msgstr "Calculated"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/shell/activity-tray.tsx
+msgid "Can't check on solves. Trying again."
+msgstr "Can't check on solves. Trying again."
+
+#: src/features/networks/import-tray-row.tsx
 msgid "Can't check on this import. Trying again."
 msgstr "Can't check on this import. Trying again."
 
@@ -2155,11 +2244,13 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/networks/edit-weightings-dialog.tsx
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-queue.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/runs/solve-form.tsx
+#: src/features/series/copy-series-dialog.tsx
+#: src/features/series/load-series-dialog.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
 #: src/features/visualisation/customise.tsx
@@ -2177,7 +2268,7 @@ msgstr "Cancel import"
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 #: src/features/runs/use-run-status-labels.ts
 #: src/features/solve/run-timeline.tsx
 msgid "Cancelled"
@@ -2231,6 +2322,7 @@ msgstr "Carriers"
 
 #: src/features/components/import-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/series/load-series-dialog.tsx
 msgid "Change"
 msgstr "Change"
 
@@ -2242,6 +2334,14 @@ msgstr "Changed length"
 #: src/features/shell/crumbs.tsx
 msgid "Changes"
 msgstr "Changes"
+
+#: src/features/series/series-panel.tsx
+msgid "Changes are off: the draft deletes this component."
+msgstr "Changes are off: the draft deletes this component."
+
+#: src/features/series/series-panel.tsx
+msgid "Changes are off: the draft rests on another version or time axis. Save or discard the draft first."
+msgstr "Changes are off: the draft rests on another version or time axis. Save or discard the draft first."
 
 #: src/features/networks/version-history.tsx
 #: src/features/shell/crumbs.tsx
@@ -2268,6 +2368,10 @@ msgstr "Charts show the saved version, not your unsaved changes."
 msgid "Checks out"
 msgstr "Checks out"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "Choose a .csv file."
+msgstr "Choose a .csv file."
+
 #: src/features/component-panel/panel-control.tsx
 msgid "Choose a {kinds}"
 msgstr "Choose a {kinds}"
@@ -2275,6 +2379,10 @@ msgstr "Choose a {kinds}"
 #: src/features/networks/time-axis/utils.ts
 msgid "Choose a CSV file of timestep labels."
 msgstr "Choose a CSV file of timestep labels."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Choose a file"
+msgstr "Choose a file"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "Choose another file"
@@ -2305,7 +2413,7 @@ msgstr "Clear"
 msgid "Clear filter"
 msgstr "Clear filter"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/shell/activity-tray.tsx
 msgid "Clear finished"
 msgstr "Clear finished"
 
@@ -2355,6 +2463,10 @@ msgstr "Close inspector"
 msgid "Close table"
 msgstr "Close table"
 
+#: src/features/series/series-panel.tsx
+msgid "Close the panel to add rows to the table instead."
+msgstr "Close the panel to add rows to the table instead."
+
 #: src/features/solve/logs-sheet.tsx
 msgid "Close the solver logs"
 msgstr "Close the solver logs"
@@ -2388,6 +2500,14 @@ msgstr "Column {column} has values but no header."
 #: src/features/series/fit.ts
 msgid "column {number}"
 msgstr "column {number}"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Column {number}"
+msgstr "Column {number}"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Column {number}: {header}"
+msgstr "Column {number}: {header}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Column filter"
@@ -2448,6 +2568,7 @@ msgid "component"
 msgstr "component"
 
 #: src/features/history/compare-table.tsx
+#: src/features/series/copy-series-dialog.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Component"
 msgstr "Component"
@@ -2464,6 +2585,7 @@ msgstr "Component table"
 msgid "component type"
 msgstr "component type"
 
+#: src/features/series/copy-series-dialog.tsx
 #: src/features/visualisation/utils.ts
 msgid "Component type"
 msgstr "Component type"
@@ -2533,10 +2655,23 @@ msgstr "Continue in background"
 msgid "Controllable links such as HVDC"
 msgstr "Controllable links such as HVDC"
 
+#: src/features/series/copy-series-dialog.tsx
+msgid "Copied"
+msgstr "Copied"
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Copied as they are, with no conversion."
+msgstr "Copied as they are, with no conversion."
+
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/version-history.tsx
 msgid "Copied from"
 msgstr "Copied from"
+
+#. placeholder {0}: resolution(axis.step)
+#: src/features/series/copy-series-dialog.tsx
+msgid "Copied, {0}"
+msgstr "Copied, {0}"
 
 #: src/features/solve/copy-button.tsx
 #: src/features/solve/solver-log.tsx
@@ -2558,6 +2693,18 @@ msgstr "Copy a network…"
 #: src/features/networks/new-network-dialog.tsx
 msgid "Copy existing"
 msgstr "Copy existing"
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Copy from another series"
+msgstr "Copy from another series"
+
+#: src/features/series/series-panel.tsx
+msgid "Copy from…"
+msgstr "Copy from…"
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Copy into the draft"
+msgstr "Copy into the draft"
 
 #: src/features/networks/copy-network-panel.tsx
 msgid "Copy network"
@@ -2596,7 +2743,7 @@ msgid "Costs"
 msgstr "Costs"
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Could not cancel the import. Try again."
 msgstr "Could not cancel the import. Try again."
 
@@ -2718,6 +2865,14 @@ msgstr "Could not read the latest run."
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
 
+#: src/features/series/copy-series-dialog.tsx
+msgid "Could not read the network's series."
+msgstr "Could not read the network's series."
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Could not read the project's networks."
+msgstr "Could not read the project's networks."
+
 #: src/features/solve/run-card.tsx
 msgid "Could not read the run."
 msgstr "Could not read the run."
@@ -2726,6 +2881,7 @@ msgstr "Could not read the run."
 msgid "Could not read the series to save."
 msgstr "Could not read the series to save."
 
+#: src/features/series/copy-series-dialog.tsx
 #: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "Could not read the series."
@@ -2742,6 +2898,18 @@ msgstr "Could not read the solve's status, so nothing was cancelled. Try again."
 #: src/features/solve/solver-log.tsx
 msgid "Could not read the solver's output."
 msgstr "Could not read the solver's output."
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Could not read the source network."
+msgstr "Could not read the source network."
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Could not read the source's field."
+msgstr "Could not read the source's field."
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Could not read the unit of {sourceAttribute}."
+msgstr "Could not read the unit of {sourceAttribute}."
 
 #: src/features/solve/solver-log.tsx
 msgid "Could not refresh the solver's output."
@@ -2800,7 +2968,7 @@ msgid "Couldn't import {0}."
 msgstr "Couldn't import {0}."
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 #: src/features/networks/use-import-failure-action.ts
 #: src/features/networks/use-import-queue.ts
 msgid "Couldn't import {name}"
@@ -2842,6 +3010,10 @@ msgstr "Couldn't read what refers to {label}."
 #: src/features/components/use-type-edit-scope.ts
 msgid "Couldn't rename {from}."
 msgstr "Couldn't rename {from}."
+
+#: src/features/runs/run-tray-row.tsx
+msgid "Couldn't solve {name}"
+msgstr "Couldn't solve {name}"
 
 #: src/features/networks/blank-network-panel.tsx
 msgid "Create network"
@@ -3160,8 +3332,9 @@ msgstr "Discard your input?"
 msgid "Dislike"
 msgstr "Dislike"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 #: src/features/networks/imported-tile.tsx
+#: src/features/runs/run-tray-row.tsx
 msgid "Dismiss"
 msgstr "Dismiss"
 
@@ -3196,6 +3369,10 @@ msgstr "Done"
 #: src/features/series/series-panel.tsx
 msgid "Download"
 msgstr "Download"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Download CSV template"
+msgstr "Download CSV template"
 
 #: src/features/components/import-dialog.tsx
 msgid "Download template"
@@ -3253,9 +3430,22 @@ msgstr "Drop {retryFileName} here again, or <0>browse</0>"
 msgid "Drop a .csv file here"
 msgstr "Drop a .csv file here"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "Drop a .csv file of up to 50 MB here, or"
+msgstr "Drop a .csv file of up to 50 MB here, or"
+
 #: src/features/networks/import-network-panel.tsx
 msgid "Drop a network file here, or <0>browse</0>"
 msgstr "Drop a network file here, or <0>browse</0>"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Drop anywhere on this dialog."
+msgstr "Drop anywhere on this dialog."
+
+#: src/features/series/load-series-dialog.tsx
+#: src/features/series/series-panel.tsx
+msgid "Drop one .csv file at a time."
+msgstr "Drop one .csv file at a time."
 
 #: src/features/components/import-dialog.tsx
 msgid "Drop one file at a time."
@@ -3268,6 +3458,11 @@ msgstr "Drop to import"
 #: src/features/networks/network-file-drop.tsx
 msgid "Drop to import networks"
 msgstr "Drop to import networks"
+
+#. placeholder {0}: field.name
+#: src/features/series/series-panel.tsx
+msgid "Drop to load into {name} · {0}"
+msgstr "Drop to load into {name} · {0}"
 
 #: src/features/constraints/custom-constraints.tsx
 msgid "Dual"
@@ -3644,6 +3839,11 @@ msgstr "Feedback opened on GitHub"
 msgid "Field"
 msgstr "Field"
 
+#: src/features/series/fit-section.tsx
+#: src/features/series/load-series-dialog.tsx
+msgid "File"
+msgstr "File"
+
 #: src/features/networks/network-file-drop.tsx
 msgid "Files open in the Import file tab, keeping the project you chose"
 msgstr "Files open in the Import file tab, keeping the project you chose"
@@ -3684,6 +3884,10 @@ msgstr "Filtering operator"
 msgid "Find a name…"
 msgstr "Find a name…"
 
+#: src/features/series/fit-section.tsx
+msgid "Finer than the timesteps"
+msgstr "Finer than the timesteps"
+
 #: src/features/solve/run-timeline.tsx
 msgid "Finished"
 msgstr "Finished"
@@ -3705,6 +3909,10 @@ msgstr "First-order PDLP (pdlp)"
 #: src/features/map/map-controls.tsx
 msgid "Fit to network"
 msgstr "Fit to network"
+
+#: src/features/series/fit-section.tsx
+msgid "Fit to the network's timesteps"
+msgstr "Fit to the network's timesteps"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Fix the series cells that are not numbers to save."
@@ -3858,6 +4066,19 @@ msgstr "Go to next page"
 msgid "Go to previous page"
 msgstr "Go to previous page"
 
+#: src/features/series/copy-series-dialog.tsx
+#: src/features/series/load-series-dialog.tsx
+msgid "Goes into your draft"
+msgstr "Goes into your draft"
+
+#: src/features/series/remove-series-dialog.tsx
+msgid "Goes into your draft. {attribute} goes back to {backTo}; Undo brings the series back."
+msgstr "Goes into your draft. {attribute} goes back to {backTo}; Undo brings the series back."
+
+#: src/features/series/remove-series-dialog.tsx
+msgid "Goes into your draft. {attribute} is left unset; Undo brings the series back."
+msgstr "Goes into your draft. {attribute} is left unset; Undo brings the series back."
+
 #: src/components/data-grid/locale-text.ts
 msgid "Greater than"
 msgstr "Greater than"
@@ -3910,6 +4131,10 @@ msgstr "HiPO interior point (hipo)"
 #: src/features/shell/network-tabs.tsx
 msgid "History"
 msgstr "History"
+
+#: src/features/series/fit-section.tsx
+msgid "Hold the last value"
+msgstr "Hold the last value"
 
 #: src/features/home/home-page.tsx
 #: src/features/palette/command-palette.tsx
@@ -3983,7 +4208,7 @@ msgid "Imported {fileName}"
 msgstr "Imported {fileName}"
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Imported {name}"
 msgstr "Imported {name}"
 
@@ -3996,26 +4221,25 @@ msgstr "Imported {name}, {count, plural, one {# value left out} other {# values 
 msgid "Importing {name}"
 msgstr "Importing {name}"
 
-#: src/features/networks/import-tray.tsx
-msgid "Importing {runningCount}"
-msgstr "Importing {runningCount}"
+#: src/features/shell/activity-tray.tsx
+msgid "Imports and solves carry on if you close this window. Finished ones clear after 24 hours."
+msgstr "Imports and solves carry on if you close this window. Finished ones clear after 24 hours."
 
-#: src/features/networks/import-tray.tsx
-msgid "Imports"
-msgstr "Imports"
+#: src/features/shell/activity-tray.tsx
+msgid "Imports and solves show here while they run, whichever network you are in."
+msgstr "Imports and solves show here while they run, whichever network you are in."
 
-#: src/features/networks/import-tray.tsx
-msgid "Imports started in this browser. They carry on if you close the tab and show again when you come back."
-msgstr "Imports started in this browser. They carry on if you close the tab and show again when you come back."
-
-#. placeholder {0}: counts.join(", ")
-#: src/features/networks/import-tray.tsx
-msgid "Imports: {0}"
-msgstr "Imports: {0}"
+#: src/features/runs/run-tray-row.tsx
+msgid "in {project}"
+msgstr "in {project}"
 
 #: src/features/palette/command-palette.tsx
 msgid "In {project}"
 msgstr "In {project}"
+
+#: src/features/runs/run-tray-row.tsx
+msgid "in {project} · {when}"
+msgstr "in {project} · {when}"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "In progress"
@@ -4057,9 +4281,13 @@ msgstr "Installed energy capacity"
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "into {project}"
 msgstr "into {project}"
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Into <0>{attribute}</0> of <1>{componentName}</1>, in the draft."
+msgstr "Into <0>{attribute}</0> of <1>{componentName}</1>, in the draft."
 
 #: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
@@ -4128,6 +4356,10 @@ msgstr "just now"
 msgid "Keep editing"
 msgstr "Keep editing"
 
+#: src/features/series/remove-series-dialog.tsx
+msgid "Keep it"
+msgstr "Keep it"
+
 #: src/features/runs/cancel-solve.tsx
 msgid "Keep solving"
 msgstr "Keep solving"
@@ -4140,7 +4372,7 @@ msgstr "Keep the old name"
 msgid "Keep the old name of {entryName}"
 msgstr "Keep the old name of {entryName}"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Keep this tab open until every file is uploaded."
 msgstr "Keep this tab open until every file is uploaded."
 
@@ -4181,15 +4413,15 @@ msgstr "Largest {shown} of {total} by {by}"
 msgid "Largest error where converged: {error} MW"
 msgstr "Largest error where converged: {error} MW"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Last seen reading the file, {ago}"
 msgstr "Last seen reading the file, {ago}"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Last seen saving components, {ago}"
 msgstr "Last seen saving components, {ago}"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Last seen waiting, {ago}"
 msgstr "Last seen waiting, {ago}"
 
@@ -4227,7 +4459,7 @@ msgstr "Legend"
 
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
-#: src/features/series/series-panel.tsx
+#: src/features/series/series-panel-statistics.tsx
 msgid "Length"
 msgstr "Length"
 
@@ -4347,9 +4579,30 @@ msgctxt "component type"
 msgid "Load"
 msgstr "Load"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "Load {attribute} for {component}"
+msgstr "Load {attribute} for {component}"
+
+#: src/features/series/series-panel.tsx
+msgid "Load CSV"
+msgstr "Load CSV"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Load into draft"
+msgstr "Load into draft"
+
 #: src/features/components/use-statistic-fields.ts
 msgid "Load-weighted price"
 msgstr "Load-weighted price"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Loaded"
+msgstr "Loaded"
+
+#. placeholder {0}: resolution(fit.axis.step)
+#: src/features/series/load-series-dialog.tsx
+msgid "Loaded, {0}"
+msgstr "Loaded, {0}"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "Loading {title}"
@@ -4456,6 +4709,14 @@ msgstr "Marginal cost by carrier"
 msgid "Market value"
 msgstr "Market value"
 
+#: src/features/series/fit-section.tsx
+msgid "Match by month, day and hour"
+msgstr "Match by month, day and hour"
+
+#: src/features/series/fit-section.tsx
+msgid "Match by position from the start"
+msgstr "Match by position from the start"
+
 #: src/features/expressions/expression-reference.tsx
 msgid "Matches"
 msgstr "Matches"
@@ -4464,7 +4725,7 @@ msgstr "Matches"
 msgid "Matches nothing"
 msgstr "Matches nothing"
 
-#: src/features/series/series-panel.tsx
+#: src/features/series/series-panel-statistics.tsx
 msgid "Max"
 msgstr "Max"
 
@@ -4473,9 +4734,13 @@ msgid "Maximum"
 msgstr "Maximum"
 
 #: src/features/series/series-hover-card.tsx
-#: src/features/series/series-panel.tsx
+#: src/features/series/series-panel-statistics.tsx
 msgid "Mean"
 msgstr "Mean"
+
+#: src/features/series/fit-section.tsx
+msgid "Mean within the timestep"
+msgstr "Mean within the timestep"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
@@ -4485,7 +4750,7 @@ msgstr "Mention the page you're on"
 msgid "Method"
 msgstr "Method"
 
-#: src/features/series/series-panel.tsx
+#: src/features/series/series-panel-statistics.tsx
 msgid "Min"
 msgstr "Min"
 
@@ -4597,7 +4862,7 @@ msgstr "Named by its formula"
 msgid "Names"
 msgstr "Names"
 
-#: src/features/series/series-panel.tsx
+#: src/features/series/series-panel-statistics.tsx
 msgid "NaN"
 msgstr "NaN"
 
@@ -4613,6 +4878,8 @@ msgstr "Navigate"
 #: src/features/components/type-list.tsx
 #: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/network-card.tsx
+#: src/features/series/copy-series-dialog.tsx
+#: src/features/series/fit-section.tsx
 #: src/features/shell/network-tabs.tsx
 msgid "Network"
 msgstr "Network"
@@ -4895,6 +5162,15 @@ msgstr "No rows to show"
 msgid "No runs yet"
 msgstr "No runs yet"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "No series yet"
+msgstr "No series yet"
+
+#. placeholder {0}: shownNumber(i18n, Number(fallback))
+#: src/features/series/load-series-dialog.tsx
+msgid "No series yet · {0} at every timestep"
+msgstr "No series yet · {0} at every timestep"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "No snapshot matches."
 msgstr "No snapshot matches."
@@ -4927,9 +5203,17 @@ msgstr "No stores at {filter} bus."
 msgid "No stores yet."
 msgstr "No stores yet."
 
+#: src/features/series/copy-source.ts
+msgid "No time axis"
+msgstr "No time axis"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "No time column, so values were read in timestep order."
+msgstr "No time column, so values were read in timestep order."
 
 #: src/features/series/fit.ts
 msgid "No timestep needs filling."
@@ -4942,6 +5226,10 @@ msgstr "No transformers at {filter} bus."
 #: src/features/map/map-table.tsx
 msgid "No transformers yet."
 msgstr "No transformers yet."
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "No unit into {unit}"
+msgstr "No unit into {unit}"
 
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."
@@ -5057,6 +5345,10 @@ msgstr "Nothing changed."
 msgid "Nothing is left to save."
 msgstr "Nothing is left to save."
 
+#: src/features/shell/activity-tray.tsx
+msgid "Nothing running"
+msgstr "Nothing running"
+
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/chart-data.tsx
 msgid "Nothing to chart"
@@ -5133,7 +5425,7 @@ msgid "Only {onlyCount} {lower}"
 msgstr "Only {onlyCount} {lower}"
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/runs/use-open-solve-action.ts
@@ -5211,6 +5503,10 @@ msgstr "Open v{0}"
 #: src/features/components/results-banner.tsx
 msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
+
+#: src/features/series/series-panel.tsx
+msgid "opens Load CSV with the file"
+msgstr "opens Load CSV with the file"
 
 #: src/features/visualisation/constants.ts
 msgid "Operating cost by carrier"
@@ -5310,6 +5606,10 @@ msgstr "Page not found"
 #: src/ui/pagination.tsx
 msgid "Pagination"
 msgstr "Pagination"
+
+#: src/features/runs/run-tray-row.tsx
+msgid "partly converged"
+msgstr "partly converged"
 
 #: src/components/data-grid/range-menu.tsx
 msgid "Paste"
@@ -5526,7 +5826,7 @@ msgid "Reading the {kinds} names…"
 msgstr "Reading the {kinds} names…"
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Reading the file"
 msgstr "Reading the file"
 
@@ -5585,6 +5885,7 @@ msgstr "Refused: {message}"
 msgid "Reload"
 msgstr "Reload"
 
+#: src/features/series/series-panel.tsx
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Remove"
 msgstr "Remove"
@@ -5600,6 +5901,14 @@ msgstr "Remove name {number}"
 #: src/features/runs/option-rows.tsx
 msgid "Remove option {number}"
 msgstr "Remove option {number}"
+
+#: src/features/series/remove-series-dialog.tsx
+msgid "Remove series"
+msgstr "Remove series"
+
+#: src/features/series/remove-series-dialog.tsx
+msgid "Remove the {attribute} series of {component}?"
+msgstr "Remove the {attribute} series of {component}?"
 
 #: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
@@ -5757,6 +6066,7 @@ msgstr "Retries exhausted"
 #: src/features/map/map-status.tsx
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
+#: src/features/series/copy-series-dialog.tsx
 #: src/features/series/series-panel.tsx
 msgid "Retry"
 msgstr "Retry"
@@ -5894,6 +6204,15 @@ msgstr "Run summary"
 msgid "Running"
 msgstr "Running"
 
+#. placeholder {0}: i18n.number(at + 1)
+#: src/features/series/copy-source.ts
+msgid "Same length, label {0} is {label}"
+msgstr "Same length, label {0} is {label}"
+
+#: src/features/series/copy-source.ts
+msgid "Same length, labels start {label}"
+msgstr "Same length, labels start {label}"
+
 #: src/features/series/fit.ts
 msgid "Same resolution, so nothing is filled."
 msgstr "Same resolution, so nothing is filled."
@@ -5954,7 +6273,7 @@ msgid "Saves a new version. The network will need to be run again."
 msgstr "Saves a new version. The network will need to be run again."
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Saving components"
 msgstr "Saving components"
 
@@ -6398,6 +6717,10 @@ msgstr "Solved"
 msgid "Solved {0}"
 msgstr "Solved {0}"
 
+#: src/features/runs/run-tray-row.tsx
+msgid "Solved {name}"
+msgstr "Solved {name}"
+
 #: src/features/solve/solve-page.tsx
 msgid "Solver"
 msgstr "Solver"
@@ -6430,6 +6753,10 @@ msgstr "Solver not provisioned"
 msgid "Solves v{solving}."
 msgstr "Solves v{solving}."
 
+#: src/features/runs/run-tray-row.tsx
+msgid "Solving {name}"
+msgstr "Solving {name}"
+
 #: src/features/runs/solve-form.tsx
 msgid "Solving…"
 msgstr "Solving…"
@@ -6445,6 +6772,18 @@ msgstr "Someone saved a newer version since you opened this. The versions are re
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "sortable"
 msgstr "sortable"
+
+#: src/features/series/fit-section.tsx
+msgid "Source"
+msgstr "Source"
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Source · {sourceComponent} · {sourceAttribute}"
+msgstr "Source · {sourceComponent} · {sourceAttribute}"
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Source · {sourceComponent} · {sourceAttribute} ({sourceUnit})"
+msgstr "Source · {sourceComponent} · {sourceAttribute} ({sourceUnit})"
 
 #: src/features/components/use-range-writes.tsx
 msgid "Space"
@@ -6518,11 +6857,11 @@ msgid "Step"
 msgstr "Step"
 
 #: src/features/networks/import-queue.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Stop"
 msgstr "Stop"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Stop following"
 msgstr "Stop following"
 
@@ -6535,7 +6874,7 @@ msgid "Stopped."
 msgstr "Stopped."
 
 #: src/features/networks/import-queue.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Stopping after this file"
 msgstr "Stopping after this file"
 
@@ -6623,6 +6962,10 @@ msgstr "Stores"
 #: src/features/map/map-legend.tsx
 msgid "Stores at their bus"
 msgstr "Stores at their bus"
+
+#: src/features/series/fit-section.tsx
+msgid "Straight line"
+msgstr "Straight line"
 
 #: src/features/solve/solver-log.tsx
 msgid "Streaming"
@@ -6759,9 +7102,17 @@ msgstr "The components the draft changes could not be read."
 msgid "The connection dropped while uploading."
 msgstr "The connection dropped while uploading."
 
+#: src/features/series/copy-series-dialog.tsx
+msgid "The copied series"
+msgstr "The copied series"
+
 #: src/features/networks/copy-network-panel.tsx
 msgid "The copy keeps the source’s framework and time axis."
 msgstr "The copy keeps the source’s framework and time axis."
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "The copy was not saved to your draft. Try again once the draft is up to date."
+msgstr "The copy was not saved to your draft. Try again once the draft is up to date."
 
 #: src/features/components/delete-dialog.tsx
 msgid "The delete goes to your draft. Undo brings it back."
@@ -6782,6 +7133,18 @@ msgstr "The deletes go to your draft. Undo or Discard brings them back."
 #: src/features/component-panel/form-panel.tsx
 msgid "The draft changed before this was added, so nothing was added."
 msgstr "The draft changed before this was added, so nothing was added."
+
+#: src/features/components/components-page.tsx
+msgid "The draft changed while it was added."
+msgstr "The draft changed while it was added."
+
+#: src/features/series/series-panel.tsx
+msgid "The draft changed while the confirmation was open, so it was closed."
+msgstr "The draft changed while the confirmation was open, so it was closed."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "The draft changed while the load waited, so it was not saved. Choose the file again."
+msgstr "The draft changed while the load waited, so it was not saved. Choose the file again."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The draft could not be discarded. It is still in this browser."
@@ -6832,6 +7195,7 @@ msgid "The figure could not be read."
 msgstr "The figure could not be read."
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/series/load-series-dialog.tsx
 msgid "The file could not be read."
 msgstr "The file could not be read."
 
@@ -6872,9 +7236,17 @@ msgstr "The file is larger than 5 MB, the most an import takes."
 msgid "The file is over {megabytes} MB; at most {0} rows."
 msgstr "The file is over {megabytes} MB; at most {0} rows."
 
+#: src/features/series/load-series-dialog.tsx
+msgid "The file is over 50 MB, the most a load takes."
+msgstr "The file is over 50 MB, the most a load takes."
+
 #: src/features/components/import-dialog.tsx
 msgid "The file needs a header row and at least one row of values."
 msgstr "The file needs a header row and at least one row of values."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "The file needs a time column and a value column."
+msgstr "The file needs a time column and a value column."
 
 #: src/features/series/fit.ts
 msgid "The file's {fileYear} is matched to {axisYear} by month, day and hour."
@@ -6895,6 +7267,14 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/use-import-failure-words.ts
 msgid "The import failed."
 msgstr "The import failed."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "The load was not saved to your draft. Try again once the draft is up to date."
+msgstr "The load was not saved to your draft. Try again once the draft is up to date."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "The loaded series"
+msgstr "The loaded series"
 
 #: src/features/map/map-status.tsx
 msgid "The map didn't refresh"
@@ -6948,9 +7328,21 @@ msgstr "The run failed on every attempt it was allowed."
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
 
+#: src/features/series/copy-series-dialog.tsx
+msgid "The series does not run along this network's time axis."
+msgstr "The series does not run along this network's time axis."
+
 #: src/features/components/components-page.tsx
 msgid "The series was not added"
 msgstr "The series was not added"
+
+#: src/features/series/series-panel.tsx
+msgid "The series was not removed: it was not saved to your draft."
+msgstr "The series was not removed: it was not saved to your draft."
+
+#: src/features/series/series-panel.tsx
+msgid "The series was not removed: the draft changed while it waited."
+msgstr "The series was not removed: the draft changed while it waited."
 
 #: src/features/runs/use-failure-words.ts
 msgid "The server could not say why the run failed."
@@ -7190,6 +7582,10 @@ msgstr "Time axis saved"
 msgid "Time axis sliced"
 msgstr "Time axis sliced"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "Time column"
+msgstr "Time column"
+
 #: src/features/visualisation/customise.tsx
 msgid "Time resolution"
 msgstr "Time resolution"
@@ -7255,6 +7651,10 @@ msgstr "Toggle attribution"
 #: src/features/visualisation/chart-data.tsx
 msgid "Too much data"
 msgstr "Too much data"
+
+#: src/features/runs/run-tray-row.tsx
+msgid "Took {took} · {when}"
+msgstr "Took {took} · {when}"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "Top {top} of {total} {noun}, by {by}"
@@ -7443,7 +7843,7 @@ msgstr "Upload CSV"
 msgid "Uploading"
 msgstr "Uploading"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Uploading {at} of {total}"
 msgstr "Uploading {at} of {total}"
 
@@ -7532,6 +7932,14 @@ msgstr "V{staleOn} · Stale"
 msgid "Value"
 msgstr "Value"
 
+#: src/features/series/fit-section.tsx
+msgid "Value at the timestep"
+msgstr "Value at the timestep"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Value column"
+msgstr "Value column"
+
 #: src/features/history/compare-table.tsx
 msgid "Values differ"
 msgstr "Values differ"
@@ -7574,6 +7982,7 @@ msgid "Versions"
 msgstr "Versions"
 
 #: src/features/projects/projects-page.tsx
+#: src/features/runs/run-tray-row.tsx
 msgid "View"
 msgstr "View"
 
@@ -7614,7 +8023,7 @@ msgstr "Wait for the table to load, then drop the file again."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-queue.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Waiting"
 msgstr "Waiting"
 
@@ -7711,6 +8120,7 @@ msgid "Withdrawal"
 msgstr "Withdrawal"
 
 #: src/features/home/recent-runs.tsx
+#: src/features/runs/run-tray-row.tsx
 msgid "Workflow run"
 msgstr "Workflow run"
 
@@ -7757,6 +8167,10 @@ msgstr "yearly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Yearly"
 msgstr "Yearly"
+
+#: src/features/series/fit-section.tsx
+msgid "Years differ"
+msgstr "Years differ"
 
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/constraints/global-constraint-figure.tsx

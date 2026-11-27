@@ -953,6 +953,7 @@ const NETWORK_HISTORY = {
 
 export function capabilities(
 	history: keyof typeof NETWORK_HISTORY = "kept",
+	{ mcp = false }: { mcp?: boolean } = {},
 ): Capabilities {
 	return {
 		network_history: { ...NETWORK_HISTORY[history] },
@@ -964,12 +965,18 @@ export function capabilities(
 		network_files: networkFiles([
 			fileFormat("pypsa-netcdf", { can_export: true }),
 		]),
-		mcp_server: {
-			is_available: false,
-			reason: "configured",
-			detail:
-				"This server does not serve MCP. Set mcp.enabled to true and serve on a loopback host.",
-		},
+		mcp_server: mcp
+			? {
+					is_available: true,
+					reason: "configured",
+					detail: "This server serves MCP at /api/mcp.",
+				}
+			: {
+					is_available: false,
+					reason: "configured",
+					detail:
+						"This server does not serve MCP. Set mcp.enabled to true and serve on a loopback host.",
+				},
 	};
 }
 

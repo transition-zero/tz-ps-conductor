@@ -7,11 +7,15 @@ import {
 import { ON_MAC } from "@/features/drafts/constants";
 import { draftsSettled } from "@/features/drafts/store";
 
+// Marks a modal dialog that edits the draft in place, such as the map's Full view, where
+// the save and undo shortcuts still work.
+export const inPlaceDialogClass = "draft-in-place";
+
 // Cmd+S on a Mac, Ctrl+S elsewhere, in place of the browser's Save page. It stands
 // aside for a key another handler took, a key held down, and while any dialog or
-// popover is open, except a toast, which is a dialog that is not modal, and a cell's
-// editor, which the grid draws as a dialog.
-const OPEN_DIALOG = `[role=dialog]:not([aria-modal=false]):not(.${editorPopupClass}), [role=alertdialog]:not([aria-modal=false])`;
+// popover is open, except a toast, which is a dialog that is not modal, a cell's
+// editor, which the grid draws as a dialog, and a dialog that edits the draft in place.
+const OPEN_DIALOG = `[role=dialog]:not([aria-modal=false]):not(.${editorPopupClass}):not(.${inPlaceDialogClass}), [role=alertdialog]:not([aria-modal=false])`;
 
 // The letter the key types, so a layout that moves S matches; the physical key only
 // where the layout types no Latin letter.

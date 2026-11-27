@@ -1,6 +1,7 @@
 import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { create } from "zustand";
+import { KEEP_FINISHED_MS } from "@/features/networks/constants";
 import {
 	countsOf,
 	type ImportedCounts,
@@ -8,7 +9,6 @@ import {
 } from "@/features/networks/utils";
 
 const STORAGE_KEY = "conductor.imports";
-const KEEP_FINISHED_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type TrayEntry = Pick<
 	NetworkImport,
@@ -47,7 +47,7 @@ const entryOf = (imported: NetworkImport): TrayEntry => ({
 	failedPolls: 0,
 });
 
-/** Reads the stored list, dropping what is unreadable and any finished entry older than a week. */
+/** Reads the stored list, dropping what is unreadable and any finished entry older than a day. */
 export function readStoredImports(now = Date.now()): TrayEntry[] {
 	return readStored(now) ?? [];
 }
@@ -108,7 +108,7 @@ type ImportTray = {
 	// Failed imports whose Import as is uploading, so it cannot start twice.
 	retrying: string[];
 	setRetrying: (id: string, retrying: boolean) => void;
-	setOpen: (open: boolean, sending?: boolean) => void;
+	setOpen: (open: boolean) => void;
 	watch: (id: string | undefined) => void;
 	track: (imported: NetworkImport) => void;
 	update: (imported: NetworkImport) => void;
@@ -132,11 +132,7 @@ export const useImportTray = create<ImportTray>((set) => ({
 				? [...state.retrying, id]
 				: state.retrying.filter((held) => held !== id),
 		})),
-	// Before the first upload is accepted the tray holds only the queue's progress.
-	setOpen: (open, sending = false) =>
-		set(({ entries }) => ({
-			open: open && (entries.length > 0 || sending),
-		})),
+	setOpen: (open) => set({ open }),
 	watch: (watching) => set({ watching }),
 	track: (imported) =>
 		set(({ entries }) => ({
@@ -188,8 +184,6 @@ useImportTray.subscribe((state, previous) => {
 			)
 		)
 			uploads.delete(id);
-	if (state.open && state.entries.length === 0)
-		useImportTray.setState({ open: false });
 });
 
 if (typeof window !== "undefined")

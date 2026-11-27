@@ -6,7 +6,10 @@ import {
 	type ChartPanelProps,
 	type ChartType,
 } from "@/components/chart";
-import { CANVAS_BARS } from "@/components/chart/renderer-tanstack-definitions";
+import {
+	CANVAS_BARS,
+	MARGIN,
+} from "@/components/chart/renderer-tanstack-definitions";
 import { stubPlotRect } from "@/components/chart/testing";
 import { fireEvent, renderWithQuery as render, screen } from "@/test/render";
 
@@ -241,6 +244,52 @@ test("a line chart draws one line per entry with a dot at each point", () => {
 		plot(container).querySelectorAll(`circle[fill="${WIND.colour}"]`),
 	).toHaveLength(3);
 	expect(tickTexts(container)).toEqual(expect.arrayContaining(["6k"]));
+});
+
+test("a line chart over long names shortens them and keeps its end labels inside the plot", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "line",
+		positions: {
+			kind: "groups",
+			names: [
+				"expandable_generation:wind_offshore:500_16",
+				"CALAPAN:southern_mindoro",
+				"gemini_wind_power_project",
+			],
+		},
+	});
+
+	// Assert
+	const labels = [...plot(container).querySelectorAll("text")];
+	const first = labels.find((text) => text.textContent?.startsWith("expand"));
+	const last = labels.find((text) => text.textContent?.startsWith("gemini"));
+	expect(first?.textContent).toBe("expandable_g…fshore:500_16");
+	expect(first?.getAttribute("text-anchor")).toBe("start");
+	expect(last?.getAttribute("text-anchor")).toBe("end");
+});
+
+test("a column chart over long names keeps its end labels centred", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		positions: {
+			kind: "groups",
+			names: [
+				"expandable_generation:wind_offshore:500_16",
+				"CALAPAN:southern_mindoro",
+				"gemini_wind_power_project",
+			],
+		},
+	});
+
+	// Assert
+	const labels = [...plot(container).querySelectorAll("text")];
+	const first = labels.find((text) => text.textContent?.startsWith("expand"));
+	const last = labels.find((text) => text.textContent?.startsWith("gemini"));
+	expect(first?.textContent).toBe("expandable_g…fshore:500_16");
+	expect(first?.getAttribute("text-anchor")).toBe("middle");
+	expect(last?.getAttribute("text-anchor")).toBe("middle");
 });
 
 test("a line chart over more than 48 points draws no dots", () => {
@@ -602,7 +651,7 @@ test("a stacked line over a year of hours draws", () => {
 });
 
 test.each(["line", "area", "stacked-area", "stacked-line"])(
-	"a %s chart leaves room after its last label",
+	"a %s chart keeps its last label inside the panel",
 	(type) => {
 		// Act
 		const { container } = renderPanel({
@@ -621,7 +670,10 @@ test.each(["line", "area", "stacked-area", "stacked-line"])(
 		const last = [...plot(container).querySelectorAll("text")].find(
 			(text) => text.textContent === "1 Jan 2013, 23:00",
 		);
-		expect(Number(last?.getAttribute("x"))).toBeLessThan(600 - 12 - 20);
+		expect(last?.getAttribute("text-anchor")).toBe("end");
+		expect(Number(last?.getAttribute("x"))).toBeLessThanOrEqual(
+			600 - MARGIN.right,
+		);
 	},
 );
 

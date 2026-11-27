@@ -1551,6 +1551,39 @@ test("an Add series on a draft made on another time axis takes nothing and says 
 	expect(stored.values).toBeUndefined();
 });
 
+test("an Add series on a draft recorded on an axis of another length, without a digest, takes nothing and says so", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+		seriesBaseVersion: "v7",
+		seriesBaseAxis: {
+			count: 5,
+			first: "2018-01-07 00:00",
+			last: "2018-01-07 04:00",
+		},
+	});
+	await open();
+
+	// Act
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	await act(() => draftsSettled());
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
+		values?: unknown;
+	};
+	expect(stored.values).toBeUndefined();
+});
+
 test("Escape on the chip itself cancels the preview its focus began", async () => {
 	// Arrange
 	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

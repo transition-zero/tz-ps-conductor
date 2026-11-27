@@ -143,7 +143,7 @@ class NetworkImports:
         *,
         file_format: str,
         file_name: str,
-        max_bytes: int,
+        max_bytes: int | None,
         title: str | None = None,
         description: str | None = None,
         network_description: str | None = None,

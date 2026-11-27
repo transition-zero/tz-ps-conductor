@@ -1456,7 +1456,7 @@ test("Show in the Importing toast opens the tray, and Open there goes to the net
 
 	// Act
 	await userEvent.click(await screen.findByRole("button", { name: "Show" }));
-	const tray = within(await screen.findByRole("dialog", { name: "Imports" }));
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
 	expect(tray.getByText("scigrid-de 2")).toBeVisible();
 	current = succeeded();
 	await trayPoll();
@@ -1488,7 +1488,7 @@ test("a failure the dialog shows toasts its next action and stays in the tray on
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Imports: 1 failed" }),
+		await screen.findByRole("button", { name: "Activity: 1 failed" }),
 	).toBeVisible();
 	expect(await screen.findByText("Couldn't import scigrid-de 2")).toBeVisible();
 	expect(
@@ -1549,13 +1549,18 @@ test("Open in the tray shows the Imported tile when the import is no longer cach
 	queryClient.removeQueries({ queryKey: getGetImportQueryKey("imp-1") });
 
 	// Act
-	await userEvent.click(await screen.findByRole("button", { name: "Imports" }));
-	const tray = within(await screen.findByRole("dialog", { name: "Imports" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Activity" }),
+	);
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
 	await userEvent.click(tray.getByRole("button", { name: "Open" }));
 
 	// Assert
 	const tile = within(await importedTile());
 	expect(tile.getByText(`Carrier: ${SKIPPED_ROW.message}`)).toBeVisible();
+	// The tray's popover finishes closing on a timer, and a fake one left pending stops
+	// the next test's menus from opening.
+	await act(() => vi.runOnlyPendingTimersAsync());
 });
 
 test("Choose another file after a retry that reopened with a file starts from the drop zone", async () => {
@@ -1603,6 +1608,9 @@ test("Choose another file after a retry that reopened with a file starts from th
 	expect(
 		await screen.findByRole("dialog", { name: "New network" }),
 	).toHaveTextContent("Drop a network file here");
+	// The tray's popover finishes closing on a timer, and a fake one left pending stops
+	// the next test's menus from opening.
+	await act(() => vi.runOnlyPendingTimersAsync());
 });
 
 async function chooseFiles(dialog: ReturnType<typeof within>, files: File[]) {
@@ -1904,11 +1912,11 @@ test("closing the dialog while the queue sends lets it carry on, shown in the tr
 		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
 	);
 	await userEvent.click(
-		screen.getByRole("button", { name: "Imports: 3 running" }),
+		screen.getByRole("button", { name: "Activity: 3 running" }),
 	);
 
 	// Assert
-	const tray = within(await screen.findByRole("dialog", { name: "Imports" }));
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
 	expect(tray.getByText("Uploading 1 of 3")).toBeVisible();
 	expect(tray.getByRole("button", { name: "Stop" })).toBeEnabled();
 
@@ -1956,9 +1964,9 @@ test("Stop in the tray sends no further file, and the files not sent are listed 
 		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
 	);
 	await userEvent.click(
-		screen.getByRole("button", { name: "Imports: 3 running" }),
+		screen.getByRole("button", { name: "Activity: 3 running" }),
 	);
-	const tray = within(await screen.findByRole("dialog", { name: "Imports" }));
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
 
 	// Act
 	await userEvent.click(tray.getByRole("button", { name: "Stop" }));

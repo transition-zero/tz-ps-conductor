@@ -5,6 +5,7 @@ import { parseCsv } from "@/lib/csv";
 import {
 	axisSpan,
 	blankColumns,
+	byTimestep,
 	exactFit,
 	type FitChoices,
 	fileSpan,
@@ -1443,6 +1444,33 @@ describe("notes that say only what the fit did", () => {
 		expect(notes).toContain("No timestep needs filling.");
 		expect(notes.join(" ")).not.toContain("Same resolution");
 	});
+});
+
+test("a lone column whose first row is a label of the axis is not read as a one-value-per-timestep file under a header", () => {
+	// Arrange
+	const table = parseCsv("peak\n1");
+	if (!("rows" in table)) throw new Error("not read");
+
+	// Act
+	const positional = byTimestep(table, ["peak"]);
+
+	// Assert
+	expect(positional).toBeUndefined();
+});
+
+test("a first row naming one of the axis's labels is data, so it is not joined with a second header row", () => {
+	// Arrange
+	const axis = readAxis(["peak", "off-peak"]);
+
+	// Act
+	const read = readSeriesTable("peak,bad\nsub,head\noff-peak,4", axis);
+
+	// Assert
+	expect("rows" in read && read.rows.map(({ cells }) => cells)).toEqual([
+		["peak", "bad"],
+		["sub", "head"],
+		["off-peak", "4"],
+	]);
 });
 
 describe("a second round of parser edge cases", () => {

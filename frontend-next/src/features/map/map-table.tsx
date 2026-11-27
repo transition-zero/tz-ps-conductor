@@ -9,6 +9,7 @@ import {
 	type RefObject,
 	useCallback,
 	useContext,
+	useEffect,
 	useMemo,
 } from "react";
 import type {
@@ -24,6 +25,7 @@ import {
 	type OutputColumns,
 	useColumnChoice,
 } from "@/features/components/use-column-choice";
+import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	componentSeriesQueryOptions,
@@ -35,6 +37,7 @@ import {
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	MAP_TYPE_GLYPH,
@@ -46,7 +49,7 @@ import { tableAt } from "@/features/map/selection";
 import { useMapTable } from "@/features/map/use-map-table";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, typeNoun, typeNounOne } from "@/features/networks/utils";
 import { placeLink } from "@/features/shell/place-link";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -349,6 +352,30 @@ export function MapTable({
 		required,
 		NO_OUTPUTS,
 	);
+	const scope = useTypeEditScope({
+		project,
+		name,
+		version: pinned,
+		framework: open ? "pypsa" : "",
+		type,
+		fields,
+		rows:
+			rows.data === undefined
+				? undefined
+				: { items: rows.data.items, version: rows.data.version_id },
+	});
+	// A stale draft writes by name onto its own base, where the bus filter can hide the
+	// row it would change; the stale band asks for it to be re-applied first.
+	const stale = useStaleDraft(project, name, pinned === undefined);
+	const editing = stale === undefined ? scope : undefined;
+	useEffect(() => {
+		if (editing === undefined) useMapTable.getState().grid?.cancelEdit();
+	}, [editing]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the nouns read the global locale, which `t` follows
+	const noun = useMemo(
+		() => ({ one: typeNounOne(type) ?? typeNoun(type), other: typeNoun(type) }),
+		[type, t],
+	);
 	const actions = { type, inspected, container, onFly, onInspect };
 	// The bus filter is on the saved network, so it keeps the saved rows at its bus
 	// and leaves out the rows the draft adds, struck or not.
@@ -508,6 +535,8 @@ export function MapTable({
 									rows={listed}
 									series={series}
 									identity={IDENTITY}
+									editing={editing}
+									noun={noun}
 									selectOnArrival={picked}
 									scrollTo={reveal}
 									onScrolledTo={clearReveal}
