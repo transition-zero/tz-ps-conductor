@@ -65,13 +65,27 @@ test("Clear finished keeps what is running and what failed", () => {
 	]);
 });
 
-test("a finished import older than a day is dropped on load, and a running one is kept", () => {
+test("a finished import older than a day is dropped on load, and a running one or one inside the day is kept", () => {
 	// Arrange
 	const old = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+	const recent = new Date(Date.now() - 23 * 60 * 60 * 1000).toISOString();
 	localStorage.setItem(
 		"conductor.imports",
 		JSON.stringify([
-			{ id: "old", status: "succeeded", submitted_at: old, finished_at: old },
+			{
+				id: "old",
+				status: "succeeded",
+				submitted_at: old,
+				finished_at: old,
+				counts: null,
+			},
+			{
+				id: "recent",
+				status: "succeeded",
+				submitted_at: recent,
+				finished_at: recent,
+				counts: null,
+			},
 			{
 				id: "slow",
 				status: "running",
@@ -86,7 +100,7 @@ test("a finished import older than a day is dropped on load, and a running one i
 	const entries = readStoredImports();
 
 	// Assert
-	expect(entries.map((entry) => entry.id)).toEqual(["slow"]);
+	expect(entries.map((entry) => entry.id)).toEqual(["recent", "slow"]);
 });
 
 test("an unreadable stored list reads as empty", () => {

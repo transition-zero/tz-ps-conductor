@@ -27,18 +27,18 @@ const latest = (ids: string[]) =>
 type DismissedRuns = {
 	ids: string[];
 	dismiss: (ids: string[]) => void;
-	/** Drops every id that is not among the finished runs the server still lists. */
-	sweep: (finished: string[]) => void;
+	/** Drops every id whose run the server no longer lists. */
+	sweep: (listed: string[]) => void;
 };
 
 export const useDismissedRuns = create<DismissedRuns>((set) => ({
 	ids: readStored() ?? [],
 	dismiss: (ids) =>
 		set((state) => ({ ids: [...new Set([...latest(state.ids), ...ids])] })),
-	sweep: (finished) =>
+	sweep: (listed) =>
 		set((state) => {
 			const held = latest(state.ids);
-			const kept = held.filter((id) => finished.includes(id));
+			const kept = held.filter((id) => listed.includes(id));
 			return kept.length === held.length &&
 				kept.length === state.ids.length &&
 				kept.every((id) => state.ids.includes(id))

@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
-
 import { SearchPill } from "@/features/palette/search-pill";
 import { ActivityTray } from "@/features/shell/activity-tray";
 import {

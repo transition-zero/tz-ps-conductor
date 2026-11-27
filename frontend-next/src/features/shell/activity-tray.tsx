@@ -44,10 +44,7 @@ export function ActivityTray() {
 	}, [open, refetch]);
 
 	useEffect(() => {
-		if (data)
-			sweepDismissed(
-				data.items.filter((run) => !isInFlight(run)).map((run) => run.id),
-			);
+		if (data) sweepDismissed(data.items.map((run) => run.id));
 	}, [data, sweepDismissed]);
 
 	const [answered, setAnswered] = useState({
@@ -141,7 +138,10 @@ export function ActivityTray() {
 					</span>
 				) : (
 					failed > 0 && (
-						<span className="absolute end-1.25 top-1.25 size-2 rounded-full bg-destructive ring-2 ring-card" />
+						<span
+							data-testid="activity-failed-dot"
+							className="absolute end-1.25 top-1.25 size-2 rounded-full bg-destructive ring-2 ring-card"
+						/>
 					)
 				)}
 			</PopoverTrigger>

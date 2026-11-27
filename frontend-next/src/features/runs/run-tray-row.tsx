@@ -43,7 +43,15 @@ export function RunTrayRow({ run, onView }: { run: Run; onView: () => void }) {
 					size: "sm",
 				}),
 			)}
-			onClick={() => {
+			onClick={(event) => {
+				// A modified click opens the run elsewhere and leaves this page as it is.
+				if (
+					event.metaKey ||
+					event.ctrlKey ||
+					event.shiftKey ||
+					event.button !== 0
+				)
+					return;
 				if (!isInFlight(run)) dismissRuns([run.id]);
 				onView();
 			}}

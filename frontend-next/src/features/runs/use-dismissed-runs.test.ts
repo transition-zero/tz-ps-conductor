@@ -18,7 +18,7 @@ test("a dismissed run is remembered and stored, once", () => {
 	expect(stored()).toEqual(["run-1", "run-2"]);
 });
 
-test("the sweep drops an id whose run is no longer returned as finished", () => {
+test("the sweep drops an id whose run is no longer returned", () => {
 	// Arrange
 	useDismissedRuns.getState().dismiss(["gone", "kept"]);
 

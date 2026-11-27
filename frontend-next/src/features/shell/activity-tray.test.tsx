@@ -10,6 +10,7 @@ import { useImportTray } from "@/features/networks/use-import-tray";
 import { useDismissedRuns } from "@/features/runs/use-dismissed-runs";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -101,6 +102,7 @@ test("the pill counts the solves and imports in flight together, queued included
 	expect(
 		await screen.findByRole("button", { name: "Activity: 3 running" }),
 	).toHaveTextContent("3");
+	expect(screen.queryByTestId("activity-failed-dot")).toBeNull();
 });
 
 test("above 99 in flight the pill reads 99+", async () => {
@@ -129,6 +131,7 @@ test("a failure with nothing in flight shows in the button's name, with no count
 	expect(
 		await screen.findByRole("button", { name: "Activity: 1 failed" }),
 	).toHaveTextContent("");
+	expect(screen.getByTestId("activity-failed-dot")).toBeInTheDocument();
 });
 
 test("a running solve shows its status and project, and View goes to its run and closes the popover", async () => {
@@ -192,6 +195,31 @@ test("a solved run shows how long it took, and View dismisses it", async () => {
 
 	// Act
 	await userEvent.click(tray.getByRole("link", { name: "View" }));
+
+	// Assert
+	expect(useDismissedRuns.getState().ids).toEqual(["run-1"]);
+});
+
+test("a modified click on View opens the run elsewhere and leaves it listed", async () => {
+	// Arrange
+	await showTray(aRun({ status: "succeeded", finished_at: minutesAgo(1) }));
+	const tray = await openTray("Activity");
+
+	// Act
+	fireEvent.click(tray.getByRole("link", { name: "View" }), { ctrlKey: true });
+
+	// Assert
+	expect(useDismissedRuns.getState().ids).toEqual([]);
+	expect(screen.getByRole("dialog", { name: "Activity" })).toBeVisible();
+});
+
+test("a dismissal is kept while a page from before it shows the run in flight", async () => {
+	// Arrange
+	useDismissedRuns.getState().dismiss(["run-1"]);
+
+	// Act
+	await showTray(aRun());
+	await screen.findByRole("button", { name: "Activity: 1 running" });
 
 	// Assert
 	expect(useDismissedRuns.getState().ids).toEqual(["run-1"]);

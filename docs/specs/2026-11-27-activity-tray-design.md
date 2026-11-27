@@ -59,7 +59,7 @@ one list of both.
    (`conductor.dismissed-runs`), a list of run ids. It follows the import store's
    rules: the `storage` event keeps tabs in step, every read and write is wrapped in
    try/catch, and memory stands in where storage throws. An id is dropped from the
-   list once its run is no longer among the finished runs the query returns.
+   list once its run is no longer among the runs the query returns.
 
 ### The top-bar button
 

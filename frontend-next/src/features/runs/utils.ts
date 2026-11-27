@@ -97,7 +97,6 @@ export const latestRunQueryOptions = (project: string, network: string) =>
 
 /**
  * The network's newest runs, read often enough to find one still live among them.
- * Only this read refreshes what a landing changed, so it does so once.
  */
 export const recentRunsQueryOptions = (project: string, network: string) => {
 	const params = { project, network, limit: RECENT_RUNS };
@@ -134,6 +133,8 @@ export const activityRunsQueryOptions = () => {
 			return page;
 		},
 		staleTime: 0,
+		retry: false,
+		networkMode: "always",
 		// A read that failed is tried again, so the tray can say when it cannot check.
 		refetchInterval: ({ state }) =>
 			!isClientError(state.error) &&
