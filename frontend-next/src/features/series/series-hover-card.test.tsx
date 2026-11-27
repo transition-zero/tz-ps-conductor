@@ -503,6 +503,9 @@ test("one Undo takes an added series back", async () => {
 	await within(cell("Z1 gas")).findByRole("button", {
 		name: "Add series for p_max_pu of Z1 gas",
 	});
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull(),
+	);
 	await act(() => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 
@@ -894,4 +897,229 @@ test("confirming the discard seeds the series from the static value as it stands
 	expect(Array.from(stored.values.generators.p_max_pu["Z1 gas"])).toEqual([
 		0.7, 0.7, 0.7,
 	]);
+});
+
+async function discardDialogOnCell(
+	user: ReturnType<typeof userEvent.setup>,
+	row: string,
+) {
+	await addPanelWithInput(user);
+	await user.click(
+		within(cell(row)).getByRole("button", {
+			name: `Add series for p_max_pu of ${row}`,
+		}),
+	);
+	return await screen.findByRole("dialog", { name: "Discard your input?" });
+}
+
+test("confirming the discard closes the old form at once, while the write is pending", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	const dialog = await discardDialogOnCell(user, "Z1 gas");
+	holdIndexedDbWrites();
+
+	// Act
+	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
+
+	// Assert
+	expect(screen.queryByRole("form", { name: /^Add generators/ })).toBeNull();
+	releaseIndexedDbWrites();
+	await act(() => draftsSettled());
+	await screen.findByRole("region", { name: "Z1 gas" });
+});
+
+test("confirming the discard writes nothing onto a row the draft deleted meanwhile", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	const dialog = await discardDialogOnCell(user, "Z1 gas");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "delete",
+					type: "generators",
+					name: "Z1 gas",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		}));
+	});
+	await act(() => draftsSettled());
+
+	// Act
+	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
+	await act(() => draftsSettled());
+	await pass(500);
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
+		values?: unknown;
+	};
+	expect(stored.values).toBeUndefined();
+});
+
+test("renaming a created row while the discard is open keeps its new series panel open", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 new",
+				id: "c1",
+				body: { bus: "Z9", p_nom: 10 },
+			},
+		],
+		series: {},
+	});
+	await open();
+	const dialog = await discardDialogOnCell(user, "Z9 new");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: draft.entries.map((entry) =>
+				entry.op === "create" ? { ...entry, name: "Z9 renamed" } : entry,
+			),
+		}));
+	});
+	await act(() => draftsSettled());
+
+	// Act
+	await user.click(within(dialog).getByRole("button", { name: /Discard/ }));
+	await act(() => draftsSettled());
+	await pass(500);
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "Z9 renamed" }),
+	).toBeVisible();
+
+	// Act
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: draft.entries.map((entry) =>
+				entry.op === "create" ? { ...entry, name: "Z9 again" } : entry,
+			),
+		}));
+	});
+	await act(() => draftsSettled());
+	await pass(500);
+
+	// Assert
+	expect(await screen.findByRole("region", { name: "Z9 again" })).toBeVisible();
+});
+
+test("an indexed output whose chip is hidden on an edited row is not counted in the header", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_max_pu", {
+					group: "operation",
+					unit: "p.u.",
+					default: 1,
+					series: "optional",
+					rank: 1,
+				}),
+				field("p", {
+					group: "operation",
+					unit: "MW",
+					rank: 2,
+					pairedInput: null,
+				}),
+			],
+		},
+		rows: { generators: GENERATORS },
+		outputs: {
+			generators: {
+				status: "succeeded",
+				values: {},
+				series: { "Z2 wind": { p: 3 } },
+			},
+		},
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z2 wind",
+				patch: { p_nom: 1000 },
+				before: { p_nom: 900 },
+			},
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	await screen.findByRole("columnheader", { name: /^p_max_pu/ });
+	const outputHeader = await screen.findByRole("columnheader", {
+		name: /^p(?!_)/,
+	});
+
+	// Assert
+	expect(within(outputHeader).queryByText(/series$/)).toBeNull();
+});
+
+test("the card does not open when focus returns to the cell from the closed panel", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(chip("Z2 wind"));
+	await screen.findByRole("region", { name: "Z2 wind" });
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Close" }));
+	await pass(1000);
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull();
+	expect(screen.queryByText("Click to open")).toBeNull();
+});
+
+test("an Add series the draft's version refuses says so and writes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+		seriesBaseVersion: "v6",
+	});
+	await open();
+
+	// Act
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	await act(() => draftsSettled());
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
+		values?: unknown;
+	};
+	expect(stored.values).toBeUndefined();
 });

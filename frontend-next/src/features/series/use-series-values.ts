@@ -5,7 +5,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo } from "react";
 import type { DraftRow } from "@/features/drafts/draft";
-import { seriesPart } from "@/features/drafts/record";
+import { componentPart, seriesPart } from "@/features/drafts/record";
 import {
 	axisFingerprint,
 	editedSeries,
@@ -16,6 +16,7 @@ import {
 	seriesAt,
 } from "@/features/drafts/series-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { seriesKept } from "@/features/drafts/utils";
 import {
 	seriesQueryOptions,
 	seriesStatistics,
@@ -42,7 +43,8 @@ const asNumber = (value: ExtendedFloat | undefined) =>
 /**
  * One series as the panel and the hover card show it: what the version holds with the
  * draft's edits laid over it. The statistics and the chart come from the same resolved
- * values, and the draft's positional edits count only on the axis they were made on.
+ * values, and the draft's positional edits count only on the version and axis they were
+ * made on.
  */
 export function useSeriesValues({
 	project,
@@ -70,27 +72,33 @@ export function useSeriesValues({
 		enabled: savedSteps !== undefined,
 	});
 	const record = useDraftRecord(project, network, !readOnly);
+	const address = useMemo(
+		(): SeriesAddress => ({ type, attribute: field.name, component }),
+		[type, field.name, component],
+	);
+	const part = seriesPart(record);
 	const draft = useMemo(() => {
-		const part = seriesPart(record);
-		const at: SeriesAddress = { type, attribute: field.name, component };
-		const cells = seriesAt(part?.changes, at);
-		const values = seriesAt(part?.values, at);
+		const cells = seriesAt(part?.changes, address);
+		const values = seriesAt(part?.values, address);
 		return part === undefined || (cells === undefined && values === undefined)
 			? undefined
 			: { cells, values, base: part.baseVersion, axis: part.baseAxis };
-	}, [record, type, field.name, component]);
+	}, [part, address]);
 	const saved = read.data?.values;
+	const fallback = fallbackOf(field, (row.saved ?? row.body)[field.name]);
 	const labels =
 		read.data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
-	// A draft's edits are by position, so they hold only on the axis they were made on.
+	const base = part?.baseVersion ?? record?.baseVersion;
+	const compatible =
+		labels !== undefined &&
+		(base === undefined || base === version) &&
+		(part?.baseAxis === undefined ||
+			matchAxis(part.baseAxis, axisFingerprint(labels)) !== "changed");
+	const applies = draft !== undefined && compatible;
+	const kept = seriesKept(componentPart(record), type, component);
 	const shown = useMemo(() => {
 		if (labels === undefined) return undefined;
-		if (
-			draft === undefined ||
-			(draft.base !== version &&
-				matchAxis(draft.axis, axisFingerprint(labels)) !== "same")
-		)
-			return saved ?? [];
+		if (draft === undefined || !applies) return saved ?? [];
 		const under =
 			draft.values === undefined
 				? saved
@@ -98,10 +106,10 @@ export function useSeriesValues({
 		return editedSeries(
 			under,
 			under?.length ?? labels.length,
-			fallbackOf(field, (row.saved ?? row.body)[field.name]),
+			fallback,
 			draft.cells ?? {},
 		);
-	}, [labels, draft, saved, version, field, row]);
+	}, [labels, draft, applies, saved, fallback]);
 	const statistics = useMemo(
 		() => (shown === undefined ? undefined : seriesStatistics(shown)),
 		[shown],
@@ -121,5 +129,19 @@ export function useSeriesValues({
 		],
 		[field.name, saved, shown],
 	);
-	return { read, record, labels, shown, statistics, chartSeries };
+	return {
+		read,
+		record,
+		address,
+		draft,
+		saved,
+		fallback,
+		labels,
+		compatible,
+		applies,
+		kept,
+		shown,
+		statistics,
+		chartSeries,
+	};
 }

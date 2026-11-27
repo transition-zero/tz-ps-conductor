@@ -6470,6 +6470,10 @@ msgstr "The draft moved to another version while the components that name it wer
 msgid "The draft moved to another version while the delete was read. Delete again."
 msgstr "The draft moved to another version while the delete was read. Delete again."
 
+#: src/features/components/components-page.tsx
+msgid "The draft rests on another version. Save or discard it first."
+msgstr "The draft rests on another version. Save or discard it first."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The draft was not cleared."
 msgstr "The draft was not cleared."
@@ -6591,6 +6595,10 @@ msgstr "The run failed on every attempt it was allowed."
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
+
+#: src/features/components/components-page.tsx
+msgid "The series was not added"
+msgstr "The series was not added"
 
 #: src/features/runs/use-failure-words.ts
 msgid "The server could not say why the run failed."

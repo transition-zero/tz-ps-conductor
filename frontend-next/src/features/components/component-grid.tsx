@@ -317,6 +317,13 @@ const sameKeys = (a: readonly string[], b: readonly string[]) =>
 
 const NO_SERIES: TypeSeries = {};
 
+// A row the draft changes has no results of its own.
+const seriesShownOn = (
+	series: TypeSeries,
+	field: FieldDescription,
+	row: DraftRow,
+) => (field.is_output && row.status !== undefined ? NO_SERIES : series);
+
 type Words = {
 	series: (steps: number) => string;
 };
@@ -741,7 +748,8 @@ export function ComponentGrid({
 			for (const row of rows) {
 				if (
 					row.status !== "deleted" &&
-					stepsOf(series, field.name, row.key) !== undefined &&
+					stepsOf(seriesShownOn(series, field, row), field.name, row.key) !==
+						undefined &&
 					chipOpens?.(row, field) !== false
 				)
 					count += 1;
@@ -762,9 +770,8 @@ export function ComponentGrid({
 		const words: Words = {
 			series: seriesLabel,
 		};
-		// A row the draft changes has no results of its own.
 		const seriesOf = (field: FieldDescription, row: DraftRow) =>
-			field.is_output && row.status !== undefined ? NO_SERIES : series;
+			seriesShownOn(series, field, row);
 		const shown = (field: FieldDescription, row: DraftRow | undefined) =>
 			row === undefined
 				? ({ kind: "none" } as const)

@@ -34,6 +34,18 @@ export interface SeriesHoverCardProps {
 }
 
 const OPEN_DELAY = 350;
+// The keys that move the grid's focus, so only they open a card on focus.
+const NAVIGATION = new Set([
+	"ArrowUp",
+	"ArrowDown",
+	"ArrowLeft",
+	"ArrowRight",
+	"Tab",
+	"Home",
+	"End",
+	"PageUp",
+	"PageDown",
+]);
 
 /**
  * Opens a preview of one series from its chip, on hover or on focus, and when the grid's
@@ -53,31 +65,35 @@ export function SeriesHoverCard({
 		const cell = chip.current?.closest<HTMLElement>("[role=gridcell]");
 		if (cell == null) return;
 		let timer: ReturnType<typeof setTimeout> | undefined;
-		let pointer = false;
+		let keyboard = false;
+		const grid = cell.closest<HTMLElement>("[role=grid]");
 		const stop = () => {
 			clearTimeout(timer);
 			timer = undefined;
 		};
-		const onPointerDown = () => {
-			pointer = true;
+		const onKeyDown = (event: KeyboardEvent) => {
+			keyboard = NAVIGATION.has(event.key);
+		};
+		const onKeyUp = () => {
+			keyboard = false;
 		};
 		const onFocus = (event: FocusEvent) => {
-			if (event.target !== cell) return;
-			if (pointer) return;
+			if (event.target !== cell || !keyboard) return;
 			timer = setTimeout(() => setOpen(true), OPEN_DELAY);
 		};
 		const onBlur = (event: FocusEvent) => {
 			if (event.target !== cell) return;
-			pointer = false;
 			stop();
 			setOpen(false);
 		};
-		cell.addEventListener("pointerdown", onPointerDown, true);
+		grid?.addEventListener("keydown", onKeyDown, true);
+		grid?.addEventListener("keyup", onKeyUp, true);
 		cell.addEventListener("focus", onFocus);
 		cell.addEventListener("blur", onBlur);
 		return () => {
 			stop();
-			cell.removeEventListener("pointerdown", onPointerDown, true);
+			grid?.removeEventListener("keydown", onKeyDown, true);
+			grid?.removeEventListener("keyup", onKeyUp, true);
 			cell.removeEventListener("focus", onFocus);
 			cell.removeEventListener("blur", onBlur);
 		};

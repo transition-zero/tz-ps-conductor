@@ -101,7 +101,7 @@ import {
 	seriesPart,
 } from "@/features/drafts/record";
 import { fallbackOf, seriesAt } from "@/features/drafts/series-draft";
-import { draftKey, readDraft } from "@/features/drafts/store";
+import { draftKey, readDraft, readDraftRecord } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -959,28 +959,61 @@ export function ComponentsPageCard({
 		const target = next.series;
 		const latest =
 			target && draftRows.find((each) => tickId(each) === tickId(target.row));
-		if (target === undefined || latest === undefined || current === undefined)
+		if (
+			target === undefined ||
+			latest === undefined ||
+			latest.status === "deleted" ||
+			current === undefined
+		)
 			return;
 		const reveal = () => {
-			if (requested.current === token) showPanel({ series: target }, false);
+			if (requested.current === token)
+				showPanel({ series: { row: latest, field: target.field } }, false);
 		};
 		const value = fallbackOf(target.field, latest.body[target.field.name]);
-		if (
-			value === undefined ||
-			!axis?.length ||
-			stepsOf(series, target.field.name, latest.key) !== undefined
-		) {
-			reveal();
+		const held = stepsOf(series, target.field.name, latest.key) !== undefined;
+		if (held) {
+			if (opensSeries(latest, target.field)) reveal();
 			return;
 		}
+		if (
+			editing === undefined ||
+			value === undefined ||
+			axis === undefined ||
+			axis.length === 0
+		)
+			return;
+		// The form the switch replaces is gone at once, so nothing typed into it is lost
+		// when the write settles.
+		panelUnsaved.current = false;
+		setPanel(undefined);
 		addSeries(
 			project,
 			name,
 			current.version,
 			{ type, attribute: target.field.name, component: latest.key },
-			axis.length,
+			axis,
 			value,
-			reveal,
+			(outcome) => {
+				if (outcome === "stored") {
+					reveal();
+					return;
+				}
+				toast.add({
+					title: t`The series was not added`,
+					description: t`The draft rests on another version. Save or discard it first.`,
+					type: "warning",
+				});
+				if (
+					seriesAt(readDraftRecord(project, name)?.values, {
+						type,
+						attribute: target.field.name,
+						component: latest.key,
+					}) !== undefined &&
+					opensSeries(latest, target.field)
+				)
+					reveal();
+			},
 		);
 	};
 	const showPanel = (next: PanelRequest | undefined, request = true) => {
@@ -1025,9 +1058,12 @@ export function ComponentsPageCard({
 			from !== undefined &&
 			visible.has(from.field.name) &&
 			columnFields.some((each) => each.name === from.field.name) &&
-			grid.current?.isShown(from.row.key) === true
+			grid.current?.isShown((liveSeriesRow ?? from.row).key) === true
 		)
-			setAddedFocus({ rowId: from.row.key, colId: from.field.name });
+			setAddedFocus({
+				rowId: (liveSeriesRow ?? from.row).key,
+				colId: from.field.name,
+			});
 	};
 	const seriesField = panel?.series?.field;
 	// A save that wrote nothing, or whose new version cannot be read, ends the wait.
@@ -1049,18 +1085,19 @@ export function ComponentsPageCard({
 	)
 		setLanding(undefined);
 	const settling = saving || landing !== undefined || behind;
+	const shownSeriesRow = liveSeriesRow ?? seriesRow;
 	const seriesGone =
 		seriesField !== undefined &&
-		seriesRow !== undefined &&
+		shownSeriesRow !== undefined &&
 		current !== undefined &&
-		(seriesRemoved(seriesRow, seriesField) ||
+		(seriesRemoved(shownSeriesRow, seriesField) ||
 			// A row the draft changes has no results of its own, so the grid drops its chip.
-			(seriesField.is_output && seriesRow.status !== undefined) ||
+			(seriesField.is_output && shownSeriesRow.status !== undefined) ||
 			(!settling &&
 				stepsOf(
 					seriesField.is_output ? outputSeries : series,
 					seriesField.name,
-					seriesRow.key,
+					shownSeriesRow.key,
 				) === undefined));
 	const closeGone = useEffectEvent(() => {
 		const held = seriesCard.current?.contains(document.activeElement) === true;
@@ -1466,7 +1503,7 @@ export function ComponentsPageCard({
 							savedSteps={stepsOf(
 								panel.series.field.is_output ? outputSeries : savedSeries,
 								panel.series.field.name,
-								(seriesRow ?? panel.series.row).key,
+								(liveSeriesRow ?? panel.series.row).key,
 							)}
 							timesteps={
 								statisticSource === undefined
