@@ -18,7 +18,12 @@ import axe from "axe-core";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	readDraftRecord,
+} from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import {
@@ -1752,6 +1757,46 @@ test("a retry after Save draft… writes on the version the save wrote, though t
 	// Assert
 	await waitFor(() => expect(patches).toHaveLength(3));
 	expect(patches[2]?.ifMatch).toBe('"v8"');
+});
+
+test("a retry after Save draft… over edits another tab made on the saved version waits for it, then asks first", async () => {
+	// Arrange
+	const { user, save, dialog, patches, queryClient } = await guardSaveDraft(
+		undefined,
+		() => problem(422, "/problems/validation-error", "p_max_pu of G2 is bad."),
+	);
+	await user.click(save.getByRole("button", { name: /^Save v/ }));
+	await dialog.findByText("p_max_pu of G2 is bad.");
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v8",
+		entries: [],
+		series: { generators: { p_max_pu: { G3: { "0": "0.9" } } } },
+		stamp: "another tab",
+	});
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	otherTab.postMessage(KEY);
+	otherTab.close();
+	await waitFor(() =>
+		expect(readDraftRecord("gb", "zonal")?.baseVersion).toBe("v8"),
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Import 3 series" }));
+	await act(async () => {});
+
+	// Assert
+	expect(patches).toHaveLength(2);
+	expect(screen.queryByRole("alertdialog")).toBeNull();
+
+	// Act
+	rowsAt("v8");
+	networkAt("v8", LABELS, "v8")();
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	const guard = within(await screen.findByRole("alertdialog"));
+	expect(guard.getByText(/G3/)).toBeVisible();
+	expect(patches).toHaveLength(2);
 });
 
 test("a column remapped after Save draft…'s import was refused waits for the saved version, then is matched again on it", async () => {

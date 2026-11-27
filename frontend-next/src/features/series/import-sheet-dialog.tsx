@@ -24,6 +24,7 @@ import {
 	componentSeriesQueryOptions,
 	type TypeSeries,
 } from "@/features/components/utils";
+import { seriesPart } from "@/features/drafts/record";
 import {
 	axisFingerprint,
 	type SeriesAddress,
@@ -32,6 +33,7 @@ import {
 import {
 	draftKey,
 	dropPendingEdit,
+	readDraftRecord,
 	updateSeriesAt,
 } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -656,8 +658,16 @@ function ImportSheet({
 
 	const importSheet = () => {
 		if (retry !== undefined && lagging) {
-			if (unchanged && !blocked.current && !refusal?.stale)
-				void send(retry.plan, retry.plan.base);
+			if (!unchanged || blocked.current || refusal?.stale) return;
+			const { plan: sent } = retry;
+			// `part` is of the version the page shows, not of the one the save wrote.
+			const now = seriesPart(readDraftRecord(project, network));
+			if (
+				now?.baseVersion === sent.base &&
+				sent.targets.some((at) => holdsEdits(now, at))
+			)
+				setAsking({ base: sent.base, sheet });
+			else void send(sent, sent.base);
 			return;
 		}
 		const sent = plan();
@@ -809,6 +819,19 @@ function ImportSheet({
 	}>();
 	const lagging = retry !== undefined && version !== retry.plan.base;
 	const unchanged = retry !== undefined && sameSheet(sheet, retry.sheet);
+	// A retry over edits the draft holds on the saved version, asked again through the
+	// guard once the page reads that version.
+	const [asking, setAsking] = useState<{ base: string; sheet: SheetValues }>();
+	const latestImport = useRef(importSheet);
+	useLayoutEffect(() => {
+		latestImport.current = importSheet;
+	});
+	useEffect(() => {
+		if (asking === undefined || retry !== undefined || !settled) return;
+		setAsking(undefined);
+		if (version === asking.base && sameSheet(form.state.values, asking.sheet))
+			latestImport.current();
+	}, [asking, retry, settled, version, form]);
 	const wrote = useSaveVersion((state) => state.wrote[key]);
 	const saveOpen = useSaveVersion((state) => state.network !== null);
 	const latest = useRef(send);
