@@ -26,6 +26,11 @@ const HOURS = Array.from(
 
 const WIND = HOURS.map((_, hour) => Math.round((hour / 23) * 100) / 100);
 
+// The server drops a static value when a series is written over it, so a removed
+// series falls back to the default, not to the static value the component was made with.
+const GAS_STATIC = 0.75;
+const P_MAX_PU_DEFAULT = 1;
+
 async function networkWithSeries(request: APIRequestContext) {
 	const project = `series-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	const ok = async (response: ReturnType<APIRequestContext["post"]>) =>
@@ -47,7 +52,7 @@ async function networkWithSeries(request: APIRequestContext) {
 						op: "create",
 						type: "generators",
 						name: "Z1 gas",
-						body: { bus: "Z1", p_nom: 1600 },
+						body: { bus: "Z1", p_nom: 1600, p_max_pu: GAS_STATIC },
 					},
 					{
 						op: "create",
@@ -582,7 +587,7 @@ test("Add series starts a series from the static value, Copy from… replaces it
 		.click();
 	const panel = panelOf(page, "Z1 gas");
 	await expectValuesShown(panel);
-	await expect(valueAt(panel, 1)).toHaveText("1");
+	await expect(valueAt(panel, 1)).toHaveText(String(GAS_STATIC));
 
 	// Act
 	await panel.getByRole("button", { name: "Copy from…" }).click();
@@ -657,7 +662,7 @@ test("Duplicate carries the source's series into the draft, and the copy reads b
 	await expectSaved(request, api, "Z2 wind 2", WIND);
 });
 
-test("Remove takes the series out in the draft, the cell falls back to its static value, and the component is saved without it", async ({
+test("Remove takes the series out in the draft, the cell falls back to the default, and the component is saved without it", async ({
 	page,
 	request,
 }) => {
@@ -668,14 +673,14 @@ test("Remove takes the series out in the draft, the cell falls back to its stati
 
 	// Act
 	await removeSeries(page, panel, "Z2 wind");
-	await expectStatic(page, "Z2 wind", "1");
+	await expectStatic(page, "Z2 wind", String(P_MAX_PU_DEFAULT));
 	await expectStored(page, DRAFT_OF_ONE);
 	await saveVersion(page, request, api);
 	await page.reload();
 
 	// Assert
 	await expect(cellOf(page, "Z2 wind", "p_nom")).toHaveText("900");
-	await expectStatic(page, "Z2 wind", "1");
+	await expectStatic(page, "Z2 wind", String(P_MAX_PU_DEFAULT));
 	await expectSaved(request, api, "Z2 wind", undefined);
 });
 
