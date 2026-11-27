@@ -75,6 +75,27 @@ export function componentTypeLink(
 			});
 }
 
+/** The full series page for one attribute of a type, at `version` or the current one. */
+export function seriesPageLink(
+	project: string,
+	name: string,
+	version: string | null,
+	type: string,
+	search: { attribute: string; name?: string; component?: string },
+) {
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/components/$type/series",
+				params: { project, name, type },
+				search,
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/components/$type/series",
+				params: { project, name, version, type },
+				search,
+			});
+}
+
 // `only` as the router parsed it, so the router has no cause to rewrite the URL; the
 // page reads the names from the URL itself. Under a base path the router rewrites it
 // as it mounts anyway, so there a hand-typed number reads as JSON writes it back:

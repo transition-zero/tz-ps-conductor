@@ -4,6 +4,7 @@ import { createChartCursor } from "@tanstack/charts/cursor";
 import { Chart } from "@tanstack/charts/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatTick, formatValue } from "@/components/chart/format";
+import { ChartPieReadout } from "@/components/chart/readout";
 import {
 	areaDefinition,
 	barDefinition,
@@ -45,6 +46,15 @@ interface Surface {
 	width?: number;
 	height: number;
 	onRender: (context: { scene: ChartScene }) => void;
+	onSlice: (slice: PieSlice | null) => void;
+}
+
+interface PieSlice {
+	entry: number;
+	value: number;
+	fraction: number;
+	x: number;
+	y: number;
 }
 
 // Each type's definition infers its own datum, so each is handed to <Chart> on its own.
@@ -52,7 +62,7 @@ function chartFor(
 	type: ChartType,
 	overTime: boolean,
 	input: PanelInput,
-	surface: Surface,
+	{ onSlice, ...surface }: Surface,
 ) {
 	switch (type) {
 		case "column":
@@ -74,7 +84,23 @@ function chartFor(
 		case "stacked-line":
 			return <Chart definition={stackedLineDefinition(input)} {...surface} />;
 		case "pie":
-			return <Chart definition={pieDefinition(input)} {...surface} />;
+			return (
+				<Chart
+					definition={pieDefinition(input)}
+					{...surface}
+					onFocusChange={(point) =>
+						onSlice(
+							point && {
+								entry: point.datum.entry,
+								value: point.datum.value,
+								fraction: point.datum.fraction,
+								x: point.x,
+								y: point.y,
+							},
+						)
+					}
+				/>
+			);
 	}
 }
 
@@ -98,6 +124,8 @@ export function ChartPanel({
 	const { i18n } = useLingui();
 	const [cursor] = useState(() => createChartCursor<number, number>());
 	const [scene, setScene] = useState<ChartScene | null>(null);
+	const [slice, setSlice] = useState<PieSlice | null>(null);
+	const sliceEntry = slice && entries[slice.entry];
 	const readoutRef = useRef<HTMLDivElement>(null);
 	const [readoutHeight, setReadoutHeight] = useState(0);
 	useLayoutEffect(() => {
@@ -195,6 +223,7 @@ export function ChartPanel({
 				// The pinned axis strip takes its height from the plot, so the panel keeps its own.
 				height: pinAxis ? height - PINNED_STRIP : height,
 				onRender: (context) => setScene(context.scene),
+				onSlice: setSlice,
 			}),
 			total:
 				type === "pie"
@@ -218,6 +247,7 @@ export function ChartPanel({
 
 	return (
 		<div
+			data-state={scene === null ? "drawing" : "drawn"}
 			className="relative text-muted-foreground text-xs"
 			style={{ width }}
 			onKeyDownCapture={() => {
@@ -267,6 +297,24 @@ export function ChartPanel({
 			) : (
 				unit &&
 				!horizontal && <span className="absolute top-0 start-0">{unit}</span>
+			)}
+			{type === "pie" && slice && sliceEntry && (
+				<div
+					data-slot="chart-readout"
+					className="pointer-events-none absolute z-10"
+					style={{
+						left: slice.x + READOUT_GAP,
+						top: slice.y + READOUT_GAP,
+						maxWidth: READOUT_WIDTH,
+					}}
+				>
+					<ChartPieReadout
+						entry={sliceEntry}
+						value={slice.value}
+						share={slice.fraction}
+						unit={unit}
+					/>
+				</div>
 			)}
 			{dots.length > 0 && (
 				<svg

@@ -1,5 +1,8 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
-import { nextFreeName as nextFreeBigName } from "@/features/components/utils";
+import {
+	isSet,
+	nextFreeName as nextFreeBigName,
+} from "@/features/components/utils";
 import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import { sameDescription } from "@/features/constraints/constraint-draft";
 import {
@@ -34,9 +37,9 @@ import {
 import {
 	type AxisFingerprint,
 	type AxisMatch,
+	addressed,
 	byComponent,
 	changedSeries,
-	type SeriesAddress,
 	type SeriesDraft,
 } from "@/features/drafts/series-draft";
 import { nextFreeName } from "@/features/forms/names";
@@ -126,13 +129,16 @@ export interface SeriesItem {
 	key: SeriesKey;
 	cells: number;
 	whole: boolean;
+	removed?: boolean;
 	outcome: "carried" | "dropped" | "flagged";
 	dropped?:
 		| "axis-changed"
 		| "axis-unverified"
 		| "already-deleted"
 		| "component-gone"
-		| "create-taken";
+		| "create-taken"
+		// A removal over a static value the target holds, which it would unset.
+		| "scalar-at-target";
 	changed?: "same" | "differs" | "unknown";
 	// The create it rides on; dropping the create drops the series.
 	create?: EntryKey;
@@ -158,8 +164,9 @@ type CascadeRows = Pick<
 	"components" | "references" | "typed" | "drafted"
 >;
 
-// "rename" takes the taken name's `suggestion`, for a rename or a create.
-export type Choice = "drop" | "keep-name" | "rename";
+// "rename" takes the taken name's `suggestion`, for a rename or a create; "keep" is a
+// flagged series'.
+export type Choice = "drop" | "keep-name" | "rename" | "keep";
 
 // By `entryId` of each item's entry.
 export type Choices = ReadonlyMap<string, Choice>;
@@ -776,22 +783,31 @@ function planSeries(
 	);
 	const undeleted = (
 		item: Pick<SeriesItem, "key" | "cells" | "whole">,
+		removed = false,
 	): SeriesItem => {
 		const { type, component: name } = item.key;
 		const entryKey = { type, name };
-		if (atVersion.series?.axis === "changed") {
+		// A removal holds no timestep, so another axis leaves it as it was.
+		if (!removed && atVersion.series?.axis === "changed") {
 			return { ...item, outcome: "dropped", dropped: "axis-changed" };
 		}
-		if (atVersion.series?.axis === "unverified") {
+		if (!removed && atVersion.series?.axis === "unverified") {
 			return { ...item, outcome: "dropped", dropped: "axis-unverified" };
 		}
 		if (created.has(entryId(entryKey))) {
 			return { ...item, outcome: "carried", create: entryKey };
 		}
-		if (!savedOf(type).has(name)) {
+		const body = savedOf(type).get(name);
+		if (body === undefined) {
 			return { ...item, outcome: "dropped", dropped: "component-gone" };
 		}
-		const changed = atVersion.series?.changed.get(seriesId(item.key));
+		if (removed && isSet(body, item.key.attribute)) {
+			return { ...item, outcome: "dropped", dropped: "scalar-at-target" };
+		}
+		const changed =
+			atVersion.series?.axis === "same"
+				? atVersion.series.changed.get(seriesId(item.key))
+				: undefined;
 		return changed === false
 			? { ...item, outcome: "carried", changed: "same" }
 			: {
@@ -801,11 +817,19 @@ function planSeries(
 				};
 	};
 	return changedSeries(seriesPart(record)).map(
-		({ type, attribute, component: name, cells, values }): SeriesItem => {
+		({
+			type,
+			attribute,
+			component: name,
+			cells,
+			values,
+			removed,
+		}): SeriesItem => {
 			const item = {
 				key: { type, attribute, component: name },
 				cells: Object.keys(cells).length,
 				whole: values !== undefined,
+				...(removed && { removed: true }),
 			};
 			switch (deleted({ type, name })) {
 				case "own":
@@ -815,10 +839,10 @@ function planSeries(
 						...item,
 						outcome: "dropped",
 						dropped: "already-deleted",
-						otherwise: undeleted(item),
+						otherwise: undeleted(item, removed),
 					};
 				default:
-					return undeleted(item);
+					return undeleted(item, removed);
 			}
 		},
 	);
@@ -990,16 +1014,25 @@ export const leftOut = (item: RebaseItem, choice: Choice | undefined) =>
 	item.outcome === "dropped" || choice === "drop" || !resolved(item, choice);
 
 export function unresolved(rebase: Rebase, choices: Choices): number {
-	return rebase.items.filter(
-		(item) => !resolved(item, choices.get(entryId(item.entry))),
-	).length;
+	return (
+		rebase.items.filter(
+			(item) => !resolved(item, choices.get(entryId(item.entry))),
+		).length +
+		seriesAfter(rebase, choices).filter(
+			(item) =>
+				item.outcome === "flagged" &&
+				choices.get(seriesId(item.key)) === undefined,
+		).length
+	);
 }
 
 export type SeriesLeftOut =
 	| "axis-changed"
+	| "dropped"
 	| "axis-unverified"
 	| "component-gone"
-	| "create-dropped";
+	| "create-dropped"
+	| "scalar-at-target";
 
 export function seriesLeftOut(
 	item: SeriesItem,
@@ -1008,15 +1041,20 @@ export function seriesLeftOut(
 	if (item.dropped === "axis-changed" || item.dropped === "axis-unverified") {
 		return item.dropped;
 	}
-	if (item.dropped === "component-gone") {
-		return "component-gone";
+	if (
+		item.dropped === "component-gone" ||
+		item.dropped === "scalar-at-target"
+	) {
+		return item.dropped;
 	}
 	if (item.dropped === "create-taken") {
 		return "create-dropped";
 	}
-	return item.create !== undefined &&
-		choices.get(entryId(item.create)) === "drop"
-		? "create-dropped"
+	if (item.create !== undefined && choices.get(entryId(item.create)) === "drop")
+		return "create-dropped";
+	return item.outcome === "flagged" &&
+		choices.get(seriesId(item.key)) === "drop"
+		? "dropped"
 		: undefined;
 }
 
@@ -1208,6 +1246,23 @@ export const danglingAfter = (
 	choices: Choices,
 ): ReadonlyMap<string, Retarget[]> => landedWith(rebase, choices).dangling;
 
+/**
+ * The fields, by `[type, component]`, whose series a dropped removal leaves on the
+ * target, so a value typed in its place would be written over a series.
+ */
+export function keptSeriesFields(
+	rebase: Rebase,
+	choices: Choices,
+): ReadonlyMap<string, ReadonlySet<string>> {
+	const kept = new Map<string, Set<string>>();
+	for (const { key, removed } of rebase.series) {
+		if (!removed || choices.get(seriesId(key)) !== "drop") continue;
+		const id = JSON.stringify([key.type, key.component]);
+		kept.set(id, (kept.get(id) ?? new Set()).add(key.attribute));
+	}
+	return kept;
+}
+
 function landedEntries(
 	rebase: Rebase,
 	choices: Choices,
@@ -1227,9 +1282,18 @@ function landedEntries(
 		chosen.flatMap(({ entry }) => (entry === undefined ? [] : [entry])),
 		rebase.componentTypes,
 	);
+	const keptSeries = keptSeriesFields(rebase, choices);
 	return new Map(
-		chosen.map(({ item, entry }) => {
+		chosen.map(({ item, entry: placedEntry }) => {
 			const id = entryId(item.entry);
+			const kept =
+				placedEntry?.op === "update"
+					? keptSeries.get(JSON.stringify([placedEntry.type, placedEntry.name]))
+					: undefined;
+			const entry =
+				placedEntry?.op === "update" && kept !== undefined
+					? without(placedEntry, kept)
+					: placedEntry;
 			if (
 				entry?.op !== "update" ||
 				item.entry.op !== "update" ||
@@ -1370,6 +1434,14 @@ export function applyRebase(
 			: {
 					values: dropped.size === 0 ? record.values : kept(record.values),
 				}),
+		...(record.seriesRemoved === undefined
+			? {}
+			: {
+					removed:
+						dropped.size === 0
+							? record.seriesRemoved
+							: kept(record.seriesRemoved),
+				}),
 	};
 	const constraints = {
 		baseVersion: rebase.target,
@@ -1381,16 +1453,4 @@ export function applyRebase(
 		renamesOf(record, { entries }),
 	);
 	return recordOf(componentPart(next), seriesPart(next), constraintPart(next));
-}
-
-function* addressed<T>(
-	byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
-): Generator<[SeriesAddress, T]> {
-	for (const [type, attributes] of Object.entries(byType)) {
-		for (const [attribute, components] of Object.entries(attributes)) {
-			for (const [component, value] of Object.entries(components)) {
-				yield [{ type, attribute, component }, value];
-			}
-		}
-	}
 }

@@ -9,6 +9,7 @@ import {
 	type PanelMode,
 } from "@/features/component-panel/component-panel";
 import type { EditScope } from "@/features/components/use-edit-scope";
+import type { TypeSeries } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { arrange, field, GENERIC } from "@/test/components";
 import {
@@ -123,6 +124,7 @@ function show(
 		onCancel = vi.fn(),
 		fields = FIELDS,
 		scope = stubScope(),
+		series = SERIES as TypeSeries,
 	} = {},
 ) {
 	const editing = { ...scope, fields };
@@ -131,7 +133,7 @@ function show(
 			mode={mode}
 			description={{ ...DESCRIPTION, fields }}
 			fields={fields}
-			series={SERIES}
+			series={series}
 			colours={COLOURS}
 			headingId="panel-heading"
 			onClose={closable ? vi.fn() : undefined}
@@ -187,7 +189,21 @@ test("each control shows read-only in view mode and takes input in edit mode", a
 		"aria-readonly",
 		"true",
 	);
-	expect(edit.getByText("Series are not edited here: P max pu.")).toBeVisible();
+	expect(edit.getByText(/^Time series · \d+ steps?$/)).toBeVisible();
+});
+
+test("view mode shows no series for a field whose series the draft removes", async () => {
+	// Arrange
+	const panel = show({
+		kind: "view",
+		row: ROW,
+		removed: new Set(["p_max_pu"]),
+	});
+
+	// Assert
+	expect(panel.queryByText("Time series")).toBeNull();
+	await userEvent.click(panel.getByRole("button", { name: /^Show all/ }));
+	expect(panel.getByText("Edited in your draft")).toBeVisible();
 });
 
 test("a field shows the same control in view, add and edit", () => {
@@ -379,7 +395,7 @@ test("a group's header counts its set fields", async () => {
 	const view = show({ kind: "view", row: ROW });
 
 	// Assert
-	expect(view.getByRole("button", { name: "Capacity" })).toHaveTextContent(
+	expect(view.getByRole("button", { name: /^Capacity/ })).toHaveTextContent(
 		"Capacity1 of 2 set",
 	);
 
@@ -388,7 +404,7 @@ test("a group's header counts its set fields", async () => {
 	const add = show({ kind: "add" });
 
 	// Assert
-	const capacity = add.getByRole("button", { name: "Capacity" });
+	const capacity = add.getByRole("button", { name: /^Capacity/ });
 	expect(capacity).toHaveTextContent("Capacity0 of 2 set");
 
 	// Act
@@ -488,7 +504,7 @@ test.each(MODES)(
 		);
 
 		// Assert
-		expect(panel.getByRole("button", { name: "Operation" })).toHaveTextContent(
+		expect(panel.getByRole("button", { name: /^Operation/ })).toHaveTextContent(
 			mode.kind === "add" ? "Operation0 of 3 set" : "Operation2 of 3 set",
 		);
 	},
@@ -522,7 +538,7 @@ test("a group's count covers all its fields, so Show all does not change it", as
 	// Arrange
 	const fields = [...FIELDS, field("ramp_limit", { group: "capacity" })];
 	const panel = show({ kind: "add" }, { fields });
-	const capacity = panel.getByRole("button", { name: "Capacity" });
+	const capacity = panel.getByRole("button", { name: /^Capacity/ });
 	expect(capacity).toHaveTextContent("Capacity0 of 3 set");
 
 	// Act
@@ -663,7 +679,7 @@ test("Duplicate shows an unbounded value as ∞ and adds it as Infinity", async 
 	const scope = stubScope();
 	const panel = show(
 		{ kind: "add", source: UNBOUNDED_ROW },
-		{ fields: UNBOUNDED, scope },
+		{ fields: UNBOUNDED, scope, series: {} },
 	);
 	expect(panel.getByRole("textbox", { name: "P nom max" })).toHaveValue("∞");
 
@@ -693,10 +709,10 @@ test.each([
 		const panel = show({ ...mode, row } as PanelMode);
 
 		// Assert
-		expect(panel.getByRole("button", { name: "Capacity" })).toHaveTextContent(
+		expect(panel.getByRole("button", { name: /^Capacity/ })).toHaveTextContent(
 			"Capacity1 of 2 set",
 		);
-		expect(panel.getByRole("button", { name: "Basics" })).toHaveTextContent(
+		expect(panel.getByRole("button", { name: /^Basics/ })).toHaveTextContent(
 			"Basics1 of 2 set",
 		);
 	},
@@ -773,7 +789,7 @@ test("Add a field is reached with Tab, Tab leads on through its matches, and a m
 	// Arrange
 	const panel = show({ kind: "add" }, { fields: SEARCHED });
 	const search = panel.getByRole("searchbox", { name: "Add a field" });
-	panel.getByRole("button", { name: "Basics" }).focus();
+	panel.getByRole("button", { name: /^Basics/ }).focus();
 
 	// Act
 	await userEvent.tab({ shift: true });
@@ -784,7 +800,7 @@ test("Add a field is reached with Tab, Tab leads on through its matches, and a m
 	// Act
 	await userEvent.keyboard("ramp");
 	await userEvent.tab();
-	expect(panel.getByRole("button", { name: "Capacity" })).toHaveFocus();
+	expect(panel.getByRole("button", { name: /^Capacity/ })).toHaveFocus();
 	await userEvent.tab();
 	expect(panel.getByRole("textbox", { name: "Ramp limit up" })).toHaveFocus();
 	await userEvent.keyboard("5");

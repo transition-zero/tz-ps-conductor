@@ -479,6 +479,27 @@ test("a drag straight down a daily column does not zoom to its day", () => {
 	expect(columns()).toBe(3);
 });
 
+test("onHover reports the hovered position within the whole period, and null once it clears", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const onHover = vi.fn<(position: number | null) => void>();
+	renderChart({ onHover });
+	drag(10, 30);
+
+	// Act
+	plot().focus();
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(onHover).toHaveBeenLastCalledWith(11);
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(onHover).toHaveBeenLastCalledWith(null);
+});
+
 test("a zoomed chart has no accessibility violations", async () => {
 	// Arrange
 	const { container } = renderChart();

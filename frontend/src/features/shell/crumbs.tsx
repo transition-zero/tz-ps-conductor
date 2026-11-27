@@ -27,6 +27,7 @@ import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
@@ -204,14 +205,20 @@ function Slash() {
 
 function ProjectList({ project, query }: { project: string; query: string }) {
 	const { t } = useLingui();
-	const { data } = useQuery(getListProjectsQueryOptions({ limit: 200 }));
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const { data } = useQuery(
+		getListProjectsQueryOptions(
+			{ limit: 200 },
+			{ query: { refetchInterval: pollListsWhileMcpServed(capabilities) } },
+		),
+	);
 	if (data === undefined) return null;
 	const listed = data.items.filter(({ name }) => matches(name, query));
 	if (listed.length === 0) {
 		return <NoMatch>{t`No projects match “${query.trim()}”`}</NoMatch>;
 	}
 	return (
-		<SwitcherGroup label={t`Projects`}>
+		<>
 			{listed.map(({ name }) => (
 				<DropdownMenuItem
 					key={name}
@@ -221,7 +228,7 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 					{name === project && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
-		</SwitcherGroup>
+		</>
 	);
 }
 
@@ -246,25 +253,16 @@ export function ProjectCrumb({
 					// A narrow bar keeps only the folder icon.
 					<span title={project} className="flex min-w-0 items-center gap-1.5">
 						<FolderOpenIcon
-							className="hidden size-4 shrink-0 @max-2xl:block"
+							className="hidden size-4 shrink-0 @max-xl:block"
 							strokeWidth={1.75}
 						/>
-						<span className="truncate @max-2xl:hidden">{project}</span>
-						<ChevronDownIcon className="size-4 shrink-0 @max-2xl:hidden" />
+						<span className="truncate @max-xl:hidden">{project}</span>
+						<ChevronDownIcon className="size-4 shrink-0 @max-xl:hidden" />
 					</span>
 				}
 				search={t`Search projects`}
 				query={{ value: query, onValueChange: setQuery }}
 				footer={[
-					...(inNetwork
-						? [
-								{
-									label: t`Open ${project}`,
-									Icon: FolderOpenIcon,
-									link: <Link to="/projects/$project" params={{ project }} />,
-								},
-							]
-						: []),
 					{
 						label: t`All projects`,
 						Icon: FoldersIcon,
@@ -290,14 +288,19 @@ function NetworkList({
 }) {
 	const { t } = useLingui();
 	const place = useCurrentPlace();
-	const { data } = useQuery(getListNetworksQueryOptions(project));
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const { data } = useQuery(
+		getListNetworksQueryOptions(project, {
+			query: { refetchInterval: pollListsWhileMcpServed(capabilities) },
+		}),
+	);
 	if (data === undefined) return null;
 	const listed = data.items.filter((network) => matches(network.name, query));
 	if (listed.length === 0) {
 		return <NoMatch>{t`No networks match “${query.trim()}”`}</NoMatch>;
 	}
 	return (
-		<SwitcherGroup label={t`Networks in this project`}>
+		<>
 			{listed.map((network) => (
 				<DropdownMenuItem
 					key={network.name}
@@ -307,7 +310,7 @@ function NetworkList({
 					{network.name === name && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
-		</SwitcherGroup>
+		</>
 	);
 }
 

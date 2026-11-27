@@ -1,7 +1,9 @@
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { createContext, use } from "react";
 import type { Attributes, DraftRow } from "@/features/drafts/draft";
+import type { AxisFingerprint } from "@/features/drafts/series-draft";
 import type { WriteOutcome } from "@/features/drafts/store";
+import type { HeldSeries } from "@/features/series/add-with-series";
 
 // A write's outcome, or the names an add found already in use, so it added nothing.
 export type AddOutcome = WriteOutcome | { taken: readonly string[] };
@@ -58,8 +60,11 @@ export interface EditScope {
 	addRow: (base: string) => string | undefined;
 	// Every body as a create, in one draft change, or none when a name is in use or
 	// repeated where the write lands. Settles a refused write too.
+	// With `series`, each one goes to every body in the same draft change, which settles
+	// "changed" where the time axis is not `series.axis` or there is none.
 	addComponents: (
 		bodies: readonly (Attributes & { name: string })[],
+		series?: { held: readonly HeldSeries[]; axis: AxisFingerprint | undefined },
 	) => Promise<AddOutcome>;
 	// The fields and, with `to`, the name as one draft change, which one Undo takes
 	// back. "told" when a refused rename already said why in a toast; "dropped" when

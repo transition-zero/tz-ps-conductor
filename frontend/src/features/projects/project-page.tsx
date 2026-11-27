@@ -6,6 +6,7 @@ import {
 	useMatchRoute,
 	useRouter,
 } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
 	getListNetworksQueryKey,
@@ -47,6 +48,7 @@ import {
 	networkRow,
 } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
+import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { ProjectDetails } from "@/features/projects/project-details";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRenameProject } from "@/features/projects/use-rename-project";
@@ -95,7 +97,11 @@ export function ProjectPage() {
 	const { data: project, error: projectError } = useQuery(
 		getGetProjectQueryOptions(name),
 	);
-	const { data, error } = useQuery(projectNetworksQueryOptions(name));
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const { data, error } = useQuery({
+		...projectNetworksQueryOptions(name),
+		refetchInterval: pollListsWhileMcpServed(capabilities),
+	});
 	if (isApiNotFound(projectError) || isApiNotFound(error)) throw notFound();
 
 	const [removing, setRemoving] = useState<{

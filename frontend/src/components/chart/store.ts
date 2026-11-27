@@ -1,16 +1,18 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore } from "zustand";
-import type { ChartWindow } from "@/components/chart/types";
+import type { ChartEntry, ChartWindow } from "@/components/chart/types";
+
+export const entryId = (entry: ChartEntry) => entry.id ?? entry.label;
 
 export interface ChartState {
 	hidden: ReadonlySet<string>;
 	hovered: number | null;
 	highlighted: string | null;
-	toggle: (label: string) => void;
-	only: (label: string, labels: readonly string[]) => void;
+	toggle: (id: string) => void;
+	only: (id: string, ids: readonly string[]) => void;
 	showAll: () => void;
 	hover: (position: number | null) => void;
-	highlight: (label: string | null) => void;
+	highlight: (id: string | null) => void;
 	window: ChartWindow | null;
 	zoom: (window: ChartWindow | null) => void;
 	shareY: boolean;
@@ -24,14 +26,14 @@ export const createChartStore = () =>
 		hidden: new Set(),
 		hovered: null,
 		highlighted: null,
-		toggle: (label) =>
+		toggle: (id) =>
 			set(({ hidden }) => {
 				const next = new Set(hidden);
-				if (!next.delete(label)) next.add(label);
+				if (!next.delete(id)) next.add(id);
 				return { hidden: next };
 			}),
-		only: (label, labels) =>
-			set({ hidden: new Set(labels.filter((other) => other !== label)) }),
+		only: (id, ids) =>
+			set({ hidden: new Set(ids.filter((other) => other !== id)) }),
 		showAll: () => set({ hidden: new Set() }),
 		hover: (hovered) => set({ hovered }),
 		highlight: (highlighted) => set({ highlighted }),
@@ -47,6 +49,11 @@ export const createChartStore = () =>
 		setShareY: (shareY) => set({ shareY }),
 	}));
 
+/**
+ * A store shared by every `Chart` under it. The window and the hovered position are
+ * indices into positions, so those charts must share one set of positions: a chart with
+ * fewer clears a hover past its last one.
+ */
 export const ChartStoreContext = createContext<ChartStore | null>(null);
 
 export function useChartStore<T>(selector: (state: ChartState) => T): T {

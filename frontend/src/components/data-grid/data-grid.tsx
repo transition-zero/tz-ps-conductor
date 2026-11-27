@@ -23,6 +23,7 @@ import {
 	useEffect,
 	useId,
 	useImperativeHandle,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -51,6 +52,7 @@ import {
 } from "@/components/data-grid/paste";
 import {
 	type DataGridMenuItem,
+	type DataGridOwnMenuItems,
 	RangeMenu,
 } from "@/components/data-grid/range-menu";
 import { gridEdition } from "@/components/data-grid/register";
@@ -200,18 +202,28 @@ export interface DataGridProps<TRow> {
 	// The cells of a paste, by Ctrl/Cmd+V or the menu, laid out from the range's
 	// top-left or the focused cell, and how many fell past the grid's edge.
 	// Returns the cells it took, which the grid then selects, and whether any value
-	// changed, which is when a model update follows.
+	// changed, which is when a model update follows. A write still in flight answers
+	// with a promise; the grid selects once it settles, unless the range has moved on.
 	onPaste?: (
 		cells: PastedCell[],
 		dropped: number,
 	) =>
 		| {
 				cells: readonly { rowId: string; colId: string }[];
-				wrote: boolean;
+				wrote: boolean | Promise<boolean>;
 		  }
 		| undefined;
+	// A paste on one cell, by key or menu, with no block selected, that the page takes
+	// whole; true where it took it, so the grid lays out no cells.
+	takePaste?: (text: string) => boolean;
 	// The page's groups of items in the range's right-click menu, after the grid's own.
 	menuItems?: (range: CellRange) => DataGridMenuItem[][];
+	// The range's whole right-click menu, in place of the grid's own items and
+	// `menuItems`; `range` is what a write reaches of the range.
+	menu?: (
+		own: DataGridOwnMenuItems,
+		range: CellRange | undefined,
+	) => DataGridMenuItem[][];
 	onFocusCellUsed?: () => void;
 	selectOnArrival?: string | null;
 	scrollTo?: string | null;
@@ -296,7 +308,9 @@ export function DataGrid<TRow>({
 	onCellRangeFillDown,
 	onCellRangeSpace,
 	onPaste,
+	takePaste,
 	menuItems,
+	menu,
 	onFocusCellUsed,
 	selectOnArrival,
 	scrollTo,
@@ -332,11 +346,21 @@ export function DataGrid<TRow>({
 		onFillDown: onCellRangeFillDown,
 		onSpace: onCellRangeSpace,
 	});
+	// Read when the clipboard answers, so a menu Paste offers the page as it then stands.
+	const latestTakePaste = useRef(takePaste);
+	useLayoutEffect(() => {
+		latestTakePaste.current = takePaste;
+	});
 	// A menu Paste takes its target when the menu opens and lays out its cells once
 	// the clipboard is read, by when a sort, filter or hidden column may have moved them.
 	const paste =
 		onPaste &&
 		((text: string, target: PasteTarget) => {
+			const block =
+				(target.range?.rowIds.length ?? 0) *
+					(target.range?.colIds.length ?? 0) >
+				1;
+			if (!block && latestTakePaste.current?.(text) === true) return;
 			const { cells, dropped } = pastedCells(text, target);
 			if (cells.length === 0) return;
 			if (!range.shows(target, cells)) {
@@ -347,7 +371,17 @@ export function DataGrid<TRow>({
 				return;
 			}
 			const written = onPaste(cells, dropped);
-			if (written !== undefined) range.select(written.cells, written.wrote);
+			if (written === undefined) return;
+			const { wrote } = written;
+			if (typeof wrote === "boolean") {
+				range.select(written.cells, wrote);
+				return;
+			}
+			const before = JSON.stringify(range.current());
+			void wrote.then((landed) => {
+				if (JSON.stringify(range.current()) === before)
+					range.select(written.cells, landed);
+			});
 		});
 	const editorContext = useMemo(
 		() => ({ selected: range.selected }),
@@ -937,6 +971,7 @@ export function DataGrid<TRow>({
 			onClear={onCellRangeClear}
 			onFillDown={onCellRangeFillDown}
 			groups={menuItems}
+			layout={menu}
 		/>
 	) : (
 		area

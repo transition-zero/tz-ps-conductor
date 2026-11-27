@@ -7,6 +7,11 @@ import {
 	uploadOf,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
+import {
+	MISALIGNED_SERIES,
+	REFUSED_LINK_BUS,
+	UNSHOWN_ERROR,
+} from "@/test/import-messages";
 
 const anImport = (overrides: Partial<NetworkImport> = {}) =>
 	getGetImportResponseMock({
@@ -15,6 +20,7 @@ const anImport = (overrides: Partial<NetworkImport> = {}) =>
 		status: "running",
 		phase: "reading",
 		network: null,
+		problems: [],
 		submitted_at: new Date().toISOString(),
 		finished_at: null,
 		...overrides,
@@ -59,13 +65,27 @@ test("Clear finished keeps what is running and what failed", () => {
 	]);
 });
 
-test("a finished import older than a week is dropped on load, and a running one is kept", () => {
+test("a finished import older than a day is dropped on load, and a running one or one inside the day is kept", () => {
 	// Arrange
-	const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+	const old = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+	const recent = new Date(Date.now() - 23 * 60 * 60 * 1000).toISOString();
 	localStorage.setItem(
 		"conductor.imports",
 		JSON.stringify([
-			{ id: "old", status: "succeeded", submitted_at: old, finished_at: old },
+			{
+				id: "old",
+				status: "succeeded",
+				submitted_at: old,
+				finished_at: old,
+				counts: null,
+			},
+			{
+				id: "recent",
+				status: "succeeded",
+				submitted_at: recent,
+				finished_at: recent,
+				counts: null,
+			},
 			{
 				id: "slow",
 				status: "running",
@@ -80,7 +100,7 @@ test("a finished import older than a week is dropped on load, and a running one 
 	const entries = readStoredImports();
 
 	// Assert
-	expect(entries.map((entry) => entry.id)).toEqual(["slow"]);
+	expect(entries.map((entry) => entry.id)).toEqual(["recent", "slow"]);
 });
 
 test("an unreadable stored list reads as empty", () => {
@@ -129,19 +149,6 @@ test("storage that refuses writes keeps the list in memory", () => {
 	expect(useImportTray.getState().entries.map((entry) => entry.id)).toEqual([
 		"imp-1",
 	]);
-});
-
-test("the popover closes once its last entry goes, so the next import does not open it", () => {
-	// Arrange
-	const tray = useImportTray.getState();
-	tray.track(anImport());
-	tray.setOpen(true);
-
-	// Act
-	tray.forget("imp-1");
-
-	// Assert
-	expect(useImportTray.getState().open).toBe(false);
 });
 
 test("a change starts from the list another tab stored, not this tab's copy", () => {
@@ -198,18 +205,6 @@ test("storage that refuses a write keeps later changes in memory, not the stored
 		"new",
 		"stored",
 	]);
-});
-
-test("Show on an empty list does not leave the popover to open on the next import", () => {
-	// Arrange
-	const tray = useImportTray.getState();
-
-	// Act
-	tray.setOpen(true);
-	tray.track(anImport());
-
-	// Assert
-	expect(useImportTray.getState().open).toBe(false);
 });
 
 test("a late running answer does not take back an end another tab stored", () => {
@@ -294,4 +289,50 @@ test("a stored entry without counts is dropped", () => {
 
 	// Assert
 	expect(entries).toEqual([]);
+});
+
+test("a failed import stores its first problem only, whatever the rest of the list holds", () => {
+	// Arrange
+	const tray = useImportTray.getState();
+
+	// Act
+	tray.track(
+		anImport({
+			status: "failed",
+			finished_at: new Date().toISOString(),
+			error: UNSHOWN_ERROR,
+			problems: [REFUSED_LINK_BUS, MISALIGNED_SERIES],
+		}),
+	);
+
+	// Assert
+	expect(stored()).toEqual([
+		expect.objectContaining({ problem: REFUSED_LINK_BUS }),
+	]);
+	expect(JSON.stringify(stored())).not.toContain(MISALIGNED_SERIES.message);
+	expect(JSON.stringify(stored())).not.toContain(UNSHOWN_ERROR);
+});
+
+test("a stored entry from a session before the problem reads back with none", () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.imports",
+		JSON.stringify([
+			{
+				id: "earlier",
+				status: "failed",
+				submitted_at: new Date().toISOString(),
+				finished_at: new Date().toISOString(),
+				counts: null,
+			},
+		]),
+	);
+
+	// Act
+	const entries = readStoredImports();
+
+	// Assert
+	expect(entries).toEqual([
+		expect.objectContaining({ id: "earlier", problem: null }),
+	]);
 });

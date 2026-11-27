@@ -28,10 +28,22 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useImportQueue } from "@/features/networks/use-import-queue";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
+	keptWarnings,
+	MAX_KEPT_WARNINGS,
+	REFUSED_LINK_BUS,
+	SKIPPED_ROW,
+	STRUCTURED_TIMESTEPS,
+	UNREADABLE_WORDS,
+	UNSHOWN_ERROR,
+	VALUE_LEFT_OUT,
+} from "@/test/import-messages";
+import {
 	act,
+	cleanup,
 	fireEvent,
 	renderWithRouter,
 	screen,
@@ -86,13 +98,17 @@ function anImport(overrides: Partial<NetworkImport>): NetworkImport {
 		name: "scigrid-de 2",
 		framework: "pypsa",
 		file_name: "scigrid-de.nc",
+		format: "pypsa-netcdf",
+		submitted_at: "2026-11-25T09:00:00Z",
 		status: "queued",
 		phase: null,
 		started_at: null,
 		finished_at: null,
 		error: null,
 		failure_reason: null,
+		load_failure_reason: null,
 		network: null,
+		problems: [],
 		warnings: [],
 		dropped_warnings: 0,
 		...overrides,
@@ -117,11 +133,7 @@ const succeeded = (
 	});
 
 const leftOut = (n: number) =>
-	Array.from({ length: n }, (_, i) => ({
-		type: "network-file-value-left-out",
-		location: `Generator.g${i}.p_nom`,
-		message: "refused",
-	}));
+	Array.from({ length: n }, (_, i) => ({ ...VALUE_LEFT_OUT, name: `g${i}` }));
 
 let current: NetworkImport;
 
@@ -175,7 +187,11 @@ beforeEach(() => {
 	);
 });
 
-afterEach(() => {
+// jsdom runs animation frames on one interval it starts only once; started under fake
+// timers, it dies with them and no later frame fires, so Base UI menus never open.
+afterEach(async () => {
+	cleanup();
+	if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(20);
 	vi.useRealTimers();
 });
 
@@ -390,7 +406,8 @@ test("a failed import shows its reason as received, and Choose another file star
 		started_at: new Date().toISOString(),
 		finished_at: new Date().toISOString(),
 		failure_reason: "network-file-unreadable",
-		error: "scigrid-de.nc is not a network PyPSA can read.",
+		load_failure_reason: "unreadable_content",
+		error: UNREADABLE_WORDS,
 	});
 	await poll();
 
@@ -400,9 +417,7 @@ test("a failed import shows its reason as received, and Choose another file star
 			name: "Could not import scigrid-de 2",
 		}),
 	);
-	expect(dialog.getByRole("alert")).toHaveTextContent(
-		"scigrid-de.nc is not a network PyPSA can read.",
-	);
+	expect(dialog.getByRole("alert")).toHaveTextContent(UNREADABLE_WORDS);
 	await userEvent.click(
 		dialog.getByRole("button", { name: "Choose another file" }),
 	);
@@ -421,7 +436,7 @@ test("a name taken while the import waited returns to the file with the message 
 		status: "failed",
 		finished_at: new Date().toISOString(),
 		failure_reason: "network-exists",
-		error: "A network named scigrid-de 2 already exists.",
+		error: "network already exists for project 'vn', name 'scigrid-de 2'",
 	});
 	await poll();
 
@@ -693,7 +708,7 @@ test("a name taken while the import waited stays as submitted when the listing t
 		status: "failed",
 		finished_at: new Date().toISOString(),
 		failure_reason: "network-exists",
-		error: "A network named scigrid-de 2 already exists.",
+		error: "network already exists for project 'vn', name 'scigrid-de 2'",
 	});
 	await poll();
 
@@ -1008,7 +1023,7 @@ test("a background import that left values out says how many in its toast", asyn
 
 	// Act
 	current = succeeded(undefined, {
-		warnings: leftOut(2),
+		warnings: keptWarnings(leftOut(2)),
 		dropped_warnings: 3,
 	});
 	await trayPoll();
@@ -1026,10 +1041,7 @@ test("a foreground import that left one value out says so in its toast", async (
 
 	// Act
 	current = succeeded(undefined, {
-		warnings: [
-			...leftOut(1),
-			{ type: "network-file-warning", location: "Carrier", message: "no name" },
-		],
+		warnings: [...leftOut(1), SKIPPED_ROW],
 	});
 	await poll();
 
@@ -1053,11 +1065,7 @@ const importedWithWarnings = () =>
 			component_counts: { buses: 585, lines: 852, links: 0 },
 			timesteps: hourly(24),
 		}),
-		warnings: [
-			...leftOut(2),
-			{ type: "network-file-warning", location: "Carrier", message: "no name" },
-		],
-		dropped_warnings: 3,
+		warnings: [...leftOut(2), SKIPPED_ROW],
 	});
 
 const importedTile = () =>
@@ -1081,13 +1089,28 @@ test("an import opened from the dialog shows the Imported tile with its summary 
 	).toBeVisible();
 	expect(tile.getAllByRole("listitem").map((item) => item.textContent)).toEqual(
 		[
-			"Generator.g0.p_nom: refused",
-			"Generator.g1.p_nom: refused",
-			"Carrier: no name",
+			`Generator 'g0' efficiency: ${VALUE_LEFT_OUT.message}`,
+			`Generator 'g1' efficiency: ${VALUE_LEFT_OUT.message}`,
+			`Carrier: ${SKIPPED_ROW.message}`,
 		],
 	);
+});
+
+test("an import that kept every warning it could says how many it dropped", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = succeeded(undefined, {
+		warnings: keptWarnings([SKIPPED_ROW]),
+		dropped_warnings: 3,
+	});
+	await poll();
+
+	// Assert
 	expect(
-		tile.getByText(
+		within(await importedTile()).getByText(
 			"3 more warnings were not kept; the server log holds them all.",
 		),
 	).toBeVisible();
@@ -1108,7 +1131,7 @@ test("an import opened from the background toast shows the Imported tile", async
 
 	// Assert
 	const tile = within(await importedTile());
-	expect(tile.getByText("Carrier: no name")).toBeVisible();
+	expect(tile.getByText(`Carrier: ${SKIPPED_ROW.message}`)).toBeVisible();
 });
 
 test("the Imported tile's title wraps a file name too long for its column", async () => {
@@ -1212,6 +1235,222 @@ test("the toast's Open is used once, so it cannot bring back a dismissed tile", 
 	).toBeNull();
 });
 
+// Each problem's text is the server's own; `src/test/import-messages.ts` says where from.
+const refusedContent = (
+	problems: NetworkImport["problems"],
+	overrides: Partial<NetworkImport> = {},
+) =>
+	anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "invalid-network-values",
+		error: UNSHOWN_ERROR,
+		problems,
+		...overrides,
+	});
+
+test("a failed import lists each place in the file it was refused at", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	const second = { ...REFUSED_LINK_BUS, name: "l1", attribute: "bus1" };
+	current = refusedContent([REFUSED_LINK_BUS, second]);
+	await poll();
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Could not import scigrid-de 2",
+		}),
+	);
+	const failure = within(dialog.getByRole("alert"));
+	expect(
+		failure.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
+	).toBeVisible();
+	expect(failure.getByText(`Link 'l1' bus1: ${second.message}`)).toBeVisible();
+	// The listing the server writes beside the problems says the same, so the notice
+	// shows neither it nor a way to copy it.
+	expect(failure.queryByText(UNSHOWN_ERROR)).toBeNull();
+	expect(failure.queryByRole("button", { name: "Copy the error" })).toBeNull();
+});
+
+test("a problem that names no place in the file shows its message alone", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = refusedContent([STRUCTURED_TIMESTEPS]);
+	await poll();
+
+	// Assert
+	// The toast carries the same notice, so the query names the dialog.
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Could not import scigrid-de 2",
+		}),
+	);
+	expect(dialog.getByText(STRUCTURED_TIMESTEPS.message)).toBeVisible();
+});
+
+test("a failed import keeps its warnings in a part that starts closed", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = refusedContent([REFUSED_LINK_BUS], {
+		warnings: keptWarnings([SKIPPED_ROW]),
+		dropped_warnings: 7,
+	});
+	await poll();
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Could not import scigrid-de 2",
+		}),
+	);
+	const shown = () => dialog.queryAllByText(`Carrier: ${SKIPPED_ROW.message}`);
+	expect(shown()).toHaveLength(0);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "500 warnings" }));
+
+	// Assert
+	expect(shown()).toHaveLength(MAX_KEPT_WARNINGS);
+	expect(
+		dialog.getByText(
+			"7 more warnings were not kept; the server log holds them all.",
+		),
+	).toBeVisible();
+});
+
+test("a failed import's text can be copied, and shows no fold of its own", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const written: string[] = [];
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: {
+			writeText: (text: string) => {
+				written.push(text);
+				return Promise.resolve();
+			},
+		},
+	});
+	await startImport();
+
+	// Act
+	current = anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+		load_failure_reason: "unreadable_content",
+		error: UNREADABLE_WORDS,
+	});
+	await poll();
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Could not import scigrid-de 2",
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Copy the error" }));
+
+	// Assert
+	expect(written).toEqual([UNREADABLE_WORDS]);
+	expect(await screen.findByText("Copied.")).toBeVisible();
+});
+
+test("a failed import's toast waits to be closed, so its reason stays in reach", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	current = refusedContent([REFUSED_LINK_BUS]);
+	await poll();
+	await screen.findByText("Couldn't import scigrid-de 2");
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+	// Assert
+	expect(screen.getByText("Couldn't import scigrid-de 2")).toBeVisible();
+});
+
+test("a background import that failed keeps its warnings in its toast", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	current = refusedContent([REFUSED_LINK_BUS], {
+		warnings: [SKIPPED_ROW],
+	});
+	await poll();
+	await screen.findByText("Couldn't import scigrid-de 2");
+	await userEvent.click(
+		await screen.findByRole("button", { name: "1 warning" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(`Carrier: ${SKIPPED_ROW.message}`),
+	).toBeVisible();
+});
+
+test("the toast's problem list takes a drag away from the swipe that closes the toast", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	current = refusedContent([REFUSED_LINK_BUS]);
+	await poll();
+	const title = await screen.findByText("Couldn't import scigrid-de 2");
+
+	// Assert
+	// Base UI starts no swipe from a pointer inside an element marked this way
+	// (`ToastRoot.handlePointerDown`). The mark belongs to the list alone: on the root
+	// it would stop every swipe, so the toast could no longer be swiped away at all.
+	const toast = title.closest("[data-slot='toast']");
+	const line = screen.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`);
+	expect(line.closest("[data-base-ui-swipe-ignore]")).not.toBeNull();
+	expect(toast?.hasAttribute("data-base-ui-swipe-ignore")).toBe(false);
+	expect(title.closest("[data-base-ui-swipe-ignore]")).toBeNull();
+});
+
+test("a background import that failed lists its problems in its toast", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	current = refusedContent([REFUSED_LINK_BUS]);
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Couldn't import scigrid-de 2")).toBeVisible();
+	expect(
+		screen.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
+	).toBeVisible();
+});
+
 test("Show in the Importing toast opens the tray, and Open there goes to the network and drops the entry", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1222,7 +1461,7 @@ test("Show in the Importing toast opens the tray, and Open there goes to the net
 
 	// Act
 	await userEvent.click(await screen.findByRole("button", { name: "Show" }));
-	const tray = within(await screen.findByRole("dialog", { name: "Imports" }));
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
 	expect(tray.getByText("scigrid-de 2")).toBeVisible();
 	current = succeeded();
 	await trayPoll();
@@ -1254,7 +1493,7 @@ test("a failure the dialog shows toasts its next action and stays in the tray on
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Imports: 1 failed" }),
+		await screen.findByRole("button", { name: "Activity: 1 failed" }),
 	).toBeVisible();
 	expect(await screen.findByText("Couldn't import scigrid-de 2")).toBeVisible();
 	expect(
@@ -1315,13 +1554,15 @@ test("Open in the tray shows the Imported tile when the import is no longer cach
 	queryClient.removeQueries({ queryKey: getGetImportQueryKey("imp-1") });
 
 	// Act
-	await userEvent.click(await screen.findByRole("button", { name: "Imports" }));
-	const tray = within(await screen.findByRole("dialog", { name: "Imports" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Activity" }),
+	);
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
 	await userEvent.click(tray.getByRole("button", { name: "Open" }));
 
 	// Assert
 	const tile = within(await importedTile());
-	expect(tile.getByText("Carrier: no name")).toBeVisible();
+	expect(tile.getByText(`Carrier: ${SKIPPED_ROW.message}`)).toBeVisible();
 });
 
 test("Choose another file after a retry that reopened with a file starts from the drop zone", async () => {
@@ -1369,4 +1610,1114 @@ test("Choose another file after a retry that reopened with a file starts from th
 	expect(
 		await screen.findByRole("dialog", { name: "New network" }),
 	).toHaveTextContent("Drop a network file here");
+});
+
+async function chooseFiles(dialog: ReturnType<typeof within>, files: File[]) {
+	await userEvent.upload(fileInput(), files);
+	await waitFor(() =>
+		expect(dialog.getByRole("combobox", { name: "Project" })).toBeEnabled(),
+	);
+}
+
+const rowOf = (dialog: ReturnType<typeof within>, fileName: string) =>
+	within(dialog.getByRole("listitem", { name: fileName }));
+
+// Answers each upload with its own import, named as sent, and records the order.
+function acceptUploads() {
+	const sent: string[] = [];
+	let inFlight = 0;
+	let mostInFlight = 0;
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			inFlight += 1;
+			mostInFlight = Math.max(mostInFlight, inFlight);
+			await delay(10);
+			inFlight -= 1;
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			sent.push(name);
+			return anImport({ id: `imp-${name}`, name, file_name: `${name}.nc` });
+		}),
+	);
+	return { sent, mostInFlight: () => mostInFlight };
+}
+
+test("two chosen files show the queue without Name or Description, each named for its stem and a taken one suffixed", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	await chooseFiles(dialog, [ncFile("scigrid-de.nc"), ncFile("elec.nc")]);
+
+	// Assert
+	expect(
+		rowOf(dialog, "scigrid-de.nc").getByText("scigrid-de 2"),
+	).toBeVisible();
+	expect(
+		rowOf(dialog, "scigrid-de.nc").getByText("scigrid-de is taken"),
+	).toBeVisible();
+	expect(rowOf(dialog, "elec.nc").getByText("elec")).toBeVisible();
+	expect(dialog.queryByRole("textbox", { name: "Name" })).toBeNull();
+	expect(dialog.queryByRole("button", { name: "Add description" })).toBeNull();
+	expect(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	).toBeEnabled();
+});
+
+test("a file over 1 GiB in the queue is marked and disables Import until it is removed", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		ncFile("a.nc"),
+		ncFile("b.nc"),
+		ncFile("big.nc", 2 ** 30 + 1),
+	]);
+
+	// Assert
+	expect(
+		rowOf(dialog, "big.nc").getByText(/Over 1 GiB, the most the server takes/),
+	).toBeVisible();
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"Remove big.nc to import the other 2 files.",
+	);
+	expect(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	).toBeDisabled();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Remove big.nc" }));
+
+	// Assert
+	expect(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	).toBeEnabled();
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("a file already in the queue is skipped, and removing rows down to one shows the form again", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	const a = ncFile("a.nc");
+	await chooseFiles(dialog, [a, ncFile("b.nc")]);
+
+	// Act
+	await userEvent.upload(fileInput(), [a, ncFile("c.nc")]);
+
+	// Assert
+	expect(dialog.getAllByRole("listitem")).toHaveLength(3);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Remove b.nc" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Remove c.nc" }));
+
+	// Assert
+	expect(await dialog.findByRole("textbox", { name: "Name" })).toHaveValue("a");
+	expect(dialog.getByText("a.nc")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Import network" })).toBeEnabled();
+});
+
+test("the queue uploads one file at a time, tracks each in the tray, then closes and opens the tray", async () => {
+	// Arrange
+	const uploads = acceptUploads();
+	const { dialog } = await openDialog();
+	// A held upload streams its body, which a jsdom File cannot give.
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	expect(uploads.sent).toEqual(["a", "b", "c"]);
+	expect(uploads.mostInFlight()).toBe(1);
+	expect(useImportTray.getState().entries.map((entry) => entry.name)).toEqual([
+		"c",
+		"b",
+		"a",
+	]);
+	expect(useImportTray.getState().open).toBe(true);
+});
+
+test("a name taken by the time a queued file uploads is sent once more under the next free name", async () => {
+	// Arrange
+	const held = { vn: ["scigrid-de"] };
+	const sent: string[] = [];
+	server.use(
+		listNetworksOf(held),
+		http.post("*/projects/:project/networks\\:import", ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			sent.push(name);
+			if (name === "elec") {
+				held.vn.push("elec");
+				return problem(409, "network-exists", "That name is taken.");
+			}
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("elec.nc"), ncFile("grid.nc")]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	expect(sent).toEqual(["elec", "elec 2", "grid"]);
+});
+
+test("a refused upload stays in the list with its reason while the rest carry on, and Import sends it again", async () => {
+	// Arrange
+	let refuse = true;
+	const sent: string[] = [];
+	server.use(
+		http.post("*/projects/:project/networks\\:import", ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			sent.push(name);
+			if (name === "a" && refuse)
+				return problem(
+					503,
+					"storage-unavailable",
+					"The server cannot write to its storage. Try again shortly.",
+				);
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc"), ncFile("c.nc")]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"2 files are importing in the tray. The server did not take the 1 below. Import sends it again.",
+	);
+	expect(sent).toEqual(["a", "b", "c"]);
+	expect(dialog.getAllByRole("listitem")).toHaveLength(1);
+	expect(
+		rowOf(dialog, "a.nc").getByText(
+			"The server cannot write to its storage. Try again shortly.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByRole("textbox", { name: "Name" })).toBeNull();
+
+	// Act
+	refuse = false;
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 network" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	expect(sent).toEqual(["a", "b", "c", "a"]);
+});
+
+test("Stop lets the file uploading finish and sends no further file", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent: string[] = [];
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			sent.push(name);
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	// A held upload streams its body, which a jsdom File cannot give.
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "a.nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+		new NodeFile(["netcdf"], "c.nc") as File,
+	]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	expect(
+		await dialog.findByRole("button", { name: "Sending 1 of 3" }),
+	).toBeDisabled();
+	expect(rowOf(dialog, "a.nc").getByText("Uploading")).toBeVisible();
+	expect(rowOf(dialog, "b.nc").getByText("Waiting")).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+	release();
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Stopped. 1 file is importing in the tray. The 2 below were not sent.",
+	);
+	expect(sent).toEqual(["a"]);
+	expect(rowOf(dialog, "b.nc").getByText(/Not sent/)).toBeVisible();
+	expect(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	).toBeEnabled();
+});
+
+test("closing the dialog while the queue sends lets it carry on, shown in the tray with a Stop", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent: string[] = [];
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			if (name === "a") await held;
+			sent.push(name);
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 3" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Activity: 3 running" }),
+	);
+
+	// Assert
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
+	expect(tray.getByText("Uploading 1 of 3")).toBeVisible();
+	expect(tray.getByRole("button", { name: "Stop" })).toBeEnabled();
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual(["a", "b", "c"]));
+	await waitFor(() =>
+		expect(useImportTray.getState().entries.map((entry) => entry.name)).toEqual(
+			["c", "b", "a"],
+		),
+	);
+	expect(useNewNetwork.getState().isOpen).toBe(false);
+});
+
+test("Stop in the tray sends no further file, and the files not sent are listed when the dialog reopens", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent: string[] = [];
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			sent.push(name);
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 3" });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Activity: 3 running" }),
+	);
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Stop" }));
+	release();
+
+	// Assert
+	await waitFor(() => expect(useImportQueue.getState().sending).toBe(false));
+	expect(sent).toEqual(["a"]);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to create a network" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import a file…" }),
+	);
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(rowOf(reopened, "b.nc").getByText(/Not sent/)).toBeVisible();
+	expect(rowOf(reopened, "c.nc").getByText(/Not sent/)).toBeVisible();
+});
+
+test("a file refused while the dialog is closed is reported in a toast", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.post("*/projects/:project/networks\\:import", async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			if (name === "b")
+				return problem(
+					503,
+					"storage-unavailable",
+					"The server cannot write to its storage. Try again shortly.",
+				);
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc"].map((name) => new NodeFile(["netcdf"], name) as File),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	release();
+
+	// Assert
+	expect(await screen.findByText("Couldn't import b.nc")).toBeVisible();
+	expect(
+		screen.getByText(
+			"The server cannot write to its storage. Try again shortly.",
+		),
+	).toBeVisible();
+});
+
+test("a dialog reopened before the last upload is accepted stays open when it is", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			if (name === "b") await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc"].map((name) => new NodeFile(["netcdf"], name) as File),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 2 of 2" });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	act(() => useNewNetwork.getState().open("blank"));
+	await screen.findByRole("dialog", { name: "New network" });
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() => expect(useImportTray.getState().entries).toHaveLength(2));
+	expect(useNewNetwork.getState().isOpen).toBe(true);
+});
+
+test("Cancel lets go of a list never sent, so a later file opens the form", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc")]);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	act(() => {
+		useNewNetwork.getState().open("import");
+		useNewNetwork.getState().dropFiles([ncFile("c.nc")]);
+	});
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(await reopened.findByRole("textbox", { name: "Name" })).toHaveValue(
+		"c",
+	);
+	expect(reopened.queryByText("a.nc")).toBeNull();
+});
+
+test("several files chosen with one that is not .nc are refused whole", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	fireEvent.change(fileInput(), {
+		target: { files: [ncFile("a.nc"), ncFile("notes.txt")] },
+	});
+
+	// Assert
+	expect(await screen.findByText("Couldn't import 2 files.")).toBeVisible();
+	expect(
+		screen.getByText("notes.txt isn't a .nc file. Drop only .nc files."),
+	).toBeVisible();
+	expect(dialog.queryByText("a.nc")).toBeNull();
+});
+
+test("Import as during a send lets the list go and opens the retry form once the upload in flight is accepted", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 3" });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+
+	// Act
+	act(() => {
+		useImportQueue.getState().clear();
+		useNewNetwork
+			.getState()
+			.open("import", "vn", { replaces: "imp-old", name: "old" });
+	});
+	release();
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(await reopened.findByRole("textbox", { name: "Name" })).toHaveValue(
+		"old",
+	);
+	expect(reopened.queryByText("b.nc")).toBeNull();
+	expect(useNewNetwork.getState().isOpen).toBe(true);
+});
+
+test("files added after a Stop do not let Cancel drop the files not sent", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 3" });
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+	release();
+	await dialog.findByRole("status");
+	await userEvent.upload(fileInput(), [ncFile("d.nc")]);
+
+	// Act
+	await userEvent.click(dialog.getByText("Close", { selector: "button" }));
+
+	// Assert
+	expect(useImportQueue.getState().rows.map((row) => row.file.name)).toEqual([
+		"b.nc",
+		"c.nc",
+		"d.nc",
+	]);
+});
+
+test("a file named only .nc gets a name in the list", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	await chooseFiles(dialog, [ncFile(".nc"), ncFile("b.nc")]);
+
+	// Assert
+	// The file name, and the network name it becomes.
+	expect(rowOf(dialog, ".nc").getAllByText(".nc")).toHaveLength(2);
+});
+
+test("removing the refused rows from a list takes its summary with them", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects/:project/networks\\:import", ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			if (name === "a")
+				return problem(503, "storage-unavailable", "The storage is down.");
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc")]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("alert");
+	await userEvent.upload(fileInput(), [ncFile("c.nc"), ncFile("d.nc")]);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Remove a.nc" }));
+
+	// Assert
+	expect(dialog.queryByRole("alert")).toBeNull();
+	expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+});
+
+test("files chosen while a send still runs are refused with a toast", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc"].map((name) => new NodeFile(["netcdf"], name) as File),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	act(() => {
+		useImportQueue.getState().clear();
+		useNewNetwork
+			.getState()
+			.open("import", "vn", { replaces: "imp-old", name: "old" });
+	});
+	await screen.findByRole("dialog", { name: "New network" });
+
+	// Act
+	await userEvent.upload(fileInput(), [ncFile("c.nc"), ncFile("d.nc")]);
+
+	// Assert
+	expect(
+		await screen.findByText("A network is already being created."),
+	).toBeVisible();
+	release();
+});
+
+test("a list kept across a close goes back to its project, and counts the names it sent as taken", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent: string[] = [];
+	server.use(
+		http.post(
+			"*/projects/:project/networks\\:import",
+			async ({ request, params }) => {
+				const name = new URL(request.url).searchParams.get("name") ?? "";
+				await held;
+				sent.push(`${String(params.project)}/${name}`);
+				return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+					status: 202,
+				});
+			},
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "a.nc") as File,
+		new NodeFile(["netcdf, larger"], "a.nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+	]);
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+	await userEvent.click(await screen.findByRole("option", { name: "gb" }));
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 3" });
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+	await userEvent.keyboard("{Escape}");
+	release();
+	await waitFor(() => expect(sent).toEqual(["gb/a"]));
+	await waitFor(() => expect(useImportQueue.getState().sending).toBe(false));
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to create a network" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import a file…" }),
+	);
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			reopened.getByRole("combobox", { name: "Project" }),
+		).toHaveTextContent("gb"),
+	);
+	expect(rowOf(reopened, "a.nc").getByText("a 2")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		reopened.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	expect(sent).toEqual(["gb/a", "gb/a 2", "gb/b"]);
+});
+
+test("a Stop during a 409 retry still sends the file under the next free name, and Stop says it is stopping", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent: string[] = [];
+	server.use(
+		http.post("*/projects/:project/networks\\:import", async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			sent.push(name);
+			if (name === "a")
+				return problem(409, "network-exists", "That name is taken.");
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "a.nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+	]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+
+	// Assert
+	expect(
+		dialog.getByRole("button", { name: "Stopping after this file" }),
+	).toBeDisabled();
+
+	// Act
+	release();
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Stopped. 1 file is importing in the tray. The 1 below was not sent.",
+	);
+	expect(sent).toEqual(["a", "a 2"]);
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("a Stop after a refusal names both the files not sent and the refused one", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.post("*/projects/:project/networks\\:import", async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			if (name === "a")
+				return problem(
+					503,
+					"storage-unavailable",
+					"The server cannot write to its storage. Try again shortly.",
+				);
+			await held;
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 2 of 3" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+	release();
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Stopped. 1 file is importing in the tray. The 1 below was not sent.",
+	);
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"The server did not take the 1 below. Import sends it again.",
+	);
+	expect(dialog.getByRole("alert")).not.toHaveTextContent("importing");
+});
+
+test("a file in flight when Import as lets the list go is toasted if it is refused", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.post("*/projects/:project/networks\\:import", async () => {
+			await held;
+			return problem(
+				503,
+				"storage-unavailable",
+				"The server cannot write to its storage. Try again shortly.",
+			);
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc"].map((name) => new NodeFile(["netcdf"], name) as File),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	act(() => {
+		useImportQueue.getState().clear();
+		useNewNetwork
+			.getState()
+			.open("import", "vn", { replaces: "imp-old", name: "old" });
+	});
+	release();
+
+	// Assert
+	expect(await screen.findByText("Couldn't import a.nc")).toBeVisible();
+	expect(
+		screen.getByText(
+			"The server cannot write to its storage. Try again shortly.",
+		),
+	).toBeVisible();
+});
+
+test("a file whose stem ends in a space is sent under the trimmed stem", async () => {
+	// Arrange
+	const { sent } = acceptUploads();
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "grid .nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+	]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual(["grid", "b"]));
+});
+
+test("a 409 retry in a resumed list skips the names its earlier send took", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent: string[] = [];
+	server.use(
+		http.post("*/projects/:project/networks\\:import", async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			// A name sent earlier is still importing, so the listing does not hold it yet.
+			const taken = name === "b" || sent.includes(name);
+			sent.push(name);
+			if (taken) return problem(409, "network-exists", "That name is taken.");
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "b 2.nc") as File,
+		new NodeFile(["netcdf"], "c.nc") as File,
+	]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+	release();
+	await dialog.findByRole("status");
+	await userEvent.upload(fileInput(), [
+		new NodeFile(["netcdf"], "b.nc") as File,
+	]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent).toEqual(["b 2", "c", "b", "b 3"]));
+});
+
+test("a kept list's project gives way to the project the dialog opens on", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "a.nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+	]);
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+	await userEvent.click(await screen.findByRole("option", { name: "gb" }));
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+	await userEvent.keyboard("{Escape}");
+	release();
+	await waitFor(() => expect(useImportQueue.getState().sending).toBe(false));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+
+	// Act
+	act(() => useNewNetwork.getState().open("import", "vn"));
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await waitFor(() =>
+		expect(
+			reopened.getByRole("combobox", { name: "Project" }),
+		).toHaveTextContent("vn"),
+	);
+	expect(rowOf(reopened, "b.nc").getByText(/Not sent/)).toBeVisible();
+});
+
+test("a queue reopened mid-send closes the dialog when every file is accepted", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "a.nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+	]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to create a network" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import a file…" }),
+	);
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await reopened.findByRole("button", { name: "Sending 1 of 2" });
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	expect(useImportTray.getState().entries).toHaveLength(2);
+});
+
+test("a retry that lets a sending list go names the files it never sent", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "a.nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+		new NodeFile(["netcdf"], "c.nc") as File,
+	]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 3" });
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	act(() => useImportQueue.getState().clear());
+	release();
+
+	// Assert
+	expect(await screen.findByText("2 files were not sent.")).toBeVisible();
+	expect(screen.getByText("b.nc, c.nc")).toBeVisible();
+});
+
+test("a retry that lets a stopped list go names the files it never sent", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "a.nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+	]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+	release();
+	await dialog.findByRole("status");
+
+	// Act
+	act(() => useImportQueue.getState().clear());
+
+	// Assert
+	expect(await screen.findByText("1 file was not sent.")).toBeVisible();
+	expect(screen.getByText("b.nc")).toBeVisible();
 });

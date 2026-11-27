@@ -65,7 +65,10 @@ import {
 	restsOn,
 	seriesPart,
 } from "@/features/drafts/record";
-import type { SeriesDraft } from "@/features/drafts/series-draft";
+import {
+	changedSeries,
+	type SeriesDraft,
+} from "@/features/drafts/series-draft";
 import {
 	clearSaved,
 	draftKey,
@@ -77,12 +80,14 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import {
 	type OpenedSave,
+	type SaveSent,
 	useSaveVersion,
 } from "@/features/drafts/use-save-version";
 import {
 	type BatchRefusal,
 	changeCount,
 	draftPatch,
+	invalidCellProblems,
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
@@ -174,6 +179,26 @@ function readsOf<T>(
 	};
 }
 
+// Only what a caller needs of a save, so a cleared draft is not kept alive.
+function sentOf(record: DraftRecord): SaveSent {
+	return {
+		baseVersion: record.baseVersion,
+		// A cascading delete takes the components that required it too.
+		moved: (componentPart(record)?.entries ?? []).flatMap((entry) =>
+			entry.op === "delete"
+				? [
+						{ type: entry.type, name: entry.name },
+						...(entry.cascade
+							? entry.referrers.map(({ type, name }) => ({ type, name }))
+							: []),
+					]
+				: entry.op === "update" && typeof entry.patch.name === "string"
+					? [{ type: entry.type, name: entry.name }]
+					: [],
+		),
+	};
+}
+
 export function SaveVersionDialog() {
 	const network = useSaveVersion((state) => state.network);
 	const [busy, setBusy] = useState(false);
@@ -251,13 +276,26 @@ export function SaveVersionDialog() {
 	);
 }
 
+// A field the draft holds as a series is filled, as the grid shows it.
 function emptyRequired(
 	creates: readonly CreateEntry[],
 	described: (type: string) => ComponentTypeDescription | undefined,
+	series: SeriesDraft | undefined,
 ): BatchRefusal[] {
+	const held = new Set(
+		changedSeries(series).flatMap((each) =>
+			each.removed
+				? []
+				: [JSON.stringify([each.type, each.component, each.attribute])],
+		),
+	);
 	return creates.flatMap((entry) =>
 		(described(entry.type)?.fields ?? [])
-			.filter((field) => requiredEmpty(field, entry.body))
+			.filter(
+				(field) =>
+					requiredEmpty(field, entry.body) &&
+					!held.has(JSON.stringify([entry.type, entry.name, field.name])),
+			)
 			.map((field) => ({
 				entry: { type: entry.type, name: entry.name },
 				field: field.name,
@@ -461,7 +499,11 @@ function SaveVersionDialogBody({
 	const addedUndescribed = undescribed.filter((type) => createdTypes.has(type));
 	const networkUnread =
 		creates.length > 0 && network.data === undefined && network.isError;
-	const empty = emptyRequired(creates, (type) => descriptionOf.get(type));
+	const empty = emptyRequired(
+		creates,
+		(type) => descriptionOf.get(type),
+		series,
+	);
 	const tokens = useMemo(
 		() =>
 			new Map(
@@ -536,6 +578,8 @@ function SaveVersionDialogBody({
 	// Set once the save landed, so a solve that failed after it solves that version
 	// when tried again rather than saving a second time.
 	const saved = useRef<SavedVersion>(undefined);
+	// The draft the last save read and sent.
+	const sentRecord = useRef<DraftRecord>(undefined);
 	// Moved on by each save and by closing, so a type list that answers late links the
 	// refusals only of the save still shown.
 	const attempt = useRef(0);
@@ -664,9 +708,28 @@ function SaveVersionDialogBody({
 		});
 	};
 
-	const settle = () => {
+	// The network's version as the cache holds it now, not as the dialog last drew it.
+	const liveVersion = () =>
+		queryClient.getQueryData<Network>(getGetNetworkQueryKey(project, name))
+			?.version_id;
+	// `emptied` is the version a draft found empty at the save rests on: nothing to write.
+	const settle = (emptied?: string) => {
+		if (!sending.current) return undefined;
 		sending.current = false;
-		useSaveVersion.getState().setSaving(null);
+		useSaveVersion
+			.getState()
+			.settleSave(
+				draftKey(project, name),
+				saved.current?.saved === true ? saved.current.version : null,
+				{
+					...(saved.current?.saved === false
+						? { kept: saved.current.version }
+						: emptied !== undefined && { kept: emptied }),
+					...(sentRecord.current !== undefined && {
+						sent: sentOf(sentRecord.current),
+					}),
+				},
+			);
 		onBusyChange(false);
 		return undefined;
 	};
@@ -727,9 +790,13 @@ function SaveVersionDialogBody({
 			return settle();
 		}
 		const settled = readDraftRecord(project, name);
+		sentRecord.current = settled;
 		const life = draftLife(project, name);
 		if (settled === undefined) {
-			settle();
+			// Kept only where it is still the network's version; else no version is known.
+			settle(
+				record.baseVersion === liveVersion() ? record.baseVersion : undefined,
+			);
 			if (toSolve) return nothingToSave(record.baseVersion);
 			onDone();
 			return undefined;
@@ -744,7 +811,9 @@ function SaveVersionDialogBody({
 			parts.series === undefined &&
 			parts.constraints === undefined
 		) {
-			settle();
+			settle(
+				settled.baseVersion === liveVersion() ? settled.baseVersion : undefined,
+			);
 			if (toSolve) return nothingToSave(settled.baseVersion);
 			onDone();
 			return undefined;
@@ -759,7 +828,7 @@ function SaveVersionDialogBody({
 			);
 		if (
 			settledCreates.some((entry) => described(entry.type) === undefined) ||
-			emptyRequired(settledCreates, described).length > 0
+			emptyRequired(settledCreates, described, parts.series).length > 0
 		)
 			return settle();
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
@@ -1027,6 +1096,7 @@ function SaveVersionDialogBody({
 		outcome.draft === draft &&
 		outcome.series === series &&
 		outcome.constraints === constraints;
+	const invalid = invalidCellProblems(record, network.data?.timesteps ?? []);
 	const blank = title.trim() === "";
 	const untitled = blank && record !== undefined && landed === undefined;
 	const cannotSave =
@@ -1042,7 +1112,8 @@ function SaveVersionDialogBody({
 				unread.length > 0 ||
 				typeListUnread ||
 				empty.length > 0 ||
-				gone.length > 0));
+				gone.length > 0 ||
+				invalid.length > 0));
 	const next = current.data?.version_number;
 
 	const fields = (
@@ -1183,6 +1254,18 @@ function SaveVersionDialogBody({
 						busy={busy}
 						onGoTo={goTo}
 					/>
+				</div>
+			)}
+			{landed === undefined && invalid.length > 0 && (
+				<div className="flex flex-col gap-2">
+					<p className="text-destructive text-sm">
+						{t`Fix the series cells that are not numbers to save.`}
+					</p>
+					<ul className="flex flex-col gap-1 text-sm">
+						{invalid.map(({ key, message }) => (
+							<li key={key}>{message}</li>
+						))}
+					</ul>
 				</div>
 			)}
 			{outcome?.kind === "refused" && (

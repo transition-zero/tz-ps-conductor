@@ -43,6 +43,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
+import { isActivityRead } from "@/test/activity";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import { queryObserversNotified } from "@/test/query";
 import {
@@ -120,8 +121,8 @@ beforeEach(() => {
 			total: projects.length,
 		})),
 		getListAllNetworksMockHandler(empty),
-		getListRunsMockHandler(() => {
-			runRequests += 1;
+		getListRunsMockHandler(({ request }) => {
+			if (!isActivityRead(request)) runRequests += 1;
 			return { ...empty, limit: 1 };
 		}),
 		getListFrameworksMockHandler({
@@ -491,7 +492,8 @@ test("Quick look over a row whose network is solving reads its newest run as the
 			weightings: { objective: [1, 1] },
 		}),
 		getListRunsMockHandler(({ request }) => {
-			limits.push(new URL(request.url).searchParams.get("limit"));
+			if (!isActivityRead(request))
+				limits.push(new URL(request.url).searchParams.get("limit"));
 			return { ...empty, limit: 1 };
 		}),
 	);
@@ -1387,13 +1389,17 @@ function anImport(overrides: Partial<NetworkImport>): NetworkImport {
 		name: "scigrid-de",
 		framework: "pypsa",
 		file_name: "scigrid-de.nc",
+		format: "pypsa-netcdf",
+		submitted_at: "2026-11-25T09:00:00Z",
 		status: "queued",
 		phase: null,
 		started_at: null,
 		finished_at: null,
 		error: null,
 		failure_reason: null,
+		load_failure_reason: null,
 		network: null,
+		problems: [],
 		warnings: [],
 		dropped_warnings: 0,
 		...overrides,

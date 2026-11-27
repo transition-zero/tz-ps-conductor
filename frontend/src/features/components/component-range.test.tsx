@@ -3443,3 +3443,28 @@ test("Delete on a large type lists the first eight cells it left out, and counts
 	expect(within(shown).getAllByRole("listitem")).toHaveLength(9);
 	expect(within(shown).getByText("and 4 more")).toBeVisible();
 });
+
+test("an open range menu writes nothing once the grid stops taking edits", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await user.click(cell("Z2 wind", "carrier"));
+	const menu = await rightClick("Z2 wind", "carrier");
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+		currentVersion: "v8",
+	});
+	await act(() => queryClient.invalidateQueries());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+	// Act
+	await user.click(menu.getByRole("menuitem", { name: /^Clear/ }));
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+});

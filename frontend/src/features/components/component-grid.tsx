@@ -1,6 +1,6 @@
 import type { I18n } from "@lingui/core";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Link } from "@tanstack/react-router";
 import type {
 	ComponentBody,
 	FieldDescription,
@@ -16,6 +16,7 @@ import {
 	useState,
 } from "react";
 import {
+	type CellRange,
 	DataGrid,
 	type DataGridCellProps,
 	type DataGridColumn,
@@ -40,6 +41,7 @@ import {
 	useRangeWrites,
 } from "@/features/components/use-range-writes";
 import {
+	canStartSeries,
 	deletedMessage,
 	hasNoValue,
 	isSet,
@@ -48,6 +50,7 @@ import {
 	type OutputValues,
 	requiredEmpty,
 	requiredMessage,
+	seriesLabel,
 	stepsOf,
 	type TypeSeries,
 	tickId,
@@ -60,9 +63,15 @@ import {
 } from "@/features/drafts/utils";
 import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
+import {
+	type SeriesCardContext,
+	SeriesHoverCard,
+} from "@/features/series/series-hover-card";
+import type { seriesPageLink } from "@/features/shell/tab-links";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
-import { Undo2Icon } from "@/ui/icons";
+import { Badge } from "@/ui/badge";
+import { ChartLineIcon, PlusIcon, Undo2Icon } from "@/ui/icons";
 
 export interface ComponentGridProps
 	extends Pick<
@@ -79,6 +88,8 @@ export interface ComponentGridProps
 	visible: ReadonlySet<string>;
 	rows: DraftRow[];
 	series: TypeSeries;
+	// The series of `series` that only the draft holds, drawn as draft edits.
+	draftSeries?: TypeSeries;
 	outputs?: OutputValues;
 	quickFilter?: string;
 	rowFilter?: (row: DraftRow) => boolean;
@@ -113,6 +124,17 @@ export interface ComponentGridProps
 	// The `beside` columns as read-only outputs, which a write over a range skips.
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
+	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// Previews a series' chip on hover and focus.
+	seriesCard?: SeriesCardContext;
+	// Offers "Add series" on an empty cell of a field that takes one.
+	onAddSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// Whether a series cell's chip opens it; false keeps the chip as text.
+	opensSeries?: (row: DraftRow, field: FieldDescription) => boolean;
+	// The series open in the side panel, whose chip is drawn open.
+	openedSeries?: { row: string; field: string };
+	// Where a header's series badge leads: the attribute's series page.
+	seriesLink?: (attribute: string) => ReturnType<typeof seriesPageLink>;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -230,6 +252,90 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 	);
 }
 
+// Read by each cell, as `DeletedReferenceContext` is, so a draft change reaches it.
+const SeriesOpenedContext = createContext<
+	{ row: string; field: string } | undefined
+>(undefined);
+
+const SeriesOpensContext = createContext<
+	((row: DraftRow, field: FieldDescription) => boolean) | undefined
+>(undefined);
+
+const SeriesCardSource = createContext<SeriesCardContext | undefined>(
+	undefined,
+);
+
+const chipLook = (draft: boolean) =>
+	cn(
+		"inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border px-2 text-xs",
+		draft
+			? "border-warning bg-warning/10 text-warning-text"
+			: "border-border-strong bg-card text-foreground-secondary",
+	);
+
+function SeriesChipFace({ text, draft }: { text: string; draft: boolean }) {
+	return (
+		<span className={chipLook(draft)}>
+			<ChartLineIcon className="size-3.5 shrink-0" />
+			<span className="truncate">{text}</span>
+		</span>
+	);
+}
+
+function SeriesChip({
+	row,
+	field,
+	text,
+	draft,
+	onOpen,
+	savedSteps,
+}: {
+	row: DraftRow;
+	field: FieldDescription;
+	text: string;
+	draft: boolean;
+	onOpen: () => void;
+	savedSteps: number | undefined;
+}) {
+	const card = use(SeriesCardSource);
+	const opens = use(SeriesOpensContext);
+	const opened = use(SeriesOpenedContext);
+	if (opens !== undefined && !opens(row, field))
+		return <SeriesChipFace text={text} draft={draft} />;
+	const open = opened?.row === row.key && opened.field === field.name;
+	const chip = (
+		<button
+			type="button"
+			aria-expanded={open}
+			onClick={(event) => {
+				event.stopPropagation();
+				onOpen();
+			}}
+			className={cn(
+				chipLook(draft),
+				"outline-none focus-visible:ring-2 focus-visible:ring-ring",
+				draft ? "hover:bg-warning/20" : "hover:bg-accent hover:text-foreground",
+				open && "bg-accent text-foreground",
+			)}
+		>
+			<ChartLineIcon className="size-3.5 shrink-0" />
+			<span className="truncate">{text}</span>
+		</button>
+	);
+	return card === undefined ? (
+		chip
+	) : (
+		<SeriesHoverCard
+			context={card}
+			field={field}
+			row={row}
+			savedSteps={savedSteps}
+		>
+			{chip}
+		</SeriesHoverCard>
+	);
+}
+
 const NO_OUTPUTS: OutputValues = {};
 
 // Room for a name of about 12 characters beside a note such as "Not applied" and the row
@@ -245,6 +351,13 @@ const sameKeys = (a: readonly string[], b: readonly string[]) =>
 	a.length === b.length && a.every((key, at) => key === b[at]);
 
 const NO_SERIES: TypeSeries = {};
+
+// A row the draft changes has no results of its own.
+const seriesShownOn = (
+	series: TypeSeries,
+	field: FieldDescription,
+	row: DraftRow,
+) => (field.is_output && row.status !== undefined ? NO_SERIES : series);
 
 type Words = {
 	series: (steps: number) => string;
@@ -285,7 +398,8 @@ function exportValue(
 	series: TypeSeries,
 ) {
 	const steps = stepsOf(series, field.name, key);
-	if (steps !== undefined) return `series · ${steps}`;
+	if (steps !== undefined)
+		return `series · ${Number.isNaN(steps) ? "?" : steps}`;
 	const value = row[field.name];
 	if (
 		typeof value === "string" ||
@@ -307,16 +421,25 @@ const headerOf = (field: FieldDescription) =>
 
 // About 7px a character of the header's 12.5px type, plus padding, the filter button
 // and the ⓘ; a series label needs 190.
-function columnWidth(field: FieldDescription, series: TypeSeries): number {
+function columnWidth(
+	field: FieldDescription,
+	series: TypeSeries,
+	counted: boolean,
+): number {
 	return Math.max(
-		headerWidth(field),
+		headerWidth(field, counted),
 		Object.hasOwn(series, field.name) ? 190 : 136,
 	);
 }
 
 // Fitting a column to its content measures the cells, as the header renders after it.
-function headerWidth(field: FieldDescription): number {
-	return headerOf(field).length * 7.5 + 72 + (hasFieldHelp(field) ? 30 : 0);
+function headerWidth(field: FieldDescription, counted = false): number {
+	return (
+		headerOf(field).length * 7.5 +
+		72 +
+		(hasFieldHelp(field) ? 30 : 0) +
+		(counted ? 80 : 0)
+	);
 }
 
 function DraftedCell({
@@ -325,6 +448,7 @@ function DraftedCell({
 	label,
 	numeric,
 	saved,
+	revertible = true,
 	children,
 }: {
 	row: DraftRow;
@@ -332,6 +456,8 @@ function DraftedCell({
 	label: string;
 	numeric: boolean;
 	saved: string;
+	// Revert takes back component edits only.
+	revertible?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -347,6 +473,7 @@ function DraftedCell({
 		>
 			<DraftMark label={t`Edited in your draft`} />
 			{editing !== undefined &&
+				revertible &&
 				(field !== "name" || editing.rename !== undefined) &&
 				editing.revertible(row, field) && (
 					<button
@@ -439,6 +566,7 @@ export function ComponentGrid({
 	visible,
 	rows,
 	series,
+	draftSeries = NO_SERIES,
 	outputs = NO_OUTPUTS,
 	quickFilter,
 	rowFilter,
@@ -462,6 +590,12 @@ export function ComponentGrid({
 	beside,
 	besideFields,
 	nameNote,
+	onOpenSeries,
+	seriesCard,
+	onAddSeries,
+	opensSeries: chipOpens,
+	openedSeries,
+	seriesLink,
 	rowClasses,
 	ref,
 	...grid
@@ -589,18 +723,82 @@ export function ComponentGrid({
 					}
 				: undefined;
 	}, [onEditRow, onDuplicateRow, onDeleteRows, onRestoreRow]);
+	const openSeries = useRef(onOpenSeries);
+	useLayoutEffect(() => {
+		openSeries.current = onOpenSeries;
+	}, [onOpenSeries]);
+	const addSeries = useRef(onAddSeries);
+	useLayoutEffect(() => {
+		addSeries.current = onAddSeries;
+	}, [onAddSeries]);
+	const menuItems = useMemo(() => {
+		const range = writes?.menuItems;
+		if (range === undefined) return undefined;
+		return (cells: CellRange) => {
+			const groups = range(cells);
+			const [rowId] = cells.rowIds;
+			const [colId] = cells.colIds;
+			const row = rows.find((each) => each.key === rowId);
+			const field = fields.find((each) => each.name === colId);
+			if (
+				onAddSeries === undefined ||
+				cells.rowIds.length !== 1 ||
+				cells.colIds.length !== 1 ||
+				row === undefined ||
+				field === undefined ||
+				stepsOf(series, field.name, row.key) !== undefined ||
+				!canStartSeries(field, row)
+			)
+				return groups;
+			return [
+				...groups,
+				[
+					{
+						label: t`Add series`,
+						onSelect: () => addSeries.current?.(row, field),
+					},
+				],
+			];
+		};
+	}, [writes, rows, fields, series, onAddSeries, t]);
+	const opensSeries = onOpenSeries !== undefined;
+	const addsSeries = onAddSeries !== undefined;
 	const noted = useMemo(
 		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
 		[rows, nameNote],
 	);
+	// Each field's series on a live row whose chip opens, as the header counts them.
+	const countedNow = useMemo(() => {
+		const counts = new Map<string, number>();
+		for (const field of fields) {
+			let count = 0;
+			for (const row of rows) {
+				if (
+					row.status !== "deleted" &&
+					stepsOf(seriesShownOn(series, field, row), field.name, row.key) !==
+						undefined &&
+					chipOpens?.(row, field) !== false
+				)
+					count += 1;
+			}
+			if (count > 0) counts.set(field.name, count);
+		}
+		return counts;
+	}, [fields, rows, series, chipOpens]);
+	// Kept while the counts are the same, so a new rows array does not rebuild the columns.
+	const [seriesCounts, setSeriesCounts] = useState(countedNow);
+	if (
+		countedNow !== seriesCounts &&
+		(countedNow.size !== seriesCounts.size ||
+			[...countedNow].some(([name, count]) => seriesCounts.get(name) !== count))
+	)
+		setSeriesCounts(countedNow);
 	const columns = useMemo(() => {
 		const words: Words = {
-			series: (steps) =>
-				plural(steps, { one: "Series · # step", other: "Series · # steps" }),
+			series: seriesLabel,
 		};
-		// A row the draft changes has no results of its own.
 		const seriesOf = (field: FieldDescription, row: DraftRow) =>
-			field.is_output && row.status !== undefined ? NO_SERIES : series;
+			seriesShownOn(series, field, row);
 		const shown = (field: FieldDescription, row: DraftRow | undefined) =>
 			row === undefined
 				? ({ kind: "none" } as const)
@@ -608,31 +806,74 @@ export function ComponentGrid({
 		// A row the draft adds shows a dash, not the default, in a required field it
 		// leaves empty.
 		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
-			row?.status === "created" && requiredEmpty(field, row.body);
-		const savedText = (field: FieldDescription, row: DraftRow) => {
+			row?.status === "created" &&
+			requiredEmpty(field, row.body) &&
+			stepsOf(series, field.name, row.key) === undefined;
+		// Under a series only the draft holds, the saved value is the static one.
+		const savedText = (
+			field: FieldDescription,
+			row: DraftRow,
+			seriesHeld: boolean,
+		) => {
 			const saved = row.saved?.[field.name];
-			const text = shownOrEmpty(
-				i18n,
-				isNumeric(field) ? unboundedAsNumber(saved) : saved,
-			);
+			const held = seriesHeld
+				? shownOf(field, row.saved ?? row.body, row.key, NO_SERIES, i18n, words)
+				: undefined;
+			const text =
+				held === undefined
+					? shownOrEmpty(
+							i18n,
+							isNumeric(field) ? unboundedAsNumber(saved) : saved,
+						)
+					: held.kind === "none"
+						? t`empty`
+						: held.text;
 			return t`Draft · saved value ${text}`;
 		};
+		// A created row is the draft's whole, and a deleted one shows no edit.
+		const draftHeld = (field: FieldDescription, row: DraftRow) =>
+			(row.status === undefined || row.status === "updated") &&
+			stepsOf(draftSeries, field.name, row.key) !== undefined;
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
+			const counted = seriesCounts.get(field.name) ?? 0;
 			const isBool = isTrueFalse(field);
 			return {
 				colId: field.name,
 				headerName: headerOf(field),
 				headerHint: field.display_name,
 				exportHeader: field.name,
-				...(hasFieldHelp(field) && {
+				...((hasFieldHelp(field) || counted > 0) && {
 					headerEnd: (
-						<FieldHelp
-							label={field.display_name}
-							attribute={isStatisticName(field.name) ? undefined : field.name}
-							unit={field.unit}
-							description={field.description}
-						/>
+						<span className="flex items-center gap-1.5">
+							{counted > 0 && (
+								<Badge
+									variant="outline"
+									{...(seriesLink && {
+										render: (
+											<Link
+												{...seriesLink(field.name)}
+												// A grid header sorts on a click that reaches it.
+												onClick={(event) => event.stopPropagation()}
+											/>
+										),
+									})}
+								>
+									<ChartLineIcon />
+									{t`${i18n.number(counted)} series`}
+								</Badge>
+							)}
+							{hasFieldHelp(field) && (
+								<FieldHelp
+									label={field.display_name}
+									attribute={
+										isStatisticName(field.name) ? undefined : field.name
+									}
+									unit={field.unit}
+									description={field.description}
+								/>
+							)}
+						</span>
 					),
 				}),
 				// Sort and the column filter take the number a numeric cell shows, and the
@@ -673,35 +914,87 @@ export function ComponentGrid({
 							</Refused>
 						);
 					const cell = shown(field, data);
+					const held = draftHeld(field, data);
+					// A chip sits at the start of its cell, as the boards draw it, a number at the end.
+					const numeric = isNumeric(field) && cell.kind !== "series";
 					const changed =
-						data.status !== "deleted" && data.changed.includes(field.name);
+						held ||
+						(data.status !== "deleted" && data.changed.includes(field.name));
 					const plain =
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
+						) : cell.kind === "series" ? (
+							<span data-slot="series-cell" className="flex w-full min-w-0">
+								{opensSeries ? (
+									<SeriesChip
+										row={data}
+										field={field}
+										text={cell.text}
+										draft={held}
+										onOpen={() => openSeries.current?.(data, field)}
+										savedSteps={
+											stepsOf(draftSeries, field.name, data.key) === undefined
+												? stepsOf(seriesOf(field, data), field.name, data.key)
+												: undefined
+										}
+									/>
+								) : (
+									<SeriesChipFace text={cell.text} draft={held} />
+								)}
+							</span>
 						) : (
 							<span
 								className={cn(
 									"min-w-0 truncate",
-									cell.kind === "series" && "text-foreground-secondary",
 									cell.kind === "default" && "text-foreground-faint italic",
 								)}
 							>
 								{cell.text}
 							</span>
 						);
+					const startable =
+						addsSeries && cell.kind !== "series" && canStartSeries(field, data);
 					const value = (
 						<Refused
 							refusals={refusals}
 							row={data.key}
 							field={field.name}
-							numeric={isNumeric(field)}
+							numeric={numeric}
 						>
 							<Gone
 								field={field}
 								row={data}
 								titled={refusalAt(refusals, data.key, field.name) === undefined}
 							>
-								{plain}
+								{startable ? (
+									<span
+										className={cn(
+											"flex w-full min-w-0 items-center gap-2",
+											numeric && "justify-end",
+										)}
+									>
+										{!numeric && plain}
+										<button
+											type="button"
+											tabIndex={-1}
+											aria-label={t`Add series for ${field.name} of ${data.body.name}`}
+											onClick={(event) => {
+												event.stopPropagation();
+												addSeries.current?.(data, field);
+											}}
+											className={cn(
+												"hidden h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring [.ag-cell-focus_&]:inline-flex [.ag-cell:hover_&]:inline-flex",
+												!numeric && "ms-auto",
+											)}
+										>
+											<PlusIcon className="size-3" />
+											{t`Add series`}
+										</button>
+										{numeric && plain}
+									</span>
+								) : (
+									plain
+								)}
 							</Gone>
 						</Refused>
 					);
@@ -710,8 +1003,9 @@ export function ComponentGrid({
 							row={data}
 							field={field.name}
 							label={field.display_name}
-							numeric={isNumeric(field)}
-							saved={savedText(field, data)}
+							numeric={numeric}
+							saved={savedText(field, data, held)}
+							revertible={!held}
 						>
 							{value}
 						</DraftedCell>
@@ -726,8 +1020,8 @@ export function ComponentGrid({
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(field, series),
-				minWidth: headerWidth(field),
+				initialWidth: columnWidth(field, series, counted > 0),
+				minWidth: headerWidth(field, counted > 0),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
 					editable: (row: DraftRow) =>
@@ -820,6 +1114,7 @@ export function ComponentGrid({
 		shownFields,
 		visible,
 		series,
+		draftSeries,
 		labels,
 		identity,
 		t,
@@ -830,43 +1125,53 @@ export function ComponentGrid({
 		beside,
 		nameNote,
 		noted,
+		seriesCounts,
+		opensSeries,
+		addsSeries,
+		seriesLink,
 	]);
 
 	return (
 		<DeletedReferenceContext value={deletedReference}>
-			<EditScopeContext value={editorScope}>
-				<SetCellsContext value={writes?.set}>
-					<DataGrid<DraftRow>
-						{...grid}
-						ref={ref}
-						aria-label={label}
-						look="sheet"
-						fitContent
-						framed={false}
-						columns={columns}
-						rows={shownRows}
-						rowId={rowId}
-						rowClasses={shownClasses}
-						uncounted={isDeleted}
-						quickFilter={quickFilter}
-						rowFilter={rowFilter}
-						onShownChange={onShownChange}
-						noRows={noRows}
-						focusCell={focusCell}
-						onSelectionChange={onSelectionChange}
-						onShownSelectionChange={onShownSelectionChange}
-						selected={onSelectionChange && tickedKeys}
-						cellRange
-						onCellRangeClear={writes?.clear}
-						onCellRangeFillDown={writes?.fillDown}
-						onCellRangeSpace={writes?.space}
-						onPaste={writes?.paste}
-						menuItems={writes?.menuItems}
-						onFocusCellUsed={onFocusCellUsed}
-					/>
-				</SetCellsContext>
-				{writes?.dialog}
-			</EditScopeContext>
+			<SeriesCardSource value={seriesCard}>
+				<SeriesOpensContext value={chipOpens}>
+					<SeriesOpenedContext value={openedSeries}>
+						<EditScopeContext value={editorScope}>
+							<SetCellsContext value={writes?.set}>
+								<DataGrid<DraftRow>
+									{...grid}
+									ref={ref}
+									aria-label={label}
+									look="sheet"
+									fitContent
+									framed={false}
+									columns={columns}
+									rows={shownRows}
+									rowId={rowId}
+									rowClasses={shownClasses}
+									uncounted={isDeleted}
+									quickFilter={quickFilter}
+									rowFilter={rowFilter}
+									onShownChange={onShownChange}
+									noRows={noRows}
+									focusCell={focusCell}
+									onSelectionChange={onSelectionChange}
+									onShownSelectionChange={onShownSelectionChange}
+									selected={onSelectionChange && tickedKeys}
+									cellRange
+									onCellRangeClear={writes?.clear}
+									onCellRangeFillDown={writes?.fillDown}
+									onCellRangeSpace={writes?.space}
+									onPaste={writes?.paste}
+									menuItems={menuItems}
+									onFocusCellUsed={onFocusCellUsed}
+								/>
+							</SetCellsContext>
+							{writes?.dialog}
+						</EditScopeContext>
+					</SeriesOpenedContext>
+				</SeriesOpensContext>
+			</SeriesCardSource>
 		</DeletedReferenceContext>
 	);
 }

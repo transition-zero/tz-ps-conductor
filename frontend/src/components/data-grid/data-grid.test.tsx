@@ -2387,6 +2387,113 @@ test("a paste that wrote nothing leaves no selection for a later model update to
 	expect(undo).toHaveFocus();
 });
 
+function renderTakePaste(takePaste: (text: string) => boolean) {
+	const onPaste = vi.fn(() => ({ cells: [], wrote: false }));
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onPaste={onPaste}
+			takePaste={takePaste}
+		/>,
+	);
+	return onPaste;
+}
+
+test("a paste on one cell the page takes whole lays out no cells", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const takePaste = vi.fn(() => true);
+	const onPaste = renderTakePaste(takePaste);
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+
+	// Act
+	await user.paste("time,G1\n2019-01-01 00:00,1");
+
+	// Assert
+	expect(takePaste).toHaveBeenCalledWith("time,G1\n2019-01-01 00:00,1");
+	expect(onPaste).not.toHaveBeenCalled();
+});
+
+test("a paste the page declines is laid out over the cells as usual", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const takePaste = vi.fn(() => false);
+	const onPaste = renderTakePaste(takePaste);
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+
+	// Act
+	await user.paste("520");
+
+	// Assert
+	expect(takePaste).toHaveBeenCalledWith("520");
+	expect(onPaste).toHaveBeenCalledTimes(1);
+});
+
+test("a paste over a block of cells is not offered to the page", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const takePaste = vi.fn(() => true);
+	const onPaste = renderTakePaste(takePaste);
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	);
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(true));
+
+	// Act
+	await user.paste("520");
+
+	// Assert
+	expect(takePaste).not.toHaveBeenCalled();
+	expect(onPaste).toHaveBeenCalledTimes(1);
+});
+
+test("a menu Paste offers the page as it stands when the clipboard answers", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	let answer = (_text: string) => {};
+	vi.spyOn(navigator.clipboard, "readText").mockReturnValue(
+		new Promise<string>((resolve) => {
+			answer = resolve;
+		}),
+	);
+	const opened = vi.fn(() => true);
+	const now = vi.fn(() => true);
+	const grid = (takePaste: (text: string) => boolean) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onPaste={() => ({ cells: [], wrote: false })}
+			takePaste={takePaste}
+		/>
+	);
+	const { rerender } = render(grid(opened));
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: await screen.findByTestId(gridTestId.cell("p1", "capacity")),
+	});
+	await user.click(await screen.findByRole("menuitem", { name: /^Paste/ }));
+	rerender(grid(now));
+
+	// Act
+	await act(async () => answer("520"));
+
+	// Assert
+	expect(now).toHaveBeenCalledWith("520");
+	expect(opened).not.toHaveBeenCalled();
+});
+
 const ABSENT_ROW = { rowId: "p3", colId: "name" };
 
 function FocusHost({ onFocusCellUsed }: { onFocusCellUsed: () => void }) {
@@ -2643,4 +2750,20 @@ test("scrollTo is not acknowledged until its row is there", async () => {
 
 	// Assert
 	expect(onScrolledTo).not.toHaveBeenCalled();
+});
+
+test("a cell still measures once the test environment's DOMRect is gone, as when a grid timer fires after teardown", () => {
+	// Arrange
+	const cell = document.createElement("div");
+	cell.className = "ag-cell";
+	vi.stubGlobal("DOMRect", undefined);
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+	});
+
+	// Act
+	const measured = cell.getBoundingClientRect();
+
+	// Assert
+	expect(measured.width).toBe(120);
 });

@@ -98,6 +98,125 @@ test("thousands of series edits to one attribute keep exactly those whose compon
 	expect(Object.keys(next?.values?.generators?.p_max_pu ?? {})).toEqual(KEPT);
 });
 
+test("a Re-apply keeps a series removal whose component the target holds, and drops one it does not", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G0: true, G1: true } } },
+	};
+
+	// Act
+	const next = applyRebase(record, planRebase(record, atV8("same")), new Map());
+
+	// Assert
+	expect(next).toEqual({
+		baseVersion: "v8",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G0: true } } },
+		seriesBaseAxis: axisFingerprint(["a", "b"]),
+	});
+});
+
+test("a Re-apply leaves out a series removal where the target holds a scalar, which the removal would unset", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G0: true, G2: true } } },
+	};
+	const atVersion = atV8("same");
+	const target: AtVersion = {
+		...atVersion,
+		components: new Map([
+			[
+				"generators",
+				KEPT.map(
+					(name) =>
+						({
+							component_type: "Generator",
+							name,
+							p_nom: 10,
+							...(name === "G0" ? { p_max_pu: 0.9 } : {}),
+						}) as ComponentBody,
+				),
+			],
+		]),
+	};
+
+	// Act
+	const rebase = planRebase(record, target);
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect(
+		rebase.series.find((item) => item.key.component === "G0"),
+	).toMatchObject({ outcome: "dropped", dropped: "scalar-at-target" });
+	expect(next?.seriesRemoved).toEqual({
+		generators: { p_max_pu: { G2: true } },
+	});
+});
+
+test("a Re-apply flags a series removal whose series the target changed, as it flags an edit there", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G0: true } } },
+	};
+	const atVersion = atV8("same");
+	const target: AtVersion = {
+		...atVersion,
+		series: {
+			axis: "same",
+			changed: new Map([
+				[
+					seriesId({
+						type: "generators",
+						attribute: "p_max_pu",
+						component: "G0",
+					}),
+					true,
+				],
+			]),
+		},
+	};
+
+	// Act
+	const rebase = planRebase(record, target);
+
+	// Assert
+	expect(rebase.series).toEqual([
+		expect.objectContaining({ outcome: "flagged", changed: "differs" }),
+	]);
+});
+
+test("a Re-apply keeps a series removal across a changed time axis, as a removal holds no timestep, flagged as uncompared", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G0: true } } },
+	};
+
+	// Act
+	const rebase = planRebase(record, atV8("changed"));
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect(rebase.series).toEqual([
+		expect.objectContaining({ outcome: "flagged", changed: "unknown" }),
+	]);
+	expect(next?.seriesRemoved).toEqual({
+		generators: { p_max_pu: { G0: true } },
+	});
+});
+
 test("a series edit to a component the target no longer holds is dropped as gone", () => {
 	// Act
 	const rebase = planRebase(RECORD, atV8("same"));

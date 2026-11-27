@@ -526,9 +526,13 @@ test("Re-apply carries the draft's series onto the new version", async () => {
 	});
 });
 
-// Re-applies the draft, checking the series edits it says it leaves out, before and in
-// the toast.
-async function reapply(leftOut: string | null, toast = "Re-applied on v4") {
+// Re-applies the draft, keeping each series `keep` names, and checks the series edits
+// it says it leaves out, before and in the toast.
+async function reapply(
+	leftOut: string | null,
+	toast = "Re-applied on v4",
+	keep: readonly string[] = [],
+) {
 	await open();
 	await userEvent.click(
 		within(await band()).getByRole("button", { name: "Re-apply on v4…" }),
@@ -536,6 +540,11 @@ async function reapply(leftOut: string | null, toast = "Re-applied on v4") {
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
 	);
+	for (const series of keep) {
+		await userEvent.click(
+			await dialog.findByRole("button", { name: `Keep ${series}` }),
+		);
+	}
 	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
 	await waitFor(() => expect(reapplyOn).toBeEnabled());
 	const note = dialog.getByRole("status", { name: "Left out" });
@@ -650,7 +659,7 @@ test("a series edit carried onto a version that changed the series saves the edi
 		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
 		seriesBaseAxis: axisFingerprint([A, B, C]),
 	});
-	await reapply(null);
+	await reapply(null, undefined, ["p_max_pu of Z2 wind"]);
 
 	// Act
 	await saveFromMenu("Save v5");
@@ -660,6 +669,205 @@ test("a series edit carried onto a version that changed the series saves the edi
 	expect(writes[0]).toEqual({
 		body: { generators: { p_max_pu: { "Z2 wind": [0.5, 0.6, 0.6] } } },
 		ifMatch: '"v8"',
+	});
+});
+
+async function openReapplyOnChangedSeries(
+	draft: object = {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+	},
+) {
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_max_pu", {
+					group: "operation",
+					default: 1,
+					series: "optional",
+					rank: 3,
+				}),
+			],
+		},
+	});
+	axes([A, B, C], [A, B, C]);
+	const held: Record<string, number[]> = {
+		v7: [1, 0.9, 0.8],
+		v8: [1, 0.6, 0.6],
+	};
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const version =
+				new URL(request.url).searchParams.get("version") ?? current;
+			return {
+				version_id: version,
+				timesteps: [A, B, C],
+				series: {
+					generators: { p_max_pu: { "Z2 wind": held[version] ?? [] } },
+				},
+			};
+		}),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		...draft,
+		seriesBaseAxis: axisFingerprint([A, B, C]),
+	});
+	await open();
+	await userEvent.click(
+		within(await band()).getByRole("button", { name: "Re-apply on v4…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+	);
+	const listed = await dialog.findByRole("list", {
+		name: "Series to re-apply",
+	});
+	const row = within(
+		within(listed).getByText("Z2 wind").closest("li") as HTMLElement,
+	);
+	return { dialog, row };
+}
+
+test("Re-apply offers Keep or Drop for a series the new version changed, and waits until one is chosen", async () => {
+	// Arrange
+	const { dialog, row } = await openReapplyOnChangedSeries();
+
+	// Assert
+	expect(row.getByText("p_max_pu · changed in v4")).toBeVisible();
+	expect(
+		row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }),
+	).toHaveAttribute("aria-pressed", "false");
+	expect(
+		row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }),
+	).toHaveAttribute("aria-pressed", "false");
+	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeDisabled();
+
+	// Act
+	await userEvent.click(
+		row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }),
+	);
+
+	// Assert
+	expect(
+		row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }),
+	).toHaveAttribute("aria-pressed", "true");
+	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeEnabled();
+
+	// Act
+	await userEvent.click(
+		row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }),
+	);
+
+	// Assert
+	expect(row.getByText("p_max_pu · dropped")).toBeVisible();
+	expect(
+		row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }),
+	).toHaveAttribute("aria-pressed", "true");
+	expect(
+		row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }),
+	).toHaveAttribute("aria-pressed", "false");
+	expect(dialog.getByRole("status", { name: "Left out" })).toHaveTextContent(
+		"1 series edit is left out: you dropped it.",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(await screen.findByText("Nothing is left to save.")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Re-apply offers Keep or Drop for a series the draft removes that a newer version changed, and says it is a removal", async () => {
+	// Arrange
+	const { dialog, row } = await openReapplyOnChangedSeries({
+		seriesRemoved: { generators: { p_max_pu: { "Z2 wind": true } } },
+	});
+
+	// Assert
+	expect(row.getByText("p_max_pu · removed · changed in v4")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }),
+	);
+
+	// Assert
+	expect(row.getByText("p_max_pu · removed · dropped")).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Nothing is left to save.")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Dropping a series removal in Re-apply drops the scalar value typed in its place, and leaves the draft's other edits", async () => {
+	// Arrange
+	const { dialog, row } = await openReapplyOnChangedSeries({
+		seriesRemoved: { generators: { p_max_pu: { "Z2 wind": true } } },
+		entries: [
+			update("Z2 wind", { p_max_pu: 0.5, p_nom: 1000 }, { p_nom: 900 }),
+		],
+	});
+
+	// Act
+	await userEvent.click(
+		row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	const record = (await stored()) as
+		| { entries?: { patch?: object }[] }
+		| undefined;
+	expect(record).toMatchObject({
+		baseVersion: "v8",
+		entries: [{ patch: { p_nom: 1000 } }],
+	});
+	expect(record?.entries?.[0]?.patch).not.toHaveProperty("p_max_pu");
+});
+
+test("Dropping a series removal says the scalar typed in its place goes with it, not that it is already so", async () => {
+	// Arrange
+	const { dialog, row } = await openReapplyOnChangedSeries({
+		seriesRemoved: { generators: { p_max_pu: { "Z2 wind": true } } },
+		entries: [update("Z2 wind", { p_max_pu: 0.5 }, {})],
+	});
+
+	// Act
+	await userEvent.click(
+		row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }),
+	);
+
+	// Assert
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("dropped with the series removal")).toBeVisible();
+	expect(changes.queryByText(/already so/)).toBeNull();
+});
+
+test("a series dropped in Re-apply is kept again by Keep", async () => {
+	// Arrange
+	const { dialog, row } = await openReapplyOnChangedSeries();
+	await userEvent.click(
+		row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }),
+	);
+
+	// Act
+	await userEvent.click(
+		row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toMatchObject({
+		baseVersion: "v8",
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
 	});
 });
 
@@ -805,16 +1013,23 @@ test("a base the server no longer holds, with no axis stored, leaves the series 
 });
 
 test.each([
-	["carries the series when every label matches", [A, C, D], null, SERIES],
+	[
+		"carries the series when every label matches",
+		[A, C, D],
+		null,
+		SERIES,
+		["p_nom of Z2 wind"],
+	],
 	[
 		"leaves the series out when a label in between differs",
 		[A, B, D],
 		"1 series edit is left out: the time axis changed.",
 		{},
+		[],
 	],
 ])(
 	"a base the server no longer holds is matched by the stored axis's every label: it %s",
-	async (_, kept, leftOut, series) => {
+	async (_, kept, leftOut, series, keep) => {
 		// Arrange
 		current = "v8";
 		axes(null, [A, C, D]);
@@ -826,7 +1041,7 @@ test.each([
 		});
 
 		// Act
-		await reapply(leftOut);
+		await reapply(leftOut, undefined, keep);
 
 		// Assert
 		expect(await stored()).toEqual(

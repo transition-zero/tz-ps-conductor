@@ -21,6 +21,7 @@ import { type DraftEntry, sameValue } from "@/features/drafts/draft";
 import {
 	DraftChangeList,
 	type DraftChangeListRow,
+	type DraftChangeListSeries,
 } from "@/features/drafts/draft-change-list";
 import { readRebase, rowsAt } from "@/features/drafts/read-rebase";
 import {
@@ -35,6 +36,7 @@ import {
 	danglingAfter,
 	entryId,
 	type FieldConflict,
+	keptSeriesFields,
 	leftOut,
 	needsChoice,
 	type Rebase,
@@ -239,6 +241,10 @@ function ReapplyDraftDialogBody({
 		setChoices(next);
 	};
 
+	const keptSeries =
+		rebase === undefined
+			? new Map<string, ReadonlySet<string>>()
+			: keptSeriesFields(rebase, choices);
 	const rows = (rebase?.items ?? []).map((item): DraftChangeListRow => {
 		const id = entryId(item.entry);
 		const choice = choices.get(id);
@@ -246,19 +252,30 @@ function ReapplyDraftDialogBody({
 		const suggestion = item.taken?.suggestion;
 		const now = chosen.get(id);
 		const deleted = taken.has(id);
+		const withRemoval =
+			now === undefined &&
+			item.entry.op === "update" &&
+			Object.keys(item.entry.patch).every((field) =>
+				keptSeries
+					.get(JSON.stringify([item.entry.type, item.entry.name]))
+					?.has(field),
+			);
 		const emptied =
 			now === undefined &&
 			item.outcome !== "dropped" &&
 			!needsChoice(item) &&
-			!deleted;
+			!deleted &&
+			!withRemoval;
 		return {
 			entry: now ?? item.entry,
 			id: `${item.entry.op}/${id}`,
 			detail: deleted
 				? [t`deleted with what it refers to`]
-				: emptied
-					? [t`already so in ${on}`]
-					: detail(item),
+				: withRemoval
+					? [t`dropped with the series removal`]
+					: emptied
+						? [t`already so in ${on}`]
+						: detail(item),
 			muted:
 				item.outcome === "dropped" || choice === "drop" || emptied || deleted,
 			action: needsChoice(item) && (
@@ -310,12 +327,64 @@ function ReapplyDraftDialogBody({
 					: [seriesId(item.key)],
 		),
 	);
-	const series =
+	const flagged = new Map(
+		(rebase === undefined ? [] : seriesAfter(rebase, choices)).flatMap(
+			(item) =>
+				item.outcome === "flagged" && item.dropped === undefined
+					? [[seriesId(item.key), item] as const]
+					: [],
+		),
+	);
+	const series: DraftChangeListSeries[] =
 		read === undefined || rebase === undefined
 			? []
-			: changedSeries(seriesPart(read.planned)).filter(
-					({ type, attribute, component }) =>
-						!leftOutSeries.has(seriesId({ type, attribute, component })),
+			: changedSeries(seriesPart(read.planned)).flatMap(
+					({ type, attribute, component }) => {
+						const id = seriesId({ type, attribute, component });
+						const item = flagged.get(id);
+						const dropping = choices.get(id) === "drop";
+						if (leftOutSeries.has(id) && !(dropping && item !== undefined))
+							return [];
+						if (item === undefined) return [{ type, attribute, component }];
+						const note = dropping
+							? t`dropped`
+							: item.changed === "differs"
+								? t`changed in ${on}`
+								: t`may have changed in ${on}`;
+						return [
+							{
+								type,
+								attribute,
+								component,
+								note: item.removed ? t`removed · ${note}` : note,
+								dropped: dropping,
+								action: (
+									<span className="flex shrink-0 gap-1">
+										<Toggle
+											size="xs"
+											className="border data-pressed:border-brand data-pressed:bg-brand/10 data-pressed:font-semibold"
+											aria-label={t`Keep ${attribute} of ${component}`}
+											pressed={choices.get(id) === "keep"}
+											disabled={applying}
+											onPressedChange={(pressed) => choose(id, "keep", pressed)}
+										>
+											{t`Keep`}
+										</Toggle>
+										<Toggle
+											size="xs"
+											className="border data-pressed:border-brand data-pressed:bg-brand/10 data-pressed:font-semibold"
+											aria-label={t`Drop ${attribute} of ${component}`}
+											pressed={dropping}
+											disabled={applying}
+											onPressedChange={(pressed) => choose(id, "drop", pressed)}
+										>
+											{t`Drop`}
+										</Toggle>
+									</span>
+								),
+							},
+						];
+					},
 				);
 
 	const clashes = (rebase?.items ?? [])
@@ -340,6 +409,11 @@ function ReapplyDraftDialogBody({
 		});
 
 	const leftOutWords: Record<SeriesLeftOut, (count: number) => string> = {
+		dropped: (count) =>
+			plural(count, {
+				one: "# series edit is left out: you dropped it.",
+				other: "# series edits are left out: you dropped them.",
+			}),
 		"axis-changed": (count) =>
 			plural(count, {
 				one: "# series edit is left out: the time axis changed.",
@@ -355,6 +429,12 @@ function ReapplyDraftDialogBody({
 			plural(count, {
 				one: "# series edit is left out: its component is gone.",
 				other: "# series edits are left out: their components are gone.",
+			}),
+		"scalar-at-target": (count) =>
+			plural(count, {
+				one: "# series removal is left out: that value is no longer a series.",
+				other:
+					"# series removals are left out: those values are no longer series.",
 			}),
 		"create-dropped": (count) =>
 			plural(count, {

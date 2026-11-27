@@ -1,7 +1,6 @@
 import axe from "axe-core";
 import { expect, test } from "vitest";
 import { ChartReadout } from "@/components/chart/readout";
-import { ChartStoreContext, createChartStore } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
 import { renderWithQuery as render, screen, within } from "@/test/render";
 
@@ -13,22 +12,17 @@ const ELEVEN: ChartEntry[] = Array.from({ length: 11 }, (_, index) => ({
 }));
 
 test("a readout capped at ten rows keeps its + N more line within its room", () => {
-	// Arrange
-	const store = createChartStore();
-	store.getState().hover(0);
-
 	// Act
 	// The card, ten rows and the + N more line take 274px.
 	render(
-		<ChartStoreContext value={store}>
-			<ChartReadout
-				entries={ELEVEN}
-				positions={{ kind: "groups", names: ["A"] }}
-				unit="MW"
-				total={false}
-				room={272}
-			/>
-		</ChartStoreContext>,
+		<ChartReadout
+			hovered={0}
+			entries={ELEVEN}
+			positions={{ kind: "groups", names: ["A"] }}
+			unit="MW"
+			total={false}
+			room={272}
+		/>,
 	);
 
 	// Assert
@@ -38,23 +32,18 @@ test("a readout capped at ten rows keeps its + N more line within its room", () 
 });
 
 test("a hovered readout has no accessibility violations", async () => {
-	// Arrange
-	const store = createChartStore();
-	store.getState().hover(0);
-
 	// Act
 	const { container } = render(
-		<ChartStoreContext value={store}>
-			<ChartReadout
-				entries={ELEVEN}
-				positions={{
-					kind: "time",
-					snapshots: [{ index: 0, label: "2011-01-01" }],
-				}}
-				unit="MW"
-				total
-			/>
-		</ChartStoreContext>,
+		<ChartReadout
+			hovered={0}
+			entries={ELEVEN}
+			positions={{
+				kind: "time",
+				snapshots: [{ index: 0, label: "2011-01-01" }],
+			}}
+			unit="MW"
+			total
+		/>,
 	);
 
 	// Assert

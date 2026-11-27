@@ -45,6 +45,11 @@ import {
 	sameValue,
 	savedNeeded,
 } from "@/features/drafts/draft";
+import {
+	changedSeries,
+	fallbackOf,
+	type SeriesDraft,
+} from "@/features/drafts/series-draft";
 import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -718,6 +723,12 @@ export function readOnlyNames(searchStr: string): string[] {
 	});
 }
 
+/** "Series · N steps", or "Series" where the count is not known (`NaN`). */
+export const seriesLabel = (steps: number) =>
+	Number.isNaN(steps)
+		? t`Series`
+		: plural(steps, { one: "Series · # step", other: "Series · # steps" });
+
 // Own properties only, so a component named `constructor` holds no series.
 export function stepsOf(
 	series: TypeSeries,
@@ -728,6 +739,74 @@ export function stepsOf(
 	return held !== undefined && Object.hasOwn(held, name)
 		? held[name]
 		: undefined;
+}
+
+/**
+ * The series of `type` the draft holds and `held` does not, a removal aside. One with
+ * whole values counts them; one of typed cells alone, the time axis the series part
+ * rests on, else `timesteps`, the network's at that version, else `NaN` while no count
+ * is known.
+ */
+export function draftOnlySeries(
+	held: TypeSeries,
+	draft: SeriesDraft | undefined,
+	type: string,
+	timesteps: number | undefined,
+): TypeSeries {
+	// A component may be named `__proto__`.
+	const found: Record<string, Record<string, number>> = Object.create(null);
+	for (const each of changedSeries(draft)) {
+		if (
+			each.type !== type ||
+			each.removed ||
+			stepsOf(held, each.attribute, each.component) !== undefined
+		)
+			continue;
+		const lengths =
+			found[each.attribute] ?? (Object.create(null) as Record<string, number>);
+		found[each.attribute] = lengths;
+		lengths[each.component] =
+			each.values?.length ?? draft?.baseAxis?.count ?? timesteps ?? Number.NaN;
+	}
+	return found;
+}
+
+/** `held` with each series of `added` it lacks. */
+export function withSeries(held: TypeSeries, added: TypeSeries): TypeSeries {
+	if (Object.keys(added).length === 0) return held;
+	const merged: Record<string, Record<string, number>> = Object.create(null);
+	for (const attribute of new Set([
+		...Object.keys(held),
+		...Object.keys(added),
+	])) {
+		merged[attribute] = Object.assign(
+			Object.create(null) as Record<string, number>,
+			added[attribute],
+			held[attribute],
+		);
+	}
+	return merged;
+}
+
+/** `series` less each series of `type` the draft removes, so the cell shows its value. */
+export function withoutRemoved(
+	series: TypeSeries,
+	draft: SeriesDraft | undefined,
+	type: string,
+): TypeSeries {
+	const gone = changedSeries(draft).filter(
+		(each) => each.type === type && each.removed,
+	);
+	if (gone.length === 0) return series;
+	const kept: Record<string, Record<string, number>> = Object.create(null);
+	for (const attribute of Object.keys(series)) {
+		kept[attribute] = Object.assign(
+			Object.create(null) as Record<string, number>,
+			series[attribute],
+		);
+	}
+	for (const each of gone) delete kept[each.attribute]?.[each.component];
+	return kept;
 }
 
 // `fields` as the contract lists the type's attributes, a family member after its base.
@@ -1583,3 +1662,14 @@ export function notWritten(skipped: readonly SkippedCells[]) {
 export const keptAs = (field: string, value: unknown): KeptEdit<DraftRow> => ({
 	landed: (row) => sameValue(row.body[field] ?? null, value),
 });
+
+/** Whether the cell is an empty one of a field that takes a series, with a static value to start it from. */
+export function canStartSeries(field: FieldDescription, row: DraftRow) {
+	return (
+		field.series_support !== "none" &&
+		!field.is_output &&
+		row.status !== "deleted" &&
+		!(row.status === "created" && requiredEmpty(field, row.body)) &&
+		fallbackOf(field, row.body[field.name]) !== undefined
+	);
+}

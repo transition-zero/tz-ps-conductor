@@ -259,3 +259,17 @@ test("a leading apostrophe that guards a formula is dropped from the label", () 
 	// Assert
 	expect(read).toEqual({ labels: ["=HYPERLINK(1)", "+1"], header: "timestep" });
 });
+
+test.each([
+	["a tab", "winter\tpeak;5\nsummer\tnight;6", "\t"],
+	["a pipe", "winter|peak;5\nsummer|night;6", "|"],
+])(
+	"%s file keeps its delimiter when a semicolon reading holds a value",
+	(_, text, delimiter) => {
+		// Act
+		const read = parseCsv(text);
+
+		// Assert
+		expect(read).toMatchObject({ delimiter });
+	},
+);

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { notFound, useBlocker } from "@tanstack/react-router";
+import { notFound, useBlocker, useNavigate } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -19,13 +19,18 @@ import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	carrierColours,
+	draftOnlySeries,
 	gridFields,
 	referenceFields,
 	type TypeSeries,
+	withSeries,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import { seriesPart } from "@/features/drafts/record";
+import { seriesAt, seriesPartAt } from "@/features/drafts/series-draft";
 import { readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { singular } from "@/features/drafts/utils";
 import {
 	type InspectorTarget,
@@ -33,6 +38,7 @@ import {
 } from "@/features/inspector/use-inspector";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeNoun, typeNounOne } from "@/features/networks/utils";
+import { seriesPageLink } from "@/features/shell/tab-links";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
 import { Drawer, DrawerContent } from "@/ui/drawer";
@@ -88,6 +94,7 @@ export function ComponentInspector() {
 
 function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const { t } = useLingui();
+	const navigate = useNavigate();
 	const title = useId();
 	const rows = useQuery({
 		...getListComponentsQueryOptions(target.project, target.name, target.type, {
@@ -119,9 +126,25 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		staleTime: "static",
 		placeholderData: keepPreviousData,
 	});
-	const held = series.data?.series[target.type] ?? NO_SERIES;
+	const saved = series.data?.series[target.type] ?? NO_SERIES;
 	const typeName = useTypeName(target.type, description.data?.component_type);
 	const setUnsaved = useInspector((state) => state.setUnsaved);
+	const record = useDraftRecord(
+		target.project,
+		target.name,
+		target.pinned === undefined,
+	);
+	// The draft's series count only on the version shown.
+	const part = seriesPartAt(
+		seriesPart(record),
+		series.data?.version_id ?? "",
+		undefined,
+	);
+	const held = useMemo(
+		() =>
+			withSeries(saved, draftOnlySeries(saved, part, target.type, undefined)),
+		[saved, part, target.type],
+	);
 	const draft = useDraft(
 		target.project,
 		target.name,
@@ -306,10 +329,24 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			upToDate &&
 			row.status !== "created" &&
 			row.status !== "deleted";
+		const removedBy = part?.removed;
+		const removed = new Set(
+			fields
+				.map((field) => field.name)
+				.filter(
+					(attribute) =>
+						seriesAt(removedBy, {
+							type: target.type,
+							attribute,
+							component: row.key,
+						}) !== undefined,
+				),
+		);
 		mode = {
 			kind: "view",
 			row,
 			notes,
+			removed,
 			...(row.body.name !== row.key && { savedAs: row.key }),
 			...(editable && { onEdit: () => setEditRow(row) }),
 		};
@@ -367,6 +404,15 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 						items ?? [],
 						references,
 					).find((each) => each.key === edited.key)
+				}
+				onOpenSeries={(edited, field) =>
+					void navigate(
+						seriesPageLink(target.project, target.name, null, target.type, {
+							attribute: field.name,
+							name: edited.body.name,
+							component: edited.body.name,
+						}),
+					)
 				}
 				onUnsavedChange={setUnsaved}
 				onDone={leave}
