@@ -580,6 +580,16 @@ function ImportSheet({
 				{ title: sent.title, description: sent.description },
 				{ headers: { "If-Match": `"${at}"` } },
 			);
+			// A write that changes nothing skips the If-Match check, so it can answer a
+			// newer version, which the mapping was not reviewed on.
+			if (!written.created && written.version_id !== at) {
+				setRefusal({ stale: true });
+				void invalidatePath(
+					queryClient,
+					getGetNetworkQueryKey(project, network)[0],
+				);
+				return;
+			}
 			// New or replaced as the version written over held them.
 			const heldAt =
 				at === version
@@ -625,7 +635,7 @@ function ImportSheet({
 			setGuarding(true);
 			return;
 		}
-		void send(sent, version);
+		void send(sent, sent.base);
 	};
 
 	const moved = t`The network moved to another version. Check the columns, then import again.`;

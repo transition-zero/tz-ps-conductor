@@ -752,6 +752,20 @@ test("Reload after a stale refusal matches the columns again on the new version,
 			limit: null,
 			offset: 0,
 		}),
+		getGetNetworkMockHandler(({ request }) =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: new URL(request.url).searchParams.get("version") ?? "v8",
+				status: "not_run",
+				timesteps: LABELS,
+				component_counts: COUNTS,
+				derived_values: [],
+				results_run_id: null,
+				constraints: [],
+			}),
+		),
 	);
 
 	// Act
@@ -1672,4 +1686,45 @@ test("the column list scrolls in the app's scroll area", async () => {
 			.getByRole("list", { name: "Columns" })
 			.closest('[data-slot="scroll-area"]'),
 	).not.toBeNull();
+});
+
+test("a retry after Save draft… writes on the version the save wrote, though the page still shows the older one", async () => {
+	// Arrange
+	const { user, save, dialog, patches } = await guardSaveDraft(undefined, () =>
+		problem(422, "/problems/validation-error", "p_max_pu of G2 is bad."),
+	);
+	await user.click(save.getByRole("button", { name: /^Save v/ }));
+	await dialog.findByText("p_max_pu of G2 is bad.");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Import 3 series" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(3));
+	expect(patches[2]?.ifMatch).toBe('"v8"');
+});
+
+test("an import the server finds already written at a newer version keeps the dialog open as stale", async () => {
+	// Arrange
+	server.use(
+		getUpdateNetworkSeriesMockHandler({
+			version_id: "v9",
+			version_number: 5,
+			title: "A version",
+			created_at: "2026-11-27T09:30:00Z",
+			created: false,
+			changed: [],
+			unchanged: [],
+		}),
+	);
+	const { user, dialog } = await choose();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Import 3 series" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("zonal changed since you opened it."),
+	).toBeVisible();
+	expect(screen.queryByText(/^Nothing changed/)).toBeNull();
 });
