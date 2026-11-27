@@ -1220,12 +1220,21 @@ export const createIdOf = (
 	name: string,
 ): string | undefined => createAt(record, type, name)?.id;
 
+// A create with no id, as `frontend/` may write: bound by its name, which must still
+// name a create with no id.
+export const NO_ID: unique symbol = Symbol("no id");
+
+// The create an edit is bound to: its id, NO_ID, null for a component the draft did not
+// create, or undefined to bind it at its first run.
+export type CreateBinding = string | null | typeof NO_ID | undefined;
+
 /**
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
  * each draft the edit is replayed over. `baseVersion` is the version the edit was made
  * on. Its first run binds it to the series' axis, and to the create of the component,
  * by id, where the draft creates it, or to `createId`, the create the edit began on;
- * a `createId` of null binds it to a component the draft did not create.
+ * a `createId` of null binds it to a component the draft did not create, and a create
+ * with no id is bound to a create with no id under its name.
  * A `conditional` edit is queued though it changes nothing in the draft this tab
  * holds, as it may change the stored one. A run over series resting on another
  * version or axis, over a draft that no longer holds that create, or over one that
@@ -1245,7 +1254,7 @@ export function updateSeries(
 		conditional = false,
 		reports = false,
 	}: {
-		createId?: string | null;
+		createId?: CreateBinding;
 		conditional?: boolean;
 		reports?: boolean;
 	} = {},
@@ -1284,7 +1293,7 @@ export function updateSeriesAt(
 		refuse,
 		axis,
 	}: {
-		createIds?: readonly (string | null | undefined)[];
+		createIds?: readonly CreateBinding[];
 		conditional?: boolean;
 		reports?: boolean;
 		refuse?: (series: SeriesDraft, ats: readonly SeriesAddress[]) => boolean;
@@ -1300,9 +1309,15 @@ export function updateSeriesAt(
 	const targetIn = (
 		record: DraftRecord | undefined,
 		address: SeriesAddress,
-		id: string | null | undefined,
+		id: CreateBinding,
 	) => {
 		if (id === undefined) return address;
+		if (id === NO_ID) {
+			const entry = createAt(record, address.type, address.component);
+			return entry !== undefined && entry.id === undefined
+				? address
+				: undefined;
+		}
 		if (id === null)
 			return createAt(record, address.type, address.component) === undefined
 				? address
@@ -1316,15 +1331,15 @@ export function updateSeriesAt(
 	const idsIn = (record: DraftRecord | undefined) =>
 		addresses.map((address, index) => {
 			const id = createIds?.[index];
-			return id !== undefined
-				? id
-				: createAt(record, address.type, address.component)?.id;
+			if (id !== undefined) return id;
+			const entry = createAt(record, address.type, address.component);
+			return entry === undefined ? undefined : (entry.id ?? NO_ID);
 		});
 	// Every address as it stands in `record`, or undefined when any one's create is gone
 	// or its component deleted.
 	const resolveIn = (
 		record: DraftRecord | undefined,
-		ids: readonly (string | null | undefined)[],
+		ids: readonly CreateBinding[],
 	): SeriesAddress[] | undefined => {
 		const components = componentPart(record);
 		const ats = addresses.map((address, index) =>
@@ -1373,7 +1388,7 @@ export function updateSeriesAt(
 	let bound:
 		| {
 				axis?: AxisFingerprint;
-				createIds: readonly (string | null | undefined)[];
+				createIds: readonly CreateBinding[];
 		  }
 		| undefined;
 	// Why the last run applied nothing, read as it settles.

@@ -6855,6 +6855,7 @@ msgid "The draft moved to another version while the delete was read. Delete agai
 msgstr "The draft moved to another version while the delete was read. Delete again."
 
 #: src/features/series/series-page-values.tsx
+#: src/features/series/series-page.tsx
 msgid "The draft moved to another version, so the change was not made."
 msgstr "The draft moved to another version, so the change was not made."
 

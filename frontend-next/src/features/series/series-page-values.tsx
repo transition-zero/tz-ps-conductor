@@ -24,7 +24,6 @@ import {
 	type DataGridOwnMenuItems,
 	type PastedCell,
 } from "@/components/data-grid";
-import { SetCellsDialog } from "@/features/components/set-cells-dialog";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
@@ -36,6 +35,8 @@ import {
 	seriesAt,
 } from "@/features/drafts/series-draft";
 import {
+	type CreateBinding,
+	NO_ID,
 	type SeriesRefusal,
 	updateSeries,
 	updateSeriesAt,
@@ -92,12 +93,12 @@ interface ValueRow {
 // Text written into the draft, by component then timestep index.
 type Typed = Record<string, Record<string, string>>;
 
-// The create each component was edited on, or null where the draft did not create it:
-// an edit that waits, such as an open dialog, holds them from its opening. A create
-// with no id, as `frontend/` may write, stays bound by its name.
-type Creates = Readonly<Record<string, string | null | undefined>>;
+// The create each component was edited on: an edit that waits, such as an open dialog,
+// holds them from its opening.
+type Creates = Readonly<Record<string, CreateBinding>>;
 
-// The components a range write takes, as it opened: those holding a series then.
+// The components a write takes, as it opened: those holding a series then. It writes
+// all of them or, once any one's series no longer stands, none.
 interface Frozen {
 	keys: readonly string[];
 	creates: Creates;
@@ -124,11 +125,11 @@ interface Editing {
 	nameOf: (key: string) => string;
 	writable: (key: string) => boolean;
 	createsOf: (keys: readonly string[]) => Creates;
-	freeze: (range: CellRange) => Frozen;
+	freeze: (keys: readonly string[]) => Frozen;
 	// Answers how many cells it writes, and how the draft took them once it settles.
 	write: (
 		typed: Readonly<Typed>,
-		creates?: Creates,
+		frozen?: Frozen,
 	) => { count: number; landed: Promise<SeriesPageOutcome> };
 	set: (range: CellRange, text: string, frozen: Frozen) => void;
 	revert: (ids: Readonly<Record<string, readonly string[]>>) => void;
@@ -146,6 +147,8 @@ const TIMESTEP = "timestep";
 const columnOf = (key: string) => `c:${key}`;
 const keyOf = (colId: string) =>
 	colId.startsWith("c:") ? colId.slice(2) : undefined;
+const keysIn = (range: CellRange) =>
+	range.colIds.flatMap((colId) => keyOf(colId) ?? []);
 
 const NO_CELLS: SeriesCells = {};
 
@@ -178,6 +181,8 @@ export interface SeriesPageValuesProps {
 	compact: boolean;
 	// Widens the time window to the whole axis, for a cell outside it.
 	onReveal: () => void;
+	// Opens Set selected cells over `cells` cells; `set` writes them.
+	onSetCells: (cells: number, set: (text: string) => void) => void;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -196,6 +201,7 @@ export function SeriesPageValues({
 	hovered,
 	compact,
 	onReveal,
+	onSetCells,
 	ref,
 }: SeriesPageValuesProps) {
 	const { t, i18n } = useLingui();
@@ -222,10 +228,6 @@ export function SeriesPageValues({
 	useLayoutEffect(() => {
 		current.current = columns;
 	});
-	const [setting, setSetting] = useState<{
-		range: CellRange;
-		frozen: Frozen;
-	}>();
 	const [goTo, setGoTo] = useState<{ rowId: string; colId: string }>();
 
 	const editing = useMemo((): Editing | undefined => {
@@ -244,7 +246,7 @@ export function SeriesPageValues({
 			Object.fromEntries(
 				keys.map((key) => {
 					const row = byKey(key)?.row;
-					return [key, row?.status === "created" ? row.id : null];
+					return [key, row?.status === "created" ? (row.id ?? NO_ID) : null];
 				}),
 			);
 		const address = (component: string): SeriesAddress => ({
@@ -321,10 +323,19 @@ export function SeriesPageValues({
 		};
 		// A cell the write leaves as it is when it begins is still written wherever the
 		// step shows another value by the time the write lands.
+		const freeze = (keys: readonly string[]): Frozen => {
+			const held = keys.filter(writable);
+			return {
+				keys: held,
+				creates: createsOf(held),
+				versionHolds: Object.fromEntries(
+					held.map((key) => [key, byKey(key)?.versionHolds === true]),
+				),
+			};
+		};
 		const write = (
 			typed: Readonly<Typed>,
-			creates?: Creates,
-			frozen?: Frozen,
+			frozen = freeze(Object.keys(typed)),
 		) => {
 			let settle: (outcome: SeriesPageOutcome) => void = () => {};
 			const landed = new Promise<SeriesPageOutcome>((resolve) => {
@@ -335,14 +346,14 @@ export function SeriesPageValues({
 				null,
 			);
 			let count = 0;
-			for (const [key, cells] of Object.entries(typed)) {
+			for (const key of frozen.keys) {
+				const cells = typed[key] ?? {};
+				// A column gone since the write opened is still written, under its create.
 				const column = byKey(key);
-				if (column === undefined || (frozen === undefined && !column.held))
-					continue;
 				for (const [id, text] of Object.entries(cells)) {
 					const next = cellText(text);
 					count += 1;
-					if (textOf(key, id) === next) {
+					if (column !== undefined && textOf(key, id) === next) {
 						const under = column.saved?.[Number(id)] ?? column.fallback;
 						const into = unless[key] ?? Object.create(null);
 						unless[key] = into;
@@ -365,21 +376,17 @@ export function SeriesPageValues({
 				(draft, at, key) =>
 					withWrite(draft, at, changed[key] ?? {}, unless[key] ?? {}, axis),
 				{
-					...(creates !== undefined && { creates }),
+					creates: frozen.creates,
 					conditional: Object.keys(unless).length > 0,
-					// A range write takes the components that held a series as it opened, or
-					// none of them.
-					...(frozen !== undefined && {
-						refuse: (draft: SeriesDraft, ats: readonly SeriesAddress[]) =>
-							ats.some(
-								(at, index) =>
-									!stands(
-										draft,
-										at,
-										frozen.versionHolds[keys[index] ?? ""] === true,
-									),
-							),
-					}),
+					refuse: (draft: SeriesDraft, ats: readonly SeriesAddress[]) =>
+						ats.some(
+							(at, index) =>
+								!stands(
+									draft,
+									at,
+									frozen.versionHolds[keys[index] ?? ""] === true,
+								),
+						),
 					settle,
 				},
 			);
@@ -390,19 +397,8 @@ export function SeriesPageValues({
 			nameOf: (key) => byKey(key)?.row.body.name ?? key,
 			writable,
 			createsOf,
-			freeze: (range) => {
-				const keys = range.colIds
-					.flatMap((colId) => keyOf(colId) ?? [])
-					.filter(writable);
-				return {
-					keys,
-					creates: createsOf(keys),
-					versionHolds: Object.fromEntries(
-						keys.map((key) => [key, byKey(key)?.versionHolds === true]),
-					),
-				};
-			},
-			write: (typed, creates) => write(typed, creates),
+			freeze,
+			write,
 			set: (range, text, frozen) =>
 				void write(
 					Object.fromEntries(
@@ -411,7 +407,6 @@ export function SeriesPageValues({
 							Object.fromEntries(range.rowIds.map((id) => [id, text])),
 						]),
 					),
-					frozen.creates,
 					frozen,
 				),
 			revert: (ids) =>
@@ -619,8 +614,13 @@ export function SeriesPageValues({
 			const set: DataGridMenuItem = {
 				label: t`Set selected cells…`,
 				disabled: range === undefined || stepsOf(range).length === 0,
-				onSelect: () =>
-					range && setSetting({ range, frozen: editing.freeze(range) }),
+				onSelect: () => {
+					if (range === undefined) return;
+					const frozen = editing.freeze(keysIn(range));
+					onSetCells(range.rowIds.length * frozen.keys.length, (text) =>
+						editing.set(range, text, frozen),
+					);
+				},
 			};
 			return [
 				[own.copy, own.paste, set, own.fillDown].filter(
@@ -658,13 +658,14 @@ export function SeriesPageValues({
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-2">
-			{editing && firstBad !== undefined && (
+			{editing && (firstBad !== undefined || elsewhere > 0) && (
 				<SeriesProblems
-					component={firstBad.component}
+					component={firstBad?.component ?? ""}
 					cells={bad}
 					labels={labels}
 					elsewhere={elsewhere}
 					onGoTo={() => {
+						if (firstBad === undefined) return;
 						if (firstBad.index < start || firstBad.index >= end) onReveal();
 						setGoTo({
 							rowId: String(firstBad.index),
@@ -709,12 +710,15 @@ export function SeriesPageValues({
 						onCellRangeFillDown: (range: CellRange) => {
 							const [top, ...below] = range.rowIds;
 							if (top === undefined) return;
-							// A blank top cell has nothing to fill down.
+							// A blank top cell has nothing to fill down, unless the draft typed it so.
 							void editing.write(
 								Object.fromEntries(
 									stepsOf(range).flatMap((key) => {
 										const text = editing.textOf(key, top);
-										return text === ""
+										return text === "" &&
+											columns.find((column) => column.row.key === key)?.cells?.[
+												top
+											] === undefined
 											? []
 											: [
 													[
@@ -793,20 +797,6 @@ export function SeriesPageValues({
 					})}
 				/>
 			</SeriesPageValuesContext>
-			{editing && (
-				<SetCellsDialog
-					cells={
-						setting === undefined
-							? undefined
-							: setting.range.rowIds.length * setting.frozen.keys.length
-					}
-					onClose={() => setSetting(undefined)}
-					onSet={(text) => {
-						if (setting !== undefined)
-							editing.set(setting.range, text, setting.frozen);
-					}}
-				/>
-			)}
 		</div>
 	);
 }
@@ -849,13 +839,12 @@ export function SeriesPageValueEditor({
 	const { t } = useLingui();
 	const editing = use(SeriesPageValuesContext);
 	const key = keyOf(colId) ?? colId;
-	// The creates and range as the editor opened, which a commit is bound to however long
-	// it waits.
-	// Its text as it opened, too: the editor commits pending text when that changes.
+	// What the editor opened on, which a commit is bound to however long it waits; its
+	// text too, as the editor commits pending text when that changes.
 	const [opened] = useState(() => ({
 		initial: editing?.textOf(key, row.id) ?? "",
-		creates: editing?.createsOf([key]),
-		frozen: range && editing?.freeze(range),
+		one: editing?.freeze([key]),
+		frozen: range && editing?.freeze(keysIn(range)),
 	}));
 	if (editing === undefined) return null;
 	const { attribute, write, set, retry, nameOf } = editing;
@@ -871,7 +860,7 @@ export function SeriesPageValueEditor({
 			cell={cell}
 			check={(text) => ({ value: text })}
 			onCommit={(text) => {
-				write({ [key]: { [row.id]: text } }, opened.creates);
+				write({ [key]: { [row.id]: text } }, opened.one);
 				return undefined;
 			}}
 			onCommitRange={

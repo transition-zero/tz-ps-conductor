@@ -1,3 +1,4 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
@@ -6,9 +7,11 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkOutputSeriesMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
+import { delay } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { setDate, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -1474,4 +1477,268 @@ test("another tab's change under an open editor does not commit the editor's tex
 	expect(await storedCells()).toEqual({
 		generators: { p_max_pu: { G2: { "1": "0.9" }, G3: { "2": "0.95" } } },
 	});
+});
+
+const ADDED = {
+	baseVersion: "v7",
+	entries: [],
+	series: {},
+	values: {
+		generators: { p_max_pu: { G1: new Float64Array([0.6, 0.6, 0.6]) } },
+	},
+};
+
+test.each<
+	[string, (user: ReturnType<typeof userEvent.setup>) => Promise<void>]
+>([
+	[
+		"a paste",
+		async (user) => {
+			await user.click(cell(0, "G1"));
+			await user.paste("0.11\n0.12");
+		},
+	],
+	["a typed value", (user) => typeInto(user, 1, "G1", "0.5")],
+])(
+	"%s writes nothing once another tab takes back the series the draft added",
+	async (_, act) => {
+		// Arrange
+		const user = userEvent.setup();
+		storeInIndexedDb("conductor", DRAFT_STORE, KEY, ADDED);
+		await open();
+		await waitFor(() => expect(cell(1, "G1")).toHaveTextContent("0.6"));
+		storeElsewhere({});
+
+		// Act
+		await act(user);
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"Another tab changed which components hold a series, so the change was not made.",
+			),
+		).toBeVisible();
+		const after = (await stored()) as Record<string, unknown>;
+		expect(after.series).toEqual({});
+		expect(after.values).toBeUndefined();
+	},
+);
+
+test.each([
+	[
+		"renames",
+		{
+			entries: [
+				{ op: "create", type: "generators", name: "G5", body: { bus: "Z1" } },
+			],
+			values: {
+				generators: { p_max_pu: { G5: new Float64Array([0.3, 0.3, 0.3]) } },
+			},
+		},
+	],
+	["discards", {}],
+])(
+	"a typed value on a create with no id another tab %s writes nothing",
+	async (_, theirs) => {
+		// Arrange
+		const user = userEvent.setup();
+		const { id: _id, ...withoutId } = G4;
+		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+			baseVersion: "v7",
+			entries: [withoutId],
+			series: {},
+			values: {
+				generators: { p_max_pu: { G4: new Float64Array([0.3, 0.3, 0.3]) } },
+			},
+		});
+		await open();
+		await waitFor(() => expect(cell(1, "G4")).toHaveTextContent("0.3"));
+		storeElsewhere(theirs);
+
+		// Act
+		await typeInto(user, 1, "G4", "0.5");
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"A component the change wrote to has gone from the draft, so it was not made.",
+			),
+		).toBeVisible();
+		expect(await storedCells()).toEqual({});
+	},
+);
+
+test("Set selected cells writes under the new name of a create another tab renames while it is open", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeG4();
+	await open();
+	const dialog = await openSet(user, [1, "G3"], [1, "G4"]);
+	storeElsewhere(
+		{
+			entries: [{ ...G4, name: "G4b" }],
+			values: {
+				generators: { p_max_pu: { G4b: new Float64Array([0.3, 0.3, 0.3]) } },
+			},
+		},
+		true,
+	);
+	await screen.findByRole("columnheader", { name: /G4b/, hidden: true });
+
+	// Act
+	await setTo(user, dialog, "0.7");
+
+	// Assert
+	expect(await storedCells()).toEqual({
+		generators: { p_max_pu: { G3: { "1": "0.7" }, G4b: { "1": "0.7" } } },
+	});
+});
+
+test("Set selected cells under the series filter stays open when another tab's removal takes a column off the page", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open(`${PAGE}&series=with`);
+	const dialog = await openSet(user, [1, "G2"], [1, "G3"]);
+	storeElsewhere(
+		{ seriesRemoved: { generators: { p_max_pu: { G2: true } } } },
+		true,
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("columnheader", { name: /^G2/, hidden: true }),
+		).toBeNull(),
+	);
+	expect(dialog).toBeInTheDocument();
+
+	// Act
+	await setTo(user, dialog, "0.5");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Another tab changed which components hold a series, so the change was not made.",
+		),
+	).toBeVisible();
+	expect(await storedCells()).toEqual({});
+});
+
+test("a series another tab brings back waits for its values rather than showing Add series", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G2: true } } },
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(async ({ request }) => {
+			const url = new URL(request.url);
+			if (url.searchParams.getAll("component").includes("G2"))
+				await delay("infinite");
+			return answer(url);
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("button", { name: "Add series for p_max_pu of G2" });
+
+	// Act
+	storeElsewhere({}, true);
+
+	// Assert
+	expect(
+		await screen.findByText("Generators 1 to 3 of 3 · 2 hold a series"),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("grid", { name: "Values" })).toBeNull(),
+	);
+	expect(
+		screen.queryByRole("button", { name: "Add series for p_max_pu of G2" }),
+	).toBeNull();
+});
+
+test("the problems banner shows when the only cells that are not numbers are in other series", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { marginal_cost: { G2: { "0": "x" } } } },
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	expect(await screen.findByText("1 cell is not a number")).toBeVisible();
+	expect(
+		screen.getByText(/1 cell in other series of the draft\./),
+	).toBeVisible();
+});
+
+test("Fill down copies a top cell typed empty", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { G2: { "0": "" } } } },
+	});
+	await open();
+	await select(user, [0, "G2"], [1, "G2"]);
+	const menu = await rangeMenu(user, 1, "G2");
+
+	// Act
+	await user.click(within(menu).getByRole("menuitem", { name: /^Fill down/ }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await storedCells()).toEqual({
+			generators: { p_max_pu: { G2: { "0": "", "1": "" } } },
+		}),
+	);
+});
+
+test("Set selected cells opened before the page moved to another version writes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await waitFor(() => expect(cell(2, "G3")).toHaveTextContent("0.6"));
+	const dialog = await openSet(user, [1, "G2"], [1, "G3"]);
+	let moved = false;
+	server.use(
+		getListComponentsMockHandler(() => ({
+			version_id: "v8",
+			items: [
+				generator("G1", { bus: "Z1", p_max_pu: 0.5 }),
+				generator("G2", { bus: "Z1" }),
+				generator("G3", { bus: "Z2", p_max_pu: 0.4 }),
+			],
+			total: 3,
+			limit: null,
+			offset: 0,
+		})),
+		getGetNetworkSeriesIndexMockHandler(() => ({
+			version_id: "v8",
+			series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		})),
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const url = new URL(request.url);
+			if (url.searchParams.get("version") === "v8") moved = true;
+			return answer(url);
+		}),
+	);
+	await act(() => queryClient.invalidateQueries());
+	await waitFor(() => expect(moved).toBe(true));
+	await waitFor(() => expect(cell(2, "G3")).toHaveTextContent("0.6"));
+	expect(dialog).toBeInTheDocument();
+
+	// Act
+	await setTo(user, dialog, "0.5");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The draft moved to another version, so the change was not made.",
+		),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
 });

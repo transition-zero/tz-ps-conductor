@@ -21,6 +21,7 @@ import {
 	createChartStore,
 } from "@/components/chart";
 import type { DataGridHandle } from "@/components/data-grid";
+import { SetCellsDialog } from "@/features/components/set-cells-dialog";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	componentRowsQueryOptions,
@@ -104,6 +105,7 @@ import {
 	SelectValue,
 } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
 
 export interface SeriesPageProps {
 	project: string;
@@ -287,6 +289,12 @@ export function SeriesPage({
 	const attribute = field?.name;
 	const output = field?.is_output === true;
 	const readOnly = earlier || output;
+	// Bound to the version it opened on, as its cells' indices are.
+	const [setting, setSetting] = useState<{
+		cells: number;
+		set: (text: string) => void;
+		version: string;
+	}>();
 	// An output is of the saved components, so it shows none of the draft.
 	const draftRows = useMemo(
 		() =>
@@ -469,6 +477,26 @@ export function SeriesPage({
 					part={readOnly ? undefined : part}
 					editable={!readOnly}
 					noun={noun}
+					onSetCells={(cells, set) =>
+						setSetting({ cells, set, version: rows.data.version_id })
+					}
+				/>
+			)}
+			{/* Above the board, which a change of the page's rows remounts or takes away,
+			    so a refusal of what it sets is still told. */}
+			{!readOnly && (
+				<SetCellsDialog
+					cells={setting?.cells}
+					onClose={() => setSetting(undefined)}
+					onSet={(text) => {
+						if (setting === undefined) return;
+						if (setting.version === rows.data?.version_id) setting.set(text);
+						else
+							toast.add({
+								title: t`The draft moved to another version, so the change was not made.`,
+								type: "warning",
+							});
+					}}
 				/>
 			)}
 		</div>
@@ -675,6 +703,7 @@ function SeriesPageBoard({
 	part,
 	editable,
 	noun,
+	onSetCells,
 }: {
 	project: string;
 	name: string;
@@ -688,6 +717,7 @@ function SeriesPageBoard({
 	part: SeriesDraft | undefined;
 	editable: boolean;
 	noun: string;
+	onSetCells: (cells: number, set: (text: string) => void) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const output = field.is_output;
@@ -719,10 +749,13 @@ function SeriesPageBoard({
 			output,
 		}),
 		enabled: holders.length > 0,
-		// The grid, and a dialog open over it, stay through a change of the components
-		// read, such as another tab's removal.
+		// The grid stays through a change of the components read, such as another tab's
+		// removal, while what it read still covers them.
 		placeholderData: (previous) =>
-			previous?.version_id === version ? previous : undefined,
+			previous?.version_id === version &&
+			holders.every((key) => Object.hasOwn(previous.series, key))
+				? previous
+				: undefined,
 	});
 	const labels = read.data?.timesteps ?? timesteps;
 	const columns = useMemo((): Column[] => {
@@ -944,6 +977,7 @@ function SeriesPageBoard({
 						hovered={hovered}
 						compact={beside}
 						onReveal={() => store.getState().zoom(null)}
+						onSetCells={onSetCells}
 					/>
 				</Card>
 			</div>
