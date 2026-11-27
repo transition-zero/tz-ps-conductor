@@ -10,6 +10,7 @@ import {
 	type CSSProperties,
 	useCallback,
 	useEffect,
+	useInsertionEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -68,6 +69,7 @@ import { SeriesPageFilters } from "@/features/series/series-page-filters";
 import {
 	type SeriesPageColumn,
 	SeriesPageValues,
+	type ShownPage,
 } from "@/features/series/series-page-values";
 import { SeriesPanelFailed } from "@/features/series/series-panel";
 import { seriesSetQueryOptions } from "@/features/series/series-read";
@@ -291,6 +293,21 @@ export function SeriesPage({
 		rows.data !== undefined &&
 		rows.data.version_id !== network.data.version_id;
 	const readOnly = earlier || output || behind;
+	// An insertion effect, as it runs before any child's effects: a change of version can
+	// take the grid away, and its open editor commits as it unmounts.
+	const shownAxis = useMemo(() => axisFingerprint(timesteps), [timesteps]);
+	const shown = useRef<ShownPage>({
+		version: rows.data?.version_id,
+		axis: shownAxis,
+		editable: !readOnly,
+	});
+	useInsertionEffect(() => {
+		shown.current = {
+			version: rows.data?.version_id,
+			axis: shownAxis,
+			editable: !readOnly,
+		};
+	});
 	// Bound to the version it opened on, as its cells' indices are.
 	const chartStore = useState(createChartStore)[0];
 	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
@@ -498,6 +515,7 @@ export function SeriesPage({
 					store={chartStore}
 					timeWindow={timeWindow}
 					onTimeWindow={setTimeWindow}
+					shown={shown}
 					onSetCells={(cells, set) =>
 						setSetting({ cells, set, version: rows.data.version_id })
 					}
@@ -728,6 +746,7 @@ function SeriesPageBoard({
 	timeWindow,
 	onTimeWindow,
 	onSetCells,
+	shown,
 }: {
 	project: string;
 	name: string;
@@ -747,6 +766,7 @@ function SeriesPageBoard({
 	timeWindow: ChartWindow | null;
 	onTimeWindow: (window: ChartWindow | null) => void;
 	onSetCells: (cells: number, set: (text: string) => void) => void;
+	shown: { current: ShownPage };
 }) {
 	const { t, i18n } = useLingui();
 	const output = field.is_output;
@@ -1006,6 +1026,7 @@ function SeriesPageBoard({
 						compact={beside}
 						onReveal={() => store.getState().zoom(null)}
 						onSetCells={onSetCells}
+						shown={shown}
 					/>
 				</Card>
 			</div>

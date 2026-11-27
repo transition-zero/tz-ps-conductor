@@ -1841,3 +1841,65 @@ test("the page edits nothing while the network has moved past the version it sho
 		screen.queryByRole("button", { name: "Add series for p_max_pu of G1" }),
 	).toBeNull();
 });
+
+test("a cell editor opened before the page moved to another version commits nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await waitFor(() => expect(cell(2, "G3")).toHaveTextContent("0.6"));
+	await user.dblClick(cell(1, "G2"));
+	const input = await screen.findByRole("textbox", {
+		name: `p_max_pu of G2 at ${LABELS[1]}`,
+	});
+	await user.clear(input);
+	await user.type(input, "0.5");
+	let moved = false;
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [
+				generator("G1", { bus: "Z1", p_max_pu: 0.5 }),
+				generator("G2", { bus: "Z1" }),
+				generator("G3", { bus: "Z2", p_max_pu: 0.4 }),
+			],
+		},
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
+		currentVersion: "v8",
+	});
+	server.use(
+		getListComponentsMockHandler(() => ({
+			version_id: "v8",
+			items: [
+				generator("G1", { bus: "Z1", p_max_pu: 0.5 }),
+				generator("G2", { bus: "Z1" }),
+				generator("G3", { bus: "Z2", p_max_pu: 0.4 }),
+			],
+			total: 3,
+			limit: null,
+			offset: 0,
+		})),
+		getGetNetworkSeriesIndexMockHandler(() => ({
+			version_id: "v8",
+			series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		})),
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const url = new URL(request.url);
+			if (url.searchParams.get("version") === "v8") moved = true;
+			return answer(url);
+		}),
+	);
+	await act(() => queryClient.invalidateQueries());
+	await waitFor(() => expect(moved).toBe(true));
+
+	// Act
+	if (input.isConnected) await user.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The draft moved to another version, so the change was not made.",
+		),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});

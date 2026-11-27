@@ -1241,7 +1241,8 @@ export const createBindingOf = (
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
  * each draft the edit is replayed over. `baseVersion` is the version the edit was made
  * on. Its first run binds it to the series' axis, and to the create of the component,
- * by id, where the draft creates it, or to `createId`, the create the edit began on;
+ * by id, where the draft creates it, else to there being none, or to `createId`, the
+ * create the edit began on;
  * a `createId` of null binds it to a component the draft did not create, and a create
  * with no id is bound to a create with no id under its name.
  * A `conditional` edit is queued though it changes nothing in the draft this tab
@@ -1350,7 +1351,7 @@ export function updateSeriesAt(
 			const id = createIds?.[index];
 			if (id !== undefined) return id;
 			const entry = createAt(record, address.type, address.component);
-			return entry === undefined ? undefined : (entry.id ?? NO_ID);
+			return entry === undefined ? null : (entry.id ?? NO_ID);
 		});
 	// Every address as it stands in `record`, or undefined when any one's create is gone
 	// or its component deleted.

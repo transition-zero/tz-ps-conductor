@@ -2685,3 +2685,41 @@ test("a series edit bound to no create applies to a saved component the draft do
 		series: SERIES,
 	});
 });
+
+test("a series edit begun where the draft creates no such component applies nothing once another tab creates one of that name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		stamp: "this tab",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "generators", name: "g1", id: "r", body: {} },
+		],
+		series: {},
+		stamp: "another tab",
+	});
+	const settled: [string, string | undefined][] = [];
+
+	// Act
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G1,
+		withCells({ "0": "0.5" }),
+		(outcome, reason) => settled.push([outcome, reason]),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(settled).toEqual([["changed", "gone"]]);
+	expect(
+		(storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as { series: unknown })
+			.series,
+	).toEqual({});
+});

@@ -28,6 +28,7 @@ import { TextCellEditor } from "@/features/components/text-cell-editor";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import { componentPart, type DraftRecord } from "@/features/drafts/record";
 import {
+	type AxisFingerprint,
 	axisFingerprint,
 	readValue,
 	type SeriesAddress,
@@ -106,7 +107,25 @@ interface Frozen {
 	keys: readonly string[];
 	creates: Creates;
 	versionHolds: Readonly<Record<string, boolean>>;
+	// The version and axis it opened on: a write once the page shows another refuses.
+	version: string;
+	axis: AxisFingerprint;
 }
+
+export interface ShownPage {
+	version: string | undefined;
+	axis: AxisFingerprint;
+	editable: boolean;
+}
+
+// Read at the moment of a write, not when the grid rendered.
+const now = (shown: { current: ShownPage }) => shown.current;
+
+const sameAxis = (a: AxisFingerprint, b: AxisFingerprint) =>
+	a.count === b.count &&
+	a.first === b.first &&
+	a.last === b.last &&
+	a.digest === b.digest;
 
 // Whether the series at `at` stands: the draft's own, or the version's it does not remove.
 const stands = (
@@ -189,6 +208,10 @@ export interface SeriesPageValuesProps {
 	onReveal: () => void;
 	// Opens Set selected cells over `cells` cells; `set` writes them.
 	onSetCells: (cells: number, set: (text: string) => void) => void;
+	// What the page shows now, which an edit that waits, such as an open editor, is
+	// checked against when it commits. The page's, not this grid's: a change of version
+	// can take the grid away, and its editor commits as it goes.
+	shown: { current: ShownPage };
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -207,6 +230,7 @@ export function SeriesPageValues({
 	compact,
 	onReveal,
 	onSetCells,
+	shown,
 	ref,
 }: SeriesPageValuesProps) {
 	const { t, i18n } = useLingui();
@@ -367,6 +391,8 @@ export function SeriesPageValues({
 				versionHolds: Object.fromEntries(
 					held.map((key) => [key, byKey(key)?.versionHolds === true]),
 				),
+				version,
+				axis,
 			};
 		};
 		const write = (
@@ -377,6 +403,17 @@ export function SeriesPageValues({
 			const landed = new Promise<SeriesPageOutcome>((resolve) => {
 				settle = resolve;
 			});
+			const moved =
+				frozen.version !== now(shown).version || !now(shown).editable
+					? "version"
+					: !sameAxis(frozen.axis, now(shown).axis)
+						? "axis"
+						: undefined;
+			if (moved !== undefined) {
+				notify(moved);
+				settle(moved);
+				return { count: 0, landed };
+			}
 			const changed: Typed = Object.create(null);
 			// A cell left as it showed, with its saved value where the version holds one.
 			const unless: Record<
@@ -518,7 +555,18 @@ export function SeriesPageValues({
 				);
 			},
 		};
-	}, [editable, type, field, attribute, project, network, version, labels, t]);
+	}, [
+		editable,
+		type,
+		field,
+		attribute,
+		project,
+		network,
+		version,
+		labels,
+		t,
+		shown,
+	]);
 
 	// The selected components that hold a series, which a range write takes.
 	const stepsOf = (range: CellRange) =>
