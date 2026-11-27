@@ -54,7 +54,7 @@ async function networkWithSeries(request: APIRequestContext) {
 			},
 		}),
 	);
-	await ok(writeWind(request, api, WIND));
+	await ok(writeSeries(request, api, "Z2 wind", WIND));
 	return { base: `/projects/${project}/networks/zonal`, api };
 }
 
@@ -67,12 +67,6 @@ const writeSeries = (
 	request.put(`${api}/series/generators/p_max_pu/${component}`, {
 		data: { values },
 	});
-
-const writeWind = (
-	request: APIRequestContext,
-	api: string,
-	values: readonly number[],
-) => writeSeries(request, api, "Z2 wind", values);
 
 async function latestVersion(request: APIRequestContext, api: string) {
 	const response = await request.get(`${api}/versions`);
@@ -659,7 +653,37 @@ test("Remove takes the series out in the draft, the cell falls back to its stati
 	await expectSaved(request, api, "Z2 wind", undefined);
 });
 
-async function openReapply(page: Page) {
+const NEWER_WIND = HOURS.map(() => 0.8);
+const GAS = HOURS.map(() => 0.9);
+const NEWER_GAS = HOURS.map(() => 0.6);
+
+async function editInPanel(
+	page: Page,
+	component: string,
+	step: number,
+	text: string,
+) {
+	await typeValue(page, await openPanel(page, component), step, text);
+	await page.keyboard.press("Escape");
+	await expect(panelOf(page, component)).toBeHidden();
+}
+
+async function newerVersion(
+	request: APIRequestContext,
+	api: string,
+	series: Record<string, readonly number[]>,
+) {
+	await expect(
+		request.patch(`${api}/series`, {
+			data: { generators: { p_max_pu: series } },
+		}),
+	).resolves.toBeOK();
+}
+
+const reapplyButton = (dialog: Locator) =>
+	dialog.getByRole("button", { name: /^Re-apply on v\d+$/ });
+
+async function openReapply(page: Page, components: readonly string[]) {
 	await page
 		.getByRole("region", { name: "Stale draft" })
 		.getByRole("button", { name: /^Re-apply on v\d+…$/ })
@@ -667,46 +691,57 @@ async function openReapply(page: Page) {
 	const dialog = page.getByRole("dialog", {
 		name: /^Re-apply your changes on v/,
 	});
-	const row = dialog
-		.getByRole("list", { name: "Series to re-apply" })
-		.getByRole("listitem")
-		.filter({ hasText: "Z2 wind" });
-	for (const side of ["Keep", "Drop"])
-		await expect(
-			row.getByRole("button", { name: `${side} p_max_pu of Z2 wind` }),
-		).toHaveAttribute("aria-pressed", "false");
-	await expect(
-		dialog.getByRole("button", { name: /^Re-apply on v\d+$/ }),
-	).toBeDisabled();
-	return { dialog, row };
+	const choice = (component: string, side: "Keep" | "Drop") =>
+		dialog
+			.getByRole("list", { name: "Series to re-apply" })
+			.getByRole("listitem")
+			.filter({ hasText: component })
+			.getByRole("button", { name: `${side} p_max_pu of ${component}` });
+	for (const component of components)
+		for (const side of ["Keep", "Drop"] as const)
+			await expect(choice(component, side)).toHaveAttribute(
+				"aria-pressed",
+				"false",
+			);
+	await expect(reapplyButton(dialog)).toBeDisabled();
+	const choose = async (component: string, side: "Keep" | "Drop") => {
+		await choice(component, side).click();
+		await expect(choice(component, side)).toHaveAttribute(
+			"aria-pressed",
+			"true",
+		);
+	};
+	return { dialog, choose };
 }
 
 async function reapply(page: Page, dialog: Locator) {
-	await dialog.getByRole("button", { name: /^Re-apply on v\d+$/ }).click();
+	await expect(reapplyButton(dialog)).toBeEnabled();
+	await reapplyButton(dialog).click();
 	await expect(page.getByText(/^Re-applied on v\d+$/)).toBeVisible();
 }
 
-test("an edit to a series a newer version changed is kept by Re-apply, then saved over the newer values", async ({
+test("of two series a newer version changed, Re-apply waits for a choice on each, keeps the edit to one over the newer values and drops the other", async ({
 	page,
 	request,
 }) => {
 	// Arrange
 	const { base, api } = await networkWithSeries(request);
+	await expect(writeSeries(request, api, "Z1 gas", GAS)).resolves.toBeOK();
 	await page.goto(`${base}/components/generators`);
-	await typeValue(page, await openPanel(page, "Z2 wind"), 0, "0.5");
-	await expectStored(page, DRAFT_OF_ONE);
-	await expect(
-		writeWind(
-			request,
-			api,
-			HOURS.map(() => 0.8),
-		),
-	).resolves.toBeOK();
+	await editInPanel(page, "Z2 wind", 0, "0.5");
+	await editInPanel(page, "Z1 gas", 0, "0.3");
+	await expectStored(page, /^V\d+ · Draft · 2 changes, open versions$/);
+	await newerVersion(request, api, {
+		"Z2 wind": NEWER_WIND,
+		"Z1 gas": NEWER_GAS,
+	});
 	await page.reload();
 
 	// Act
-	const { dialog, row } = await openReapply(page);
-	await row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }).click();
+	const { dialog, choose } = await openReapply(page, ["Z2 wind", "Z1 gas"]);
+	await choose("Z2 wind", "Keep");
+	await expect(reapplyButton(dialog)).toBeDisabled();
+	await choose("Z1 gas", "Drop");
 	await expectAccessible(page, dialog);
 	await reapply(page, dialog);
 	await saveVersion(page, request, api);
@@ -720,33 +755,34 @@ test("an edit to a series a newer version changed is kept by Re-apply, then save
 		request,
 		api,
 		"Z2 wind",
-		HOURS.map((_, at) => (at === 0 ? 0.5 : 0.8)),
+		NEWER_WIND.map((value, at) => (at === 0 ? 0.5 : value)),
 	);
+	await expectSaved(request, api, "Z1 gas", NEWER_GAS);
 });
 
-test("an edit to a series a newer version changed is dropped by Re-apply, so the newer values stay while the draft's other change is saved", async ({
+test("of two series a newer version changed, Re-apply drops the edit to one so its newer values stay, and keeps the other with the draft's other change", async ({
 	page,
 	request,
 }) => {
 	// Arrange
 	const { base, api } = await networkWithSeries(request);
+	await expect(writeSeries(request, api, "Z1 gas", GAS)).resolves.toBeOK();
 	await page.goto(`${base}/components/generators`);
-	await typeValue(page, await openPanel(page, "Z2 wind"), 0, "0.5");
-	await page.keyboard.press("Escape");
+	await editInPanel(page, "Z2 wind", 0, "0.5");
+	await editInPanel(page, "Z1 gas", 0, "0.3");
 	await typeGridValue(page, "Z1 gas", "p_nom", "1700");
-	await expectStored(page, /^V\d+ · Draft · 2 changes, open versions$/);
-	await expect(
-		writeWind(
-			request,
-			api,
-			HOURS.map(() => 0.8),
-		),
-	).resolves.toBeOK();
+	await expectStored(page, /^V\d+ · Draft · 3 changes, open versions$/);
+	await newerVersion(request, api, {
+		"Z2 wind": NEWER_WIND,
+		"Z1 gas": NEWER_GAS,
+	});
 	await page.reload();
 
 	// Act
-	const { dialog, row } = await openReapply(page);
-	await row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }).click();
+	const { dialog, choose } = await openReapply(page, ["Z2 wind", "Z1 gas"]);
+	await choose("Z2 wind", "Drop");
+	await expect(reapplyButton(dialog)).toBeDisabled();
+	await choose("Z1 gas", "Keep");
 	await expect(dialog.getByRole("status", { name: "Left out" })).toHaveText(
 		"1 series edit is left out: you dropped it.",
 	);
@@ -759,11 +795,12 @@ test("an edit to a series a newer version changed is dropped by Re-apply, so the
 	const reread = await openPanel(page, "Z2 wind");
 	await expect(valueAt(reread, 0)).toHaveText("0.8");
 	await expect(valueAt(reread, 1)).toHaveText("0.8");
+	await expectSaved(request, api, "Z2 wind", NEWER_WIND);
 	await expectSaved(
 		request,
 		api,
-		"Z2 wind",
-		HOURS.map(() => 0.8),
+		"Z1 gas",
+		NEWER_GAS.map((value, at) => (at === 0 ? 0.3 : value)),
 	);
 });
 
