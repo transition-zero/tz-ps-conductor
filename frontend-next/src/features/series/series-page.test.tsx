@@ -484,6 +484,11 @@ test("the readout scrolls the grid to the hovered hour and highlights it", async
 			"bg-brand-soft!",
 		),
 	);
+	expect(
+		[...values().querySelectorAll('[aria-current="time"]')].map(
+			(hour) => hour.textContent,
+		),
+	).toEqual(["2019-01-08 23:00"]);
 });
 
 test("an earlier version reads at that version and is read-only", async () => {
