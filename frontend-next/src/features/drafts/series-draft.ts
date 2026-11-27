@@ -101,6 +101,23 @@ export function axisCompatible(
 	);
 }
 
+/**
+ * The series part where it rests on `version` and, where it records an axis and `axis`
+ * is known, on that axis; its removals and positions mean nothing on another.
+ */
+export function seriesPartAt(
+	part: SeriesDraft | undefined,
+	version: string,
+	axis: AxisFingerprint | undefined,
+): SeriesDraft | undefined {
+	return part?.baseVersion === version &&
+		(part.baseAxis === undefined ||
+			axis === undefined ||
+			axisCompatible(part.baseAxis, axis))
+		? part
+		: undefined;
+}
+
 export interface SeriesDraft {
 	baseVersion: string;
 	baseAxis?: AxisFingerprint;

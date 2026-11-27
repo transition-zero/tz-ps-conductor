@@ -70,6 +70,8 @@ export interface CopySeriesDialogProps {
 	timesteps: readonly string[];
 	// The draft's create of the component, where it creates it.
 	createId?: string | null;
+	// Hands the values and the source component's name over instead of writing them to the draft.
+	onTake?: (values: readonly ExtendedFloat[], from: string) => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -118,6 +120,7 @@ function CopySeriesContent({
 	unit,
 	timesteps,
 	createId,
+	onTake,
 	onBusyChange,
 	onDone,
 }: Omit<CopySeriesDialogProps, "open" | "onOpenChange"> & {
@@ -143,6 +146,11 @@ function CopySeriesContent({
 		} satisfies CopyValues as CopyValues,
 		onSubmit: async ({ value }) => {
 			if (values === undefined || sourceField === undefined) return;
+			if (onTake !== undefined) {
+				onTake(values, sourceComponent ?? "");
+				onDone();
+				return;
+			}
 			const outcome = await loadSeries(
 				project,
 				network,
@@ -368,10 +376,17 @@ function CopySeriesContent({
 				<DialogTitle>{t`Copy from another series`}</DialogTitle>
 				<DialogDescription>
 					{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
-					<Trans>
-						Into <span className="font-mono">{attribute}</span> of{" "}
-						<span className="font-mono">{componentName}</span>, in the draft.
-					</Trans>
+					{onTake === undefined ? (
+						<Trans>
+							Into <span className="font-mono">{attribute}</span> of{" "}
+							<span className="font-mono">{componentName}</span>, in the draft.
+						</Trans>
+					) : (
+						<Trans>
+							Into <span className="font-mono">{attribute}</span> of{" "}
+							<span className="font-mono">{componentName}</span>, in the form.
+						</Trans>
+					)}
 					{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
 				</DialogDescription>
 			</DialogHeader>
@@ -546,10 +561,12 @@ function CopySeriesContent({
 			)}
 			<DialogFooter className="items-center">
 				<span className="me-auto flex items-center gap-2 text-sm text-foreground-secondary">
-					{t`Goes into your draft`}
-					<span className="rounded-md bg-warning/18 px-2 py-0.5 text-xs font-semibold text-foreground">
-						{plural(changes, { one: "# change", other: "# changes" })}
-					</span>
+					{onTake === undefined && t`Goes into your draft`}
+					{onTake === undefined && (
+						<span className="rounded-md bg-warning/18 px-2 py-0.5 text-xs font-semibold text-foreground">
+							{plural(changes, { one: "# change", other: "# changes" })}
+						</span>
+					)}
 				</span>
 				<Button
 					type="button"
@@ -567,7 +584,9 @@ function CopySeriesContent({
 						values === undefined || sourceField === undefined || submitting
 					}
 				>
-					{t`Copy into the draft`}
+					{onTake === undefined
+						? t`Copy into the draft`
+						: t`Copy into the form`}
 				</Button>
 			</DialogFooter>
 		</form>

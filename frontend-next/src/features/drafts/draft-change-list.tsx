@@ -52,6 +52,10 @@ export interface DraftChangeListSeries {
 	type: string;
 	component: string;
 	attribute: string;
+	note?: string;
+	// Struck through: the series is left out.
+	dropped?: boolean;
+	action?: ReactNode;
 }
 
 export function DraftChangeList({
@@ -113,9 +117,13 @@ export function DraftChangeList({
 							key={JSON.stringify([each.type, each.attribute, each.component])}
 							type={each.type}
 							name={each.component}
+							removed={each.dropped}
+							action={each.action}
 						>
 							<span className="block truncate text-xs text-muted-foreground tabular-nums">
-								{each.attribute}
+								{each.note === undefined
+									? each.attribute
+									: `${each.attribute} · ${each.note}`}
 							</span>
 						</DraftChangeListItem>
 					))}

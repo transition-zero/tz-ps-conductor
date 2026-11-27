@@ -2100,6 +2100,53 @@ test("a scalar write replayed over another tab's draft-only series at that cell 
 	expect(Array.from(stored.values.generators.p_max_pu.g1)).toEqual([1, 2]);
 });
 
+test("a whole write replayed over another tab's draft-only series at one of its cells writes nothing, and settles changed", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		stamp: "a",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		values: { generators: { p_max_pu: { g1: new Float64Array([1, 2]) } } },
+		stamp: "b",
+	});
+	const outcomes: string[] = [];
+
+	// Act
+	updateDraft(
+		"p",
+		"n",
+		"v7",
+		(draft) =>
+			editField(
+				editField(draft, G1, "p_max_pu", 0.5, undefined),
+				G1,
+				"p_nom",
+				20,
+				undefined,
+			),
+		(outcome) => outcomes.push(outcome),
+		{ whole: true },
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(outcomes).toEqual(["changed"]);
+	expect(
+		(
+			storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as {
+				entries: unknown[];
+			}
+		).entries,
+	).toEqual([]);
+});
+
 test("a series edit replayed over another tab's draft that dropped its series' axis, on the same version, still lands", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {

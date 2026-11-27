@@ -228,7 +228,6 @@ function PanelSection({
 }) {
 	const { t, i18n } = useLingui();
 	const heading = useId();
-	const counted = useId();
 	const set = i18n.number(count.set);
 	const total = i18n.number(count.total);
 	const [open, setOpen] = useState(true);
@@ -257,16 +256,9 @@ function PanelSection({
 			onOpenChange={setOpen}
 			render={<section aria-labelledby={heading} className="border-b px-4" />}
 		>
-			<CollapsibleTrigger
-				aria-labelledby={heading}
-				aria-describedby={counted}
-				className="group/fold flex h-11 w-full items-center gap-2 text-start text-sm font-medium"
-			>
+			<CollapsibleTrigger className="group/fold flex h-11 w-full items-center gap-2 text-start text-sm font-medium">
 				<span id={heading}>{title}</span>
-				<span
-					id={counted}
-					className="flex-1 font-normal text-muted-foreground text-xs"
-				>
+				<span className="flex-1 font-normal text-muted-foreground text-xs">
 					{t`${set} of ${total} set`}
 				</span>
 				<ChevronUpIcon className="size-3.5 rotate-180 text-muted-foreground transition-transform group-data-panel-open/fold:rotate-0" />

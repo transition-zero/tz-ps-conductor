@@ -26,8 +26,8 @@ import {
 } from "@/features/drafts/record";
 import {
 	type AxisFingerprint,
+	axisCompatible,
 	changedSeries,
-	matchAxis,
 	type SeriesAddress,
 	type SeriesDraft,
 	writtenOverRemoval,
@@ -1124,6 +1124,9 @@ export function updateDraft(
 	baseVersion: string,
 	edit: (draft: Draft, life: string | undefined) => Draft,
 	settle?: (outcome: WriteOutcome) => void,
+	// A `whole` write is taken or refused as a whole, so one field under a series refuses
+	// the others too.
+	{ whole = false }: { whole?: boolean } = {},
 ): number | undefined {
 	const key = draftKey(project, network);
 	const replayed = keepingCreateIds(edit);
@@ -1153,10 +1156,57 @@ export function updateDraft(
 				written,
 				seriesPart(current),
 			);
-			conflicted = written !== part && edited === part;
-			return edited === part ? current : withComponents(current, edited);
+			conflicted =
+				written !== part && (edited === part || (whole && edited !== written));
+			return conflicted || edited === part
+				? current
+				: withComponents(current, edited);
 		},
 		{ settle, conflicted: () => conflicted },
+	);
+}
+
+/**
+ * As `updateDraft` and `updateSeries` in one write, so one Undo takes both back and a
+ * refusal leaves neither. `series` is given the series part once `components` has
+ * written, and answers undefined where it cannot apply. A draft resting on another
+ * version than `baseVersion` takes nothing and settles as "changed". A `components` that
+ * changes nothing leaves the series out too.
+ */
+export function updateDraftWithSeries(
+	project: string,
+	network: string,
+	baseVersion: string,
+	components: (draft: Draft, life: string | undefined) => Draft,
+	series: (part: SeriesDraft) => SeriesDraft | undefined,
+	settle?: (outcome: WriteOutcome) => void,
+): number | undefined {
+	const key = draftKey(project, network);
+	const replayed = keepingCreateIds(components);
+	let conflicted = false;
+	return change(
+		key,
+		(current, life) => {
+			const held =
+				componentPart(current) ??
+				emptyDraft(current?.baseVersion ?? baseVersion);
+			const written = replayed(held, life);
+			conflicted = false;
+			if (written === held) return current;
+			const next = withComponents(current, written);
+			const part = seriesPart(next) ?? {
+				baseVersion: next?.baseVersion ?? baseVersion,
+				changes: {},
+			};
+			const edited =
+				held.baseVersion === baseVersion && part.baseVersion === baseVersion
+					? series(part)
+					: undefined;
+			conflicted = edited === undefined;
+			if (edited === undefined) return current;
+			return recordOf(componentPart(next), edited, constraintPart(next));
+		},
+		{ settle, reports: true, conflicted: () => conflicted },
 	);
 }
 
@@ -1373,15 +1423,10 @@ export function updateSeriesAt(
 			? (ats as SeriesAddress[])
 			: undefined;
 	};
-	// A recorded axis that is not the edit's by its count and ends, whether or not it
-	// was recorded with a digest.
 	const otherAxis = (part: SeriesDraft) =>
 		axis !== undefined &&
 		part.baseAxis !== undefined &&
-		(part.baseAxis.count !== axis.count ||
-			part.baseAxis.first !== axis.first ||
-			part.baseAxis.last !== axis.last ||
-			matchAxis(part.baseAxis, axis) === "changed");
+		!axisCompatible(part.baseAxis, axis);
 	const held = loaded.get(key);
 	const early = held === undefined ? undefined : idsIn(held.record);
 	if (held !== undefined && early !== undefined) {

@@ -122,6 +122,7 @@ export interface SeriesPanelProps {
 	runId?: string | null;
 	headingId: string;
 	onClose: () => void;
+	onBack?: () => void;
 }
 
 const NO_LABELS: readonly string[] = [];
@@ -154,6 +155,7 @@ export function SeriesPanel({
 	runId,
 	headingId,
 	onClose,
+	onBack,
 }: SeriesPanelProps) {
 	const { t, i18n } = useLingui();
 	const output = field.is_output;
@@ -360,6 +362,7 @@ export function SeriesPanel({
 				typeName={typeName}
 				headingId={headingId}
 				onClose={onClose}
+				onBack={onBack}
 			/>
 			<span role="status" className="sr-only">
 				{failure === undefined && loading ? t`Reading the series…` : ""}
@@ -556,7 +559,7 @@ function SeriesPanelBody({
 	onRemove: (() => void) | undefined;
 	// The full page for this attribute, filtered to the component.
 	editor: LinkProps;
-	// Why Load CSV and Remove are off, where they are.
+	// Why changes are off, where they are.
 	unavailable: string | undefined;
 }) {
 	const { t } = useLingui();
@@ -1023,9 +1026,11 @@ function SeriesPanelLoading() {
 }
 
 export function SeriesPanelFailed({
+	title,
 	error,
 	onRetry,
 }: {
+	title?: string;
 	error: unknown;
 	onRetry: () => void;
 }) {
@@ -1039,7 +1044,7 @@ export function SeriesPanelFailed({
 			<CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 				<span className="font-semibold text-destructive">
-					{t`Could not read the series.`}
+					{title ?? t`Could not read the series.`}
 				</span>
 				{detail && <span className="text-foreground-secondary">{detail}</span>}
 			</div>

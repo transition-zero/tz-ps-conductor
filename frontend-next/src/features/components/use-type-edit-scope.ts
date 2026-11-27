@@ -57,6 +57,7 @@ import {
 import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
+import { addWithSeries } from "@/features/series/add-with-series";
 import { toast } from "@/ui/toast";
 
 const NO_ROWS: readonly ComponentBody[] = [];
@@ -123,16 +124,24 @@ export function useTypeEditScope({
 			change: Parameters<typeof updateDraft>[3],
 			refused?: () => void,
 			keepEmptied = false,
+			whole = false,
 		) =>
 			new Promise<WriteOutcome>((settled) => {
 				useDraftUndo.getState().undoable(
 					project,
 					name,
 					() =>
-						updateDraft(project, name, base, change, (outcome) => {
-							if (outcome === "refused") refused?.();
-							else settled(outcome);
-						}),
+						updateDraft(
+							project,
+							name,
+							base,
+							change,
+							(outcome) => {
+								if (outcome === "refused") refused?.();
+								else settled(outcome);
+							},
+							{ whole },
+						),
 					keepEmptied,
 				);
 			});
@@ -143,9 +152,10 @@ export function useTypeEditScope({
 			change: Parameters<typeof updateDraft>[3],
 			keepEmptied = false,
 			stored?: () => void,
+			whole = false,
 		) =>
 			new Promise<WriteOutcome>((done) => {
-				void write(change, () => done("refused"), keepEmptied).then(
+				void write(change, () => done("refused"), keepEmptied, whole).then(
 					(outcome) => {
 						if (outcome === "stored") stored?.();
 						done(outcome);
@@ -581,10 +591,10 @@ export function useTypeEditScope({
 				});
 				return added;
 			},
-			addComponents: async (bodies) => {
+			addComponents: async (bodies, series) => {
 				// The edit runs again on each draft it replays over; the last run is stored.
 				let clashes: string[] = [];
-				const outcome = await settledWrite((record) => {
+				const create = (record: Draft) => {
 					const inUse = taken(record, "");
 					clashes = bodies
 						.map((body) => body.name)
@@ -598,7 +608,20 @@ export function useTypeEditScope({
 								(draft, body) => createComponent(draft, type, body),
 								record,
 							);
-				});
+				};
+				const outcome =
+					series === undefined || series.held.length === 0
+						? await settledWrite(create)
+						: await addWithSeries(
+								project,
+								name,
+								base,
+								type,
+								create,
+								bodies.map((body) => body.name),
+								series.held,
+								series.axis,
+							);
 				return outcome !== "changed" && clashes.length > 0
 					? { taken: [...new Set(clashes)] }
 					: outcome;
@@ -634,6 +657,7 @@ export function useTypeEditScope({
 								: holding(record, fields(record, row.key), row),
 						true,
 						clearWritten,
+						true,
 					);
 					return outcome === "changed" ? "dropped" : "applied";
 				}

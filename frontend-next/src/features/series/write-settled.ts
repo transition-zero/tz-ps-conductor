@@ -11,7 +11,9 @@ import { withSeriesAs } from "./add-series";
 export function writeSettled(
 	project: string,
 	network: string,
-	address: SeriesAddress,
+	// Names the series a refused write must leave out of later Undo steps; none where it
+	// wrote components too, which clears them instead.
+	address: SeriesAddress | undefined,
 	run: (settle: (outcome: WriteOutcome) => void) => number | undefined,
 	// Keeps Undo where the write empties the draft, so the work it removed can come back.
 	keepEmptied = false,
@@ -23,8 +25,14 @@ export function writeSettled(
 			if (outcome === "refused")
 				useDraftUndo
 					.getState()
-					.dropStep(project, network, operation, (laters, before, now) =>
-						withSeriesAs(laters, before, now, address),
+					.dropStep(
+						project,
+						network,
+						operation,
+						address === undefined
+							? undefined
+							: (laters, before, now) =>
+									withSeriesAs(laters, before, now, address),
 					);
 		};
 		useDraftUndo.getState().undoable(

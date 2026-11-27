@@ -1,4 +1,5 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
+import { useLingui } from "@lingui/react/macro";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
@@ -59,6 +60,7 @@ function ComboboxInput({
 	showTrigger?: boolean;
 	showClear?: boolean;
 }) {
+	const { t } = useLingui();
 	return (
 		<InputGroup className={cn("w-auto", className)}>
 			<ComboboxPrimitive.Input
@@ -70,7 +72,7 @@ function ComboboxInput({
 					<InputGroupButton
 						size="icon-xs"
 						variant="ghost"
-						render={<ComboboxTrigger />}
+						render={<ComboboxTrigger aria-label={t`Show options`} />}
 						data-slot="input-group-button"
 						className="group-has-data-[slot=combobox-clear]/input-group:hidden data-pressed:bg-transparent"
 						disabled={disabled}

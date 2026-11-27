@@ -208,7 +208,7 @@ test("clicking a bus opens its inspector: the type, its attributes grouped, each
 	});
 	expect(voltage).toHaveValue("380");
 	expect(panel.getByText("Bus")).toBeVisible();
-	expect(panel.getByRole("button", { name: "Basics" })).toHaveAttribute(
+	expect(panel.getByRole("button", { name: /^Basics/ })).toHaveAttribute(
 		"aria-expanded",
 		"true",
 	);
@@ -282,6 +282,52 @@ test("a field held as a time series shows a Time series badge in place of its st
 	expect(panel.queryByDisplayValue("380")).toBeNull();
 });
 
+test("a series removal in a draft resting on another version does not hide the series the network holds", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v2",
+			series: { buses: { v_nom: { North: 8760 } } },
+		}),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v1",
+		entries: [],
+		series: {},
+		seriesRemoved: { buses: { v_nom: { North: true } } },
+	});
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(
+		(await panel.findByText("Nominal voltage")).closest("div")?.parentElement,
+	).toHaveTextContent("Time series");
+});
+
+test("a field only the draft holds as a series shows a Time series badge in place of its static value", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v2",
+		entries: [],
+		series: {},
+		values: { buses: { v_nom: { North: new Float64Array([380, 381]) } } },
+	});
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(
+		(await panel.findByText("Nominal voltage")).closest("div")?.parentElement,
+	).toHaveTextContent("Time series");
+});
+
 test("on a pane narrower than 384 px the zoom controls hide while the inspector is open", async () => {
 	// Arrange
 	await openMap();
@@ -334,16 +380,16 @@ test("fields shown only on request wait behind Show all, and a group folds", asy
 	await userEvent.click(
 		panel.getByRole("button", { name: "Show all 5 fields" }),
 	);
-	await userEvent.click(panel.getByRole("button", { name: "Electrical" }));
+	await userEvent.click(panel.getByRole("button", { name: /^Electrical/ }));
 
 	// Assert
 	expect(panel.queryByRole("button", { name: /Show/ })).toBeNull();
-	expect(panel.getByRole("button", { name: "Operation" })).toBeVisible();
+	expect(panel.getByRole("button", { name: /^Operation/ })).toBeVisible();
 	expect(panel.getByRole("textbox", { name: /Control/ })).toHaveAttribute(
 		"placeholder",
 		"default PQ",
 	);
-	expect(panel.getByRole("button", { name: "Electrical" })).toHaveAttribute(
+	expect(panel.getByRole("button", { name: /^Electrical/ })).toHaveAttribute(
 		"aria-expanded",
 		"false",
 	);
@@ -362,11 +408,7 @@ test("required fields come first in their own section, then the parameter groups
 	await within(panel).findByRole("textbox", { name: /Nominal power/ });
 	const sections = within(panel)
 		.getAllByRole("button", { expanded: true })
-		.map(
-			(button) =>
-				document.getElementById(button.getAttribute("aria-labelledby") ?? "")
-					?.textContent,
-		);
+		.map((button) => button.querySelector("span")?.textContent);
 	expect(sections).toEqual(["Required", "Basics", "Capacity"]);
 	expect(
 		within(
@@ -3250,6 +3292,37 @@ describe("editing", () => {
 		await panel.findByRole("textbox", { name: /Nominal power/ });
 		expect(panel.getByText("An earlier version is read-only.")).toBeVisible();
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	test("a field holding a series has Open in Edit, which opens that component's series on the Components tab", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkSeriesIndexMockHandler({
+				version_id: "v2",
+				series: { buses: { v_nom: { North: 8760 } } },
+			}),
+		);
+		const { router } = await openMap();
+		click("buses", named("buses", "North"));
+		const aside = within(await inspector("North"));
+		await userEvent.click(await aside.findByRole("button", { name: "Edit" }));
+		await aside.findByRole("heading", { name: "Edit North" });
+		expect(aside.getByText("Time series · 8,760 steps")).toBeVisible();
+
+		// Act
+		await userEvent.click(
+			aside.getByRole("button", { name: "Open Nominal voltage" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(router.history.location.pathname).toBe(
+				`${NETWORK}/components/buses/series`,
+			),
+		);
+		expect(
+			Object.fromEntries(new URLSearchParams(router.history.location.search)),
+		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
 	});
 
 	test("Edit and Apply to draft write the draft, and Undo takes it back", async () => {
