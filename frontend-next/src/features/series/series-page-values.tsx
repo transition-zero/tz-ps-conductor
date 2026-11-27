@@ -835,10 +835,24 @@ export function SeriesPageValues({
 		const table = readSeriesTable(text, axis);
 		const exact = "rows" in table ? exactFit(table, axis) : undefined;
 		if (exact === undefined || !("rows" in table)) return false;
-		// Two rows joined as the headings may be a heading and a bad data row; the
-		// sheet's own dialog shows how it read them.
+		// Rows joined as the headings under a first row that already heads the times are
+		// a heading and a bad data row; the sheet's own dialog shows how it read them.
 		const raw = parseCsv(text);
-		if ("rows" in raw && raw.rows.length !== table.rows.length) return false;
+		if ("rows" in raw) {
+			const rows = raw.rows.slice(
+				Math.max(
+					raw.rows.findIndex((row) => row.cells.some((cell) => cell.trim())),
+					0,
+				),
+			);
+			const [first, second] = rows;
+			if (
+				rows.length !== table.rows.length &&
+				isTimeHeading(first?.cells[exact.time] ?? "") &&
+				(second?.cells[exact.time] ?? "").trim() !== ""
+			)
+				return false;
+		}
 		// The times must be the one column headed as them: on a numbered axis another
 		// column of numbers can pass for the times.
 		if (exact.time !== timeHeadingOf(table, axis)) return false;

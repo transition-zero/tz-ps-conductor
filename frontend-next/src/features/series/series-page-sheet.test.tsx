@@ -868,3 +868,34 @@ test("a quoted time heading over a broken quote, pasted on a cell, opens Import 
 	expect(await dialog.findByRole("alert")).toBeVisible();
 	expect(await storedSeries()).toBeUndefined();
 });
+
+test("a timed table over two header rows that fits the axis lands as cell edits", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["Z1 wind", "G2"].map(generator) },
+		series: { generators: { p_max_pu: { "Z1 wind": 3, G2: 3 } } },
+		timesteps: LABELS,
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("grid", { name: "Values" });
+	await blur();
+
+	// Act
+	await user.paste(
+		[
+			"name\tZ1",
+			"snapshot\twind",
+			"2019-01-07 00:00\t0.1",
+			"2019-01-07 01:00\t0.2",
+			"2019-01-07 02:00\t0.5",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(await storedSeries()).toEqual({
+		generators: { p_max_pu: { "Z1 wind": { "0": "0.1", "1": "0.2" } } },
+	});
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
