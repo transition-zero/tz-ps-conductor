@@ -566,7 +566,12 @@ async def build_series_change(
     written = build_value_keys(
         sorted(identity for identity in staged.lengths if identity in changed)
     )
-    removed = build_value_keys(sorted(removed_series & changed))
+    # A removal drops the component's own value too, but not one the components change sets.
+    removed = [
+        key
+        for key in build_value_keys(sorted(removed_series & changed))
+        if key not in applied.change.added_values
+    ]
     copied = _build_staged_series(staged, written, parent.row.framework_name)
     change = applied.build_change({*written, *removed}, copied)
     return SeriesChangeAgainstParent(change, applied.fields, changed, frozenset(unchanged))

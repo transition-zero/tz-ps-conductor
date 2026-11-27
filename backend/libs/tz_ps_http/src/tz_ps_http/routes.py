@@ -9,6 +9,7 @@ import mimetypes
 from collections.abc import (
     AsyncIterator,
     Callable,
+    Collection,
     Coroutine,
     Iterable,
     Iterator,
@@ -96,6 +97,7 @@ from tz_ps_models import (
     RunInput,
     RunMethod,
     SavedStepOutput,
+    SeriesIdentity,
     SeriesIndex,
     SolveOption,
     StepPreview,
@@ -2402,7 +2404,9 @@ def _write_batch_form(
     _validate_operation_bodies(batch.operations)
     holder = projects.get(project)
     network = holder.get_network_without_series_values(name)
-    edits = _build_edits(network, batch.operations, if_match)
+    edits = _build_edits(
+        network, batch.operations, if_match, defers_held_series=parts.streamed is not None
+    )
     changes_constraints = _set_constraints(network, batch)
     if parts.streamed is None:
         version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
@@ -2421,6 +2425,9 @@ def _write_batch_form(
             expected_version_id=expected,
             base_version_id=read,
             components_change=network.build_components_change(),
+            validate_change=lambda change: edits.validate_held_series_removed(
+                change.removed_series
+            ),
         )
         _validate_no_change_at_read_version(network, batch, written)
     version_id = written.version.version_id
@@ -2513,8 +2520,10 @@ def _build_edits(
     network: Network,
     operations: Sequence[schemas.ComponentOperation],
     if_match: VersionId | None,
+    *,
+    defers_held_series: bool = False,
 ) -> _ComponentEdits:
-    edits = _ComponentEdits(network)
+    edits = _ComponentEdits(network, defers_held_series=defers_held_series)
     with _refuse_a_stale_read_before_a_refusal(network, if_match):
         for index, operation in enumerate(operations):
             with _locate_operation(index):
@@ -2633,10 +2642,15 @@ def _build_version_description(description: str | None, request: Request) -> str
 
 class _ComponentEdits:
     """Applies a batch's operations to a network held in memory, which nothing saves
-    until every operation has applied."""
+    until every operation has applied.
 
-    def __init__(self, network: Network) -> None:
+    One that ``defers_held_series`` takes a value for an attribute holding a series, for
+    ``validate_held_series_removed`` to check against the series change sent with it."""
+
+    def __init__(self, network: Network, *, defers_held_series: bool = False) -> None:
         self._network = network
+        self._defers_held_series = defers_held_series
+        self._held_series_named: list[tuple[int, ComponentModel, SeriesIdentity]] = []
         self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
         self._deleted: list[tuple[int, str, str]] = []
         self._removed: list[ComponentModel] = []
@@ -2662,7 +2676,7 @@ class _ComponentEdits:
         if operation.op is schemas.ComponentOperationKind.CREATE:
             component = self._create(declared, operation.name, body)
         else:
-            component = self._update(declared, operation.name, body)
+            component = self._update(index, declared, operation.name, body)
         self.written_by[(component.component_type, component.name)] = index
         self.components.append(_build_component_body(component, self._spellings))
 
@@ -2705,16 +2719,33 @@ class _ComponentEdits:
                 self._network, declared.name, component_name, body.attributes
             )
 
+    def validate_held_series_removed(self, removed: Collection[SeriesIdentity]) -> None:
+        for index, held, identity in self._held_series_named:
+            if identity not in removed:
+                with _locate_operation(index):
+                    _validate_no_held_series_named(held, [identity.attribute])
+
     def _update(
-        self, declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
+        self,
+        index: int,
+        declared: ComponentType,
+        component_name: str,
+        body: schemas.ComponentUpdate,
     ) -> ComponentModel:
         held = _get_component(self._network, declared, component_name)
-        _validate_no_held_series_named(held, body.attributes)
+        named = _list_held_series_named(held, body.attributes)
+        if not self._defers_held_series:
+            _validate_no_held_series_named(held, named)
         changed, cleared = _split_merge_patch(body, held)
         with _validate_numeric_attributes(self._network, declared, held.name, body.attributes):
-            return self._network.update_component(
+            updated = self._network.update_component(
                 held.component_type, held.name, set=changed, clear=cleared
             )
+        self._held_series_named.extend(
+            (index, held, SeriesIdentity(updated.component_type, updated.name, attribute))
+            for attribute in named
+        )
+        return updated
 
     def _delete(
         self, index: int, declared: ComponentType, component_name: str, *, cascade: bool
@@ -3737,24 +3768,33 @@ def _find_non_finite_failure(attribute: str, value: object) -> AttributeFailure 
     return None
 
 
-def _validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> None:
-    """A component body never shows a series, so a client naming an attribute that
-    holds one cannot know it would replace or clear it."""
-    failures = tuple(
-        AttributeFailure(
-            attribute, "holds a series; change or remove it with PATCH on the network's series"
-        )
+def _list_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> list[str]:
+    return [
+        attribute
         for attribute in attributes
         if (parameter := held.find_parameter(attribute)) is not None
         and parameter.value_kind is ValueKind.SERIES
+    ]
+
+
+def _validate_no_held_series_named(held: ComponentModel, attributes: Sequence[str]) -> None:
+    """``attributes`` are those a request names that hold a series. A component body never
+    shows a series, so a client naming one cannot know it would replace or clear it,
+    unless the same request removes that series."""
+    if not attributes:
+        return
+    raise InvalidComponentAttributesError(
+        f"invalid attributes for {held.component_type} {held.name!r}: "
+        + ", ".join(attributes)
+        + " hold a series",
+        tuple(
+            AttributeFailure(
+                attribute,
+                "holds a series; change or remove it with PATCH on the network's series",
+            )
+            for attribute in attributes
+        ),
     )
-    if failures:
-        raise InvalidComponentAttributesError(
-            f"invalid attributes for {held.component_type} {held.name!r}: "
-            + ", ".join(failure.attribute for failure in failures)
-            + " hold a series",
-            failures,
-        )
 
 
 def _split_merge_patch(

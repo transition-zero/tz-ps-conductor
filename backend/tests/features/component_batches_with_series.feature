@@ -1,6 +1,6 @@
 # Bound to steps in component_batches_with_series.py, component_batches.py,
-# component_items.py, series_patch.py, network_versions.py and write_preconditions.py, and
-# run by tests/test_features.py.
+# component_items.py, series_patch.py, series_items.py, network_versions.py and
+# write_preconditions.py, and run by tests/test_features.py.
 #
 # `POST …/components:batch` also takes a multipart form: a `batch` part, the JSON a batch
 # takes alone, then an optional `series` part, the body `PATCH …/series` takes. Both are
@@ -65,6 +65,47 @@ Feature: Components and their series in one request
     And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"city": [10.0, 5.0]}}}
     Then the API answers 200
     And the loads series p_set of "city" reads 10.0 then 5.0
+
+  Scenario Outline: A value that replaces a series the request removes is written in its place, as one write, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the network's versions are counted
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 200
+    And the network holds <versions>
+    And the load body for "demand" carries a p_set of 5
+    When the series item "loads/p_set/demand" is read
+    Then the API answers 404
+    And the problem is a "series-not-found"
+
+    Examples:
+      | backend     | versions                           |
+      | versioned   | one version more than were counted |
+      | unversioned | as many versions as were counted   |
+
+  Scenario Outline: A value for a series the request <fate> is refused, and nothing is written
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the network's current version is remembered
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series <series>
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates "operations[0].p_set"
+    And the network is still at the version that was remembered
+
+    Examples:
+      | fate   | series                                            |
+      | keeps  | {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}} |
+      | writes | {"loads": {"p_set": {"demand": [1.0, 2.0]}}}      |
+
+  Scenario: A removal in a request that sets no value for its attribute drops the value too
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"q_set": 1.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 200
+    And the load body for "demand" carries no p_set
 
   Scenario: A stale If-Match refuses the whole request
     Given a running API against an empty versioned warehouse

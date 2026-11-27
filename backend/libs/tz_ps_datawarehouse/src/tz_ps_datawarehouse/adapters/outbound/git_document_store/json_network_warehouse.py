@@ -100,7 +100,10 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_document_with_kept_timesteps,
     parse_partition_pairs,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
+from tz_ps_datawarehouse.adapters.outbound._series_comparison import (
+    build_removals_dropping_values,
+    read_series_comparison,
+)
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
@@ -591,7 +594,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             created_at,
             reader.build_narrowed(comparison.changed),
             carried,
-            change.removed_series & comparison.changed,
+            build_removals_dropping_values(
+                self._build_document(payload, path),
+                document,
+                change.removed_series & comparison.changed,
+            ),
             series_sources=new.series_sources,
         )
         version = self._build_version_info(path, created_at, NetworkStatus(document["status"]))
