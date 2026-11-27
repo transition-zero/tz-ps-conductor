@@ -158,6 +158,10 @@ def read_timesteps(
         return read_csv_labels(
             validate_path_in_folder(csv_file.path, allowed_folder), csv_file.column
         )
+    if timesteps is not None and len(timesteps) > MAX_TIMESTEPS:
+        raise TimeAxisError(
+            f"At most {MAX_TIMESTEPS:,} timesteps; this axis has {len(timesteps):,}."
+        )
     return timesteps
 
 

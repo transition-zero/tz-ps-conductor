@@ -237,6 +237,18 @@ def test_a_csv_with_more_rows_than_an_axis_takes_is_refused_before_it_is_parsed(
     assert "more rows" in str(refused.value)
 
 
+def test_more_timesteps_than_an_axis_takes_are_refused(tmp_path: Path) -> None:
+    # Arrange
+    labels = [str(index) for index in range(MAX_TIMESTEPS + 1)]
+
+    # Act
+    with pytest.raises(TimeAxisError) as refused:
+        read_timesteps(labels, None, None, allowed_folder=tmp_path)
+
+    # Assert
+    assert f"this axis has {MAX_TIMESTEPS + 1:,}" in str(refused.value)
+
+
 def test_a_csv_named_relative_to_the_import_folder_is_read_from_it(tmp_path: Path) -> None:
     # Arrange
     folder = tmp_path / "mcp-imports"
