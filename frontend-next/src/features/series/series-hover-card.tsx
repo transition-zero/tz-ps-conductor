@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -80,6 +81,7 @@ export function SeriesHoverCard({
 		setOpen(false);
 	}, [stop]);
 	const chip = useRef<HTMLAnchorElement | null>(null);
+	const dismissed = useRef(false);
 	useEffect(() => {
 		const cell = chip.current?.closest<HTMLElement>("[role=gridcell]");
 		if (cell == null) return;
@@ -126,7 +128,12 @@ export function SeriesHoverCard({
 	return (
 		<HoverCard
 			open={open}
-			onOpenChange={(next) => (next ? setOpen(true) : close())}
+			onOpenChange={(next, details) => {
+				if (!next) close();
+				// Escape on the chip does not cancel the primitive's own pending focus open.
+				else if (!(dismissed.current && details.reason === "trigger-focus"))
+					setOpen(true);
+			}}
 			triggerId={id}
 		>
 			<HoverCardTrigger
@@ -135,6 +142,12 @@ export function SeriesHoverCard({
 				delay={OPEN_DELAY}
 				render={children}
 				onClick={close}
+				onKeyDown={(event) => {
+					if (event.key === "Escape") dismissed.current = true;
+				}}
+				onBlur={() => {
+					dismissed.current = false;
+				}}
 			/>
 			<HoverCardContent side="bottom" align="start" className="w-70 p-4">
 				<SeriesCard
@@ -172,7 +185,7 @@ function SeriesCard({
 	const steps = shown?.length ?? savedSteps ?? timesteps?.length ?? 0;
 	const meta = [
 		field.name,
-		t`${i18n.number(steps)} steps`,
+		plural(steps, { one: "# step", other: "# steps" }),
 		...(field.unit === null ? [] : [field.unit]),
 	].join(" · ");
 	const figure = (value: number | undefined) =>

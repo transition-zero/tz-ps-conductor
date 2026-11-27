@@ -19,6 +19,7 @@ import {
 	updateDraft,
 	updateSeries,
 } from "@/features/drafts/store";
+import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { arrange, field, NETWORK } from "@/test/components";
 import {
 	abortIndexedDbCommits,
@@ -107,7 +108,7 @@ const cell = (row: string, column = "p_max_pu") =>
 	screen.getByTestId(gridTestId.cell(row, column));
 
 const chip = (row: string) =>
-	within(cell(row)).getByRole("button", { name: /^Series · \d+ steps$/ });
+	within(cell(row)).getByRole("button", { name: /^Series · \d+ steps?$/ });
 
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
@@ -1176,9 +1177,10 @@ test("a Tab out of the grid does not leave the card ready to open when focus ret
 	await user.click(cell("Z2 wind", "p_nom"));
 	const grid = cell("Z2 wind", "p_nom").closest<HTMLElement>("[role=grid]");
 	fireEvent.keyDown(grid as HTMLElement, { key: "Tab" });
-	await pass(1000);
+	const outside = screen.getByRole("button", { name: "Add generator" });
 
 	// Act
+	act(() => outside.focus());
 	act(() => cell("Z2 wind").focus());
 	await pass(1000);
 
@@ -1434,4 +1436,115 @@ test("an Add series on a draft made on another time axis takes nothing and says 
 		values?: unknown;
 	};
 	expect(stored.values).toBeUndefined();
+});
+
+test("Escape on the chip itself cancels the preview its focus began", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	act(() => chip("Z2 wind").focus());
+	await pass(100);
+
+	// Act
+	await user.keyboard("{Escape}");
+	await pass(1000);
+
+	// Assert
+	expect(screen.queryByText("Click to open")).toBeNull();
+});
+
+test("a one-step series reads '1 step' on its card", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: { "Z2 wind": 1 } } },
+		timesteps: [LABELS[0] as string],
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(() => ({
+			version_id: "v7",
+			timesteps: [LABELS[0] as string],
+			series: { generators: { p_max_pu: { "Z2 wind": [0.4] } } },
+		})),
+	);
+	await open();
+
+	// Act
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+
+	// Assert
+	expect(await screen.findByText("p_max_pu · 1 step · p.u.")).toBeVisible();
+});
+
+test("a legacy draft's edit whose axis has another length is left out of the card, though its fingerprint has no digest", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "9" } } } },
+		seriesBaseAxis: { count: 5, first: LABELS[0], last: LABELS[2] },
+	});
+	await open();
+
+	// Act
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+
+	// Assert
+	await screen.findByText("Click to open");
+	const shown = card() as HTMLElement;
+	expect(
+		await within(shown).findByText("0.8", { selector: "dd" }),
+	).toBeVisible();
+});
+
+test("a refused Add series whose Undo step has aged out of the history clears the history", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	const heal = abortIndexedDbCommits();
+	const release = holdIndexedDbWrites();
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+	act(() => {
+		for (let index = 0; index < 21; index += 1) {
+			useDraftUndo.getState().undoable("gb", "zonal", () =>
+				updateSeries(
+					"gb",
+					"zonal",
+					"v7",
+					{ type: "generators", attribute: "p_max_pu", component: "Z2 wind" },
+					(part, at) => ({
+						...part,
+						changes: {
+							[at.type]: {
+								[at.attribute]: {
+									[at.component]: { "0": String(index + 1) },
+								},
+							},
+						},
+					}),
+				),
+			);
+		}
+	});
+
+	// Act
+	release();
+	await act(() => draftsSettled());
+	heal();
+	await pass(500);
+
+	// Assert
+	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 });

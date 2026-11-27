@@ -690,6 +690,10 @@ export function ComponentGrid({
 	useLayoutEffect(() => {
 		openSeries.current = onOpenSeries;
 	}, [onOpenSeries]);
+	const addSeries = useRef(onAddSeries);
+	useLayoutEffect(() => {
+		addSeries.current = onAddSeries;
+	}, [onAddSeries]);
 	const menuItems = useMemo(() => {
 		const range = writes?.menuItems;
 		if (range === undefined) return undefined;
@@ -714,16 +718,12 @@ export function ComponentGrid({
 				[
 					{
 						label: t`Add series`,
-						onSelect: () => onAddSeries(row, field),
+						onSelect: () => addSeries.current?.(row, field),
 					},
 				],
 			];
 		};
 	}, [writes, rows, fields, series, onAddSeries, t]);
-	const addSeries = useRef(onAddSeries);
-	useLayoutEffect(() => {
-		addSeries.current = onAddSeries;
-	}, [onAddSeries]);
 	const opensSeries = onOpenSeries !== undefined;
 	const addsSeries = onAddSeries !== undefined;
 	const noted = useMemo(
@@ -921,7 +921,7 @@ export function ComponentGrid({
 												event.stopPropagation();
 												addSeries.current?.(data, field);
 											}}
-											className="ms-auto inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs opacity-0 outline-none hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring [.ag-cell-focus_&]:opacity-100 [.ag-cell:hover_&]:opacity-100"
+											className="ms-auto hidden h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring [.ag-cell-focus_&]:inline-flex [.ag-cell:hover_&]:inline-flex"
 										>
 											<PlusIcon className="size-3" />
 											{t`Add series`}

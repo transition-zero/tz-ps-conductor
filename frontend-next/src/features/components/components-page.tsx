@@ -102,7 +102,12 @@ import {
 	seriesPart,
 } from "@/features/drafts/record";
 import { fallbackOf, seriesAt } from "@/features/drafts/series-draft";
-import { draftKey, readDraft, readDraftRecord } from "@/features/drafts/store";
+import {
+	createIdOf,
+	draftKey,
+	readDraft,
+	readDraftRecord,
+} from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -1027,6 +1032,7 @@ export function ComponentsPageCard({
 					});
 				if (held && opensSeries(latest, target.field)) reveal();
 			},
+			createIdOf(readDraftRecord(project, name), type, latest.key),
 		);
 	};
 	const showPanel = (next: PanelRequest | undefined, request = true) => {
@@ -1098,19 +1104,18 @@ export function ComponentsPageCard({
 	)
 		setLanding(undefined);
 	const settling = saving || landing !== undefined || behind;
-	const shownSeriesRow = liveSeriesRow ?? seriesRow;
 	const seriesGone =
 		seriesField !== undefined &&
-		shownSeriesRow !== undefined &&
+		seriesRow !== undefined &&
 		current !== undefined &&
-		(seriesRemoved(shownSeriesRow, seriesField) ||
+		(seriesRemoved(seriesRow, seriesField) ||
 			// A row the draft changes has no results of its own, so the grid drops its chip.
-			(seriesField.is_output && shownSeriesRow.status !== undefined) ||
+			(seriesField.is_output && seriesRow.status !== undefined) ||
 			(!settling &&
 				stepsOf(
 					seriesField.is_output ? outputSeries : series,
 					seriesField.name,
-					shownSeriesRow.key,
+					seriesRow.key,
 				) === undefined));
 	const closeGone = useEffectEvent(() => {
 		const held = seriesCard.current?.contains(document.activeElement) === true;
@@ -1516,7 +1521,7 @@ export function ComponentsPageCard({
 							savedSteps={stepsOf(
 								panel.series.field.is_output ? outputSeries : savedSeries,
 								panel.series.field.name,
-								(liveSeriesRow ?? panel.series.row).key,
+								(seriesRow ?? panel.series.row).key,
 							)}
 							timesteps={
 								statisticSource === undefined

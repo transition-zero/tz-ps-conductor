@@ -411,11 +411,6 @@ msgstr "{0} removed"
 msgid "{0} series"
 msgstr "{0} series"
 
-#. placeholder {0}: i18n.number(steps)
-#: src/features/series/series-hover-card.tsx
-msgid "{0} steps"
-msgstr "{0} steps"
-
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -1269,6 +1264,7 @@ msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgid "{steps, plural, one {# hourly step} other {# hourly steps}}"
 msgstr "{steps, plural, one {# hourly step} other {# hourly steps}}"
 
+#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "{steps, plural, one {# step} other {# steps}}"
 msgstr "{steps, plural, one {# step} other {# steps}}"
