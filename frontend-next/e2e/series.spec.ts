@@ -26,8 +26,8 @@ const HOURS = Array.from(
 
 const WIND = HOURS.map((_, hour) => Math.round((hour / 23) * 100) / 100);
 
-// The server drops a static value when a series is written over it, so a removed
-// series falls back to the default, not to the static value the component was made with.
+// A component with a series holds no static value, so Z2 wind has none and falls back to
+// the default.
 const GAS_STATIC = 0.75;
 const P_MAX_PU_DEFAULT = 1;
 
