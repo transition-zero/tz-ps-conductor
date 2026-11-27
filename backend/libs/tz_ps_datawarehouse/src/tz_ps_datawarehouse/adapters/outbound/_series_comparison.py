@@ -82,10 +82,8 @@ def build_removals_dropping_values(
     document: Mapping[str, Any],
     removed_series: frozenset[SeriesIdentity],
 ) -> frozenset[SeriesIdentity]:
-    """The removals that also drop the component's own value for their attribute, as every
-    removal does unless the version's components change set that value: ``document``,
-    built from ``parent`` by that change, holding another value than ``parent`` does. The
-    change has then already replaced the series with it."""
+    """The removals that also drop their attribute's value: all of them, except where
+    ``document`` holds a value for it that ``parent`` does not."""
     before = _OwnValues.build(parent)
     after = _OwnValues.build(document)
     return frozenset(

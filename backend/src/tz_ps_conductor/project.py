@@ -774,8 +774,8 @@ class Project:
         builds it, is written with the series as one version, and ``content`` then names each
         component by its name after it.
 
-        ``validate_change`` is given the series change ``content`` builds, before anything is
-        written, and may refuse it by raising.
+        ``validate_change`` is given the series change once ``content`` is staged, and may
+        refuse it by raising before the warehouse writes anything.
 
         ``staging_id`` is the key segment of the staged objects, so an object a killed
         process leaves behind names the caller that wrote it. It defaults to a fresh id.

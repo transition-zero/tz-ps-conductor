@@ -17,7 +17,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from functools import partial
 from operator import attrgetter
 from threading import Lock
@@ -2650,7 +2650,7 @@ class _ComponentEdits:
     def __init__(self, network: Network, *, defers_held_series: bool = False) -> None:
         self._network = network
         self._defers_held_series = defers_held_series
-        self._held_series_named: list[tuple[int, ComponentModel, SeriesIdentity]] = []
+        self._held_series_named: list[_HeldSeriesNamed] = []
         self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
         self._deleted: list[tuple[int, str, str]] = []
         self._removed: list[ComponentModel] = []
@@ -2720,10 +2720,17 @@ class _ComponentEdits:
             )
 
     def validate_held_series_removed(self, removed: Collection[SeriesIdentity]) -> None:
-        for index, held, identity in self._held_series_named:
-            if identity not in removed:
-                with _locate_operation(index):
-                    _validate_no_held_series_named(held, [identity.attribute])
+        kept: dict[int, list[_HeldSeriesNamed]] = {}
+        for named in self._held_series_named:
+            if named.identity not in removed:
+                kept.setdefault(named.index, []).append(named)
+        for index, operation_named in sorted(kept.items()):
+            with _locate_operation(index):
+                _validate_no_held_series_named(
+                    operation_named[0].component_type,
+                    operation_named[0].named_as,
+                    [named.attribute for named in operation_named],
+                )
 
     def _update(
         self,
@@ -2733,19 +2740,31 @@ class _ComponentEdits:
         body: schemas.ComponentUpdate,
     ) -> ComponentModel:
         held = _get_component(self._network, declared, component_name)
+        component_type, held_name = held.component_type, held.name
         named = _list_held_series_named(held, body.attributes)
         if not self._defers_held_series:
-            _validate_no_held_series_named(held, named)
+            _validate_no_held_series_named(component_type, held_name, named)
         changed, cleared = _split_merge_patch(body, held)
-        with _validate_numeric_attributes(self._network, declared, held.name, body.attributes):
+        with _validate_numeric_attributes(self._network, declared, held_name, body.attributes):
             updated = self._network.update_component(
-                held.component_type, held.name, set=changed, clear=cleared
+                component_type, held_name, set=changed, clear=cleared
             )
+        for pending in self._list_held_series_named_of(component_type, held_name):
+            pending.component_name = updated.name
         self._held_series_named.extend(
-            (index, held, SeriesIdentity(updated.component_type, updated.name, attribute))
+            _HeldSeriesNamed(index, component_type, held_name, updated.name, attribute)
             for attribute in named
         )
         return updated
+
+    def _list_held_series_named_of(
+        self, component_type: str, component_name: str
+    ) -> list[_HeldSeriesNamed]:
+        return [
+            named
+            for named in self._held_series_named
+            if (named.component_type, named.component_name) == (component_type, component_name)
+        ]
 
     def _delete(
         self, index: int, declared: ComponentType, component_name: str, *, cascade: bool
@@ -2762,6 +2781,23 @@ class _ComponentEdits:
             self.removed.append(
                 _build_removed_component(component.component_type, component.name, self._spellings)
             )
+
+
+@dataclass
+class _HeldSeriesNamed:
+    """A value an update set for an attribute holding a series. ``component_name`` follows
+    the component through every later rename in the batch, so a component given its old
+    name cannot answer for it; ``named_as`` is the name the update addressed."""
+
+    index: int
+    component_type: str
+    named_as: str
+    component_name: str
+    attribute: str
+
+    @property
+    def identity(self) -> SeriesIdentity:
+        return SeriesIdentity(self.component_type, self.component_name, self.attribute)
 
 
 def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
@@ -3777,14 +3813,16 @@ def _list_held_series_named(held: ComponentModel, attributes: Mapping[str, Any])
     ]
 
 
-def _validate_no_held_series_named(held: ComponentModel, attributes: Sequence[str]) -> None:
+def _validate_no_held_series_named(
+    component_type: str, component_name: str, attributes: Sequence[str]
+) -> None:
     """``attributes`` are those a request names that hold a series. A component body never
     shows a series, so a client naming one cannot know it would replace or clear it,
     unless the same request removes that series."""
     if not attributes:
         return
     raise InvalidComponentAttributesError(
-        f"invalid attributes for {held.component_type} {held.name!r}: "
+        f"invalid attributes for {component_type} {component_name!r}: "
         + ", ".join(attributes)
         + " hold a series",
         tuple(

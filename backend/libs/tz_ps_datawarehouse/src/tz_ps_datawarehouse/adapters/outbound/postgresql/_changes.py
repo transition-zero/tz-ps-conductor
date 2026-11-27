@@ -566,7 +566,7 @@ async def build_series_change(
     written = build_value_keys(
         sorted(identity for identity in staged.lengths if identity in changed)
     )
-    # A removal drops the component's own value too, but not one the components change sets.
+    # A value the components change adds stays, so its key is not replaced.
     removed = [
         key
         for key in build_value_keys(sorted(removed_series & changed))

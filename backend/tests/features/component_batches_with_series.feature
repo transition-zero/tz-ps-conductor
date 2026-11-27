@@ -100,6 +100,37 @@ Feature: Components and their series in one request
       | keeps  | {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}} |
       | writes | {"loads": {"p_set": {"demand": [1.0, 2.0]}}}      |
 
+  Scenario: Every value for a series the request keeps is located
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And a q_set of 3.0 then 2.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0, "q_set": 1.0}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}}
+    Then the API answers 422
+    And the refusal locates "operations[0].p_set", "operations[0].q_set" in that order
+
+  Scenario: A value set before a rename replaces the series removed under the new name
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"city": null}}}
+    Then the API answers 200
+    And the load body for "city" carries a p_set of 5
+    When the series item "loads/p_set/city" is read
+    Then the API answers 404
+    And the problem is a "series-not-found"
+
+  Scenario: A removal under a name the batch gives another component does not answer for the renamed one
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the network's current version is remembered
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}, {"op": "create", "type": "loads", "name": "demand", "body": {"bus": "zone_1"}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates "operations[0].p_set"
+    And the network is still at the version that was remembered
+
   Scenario: A removal in a request that sets no value for its attribute drops the value too
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
