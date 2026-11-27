@@ -172,7 +172,8 @@ def test_copy_network_saves_the_source_as_version_1_of_a_new_network(call_tool: 
 
     # Assert
     record = Project.get("iberia").get_network_record("copy")
-    assert copied["version_id"] == str(record.version.version_id)
+    read = _content(call_tool("get_network", {"project": "iberia", "network": "copy"}))
+    assert {key: copied[key] for key in read} == read
     assert record.version.version_number == 1
     assert len(record.timesteps) == 3
 
@@ -359,18 +360,21 @@ def test_write_series_refuses_an_empty_series_and_a_series_named_twice(
     assert Project.get("iberia").get_network_record("zonal").version.version_id == before
 
 
-def test_create_network_answers_the_framework_as_get_network_does(call_tool: CallTool) -> None:
+def test_create_network_answers_what_get_network_reads(call_tool: CallTool) -> None:
     # Arrange
     _content(call_tool("create_project", {"name": "iberia"}))
 
     # Act
     created = _content(
-        call_tool("create_network", {"project": "iberia", "name": "zonal", "framework": "PyPSA"})
+        call_tool(
+            "create_network",
+            {"project": "iberia", "name": "zonal", "framework": "PyPSA", "span": _DAY},
+        )
     )
     read = _content(call_tool("get_network", {"project": "iberia", "network": "zonal"}))
 
     # Assert
-    assert created["framework"] == read["framework"]
+    assert {key: created[key] for key in read} == read
 
 
 def test_add_components_refuses_a_number_that_is_not_finite(

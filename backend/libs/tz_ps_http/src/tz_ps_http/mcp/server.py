@@ -4,14 +4,15 @@ process that holds the storage root."""
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, NoReturn, TypedDict
+from typing import Annotated, Any, NoReturn, TypedDict, TypeVar, cast
 
 import anyio
+from fastapi import Request
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -28,6 +29,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     ComponentType,
     ExtendedFloat,
+    Framework,
     ImportStatus,
     ModelsError,
     NetworkImport,
@@ -60,6 +62,7 @@ from tz_ps_http.component_checks import (
     validate_component_numbers,
     validate_no_series,
 )
+from tz_ps_http.correlation import build_request_note
 from tz_ps_http.errors import HttpError
 from tz_ps_http.mcp.errors import (
     DuplicateSeriesError,
@@ -119,12 +122,6 @@ class McpSettings:
     import_folder: Path
 
 
-class FrameworkName(StrEnum):
-    """The only framework the tools create a network on, as the frontend does."""
-
-    PYPSA = "PyPSA"
-
-
 class ListedNetwork(TypedDict):
     name: str
     framework: str
@@ -166,19 +163,11 @@ class CreatedProject(TypedDict):
     created_at: str
 
 
-class CreatedNetwork(TypedDict):
-    project: str
-    name: str
-    framework: str
-    version_id: str
+class CreatedNetwork(NetworkFacts):
     follow_up: str
-    timestep_count: int
 
 
-class CopiedNetwork(TypedDict):
-    project: str
-    name: str
-    version_id: str
+class CopiedNetwork(NetworkFacts):
     source_project: str
     source_name: str
     source_version_id: str
@@ -216,6 +205,11 @@ class ImportState(TypedDict):
 
 def build_mcp_server(settings: McpSettings) -> MCPServer:
     server = MCPServer(SERVER_NAME, instructions=_build_instructions(settings))
+    frameworks = cast(
+        "type[StrEnum]",
+        StrEnum("FrameworkName", {name: name for name in Framework.list_framework_names()}),
+    )
+    takes_framework = _build_framework_choice(frameworks)
 
     @server.tool(annotations=_READ_ONLY)
     def list_networks(project: str | None = None, network: str | None = None) -> NetworkListing:
@@ -274,10 +268,12 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         }
 
     @server.tool(annotations=_CREATES)
+    @takes_framework
     def create_network(
+        ctx: Context,
         project: str,
         name: str,
-        framework: FrameworkName,
+        framework: str,
         description: str = "",
         timesteps: list[str] | None = None,
         span: TimeSpan | None = None,
@@ -298,18 +294,19 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             if labels is not None:
                 created.timesteps = labels
             created.description = description
-            saved = owner.save_network(created, title="create network")
+            saved = owner.save_network(
+                created, title="create network", description=_build_version_note(ctx)
+            )
+            record = owner.get_network_record(name, version_id=saved.version_id)
         return {
             "project": owner.name,
-            "name": name,
-            "framework": created.framework_name,
-            "version_id": str(saved.version_id),
+            **_build_listed_network(record),
             "follow_up": _FOLLOW_UP if labels is None else _FOLLOW_UP_READY,
-            "timestep_count": 0 if labels is None else len(labels),
         }
 
     @server.tool(annotations=_CREATES)
     def copy_network(
+        ctx: Context,
         project: str,
         name: str,
         to_name: str,
@@ -336,12 +333,14 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 to_name=to_name,
                 version_id=source.version.version_id,
                 title=title,
-                description=description,
+                description=description if description.strip() else _build_version_note(ctx),
+            )
+            record = Project.get(destination).get_network_record(
+                to_name, version_id=saved.version_id
             )
         return {
-            "project": destination,
-            "name": to_name,
-            "version_id": str(saved.version_id),
+            "project": record.key.project,
+            **_build_listed_network(record),
             "source_project": project,
             "source_name": name,
             "source_version_id": str(source.version.version_id),
@@ -349,6 +348,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
 
     @server.tool(annotations=_REPLACES)
     def set_timesteps(
+        ctx: Context,
         project: str,
         network: str,
         timesteps: list[str] | None = None,
@@ -367,12 +367,14 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 raise McpError("Pass one time axis: timesteps, a span, or a csv.")
             owner = Project.get(project)
             before = owner.get_network_record(network).version.version_id
-            saved = owner.update_timesteps(network, labels, title="set timesteps")
+            saved = owner.update_timesteps(
+                network, labels, title="set timesteps", description=_build_version_note(ctx)
+            )
         return _build_saved_version(owner.name, network, saved.version_id, before)
 
     @server.tool(annotations=_CREATES)
     def add_components(
-        project: str, network: str, components: list[ComponentToAdd]
+        ctx: Context, project: str, network: str, components: list[ComponentToAdd]
     ) -> SavedVersion:
         """Add a batch of components to a network, saved as one version.
 
@@ -394,11 +396,16 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 with validate_component_numbers(held, declared, name, attributes):
                     held.add_component(declared.name, name, **attributes)
             before = owner.get_network_record(network).version.version_id
-            saved = held.save(title=f"add {len(components)} component(s)")
+            saved = held.save(
+                title=f"add {len(components)} component(s)",
+                description=_build_version_note(ctx),
+            )
         return _build_saved_version(owner.name, network, saved.version_id, before)
 
     @server.tool(annotations=_REPLACES)
-    def write_series(project: str, network: str, series: list[SeriesToWrite]) -> SavedVersion:
+    def write_series(
+        ctx: Context, project: str, network: str, series: list[SeriesToWrite]
+    ) -> SavedVersion:
         """Write time series onto components that exist, saved as one version.
 
         Each entry names the component's ``type``, the ``attribute``, the ``component``
@@ -411,7 +418,10 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             record = owner.get_network_record(network)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
             summary = owner.write_series(
-                network, _build_series_patch(spellings, series), title="write series"
+                network,
+                _build_series_patch(spellings, series),
+                title="write series",
+                description=_build_version_note(ctx),
             )
         return {
             "project": owner.name,
@@ -421,8 +431,9 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         }
 
     @server.tool(annotations=_CREATES)
+    @takes_framework
     def import_network_file(
-        project: str, name: str, path: str, framework: FrameworkName, description: str = ""
+        project: str, name: str, path: str, framework: str, description: str = ""
     ) -> ImportState:
         """Start importing a network file from the import folder, as version 1 of a new
         network.
@@ -478,8 +489,31 @@ def _build_instructions(settings: McpSettings) -> str:
         "To build a network: create_project, "
         "create_network, set_timesteps, add_components in batches, then write_series. "
         f"A file to import or a timestep CSV must be inside {settings.import_folder}; "
-        "import a network file with import_network_file, then wait for it with get_import."
+        "import a network file with import_network_file, then wait for it with get_import. "
+        "If you change incompatible timesteps to import a model, tell the user what changed "
+        "and what they can no longer model or solve. For investment periods, say what "
+        "structure was lost and that Conductor does not yet solve PyPSA "
+        "multi-investment-period models."
     )
+
+
+_Tool = TypeVar("_Tool", bound=Callable[..., Any])
+
+
+def _build_framework_choice(frameworks: type[StrEnum]) -> Callable[[_Tool], _Tool]:
+    def apply(tool: _Tool) -> _Tool:
+        # The module's string annotations resolve against its globals, where an enum
+        # built for each server cannot be named.
+        tool.__annotations__["framework"] = frameworks
+        return tool
+
+    return apply
+
+
+def _build_version_note(ctx: Context) -> str:
+    request = ctx.request_context.request
+    # An in-memory client sends no HTTP request, so its versions carry no note.
+    return build_request_note(request) if isinstance(request, Request) else ""
 
 
 def _list_records(factory: ProjectFactory) -> list[ProjectRecord]:
@@ -578,7 +612,7 @@ def _build_network_imports() -> NetworkImports:
     )
 
 
-def _get_import_format(file: Path, framework: FrameworkName) -> str:
+def _get_import_format(file: Path, framework: str) -> str:
     """Matched on the framework as well as the extension, since two frameworks both read
     ``.nc`` files."""
     importable = [

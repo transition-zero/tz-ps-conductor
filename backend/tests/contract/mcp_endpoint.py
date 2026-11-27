@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +11,9 @@ import pytest
 from fastapi.testclient import TestClient
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import IMPORT_FOLDER_NAME, ImportFolderOverlapsStagingError, McpSettings
+from tz_ps_models import Framework
 
+from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _INITIALIZE = {
@@ -46,6 +50,62 @@ def test_mcp_answers_on_its_path_and_leaves_the_api_in_place() -> None:
     )
     assert projects.status_code == 200
     assert refused_method.status_code == 405
+
+
+def test_a_version_an_mcp_tool_saves_names_the_request_that_wrote_it(
+    register_stub_framework: Callable[[str], Framework],
+) -> None:
+    # Arrange
+    register_stub_framework("PyPSA")
+    with TestClient(build_app(mcp=_SETTINGS), base_url=_LOOPBACK) as client:
+        _call_tool(client, "create_project", {"name": "iberia"})
+
+        # Act
+        created = _call_tool(
+            client,
+            "create_network",
+            {"project": "iberia", "name": "zonal", "framework": "PyPSA"},
+        )
+
+    # Assert
+    version = Project.get("iberia").get_network_record("zonal").version
+    assert re.fullmatch(r"request urn:uuid:[0-9a-f-]{36}", version.description), created
+
+
+def test_create_network_takes_any_framework_the_server_registers(
+    register_stub_framework: Callable[[str], Framework],
+) -> None:
+    # Arrange
+    register_stub_framework("Stubbed")
+    with TestClient(build_app(mcp=_SETTINGS), base_url=_LOOPBACK) as client:
+        _call_tool(client, "create_project", {"name": "iberia"})
+
+        # Act
+        created = _call_tool(
+            client,
+            "create_network",
+            {"project": "iberia", "name": "zonal", "framework": "Stubbed"},
+        )
+
+    # Assert
+    assert created["framework"].casefold() == "stubbed"
+
+
+def _call_tool(client: TestClient, name: str, arguments: dict[str, Any]) -> Any:
+    response = client.post(
+        "/api/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        },
+        headers={"accept": _ACCEPT},
+    )
+    assert response.status_code == 200, response.text
+    result = _read_event_data(response.text)["result"]
+    assert not result["isError"], result
+    return result["structuredContent"]
 
 
 def _read_event_data(stream: str) -> Any:
@@ -126,6 +186,24 @@ def test_an_import_folder_that_overlaps_the_staged_uploads_is_refused(
         "mcp": {"import_folder": str(root / folder)},
     }
     monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+
+    # Act
+    with pytest.raises(ImportFolderOverlapsStagingError) as refused:
+        build_app(serves_mcp=True)
+
+    # Assert
+    assert str((root / "imports").resolve()) in str(refused.value)
+
+
+def test_a_default_import_folder_linked_to_the_staged_uploads_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    (root / "imports").mkdir(parents=True)
+    (root / IMPORT_FOLDER_NAME).symlink_to(root / "imports", target_is_directory=True)
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(root)}}))
     clear_dependencies()
 
     # Act

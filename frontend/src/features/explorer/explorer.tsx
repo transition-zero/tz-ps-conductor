@@ -78,7 +78,7 @@ function ExplorerSkeleton() {
 }
 
 function ExplorerTree() {
-	const capabilities = useQuery(capabilitiesQueryOptions()).data;
+	const capabilities = useQuery(capabilitiesQueryOptions());
 	const refetchInterval = pollWhile(() => isMcpServed(capabilities));
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE, {
@@ -155,7 +155,7 @@ function ProjectNode({
 	const [creating, setCreating] = useState(false);
 	const [creatingMode, setCreatingMode] = useState<NewNetworkMode>("empty");
 	const [deleting, setDeleting] = useState(false);
-	const capabilities = useQuery(capabilitiesQueryOptions()).data;
+	const capabilities = useQuery(capabilitiesQueryOptions());
 	const refetchInterval = pollWhile(() => isMcpServed(capabilities));
 	const networks = useQuery({
 		...getListNetworksQueryOptions(name, { query: { refetchInterval } }),

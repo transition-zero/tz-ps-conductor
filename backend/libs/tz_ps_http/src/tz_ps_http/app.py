@@ -952,9 +952,7 @@ def build_app(
 def _build_mcp_settings() -> McpSettings:
     configured = get_config(McpConfig).import_folder
     root = get_config(StorageConfig).resolved_root_path
-    if configured is None:
-        return McpSettings(import_folder=root / IMPORT_FOLDER_NAME)
-    folder = Path(configured).expanduser()
+    folder = root / IMPORT_FOLDER_NAME if configured is None else Path(configured).expanduser()
     validate_import_folder(folder, root / IMPORT_STAGING_DIRECTORY)
     return McpSettings(import_folder=folder)
 

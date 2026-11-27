@@ -130,7 +130,12 @@ message, so an internal bug never reads as a refusal.
   exact names. `version_id` omitted reads the current version.
 
 #1425 adds the tools that build a network. Each calls `Project` in this process, and a
-refusal writes nothing.
+refusal writes nothing. Each version a tool saves over HTTP is described by its request
+note, `request urn:uuid:<correlation id>`, as a REST write's is; `copy_network` takes the
+caller's description instead when it is not blank, as the copy route does. A client in
+the same process, such as the tests' in-memory one, sends no HTTP request, so its
+versions carry no note. A tool that takes a `framework` offers the frameworks this server
+registers, read when the server is built.
 
 - `create_project` creates a project.
 - `create_network` creates a network with no components as version 1. It takes one time
@@ -138,9 +143,10 @@ refusal writes nothing.
   end, and a step, as the page's Define tab takes them; or `csv`, one column of a CSV
   file, named by its header or its number. An axis holds at most 100,000 timesteps, and
   a CSV is read to at most one row more, so a series file named by mistake is refused
-  before it is parsed. It answers the framework as the stored network spells it.
+  before it is parsed. It answers what `get_network` reads of the stored network, plus
+what to do next.
 - `copy_network` copies one version of a network as version 1 of a new one, and answers
-  the version it copied.
+  what `get_network` reads of the copy plus the version it copied.
 - `set_timesteps` replaces the time axis as a new version, while the network holds no
   series.
 - `add_components` adds a batch of components as one version. Each component passes the
@@ -188,8 +194,9 @@ of the capabilities counts as not served, and a 4xx answer stops the poll.
 - `tests/contract/mcp_endpoint.py` holds the route checks: the endpoint answers beside
   the API's own 405 over a streamed response, is absent and reported unavailable when
   off, accepts a loopback `Host` without a port, refuses a foreign `Origin` with 403,
-  reads its folder from the config, and refuses a folder that overlaps the staged
-  uploads.
+  reads its folder from the config, refuses a folder, the default one included, that
+  overlaps the staged uploads, describes a saved version by its request note, and takes
+  any framework the server registers.
 - `tz_ps_http`'s own tests cover each tool's answers, refusals and schema, the progress
   `get_import` sends, the time axis, and the start-up warning; `tz_ps_app`'s cover the
   proxy's two failure messages.
@@ -202,3 +209,12 @@ of the capabilities counts as not served, and a 4xx answer stops the poll.
 - Framework resources and prompts.
 - Paged reads of a solve's results.
 - A manual matrix of clients and model sizes.
+- A non-hourly axis. `create_network` and `set_timesteps` accept a span whose step is not
+  an hour, but leave each snapshot's weighting at 1, and PyPSA reads those weightings in
+  costs, storage duration and emissions. The instructions should tell the agent to point
+  out such an axis and what it does to those, and what the user must set before a solve.
+- Tests of what the agent tells the user. They check that it explains a timestep it
+  changed to import a model and what can no longer be modelled or solved, any
+  investment-period structure lost (Conductor does not yet solve PyPSA
+  multi-investment-period models), an unexpected default such as unit snapshot
+  weightings, and any step needed before a solve.

@@ -74,7 +74,7 @@ export function NetworksPage() {
 	const matchRoute = useMatchRoute();
 	const router = useRouter();
 	const { search, sort, page = 1 } = params;
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions()).data;
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { data, error, isFetching, isPlaceholderData, refetch } = useQuery({
 		...networksQueryOptions(params),
 		refetchInterval: pollListsWhileMcpServed(capabilities),

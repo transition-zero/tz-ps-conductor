@@ -66,7 +66,7 @@ export function ProjectPage({ project }: { project: string }) {
 	const { data: record } = useSuspenseQuery(
 		getGetProjectSuspenseQueryOptions(project),
 	);
-	const capabilities = useQuery(capabilitiesQueryOptions()).data;
+	const capabilities = useQuery(capabilitiesQueryOptions());
 	const { data: networks } = useSuspenseQuery(
 		getListNetworksSuspenseQueryOptions(project, {
 			query: { refetchInterval: pollWhile(() => isMcpServed(capabilities)) },

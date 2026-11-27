@@ -108,9 +108,10 @@ class TimeSpan(BaseModel):
 
     ``start`` is ``YYYY-MM-DDTHH:MM``. ``for`` runs for ``length`` of
     ``length_unit`` and its last step is before that end. ``until`` stops at
-    ``until``: a step of a day or longer takes a date and keeps that day, and a
-    shorter step takes a time and keeps a step at that time. ``custom`` is the
-    only step that takes ``every`` and ``every_unit``.
+    ``until``: a step in days, months or years takes a date and keeps that day, and
+    a step in minutes or hours, ``every=24`` hours included, takes a time and keeps a
+    step at that time. ``custom`` is the only step that takes ``every`` and
+    ``every_unit``.
     """
 
     model_config = ConfigDict(extra="forbid")

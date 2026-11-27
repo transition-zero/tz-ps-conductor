@@ -203,7 +203,7 @@ from tz_ps_http.component_checks import (
     validate_no_series,
 )
 from tz_ps_http.config import HttpServerConfig
-from tz_ps_http.correlation import get_correlation_id
+from tz_ps_http.correlation import build_request_note, get_correlation_id
 from tz_ps_http.derived_value_results import (
     LiveEvaluationLimits,
     build_derived_value_results,
@@ -574,9 +574,7 @@ def create_network(
         network.description = body.description
         network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
         validate_constraints(network.model)
-        owner.save_network(
-            network, title="create network", description=_build_request_note(request)
-        )
+        owner.save_network(network, title="create network", description=build_request_note(request))
         return owner
 
     owner = run_in_project(projects, project, save)
@@ -727,7 +725,7 @@ def _update_network_description(
     with _validate_if_match(if_match):
         network.save(
             title="change description",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
 
@@ -761,7 +759,7 @@ def write_network_timesteps(
             name,
             body.timesteps,
             title=body.title or "replace timesteps",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
             snapshot_weightings=(
                 None
@@ -799,7 +797,7 @@ def write_network_constraints(
             name,
             [_build_custom_constraint(sent) for sent in body.constraints],
             title=body.title or "replace constraints",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
@@ -862,7 +860,7 @@ def write_network_snapshot_weightings(
             name,
             _build_weighting_values(body.weightings),
             title=body.title or "replace snapshot weightings",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
@@ -903,7 +901,7 @@ def write_network_derived_values(
             name,
             [DerivedValue.model_validate(sent.model_dump()) for sent in body.derived_values],
             title=body.title or "replace derived values",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
@@ -1127,7 +1125,7 @@ def slice_network_timesteps(
             name,
             body.keep,
             title="slice timesteps",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, sliced.version.version_id)
@@ -1194,7 +1192,7 @@ def copy_network(
         to_name=body.name,
         version_id=None if body.version_id is None else VersionId(body.version_id),
         title=body.title,
-        description=given or _build_request_note(request),
+        description=given or build_request_note(request),
         network_description=given,
     )
     response.headers["Location"] = _build_path(
@@ -2096,7 +2094,7 @@ def create_component(
     with _validate_if_match(if_match):
         info = network.save(
             title=f"add {component_type} {body.name}",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
@@ -2172,7 +2170,7 @@ def delete_component(
     with _validate_if_match(if_match):
         info = network.save(
             title=_build_delete_title(component_type, held.name, len(removed) - 1),
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
@@ -2629,7 +2627,7 @@ def _build_batch_title(batch: schemas.ComponentBatch, changes_constraints: bool)
 def _build_version_description(description: str | None, request: Request) -> str:
     if description and description.strip():
         return description
-    return _build_request_note(request)
+    return build_request_note(request)
 
 
 class _ComponentEdits:
@@ -3819,7 +3817,7 @@ async def import_network(
             file_name=part.file_name,
             max_bytes=max_bytes,
             title=title,
-            description=given or _build_request_note(request),
+            description=given or build_request_note(request),
             network_description=given,
         )
 
@@ -4900,11 +4898,6 @@ def _validate_if_match(if_match: VersionId | None) -> Iterator[None]:
 
 def _set_etag(response: Response, version_id: str) -> None:
     response.headers["ETag"] = f'"{version_id}"'
-
-
-def _build_request_note(request: Request) -> str:
-    """Ties a saved version back to the log line for the request that wrote it."""
-    return f"request urn:uuid:{get_correlation_id(request)}"
 
 
 def _build_path(*segments: str) -> str:

@@ -1,3 +1,4 @@
+import { getGetCapabilitiesQueryKey } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
@@ -272,6 +273,48 @@ test("while MCP is not served, Home does not poll the project list", async () =>
 
 	// Assert
 	expect(reads).toBe(first);
+});
+
+test("while MCP is served, a failed read of the capabilities stops the project list poll", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let reads = 0;
+	let unavailable = false;
+	server.use(
+		http.get("*/capabilities", () =>
+			unavailable
+				? HttpResponse.json(
+						{
+							type: "/problems/unavailable",
+							title: "unavailable",
+							status: 503,
+							detail: "busy",
+						},
+						{
+							status: 503,
+							headers: { "content-type": "application/problem+json" },
+						},
+					)
+				: HttpResponse.json(capabilities({ mcp: true })),
+		),
+		http.get("*/projects", () => {
+			reads += 1;
+			return HttpResponse.json(page([project("gb")]));
+		}),
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
+	await (await section("Projects")).findByRole("link", { name: /^gb/ });
+	unavailable = true;
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({ queryKey: getGetCapabilitiesQueryKey() }),
+	);
+	const stopped = reads;
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+
+	// Assert
+	expect(reads).toBe(stopped);
 });
 
 test("a power flow that partly converged says so on its card, and a clean success does not", async () => {

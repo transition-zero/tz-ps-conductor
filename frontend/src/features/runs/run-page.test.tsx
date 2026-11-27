@@ -1264,29 +1264,31 @@ describe("Storage that keeps one version", () => {
 	test("each navigation to the run page reads the capabilities again, so a restart onto this storage shows", async () => {
 		// Arrange
 		arrangeOneVersion("one version");
-		const answers = [capabilities("kept"), capabilities("one version")];
-		const reads: number[] = [];
+		let storage: "kept" | "one version" = "kept";
+		let reads = 0;
 		server.use(
 			getGetCapabilitiesMockHandler(() => {
-				reads.push(reads.length);
-				return answers[Math.min(reads.length - 1, 1)] ?? capabilities();
+				reads += 1;
+				return capabilities(storage);
 			}),
 		);
 		const { router } = await renderRun();
 		expect(screen.queryByText(REPLACED)).toBeNull();
-
-		// Act
 		await act(() =>
 			router.navigate({
 				to: "/projects/$project/networks/$name",
 				params: { project: "Iberia 2035", name: "iberia-base" },
 			}),
 		);
+		storage = "one version";
+		const before = reads;
+
+		// Act
 		await act(() => router.navigate({ to: "/runs/$id", params: { id: ID } }));
 
 		// Assert
 		expect(await screen.findByText(REPLACED)).toBeVisible();
-		expect(reads).toHaveLength(2);
+		expect(reads).toBeGreaterThan(before);
 	});
 
 	test("while the run's version is current, the run offers save as new network and names it the current version", async () => {

@@ -205,7 +205,7 @@ function Slash() {
 
 function ProjectList({ project, query }: { project: string; query: string }) {
 	const { t } = useLingui();
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions()).data;
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { data } = useQuery(
 		getListProjectsQueryOptions(
 			{ limit: 200 },
@@ -297,7 +297,7 @@ function NetworkList({
 }) {
 	const { t } = useLingui();
 	const place = useCurrentPlace();
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions()).data;
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { data } = useQuery(
 		getListNetworksQueryOptions(project, {
 			query: { refetchInterval: pollListsWhileMcpServed(capabilities) },

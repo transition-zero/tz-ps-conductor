@@ -66,7 +66,7 @@ export function ProjectsPage() {
 	const view = useProjectsView((state) =>
 		state.view === "table" ? "table" : "cards",
 	);
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions()).data;
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { data, error, fetchStatus, isPlaceholderData, refetch } = useQuery({
 		...projectsQueryOptions(params),
 		refetchInterval: pollListsWhileMcpServed(capabilities),

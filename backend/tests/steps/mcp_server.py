@@ -17,6 +17,7 @@ from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_comp
 
 from tests.steps.api_client import get, network_url, poll_until_terminal, post
 from tests.steps.api_lifecycle import LifecycleContext, _client
+from tests.support.waits import wait_until
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import discover_frameworks
 
@@ -114,13 +115,20 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
     )
 )
 def _(mcp_context: McpContext, path: str, network: str, project: str) -> None:
-    started = _call(mcp_context, "import_network_file", _import_arguments(path, network, project))
-    answer = started
-    while answer["status"] not in _ENDED_IMPORTS:
-        answer = _call(
-            mcp_context, "get_import", {"import_id": started["import_id"], "wait_seconds": 30}
+    mcp_context.answer = _call(
+        mcp_context, "import_network_file", _import_arguments(path, network, project)
+    )
+    import_id = mcp_context.answer["import_id"]
+
+    def has_ended() -> bool:
+        if mcp_context.answer["status"] in _ENDED_IMPORTS:
+            return True
+        mcp_context.answer = _call(
+            mcp_context, "get_import", {"import_id": import_id, "wait_seconds": 5}
         )
-    mcp_context.answer = answer
+        return mcp_context.answer["status"] in _ENDED_IMPORTS
+
+    wait_until(has_ended, "the import to end")
 
 
 @when(parsers.parse('an MCP client imports "{path}" as network "{network}" of "{project}"'))

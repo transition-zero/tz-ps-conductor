@@ -97,7 +97,7 @@ export function ProjectPage() {
 	const { data: project, error: projectError } = useQuery(
 		getGetProjectQueryOptions(name),
 	);
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions()).data;
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { data, error } = useQuery({
 		...projectNetworksQueryOptions(name),
 		refetchInterval: pollListsWhileMcpServed(capabilities),

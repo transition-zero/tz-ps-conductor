@@ -25,7 +25,7 @@ export const recentNetworksQueryOptions = () =>
 
 export function RecentNetworks() {
 	const { t } = useLingui();
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions()).data;
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { data, error } = useQuery({
 		...recentNetworksQueryOptions(),
 		refetchInterval: pollListsWhileMcpServed(capabilities),
