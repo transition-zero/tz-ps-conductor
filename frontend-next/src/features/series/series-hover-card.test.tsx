@@ -231,6 +231,9 @@ test("while the series reads, the card shows what it knows and skeletons for the
 	expect(within(shown).getByText("Z2 wind")).toBeVisible();
 	expect(within(shown).getByText("p_max_pu · 3 steps · p.u.")).toBeVisible();
 	expect(within(shown).queryByRole("img")).toBeNull();
+	const blocks = shown.querySelectorAll('[data-slot="skeleton"]');
+	expect(blocks).toHaveLength(3);
+	for (const block of blocks) expect(block).toHaveAttribute("data-shimmer");
 	expect(within(shown).getByText("Mean")).toBeVisible();
 	expect(
 		within(shown).getByText("Mean").nextElementSibling,
@@ -238,6 +241,7 @@ test("while the series reads, the card shows what it knows and skeletons for the
 	release();
 	await within(shown).findByText("0.4", { selector: "dd" });
 	expect(shown.closest("[aria-busy]")).toBeNull();
+	expect(shown.querySelector('[data-slot="skeleton"]')).toBeNull();
 });
 
 test("opening the panel of a chip that was hovered sends no second read", async () => {

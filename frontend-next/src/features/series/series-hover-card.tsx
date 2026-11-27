@@ -215,7 +215,7 @@ function SeriesCard({
 			) : (
 				<>
 					{loading ? (
-						<Skeleton className="mt-3 h-16 bg-foreground/10" />
+						<Skeleton shimmer className="mt-3 h-16 w-62 bg-foreground/10" />
 					) : (
 						shown !== undefined &&
 						labels !== undefined && (
@@ -237,7 +237,10 @@ function SeriesCard({
 							<dt className="text-foreground-secondary">{t`Mean`}</dt>
 							<dd className="m-0 mt-px min-h-4 text-sm tabular-nums">
 								{loading ? (
-									<Skeleton className="mt-1 h-3.5 w-10 bg-foreground/10" />
+									<Skeleton
+										shimmer
+										className="mt-1 h-3.5 w-10 bg-foreground/10"
+									/>
 								) : (
 									figure(statistics?.mean)
 								)}
@@ -247,7 +250,10 @@ function SeriesCard({
 							<dt className="text-foreground-secondary">{t`Peak`}</dt>
 							<dd className="m-0 mt-px min-h-4 text-sm tabular-nums">
 								{loading ? (
-									<Skeleton className="mt-1 h-3.5 w-10 bg-foreground/10" />
+									<Skeleton
+										shimmer
+										className="mt-1 h-3.5 w-10 bg-foreground/10"
+									/>
 								) : (
 									figure(statistics?.max)
 								)}
