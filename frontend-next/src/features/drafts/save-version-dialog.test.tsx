@@ -2971,24 +2971,66 @@ test("a partial edit of a port-family member series falls back on the member's o
 	});
 });
 
-test("a series cell that is no number keeps the dialog open, naming the cell's text and timestep", async () => {
+test("a series cell that is no number keeps the dialog's Save off, naming the cell's text and timestep", async () => {
 	// Arrange
 	const patches = seriesWrites();
 	storeDraft([], {
 		series: { generators: { p_max_pu: { "Z2 wind": { "1": "lots" } } } },
 	});
-	const dialog = await openSeriesSave();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "Save version" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	act(() =>
+		useSaveVersion.getState().open({ project: "gb", name: "zonal" }, false),
+	);
 
 	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
 	expect(
 		await dialog.findByText(
 			'Z2 wind p_max_pu: "lots" is not a number at 2026-01-01T01:00:00Z.',
 		),
 	).toBeVisible();
 	expect(patches).toEqual([]);
+});
+
+test("cells that are no number in two types' components of one name are each listed apart", async () => {
+	// Arrange
+	const errors = vi.spyOn(console, "error");
+	storeDraft([], {
+		series: {
+			generators: { p_max_pu: { X: { "1": "lots" } } },
+			storage_units: { p_max_pu: { X: { "1": "lots" } } },
+		},
+	});
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "Save version" });
+
+	// Act
+	act(() =>
+		useSaveVersion.getState().open({ project: "gb", name: "zonal" }, false),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	expect(
+		await dialog.findAllByText(
+			'X p_max_pu: "lots" is not a number at 2026-01-01T01:00:00Z.',
+		),
+	).toHaveLength(2);
+	expect(
+		errors.mock.calls.filter((call) => String(call[0]).includes("same key")),
+	).toEqual([]);
 });
 
 test("a removal of a series whose component is gone from the base keeps the dialog open, naming it", async () => {
@@ -3052,18 +3094,27 @@ test("a refused removal stays marked on its cell", async () => {
 	).toBeInTheDocument();
 });
 
-test("a series cell left empty keeps the dialog open, naming its timestep", async () => {
+test("a series cell left empty keeps the dialog's Save off, naming its timestep", async () => {
 	// Arrange
 	const patches = seriesWrites();
 	storeDraft([], {
 		series: { generators: { p_max_pu: { "Z2 wind": { "2": "" } } } },
 	});
-	const dialog = await openSeriesSave();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "Save version" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	act(() =>
+		useSaveVersion.getState().open({ project: "gb", name: "zonal" }, false),
+	);
 
 	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
 	expect(
 		await dialog.findByText(
 			"Z2 wind p_max_pu has no value at 2026-01-01T02:00:00Z.",

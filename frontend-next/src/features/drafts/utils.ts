@@ -20,7 +20,11 @@ import {
 	type EntryKey,
 	findEntry,
 } from "@/features/drafts/draft";
-import { type DraftRecord, seriesPart } from "@/features/drafts/record";
+import {
+	componentPart,
+	type DraftRecord,
+	seriesPart,
+} from "@/features/drafts/record";
 import {
 	byComponent,
 	type ChangedSeries,
@@ -28,6 +32,7 @@ import {
 	editedSeries,
 	extendedFloat,
 	fallbackOf,
+	readValue,
 	type SeriesAddress,
 	type SeriesCells,
 	type SeriesDraft,
@@ -277,6 +282,67 @@ export type DraftPatch =
 	| { problems: string[] }
 	| { stale: true };
 
+/** Save sends no series of a component the draft deletes, itself or by a cascade. */
+export const seriesKept = (
+	components: Draft | undefined,
+	type: string,
+	component: string,
+) =>
+	components === undefined ||
+	deletedBy(components, { type, name: component }) === undefined;
+
+/** The draft's series cells that are not numbers, which keep Save off; Save skips a deleted component's. */
+export const invalidCells = (record: DraftRecord | undefined): number =>
+	changedSeries(seriesPart(record))
+		.filter(({ type, component }) =>
+			seriesKept(componentPart(record), type, component),
+		)
+		.reduce(
+			(count, { cells }) =>
+				count +
+				Object.values(cells).filter((text) => readValue(text) === undefined)
+					.length,
+			0,
+		);
+
+const cellProblem = (
+	component: string,
+	attribute: string,
+	typed: string | undefined,
+	at: string,
+) =>
+	typed
+		? t`${component} ${attribute}: "${typed}" is not a number at ${at}.`
+		: t`${component} ${attribute} has no value at ${at}.`;
+
+/** Each series' first cell that is not a number, in the words a save refusing it uses. */
+export function invalidCellProblems(
+	record: DraftRecord | undefined,
+	timesteps: readonly string[],
+): { key: string; message: string }[] {
+	return changedSeries(seriesPart(record)).flatMap(
+		({ type, attribute, component, cells }) => {
+			if (!seriesKept(componentPart(record), type, component)) return [];
+			const first = Object.keys(cells)
+				.map(Number)
+				.sort((a, b) => a - b)
+				.find((index) => readValue(cells[String(index)] ?? "") === undefined);
+			if (first === undefined) return [];
+			return [
+				{
+					key: JSON.stringify([type, attribute, component]),
+					message: cellProblem(
+						component,
+						attribute,
+						cells[String(first)]?.trim(),
+						timesteps[first] ?? String(first + 1),
+					),
+				},
+			];
+		},
+	);
+}
+
 // Keyed by the draft's keys, as the draft is; only the edited components are read.
 // Each edited series in full, since a series write replaces a series whole: the values
 // held at the draft's base, or the component's fallback where it holds none, with the
@@ -325,9 +391,7 @@ export async function draftPatch(
 					: [],
 			),
 		);
-		const kept = (component: string) =>
-			components === undefined ||
-			deletedBy(components, { type, name: component }) === undefined;
+		const kept = (component: string) => seriesKept(components, type, component);
 		const fields = gridFields(
 			description,
 			[
@@ -378,11 +442,8 @@ export async function draftPatch(
 				const first = values.indexOf(undefined);
 				if (first !== -1) {
 					const at = (held?.timesteps ?? timesteps)[first] ?? String(first + 1);
-					const typed = cells[String(first)]?.trim();
 					problems.push(
-						typed
-							? t`${component} ${attribute}: "${typed}" is not a number at ${at}.`
-							: t`${component} ${attribute} has no value at ${at}.`,
+						cellProblem(component, attribute, cells[String(first)]?.trim(), at),
 					);
 				} else if (
 					!(

@@ -22,7 +22,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { DataGridHandle } from "@/components/data-grid";
+import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { ComponentPanel } from "@/features/component-panel/component-panel";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
@@ -1387,7 +1387,12 @@ export function ComponentsPageCard({
 						tabIndex={-1}
 						aria-labelledby={panelHeading}
 						onKeyDown={(event) => {
-							if (event.key !== "Escape" || event.defaultPrevented) return;
+							if (
+								event.key !== "Escape" ||
+								event.defaultPrevented ||
+								inGridPopup(event.target)
+							)
+								return;
 							event.preventDefault();
 							closeSeries();
 						}}
