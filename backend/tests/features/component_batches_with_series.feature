@@ -181,6 +181,28 @@ Feature: Components and their series in one request
     When the series item "loads/p_set/demand" is read
     Then the API answers 404
 
+  Scenario: A value an update sets on a component the batch made again replaces the series removed under its name
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "delete", "type": "loads", "name": "demand"}, {"op": "create", "type": "loads", "name": "demand", "body": {"bus": "zone_1"}}, {"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 7.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 200
+    And the load body for "demand" carries a p_set of 7
+    When the series item "loads/p_set/demand" is read
+    Then the API answers 404
+
+  Scenario: A text value a component the batch made again sets replaces the series removed under its name
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Tech" at "techs" with a text or series field "mode"
+    And project "acme" holds network "baseline" on "stub-fw" over 2 timesteps with tech "ccgt"
+    When the series item "techs/mode/ccgt" is put as [0.5, 1.0]
+    And {"operations": [{"op": "delete", "type": "techs", "name": "ccgt"}, {"op": "create", "type": "techs", "name": "ccgt", "body": {"mode": "baseload"}}]} is sent as a batch to "acme"/"baseline" with the series {"techs": {"mode": {"ccgt": null}}}
+    Then the API answers 200
+    When "techs/ccgt" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "mode" as "baseload"
+    When the series item "techs/mode/ccgt" is read
+    Then the API answers 404
+
   Scenario: A value a created component sets stays when the request removes a series under its name
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps

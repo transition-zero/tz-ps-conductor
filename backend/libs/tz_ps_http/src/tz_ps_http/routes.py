@@ -41,6 +41,7 @@ from tz_ps_datawarehouse import (
     ImportStore,
     NetworkNotFoundError,
     ProjectNotFoundError,
+    PutComponent,
     RunFilter,
     SeriesChangeRefusedError,
     UnknownResultError,
@@ -114,6 +115,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     WorkflowRunRecord,
+    get_series_fields,
     list_incoming_references,
     list_negative_capacities,
     validate_storable_text,
@@ -2737,8 +2739,7 @@ class _ComponentEdits:
             )
         self._values_set.extend(
             _ValueSet(index, created.component_type, created.name, created.name, attribute)
-            for attribute in body.attributes
-            if created.can_hold_series(attribute)
+            for attribute in self._list_series_capable(created, body.attributes)
         )
         return created
 
@@ -2755,15 +2756,8 @@ class _ComponentEdits:
         return replace(
             change,
             put_components=tuple(
-                replace(
-                    put,
-                    replaced_series=frozenset(
-                        attribute
-                        for attribute in replaced.get(
-                            (put.component.component_type, put.component.name), ()
-                        )
-                        if attribute in put.component.list_held_attributes()
-                    ),
+                _build_put_replacing_series(
+                    put, replaced.get((put.component.component_type, put.component.name), set())
                 )
                 for put in change.put_components
             ),
@@ -2802,11 +2796,31 @@ class _ComponentEdits:
             )
         for pending in self._list_values_set_of(component_type, held_name):
             pending.component_name = updated.name
+        set_here = dict.fromkeys([*named, *self._list_series_capable(updated, changed)])
         self._values_set.extend(
-            _ValueSet(index, component_type, held_name, updated.name, attribute, is_deferred=True)
-            for attribute in named
+            _ValueSet(
+                index,
+                component_type,
+                held_name,
+                updated.name,
+                attribute,
+                is_deferred=attribute in named,
+            )
+            for attribute in set_here
         )
         return updated
+
+    def _list_series_capable(
+        self, component: ComponentModel, attributes: Iterable[str]
+    ) -> list[str]:
+        """As the series check reads capability: the framework's declaration, or the
+        model's own."""
+        declared = get_series_fields(component, self._network.framework_name)
+        return [
+            attribute
+            for attribute in attributes
+            if attribute in declared or type(component).can_hold_series(attribute)
+        ]
 
     def _list_values_set_of(self, component_type: str, component_name: str) -> list[_ValueSet]:
         return [
@@ -2855,6 +2869,13 @@ class _ValueSet:
         if self.component_name is None:
             return None
         return SeriesIdentity(self.component_type, self.component_name, self.attribute)
+
+
+def _build_put_replacing_series(put: PutComponent, attributes: Collection[str]) -> PutComponent:
+    held = put.component.list_held_attributes()
+    return replace(
+        put, replaced_series=frozenset(attribute for attribute in attributes if attribute in held)
+    )
 
 
 def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
