@@ -78,3 +78,18 @@ test("a position only below zero counts towards the range", () => {
 	// Assert
 	expect(range).toEqual([-5, 0]);
 });
+
+test("a banded range counts a band and a reference longer than the values", () => {
+	// Arrange
+	const banded: ChartEntry = {
+		...entry([10, 10], []),
+		band: { lower: [0, 0, 0, 0], upper: [20, 20, 20, 400] },
+		reference: [0, 0, -50],
+	};
+
+	// Act
+	const range = valueRange([[banded]], { stacked: false, banded: true });
+
+	// Assert
+	expect(range).toEqual([-50, 400]);
+});

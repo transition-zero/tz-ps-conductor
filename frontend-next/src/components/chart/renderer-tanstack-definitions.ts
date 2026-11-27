@@ -568,6 +568,13 @@ function markers(points: ReturnType<typeof isolatedPoints>) {
 	});
 }
 
+function gapsOf(input: PanelInput, rows: readonly Row[]): number[] {
+	const held = new Set(
+		rows.flatMap((row) => (Number.isFinite(row.value) ? [row.position] : [])),
+	);
+	return positionsOf(input).filter((position) => !held.has(position));
+}
+
 export function lineDefinition(input: PanelInput) {
 	const rows = netRows(input);
 	const thinned = thinnedEach(rows, input.columns);
@@ -621,10 +628,10 @@ export function lineDefinition(input: PanelInput) {
 					? isolatedPoints(rows, (row) => row.value)
 					: [],
 			),
-			// A focus point at every position, so a pointer over a gap hovers the gap, not
-			// the value beside it.
+			// A focus point where no line holds a value, so a pointer over a gap hovers the
+			// gap, not the value beside it. One at every position would undo the thinning.
 			lineY(
-				positionsOf(input).map((position) => ({ position, anchor: 0 })),
+				gapsOf(input, rows).map((position) => ({ position, anchor: 0 })),
 				{ x: "position", y: "anchor", stroke: "transparent", strokeWidth: 0 },
 			),
 			crosshair({ y: false }),

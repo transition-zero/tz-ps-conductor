@@ -34,7 +34,13 @@ export function valueRange(
 			Math.max(
 				0,
 				...entries.map((entry) =>
-					Math.max(entry.values.length, entry.negative.length),
+					Math.max(
+						entry.values.length,
+						entry.negative.length,
+						banded ? (entry.band?.lower.length ?? 0) : 0,
+						banded ? (entry.band?.upper.length ?? 0) : 0,
+						banded ? (entry.reference?.length ?? 0) : 0,
+					),
 				),
 			),
 		);
