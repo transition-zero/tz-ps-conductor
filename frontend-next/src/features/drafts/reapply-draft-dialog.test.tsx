@@ -820,10 +820,14 @@ test("Dropping a series removal in Re-apply drops the scalar value typed in its 
 
 	// Assert
 	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
-	expect(await stored()).toMatchObject({
+	const record = (await stored()) as
+		| { entries?: { patch?: object }[] }
+		| undefined;
+	expect(record).toMatchObject({
 		baseVersion: "v8",
 		entries: [{ patch: { p_nom: 1000 } }],
 	});
+	expect(record?.entries?.[0]?.patch).not.toHaveProperty("p_max_pu");
 });
 
 test("Dropping a series removal says the scalar typed in its place goes with it, not that it is already so", async () => {
