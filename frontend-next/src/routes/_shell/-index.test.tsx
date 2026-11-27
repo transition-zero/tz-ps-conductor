@@ -186,7 +186,10 @@ test("recent runs show the latest first, and a running one settles without more 
 		expect.stringMatching(/^r1Running/),
 		expect.stringMatching(/^r2Succeeded/),
 	]);
-	expect(cards[0]).toHaveAttribute("href", "/projects/gb/networks/r1");
+	expect(cards[0]).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/r1/solve?run=r1",
+	);
 	answer = [run("r1", "succeeded", 1), run("r2", "succeeded", 10)];
 
 	// Act
@@ -269,6 +272,48 @@ test("while MCP is not served, Home does not poll the project list", async () =>
 
 	// Assert
 	expect(reads).toBe(first);
+});
+
+test("a power flow that partly converged says so on its card, and a clean success does not", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(
+			page([
+				{
+					...run("r1", "succeeded", 1),
+					warnings: [{ type: "pf-not-converged", detail: "Not everywhere." }],
+				},
+				{ ...run("r2", "succeeded", 10), warnings: [] },
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const cards = await (await section("Recent runs")).findAllByRole("link");
+	expect(cards.map((card) => card.textContent)).toEqual([
+		expect.stringMatching(/^r1Succeeded · partly converged\d/),
+		expect.stringMatching(/^r2Succeeded\d/),
+	]);
+});
+
+test("a run card opens that run on its network's Solve page", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(
+			page([run("r1", "succeeded", 1), run("r2", "failed", 10)]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	expect(
+		await (await section("Recent runs")).findByRole("link", { name: /^r2/ }),
+	).toHaveAttribute("href", "/projects/gb/networks/r2/solve?run=r2");
 });
 
 test("opening Home reads each list once", async () => {

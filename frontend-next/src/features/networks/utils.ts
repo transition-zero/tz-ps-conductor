@@ -7,6 +7,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { NETWORKS_PAGE_SIZE } from "@/features/networks/constants";
@@ -72,6 +73,7 @@ export function typeLabel(token: string): string {
 		transformer_types: t`Transformer types`,
 		carriers: t`Carriers`,
 		global_constraints: t`Global constraints`,
+		custom_constraints: t`Custom constraints`,
 		shapes: t`Shapes`,
 		globals: t`Globals`,
 	};
@@ -98,6 +100,7 @@ export function typeSingularLabel(token: string): string | undefined {
 		transformer_types: t`Transformer type`,
 		carriers: t`Carrier`,
 		global_constraints: t`Global constraint`,
+		custom_constraints: t`Custom constraint`,
 		shapes: t`Shape`,
 		globals: t`Global`,
 	};
@@ -436,6 +439,26 @@ export function fieldValue(
 	return own === "" || own == null ? defaults[name] : own;
 }
 
+const NOT_A_COLOUR = new Set([
+	"transparent",
+	"currentcolor",
+	"inherit",
+	"initial",
+	"unset",
+	"revert",
+	"revert-layer",
+]);
+
+/** A value that is a CSS colour one can see, trimmed; undefined for anything else. */
+export function cssColour(value: unknown): string | undefined {
+	const shown = typeof value === "string" ? value.trim() : "";
+	return shown !== "" &&
+		!NOT_A_COLOUR.has(shown.toLowerCase()) &&
+		CSS.supports("color", shown)
+		? shown
+		: undefined;
+}
+
 // The design's display colour (D216): 85% saturation, and a light colour 4% darker.
 export function calmColour(colour: string): string {
 	const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(colour.trim());
@@ -532,3 +555,21 @@ export function validateNetworksSearch(
 		page: pageNumber(search.page, NETWORKS_PAGE_SIZE),
 	};
 }
+
+export type ImportedCounts = {
+	buses: number;
+	lines: number;
+	snapshots: number;
+};
+
+export const countsOf = (imported: NetworkImport): ImportedCounts | null =>
+	imported.network
+		? {
+				buses: imported.network.component_counts?.buses ?? 0,
+				lines: imported.network.component_counts?.lines ?? 0,
+				snapshots: imported.network.timesteps?.length ?? 0,
+			}
+		: null;
+
+export const isFinished = (status: NetworkImport["status"]) =>
+	status !== "queued" && status !== "running";

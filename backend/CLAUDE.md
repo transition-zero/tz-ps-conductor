@@ -274,9 +274,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A
   caller with its own instance goes through a factory holding it,
-  `Project.build_factory(warehouse, staging_space)`, which a `Network` read through it
-  keeps. Everything deeper takes what it needs as constructor arguments, so a test never
-  has to mutate process state.
+  `Project.build_factory(warehouse, staging_space, evaluation_lock)`, which a `Network`
+  read through it keeps. Everything deeper takes what it needs as constructor arguments,
+  so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** `Runner` requires each
   collaborator the root derives from config, and defaults only `solvers`, because an empty
   registry is a working one.
@@ -335,6 +335,10 @@ routes and the contract disagree. Each route's `description` in `tz_ps_http/rout
 and the docstrings of the `Project` and `Network` methods it calls say the rest. This
 section keeps only what none of them states.
 
+- **A route, a request field and a response field are named for the data, not for what
+  draws it.** The server draws nothing. Name the keys, the values and the limits, and let
+  the client decide which key is a colour and which is a panel. Known deviation:
+  `GET …/map`, because the contract publishes the name.
 - **A project name is checked by `validate_project_name` (tz_ps_models `project.py`)
   alone.** `ProjectModel`, the warehouse's `validate_renameable` and
   `tz_ps_http.schemas.ProjectName` call it; do not copy it.
@@ -368,7 +372,8 @@ section keeps only what none of them states.
   default `LogCap` (1,000 head and 9,000 tail lines), so a whole log takes about one read.
 - **A `tz_ps_http` schema that reuses a domain model puts it on the wire** (`RunLogLine`,
   `NetworkRef`), so a change to that model is a contract change. `SolveOption` is the
-  exception: its wire type subclasses it to make `description` opt-in.
+  exception: its wire type subclasses it to make `description` opt-in and `group`
+  required.
 - **A route holding a network builds `ComponentTypeSpellings` from that network's
   framework, never from a mapping flattened across frameworks:** flattened, a second
   framework declaring the same `url_token` would silently win. Do not memoise one on a
@@ -855,6 +860,12 @@ DuckDB binds that solver alone.
     again after the solver returns or raises. A solve can write its output handover
     after the cancel's delete.
   - The start-up sweep (`discard_orphan_handovers`), for each job that is gone or ended.
+- **A step output is deleted by a clock, once its run has ended.** This is the one
+  exception to the rule above, and it holds only for the objects under
+  `workflow-run/<run_id>/`, never for a handover under `handover/`. `WorkflowRuns
+  .discard_unused_outputs` deletes them a cache time after their last use
+  (`durable.step_output_days`, 7). It never lists a run that has not ended, whatever its
+  age, so no replay loses an output it reads.
 - **A run's `HandoverInput` and `HandoverTarget` belong to their caller, and no action
   deletes them.** `Runner.solve` refuses a key whose first segment is `handover` in any
   case, because a disk that ignores case puts `Handover/` in the folder the sweep empties.

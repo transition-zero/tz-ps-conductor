@@ -41,7 +41,9 @@ import {
 } from "@/features/components/use-range-writes";
 import {
 	deletedMessage,
+	hasNoValue,
 	isSet,
+	isStatisticName,
 	isTrueFalse,
 	type OutputValues,
 	requiredEmpty,
@@ -56,13 +58,21 @@ import {
 	shownOrEmpty,
 	shownValue,
 } from "@/features/drafts/utils";
+import { FieldHelp } from "@/features/forms/field-help";
+import { hasFieldHelp } from "@/features/forms/utils";
+import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
-import { LockIcon, Undo2Icon } from "@/ui/icons";
+import { Undo2Icon } from "@/ui/icons";
 
 export interface ComponentGridProps
 	extends Pick<
 		DataGridProps<DraftRow>,
-		"selectOnArrival" | "scrollTo" | "onScrolledTo" | "compact" | "rowClasses"
+		| "selectOnArrival"
+		| "scrollTo"
+		| "onScrolledTo"
+		| "compact"
+		| "rowClasses"
+		| "foot"
 	> {
 	label: string;
 	fields: readonly FieldDescription[];
@@ -97,6 +107,12 @@ export interface ComponentGridProps
 	onFocusCellUsed?: () => void;
 	// The Identity group's columns, in place of the locked name.
 	identity?: DataGridColumn<DraftRow>[];
+	// Columns that follow a field's column in its group, by the field's name, and show
+	// while it does.
+	beside?: Readonly<Record<string, DataGridColumn<DraftRow>[]>>;
+	// The `beside` columns as read-only outputs, which a write over a range skips.
+	besideFields?: readonly FieldDescription[];
+	nameNote?: (row: DraftRow) => ReactNode;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -216,6 +232,10 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 
 const NO_OUTPUTS: OutputValues = {};
 
+// Room for a name of about 12 characters beside a note such as "Not applied" and the row
+// menu; at the usual 160 the note leaves the name a letter or two.
+const NOTED_NAME_WIDTH = 270;
+
 const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
@@ -236,15 +256,6 @@ type Shown =
 	| { kind: "value" | "default"; text: string; value: unknown }
 	| { kind: "none" };
 
-// A number field's "NaN" is the framework's word for no value; a text field's is text,
-// and its empty string is no value.
-function hasNoValue(field: FieldDescription, value: unknown) {
-	if (value === null || value === undefined) return true;
-	return isNumeric(field)
-		? value === "NaN" || (typeof value === "number" && Number.isNaN(value))
-		: value === "";
-}
-
 function shownOf(
 	field: FieldDescription,
 	row: ComponentBody,
@@ -260,7 +271,7 @@ function shownOf(
 	if (hasNoValue(field, value)) return { kind: "none" };
 	return {
 		kind: own ? "value" : "default",
-		text: shownValue(i18n, value),
+		text: shownValue(i18n, isNumeric(field) ? unboundedAsNumber(value) : value),
 		value,
 	};
 }
@@ -289,8 +300,13 @@ function exportValue(
 	return null;
 }
 
-// About 7px a character of the header's 12.5px type, plus padding and the filter
-// button; a series label needs 190.
+// A statistic is headed by its display name; its prefixed column name heads its CSV
+// column, which the import then knows to ignore.
+const headerOf = (field: FieldDescription) =>
+	isStatisticName(field.name) ? field.display_name : field.name;
+
+// About 7px a character of the header's 12.5px type, plus padding, the filter button
+// and the ⓘ; a series label needs 190.
 function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	return Math.max(
 		headerWidth(field),
@@ -298,10 +314,9 @@ function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	);
 }
 
-// The header's name, unit, padding and filter button: fitting a column to its content
-// measures the cells, as the header renders after it.
+// Fitting a column to its content measures the cells, as the header renders after it.
 function headerWidth(field: FieldDescription): number {
-	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
+	return headerOf(field).length * 7.5 + 72 + (hasFieldHelp(field) ? 30 : 0);
 }
 
 function DraftedCell({
@@ -444,6 +459,9 @@ export function ComponentGrid({
 	focusCell,
 	onFocusCellUsed,
 	identity,
+	beside,
+	besideFields,
+	nameNote,
 	rowClasses,
 	ref,
 	...grid
@@ -474,10 +492,14 @@ export function ComponentGrid({
 				: { ...rowClasses, ...ROW_CLASSES },
 		[rowClasses],
 	);
+	const rangeFields = useMemo(
+		() => (besideFields === undefined ? fields : [...fields, ...besideFields]),
+		[fields, besideFields],
+	);
 	const writes = useRangeWrites({
 		editing,
 		rows,
-		fields,
+		fields: rangeFields,
 		series,
 		ticked,
 		shownTicked,
@@ -497,6 +519,10 @@ export function ComponentGrid({
 	// have the grid apply them over a tick clicked since.
 	const lastKeys = useRef<readonly string[]>(NO_TICKS);
 	const tickedKeys = useMemo(() => {
+		// The page follows a created row's tick to its saved name an effect later; applying
+		// the keys before then unticks it.
+		const ids = new Set(rows.map(tickId));
+		if (ticked.some((id) => !ids.has(id))) return lastKeys.current;
 		const wanted = new Set(ticked);
 		const keys = rows.filter((row) => wanted.has(tickId(row))).map(rowId);
 		if (!sameKeys(keys, lastKeys.current)) lastKeys.current = keys;
@@ -563,6 +589,10 @@ export function ComponentGrid({
 					}
 				: undefined;
 	}, [onEditRow, onDuplicateRow, onDeleteRows, onRestoreRow]);
+	const noted = useMemo(
+		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
+		[rows, nameNote],
+	);
 	const columns = useMemo(() => {
 		const words: Words = {
 			series: (steps) =>
@@ -580,7 +610,11 @@ export function ComponentGrid({
 		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
 			row?.status === "created" && requiredEmpty(field, row.body);
 		const savedText = (field: FieldDescription, row: DraftRow) => {
-			const text = shownOrEmpty(i18n, row.saved?.[field.name]);
+			const saved = row.saved?.[field.name];
+			const text = shownOrEmpty(
+				i18n,
+				isNumeric(field) ? unboundedAsNumber(saved) : saved,
+			);
 			return t`Draft · saved value ${text}`;
 		};
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
@@ -588,9 +622,19 @@ export function ComponentGrid({
 			const isBool = isTrueFalse(field);
 			return {
 				colId: field.name,
-				headerName: field.name,
+				headerName: headerOf(field),
 				headerHint: field.display_name,
-				...(field.unit === null ? {} : { headerUnit: field.unit }),
+				exportHeader: field.name,
+				...(hasFieldHelp(field) && {
+					headerEnd: (
+						<FieldHelp
+							label={field.display_name}
+							attribute={isStatisticName(field.name) ? undefined : field.name}
+							unit={field.unit}
+							description={field.description}
+						/>
+					),
+				}),
 				// Sort and the column filter take the number a numeric cell shows, and the
 				// text any other shows; a series, a dash or a numeric field's curve is no
 				// value, as a text among the numbers would break the sort.
@@ -599,19 +643,19 @@ export function ComponentGrid({
 					const cell = shown(field, data);
 					if (cell.kind === "none" || cell.kind === "series") return null;
 					if (isNumeric(field)) {
-						if (typeof cell.value === "number") return cell.value;
-						return cell.value === "Infinity" || cell.value === "-Infinity"
-							? Number(cell.value)
-							: null;
+						const value = unboundedAsNumber(cell.value);
+						return typeof value === "number" ? value : null;
 					}
 					return cell.text;
 				},
-				// Matches "1500" as well as the "1,500" the cell shows.
+				// Matches "1500" as well as the "1,500" the cell shows, and "Infinity" as well
+				// as its "∞".
 				getQuickFilterText: ({ data }) => {
 					if (missing(field, data)) return "";
 					const cell = shown(field, data);
 					if (cell.kind === "none") return "";
-					return cell.kind !== "series" && typeof cell.value === "number"
+					return cell.kind !== "series" &&
+						typeof unboundedAsNumber(cell.value) === "number"
 						? `${cell.text} ${cell.value}`
 						: cell.text;
 				},
@@ -708,15 +752,25 @@ export function ComponentGrid({
 		};
 		const groups: DataGridColumnGroup<DraftRow>[] = [];
 		for (const field of shownFields) {
-			const key = field.group ?? "other";
+			const statistic = isStatisticName(field.name);
+			const key = statistic ? "statistics" : (field.group ?? "other");
+			const own = [
+				fieldColumn(field),
+				...(beside?.[field.name] ?? []).map((column) => ({
+					...column,
+					hide: !visible.has(field.name),
+				})),
+			];
 			const last = groups.at(-1);
-			if (last?.groupId === key) last.children.push(fieldColumn(field));
+			if (last?.groupId === key) last.children.push(...own);
 			else {
 				groups.push({
 					groupId: key,
-					headerName: labels[key],
+					headerName: statistic
+						? t`Statistics`
+						: labels[field.group ?? "other"],
 					band: (field.group && GROUP_BANDS[field.group]) ?? GREY_BAND,
-					children: [fieldColumn(field)],
+					children: own,
 				});
 			}
 		}
@@ -739,6 +793,7 @@ export function ComponentGrid({
 									<span className="min-w-0 flex-1">
 										<NameCell data={data} refusals={refusals} />
 									</span>
+									{nameNote?.(data)}
 									{menu}
 								</span>
 							);
@@ -746,17 +801,10 @@ export function ComponentGrid({
 						exportValue: (row) => row.body.name,
 						// A delete or a restore leaves the name as it was.
 						equals: () => false,
-						headerEnd: (
-							<LockIcon
-								role="img"
-								aria-label={t`Every component needs a name`}
-								className="size-3 shrink-0 text-foreground-faint"
-							/>
-						),
 						pinned: "left",
 						filter: "text",
-						initialWidth: 170,
-						minWidth: 160,
+						initialWidth: noted ? NOTED_NAME_WIDTH : 170,
+						minWidth: noted ? NOTED_NAME_WIDTH : 160,
 						cellClass: "font-medium",
 						...(editable && {
 							editable: (row: DraftRow) =>
@@ -779,6 +827,9 @@ export function ComponentGrid({
 		editable,
 		rowMenu,
 		refusals,
+		beside,
+		nameNote,
+		noted,
 	]);
 
 	return (

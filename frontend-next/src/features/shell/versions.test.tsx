@@ -85,7 +85,7 @@ beforeEach(() => {
 
 function badge() {
 	return within(screen.getByRole("banner")).getByRole("button", {
-		name: /^Version \d+/,
+		name: /open versions$/,
 	});
 }
 
@@ -294,7 +294,7 @@ test("on an earlier version the badge's name says it is read-only", async () => 
 	// Assert
 	expect(
 		await within(screen.getByRole("banner")).findByRole("button", {
-			name: "Version 3, read-only, open versions",
+			name: /^V3\b.*, read-only, open versions$/,
 		}),
 	).toBeVisible();
 });
@@ -305,7 +305,7 @@ test("on the current version the badge reads its number, unlocked, with its usua
 
 	// Assert
 	expect(await screen.findByText("V5")).toBeVisible();
-	expect(badge()).toHaveAccessibleName("Version 5, open versions");
+	expect(badge()).toHaveAccessibleName("V5, open versions");
 	expect(badge().querySelector("svg.lucide-lock")).toBeNull();
 	expect(badge()).not.toHaveAttribute("title");
 });

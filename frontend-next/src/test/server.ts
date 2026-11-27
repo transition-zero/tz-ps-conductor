@@ -16,9 +16,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
+	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import {
+	getGetRunLogMockHandler,
+	getListRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { setupServer } from "msw/node";
 import { networkMap } from "@/test/network-map";
 
@@ -44,7 +49,21 @@ export function capabilities({ mcp = false } = {}): Capabilities {
 // asserts on one of these overrides it with server.use(...).
 export const server = setupServer(
 	getGetCapabilitiesMockHandler(capabilities()),
+	getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
+	getGetFrameworkMockHandler(({ params }) => ({
+		name: String(params.framework),
+		version: null,
+		revision: "r1",
+		component_type_count: 0,
+		supports_constraints: false,
+	})),
 	getListRunsMockHandler(empty),
+	getGetRunLogMockHandler({
+		lines: [],
+		next_after: null,
+		complete: true,
+		attempt: null,
+	}),
 	getListProjectsMockHandler(empty),
 	getListNetworksMockHandler(empty),
 	getListAllNetworksMockHandler(empty),

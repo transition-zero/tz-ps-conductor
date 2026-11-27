@@ -359,7 +359,7 @@ test("a sort keeps the ticks", async () => {
 
 	// Act
 	const header = await screen.findByRole("columnheader", {
-		name: /^p_nom\s*MW/,
+		name: /^p_nom\b/,
 	});
 	await userEvent.click(within(header).getByText("p_nom"));
 

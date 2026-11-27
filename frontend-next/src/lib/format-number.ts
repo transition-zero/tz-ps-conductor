@@ -9,3 +9,8 @@ export function shownNumber(i18n: I18n, value: number): string {
 		? i18n.number(value, { maximumSignificantDigits: 3 })
 		: shown;
 }
+
+/** The number "Infinity" or "-Infinity" stands for, which the API sends as text; any other value as it is. */
+export function unboundedAsNumber(value: unknown): unknown {
+	return value === "Infinity" || value === "-Infinity" ? Number(value) : value;
+}

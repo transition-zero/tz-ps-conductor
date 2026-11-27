@@ -81,6 +81,8 @@ test("starts the bundled Python, keeping what the default config sets", () => {
 		logging: { level: "DEBUG" },
 		storage: { max_inline_series_length: 10 },
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -103,6 +105,8 @@ test("passes the git the user's config names through untouched", () => {
 			root_path: "/data/composer",
 		},
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -123,6 +127,8 @@ test("moves an old git path into the warehouse settings before it gives the conf
 			root_path: "/data/composer",
 		},
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -138,6 +144,8 @@ test("runs the backend the environment names in place of the bundled one", () =>
 	expect(backend.args).toEqual(["serve", "--no-open", "--stop-on-stdin-close"]);
 	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -178,6 +186,7 @@ test("reads the config document again at each launch", () => {
 	expect(JSON.parse(relaunched.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
 		durable: { worker_concurrency: 4 },
 		http_server: { port: 0 },
+		compute: { solve_memory_unlimited: false },
 	});
 });
 

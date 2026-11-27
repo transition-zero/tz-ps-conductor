@@ -1,5 +1,5 @@
 import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	useBlocker,
@@ -28,6 +28,7 @@ import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
+import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
@@ -38,36 +39,52 @@ import {
 } from "@/features/components/import-dialog";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
+import {
+	TypeCard,
+	TypeCardHeader,
+	TypeCardSkeleton,
+} from "@/features/components/type-card";
 import { TypeList } from "@/features/components/type-list";
-import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useAddWay } from "@/features/components/use-add-way";
 import { useColumnChoice } from "@/features/components/use-column-choice";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
+import { useStatisticFields } from "@/features/components/use-statistic-fields";
+import { useStatisticValues } from "@/features/components/use-statistic-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
-import { useWindowFileDrop } from "@/features/components/use-window-file-drop";
 import {
 	carrierColours,
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
 	defaultColumns,
 	defaultOutputs,
+	defaultStatistics,
 	deletedReferenceIn,
+	exportShown,
 	gridFields,
 	inDeclaredOrder,
+	isStatisticName,
 	outputKeysOf,
 	outputSeriesOf,
 	outputValuesBeside,
 	readOnlyNames,
 	referenceFields,
 	referenceRowsQueryOptions,
+	statisticKind,
 	type TypeSeries,
 	tickId,
 	withOutputs,
+	withStatistics,
 } from "@/features/components/utils";
+import {
+	CUSTOM_CONSTRAINTS,
+	GLOBAL_CONSTRAINTS,
+} from "@/features/constraints/constants";
+import { CustomConstraints } from "@/features/constraints/custom-constraints";
+import { useGlobalConstraintResults } from "@/features/constraints/use-global-constraint-results";
 import {
 	type DraftRow,
 	findEntry,
@@ -82,34 +99,36 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { type BatchRefusal, sentCell, singular } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import {
 	networkOverviewQueryOptions,
 	typeLabel,
 	typeNoun,
 	typeNounOne,
 } from "@/features/networks/utils";
+import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
+import {
+	WindowDropKind,
+	WindowDropLine,
+	WindowDropTag,
+	WindowDropTitle,
+} from "@/features/shell/window-drop";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import {
 	CopyIcon,
 	DownloadIcon,
 	Loader2Icon,
-	PanelLeftCloseIcon,
-	PanelLeftIcon,
-	PlusIcon,
-	SearchIcon,
 	Trash2Icon,
 	XIcon,
 } from "@/ui/icons";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
-import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
+const NO_COLUMNS: ReadonlySet<string> = new Set();
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
 // by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
@@ -216,13 +235,22 @@ export function ComponentsPage({
 					listHidden ? "lg:ps-4" : "lg:ps-0",
 				)}
 			>
-				<ComponentsPageCard
-					key={`${project}/${name}/${version ?? ""}/${type}`}
-					project={project}
-					name={name}
-					version={version}
-					type={type}
-				/>
+				{type === CUSTOM_CONSTRAINTS ? (
+					<CustomConstraints
+						key={`${project}/${name}/${version ?? ""}`}
+						project={project}
+						name={name}
+						version={version}
+					/>
+				) : (
+					<ComponentsPageCard
+						key={`${project}/${name}/${version ?? ""}/${type}`}
+						project={project}
+						name={name}
+						version={version}
+						type={type}
+					/>
+				)}
 			</div>
 		</div>
 	);
@@ -298,8 +326,6 @@ export function ComponentsPageCard({
 		(behind && rows.isError && rows.error) ||
 		(networkStuck && network.error) ||
 		null;
-	const listHidden = useTypeList((state) => state.hidden);
-	const toggleList = useTypeList((state) => state.toggleHidden);
 	// Rows and the series read at their version, kept while a newer pair is read so the
 	// grid keeps its sort, filters and widths; never one version's rows with another's
 	// series.
@@ -384,8 +410,6 @@ export function ComponentsPageCard({
 			const kept = each.filter((id) => ids.has(id));
 			return kept.length === each.length ? each : kept;
 		};
-		// The grid drops a tick when its row's id changes, before this runs, so the ticks
-		// are read from the last render.
 		const followed: string[] = [];
 		for (const id of tickedNow.current) {
 			const name = createdKeys.current.get(id);
@@ -438,15 +462,59 @@ export function ComponentsPageCard({
 		() => outputKeysOf(current?.outputs),
 		[current?.outputs],
 	);
+	// The network read at the rows' version, so its run and its custom statistics are
+	// theirs; the last one stays listed while the next version's is read.
+	const atRowsOptions = networkOverviewQueryOptions(
+		project,
+		name,
+		current?.version,
+	);
+	const atRows = useQuery({
+		...atRowsOptions,
+		// Its own cache entry beside the current version, whose save reads it fresh.
+		queryKey:
+			version === undefined
+				? [...atRowsOptions.queryKey, "statistics"]
+				: atRowsOptions.queryKey,
+		enabled: current !== undefined,
+	});
+	const [listedFrom, setListedFrom] = useState(atRows.data);
+	if (atRows.data !== undefined && atRows.data !== listedFrom)
+		setListedFrom(atRows.data);
+	const statisticSource =
+		atRows.data !== undefined && atRows.data.version_id === current?.version
+			? atRows.data
+			: undefined;
+	const [resultsShown, showResults] = useResultsShown(solved);
+	const globalResults = useGlobalConstraintResults({
+		project,
+		name,
+		versionId: current?.version,
+		solved,
+		shown: resultsShown && type === GLOBAL_CONSTRAINTS,
+	});
+	const globals = type === GLOBAL_CONSTRAINTS ? globalResults : undefined;
+	const {
+		fields: statisticFields,
+		measuresKnown,
+		probe,
+	} = useStatisticFields(
+		framework,
+		componentType,
+		listedFrom?.derived_values,
+		resultsShown,
+	);
 	const withResults = useMemo(
 		() =>
 			description.data === undefined
 				? []
-				: withOutputs(description.data, fields, outputKeys),
-		[description.data, fields, outputKeys],
+				: [
+						...withOutputs(description.data, fields, outputKeys),
+						...statisticFields,
+					],
+		[description.data, fields, outputKeys, statisticFields],
 	);
 	const hasOutputs = withResults.length > fields.length;
-	const [resultsShown, showResults] = useResultsShown(solved);
 	const shownFields = resultsShown ? withResults : fields;
 	const shownSeries = useMemo(
 		() => ({ ...outputSeries, ...series }),
@@ -456,15 +524,26 @@ export function ComponentsPageCard({
 		() =>
 			description.data === undefined
 				? []
-				: inDeclaredOrder(description.data, shownFields),
+				: [
+						...inDeclaredOrder(
+							description.data,
+							shownFields.filter((each) => !isStatisticName(each.name)),
+						),
+						...shownFields.filter((each) => isStatisticName(each.name)),
+					],
 		[description.data, shownFields],
 	);
 	const defaultsFor = useCallback(
 		(inputs: ReadonlySet<string>) =>
 			description.data === undefined
 				? []
-				: defaultOutputs(description.data, withResults, inputs),
-		[description.data, withResults],
+				: [
+						...defaultOutputs(description.data, withResults, inputs),
+						...defaultStatistics(componentType).filter((name) =>
+							statisticFields.some((each) => each.name === name),
+						),
+					],
+		[description.data, withResults, componentType, statisticFields],
 	);
 	const defaults = useMemo(() => {
 		const inputs = defaultColumns(fields, bodies, series);
@@ -497,6 +576,46 @@ export function ComponentsPageCard({
 			inView: resultsShown,
 			defaultsFor,
 		},
+	);
+	const networkRef = useMemo(() => ({ project, name }), [project, name]);
+	// A chosen statistic counts before it is listed, as only that read lists it.
+	const showsStatistic =
+		solved && resultsShown && [...visible].some(isStatisticName);
+	const waitingOnNetwork = showsStatistic && statisticSource === undefined;
+	// A chosen built-in measure is listed only once the framework's measures are read.
+	const waitingOnMeasures =
+		showsStatistic &&
+		!measuresKnown &&
+		[...visible].some((each) => statisticKind(each) === "measure");
+	const networkFailure = atRows.error;
+	const statistics = useStatisticValues({
+		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
+		solved: solved && statisticSource !== undefined,
+		sourceErrors: [waitingOnNetwork ? networkFailure : null],
+		versionId: current?.version,
+		network: networkRef,
+		componentType,
+		fields: statisticFields,
+		measuresKnown,
+		probe,
+		shown: resultsShown ? visible : NO_COLUMNS,
+	});
+	const statisticsWait =
+		statistics.loading ||
+		globals?.loading === true ||
+		waitingOnMeasures ||
+		(waitingOnNetwork && networkFailure === null);
+	const shownOutputs = useMemo(
+		() => withStatistics(outputValues, drafted, statistics.values),
+		[outputValues, drafted, statistics.values],
+	);
+	// A hidden statistic is never read, so it has no column for an export of all of them.
+	const columnFields = useMemo(
+		() =>
+			shownFields.filter(
+				(each) => !isStatisticName(each.name) || visible.has(each.name),
+			),
+		[shownFields, visible],
 	);
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
@@ -577,6 +696,8 @@ export function ComponentsPageCard({
 			queryKey: rowsNewer
 				? networkOverviewQueryOptions(project, name).queryKey
 				: componentRowsQueryOptions(project, name, type).queryKey,
+			// The current network alone: a read at a version stays that version's.
+			exact: rowsNewer,
 		});
 	}, [behind, rowsNewer, queryClient, project, name, type]);
 	const deleting = useDeleteComponents({
@@ -677,13 +798,14 @@ export function ComponentsPageCard({
 				search: ({ only: _, ...rest }: Record<string, unknown>) => rest,
 			});
 	};
-	const addRow = () => {
+	// Only the Add menu changes what its main click remembers.
+	const addRow = (remember: boolean) => {
 		if (editing === undefined) return;
 		unhide();
 		const base = noun.one;
 		const added = editing.addRow(t`New ${base}`);
 		if (added === undefined) return;
-		useAddWay.getState().setWay("row");
+		if (remember) useAddWay.getState().setWay("row");
 		setAddedFocus({ rowId: added, colId: "name" });
 	};
 	// Undefined while closed. `opened` counts each opening, so one reopened over
@@ -785,33 +907,43 @@ export function ComponentsPageCard({
 	const [dropped, setDropped] = useState<DroppedFiles>();
 	const canImport = showsGrid && description.data !== undefined;
 	const canDrop = canImport && editing !== undefined;
-	useWindowFileDrop((files) => {
-		if (version !== undefined) return;
-		if (!canDrop) {
-			if (error) return;
-			toast.add({
-				title: t`Wait for the table to load, then drop the file again.`,
-				type: "warning",
-			});
-			return;
-		}
-		const [file] = files;
-		if (
-			files.length === 1 &&
-			file !== undefined &&
-			!file.name.toLowerCase().endsWith(".csv")
-		) {
-			const refused = file.name;
-			toast.add({
-				title: t`Couldn't import ${refused}.`,
-				description: t`It isn't a .csv file.`,
-				type: "error",
-			});
-			return;
-		}
-		setDropped({ files });
-		setImporting(true);
-	});
+	const networkFile = useNetworkFileDrop();
+	useWindowDropHandler(
+		version !== undefined
+			? undefined
+			: {
+					label: (
+						<ComponentsPageDropLabel
+							table={label}
+							project={networkFile.guides ? project : undefined}
+						/>
+					),
+					accept: [".csv"],
+					onDrop: (drop) => {
+						const has = (extension: string) =>
+							drop.files.some((file) =>
+								file.name.toLowerCase().endsWith(extension),
+							);
+						if (
+							drop.entries.some((entry) => entry.isDirectory) ||
+							(!has(".csv") && has(".nc"))
+						) {
+							networkFile.drop(drop);
+							return;
+						}
+						if (!canDrop) {
+							if (error) return;
+							toast.add({
+								title: t`Wait for the table to load, then drop the file again.`,
+								type: "warning",
+							});
+							return;
+						}
+						setDropped({ files: drop.files });
+						setImporting(true);
+					},
+				},
+	);
 	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
 	const duplicating = liveTicked.length === 1 ? liveTicked[0] : undefined;
@@ -822,88 +954,53 @@ export function ComponentsPageCard({
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
 	// The export writes `name` too, which `fields` never holds.
+	const besideCount = (shows: (field: string) => boolean) =>
+		Object.entries(globals?.beside ?? {}).reduce(
+			(count, [field, columns]) => count + (shows(field) ? columns.length : 0),
+			0,
+		);
 	const shownColumnCount =
-		1 + shownFields.filter((each) => visible.has(each.name)).length;
-	const allColumnCount = 1 + shownFields.length;
+		1 +
+		shownFields.filter((each) => visible.has(each.name)).length +
+		besideCount(
+			(field) =>
+				visible.has(field) && columnFields.some((each) => each.name === field),
+		);
+	const allColumnCount =
+		1 +
+		columnFields.length +
+		besideCount((field) => columnFields.some((each) => each.name === field));
 	const onlyCount = i18n.number(only.size);
-	const exportCsv = (allColumns: boolean) => {
-		if (grid.current === null) return;
-		grid.current.exportCsv({
-			fileName: narrowed ? `${type}-filtered` : type,
+	const exportCsv = (allColumns: boolean) =>
+		exportShown(grid.current, {
+			type,
 			allColumns,
+			shown: shownRows,
+			total: liveRows,
+			narrowed,
+			lower,
+			i18n,
 		});
-		const of = i18n.number(liveRows);
-		const count = i18n.number(shownRows);
-		toast.add({
-			title: plural(shownRows, {
-				one: "Exported # row as CSV",
-				other: "Exported # rows as CSV",
-			}),
-			description: narrowed
-				? t`Filtered view: ${count} of ${of} ${lower}`
-				: undefined,
-			type: "success",
-		});
-	};
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
-			<Card
+			<TypeCard
 				aria-labelledby={title}
 				aria-busy={!error && !loaded}
-				className={cn("min-h-0 min-w-0 flex-1", barUp && "pb-20")}
+				className={cn(barUp && "pb-20")}
 			>
-				<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
-					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-						<div className="flex items-center gap-3 self-stretch">
-							<Button
-								variant="ghost"
-								size="icon"
-								aria-label={
-									listHidden ? t`Show components list` : t`Hide components list`
-								}
-								title={
-									listHidden ? t`Show components list` : t`Hide components list`
-								}
-								onClick={toggleList}
-								className="text-muted-foreground"
-							>
-								{listHidden ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
-							</Button>
-							<span
-								aria-hidden
-								className="mx-0.5 w-px self-stretch bg-border"
-							/>
-						</div>
-						<h1 id={title} className="flex min-w-0 items-center">
-							<TypeSwitcher
-								project={project}
-								name={name}
-								version={version ?? null}
-								type={type}
-								declared={typeItems ?? []}
-								counts={shownCounts}
-							/>
-						</h1>
-						<InputGroup
-							variant="filled"
-							className="h-8 w-55 min-w-40 shrink rounded-md"
-						>
-							<InputGroupAddon className="ps-3 text-foreground-secondary">
-								<SearchIcon />
-							</InputGroupAddon>
-							<InputGroupInput
-								type="search"
-								value={quickFilter}
-								onChange={(event) => setQuickFilter(event.target.value)}
-								onKeyDown={(event) => {
-									if (event.key === "Escape") setQuickFilter("");
-								}}
-								placeholder={t`Filter rows`}
-								aria-label={t`Filter rows`}
-							/>
-						</InputGroup>
-						{only.size > 0 && (
+				<TypeCardHeader
+					titleId={title}
+					project={project}
+					name={name}
+					version={version}
+					type={type}
+					declared={typeItems ?? []}
+					counts={shownCounts}
+					quickFilter={quickFilter}
+					onQuickFilterChange={setQuickFilter}
+					filterEnd={
+						only.size > 0 && (
 							<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
 								{t`Only ${onlyCount} ${lower}`}
 								<button
@@ -921,55 +1018,56 @@ export function ComponentsPageCard({
 									<XIcon className="size-3" />
 								</button>
 							</span>
-						)}
-					</div>
-					<div className="flex shrink-0 items-center gap-3">
-						{behind && !error && (
-							<span className="text-sm text-muted-foreground">
-								{t`Updating…`}
-							</span>
-						)}
-						{hasOutputs && (
-							<ResultsSwitch
-								shown={resultsShown}
-								disabled={!loaded}
-								onChange={showResults}
-							/>
-						)}
-						<ColumnChooser
-							fields={listed}
-							visible={visible}
-							disabled={!showsGrid}
-							onChange={choose}
-							onResetWidths={() => grid.current?.resetColumnWidths()}
+						)
+					}
+				>
+					{behind && !error && (
+						<span className="text-sm text-muted-foreground">
+							{t`Updating…`}
+						</span>
+					)}
+					{hasOutputs && (
+						<ResultsSwitch
+							shown={resultsShown}
+							disabled={!loaded}
+							onChange={showResults}
 						/>
-						<span aria-hidden className="h-5 w-px bg-border" />
-						<ExportMenu
-							shown={shownRows}
-							total={liveRows}
-							filtered={narrowed}
-							shownColumns={shownColumnCount}
-							allColumns={allColumnCount}
-							disabled={!showsGrid}
-							onExport={exportCsv}
+					)}
+					<ColumnChooser
+						fields={listed}
+						visible={visible}
+						disabled={!showsGrid}
+						onChange={choose}
+						onResetWidths={() => grid.current?.resetColumnWidths()}
+					/>
+					<span aria-hidden className="h-5 w-px bg-border" />
+					<ExportMenu
+						shown={shownRows}
+						total={liveRows}
+						filtered={narrowed}
+						shownColumns={shownColumnCount}
+						allColumns={allColumnCount}
+						disabled={!showsGrid || statisticsWait}
+						onExport={exportCsv}
+					/>
+					{version === undefined && (
+						<AddMenu
+							ref={addTrigger}
+							noun={noun}
+							disabled={!showsGrid || editing === undefined}
+							onRepeat={
+								way === "panel" ? () => requestPanel({}) : () => addRow(true)
+							}
+							onAddRow={() => addRow(true)}
+							onAddInPanel={() => requestPanel({})}
+							onImport={() => {
+								setDropped(undefined);
+								setImporting(true);
+							}}
 						/>
-						{version === undefined && (
-							<AddMenu
-								ref={addTrigger}
-								noun={noun}
-								disabled={!showsGrid || editing === undefined}
-								onRepeat={way === "panel" ? () => requestPanel({}) : addRow}
-								onAddRow={addRow}
-								onAddInPanel={() => requestPanel({})}
-								onImport={() => {
-									setDropped(undefined);
-									setImporting(true);
-								}}
-							/>
-						)}
-					</div>
-				</div>
-				{version === undefined && loaded && (
+					)}
+				</TypeCardHeader>
+				{(version === undefined || type === GLOBAL_CONSTRAINTS) && loaded && (
 					<ResultsBanner
 						project={project}
 						name={name}
@@ -977,6 +1075,16 @@ export function ComponentsPageCard({
 						current={current?.version}
 						status={current?.outputs?.status}
 					/>
+				)}
+				{resultsShown && globals?.failure !== undefined && (
+					<p
+						role="alert"
+						className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+					>
+						{globals.failure.detail === undefined
+							? t`Results could not be read.`
+							: t`Results could not be read. ${globals.failure.detail}`}
+					</p>
 				)}
 				{error ? (
 					<ReadFailed
@@ -994,12 +1102,12 @@ export function ComponentsPageCard({
 						className="items-center p-10 text-center"
 					/>
 				) : !loaded ? (
-					<SkeletonRows />
+					<TypeCardSkeleton />
 				) : (
 					<ComponentGrid
 						ref={grid}
 						label={label}
-						fields={shownFields}
+						fields={columnFields}
 						visible={visible}
 						rows={draftRows}
 						series={shownSeries}
@@ -1017,7 +1125,12 @@ export function ComponentsPageCard({
 						deletedReference={deletedReferenceOf}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
-						outputs={outputValues}
+						outputs={shownOutputs}
+						{...(globals && {
+							beside: globals.beside,
+							besideFields: globals.besideFields,
+							nameNote: globals.nameNote,
+						})}
 						quickFilter={quickFilter}
 						rowFilter={only.size > 0 ? rowFilter : undefined}
 						onShownChange={onShownChange}
@@ -1031,21 +1144,12 @@ export function ComponentsPageCard({
 										{summary.description}
 									</p>
 								)}
-								{editing !== undefined && (
-									<Button
-										variant="ghost"
-										size="sm"
-										onClick={addRow}
-										// The grid's no-rows overlay covers its header rows too and takes no
-										// pointer events; 19 clears the band and the column headers.
-										style={{ pointerEvents: "auto" }}
-										className="absolute start-2 top-19 text-foreground-secondary"
-									>
-										<PlusIcon />
-										{t`Add a row`}
-									</Button>
-								)}
 							</div>
+						}
+						foot={
+							version === undefined && editing !== undefined ? (
+								<AddRow onAdd={() => addRow(false)} />
+							) : undefined
 						}
 					/>
 				)}
@@ -1068,7 +1172,10 @@ export function ComponentsPageCard({
 							<CopyIcon />
 							{t`Duplicate`}
 						</SelectionBarAction>
-						<SelectionBarAction onClick={exportTicked}>
+						<SelectionBarAction
+							disabled={statisticsWait}
+							onClick={exportTicked}
+						>
 							<DownloadIcon />
 							{t`Export selected`}
 						</SelectionBarAction>
@@ -1087,7 +1194,7 @@ export function ComponentsPageCard({
 						</SelectionBarAction>
 					</SelectionBar>
 				)}
-			</Card>
+			</TypeCard>
 			<DeleteDialog
 				plan={deleting.plan}
 				noun={noun}
@@ -1123,7 +1230,7 @@ export function ComponentsPageCard({
 			{panel !== undefined && panelScope !== undefined && loaded && (
 				<Card
 					className={cn(
-						"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-95",
+						"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-90",
 						barUp && "pb-20",
 					)}
 				>
@@ -1196,19 +1303,33 @@ export function ComponentsPageCard({
 	);
 }
 
-const SKELETON_ROWS = ["a", "b", "c", "d", "e", "f"];
-const SKELETON_COLUMNS = ["a", "b", "c", "d", "e"];
-
-function SkeletonRows() {
+export function ComponentsPageDropLabel({
+	table,
+	project,
+}: {
+	table: string;
+	project: string | undefined;
+}) {
+	const { t } = useLingui();
 	return (
-		<div className="flex flex-col">
-			{SKELETON_ROWS.map((row) => (
-				<div key={row} className="flex h-9 items-center gap-6 border-b px-4">
-					{SKELETON_COLUMNS.map((column) => (
-						<Skeleton key={column} className="h-3 flex-1 bg-foreground/8" />
-					))}
-				</div>
-			))}
-		</div>
+		<>
+			<WindowDropTitle>{t`Drop to import`}</WindowDropTitle>
+			<div className="mt-1 flex flex-col gap-2.5">
+				<WindowDropLine className="gap-2.5">
+					<WindowDropKind>{t`.csv`}</WindowDropKind>
+					{t`adds rows to this ${table} table`}
+				</WindowDropLine>
+				{project !== undefined && (
+					<WindowDropLine className="gap-2.5">
+						<WindowDropKind>{t`.nc`}</WindowDropKind>
+						{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+						<Trans>
+							becomes a new network in <WindowDropTag>{project}</WindowDropTag>
+						</Trans>
+						{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+					</WindowDropLine>
+				)}
+			</div>
+		</>
 	);
 }

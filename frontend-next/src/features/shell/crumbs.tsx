@@ -248,7 +248,7 @@ export function ProjectCrumb({
 			<Switcher
 				label={t`Project ${project}, switch project`}
 				container={container}
-				className="ms-1"
+				className="ms-1 max-w-60"
 				trigger={
 					// A narrow bar keeps only the folder icon.
 					<span title={project} className="flex min-w-0 items-center gap-1.5">
@@ -338,7 +338,9 @@ export function NetworkCrumb({
 		<>
 			<Switcher
 				label={t`Network ${name}, switch network`}
+				title={name}
 				container={container}
+				className="max-w-90"
 				trigger={
 					<>
 						<span className="truncate text-foreground">{name}</span>
@@ -620,20 +622,29 @@ export function VersionBadge({
 					one: `# change drafted on v${staleOn}`,
 					other: `# changes drafted on v${staleOn}`,
 				})}`;
+	const chip =
+		title !== undefined
+			? t`V${shown} · ${title}`
+			: stale
+				? staleOn === undefined
+					? t`Stale`
+					: t`V${staleOn} · Stale`
+				: count > 0
+					? t`V${shown} · Draft · ${short}`
+					: t`V${shown}`;
 
 	return (
 		<Switcher
 			id={VERSION_CHIP_ID}
+			// Starts with the chip's text, so a voice command naming what it shows reaches it.
 			label={
 				locked
-					? t`Version ${shown}, read-only, open versions`
-					: stale
-						? staleOn === undefined
-							? t`Stale draft, open versions`
-							: t`Version ${staleOn}, stale draft, open versions`
-						: count > 0
-							? t`Version ${shown}, draft with ${changes}, open versions`
-							: t`Version ${shown}, open versions`
+					? t`${chip}, read-only, open versions`
+					: stale && title === undefined
+						? t`${chip} draft, open versions`
+						: stale
+							? t`${chip}, stale draft, open versions`
+							: t`${chip}, open versions`
 			}
 			title={
 				title ??
@@ -645,7 +656,7 @@ export function VersionBadge({
 			}
 			container={container}
 			className={cn(
-				"ms-1.5 h-7 min-w-0 ps-2.5 pe-2 font-medium",
+				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium",
 				stale
 					? "border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive aria-expanded:bg-destructive/20 aria-expanded:text-destructive"
 					: count > 0
@@ -655,17 +666,7 @@ export function VersionBadge({
 			trigger={
 				<>
 					{locked && <LockIcon className="size-3.5 shrink-0" />}
-					<span className="min-w-0 max-w-60 truncate">
-						{title !== undefined
-							? t`V${shown} · ${title}`
-							: stale
-								? staleOn === undefined
-									? t`Stale`
-									: t`V${staleOn} · Stale`
-								: count > 0
-									? t`V${shown} · Draft · ${short}`
-									: t`V${shown}`}
-					</span>
+					<span className="min-w-0 max-w-60 truncate">{chip}</span>
 					<ChevronDownIcon
 						className={cn(
 							"size-4 shrink-0",

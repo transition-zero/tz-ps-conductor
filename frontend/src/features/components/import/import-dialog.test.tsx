@@ -109,6 +109,7 @@ function arrange({
 				componentTypeSummary("Carrier", "carriers"),
 				componentTypeSummary("Generator", "generators"),
 				componentTypeSummary("Link", "links"),
+				componentTypeSummary("Process", "processes"),
 			]),
 		),
 		getGetFrameworkComponentTypeMockHandler(description),
@@ -196,6 +197,35 @@ test("a CSV of three new generators reviews as three new rows, and Apply adds th
 	expect(
 		await screen.findByTestId(gridTestId.rowNode("G2")),
 	).toBeInTheDocument();
+});
+
+test("a header in a field's legacy display name still names it, beside a header naming a key", async () => {
+	// Arrange
+	arrange({
+		description: {
+			...GENERATOR,
+			fields: GENERATOR.fields.map((each) =>
+				each.name === "p_nom" ? { ...each, display_name: "Capacity" } : each,
+			),
+		},
+	});
+	const dialog = await importFile(
+		textFile("old.csv", "name,bus,P Nom [MW]\nG1,ES1,10\n"),
+	);
+	await review(dialog);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Add 1" }));
+
+	// Assert
+	expect(entries()).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "G1",
+			body: { bus: "ES1", p_nom: 10 },
+		},
+	]);
 });
 
 test("the review shows the values each new or changed row will write", async () => {
@@ -534,6 +564,139 @@ test("a bus2 header on links maps to the port family", async () => {
 
 	// Assert
 	expect(entries()?.[0]?.patch).toEqual({ bus2: "heat" });
+});
+
+test.each([
+	{
+		type: "links",
+		description: componentTypeDescription("Link", "links", {
+			fields: [
+				field("bus0", { display_name: "From bus", value_type: "string" }),
+				field("bus1", { display_name: "To bus", value_type: "string" }),
+			],
+			port_families: [portFamily("bus", "bus1")],
+		}),
+		csv: "name,bus0,Bus1,Bus2\nchp,gas,ES1,heat\n",
+		body: { bus0: "gas", bus1: "ES1", bus2: "heat" },
+	},
+	{
+		type: "processes",
+		description: componentTypeDescription("Process", "processes", {
+			fields: [
+				field("bus0", { display_name: "Bus 0", value_type: "string" }),
+				field("bus1", { display_name: "Bus 1", value_type: "string" }),
+				field("rate1", { display_name: "Transfer rate at bus 1" }),
+			],
+			port_families: [portFamily("bus", "bus1"), portFamily("rate", "rate1")],
+		}),
+		csv: "name,bus0,Bus2,Rate2\nelectrolyser,ES1,h2,0.7\n",
+		body: { bus0: "ES1", bus2: "h2", rate2: 0.7 },
+	},
+])(
+	"a header in a port's legacy display name still names it on $type",
+	async ({ type, description, csv, body }) => {
+		// Arrange
+		arrange({ description, rows: [] });
+		const dialog = await importFile(textFile("old.csv", csv), type);
+		await review(dialog);
+
+		// Act
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Add 1" }),
+		);
+
+		// Assert
+		expect(entries()?.[0]?.body).toEqual(body);
+	},
+);
+
+test("an old export's header for a dimensioned member still names it", async () => {
+	// Arrange
+	arrange({
+		description: componentTypeDescription("Process", "processes", {
+			fields: [
+				field("carrier_in", {
+					display_name: "Input carrier",
+					value_type: "string",
+				}),
+			],
+			port_families: [
+				portFamily("carrier_in", "carrier_in", {
+					pattern: "^carrier_in\\[[^\\]]+\\](?![\\s\\S])",
+				}),
+			],
+		}),
+		rows: [],
+	});
+	const dialog = await importFile(
+		textFile("old.csv", "name,carrier_in [carriers=electricity]\nG1,power\n"),
+		"processes",
+	);
+	await review(dialog);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Add 1" }));
+
+	// Assert
+	expect(entries()?.[0]?.body).toEqual({
+		"carrier_in[carriers=electricity]": "power",
+	});
+});
+
+test("a header in a port's legacy display name names it where its base's name ends in no number", async () => {
+	// Arrange
+	arrange({
+		description: componentTypeDescription("Link", "links", {
+			fields: [
+				field("bus0", { display_name: "From bus", value_type: "string" }),
+				field("bus1", { display_name: "To bus", value_type: "string" }),
+				field("cyclic_delay", {
+					display_name: "Cyclic delay",
+					value_type: "bool",
+				}),
+			],
+			port_families: [
+				portFamily("bus", "bus1"),
+				portFamily("cyclic_delay", "cyclic_delay"),
+			],
+		}),
+		rows: [],
+	});
+	const dialog = await importFile(
+		textFile("old.csv", "name,bus0,bus1,Cyclic Delay 2\nchp,gas,ES1,false\n"),
+		"links",
+	);
+	await review(dialog);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Add 1" }));
+
+	// Assert
+	expect(entries()?.[0]?.body).toEqual({
+		bus0: "gas",
+		bus1: "ES1",
+		cyclic_delay2: false,
+	});
+});
+
+test("a Component Type column of the file's own is ignored, not read as the row's type", async () => {
+	// Arrange
+	arrange();
+	const dialog = await importFile(
+		textFile("typed.csv", "name,bus,Component Type\nG1,ES1,thermal\n"),
+	);
+	await review(dialog);
+	expect(
+		within(dialog).getByText("Component Type matches no field and is ignored."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Add 1" }));
+
+	// Assert
+	expect(entries()).toEqual([
+		{ op: "create", type: "generators", name: "G1", body: { bus: "ES1" } },
+	]);
 });
 
 describe("export", () => {

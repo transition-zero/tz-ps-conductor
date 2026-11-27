@@ -32,7 +32,8 @@ person's approval first,** and states its reason.
   feature can do: routes, state, fetching, forms, validation, errors, tests, every
   option and state the API offers. Port a piece as-is where it fits, or read it and
   rebuild. Never take how it looks.
-- The desktop app, the image, the wheel and releases build from `frontend/`, not here.
+- The desktop app and the nightly accessibility audit build from here; the image, the
+  wheel and the GitHub Pages site build from `frontend/`.
 
 ## Code
 
@@ -107,9 +108,12 @@ person's approval first,** and states its reason.
 - An icon's hover animation goes in `src/ui/icons.css`, under
   `prefers-reduced-motion: no-preference`.
 - **`DataGrid<TRow>` in `src/components/data-grid/` wraps AG Grid,** ported from
-  `frontend/` with its names, and is the one nested directory in `src/components`. Its
-  modules are registered once by `registerGridModules()`; add a module to `edition.ts`
-  and its text to `locale-text.ts`.
+  `frontend/` with its names. Its modules are registered once by
+  `registerGridModules()`; add a module to `modules.ts` and its text to
+  `locale-text.ts`.
+- **`src/components/chart/` is the chart system,** and with `data-grid/` one of the two
+  nested directories in `src/components`. Its spec is
+  `docs/specs/2026-11-26-chart-system-design.md`.
 
 ## Text
 

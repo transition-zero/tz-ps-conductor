@@ -165,7 +165,7 @@ test("a version bump makes the draft stale: the chip turns red, the band shows a
 	storeDraft([RAISE_Z1]);
 	const { queryClient } = await open();
 	await screen.findByRole("button", {
-		name: /^Version 3, draft with 1 change/,
+		name: /^V3 · Draft · 1 change/,
 	});
 	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
 
@@ -187,7 +187,7 @@ test("a version bump makes the draft stale: the chip turns red, the band shows a
 	expect(shown.getByRole("button", { name: "Discard" })).toBeVisible();
 	expect(shown.getByRole("button", { name: "Re-apply on v4…" })).toBeVisible();
 	const chip = await screen.findByRole("button", {
-		name: "Version 3, stale draft, open versions",
+		name: "V3 · Stale draft, open versions",
 	});
 	expect(chip).toHaveTextContent("V3 · Stale");
 	expect(screen.getAllByRole("button", { name: "Discard" })).toHaveLength(1);
@@ -200,9 +200,7 @@ test("Save is blocked while the draft is stale: neither Save and solve nor Solve
 	await open();
 	await band();
 	expect(screen.queryByRole("button", { name: "Save and solve" })).toBeNull();
-	expect(
-		screen.queryByRole("button", { name: "More ways to save" }),
-	).toBeNull();
+	expect(screen.queryByRole("button", { name: "Save version" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
 
 	// Act
@@ -223,10 +221,7 @@ test("a Save dialog whose draft goes stale while it is open closes and opens Re-
 	storeDraft([RAISE_Z1]);
 	const { queryClient } = await open();
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	await screen.findByRole("dialog", { name: "Save a new version" });
 
@@ -254,7 +249,7 @@ test("another tab's version shows the draft stale once this tab is back in focus
 	storeDraft([RAISE_Z1]);
 	await open();
 	await screen.findByRole("button", {
-		name: /^Version 3, draft with 1 change/,
+		name: /^V3 · Draft · 1 change/,
 	});
 
 	// Act
@@ -316,7 +311,7 @@ test("Re-apply replays the draft on the new version, yours winning a clash, and 
 	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
 	expect(
 		await screen.findByRole("button", {
-			name: /^Version 4, draft with 1 change/,
+			name: /^V4 · Draft · 1 change/,
 		}),
 	).toBeVisible();
 	expect(await stored()).toMatchObject({
@@ -324,10 +319,7 @@ test("Re-apply replays the draft on the new version, yours winning a clash, and 
 		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1800 })],
 	});
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -369,10 +361,7 @@ test.each([
 		);
 		await open();
 		await userEvent.click(
-			screen.getByRole("button", { name: "More ways to save" }),
-		);
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: /Save version/ }),
+			await screen.findByRole("button", { name: "Save version" }),
 		);
 		const save = within(
 			await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -430,10 +419,7 @@ test("a refusal's mark stays through a stale answer and the band, and goes once 
 	await open();
 	const openSave = async () => {
 		await userEvent.click(
-			screen.getByRole("button", { name: "More ways to save" }),
-		);
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: /Save version/ }),
+			await screen.findByRole("button", { name: "Save version" }),
 		);
 		return within(
 			await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -493,10 +479,7 @@ test("a save whose series were read at a newer version shows the draft stale and
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -1202,7 +1185,7 @@ async function refusedReapply() {
 	expect(screen.queryByText("Re-applied on v4")).toBeNull();
 	expect(
 		screen.getByRole("button", {
-			name: "Version 3, stale draft, open versions",
+			name: "V3 · Stale draft, open versions",
 			hidden: true,
 		}),
 	).toBeInTheDocument();
@@ -1342,6 +1325,70 @@ test("a clash on several fields shows what the new version holds for each, in th
 	).toBeVisible();
 });
 
+test("a clash shows a number field's unbounded value as ∞ and a text field's as typed, in the list and the toast", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				field("carrier", { value_type: "string", rank: 1 }),
+				field("p_nom_max", { rank: 2 }),
+			],
+		},
+		rows: {
+			generators: [
+				{
+					component_type: "Generator",
+					name: "Z1 gas",
+					carrier: "oil",
+					p_nom_max: 500,
+				},
+				{
+					component_type: "Generator",
+					name: "Z2 wind",
+					carrier: "wind",
+					p_nom_max: "Infinity",
+				},
+			] as ComponentBody[],
+		},
+	});
+	// The toast names the first two clashes.
+	storeDraft([
+		update("Z2 wind", { p_nom_max: 200 }, { p_nom_max: 100 }),
+		update(
+			"Z1 gas",
+			{ carrier: "Infinity", p_nom_max: "Infinity" },
+			{ carrier: "gas", p_nom_max: 100 },
+		),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const [wind, gas] = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	).getAllByRole("listitem");
+	await waitFor(() =>
+		expect(
+			within(gas as HTMLElement).getByText(/^p_nom_max:/),
+		).toHaveTextContent("p_nom_max: 100 → ∞ · v4 has 500"),
+	);
+	expect(within(gas as HTMLElement).getByText(/^carrier:/)).toHaveTextContent(
+		"carrier: gas → Infinity · v4 has oil",
+	);
+	expect(
+		within(wind as HTMLElement).getByText(/^p_nom_max:/),
+	).toHaveTextContent("p_nom_max: 100 → 200 · v4 has ∞");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Z2 wind.p_nom_max was ∞ in v4; yours wins. Z1 gas.carrier was oil in v4; yours wins.",
+		),
+	).toBeVisible();
+});
+
 test("the toast names no clash of an edit that was left out", async () => {
 	// Arrange
 	current = "v8";
@@ -1390,7 +1437,7 @@ test("a draft whose series rest on an older version of a network that has not mo
 		),
 	);
 	const chip = await screen.findByRole("button", {
-		name: "Version 3, stale draft, open versions",
+		name: "V3 · Stale draft, open versions",
 	});
 	expect(chip).toHaveTextContent("V3 · Stale");
 	await userEvent.click(chip);
@@ -1429,10 +1476,7 @@ test("a refusal whose re-read finds the same version does not say that version w
 	);
 	await open();
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -1464,10 +1508,7 @@ test("a save that lands never shows the draft stale on its way", async () => {
 	});
 	watch.observe(document.body, { childList: true, subtree: true });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -1477,7 +1518,7 @@ test("a save that lands never shows the draft stale on its way", async () => {
 	await userEvent.click(save.getByRole("button", { name: "Save v4" }));
 
 	// Assert
-	await screen.findByRole("button", { name: /^Version 5, open versions/ });
+	await screen.findByRole("button", { name: /^V5, open versions/ });
 	expect(await stored()).toBeUndefined();
 	watch.disconnect();
 	expect(seen).toBe(false);
@@ -1628,10 +1669,7 @@ test("a save that fails after the version moved on hands the draft to Re-apply",
 	);
 	const { queryClient } = await open();
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -1687,10 +1725,7 @@ test("a rename onto a taken name also shows its field clashes, each on a line of
 
 async function saveFromMenu(button: string) {
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -1909,7 +1944,7 @@ test("a stale draft's chip names the version it was drafted on in its tooltip to
 	// Assert
 	expect(
 		await screen.findByRole("button", {
-			name: "Version 3, stale draft, open versions",
+			name: "V3 · Stale draft, open versions",
 		}),
 	).toHaveAttribute("title", "1,234 changes on v3");
 });

@@ -1,9 +1,12 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	Network,
 	Run,
+	RunCreate,
+	RunCreateSolveParams,
 	RunMethod,
 	SolveOption,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -13,28 +16,35 @@ import {
 	getGetNetworkVersionQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { getListFrameworkMethodsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	createRun,
 	getListNetworkMethodsQueryKey,
 	getListNetworkMethodsQueryOptions,
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { type ReactNode, useEffect, useState } from "react";
-import { FloatingField } from "@/features/runs/floating-field";
+import { type ReactNode, useEffect, useId, useState } from "react";
+import { FieldHelp } from "@/features/forms/field-help";
+import { FloatingField } from "@/features/forms/floating-field";
+import { RECENT_RUNS } from "@/features/runs/constants";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
 import { SolveOptionField } from "@/features/runs/solve-option-field";
+import { SolveOptionsSummary } from "@/features/runs/solve-options-summary";
 import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import {
 	blockingCondition,
 	choiceFor,
+	frameworkMethodsQueryOptions,
 	isInFlight,
 	latestRunQueryOptions,
 	layOutOptions,
 	networkRunsQueryOptions,
+	optionGroups,
 	problemOfChoice,
+	recentRunsQueryOptions,
 	repeatedRun,
+	type SolveChoice,
+	sameParams,
 	shortId,
 	solveParams,
 	solveRefusal,
@@ -49,8 +59,10 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { FieldError, FieldGroup } from "@/ui/field";
-import { CustomSavePlay, PlayIcon } from "@/ui/icons";
+import { CustomSavePlay, Loader2Icon, PlayIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
+
+const METHOD_KEY = "method";
 
 export interface Post {
 	key: string;
@@ -61,11 +73,26 @@ export interface Post {
 	// The ids of the runs on `versionId` before `key` was first sent; undefined when
 	// they could not be read.
 	known?: string[];
+	// What `key` first sent, to tell its run from another.
+	sent?: {
+		method: string;
+		params: RunCreateSolveParams | undefined;
+	};
 }
+
+// What the Solve page would post, with the definition of the method it read; the dialog
+// sends it as it is, whatever definitions it reads itself.
+export interface Chosen {
+	method: RunMethod;
+	request: RunCreate | undefined;
+}
+
+type Choice = { method: string; params: SolveChoice };
 
 // Saves the draft before the solve, which then solves the version it saved.
 export interface SaveFirst {
 	heading: string;
+	description?: string;
 	fields: ReactNode;
 	disabled: boolean;
 	busy: boolean;
@@ -78,18 +105,54 @@ export interface SaveFirst {
 	onSolved: () => void;
 }
 
+// The page's form solves the network's current version, whichever it is, where a
+// dialog's solves the version it named when it opened.
+export interface OnPage {
+	// The open draft, which Save and solve saves before it solves with the page's options;
+	// without them, as when the page could not read the methods, it asks for them.
+	draft: { count: number; stale: boolean } | undefined;
+	saveAndSolve: (chosen: Chosen | undefined) => void;
+}
+
+export function SolveFormSkeleton({
+	children,
+	footer,
+}: {
+	children?: ReactNode;
+	footer?: ReactNode;
+}) {
+	return (
+		<div className="flex flex-col gap-4">
+			{children}
+			<Skeleton className="h-14" />
+			<Skeleton className="h-14" />
+			<Skeleton className="h-24 rounded-xl" />
+			{footer || <Skeleton className="h-10" />}
+		</div>
+	);
+}
+
 export function SolveForm({
 	project,
 	name,
 	post,
-	onDone,
+	onDone = () => {},
+	onStarted,
 	saveFirst,
+	chosen,
+	onPage,
+	secondary = false,
 }: {
 	project: string;
 	name: string;
 	post: Post;
-	onDone: () => void;
+	onDone?: () => void;
+	onStarted?: () => void;
 	saveFirst?: SaveFirst;
+	// Shown as a summary and solved as they are, in place of the form.
+	chosen?: Chosen;
+	onPage?: OnPage;
+	secondary?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
@@ -99,59 +162,78 @@ export function SolveForm({
 			queryClient.getQueryData<Network>(getGetNetworkQueryKey(project, name))
 				?.version_id ?? undefined,
 	);
-	const versionId = pinned ?? network.data?.version_id ?? "";
+	const versionId =
+		(onPage === undefined ? pinned : undefined) ??
+		network.data?.version_id ??
+		"";
 	const version = useQuery({
 		...getGetNetworkVersionQueryOptions(project, name, versionId),
 		enabled: versionId !== "",
 	});
-	const methods = useQuery(
-		getListFrameworkMethodsQueryOptions("PyPSA", { descriptions: true }),
-	);
+	const framework = network.data?.framework;
+	const methods = useQuery({
+		...frameworkMethodsQueryOptions(framework ?? ""),
+		enabled: framework !== undefined,
+	});
 	const latest = useQuery(latestRunQueryOptions(project, name));
 	const n = version.data?.version_number;
 	const declared = methods.data?.items;
+	const settled =
+		(declared !== undefined || methods.isError) &&
+		(latest.data !== undefined || latest.isError);
+	// A refetch of a read that failed with no data goes back to pending, as when
+	// another view of it mounts: unmounting the form then would drop its alert.
+	const [drawn, setDrawn] = useState(settled);
+	if (settled && !drawn) setDrawn(true);
 
 	return (
 		<>
-			<DialogHeader>
-				<DialogTitle>{saveFirst?.heading ?? t`Solve ${name}?`}</DialogTitle>
-				{saveFirst === undefined && (
-					<DialogDescription>
-						{n !== undefined &&
-							t`This solves v${i18n.number(n)}, the current version of ${name}.`}
-					</DialogDescription>
-				)}
-			</DialogHeader>
-			{(declared === undefined && !methods.isError) ||
-			(latest.data === undefined && !latest.isError) ? (
-				<div className="flex flex-col gap-4">
+			{onPage === undefined && (
+				<DialogHeader>
+					<DialogTitle>{saveFirst?.heading ?? t`Solve ${name}?`}</DialogTitle>
+					{saveFirst === undefined ? (
+						<DialogDescription>
+							{n !== undefined &&
+								t`This solves v${i18n.number(n)}, the current version of ${name}.`}
+						</DialogDescription>
+					) : (
+						saveFirst.description !== undefined && (
+							<DialogDescription>{saveFirst.description}</DialogDescription>
+						)
+					)}
+				</DialogHeader>
+			)}
+			{!drawn ? (
+				<SolveFormSkeleton
+					footer={
+						onPage === undefined && (
+							<DialogFooter>
+								<Button
+									type="button"
+									variant="outline"
+									size="lg"
+									disabled={saveFirst?.busy === true}
+									onClick={onDone}
+								>
+									{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
+								</Button>
+								{saveFirst !== undefined && (
+									<Button
+										type="button"
+										variant="outline"
+										size="lg"
+										disabled={saveFirst.disabled}
+										onClick={saveFirst.onSaveOnly}
+									>
+										{t`Save only`}
+									</Button>
+								)}
+							</DialogFooter>
+						)
+					}
+				>
 					{saveFirst?.fields}
-					<Skeleton className="h-14" />
-					<Skeleton className="h-14" />
-					<Skeleton className="h-24 rounded-xl" />
-					<DialogFooter>
-						<Button
-							type="button"
-							variant={saveFirst === undefined ? "ghost" : "outline"}
-							size="lg"
-							disabled={saveFirst?.busy === true}
-							onClick={onDone}
-						>
-							{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
-						</Button>
-						{saveFirst !== undefined && (
-							<Button
-								type="button"
-								variant="outline"
-								size="lg"
-								disabled={saveFirst.disabled}
-								onClick={saveFirst.onSaveOnly}
-							>
-								{t`Save only`}
-							</Button>
-						)}
-					</DialogFooter>
-				</div>
+				</SolveFormSkeleton>
 			) : (
 				<OptionsForm
 					project={project}
@@ -167,7 +249,12 @@ export function SolveForm({
 					post={post}
 					onMoved={setPinned}
 					onDone={onDone}
+					onStarted={onStarted ?? onDone}
 					saveFirst={saveFirst}
+					chosen={chosen}
+					onPage={onPage}
+					secondary={secondary}
+					versionNumber={n}
 				/>
 			)}
 		</>
@@ -184,7 +271,12 @@ function OptionsForm({
 	post,
 	onMoved,
 	onDone,
+	onStarted,
 	saveFirst,
+	chosen,
+	onPage,
+	secondary,
+	versionNumber,
 }: {
 	project: string;
 	name: string;
@@ -195,7 +287,12 @@ function OptionsForm({
 	post: Post;
 	onMoved: (versionId: string | undefined) => void;
 	onDone: () => void;
+	onStarted: () => void;
 	saveFirst: SaveFirst | undefined;
+	chosen: Chosen | undefined;
+	onPage: OnPage | undefined;
+	secondary: boolean;
+	versionNumber: number | undefined;
 }) {
 	const { t, i18n } = useLingui();
 	const valueLabel = useOptionValueLabel();
@@ -205,10 +302,22 @@ function OptionsForm({
 		staleTime: 0,
 	});
 	const runs = useQuery(networkRunsQueryOptions(project, name));
+	// The page's Run card shows any live run among the recent ones, not only the newest.
+	const recent = useQuery({
+		...recentRunsQueryOptions(project, name),
+		enabled: onPage !== undefined,
+	});
 	const [alert, setAlert] = useState<string>();
-	const [refused, setRefused] = useState<{ method: string; detail: string }>();
+	const [refused, setRefused] = useState<{
+		method: string;
+		detail: string;
+		version: string;
+	}>();
 	const [refusals, setRefusals] = useState<Record<string, string>>({});
 	const [advanced, setAdvanced] = useState(false);
+	const [group, setGroup] = useState<string>();
+	// The page and the header's dialog can both hold this form.
+	const uid = useId();
 	// The save landed but the network moved on before the solve: nothing is left to try.
 	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
@@ -225,10 +334,24 @@ function OptionsForm({
 			limit: 1,
 			offset: 0,
 		});
+		const recentKey = recentRunsQueryOptions(project, name).queryKey;
+		await queryClient.cancelQueries({ queryKey: recentKey });
+		queryClient.setQueryData(recentKey, (was) => {
+			const others = (was?.items ?? []).filter((each) => each.id !== run.id);
+			return {
+				items: [run, ...others].slice(0, RECENT_RUNS),
+				total:
+					was === undefined
+						? 1
+						: was.total + (others.length < was.items.length ? 0 : 1),
+				limit: RECENT_RUNS,
+				offset: 0,
+			};
+		});
 		void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
 		if (!isInFlight(run))
 			void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
-		(saveFirst?.onSolved ?? onDone)();
+		(saveFirst?.onSolved ?? onStarted)();
 	};
 
 	const runIdsOn = async (version: string) => {
@@ -245,26 +368,62 @@ function OptionsForm({
 	};
 
 	// A run on `version` that was not there before the POST was first sent: the one
-	// an unanswered POST may have started.
-	const runOn = async (version: string, known: string[] | undefined) => {
+	// an unanswered POST may have started. Null when there is none, undefined when that
+	// could not be told, as when the runs before it could not be read.
+	const runOn = async (version: string, listed?: Run[]) => {
+		const { known, sent } = post;
+		if (sent === undefined) return null;
 		if (known === undefined) return undefined;
+		let runs: Run[];
 		try {
-			const runs = await queryClient.fetchQuery(
-				networkRunsQueryOptions(project, name),
-			);
-			return runs.find(
-				(run) => run.network?.version_id === version && !known.includes(run.id),
-			);
+			runs =
+				listed ??
+				(await queryClient.fetchQuery(networkRunsQueryOptions(project, name)));
 		} catch {
 			return undefined;
 		}
+		return lostIn(runs, version) ?? null;
 	};
+	// No method was sent when the methods could not be read: the server ran its default.
+	const lostIn = (runs: readonly Run[], version: string) => {
+		const { known, sent } = post;
+		if (sent === undefined || known === undefined) return undefined;
+		return runs.find(
+			(run) =>
+				run.network?.version_id === version &&
+				(sent.method === "" || run.method === sent.method) &&
+				sameParams(optionsOf(sent.method), run.solve_params, sent.params) &&
+				!known.includes(run.id),
+		);
+	};
+	// A live run a lost POST started is claimed as soon as the runs read anyway show
+	// it: Solve, which would claim it, is disabled while a run is live.
+	const shownRuns = runs.data;
+	const recentRuns = recent.data?.items;
+	useEffect(() => {
+		if (post.unconfirmed !== true || post.posting === true) return;
+		if (post.versionId === undefined) return;
+		const seen = [
+			...(last === undefined ? [] : [last]),
+			...(recentRuns ?? []),
+			...(shownRuns ?? []),
+		];
+		const lost = lostIn(seen.filter(isInFlight), post.versionId);
+		if (lost === undefined) return;
+		post.key = crypto.randomUUID();
+		post.unconfirmed = false;
+		setAlert(undefined);
+		void started(lost);
+	});
+	// Decision 8: the run the form opened on, not whichever is latest now.
+	const [seed] = useState(last);
 	const choiceOf = (method: string) =>
 		choiceFor(
 			optionsOf(method),
-			method === last?.method ? last.solve_params : {},
+			method === seed?.method ? seed.solve_params : {},
 		);
 	const [defaults] = useState(() => {
+		if (chosen !== undefined) return { method: chosen.method.name, params: {} };
 		const method =
 			methods.find((each) => each.name === last?.method)?.name ??
 			methods[0]?.name ??
@@ -291,98 +450,183 @@ function OptionsForm({
 				return Object.keys(fields).length > 0 ? { fields } : undefined;
 			},
 		},
-		onSubmit: async ({ value }) => {
-			setAlert(undefined);
-			setRefusals({});
-			const options = optionsOf(value.method);
-			const solve_params = solveParams(options, value.params);
-			let solving = versionId;
-			let nothingSaved = true;
-			if (saveFirst !== undefined) {
-				const result = await saveFirst.save();
-				if (result === undefined) return;
-				const saved = result.version;
-				solving = saved;
-				nothingSaved = !result.saved;
-				// What the method can run on is judged again on the version just saved.
-				try {
-					const judged = await queryClient.fetchQuery({
-						...getListNetworkMethodsQueryOptions(project, name),
-						staleTime: 0,
-					});
-					const verdict = judged.items.find(
-						(each) => each.name === value.method,
-					);
-					if (judged.version_id === saved && verdict?.is_available === false) {
-						setRefused({ method: value.method, detail: verdict.detail });
-						return;
-					}
-				} catch {}
-			} else {
-				try {
-					const fresh = await queryClient.fetchQuery(
-						networkRunsQueryOptions(project, name),
-					);
-					const chosen = methods.find((each) => each.name === value.method);
-					if (
-						chosen !== undefined &&
-						repeatedRun(
-							methods,
-							fresh,
-							{ version_id: versionId, results_run_id: resultsRunId },
-							chosen,
-							solve_params,
-						) !== undefined
-					) {
-						return;
-					}
-				} catch {}
+		onSubmitInvalid: ({ formApi }) => {
+			const invalid = layOutOptions(
+				optionsOf(formApi.state.values.method),
+			).rest.find(
+				(option) =>
+					formApi.state.fieldMeta[`params.${option.name}`]?.isValid === false,
+			);
+			if (invalid !== undefined) {
+				setGroup(invalid.group.slug);
+				setAdvanced(true);
 			}
-			const method =
-				value.method === (methods[0]?.name ?? "") ? undefined : value.method;
-			const data =
-				method === undefined && solve_params === undefined
-					? undefined
-					: { method, solve_params };
-			if (post.versionId !== solving) {
-				post.key = crypto.randomUUID();
-				post.versionId = solving;
-				post.unconfirmed = false;
+		},
+		onSubmit: async (submitted) => {
+			if (onPage?.draft !== undefined) {
+				const picked = methods.find(
+					(each) => each.name === submitted.value.method,
+				);
+				onPage.saveAndSolve(
+					picked === undefined
+						? undefined
+						: { method: picked, request: requestOf(submitted.value) },
+				);
+				return;
 			}
-			if (saveFirst !== undefined && post.unconfirmed !== true)
-				post.known = await runIdsOn(solving);
+			// Marked from the first read, so the dialog cannot close before the POST.
 			post.posting = true;
 			try {
-				const run = await createRun(project, name, data, {
-					headers: {
-						"Idempotency-Key": post.key,
-						"If-Match": `"${solving}"`,
-					},
+				await solve(submitted.value);
+			} finally {
+				post.posting = false;
+			}
+		},
+	});
+
+	function requestOf(value: Choice): RunCreate | undefined {
+		const solve_params = solveParams(optionsOf(value.method), value.params);
+		const method =
+			value.method === (methods[0]?.name ?? "") ? undefined : value.method;
+		return method === undefined && solve_params === undefined
+			? undefined
+			: { method, solve_params };
+	}
+
+	async function solve(value: Choice) {
+		setAlert(undefined);
+		setRefusals({});
+		const options = optionsOf(value.method);
+		const data = chosen === undefined ? requestOf(value) : chosen.request;
+		const solve_params = data?.solve_params ?? undefined;
+		let solving = versionId;
+		let nothingSaved = true;
+		let listed: Run[] | undefined;
+		if (saveFirst !== undefined) {
+			const result = await saveFirst.save();
+			if (result === undefined) return;
+			const saved = result.version;
+			solving = saved;
+			nothingSaved = !result.saved;
+			// What the method can run on is judged again on the version just saved.
+			try {
+				const judged = await queryClient.fetchQuery({
+					...getListNetworkMethodsQueryOptions(project, name),
+					staleTime: 0,
 				});
+				const verdict = judged.items.find((each) => each.name === value.method);
+				if (judged.version_id === saved && verdict?.is_available === false) {
+					setRefused({
+						method: value.method,
+						detail: verdict.detail,
+						version: saved,
+					});
+					return;
+				}
+			} catch {}
+		} else {
+			try {
+				listed = await queryClient.fetchQuery(
+					networkRunsQueryOptions(project, name),
+				);
+			} catch {}
+		}
+		// The run a POST left unanswered may have started is claimed before anything
+		// else, the repeat check included, since that run may have since succeeded.
+		if (post.unconfirmed === true && post.versionId !== undefined) {
+			const lost = await runOn(post.versionId, listed);
+			if (lost) {
 				post.key = crypto.randomUUID();
 				post.unconfirmed = false;
-				await started(run);
-			} catch (error) {
-				void queryClient.invalidateQueries({
-					queryKey: latestRunQueryOptions(project, name).queryKey,
-				});
-				const problem = problemOf(error);
-				const unconfirmed = post.unconfirmed === true;
-				if (problem?.status !== undefined && problem.status < 500) {
+				await started(lost);
+				return;
+			}
+			// Only the same version may be sent again under the same key. Otherwise it is
+			// reported once, and the next Solve goes ahead.
+			if (lost === undefined && post.versionId !== solving) {
+				post.unconfirmed = false;
+				setAlert(
+					nothingSaved
+						? t`Whether the solve started could not be confirmed.`
+						: t`The version was saved, but whether the solve started could not be confirmed.`,
+				);
+				return;
+			}
+			// No run started, and the solve moves to a newer version: the repeat check
+			// applies again. The same version keeps its key for the server to replay.
+			if (lost === null && post.versionId !== solving) post.unconfirmed = false;
+		}
+		const picked = methods.find((each) => each.name === value.method);
+		if (
+			saveFirst === undefined &&
+			post.unconfirmed !== true &&
+			listed !== undefined &&
+			picked !== undefined &&
+			repeatedRun(
+				methods,
+				listed,
+				{ version_id: versionId, results_run_id: resultsRunId },
+				picked,
+				solve_params,
+			) !== undefined
+		) {
+			return;
+		}
+		if (post.versionId !== solving) {
+			post.key = crypto.randomUUID();
+			post.versionId = solving;
+			post.unconfirmed = false;
+		}
+		if (post.unconfirmed !== true) {
+			post.known =
+				saveFirst === undefined
+					? listed
+							?.filter((run) => run.network?.version_id === solving)
+							.map((run) => run.id)
+					: await runIdsOn(solving);
+			post.sent = { method: value.method, params: solve_params };
+		}
+		try {
+			const run = await createRun(project, name, data, {
+				headers: {
+					"Idempotency-Key": post.key,
+					"If-Match": `"${solving}"`,
+				},
+			});
+			post.key = crypto.randomUUID();
+			post.unconfirmed = false;
+			await started(run);
+		} catch (error) {
+			for (const { queryKey } of [
+				latestRunQueryOptions(project, name),
+				recentRunsQueryOptions(project, name),
+			])
+				void queryClient.invalidateQueries({ queryKey });
+			const problem = problemOf(error);
+			const unconfirmed = post.unconfirmed === true;
+			const stale = problem?.type === "/problems/precondition-failed";
+			if (problem?.status !== undefined && problem.status < 500) {
+				// The server checks If-Match before it replays a key, so a stale refusal of
+				// a retry says nothing of whether the first POST started a run.
+				if (!(stale && unconfirmed)) {
 					post.key = crypto.randomUUID();
 					post.unconfirmed = false;
-				} else {
-					post.unconfirmed = true;
 				}
-				if (problem?.type === "/problems/precondition-failed") {
-					if (saveFirst !== undefined) {
-						setOvertaken(true);
-						if (unconfirmed) {
-							const run = await runOn(solving, post.known);
-							if (run !== undefined) {
-								await started(run);
-								return;
-							}
+			} else {
+				post.unconfirmed = true;
+			}
+			if (stale) {
+				if (saveFirst !== undefined) {
+					setOvertaken(true);
+					if (unconfirmed) {
+						const run = await runOn(solving);
+						if (run) {
+							await started(run);
+							return;
+						}
+						post.key = crypto.randomUUID();
+						post.unconfirmed = false;
+						if (run === undefined) {
 							setAlert(
 								nothingSaved
 									? t`Whether the solve started could not be confirmed.`
@@ -390,56 +634,99 @@ function OptionsForm({
 							);
 							return;
 						}
-						setAlert(
-							nothingSaved
-								? t`${name} now has a newer version, so nothing was solved.`
-								: t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
-						);
-						return;
 					}
-					try {
-						const fresh = await queryClient.fetchQuery({
-							...getGetNetworkQueryOptions(project, name),
-							staleTime: 0,
-						});
-						onMoved(fresh.version_id ?? undefined);
-						setRefused(undefined);
-						void queryClient.invalidateQueries({
-							queryKey: getListNetworkMethodsQueryKey(project, name),
-						});
-						setAlert(
-							t`${name} changed since you opened this, so nothing was solved.`,
-						);
-					} catch (reading) {
-						setAlert(
-							problemOf(reading)?.detail ??
-								t`${name} changed since you opened this, and could not be read again.`,
-						);
-					}
+					setAlert(
+						nothingSaved
+							? t`${name} now has a newer version, so nothing was solved.`
+							: t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
+					);
 					return;
 				}
-				if (problem?.type === "/problems/method-not-applicable") {
+				let confirmed = true;
+				if (unconfirmed) {
+					const run = await runOn(solving);
+					post.key = crypto.randomUUID();
+					post.unconfirmed = false;
+					if (run) {
+						await started(run);
+						return;
+					}
+					confirmed = run === null;
+				}
+				try {
+					const fresh = await queryClient.fetchQuery({
+						...getGetNetworkQueryOptions(project, name),
+						staleTime: 0,
+					});
+					onMoved(fresh.version_id ?? undefined);
+					if (!confirmed) {
+						setAlert(t`Whether the solve started could not be confirmed.`);
+						return;
+					}
+					setRefused(undefined);
 					void queryClient.invalidateQueries({
 						queryKey: getListNetworkMethodsQueryKey(project, name),
 					});
-					setRefused({
-						method: value.method,
-						detail: problem.detail ?? problem.title ?? "",
-					});
-					return;
+					if (onPage === undefined) {
+						setAlert(
+							t`${name} changed since you opened this, so nothing was solved.`,
+						);
+						return;
+					}
+					const now = await queryClient
+						.fetchQuery(
+							getGetNetworkVersionQueryOptions(
+								project,
+								name,
+								fresh.version_id ?? "",
+							),
+						)
+						.then(
+							(read) => read.version_number,
+							() => undefined,
+						);
+					setAlert(
+						now === undefined
+							? t`${name} gained a version just now, so nothing was solved.`
+							: t`${name} gained a version just now, so nothing was solved. Solve again to solve v${i18n.number(now)}.`,
+					);
+				} catch (reading) {
+					setAlert(
+						confirmed
+							? (problemOf(reading)?.detail ??
+									t`${name} changed since you opened this, and could not be read again.`)
+							: t`Whether the solve started could not be confirmed.`,
+					);
 				}
-				const refusal = solveRefusal(error, options);
-				if (refusal !== undefined) {
-					setRefusals(refusal.fields);
-					setAlert(refusal.form);
-					return;
-				}
-				setAlert(problem?.detail ?? t`Could not start the solve. Try again.`);
-			} finally {
-				post.posting = false;
+				return;
 			}
-		},
-	});
+			if (problem?.type === "/problems/method-not-applicable") {
+				void queryClient.invalidateQueries({
+					queryKey: getListNetworkMethodsQueryKey(project, name),
+				});
+				setRefused({
+					method: value.method,
+					version: solving,
+					detail: problem.detail ?? problem.title ?? "",
+				});
+				return;
+			}
+			const refusal = solveRefusal(error, options);
+			if (refusal !== undefined) {
+				setRefusals(refusal.fields);
+				const refused = layOutOptions(options).rest.find(
+					(option) => refusal.fields[option.name] !== undefined,
+				);
+				if (refused !== undefined) {
+					setGroup(refused.group.slug);
+					setAdvanced(true);
+				}
+				setAlert(refusal.form);
+				return;
+			}
+			setAlert(problem?.detail ?? t`Could not start the solve. Try again.`);
+		}
+	}
 
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
@@ -466,14 +753,26 @@ function OptionsForm({
 		availability.data?.version_id === versionId
 			? availability.data.items.find((each) => each.name === values.method)
 			: undefined;
-	const unavailable =
-		refused?.method === values.method
+	// Save and solve's refusal is for the version it saved, not the one it opened on.
+	const refusalStands =
+		refused?.method === values.method &&
+		(saveFirst !== undefined || refused.version === versionId);
+	// A draft's Save and solve solves the version it saves, not the current one, so
+	// nothing judged of the current version holds it back.
+	const draft = onPage?.draft;
+	const drafting = draft !== undefined;
+	const unavailable = drafting
+		? undefined
+		: refused !== undefined && refusalStands
 			? refused.detail
 			: saveFirst === undefined && judged?.is_available === false
 				? judged.detail
 				: undefined;
 	const repeated =
-		saveFirst !== undefined || method === undefined || runs.data === undefined
+		saveFirst !== undefined ||
+		drafting ||
+		method === undefined ||
+		runs.data === undefined
 			? undefined
 			: repeatedRun(
 					methods,
@@ -482,13 +781,91 @@ function OptionsForm({
 					method,
 					solveParams(options, values.params),
 				);
-	const chosen = Object.keys(solveParams(options, values.params) ?? {}).filter(
-		(name) => layout.rest.some((option) => option.name === name),
+	const live =
+		!drafting &&
+		(isInFlight(last) || recent.data?.items.some(isInFlight) === true);
+	// A POST left unanswered: Solve claims its run, which may be the repeat's.
+	const recovering = post.unconfirmed === true;
+	const cannotSolve =
+		overtaken ||
+		draft?.stale === true ||
+		saveFirst?.disabled === true ||
+		versionId === "" ||
+		((unavailable !== undefined || repeated !== undefined) && !recovering) ||
+		(!drafting && runs.isPending) ||
+		(onPage !== undefined && !drafting && recent.isPending);
+	const solvedVersion = repeated?.network?.version_id ?? "";
+	const solved = useQuery({
+		...getGetNetworkVersionQueryOptions(project, name, solvedVersion),
+		enabled: solvedVersion !== "",
+	});
+	const solvedNumber = solved.data?.version_number;
+	// Settled, so the wording without a number is only for a failed read.
+	const shownRepeat =
+		repeated !== undefined &&
+		!recovering &&
+		(solvedVersion === "" || solved.isSuccess || solved.isError)
+			? repeated
+			: undefined;
+	const repeatedBy = shownRepeat === undefined ? undefined : `${uid}-repeated`;
+	const repeatLine = shownRepeat !== undefined && (
+		<p
+			id={`${uid}-repeated`}
+			role="status"
+			className={
+				onPage === undefined
+					? "text-muted-foreground text-sm sm:me-auto sm:self-center"
+					: "text-muted-foreground text-sm"
+			}
+		>
+			{solvedNumber === undefined
+				? t`Run ${shortId(shownRepeat.id)} already solved this network's inputs with these options.`
+				: t`Run ${shortId(shownRepeat.id)} already solved v${i18n.number(solvedNumber)} with these options.`}
+		</p>
+	);
+	const params = solveParams(options, values.params);
+	const advancedSet = Object.keys(params ?? {}).filter((name) =>
+		layout.rest.some((option) => option.name === name),
 	).length;
+	const next =
+		versionNumber === undefined ? undefined : i18n.number(versionNumber + 1);
+	const count = draft?.count ?? 0;
+	const draftLine =
+		draft === undefined ? undefined : draft.stale ? (
+			<p id={`${uid}-draft`} className="text-destructive text-sm">
+				{t`Re-apply or discard the draft before you solve.`}
+			</p>
+		) : (
+			<p id={`${uid}-draft`} className="text-muted-foreground text-sm">
+				{next === undefined
+					? plural(count, {
+							one: "Your # change is saved as a new version first, then that version is solved.",
+							other:
+								"Your # changes are saved as a new version first, then that version is solved.",
+						})
+					: plural(count, {
+							one: `Your # change is saved as v${next} first, then v${next} is solved.`,
+							other: `Your # changes are saved as v${next} first, then v${next} is solved.`,
+						})}
+			</p>
+		);
+	const refusedLines =
+		chosen === undefined
+			? []
+			: [
+					...(unavailable === undefined ? [] : [unavailable]),
+					...Object.entries(refusals).map(
+						([option, message]) => `${option}: ${message}`,
+					),
+				];
 
-	const help = (option: SolveOption) => {
+	const groups = optionGroups(layout.rest);
+	const shownGroup =
+		groups.find((each) => each.slug === group)?.slug ?? groups[0]?.slug;
+	const switched = layout.advanced && groups.length > 1;
+	const blockedReason = (option: SolveOption) => {
 		const blocked = blockingCondition(option, options, values.params);
-		if (blocked === undefined) return option.description;
+		if (blocked === undefined) return undefined;
 		const name =
 			options.find((each) => each.name === blocked.option)?.label ??
 			blocked.option;
@@ -511,7 +888,7 @@ function OptionsForm({
 				const refusal = refusalOf(option);
 				return (
 					<SolveOptionField
-						id={field.name}
+						id={`${uid}-${field.name}`}
 						option={option}
 						value={field.state.value}
 						errors={
@@ -519,7 +896,7 @@ function OptionsForm({
 								? field.state.meta.errors
 								: [{ message: refusal }]
 						}
-						help={help(option)}
+						blocked={blockedReason(option)}
 						disabled={isBlocked(option) || locked}
 						top={top}
 						onValueChange={(next) => {
@@ -536,7 +913,15 @@ function OptionsForm({
 	);
 	const rest = (
 		<FieldGroup className="gap-3">
-			{layout.rest.map((option) => optionField(option))}
+			{layout.rest.map((option) => (
+				// Hidden, not unmounted, so a field in another group keeps its error.
+				<div
+					key={option.name}
+					hidden={switched && option.group.slug !== shownGroup}
+				>
+					{optionField(option)}
+				</div>
+			))}
 		</FieldGroup>
 	);
 	return (
@@ -559,27 +944,53 @@ function OptionsForm({
 					</p>
 				)}
 				{saveFirst !== undefined && (
-					<span className="-mb-2 font-medium text-sm">{t`Solve options`}</span>
+					<span id={`${uid}-options`} className="-mb-2 font-medium text-sm">
+						{t`Solve options`}
+					</span>
 				)}
-				{methods.length === 0 ? (
+				{chosen !== undefined ? (
+					<div className="flex flex-col gap-2">
+						<SolveOptionsSummary
+							method={chosen.method}
+							params={chosen.request?.solve_params ?? undefined}
+							labelledBy={`${uid}-options`}
+						/>
+						{refusedLines.map((line) => (
+							<FieldError key={line}>{line}</FieldError>
+						))}
+					</div>
+				) : methods.length === 0 ? (
 					<p className="text-muted-foreground">
 						{t`Could not read the solve options. Solve with the defaults.`}
 					</p>
 				) : (
 					<FieldGroup className="gap-4">
 						<FloatingField
-							id="method"
+							htmlFor={`${uid}-method`}
 							label={t`Method`}
-							help={method?.description}
+							end={
+								<>
+									<span className="truncate font-mono text-foreground-faint text-xs">
+										{METHOD_KEY}
+									</span>
+									<FieldHelp
+										label={t`Method`}
+										attribute={METHOD_KEY}
+										description={method?.description}
+									/>
+								</>
+							}
 							invalid={unavailable !== undefined}
-							error={
+							below={
 								unavailable !== undefined && (
-									<FieldError id="method-error">{unavailable}</FieldError>
+									<FieldError id={`${uid}-method-error`}>
+										{unavailable}
+									</FieldError>
 								)
 							}
 						>
 							<ItemsSelect
-								id="method"
+								id={`${uid}-method`}
 								className="w-full rounded-lg px-3 data-[size=default]:h-11.5"
 								value={values.method}
 								disabled={locked}
@@ -589,7 +1000,7 @@ function OptionsForm({
 								}))}
 								aria-invalid={unavailable !== undefined}
 								aria-describedby={
-									unavailable === undefined ? undefined : "method-error"
+									unavailable === undefined ? undefined : `${uid}-method-error`
 								}
 								onChange={(next) => {
 									post.key = crypto.randomUUID();
@@ -606,11 +1017,15 @@ function OptionsForm({
 						{layout.top.map((option) => optionField(option, true))}
 					</FieldGroup>
 				)}
-				{layout.rest.length === 0 ? null : layout.advanced ? (
+				{chosen !== undefined ||
+				layout.rest.length === 0 ? null : layout.advanced ? (
 					<SolveAdvanced
 						open={advanced || advancedInvalid}
-						chosen={chosen}
+						chosen={advancedSet}
+						groups={switched ? groups : []}
+						group={shownGroup}
 						onOpenChange={setAdvanced}
+						onGroupChange={setGroup}
 					>
 						{rest}
 					</SolveAdvanced>
@@ -618,66 +1033,76 @@ function OptionsForm({
 					<div className="rounded-xl bg-background px-3 py-4">{rest}</div>
 				)}
 			</div>
-			<DialogFooter>
-				{repeated !== undefined && (
-					<p
-						id="repeated-run"
-						role="status"
-						className="text-muted-foreground text-sm sm:me-auto sm:self-center"
-					>
-						{t`Run ${shortId(repeated.id)} already solved this version with these options.`}
-					</p>
-				)}
-				<form.Subscribe selector={(state) => state.isSubmitting}>
-					{(submitting) => (
-						<>
-							<Button
-								type="button"
-								variant={saveFirst === undefined ? "ghost" : "outline"}
-								size="lg"
-								disabled={submitting || saveFirst?.busy === true}
-								onClick={onDone}
-							>
-								{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
-							</Button>
-							{saveFirst !== undefined && (
+			{onPage === undefined ? (
+				<DialogFooter>
+					{repeatLine}
+					<form.Subscribe selector={(state) => state.isSubmitting}>
+						{(submitting) => (
+							<>
 								<Button
 									type="button"
 									variant="outline"
 									size="lg"
-									disabled={submitting || saveFirst.disabled || overtaken}
-									onClick={saveFirst.onSaveOnly}
+									disabled={submitting || saveFirst?.busy === true}
+									onClick={onDone}
 								>
-									{t`Save only`}
+									{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
 								</Button>
-							)}
-							<Button
-								type="submit"
-								size="lg"
-								disabled={
-									submitting ||
-									overtaken ||
-									saveFirst?.disabled === true ||
-									versionId === "" ||
-									unavailable !== undefined ||
-									repeated !== undefined ||
-									runs.isPending
-								}
-								aria-describedby={
-									repeated === undefined ? undefined : "repeated-run"
-								}
-							>
-								{saveFirst === undefined ? (
-									<PlayIcon className="fill-current" />
-								) : (
-									<CustomSavePlay />
+								{saveFirst !== undefined && (
+									<Button
+										type="button"
+										variant="outline"
+										size="lg"
+										disabled={submitting || saveFirst.disabled || overtaken}
+										onClick={saveFirst.onSaveOnly}
+									>
+										{t`Save only`}
+									</Button>
 								)}
-								{saveFirst === undefined ? t`Solve` : t`Save and solve`}
-							</Button>
-						</>
-					)}
-				</form.Subscribe>
-			</DialogFooter>
+								<Button
+									type="submit"
+									size="lg"
+									disabled={submitting || cannotSolve}
+									aria-describedby={repeatedBy}
+								>
+									{saveFirst === undefined ? (
+										<PlayIcon className="fill-current" />
+									) : (
+										<CustomSavePlay />
+									)}
+									{saveFirst === undefined ? t`Solve` : t`Save and solve`}
+								</Button>
+							</>
+						)}
+					</form.Subscribe>
+				</DialogFooter>
+			) : (
+				<div className="flex flex-col gap-2 pt-5">
+					{draftLine}
+					<Button
+						type="submit"
+						size="lg"
+						variant={
+							draft?.stale === true || (draft === undefined && secondary)
+								? "outline"
+								: "default"
+						}
+						className="w-full"
+						disabled={submitting || live || cannotSolve}
+						aria-describedby={drafting ? `${uid}-draft` : repeatedBy}
+					>
+						{drafting ? (
+							<CustomSavePlay />
+						) : live ? (
+							<Loader2Icon className="animate-spin" />
+						) : (
+							<PlayIcon className="fill-current" />
+						)}
+						{drafting ? t`Save and solve` : live ? t`Solving…` : t`Solve`}
+					</Button>
+					{repeatLine}
+				</div>
+			)}
 		</form>
 	);
 }

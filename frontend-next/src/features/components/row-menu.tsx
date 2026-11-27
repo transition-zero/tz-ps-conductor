@@ -24,6 +24,15 @@ export interface RowMenuActions {
 	onRestore: (row: DraftRow) => void;
 }
 
+const focusMovedOn = () => {
+	const active = document.activeElement;
+	return (
+		active instanceof HTMLElement &&
+		active !== document.body &&
+		active.closest('[role="menu"]') === null
+	);
+};
+
 // Read when an item is chosen, so a cell the grid has not redrawn calls the page's
 // current handlers.
 export function RowMenu({
@@ -56,11 +65,14 @@ export function RowMenu({
 			<DropdownMenuContent
 				align="end"
 				className="w-50"
-				// Closed from the keyboard: back to the cell, where Enter edits the name.
+				// Closed from the keyboard: back to the cell, where Enter edits the name. An
+				// item that moved focus on, as into a panel it opened, keeps it there.
 				finalFocus={(closeType) =>
-					(closeType === "keyboard" &&
-						trigger.current?.closest<HTMLElement>('[role="gridcell"]')) ||
-					true
+					focusMovedOn()
+						? false
+						: (closeType === "keyboard" &&
+								trigger.current?.closest<HTMLElement>('[role="gridcell"]')) ||
+							true
 				}
 			>
 				{deleted ? (

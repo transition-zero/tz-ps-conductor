@@ -820,6 +820,7 @@ export function ComponentTypeGridPage({
 				type={type}
 				componentType={description.component_type}
 				fields={fields}
+				portFamilies={description.port_families}
 				shownColumns={visible}
 				rows={rows}
 				targetsOf={(field) => referenceTargets(field.references, tokens)}

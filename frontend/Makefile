@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck test test-watch coverage routes check mocks-check e2e e2e-visual e2e-update-snapshots a11y-audit
+.PHONY: install dev build preview lint lint-fix typecheck test test-watch coverage routes check mocks-check e2e e2e-visual e2e-update-snapshots
 
 # Installing the git hook needs the backend's toolchain — see `make -C backend install`.
 install:
@@ -81,9 +81,3 @@ e2e-visual:
 
 e2e-update-snapshots:
 	$(call run_in_image,--update-snapshots)
-
-# Audits the app already running at A11Y_BASE_URL (default http://localhost:3000), so
-# start the root `make dev` first.
-a11y-audit:
-	pnpm exec playwright install chromium
-	pnpm a11y-audit

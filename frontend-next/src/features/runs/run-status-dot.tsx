@@ -9,11 +9,20 @@ export const RUN_STATUS_DOT: Record<RunStatus, string> = {
 	cancelled: "bg-foreground-faint",
 };
 
-export function RunStatusDot({ status }: { status: RunStatus }) {
+export function RunStatusDot({
+	status,
+	partly = false,
+}: {
+	status: RunStatus;
+	partly?: boolean;
+}) {
 	return (
 		<span
 			aria-hidden
-			className={cn("size-2 shrink-0 rounded-full", RUN_STATUS_DOT[status])}
+			className={cn(
+				"size-2 shrink-0 rounded-full",
+				partly ? "bg-warning" : RUN_STATUS_DOT[status],
+			)}
 		/>
 	);
 }

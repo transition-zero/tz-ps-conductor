@@ -1,6 +1,7 @@
 import type { CellClassParams, ColDef, ColGroupDef } from "ag-grid-community";
 import type { CustomCellRendererProps } from "ag-grid-react";
 import type { ComponentType, ReactNode } from "react";
+import { cellControl } from "@/components/data-grid/cell-control";
 import { onCellItself } from "@/components/data-grid/cell-range";
 import type { GridEditionName } from "@/components/data-grid/edition";
 import {
@@ -28,6 +29,7 @@ type EditionNeutralKeys =
 	| "pinned"
 	| "hide"
 	| "flex"
+	| "initialFlex"
 	| "width"
 	| "initialWidth"
 	| "minWidth"
@@ -51,14 +53,14 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	groupBy?: boolean;
 	numeric?: boolean;
 	cellClass?: string | ((row: TRow | undefined) => string | undefined);
-	// Shown after the name in the header, in smaller, fainter type.
-	headerUnit?: string;
 	// The header's tooltip.
 	headerHint?: string;
 	// Shown beside the name in the header.
 	headerEnd?: ReactNode;
 	// The column's CSV cell, in place of its value. Text is guarded against formulas.
 	exportValue?: (row: TRow) => string | number | boolean | null;
+	// The column's CSV header, in place of `headerName`.
+	exportHeader?: string;
 	editable?: boolean | ((row: TRow) => boolean);
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
 	// Space on the cell, not editing; true when it handled the key.
@@ -66,6 +68,9 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	// Delete or Backspace on the cell, not editing; true when it handled the key. A grid
 	// with `cellRange` takes those keys first, so it never runs there.
 	onClear?: (row: TRow) => boolean;
+	// Enter or a double-click on the cell, other than on a control inside it. A click or
+	// Enter on the cell never runs the grid's `onRowOpen`.
+	onOpen?: (row: TRow) => void;
 };
 
 // A band of the CSS colour `band` along the foot of the group's header; `muted` draws
@@ -164,14 +169,15 @@ export function toColDef<TRow>(
 		groupBy,
 		numeric,
 		cellClass,
-		headerUnit,
 		headerHint,
 		headerEnd,
 		exportValue: _exportValue,
+		exportHeader: _exportHeader,
 		editable,
 		editor,
 		onSpace,
 		onClear,
+		onOpen: _onOpen,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,
@@ -203,6 +209,16 @@ export function toColDef<TRow>(
 					suppressKeyboardEvent: ({ editing, event, data }) => {
 						// The editor commits on Enter itself; the grid would only close it.
 						if (editing) return editor !== undefined && event.key === "Enter";
+						// Enter on a cell that holds a control reaches the control (`DataGrid`'s
+						// onCellKeyDown), and does not also open the editor.
+						if (
+							editor !== undefined &&
+							event.key === "Enter" &&
+							event.target instanceof Element &&
+							onCellItself(event.target) &&
+							cellControl(event.target) !== undefined
+						)
+							return true;
 						const handler =
 							event.key === " "
 								? onSpace
@@ -226,18 +242,41 @@ export function toColDef<TRow>(
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),
 		...(groupBy && edition === "enterprise" ? { rowGroup: true } : {}),
-		...(headerUnit === undefined &&
-		headerHint === undefined &&
-		headerEnd === undefined
+		...(headerHint === undefined && headerEnd === undefined
 			? {}
 			: {
 					headerComponentParams: {
 						innerHeaderComponent: ColumnHeader,
 						innerHeaderComponentParams: {
-							unit: headerUnit,
 							hint: headerHint,
 							end: headerEnd,
 						},
+					},
+				}),
+		...(headerEnd === undefined
+			? {}
+			: {
+					// The grid's own Tab and Enter would skip the control and sort the column.
+					suppressHeaderKeyboardEvent: ({ event }) => {
+						const target = event.target;
+						if (!(target instanceof Element)) return false;
+						const control = target.closest("a, button");
+						const headerCell = target.closest<HTMLElement>(".ag-header-cell");
+						const controls = [
+							...(headerCell?.querySelectorAll("a, button") ?? []),
+						];
+						if (controls.length === 0) return false;
+						if (event.key === "Enter") return control !== null;
+						if (event.key !== "Tab") return false;
+						if (control === null) return !event.shiftKey;
+						const at = controls.indexOf(control) + (event.shiftKey ? -1 : 1);
+						if (at === controls.length) return false;
+						// The browser's own Shift+Tab from the first control would leave the grid.
+						if (at < 0) {
+							headerCell?.focus();
+							event.preventDefault();
+						}
+						return true;
 					},
 				}),
 		...(numeric

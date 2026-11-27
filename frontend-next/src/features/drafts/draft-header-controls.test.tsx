@@ -11,7 +11,7 @@ import {
 	updateDraft,
 } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
-import { arrange, NETWORK } from "@/test/components";
+import { arrange, field, NETWORK } from "@/test/components";
 import {
 	abortIndexedDbCommits,
 	failIndexedDbReads,
@@ -87,7 +87,7 @@ function edit(name: string, field: string, value: unknown) {
 	);
 }
 
-const chip = () => screen.findByRole("button", { name: /^Version 3/ });
+const chip = () => screen.findByRole("button", { name: /^V3\b/ });
 
 async function expectChip(text: string | RegExp) {
 	const found = await chip();
@@ -106,7 +106,7 @@ test("a draft stored before the page loaded shows in the version chip", async ()
 	// Assert
 	expect(
 		await screen.findByRole("button", {
-			name: "Version 3, draft with 2 changes, open versions",
+			name: "V3 · Draft · 2 changes, open versions",
 		}),
 	).toHaveTextContent("V3 · Draft · 2 changes");
 	expect(screen.getByRole("button", { name: "Discard" })).toBeVisible();
@@ -293,6 +293,44 @@ test("Discard lists a draft's changes and its series", async () => {
 	).toHaveTextContent("Generatorg1p_max_pu");
 });
 
+test("Discard shows a number field's unbounded value as ∞ and a text field's as typed", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_nom_max"),
+				field("p_min_pu"),
+				field("carrier", { value_type: "string" }),
+			],
+		},
+	});
+	storeDraft([
+		update("g1", "p_nom_max", 100, "Infinity"),
+		update("g2", "p_min_pu", "-Infinity", 0),
+		update("g3", "carrier", "gas", "Infinity"),
+	]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+
+	// Assert
+	const list = within(
+		await screen.findByRole("list", { name: "Changes to discard" }),
+	);
+	await waitFor(() =>
+		expect(list.getAllByRole("listitem").map((row) => row.textContent)).toEqual(
+			[
+				"Generatorg1p_nom_max: 100 → ∞",
+				"Generatorg2p_min_pu: -∞ → 0",
+				"Generatorg3carrier: gas → Infinity",
+			],
+		),
+	);
+});
+
 test("Discard shows each value as the grid does, under its type's singular name", async () => {
 	// Arrange
 	storeDraft([
@@ -348,7 +386,7 @@ test("a Discard the browser refuses keeps the draft and offers it again", async 
 		screen.queryByText("This browser would not store your draft."),
 	).toBeNull();
 	expect(
-		await screen.findByRole("button", { name: /^Version 3/, hidden: true }),
+		await screen.findByRole("button", { name: /^V3\b/, hidden: true }),
 	).toHaveTextContent("V3 · Draft · 1 change");
 	stop();
 	await userEvent.click(
@@ -711,7 +749,7 @@ test("Undo pressed from the keyboard with nothing left to take back and no versi
 	await waitFor(() =>
 		expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull(),
 	);
-	expect(screen.queryByRole("button", { name: /^Version/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /open versions$/ })).toBeNull();
 	expect(screen.getByRole("button", { name: "Network menu" })).toHaveFocus();
 });
 
@@ -812,7 +850,7 @@ test("an earlier version shows no draft and no draft controls", async () => {
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: /^Version 3, read-only/ }),
+		await screen.findByRole("button", { name: /^V3 · Edit 3, read-only/ }),
 	).not.toHaveTextContent("Draft");
 	expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
@@ -831,7 +869,7 @@ test("an earlier version renders while the draft database waits on an upgrade", 
 
 		// Assert
 		expect(
-			await screen.findByRole("button", { name: /^Version 3, read-only/ }),
+			await screen.findByRole("button", { name: /^V3 · Edit 3, read-only/ }),
 		).toBeVisible();
 		expect(
 			screen.queryByText("Close Conductor's other tabs to load your drafts."),

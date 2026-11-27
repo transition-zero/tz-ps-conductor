@@ -59,6 +59,13 @@ from tz_ps_runner import (
     RunWritingResultsError,
     RunWroteNoResultsError,
 )
+from tz_ps_workflow import (
+    NetworkNotInOutputError,
+    StepOutputExpiredError,
+    StepOutputNotKeptError,
+    StepOutputNotRecordedError,
+    StepPreviewNotFoundError,
+)
 
 from tz_ps_conductor import (
     ComponentHasReferrersError,
@@ -96,7 +103,10 @@ from tz_ps_conductor.errors import (
     ExportFileGoneError,
     ExportFinishedError,
     ExportNotSucceededError,
+    InvalidFormulaError,
+    InvalidValueQueryError,
     NetworkNotSolvedError,
+    QueryTooLargeError,
 )
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
 from tz_ps_conductor.release import get_release
@@ -228,6 +238,17 @@ def _network_not_solved(exc: Exception) -> str:
     return cast(NetworkNotSolvedError, exc).summary
 
 
+def _build_output_not_kept_detail(exc: Exception) -> str:
+    # ``str(exc)`` names an object store key, which is server layout, and tells a Python
+    # caller to save an output; the request already names the run and the step.
+    return "the run kept no network of this step, so there is none to save"
+
+
+def _build_outputs_expired_detail(exc: Exception) -> str:
+    # ``str(exc)`` tells a Python caller to save an output, which this route cannot do.
+    return "the outputs of this run were deleted a cache time after their last use"
+
+
 def _current_version(exc: Exception) -> str:
     # ``str(exc)`` tells a Python caller to call update(), which this route has no
     # equivalent of.
@@ -348,6 +369,12 @@ def _build_constraint_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [_build_constraint_error(problem).model_dump() for problem in problems]}
 
 
+def _build_refused_value_query(exc: Exception) -> dict[str, Any]:
+    refused = cast(InvalidValueQueryError, exc)
+    error = LocatedError(location=f"body.{refused.field}", message=str(refused))
+    return {"errors": [error.model_dump()]}
+
+
 def _build_invalid_derived_values_detail(exc: Exception) -> str:
     return cast(InvalidDerivedValuesError, exc).summary
 
@@ -359,6 +386,12 @@ def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
             _build_constraint_error(problem, "derived_values").model_dump() for problem in problems
         ]
     }
+
+
+def _build_formula_problems(exc: Exception) -> dict[str, Any]:
+    problem = cast(InvalidFormulaError, exc).problems[0]
+    error = _build_constraint_error(problem).model_copy(update={"location": "body.expression"})
+    return {"errors": [error.model_dump()]}
 
 
 def _build_constraint_error(
@@ -541,6 +574,25 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     WorkflowRunUnreadableError: Problem(
         409, "workflow-run-unreadable", "The server cannot read the code of this run"
     ),
+    StepOutputNotKeptError: Problem(
+        409,
+        "step-output-not-kept",
+        "The run kept no output of this step",
+        _build_output_not_kept_detail,
+    ),
+    StepPreviewNotFoundError: Problem(404, "step-preview-not-found", "This step has no preview"),
+    StepOutputNotRecordedError: Problem(
+        404, "step-output-not-recorded", "This step recorded no output"
+    ),
+    StepOutputExpiredError: Problem(
+        410,
+        "step-output-expired",
+        "The outputs of this run are no longer available",
+        _build_outputs_expired_detail,
+    ),
+    NetworkNotInOutputError: Problem(
+        422, "network-not-in-output", "The output of this step holds no one network"
+    ),
     MethodNotApplicableError: Problem(
         409,
         "method-not-applicable",
@@ -597,6 +649,13 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ConstraintsNotSupportedError: Problem(
         422, "constraints-not-supported", "Framework takes no constraints"
     ),
+    InvalidFormulaError: Problem(
+        422,
+        "invalid-derived-values",
+        "Invalid derived values",
+        lambda exc: cast(InvalidFormulaError, exc).problems[0].message,
+        _build_formula_problems,
+    ),
     InvalidDerivedValuesError: Problem(
         422,
         "invalid-derived-values",
@@ -652,6 +711,14 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
     RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
+    QueryTooLargeError: Problem(422, "query-too-large", "Query too large"),
+    InvalidValueQueryError: Problem(
+        422,
+        "validation-failed",
+        "Validation failed",
+        lambda _exc: "the request is not valid",
+        _build_refused_value_query,
+    ),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")

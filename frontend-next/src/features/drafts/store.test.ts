@@ -8,9 +8,11 @@ import {
 	emptyDraft,
 } from "@/features/drafts/draft";
 import {
+	clearSaved,
 	DRAFT_STORE,
 	DRAFT_VALUE_CAP,
 	discardDraft,
+	draftLife,
 	draftRevision,
 	draftsSettled,
 	forgetLoadedDrafts,
@@ -21,6 +23,7 @@ import {
 	replaceDraft,
 	subscribeDrafts,
 	undoEdit,
+	updateConstraints,
 	updateDraft,
 	writeDraft,
 } from "@/features/drafts/store";
@@ -1530,4 +1533,43 @@ test("an Undo back to an emptied draft keeps the Undo of the edit that emptied i
 	useDraftUndo.getState().undo("p", "n");
 	await draftsSettled();
 	expect(readDraftRecord("p", "n")?.entries).toEqual(edited.entries);
+});
+
+test("a save's cleanup takes nothing back from a draft another tab began after discarding the one it sent", async () => {
+	// Arrange
+	updateConstraints("p", "n", "v7", (part) =>
+		editField(
+			part,
+			{ type: "custom_constraints", name: "gas_cap" },
+			"description",
+			"Cap",
+			{ component_type: "", name: "gas_cap", description: "" },
+		),
+	);
+	await draftsSettled();
+	const saved = readDraftRecord("p", "n");
+	const life = draftLife("p", "n");
+	if (saved === undefined) throw new Error("No draft");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+		life: "another",
+	});
+
+	// Act
+	await clearSaved("p", "n", saved, life);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+	expect(
+		(
+			storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as {
+				constraints?: unknown;
+			}
+		).constraints,
+	).toBeUndefined();
 });

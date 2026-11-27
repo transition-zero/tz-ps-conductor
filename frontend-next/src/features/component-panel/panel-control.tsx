@@ -1,9 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { useRef } from "react";
+import { BOXED } from "@/features/component-panel/constants";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
-import { resetLabel, shownDefault } from "@/features/components/utils";
+import {
+	hasNoValue,
+	resetLabel,
+	shownDefault,
+} from "@/features/components/utils";
+import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import {
@@ -38,6 +44,8 @@ export interface PanelControlProps {
 	colour?: string | null;
 	series?: boolean;
 	curve?: unknown;
+	// The plain size, for a control among several in one outline.
+	compact?: boolean;
 }
 
 const numericOf = (field: FieldDescription) =>
@@ -68,6 +76,7 @@ export function PanelControl({
 	colour,
 	series = false,
 	curve,
+	compact = false,
 }: PanelControlProps) {
 	const { t, i18n } = useLingui();
 	const shown = useShownValue();
@@ -75,9 +84,9 @@ export function PanelControl({
 	const toggle = useRef<HTMLDivElement>(null);
 	if (series)
 		return (
-			<Badge variant="secondary" className="self-start">
-				{t`Time series`}
-			</Badge>
+			<div className={cn("flex items-center rounded-lg border px-3", BOXED)}>
+				<Badge variant="secondary">{t`Time series`}</Badge>
+			</div>
 		);
 	if (listed !== undefined && !readOnly)
 		return (
@@ -91,6 +100,7 @@ export function PanelControl({
 				onText={onText}
 				listed={listed}
 				colour={colour}
+				compact={compact}
 			/>
 		);
 	if (field.value_type === "bool") {
@@ -98,7 +108,13 @@ export function PanelControl({
 		const required = field.required === true;
 		const unset = !readOnly && required && text === "";
 		return (
-			<div ref={toggle} className="flex items-center gap-3">
+			<div
+				ref={toggle}
+				className={cn(
+					"flex items-center gap-3",
+					!compact && cn("rounded-lg border px-3", BOXED),
+				)}
+			>
 				<Switch
 					id={id}
 					aria-labelledby={label === undefined ? `${id}-label` : undefined}
@@ -142,13 +158,19 @@ export function PanelControl({
 	}
 	// An editable input says nothing of a missing default, which "none" would read as
 	// a value already typed.
-	const fallback = !readOnly
+	const defaultText = !readOnly
 		? shownDefault(i18n, field)
-		: field.default === null || field.default === undefined
-			? t`none`
+		: hasNoValue(field, field.default)
+			? undefined
 			: shown(field.default, measure);
+	const fallback =
+		defaultText !== undefined
+			? t`default ${defaultText}`
+			: readOnly
+				? t`none`
+				: undefined;
 	return (
-		<InputGroup>
+		<InputGroup className={compact ? undefined : BOXED}>
 			{colour !== undefined && <ColourDot colour={colour} />}
 			<InputGroupInput
 				id={id}
@@ -160,10 +182,11 @@ export function PanelControl({
 				aria-required={field.required === true || undefined}
 				aria-describedby={describedBy}
 				onChange={(event) => onText?.(event.target.value)}
+				className={compact ? undefined : "px-3"}
 			/>
 			{field.unit && (
-				<InputGroupAddon align="inline-end">
-					<InputGroupText>{field.unit}</InputGroupText>
+				<InputGroupAddon align="inline-end" className="pe-3">
+					<InputGroupText className="text-xs">{field.unit}</InputGroupText>
 				</InputGroupAddon>
 			)}
 		</InputGroup>
@@ -172,7 +195,14 @@ export function PanelControl({
 
 type EditableProps = Pick<
 	PanelControlProps,
-	"id" | "field" | "text" | "invalid" | "describedBy" | "label" | "onText"
+	| "id"
+	| "field"
+	| "text"
+	| "invalid"
+	| "describedBy"
+	| "label"
+	| "onText"
+	| "compact"
 >;
 
 const TYPED = new Set<string>([
@@ -192,9 +222,11 @@ function ReferenceControl({
 	onText,
 	listed,
 	colour,
+	compact = false,
 }: EditableProps & { listed: ReferenceNames; colour?: string | null }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { kinds, sorted } = listed;
+	const defaultText = shownDefault(i18n, field);
 	return (
 		<Combobox<string>
 			items={sorted}
@@ -215,8 +247,15 @@ function ReferenceControl({
 				aria-required={field.required === true || undefined}
 				aria-describedby={describedBy}
 				aria-label={label}
-				placeholder={t`Choose a ${kinds}`}
-				className="w-full"
+				placeholder={
+					defaultText === undefined
+						? t`Choose a ${kinds}`
+						: t`default ${defaultText}`
+				}
+				className={cn(
+					"w-full",
+					!compact && cn(BOXED, "*:data-[slot=input-group-control]:px-3"),
+				)}
 			>
 				{colour !== undefined && <ColourDot colour={colour} />}
 			</ComboboxInput>

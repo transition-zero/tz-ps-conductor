@@ -1,10 +1,10 @@
 name: Accessibility audit
 
-# Lighthouse's accessibility audit of the pages a crawl from /projects finds, in the
-# light and dark themes, against the built frontend the backend serves,
+# Lighthouse's accessibility audit of the pages a crawl from / finds, in the
+# light and dark themes, against the built frontend-next the backend serves,
 # as the end-to-end job does.
 # A failing audit fails the run and opens or updates its tracking issue, which is
-# labelled a11y-audit and carries a hidden marker; frontend/scripts/a11y-findings.ts
+# labelled a11y-audit and carries a hidden marker; frontend-next/scripts/a11y-findings.ts
 # plans the change. A clean run closes it. Only a run from main touches issues, so a
 # dispatch from another branch is a dry run. `alert` posts a failed run, and the first
 # good run after one, to Slack through .github/actions/ci-alert.
@@ -49,18 +49,18 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
+          cache-dependency-path: frontend-next/pnpm-lock.yaml
 
-      - name: Install frontend dependencies
-        working-directory: frontend
+      - name: Install frontend-next dependencies
+        working-directory: frontend-next
         run: pnpm install --frozen-lockfile
 
       - name: Build and bundle
-        run: make bundle
+        run: make bundle FRONTEND=frontend-next
 
       - name: Start the app
         # TZ_PS_CONDUCTOR_SEED off: a seeded demo project would add its pages to the crawl
-        # from /projects, and so to what the audit reports.
+        # from /, and so to what the audit reports.
         env:
           TZ_PS_CONDUCTOR_SEED: "0"
         run: |
@@ -71,11 +71,11 @@ jobs:
           curl --retry 90 --retry-delay 2 --retry-all-errors -fsS -o /dev/null "$A11Y_BASE_URL/api/projects"
 
       - name: Install Chromium's system libraries
-        working-directory: frontend
+        working-directory: frontend-next
         run: pnpm exec playwright install-deps chromium
 
       - name: Audit
-        working-directory: frontend
+        working-directory: frontend-next
         run: make a11y-audit
 
       - name: Write the job summary
@@ -86,7 +86,7 @@ jobs:
               echo "Dry run from $GITHUB_REF: the tracking issue is left as it is."
               echo
             fi
-            cat frontend/a11y-report/report.md 2>/dev/null \
+            cat frontend-next/a11y-report/report.md 2>/dev/null \
               || echo "The audit did not finish; the Audit step's log says why."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -95,7 +95,7 @@ jobs:
         with:
           name: a11y-report
           path: |
-            frontend/a11y-report
+            frontend-next/a11y-report
             ${{ runner.temp }}/servers/*.log
           retention-days: 14
 
@@ -107,7 +107,7 @@ jobs:
           LABEL: a11y-audit
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          status=$(cat frontend/a11y-report/status 2>/dev/null || true)
+          status=$(cat frontend-next/a11y-report/status 2>/dev/null || true)
           if [[ -z "$status" ]]; then
             echo "::warning::The audit did not finish, so the tracking issue is left as it is."
             exit 0
@@ -116,7 +116,7 @@ jobs:
             --description "A failure the nightly accessibility audit finds"
           gh issue list --label "$LABEL" --state open --limit 100 --json number,body > "$RUNNER_TEMP/issues.json"
           plan="$RUNNER_TEMP/plan"
-          node frontend/scripts/a11y-issue.ts "$RUNNER_TEMP/issues.json" frontend/a11y-report "$plan"
+          node frontend-next/scripts/a11y-issue.ts "$RUNNER_TEMP/issues.json" frontend-next/a11y-report "$plan"
           number=$(cat "$plan/number" 2>/dev/null || true)
           case $(cat "$plan/action") in
             create)

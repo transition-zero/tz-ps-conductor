@@ -119,6 +119,7 @@ const METHODS = [
 				value_type: "string",
 				default: "highs",
 				allowed_values: ["highs", "gurobi"],
+				group: { slug: "pypsa", label: "PyPSA" },
 			},
 		],
 	},
@@ -280,7 +281,7 @@ async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	await screen.findByRole("button", {
-		name: /^Version 3, draft with 1 change/,
+		name: /^V3 · Draft · 1 change/,
 	});
 	return rendered;
 }
@@ -358,10 +359,7 @@ async function refuseAndGoTo() {
 
 async function openSave() {
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	return within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -404,7 +402,7 @@ test("Save version sends one batch and clears the draft", async () => {
 		},
 	]);
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
@@ -426,7 +424,7 @@ test("a save that deleted a component leaves none of that component's series in 
 	);
 	saves();
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -470,7 +468,7 @@ test("a description is sent once added, and Keep editing sends nothing", async (
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -522,6 +520,23 @@ test("Solve with a draft opens Save and solve, which saves and then solves the s
 	expect(solves).toHaveLength(1);
 	expect(solves[0]?.ifMatch).toBe('"v8"');
 	expect(await stored()).toBeUndefined();
+});
+
+test("a solve option's ⓘ in Save and solve opens its help card on a click", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "About Method" }));
+
+	// Assert
+	const help = within(await screen.findByRole("dialog", { name: "Method" }));
+	expect(help.getByText("Optimize the network.")).toBeVisible();
 });
 
 test("Save only in the combined dialog saves the draft and starts no solve", async () => {
@@ -1378,7 +1393,7 @@ test("the suggested title counts each type in its own words", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 
 	// Act
 	const dialog = await openSave();
@@ -1398,7 +1413,7 @@ test("one edit reads as one, before the type list has answered", async () => {
 		}),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 
 	// Act
 	const dialog = await openSave();
@@ -1499,7 +1514,7 @@ test("a later save that lands takes away a refusal of a cell it did not send", a
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(within(carrier()).queryByTitle("No carrier nuclear.")).toBeNull();
 });
@@ -1561,7 +1576,7 @@ test("Go to cell on a type not yet visited waits for its fields, then shows the 
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 
 	// Act
 	await refuseAndGoTo();
@@ -1714,7 +1729,7 @@ test("a Save dialog whose component edits are taken away suggests a title from t
 		generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } },
 	});
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 	expect(dialog.getByText("2 changes")).toBeVisible();
 
@@ -1914,22 +1929,31 @@ test("the description is locked once the save lands", async () => {
 test("a retry refused as stale after a solve whose answer was lost goes to the run that started", async () => {
 	// Arrange
 	saves();
-	let landed: Run | undefined;
+	const landed = getGetRunResponseMock({
+		id: "r1",
+		status: "queued",
+		method: "optimize",
+		solve_params: {},
+		network: { project: "gb", name: "zonal", version_id: "v8" },
+	}) as Run;
+	// Listed only from the retry on, so no read of the runs can claim it before then.
+	let shown = false;
+	const posts: { key: string | null; status: number }[] = [];
 	server.use(
-		getCreateRunMockHandler(() => {
-			if (landed === undefined) {
-				landed = getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					network: { project: "gb", name: "zonal", version_id: "v8" },
-				}) as Run;
+		getCreateRunMockHandler(({ request }) => {
+			const key = request.headers.get("Idempotency-Key");
+			if (posts.length === 0) {
+				posts.push({ key, status: 0 });
 				throw HttpResponse.error();
 			}
+			shown = true;
 			current = "v9";
-			throw stale();
+			const refusal = stale();
+			posts.push({ key, status: refusal.status });
+			throw refusal;
 		}),
 		getListRunsMockHandler(() => {
-			const items = landed === undefined ? [] : [landed];
+			const items = shown ? [landed] : [];
 			return { items, total: items.length, limit: 200, offset: 0 };
 		}),
 	);
@@ -1951,6 +1975,8 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
 	);
 	expect(batches).toHaveLength(1);
+	expect(posts.map((each) => each.status)).toEqual([0, 412]);
+	expect(posts[1]?.key).toBe(posts[0]?.key);
 });
 
 test("a retry with another solve option, refused as stale after a solve whose answer was lost, does not claim the run the first option started", async () => {
@@ -1962,7 +1988,9 @@ test("a retry with another solve option, refused as stale after a solve whose an
 			if (landed === undefined) {
 				landed = getGetRunResponseMock({
 					id: "r1",
-					status: "queued",
+					status: "cancelled",
+					method: "optimize",
+					solve_params: {},
 					network: { project: "gb", name: "zonal", version_id: "v8" },
 				}) as Run;
 				throw HttpResponse.error();
@@ -1994,7 +2022,7 @@ test("a retry with another solve option, refused as stale after a solve whose an
 	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
 });
 
-test("a retry refused as stale after a solve whose answer was lost does not claim a run that was already on the version", async () => {
+test("a retry refused as stale after a solve whose answer was lost does not claim a run that was already on the version, and says nothing was solved", async () => {
 	// Arrange
 	saves("v7");
 	const earlier = getGetRunResponseMock({
@@ -2027,14 +2055,12 @@ test("a retry refused as stale after a solve whose answer was lost does not clai
 
 	// Assert
 	expect(
-		await dialog.findByText(
-			"Whether the solve started could not be confirmed.",
-		),
+		await dialog.findByText(/now has a newer version, so nothing was solved\./),
 	).toBeVisible();
 	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
 });
 
-test("a retry refused as stale after a solve whose answer was lost, with no run found, says the solve could not be confirmed", async () => {
+test("a retry refused as stale after a solve whose answer was lost, with no run found, says nothing was solved", async () => {
 	// Arrange
 	saves();
 	let tries = 0;
@@ -2057,10 +2083,10 @@ test("a retry refused as stale after a solve whose answer was lost, with no run 
 	// Assert
 	expect(
 		await dialog.findByText(
-			"The version was saved, but whether the solve started could not be confirmed.",
+			"The version was saved, but zonal now has a newer version, so nothing was solved.",
 		),
 	).toBeVisible();
-	expect(dialog.queryByText(/nothing was solved/)).toBeNull();
+	expect(dialog.queryByText(/could not be confirmed/)).toBeNull();
 	expect(dialog.getByRole("button", { name: "Save and solve" })).toBeDisabled();
 });
 
@@ -2109,7 +2135,7 @@ test("a refusal that comes before the type list is shown at once, and linked to 
 		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
 	]);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 	await waitFor(() => expect(batches).toHaveLength(1));
@@ -2143,7 +2169,7 @@ test("a refusal when the type list cannot be read shows every message the server
 		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
 	]);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -2166,7 +2192,7 @@ test("a refusal addressed by operation offers no Go to cell when the type list c
 	);
 	refuses();
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -2190,7 +2216,7 @@ test("a refusal with two messages that name no cell shows both beside the cells 
 		{ location: "body", message: "The batch is invalid." },
 	]);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -2278,7 +2304,7 @@ test("a save the server finds unchanged takes away the refusals held from before
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	let dialog = await openSave();
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 	await dialog.findByRole("list", { name: "Refused changes" });
@@ -2382,7 +2408,7 @@ async function openSeriesSave() {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	return openSave();
 }
 
@@ -2481,7 +2507,7 @@ test("a draft holding series saves them with its components, and its series part
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 	expect(dialog.getByText("2 changes")).toBeVisible();
 
@@ -2506,7 +2532,7 @@ test("a draft holding series saves them with its components, and its series part
 		series: { generators: { p_max_pu: { "Z2 wind": [0.5, 0.9, 0.8] } } },
 	});
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });
@@ -2541,7 +2567,7 @@ test("a draft of series alone is saved through the series route", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
 		"Edit p_max_pu for 1 generator",
@@ -2559,7 +2585,7 @@ test("a draft of series alone is saved through the series route", async () => {
 	});
 	expect(batches).toEqual([]);
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });
@@ -2622,9 +2648,7 @@ test("a draft whose parts rest on different versions shows stale, and ⌘S opens
 	expect(
 		await screen.findByRole("region", { name: "Stale draft" }),
 	).toBeVisible();
-	expect(
-		screen.queryByRole("button", { name: "More ways to save" }),
-	).toBeNull();
+	expect(screen.queryByRole("button", { name: "Save version" })).toBeNull();
 
 	// Act
 	pressSave();
@@ -2896,7 +2920,7 @@ test("a partial edit of a port-family member series falls back on the member's o
 		}),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -3322,7 +3346,7 @@ test("a draft of 6,000 series sends each one in full", async () => {
 		}),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
 		"Edit p_max_pu for 6,000 generators",
@@ -3591,7 +3615,7 @@ test("a mixed draft of 6,000 series and 6,000 renames sends every series under i
 	);
 	const sent = multipartBatches();
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act
@@ -3886,22 +3910,31 @@ test("Save and solve whose component edits settle away solves the base version w
 test("a retry refused as stale after a solve whose answer was lost goes to the run that started although the network cannot be read", async () => {
 	// Arrange
 	saves();
-	let landed: Run | undefined;
+	const landed = getGetRunResponseMock({
+		id: "r1",
+		status: "queued",
+		method: "optimize",
+		solve_params: {},
+		network: { project: "gb", name: "zonal", version_id: "v8" },
+	}) as Run;
+	// Listed only from the retry on, so no read of the runs can claim it before then.
+	let shown = false;
+	const posts: { key: string | null; status: number }[] = [];
 	server.use(
-		getCreateRunMockHandler(() => {
-			if (landed === undefined) {
-				landed = getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					network: { project: "gb", name: "zonal", version_id: "v8" },
-				}) as Run;
+		getCreateRunMockHandler(({ request }) => {
+			const key = request.headers.get("Idempotency-Key");
+			if (posts.length === 0) {
+				posts.push({ key, status: 0 });
 				throw HttpResponse.error();
 			}
+			shown = true;
 			current = "v9";
-			throw stale();
+			const refusal = stale();
+			posts.push({ key, status: refusal.status });
+			throw refusal;
 		}),
 		getListRunsMockHandler(() => {
-			const items = landed === undefined ? [] : [landed];
+			const items = shown ? [landed] : [];
 			return { items, total: items.length, limit: 200, offset: 0 };
 		}),
 	);
@@ -3923,6 +3956,8 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
 	);
 	expect(batches).toHaveLength(1);
+	expect(posts.map((each) => each.status)).toEqual([0, 412]);
+	expect(posts[1]?.key).toBe(posts[0]?.key);
 });
 
 test("Save only is offered while the solve options load, and saves without them", async () => {
@@ -4006,7 +4041,7 @@ test("a solve whose answer was lost, refused as stale after a save the server fo
 	// Assert
 	expect(
 		await dialog.findByText(
-			"Whether the solve started could not be confirmed.",
+			"zonal now has a newer version, so nothing was solved.",
 		),
 	).toBeVisible();
 	expect(dialog.queryByText(/was saved/)).toBeNull();
@@ -4425,7 +4460,7 @@ test("Save version of a draft that settles away entirely closes without a batch"
 	saves();
 	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
+	await screen.findByRole("button", { name: "Save version" });
 	const dialog = await openSave();
 
 	// Act

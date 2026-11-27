@@ -38,7 +38,6 @@ import {
 	NetworksTable,
 	NetworksTableSkeleton,
 } from "@/features/networks/networks-table";
-import { useNewNetwork } from "@/features/networks/use-new-network";
 import type { NetworksSearch } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
 import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
@@ -74,7 +73,6 @@ export function NetworksPage() {
 	const navigate = routeApi.useNavigate();
 	const matchRoute = useMatchRoute();
 	const router = useRouter();
-	const openNewNetwork = useNewNetwork((state) => state.open);
 	const { search, sort, page = 1 } = params;
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions()).data;
 	const { data, error, isFetching, isPlaceholderData, refetch } = useQuery({
@@ -244,13 +242,7 @@ export function NetworksPage() {
 					)}
 					<NewNetworkButton
 						size="lg"
-						onBlank={() => openNewNetwork("blank")}
-						onImport={() => openNewNetwork("import")}
-						onCopy={
-							data && (data.total > 0 || search)
-								? () => openNewNetwork("copy")
-								: undefined
-						}
+						canCopy={data !== undefined && (data.total > 0 || !!search)}
 					/>
 				</PageHeaderActions>
 			</PageHeader>
