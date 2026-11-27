@@ -13,3 +13,12 @@ export function isTimedPaste(text: string, axis: TimeAxis): boolean {
 	const table = readSeriesTable(text);
 	return "rows" in table && holdsTimes(table, axis);
 }
+
+/** A sheet Load CSV takes for one component: a bare column, or times and one column. */
+export function isOneColumn(text: string, axis: TimeAxis): boolean {
+	const table = readSeriesTable(text, axis);
+	return (
+		"rows" in table &&
+		(table.columns === 1 || (table.columns === 2 && holdsTimes(table, axis)))
+	);
+}

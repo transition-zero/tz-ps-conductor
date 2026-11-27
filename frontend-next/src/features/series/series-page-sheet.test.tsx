@@ -151,7 +151,14 @@ test("a .csv dragged over the full page names where it goes", async () => {
 			"Drop a CSV to import series into Generators · p_max_pu",
 		),
 	).toBeVisible();
-	expect(screen.getByText("opens Import a sheet with the file")).toBeVisible();
+	expect(
+		screen.getByText("a timed table of several columns opens Import a sheet"),
+	).toBeVisible();
+	expect(
+		screen.getByText(
+			"one column that fits the axis loads into the filtered component",
+		),
+	).toBeVisible();
 });
 
 test("a .csv dropped on the full page with no dialog open opens Import a sheet with the file", async () => {
@@ -927,4 +934,141 @@ test("a pasted heading that is a component's whole name, brackets and all, lands
 	expect(await storedSeries()).toEqual({
 		generators: { p_max_pu: { "wind [north]": { "0": "0.1", "1": "0.2" } } },
 	});
+});
+
+const ONE_COLUMN = csv(
+	[
+		"timestep,value",
+		"2019-01-07 00:00,0.1",
+		"2019-01-07 01:00,0.2",
+		"2019-01-07 02:00,0.3",
+	],
+	"g2.csv",
+);
+
+async function storedValues() {
+	await act(() => draftsSettled());
+	return (
+		storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
+			| {
+					values?: Record<string, Record<string, Record<string, Float64Array>>>;
+			  }
+			| undefined
+	)?.values;
+}
+
+test("a .csv of one column dropped on a page filtered to one component opens Load CSV for it, which loads it into the draft", async () => {
+	// Arrange
+	const { user } = await open(`${PAGE}&component=G2`);
+
+	// Act
+	dropOnWindow([ONE_COLUMN]);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+	);
+	expect(await dialog.findByText("g2.csv")).toBeVisible();
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+	expect(
+		Array.from((await storedValues())?.generators?.p_max_pu?.G2 ?? []),
+	).toEqual([0.1, 0.2, 0.3]);
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
+
+test("a bare column dropped on a page whose name filter matches one component opens Load CSV for it", async () => {
+	// Arrange
+	await open(`${PAGE}&name=G2`);
+
+	// Act
+	dropOnWindow([csv(["0.1", "0.2", "0.3"], "bare.csv")]);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+	);
+	expect(await dialog.findByText("bare.csv")).toBeVisible();
+});
+
+test("a .csv of several value columns dropped on a page filtered to one component opens Import a sheet", async () => {
+	// Arrange
+	await open(`${PAGE}&component=G2`);
+
+	// Act
+	dropOnWindow([SHEET]);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(await dialog.findByText("winter.csv")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+});
+
+test("a .csv of one column dropped on a page showing several components opens Import a sheet", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	dropOnWindow([ONE_COLUMN]);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(await dialog.findByText("g2.csv")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+});
+
+test("a dropped column with a value that is not a number is refused by Load CSV, as in the panel", async () => {
+	// Arrange
+	await open(`${PAGE}&component=G2`);
+
+	// Act
+	dropOnWindow([
+		csv(
+			[
+				"timestep,value",
+				"2019-01-07 00:00,0.1",
+				"2019-01-07 01:00,high",
+				"2019-01-07 02:00,0.3",
+			],
+			"bad.csv",
+		),
+	]);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+	);
+	expect(
+		await dialog.findByText("Row 3 holds no number in value."),
+	).toBeVisible();
+	expect(
+		dialog.getByRole("button", { name: "Load into draft" }),
+	).toBeDisabled();
+	expect(await storedValues()).toBeUndefined();
+});
+
+test("a .csv of one column dropped on a component whose Load is off opens Import a sheet, which says why", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v6",
+		entries: [],
+		series: { generators: { p_max_pu: { G2: { "0": "0.9" } } } },
+	});
+	await open(`${PAGE}&component=G2`);
+
+	// Act
+	dropOnWindow([ONE_COLUMN]);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(await dialog.findByText("g2.csv")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
 });

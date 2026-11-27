@@ -1954,6 +1954,10 @@ msgstr "A straight line between the file's values."
 msgid "A tab opened before an update holds them."
 msgstr "A tab opened before an update holds them."
 
+#: src/features/series/series-page.tsx
+msgid "a timed table of several columns opens Import a sheet"
+msgstr "a timed table of several columns opens Import a sheet"
+
 #: src/features/expressions/reading.ts
 msgid "A variable."
 msgstr "A variable."
@@ -5723,6 +5727,10 @@ msgstr "On"
 msgid "On the map"
 msgstr "On the map"
 
+#: src/features/series/series-page.tsx
+msgid "one column that fits the axis loads into the filtered component"
+msgstr "one column that fits the axis loads into the filtered component"
+
 #: src/features/history/compare-versions.tsx
 msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
@@ -5826,10 +5834,6 @@ msgstr "Open v{0}"
 #: src/features/components/results-banner.tsx
 msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
-
-#: src/features/series/series-page.tsx
-msgid "opens Import a sheet with the file"
-msgstr "opens Import a sheet with the file"
 
 #: src/features/series/series-panel.tsx
 msgid "opens Load CSV with the file"

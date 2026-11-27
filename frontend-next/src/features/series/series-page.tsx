@@ -61,14 +61,16 @@ import {
 	typeNoun,
 } from "@/features/networks/utils";
 import { shortId } from "@/features/runs/utils";
+import { readAxis } from "@/features/series/fit";
 import { ImportSheetDialog } from "@/features/series/import-sheet-dialog";
-import { pastedFile } from "@/features/series/pasted-file";
+import { isOneColumn, pastedFile } from "@/features/series/pasted-file";
 import {
 	SeriesChart,
 	type SeriesChartSeries,
 } from "@/features/series/series-chart";
 import { SeriesPageDownload } from "@/features/series/series-page-download";
 import { SeriesPageFilters } from "@/features/series/series-page-filters";
+import { SeriesPageLoad } from "@/features/series/series-page-load";
 import {
 	type SeriesPageColumn,
 	SeriesPageValues,
@@ -441,6 +443,16 @@ export function SeriesPage({
 		[savedNames, draftRows],
 	);
 	const networkFile = useNetworkFileDrop();
+	// The one component the filters leave, which a dropped column loads into.
+	const one = matched.length === 1 ? matched[0] : undefined;
+	const [loading, setLoading] = useState<File>();
+	const closeLoad = useCallback(() => setLoading(undefined), []);
+	const refuseLoad = useCallback((file: File) => {
+		setLoading(undefined);
+		setSheet(file);
+		setImporting(true);
+	}, []);
+	const axis = useMemo(() => readAxis(timesteps), [timesteps]);
 	useWindowDropHandler(
 		canImport
 			? {
@@ -451,7 +463,11 @@ export function SeriesPage({
 							</WindowDropTitle>
 							<WindowDropLine>
 								<WindowDropKind>{t`.csv`}</WindowDropKind>
-								{t`opens Import a sheet with the file`}
+								{t`a timed table of several columns opens Import a sheet`}
+							</WindowDropLine>
+							<WindowDropLine>
+								<WindowDropKind>{t`.csv`}</WindowDropKind>
+								{t`one column that fits the axis loads into the filtered component`}
 							</WindowDropLine>
 						</>
 					),
@@ -466,7 +482,14 @@ export function SeriesPage({
 							networkFile.drop(drop);
 							return;
 						}
-						openSheet(only);
+						if (one === undefined) {
+							openSheet(only);
+							return;
+						}
+						void only.text().then((text) => {
+							if (isOneColumn(text, axis)) setLoading(only);
+							else openSheet(only);
+						});
 					},
 				}
 			: undefined,
@@ -557,6 +580,22 @@ export function SeriesPage({
 									if (!next) setSheet(undefined);
 								}}
 							/>
+							{canImport && one !== undefined && loading !== undefined && (
+								<SeriesPageLoad
+									key={one.key}
+									project={project}
+									network={name}
+									version={rows.data.version_id}
+									type={type}
+									field={field}
+									row={one}
+									savedSteps={stepsOf(inputSeries, field.name, one.key)}
+									timesteps={timesteps}
+									file={loading}
+									onRefuse={refuseLoad}
+									onClose={closeLoad}
+								/>
+							)}
 						</>
 					)}
 				{field !== undefined && rows.data !== undefined && (
