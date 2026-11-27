@@ -128,6 +128,11 @@ msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
 msgid "{0, plural, one {# file · {size}} other {# files · {size}}}"
 msgstr "{0, plural, one {# file · {size}} other {# files · {size}}}"
 
+#. placeholder {0}: rows.length
+#: src/features/networks/use-import-queue.ts
+msgid "{0, plural, one {# file was not sent.} other {# files were not sent.}}"
+msgstr "{0, plural, one {# file was not sent.} other {# files were not sent.}}"
+
 #. placeholder {0}: counts.lines
 #: src/features/networks/use-imported-summary.ts
 msgid "{0, plural, one {# line} other {# lines}}"

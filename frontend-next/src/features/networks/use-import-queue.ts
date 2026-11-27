@@ -1,4 +1,4 @@
-import { t } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import {
@@ -37,9 +37,6 @@ type ImportQueue = {
 	rows: QueuedFile[];
 	sending: boolean;
 	stopping: boolean;
-	// Set when the dialog closed mid-send, so the send's end does not close a dialog
-	// opened since.
-	closed: boolean;
 	// Set by a clear mid-send: the list goes once the upload in flight is accepted.
 	discarding: boolean;
 	// How the last send ended, while it left rows behind.
@@ -51,13 +48,25 @@ type ImportQueue = {
 	remove: (file: File) => void;
 	clear: () => void;
 	stop: () => void;
-	// The dialog closed mid-send: the send carries on, and the tray shows it.
-	hide: () => void;
 	send: (job: QueueJob) => Promise<void>;
 };
 
 const sameFile = (a: File, b: File) =>
 	a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+
+// A list let go of by a retry from the tray says which files it never sent.
+const toastNotSent = (rows: QueuedFile[]) => {
+	if (rows.length === 0) return;
+	const names = rows.map((row) => row.file.name).join(", ");
+	toast.add({
+		title: plural(rows.length, {
+			one: "# file was not sent.",
+			other: "# files were not sent.",
+		}),
+		description: names,
+		type: "error",
+	});
+};
 
 const refusalOf = (error: unknown) =>
 	error instanceof ApiError
@@ -93,7 +102,11 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					(networks) => networks.items.map((network) => network.name),
 					() => [],
 				);
-			const others = get().rows.flatMap((each) => each.name ?? []);
+			const { rows, kept } = get();
+			const others = [
+				...rows.flatMap((each) => each.name ?? []),
+				...(kept?.project === job.project ? kept.names : []),
+			];
 			return importNetwork(
 				job.project,
 				{ file: row.file },
@@ -109,7 +122,6 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 		rows: [],
 		sending: false,
 		stopping: false,
-		closed: false,
 		discarding: false,
 		add: (files) =>
 			set(({ rows }) => {
@@ -130,19 +142,19 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					...(left.length === 0 && { kept: undefined }),
 				};
 			}),
-		clear: () =>
-			set(({ sending }) =>
-				sending
-					? { stopping: true, discarding: true }
-					: { rows: [], ended: undefined, kept: undefined },
-			),
+		clear: () => {
+			if (get().sending) {
+				set({ stopping: true, discarding: true });
+				return;
+			}
+			toastNotSent(get().rows.filter((row) => row.status === "not-sent"));
+			set({ rows: [], ended: undefined, kept: undefined });
+		},
 		stop: () => set({ stopping: true }),
-		hide: () => set({ closed: true }),
 		send: async (job) => {
 			set(({ rows }) => ({
 				sending: true,
 				stopping: false,
-				closed: false,
 				ended: undefined,
 				rows: rows.map((row) => ({
 					file: row.file,
@@ -173,7 +185,7 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 				}
 			}
 			window.removeEventListener("beforeunload", warnOnUnload);
-			const { stopping: stopped, closed, discarding, kept } = get();
+			const { stopping: stopped, discarding, kept } = get();
 			if (discarding || !useNewNetwork.getState().isOpen)
 				for (const row of get().rows)
 					if (row.status === "refused") {
@@ -184,6 +196,8 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 							type: "error",
 						});
 					}
+			if (discarding)
+				toastNotSent(get().rows.filter((row) => row.status === "waiting"));
 			const left = discarding
 				? []
 				: get()
@@ -197,7 +211,6 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 			set({
 				sending: false,
 				stopping: false,
-				closed: false,
 				discarding: false,
 				rows: left,
 				ended:
@@ -214,7 +227,9 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 							},
 			});
 			if (left.length > 0 || discarding) return;
-			if (!closed) useNewNetwork.getState().close();
+			// Only a dialog showing this queue closes: not Blank, Copy or a retry opened since.
+			const dialog = useNewNetwork.getState();
+			if (dialog.tab === "import" && dialog.retry === undefined) dialog.close();
 			useImportTray.getState().setOpen(true);
 		},
 	};

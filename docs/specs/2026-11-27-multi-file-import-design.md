@@ -104,10 +104,12 @@ tray already tracks each job on its own.
     again." after a refusal. A Stop that also left refused rows shows both boxes, the
     second without the tray sentence. An unsent row reads "Not sent"; a refused one, its
     reason. The list keeps the project it was sent to, and the names it sent count as
-    taken, so a reopened dialog sends the rest to the same project.
+    taken, so a dialog reopened off a project page sends the rest to the same project.
+    On a project page the page's project wins, so the picker and the overlay agree.
 20. **A retry from the tray replaces the list** with the one-file form, since the form
     holds the file being retried. When the retry begins mid-send, each file that send
-    refuses is reported in a toast, as the list it would have stayed in is gone.
+    refuses is reported in a toast, as the list it would have stayed in is gone. The
+    files it lets go of without sending are named in one toast too.
 
 ## Tests
 

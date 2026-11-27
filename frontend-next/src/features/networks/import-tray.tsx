@@ -76,7 +76,7 @@ export function ImportTray() {
 	].filter((part) => part !== undefined);
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover open={open} onOpenChange={(next) => setOpen(next, sending)}>
 			<PopoverTrigger
 				render={
 					running > 0 ? (

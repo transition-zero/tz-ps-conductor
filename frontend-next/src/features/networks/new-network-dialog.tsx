@@ -80,7 +80,6 @@ export function NewNetworkDialog() {
 					if (next) return;
 					// The send carries on, and the tray shows it.
 					if (sending) {
-						useImportQueue.getState().hide();
 						done();
 						return;
 					}
@@ -127,7 +126,7 @@ function NewNetworkDialogBody({
 	const setTab = useNewNetwork((state) => state.setTab);
 	const project = useNewNetwork((state) => state.project);
 	const keptProject = useImportQueue((state) => state.kept?.project);
-	const fields = useNewNetworkFields(keptProject ?? project);
+	const fields = useNewNetworkFields(project ?? keptProject);
 	const [openedOn] = useState(tab);
 	const [visited, setVisited] = useState<NewNetworkTab[]>([tab]);
 	if (!visited.includes(tab)) setVisited([...visited, tab]);

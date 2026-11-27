@@ -1,7 +1,6 @@
 import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { create } from "zustand";
-import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	countsOf,
 	type ImportedCounts,
@@ -109,7 +108,7 @@ type ImportTray = {
 	// Failed imports whose Import as is uploading, so it cannot start twice.
 	retrying: string[];
 	setRetrying: (id: string, retrying: boolean) => void;
-	setOpen: (open: boolean) => void;
+	setOpen: (open: boolean, sending?: boolean) => void;
 	watch: (id: string | undefined) => void;
 	track: (imported: NetworkImport) => void;
 	update: (imported: NetworkImport) => void;
@@ -134,9 +133,9 @@ export const useImportTray = create<ImportTray>((set) => ({
 				: state.retrying.filter((held) => held !== id),
 		})),
 	// Before the first upload is accepted the tray holds only the queue's progress.
-	setOpen: (open) =>
+	setOpen: (open, sending = false) =>
 		set(({ entries }) => ({
-			open: open && (entries.length > 0 || useImportQueue.getState().sending),
+			open: open && (entries.length > 0 || sending),
 		})),
 	watch: (watching) => set({ watching }),
 	track: (imported) =>
