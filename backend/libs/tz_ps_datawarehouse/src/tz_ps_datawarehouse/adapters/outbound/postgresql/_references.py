@@ -13,7 +13,6 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, NamedTuple
 
 from sqlalchemy import Boolean, Integer, Select, Text, column, func, literal_column, select, values
-from sqlalchemy.dialects.postgresql import distinct_on
 from tz_ps_models import ComponentReferenceRule, ComponentReferenceRules
 from tz_ps_models.parameter import ReferenceStrength
 
@@ -71,9 +70,25 @@ def iterate_rule_rows(rules: Iterable[ComponentReferenceRule]) -> Iterator[RuleR
 def list_rules_with_a_chosen_type(
     rules: ComponentReferenceRules,
 ) -> list[ComponentReferenceRule]:
-    """The rules whose target type comes from another field of the same component, such as a
-    Shape's ``idx``. No SQL here answers them."""
-    return [rule for rule in (*rules.named, *rules.grown) if rule.type_from_field is not None]
+    """The declared attributes whose target type comes from another field of the same
+    component, such as a Shape's ``idx``. One statement each, because each names its own
+    companion field."""
+    return [rule for rule in rules.named if rule.type_from_field is not None]
+
+
+def list_grown_rules_with_a_chosen_type(
+    rules: ComponentReferenceRules,
+) -> list[tuple[int, ComponentReferenceRule]]:
+    """The same, for a port family, with each rule's place in ``rules.grown``.
+
+    A grown rule holds its family's pattern where a declared rule holds an attribute name,
+    so the attribute is matched by the family that owns it rather than by equality.
+    """
+    return [
+        (rule_index, rule)
+        for rule_index, rule in enumerate(rules.grown)
+        if rule.type_from_field is not None
+    ]
 
 
 def build_named_unresolved_query(
@@ -170,13 +185,9 @@ def _build_chosen_family_query(lineage: Lineage, rules: ComponentReferenceRules)
             (families.c.referrer_key == _normalise(in_values.c.component_type))
             & _build_pattern_condition(in_values, families.c.pattern),
         )
-        .ext(
-            distinct_on(
-                in_values.c.component_type,
-                in_values.c.component_name,
-                in_values.c.attribute,
-            )
-        )
+        # `Select.distinct(*expressions)` renders DISTINCT ON, and the dialect's own
+        # `distinct_on` needs SQLAlchemy 2.1, where the `postgresql` extra admits 2.0.
+        .distinct(in_values.c.component_type, in_values.c.component_name, in_values.c.attribute)
         .order_by(
             in_values.c.component_type,
             in_values.c.component_name,
@@ -223,14 +234,48 @@ def _build_declared_condition(in_values: Any, overlapping: Sequence[tuple[str, s
 def build_chosen_type_unresolved_query(
     lineage: Lineage, rule: ComponentReferenceRule, catalogue: frozenset[tuple[str, str]]
 ) -> Select[Any]:
-    """One rule whose target type comes from another field of the same component, such as a
-    Shape's ``idx``, which names a component of the type its ``component`` field holds.
+    """One declared attribute whose target type comes from another field of the same
+    component, such as a Shape's ``idx``, which names a component of the type its
+    ``component`` field holds.
+    """
+    in_values = _build_values_in_version(lineage)
+    return _build_chosen_type_query(
+        lineage, in_values, rule, catalogue, in_values.c.attribute == rule.attribute
+    )
 
-    The companion field is another value row of the same component, so the query joins the
+
+def build_grown_chosen_type_unresolved_query(
+    lineage: Lineage,
+    rules: ComponentReferenceRules,
+    rule_index: int,
+    catalogue: frozenset[tuple[str, str]],
+) -> Select[Any]:
+    """The same, for the port family that sits at ``rule_index`` of ``rules.grown``.
+
+    The family that owns each attribute is chosen first, as the grown query chooses it, so a
+    later family does not answer an attribute an earlier one owns.
+    """
+    chosen = _build_chosen_family_query(lineage, rules).subquery("chosen_family")
+    return _build_chosen_type_query(
+        lineage,
+        chosen,
+        rules.grown[rule_index],
+        catalogue,
+        chosen.c.rule_index == rule_index,
+    )
+
+
+def _build_chosen_type_query(
+    lineage: Lineage,
+    in_values: Any,
+    rule: ComponentReferenceRule,
+    catalogue: frozenset[tuple[str, str]],
+    attribute_condition: Any,
+) -> Select[Any]:
+    """The companion field is another value row of the same component, so the query joins the
     version's value rows to themselves. A component that holds no companion value is not
     checked, as the model layer does not check it.
     """
-    in_values = _build_values_in_version(lineage)
     companion = _build_values_in_version(lineage).alias("chosen_type")
     in_components = build_rows_in_version_query(COMPONENTS, lineage).subquery(
         "components_in_version"
@@ -260,7 +305,7 @@ def build_chosen_type_unresolved_query(
             & (companion.c.attribute == rule.type_from_field),
         )
         .where(_normalise(in_values.c.component_type) == rule.referrer_key)
-        .where(in_values.c.attribute == rule.attribute)
+        .where(attribute_condition)
         .where(~names_a_component)
     )
     if rule.also_catalogue and catalogue:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -813,18 +813,34 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             answered = await connection.execute(
                 _references.build_chosen_type_unresolved_query(lineage, rule, rules.catalogue)
             )
-            found.extend(
-                UnresolvedReference(
-                    rule.referrer_type,
-                    row.component_name,
-                    row.attribute,
-                    row.text_value,
-                    (row.chosen_type,),
-                    rule.strength,
+            found.extend(self._build_chosen_type_answers(rule, answered))
+        for rule_index, rule in _references.list_grown_rules_with_a_chosen_type(rules):
+            if strength is not None and rule.strength is not strength:
+                continue
+            answered = await connection.execute(
+                _references.build_grown_chosen_type_unresolved_query(
+                    lineage, rules, rule_index, rules.catalogue
                 )
-                for row in answered
             )
+            found.extend(self._build_chosen_type_answers(rule, answered))
         return found
+
+    @staticmethod
+    def _build_chosen_type_answers(
+        rule: ComponentReferenceRule, answered: Iterable[Any]
+    ) -> Iterator[UnresolvedReference]:
+        """The target type comes from the row, because the companion field chose it."""
+        return (
+            UnresolvedReference(
+                rule.referrer_type,
+                row.component_name,
+                row.attribute,
+                row.text_value,
+                (row.chosen_type,),
+                rule.strength,
+            )
+            for row in answered
+        )
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

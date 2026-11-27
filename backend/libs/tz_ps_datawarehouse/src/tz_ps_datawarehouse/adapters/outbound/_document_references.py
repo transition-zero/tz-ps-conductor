@@ -12,6 +12,7 @@ from collections.abc import Iterator, Mapping
 from functools import lru_cache
 from typing import Any
 
+from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.references import (
     ComponentReferenceRule,
@@ -94,7 +95,9 @@ def _iterate_grown_attributes(
     The first family whose pattern matches owns the attribute, whether or not it names a
     component, and an attribute the type declares is grown by none:
     ``ComponentType.find_reference`` answers the declared field first, then the first
-    matching family, then that family's own reference.
+    matching family, then that family's own reference. A body also holds the component's
+    identity, which a broad enough pattern would match, and the model layer reads a
+    component's metadata, which holds no identity.
     """
     families = sorted(
         (family.position, family) for family in rules.families if family.referrer_key == held
@@ -102,7 +105,7 @@ def _iterate_grown_attributes(
     if not families:
         return
     for attribute in body:
-        if (held, attribute) in rules.declared:
+        if attribute in NOT_ATTRIBUTES or (held, attribute) in rules.declared:
             continue
         for _, family in families:
             if _build_pattern(family.pattern).fullmatch(attribute):

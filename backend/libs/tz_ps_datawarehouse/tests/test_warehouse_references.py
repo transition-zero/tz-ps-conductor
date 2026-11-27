@@ -132,6 +132,35 @@ DECLARED = (
             ),
         ),
     ),
+    # A family whose reference takes its target type from another field, and names no type
+    # of its own. Its rule holds a pattern where a declared rule holds an attribute name.
+    _type(
+        "Rig",
+        _field("component"),
+        families=(
+            PortFamily(
+                name="port",
+                base="port1",
+                input=True,
+                pattern=r"^port\d+(?![\s\S])",
+                references=_NAMES_THE_CHOSEN_TYPE,
+            ),
+        ),
+    ),
+    # A pattern wide enough to match the identity a stored body carries. A component's
+    # metadata holds no identity, so neither may a backend read one as a reference.
+    _type(
+        "Broad",
+        families=(
+            PortFamily(
+                name="any",
+                base="feed1",
+                input=True,
+                pattern=r"^[a-z_]+(?![\s\S])",
+                references=_NAMES_A_BUS,
+            ),
+        ),
+    ),
     _type(
         "Link",
         _field("bus1", _NAMES_A_BUS),
@@ -179,6 +208,10 @@ HELD_COMPONENTS = (
     # The first family of this type names nothing, so the attribute it owns is not checked,
     # whatever the second family says.
     _component("Hub", "quiet", link2="void"),
+    # A grown attribute whose target type comes from another field of the same component.
+    _component("Rig", "rig", component="Bus", port2="void"),
+    # `name` and `component_type` match this type's family pattern in a stored body.
+    _component("Broad", "wide", feed="void"),
 )
 
 
@@ -206,11 +239,13 @@ def test_the_warehouse_answers_what_the_model_layer_answers(
     # Assert
     assert stored == list_unresolved_references(HELD_COMPONENTS, DECLARED, STANDARD_TYPES)
     assert [each.location for each in stored] == [
+        "Broad.wide.feed",
         "Generator.gas.carrier",
         "Generator.orphan.bus",
         "Line.invented.type",
         "Link.join.bus2",
         "Port.joint.bus3",
+        "Rig.rig.port2",
         "Shape.on_line.idx",
         "Store.nowhere.at",
     ]
@@ -243,6 +278,33 @@ def test_the_first_family_that_matches_an_attribute_answers_it(
     assert [each.target_types for each in grown] == [("Bus",)]
 
 
+def test_an_attribute_a_family_grows_names_the_type_another_field_chose(
+    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+) -> None:
+    """``Rig.port2`` is grown by a family whose reference names no type of its own and takes
+    one from the component's ``component`` field. The rule holds the family's pattern, so a
+    backend that matched the attribute by name would answer nothing."""
+    # Act
+    stored = warehouse.list_unresolved_references(KEY, rules)
+
+    # Assert
+    grown = [each for each in stored if each.component_type == "Rig"]
+    assert [(each.location, each.target_types) for each in grown] == [("Rig.rig.port2", ("Bus",))]
+
+
+def test_the_identity_a_stored_body_carries_is_not_read_as_a_reference(
+    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+) -> None:
+    """``Broad`` grows every lowercase attribute, and a stored body also holds ``name`` and
+    ``component_type``. A component's metadata holds neither, so the model layer checks
+    neither."""
+    # Act
+    stored = warehouse.list_unresolved_references(KEY, rules)
+
+    # Assert
+    assert [each.attribute for each in stored if each.component_type == "Broad"] == ["feed"]
+
+
 def test_only_the_required_references_are_answered_for_a_strength(
     warehouse: NetworkWarehouse, rules: ComponentReferenceRules
 ) -> None:
@@ -251,6 +313,7 @@ def test_only_the_required_references_are_answered_for_a_strength(
 
     # Assert
     assert [each.location for each in stored] == [
+        "Broad.wide.feed",
         "Generator.orphan.bus",
         "Line.invented.type",
         "Link.join.bus2",
