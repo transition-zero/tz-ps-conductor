@@ -4,6 +4,8 @@ import {
 	ChartStoreContext,
 	type ChartWindow,
 	createChartStore,
+	POSITION_LABEL_ROOM,
+	VALUE_AXIS_ROOM,
 } from "@/components/chart";
 import { setDate, stubPlotRect } from "@/components/chart/testing";
 import {
@@ -161,10 +163,10 @@ test("a long last label cannot set the buckets swinging", () => {
 	expect(points).toBeLessThanOrEqual(452);
 });
 
-test("a card one pixel too narrow for a bucket a day draws a bucket a week", () => {
+test("a card one pixel too narrow for a bucket a day, with its safety margin, draws a bucket a week", () => {
 	// Arrange
 	const series = [{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }];
-	const { rerender } = renderSeries({ labels: YEAR, series, width: 513 });
+	const { rerender } = renderSeries({ labels: YEAR, series, width: 533 });
 	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(365);
 
 	// Act
@@ -174,7 +176,7 @@ test("a card one pixel too narrow for a bucket a day draws a bucket a week", () 
 			unit="p.u."
 			labels={YEAR}
 			series={series}
-			width={512}
+			width={532}
 			height={280}
 		/>,
 	);
@@ -213,6 +215,23 @@ test("a chart given no width buckets for the width its card measures", () => {
 	} finally {
 		Element.prototype.getBoundingClientRect = measure;
 	}
+});
+
+test("labels that would fill the plot exactly are bucketed with a safety margin", () => {
+	// Arrange
+	const room = 600 - VALUE_AXIS_ROOM - POSITION_LABEL_ROOM;
+	const labels = Array.from({ length: room }, (_, index) => String(index));
+
+	// Act
+	renderSeries({
+		labels,
+		series: [
+			{ label: "Z1_1 wind", saved: labels.map((_, index) => index % 5) },
+		],
+	});
+
+	// Assert
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBeLessThanOrEqual(0.95 * room);
 });
 
 test("thirty years of days on a narrow plot still draw no more points than the plot is wide", () => {

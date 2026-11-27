@@ -50,6 +50,7 @@ const EDITED = "var(--warning)";
 const SAVED = "var(--foreground-faint)";
 const WIDTH = 600;
 const SILHOUETTE = 240;
+const BUDGET_SHARE = 0.95;
 
 /**
  * Draws each series reduced to a bucket a pixel or fewer, the draft over the saved values:
@@ -86,10 +87,15 @@ export function SeriesChart({
 	}, [width]);
 	// The plot is the chart less the room the chart keeps either side of it. The last label
 	// depends on the buckets, so the buckets are made for that fixed room, not the plot
-	// measured: a measured plot could swap two bucketings back and forth for ever.
+	// measured: a measured plot could swap two bucketings back and forth for ever. The
+	// chart estimates a label's width, and a real font can run a few pixels wider, hence
+	// the margin.
 	const budget = Math.max(
 		1,
-		(width ?? measured ?? WIDTH) - VALUE_AXIS_ROOM - POSITION_LABEL_ROOM,
+		Math.floor(
+			BUDGET_SHARE *
+				((width ?? measured ?? WIDTH) - VALUE_AXIS_ROOM - POSITION_LABEL_ROOM),
+		),
 	);
 	const lines = useMemo(
 		() =>
