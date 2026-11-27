@@ -27,6 +27,7 @@ import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scalePoint } from "@tanstack/charts/scales/point";
 import { m4Positions, seriesValues } from "@/components/chart/m4";
+import { finiteSum } from "@/components/chart/range";
 import type { ChartEntry } from "@/components/chart/types";
 
 export interface PanelInput {
@@ -53,10 +54,17 @@ interface Row {
 	colour: string;
 }
 
-export const MARGIN = { left: 48, right: 12, top: 24, bottom: 30 };
+/** The room left of a plot for the value axis, in pixels. */
+export const VALUE_AXIS_ROOM = 48;
+/**
+ * The most a point scale's last label may reach past the plot, in pixels: a longer label
+ * is cut with an ellipsis, so the plot is the chart's width less this and the value axis.
+ */
+export const POSITION_LABEL_ROOM = 100;
+export const MARGIN = { left: VALUE_AXIS_ROOM, right: 12, top: 24, bottom: 30 };
 // A point scale centres its last label on the plot's edge, so the right margin is
 // measured to fit it.
-const POINT_MARGIN = { left: 48, top: 24, bottom: 30 };
+const POINT_MARGIN = { left: VALUE_AXIS_ROOM, top: 24, bottom: 30 };
 // shortcut: a bar's value label is taken as this many pixels per character at 11px,
 // to leave room for it on either side; measure the text if a label still overlaps.
 const LABEL_GLYPH_WIDTH = 6.6;
@@ -66,6 +74,11 @@ export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
+const BAND_OPACITY = 0.17;
+const ISOLATED_BAND_OPACITY = 0.5;
+const ISOLATED_BAND_WIDTH = 2;
+const DASH = "3 3";
+const DASHED_WIDTH = 1.5;
 const MAX_DOTS = 48;
 const DIMMED_OPACITY = 0.35;
 /** Above this many bars, a column chart paints its bars on a canvas; its axes stay SVG. */
@@ -126,10 +139,17 @@ const DIMMED = [
 	{ when: { focus: "unmatched" }, style: { fillOpacity: DIMMED_OPACITY } },
 ] as const;
 
-function netRows({ entries }: PanelInput): Row[] {
+// Every row, net or signed, stops at the last position: a value past it has nowhere to
+// draw, so it is left out of the marks and the value axis alike.
+function netRows({ entries, labels }: PanelInput): Row[] {
 	return entries.flatMap((entry, index) =>
 		Array.from(
-			{ length: Math.max(entry.values.length, entry.negative.length) },
+			{
+				length: Math.min(
+					labels.length,
+					Math.max(entry.values.length, entry.negative.length),
+				),
+			},
 			(_, position) => ({
 				position,
 				entry: index,
@@ -143,22 +163,29 @@ function netRows({ entries }: PanelInput): Row[] {
 
 // A stack is split by sign: each entry's values below zero are a series of their own,
 // so they stack under the axis.
-function signedRows({ entries }: Pick<PanelInput, "entries">): Row[] {
+function signedRows({
+	entries,
+	labels,
+}: Pick<PanelInput, "entries" | "labels">): Row[] {
 	return entries.flatMap((entry, index) => {
-		const above = entry.values.map((value, position) => ({
-			position,
-			entry: index,
-			series: `${index}+`,
-			value,
-			colour: entry.colours?.[position] ?? entry.colour,
-		}));
-		const below = entry.negative.map((value, position) => ({
-			position,
-			entry: index,
-			series: `${index}-`,
-			value,
-			colour: entry.colours?.[position] ?? entry.colour,
-		}));
+		const above = entry.values
+			.slice(0, labels.length)
+			.map((value, position) => ({
+				position,
+				entry: index,
+				series: `${index}+`,
+				value,
+				colour: entry.colours?.[position] ?? entry.colour,
+			}));
+		const below = entry.negative
+			.slice(0, labels.length)
+			.map((value, position) => ({
+				position,
+				entry: index,
+				series: `${index}-`,
+				value,
+				colour: entry.colours?.[position] ?? entry.colour,
+			}));
 		const drawn = (rows: Row[]) => rows.some((row) => row.value !== 0);
 		return drawn(below) ? (drawn(above) ? [...above, ...below] : below) : above;
 	});
@@ -169,6 +196,7 @@ function extentOf(values: Iterable<number>): [number, number] | undefined {
 	let low = 0;
 	let high = 0;
 	for (const value of values) {
+		if (!Number.isFinite(value)) continue;
 		if (value < low) low = value;
 		if (value > high) high = value;
 	}
@@ -254,6 +282,55 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 			format: (position: number) => input.labels[position] ?? "",
 		},
 		tickLabels: { opacity: 1 },
+	} as const;
+}
+
+const TICK_FONT_SIZE = 11;
+// The library's inset between the plot's edge and the chart's.
+const OUTER_INSET = 4;
+// A label centred on the plot's end reaches half its width past it, beyond the inset, so
+// it may be this many ems wide.
+const POINT_LABEL_EMS =
+	(2 * (POSITION_LABEL_ROOM - OUTER_INSET)) / TICK_FONT_SIZE;
+
+// Mirrors @tanstack/charts 1.5.0 guide-layout's estimateCharacterWidth, the library's
+// estimate where it cannot measure text, in ems.
+function emWidth(character: string): number {
+	if (/\s/u.test(character)) return 0.33;
+	if (/[\u0300-\u036f]/u.test(character)) return 0;
+	if (/[ilI1|!.,:;'`]/u.test(character)) return 0.28;
+	if (/[mwMW@#%&]/u.test(character)) return 0.9;
+	if (/[A-Z]/u.test(character)) return 0.64;
+	if (/[0-9]/u.test(character)) return 0.56;
+	if ((character.codePointAt(0) ?? 0) > 127) return 1;
+	return 0.54;
+}
+
+function cutLabel(label: string): string {
+	const characters = [...label];
+	const width = characters.reduce(
+		(sum, character) => sum + emWidth(character),
+		0,
+	);
+	if (width <= POINT_LABEL_EMS) return label;
+	let kept = "";
+	let used = emWidth("…");
+	for (const character of characters) {
+		if (used + emWidth(character) > POINT_LABEL_EMS) break;
+		kept += character;
+		used += emWidth(character);
+	}
+	return `${kept}…`;
+}
+
+function pointAxis(input: PanelInput) {
+	const axis = positionAxis(input);
+	return {
+		...axis,
+		ticks: {
+			...axis.ticks,
+			format: (position: number) => cutLabel(input.labels[position] ?? ""),
+		},
 	} as const;
 }
 
@@ -408,26 +485,170 @@ export function barDefinition(input: PanelInput) {
 	});
 }
 
+// No `value`, so the hover dots pass a band by.
+function bandRows({ entries, labels }: PanelInput) {
+	return entries.flatMap((entry, index) =>
+		(entry.band?.lower ?? [])
+			.slice(0, labels.length)
+			.map((lower, position) => ({
+				position,
+				series: String(index),
+				lower,
+				upper: entry.band?.upper[position] ?? lower,
+				colour: entry.colour,
+			})),
+	);
+}
+
+type BandRow = ReturnType<typeof bandRows>[number];
+
+// An area has no width at a position whose neighbours have no band, so such a position
+// draws its band as a rule from lower to upper.
+function isolatedBands(bands: readonly BandRow[]) {
+	const drawn = (row: BandRow | undefined, series: string) =>
+		row?.series === series &&
+		Number.isFinite(row.lower) &&
+		Number.isFinite(row.upper);
+	return bands.flatMap((row, index) =>
+		drawn(row, row.series) &&
+		!drawn(bands[index - 1], row.series) &&
+		!drawn(bands[index + 1], row.series)
+			? [
+					{ ...row, series: `${row.series}:${row.position}`, edge: row.lower },
+					{ ...row, series: `${row.series}:${row.position}`, edge: row.upper },
+				]
+			: [],
+	);
+}
+
+// No `value`, so the hover dots pass a reference by.
+function referenceRows({ entries, labels }: PanelInput) {
+	return entries.flatMap((entry, index) =>
+		(entry.reference ?? [])
+			.slice(0, labels.length)
+			.map((reference, position) => ({
+				position,
+				series: `${index}:reference`,
+				reference,
+				colour: entry.colour,
+			})),
+	);
+}
+
+// A value with no value either side draws no line, so it takes a dot where its line
+// draws none.
+function isolatedPoints<
+	T extends { position: number; series: string; colour: string },
+>(rows: readonly T[], yOf: (row: T) => number) {
+	const drawn = (row: T | undefined, series: string) =>
+		row?.series === series && Number.isFinite(yOf(row));
+	return rows.flatMap((row, index) =>
+		drawn(row, row.series) &&
+		!drawn(rows[index - 1], row.series) &&
+		!drawn(rows[index + 1], row.series)
+			? [
+					{
+						position: row.position,
+						series: `${row.series}:${row.position}`,
+						marker: yOf(row),
+						colour: row.colour,
+					},
+				]
+			: [],
+	);
+}
+
+function markers(points: ReturnType<typeof isolatedPoints>) {
+	return lineY(points, {
+		x: "position",
+		y: "marker",
+		z: "series",
+		stroke: (row) => row.colour,
+		points: true,
+	});
+}
+
+function gapsOf(input: PanelInput, rows: readonly Row[]): number[] {
+	const held = new Set(
+		rows.flatMap((row) => (Number.isFinite(row.value) ? [row.position] : [])),
+	);
+	return positionsOf(input).filter((position) => !held.has(position));
+}
+
 export function lineDefinition(input: PanelInput) {
 	const rows = netRows(input);
+	const thinned = thinnedEach(rows, input.columns);
+	const bands = bandRows(input);
+	const references = referenceRows(input);
+	const isDashed = (row: Row) => input.entries[row.entry]?.dashed === true;
+	const line = (lines: readonly Row[], dashed: boolean) =>
+		lineY(lines, {
+			x: "position",
+			y: "value",
+			z: "series",
+			stroke: (row) => row.colour,
+			strokeWidth: dashed ? DASHED_WIDTH : 2,
+			strokeDasharray: dashed ? DASH : undefined,
+			points: input.labels.length <= MAX_DOTS,
+		});
 	return defineChart({
 		marks: [
-			lineY(thinnedEach(rows, input.columns), {
+			areaY(bands, {
 				x: "position",
-				y: "value",
+				y1: "lower",
+				y2: "upper",
+				z: "series",
+				fill: (row) => row.colour,
+				fillOpacity: BAND_OPACITY,
+			}),
+			lineY(isolatedBands(bands), {
+				x: "position",
+				y: "edge",
 				z: "series",
 				stroke: (row) => row.colour,
-				strokeWidth: 2,
-				points: input.labels.length <= MAX_DOTS,
+				strokeOpacity: ISOLATED_BAND_OPACITY,
+				strokeWidth: ISOLATED_BAND_WIDTH,
 			}),
+			lineY(references, {
+				x: "position",
+				y: "reference",
+				z: "series",
+				stroke: (row) => row.colour,
+				strokeWidth: DASHED_WIDTH,
+				strokeDasharray: DASH,
+			}),
+			markers(isolatedPoints(references, (row) => row.reference)),
+			line(thinned.filter(isDashed), true),
+			line(
+				thinned.filter((row) => !isDashed(row)),
+				false,
+			),
+			markers(
+				input.labels.length > MAX_DOTS
+					? isolatedPoints(rows, (row) => row.value)
+					: [],
+			),
+			// A focus point where no line holds a value, so a pointer over a gap hovers the
+			// gap, not the value beside it. One at every position would undo the thinning.
+			lineY(
+				gapsOf(input, rows).map((position) => ({ position, anchor: 0 })),
+				{ x: "position", y: "anchor", stroke: "transparent", strokeWidth: 0 },
+			),
 			crosshair({ y: false }),
 		],
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: positionAxis(input),
+				axis: pointAxis(input),
 			},
-			y: valueAxis(input, extentOf(rows.map((row) => row.value))),
+			y: valueAxis(
+				input,
+				extentOf([
+					...rows.map((row) => row.value),
+					...bands.flatMap((band) => [band.lower, band.upper]),
+					...references.map((row) => row.reference),
+				]),
+			),
 		},
 		margin: POINT_MARGIN,
 		...interaction(input),
@@ -457,7 +678,7 @@ export function areaDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: positionAxis(input),
+				axis: pointAxis(input),
 			},
 			y: valueAxis(input),
 		},
@@ -494,7 +715,7 @@ export function stackedAreaDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: positionAxis(input),
+				axis: pointAxis(input),
 			},
 			y: valueAxis(input),
 		},
@@ -533,7 +754,7 @@ export function stackedLineDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: positionAxis(input),
+				axis: pointAxis(input),
 			},
 			y: valueAxis(input, extent),
 		},
@@ -547,11 +768,7 @@ export function pieTotals({ entries }: PanelInput) {
 		.map((entry, index) => ({
 			entry: index,
 			colour: entry.colour,
-			value: Math.max(
-				0,
-				entry.values.reduce((sum, value) => sum + value, 0) +
-					entry.negative.reduce((sum, value) => sum + value, 0),
-			),
+			value: Math.max(0, finiteSum(entry.values) + finiteSum(entry.negative)),
 		}))
 		.filter((slice) => slice.value > 0);
 }

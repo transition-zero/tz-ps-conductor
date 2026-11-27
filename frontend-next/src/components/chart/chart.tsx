@@ -5,6 +5,7 @@ import {
 	useContext,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { formatValue } from "@/components/chart/format";
@@ -22,6 +23,7 @@ import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
 	ChartStoreContext,
 	createChartStore,
+	entryId,
 	useChartStore,
 } from "@/components/chart/store";
 import {
@@ -33,6 +35,7 @@ import {
 } from "@/components/chart/time";
 import { ChartTimeWindow } from "@/components/chart/time-window";
 import type {
+	ChartEntry,
 	ChartFacet,
 	ChartPositions,
 	ChartProps,
@@ -43,8 +46,10 @@ import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
+/** Shares the store of a `ChartStoreContext` above it, so controls placed outside it drive it. */
 export function Chart({ onWindowChange, ...props }: ChartProps) {
-	const [store] = useState(createChartStore);
+	const [own] = useState(createChartStore);
+	const store = useContext(ChartStoreContext) ?? own;
 	useEffect(
 		() =>
 			store.subscribe((state, previous) => {
@@ -70,12 +75,29 @@ const MAX_ACROSS_TICKS = 8;
 // Two steps on a short panel can round a range out to twice its size.
 const MIN_TICKS = 3;
 
+function sliceEntry(entry: ChartEntry, start: number, end: number): ChartEntry {
+	return {
+		...entry,
+		colours: entry.colours?.slice(start, end),
+		values: entry.values.slice(start, end),
+		negative: entry.negative.slice(start, end),
+		band: entry.band && {
+			lower: entry.band.lower.slice(start, end),
+			upper: entry.band.upper.slice(start, end),
+		},
+		reference: entry.reference?.slice(start, end),
+		readoutValues: entry.readoutValues?.slice(start, end),
+	};
+}
+
 function ChartLayout({
 	entries,
 	silhouette,
 	period,
 	facets,
 	maxHeight,
+	onHover,
+	timeWindowControl = true,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -88,6 +110,7 @@ function ChartLayout({
 	const zoom = useChartStore((state) => state.zoom);
 	const shareY = useChartStore((state) => state.shareY);
 	const pie = type === "pie";
+	const ownTimeWindow = timeWindowControl && positions.kind === "time";
 	const snapshots = positions.kind === "time" ? positions.snapshots : undefined;
 	// Without the period, a snapshot no position starts is labelled "".
 	const labels = useMemo(() => {
@@ -130,7 +153,7 @@ function ChartLayout({
 			(facet) =>
 				facet.entries.reduce(
 					(rows, entry) =>
-						hidden.has(entry.label)
+						hidden.has(entryId(entry))
 							? rows
 							: rows +
 								(Math.min(end, entry.values.length) - start) *
@@ -146,7 +169,7 @@ function ChartLayout({
 		highlighted !== null &&
 		!hidden.has(highlighted) &&
 		!canvas &&
-		entries.some((entry) => entry.label === highlighted)
+		entries.some((entry) => entryId(entry) === highlighted)
 			? highlighted
 			: null;
 	const drawn = useMemo(
@@ -154,23 +177,17 @@ function ChartLayout({
 			panels.map((facet) => ({
 				title: facet.title,
 				entries: facet.entries
-					.filter((entry) => !hidden.has(entry.label))
+					.filter((entry) => !hidden.has(entryId(entry)))
 					.map((entry) => {
 						const dim = (colour: string) =>
-							lit === null || lit === entry.label
+							lit === null || lit === entryId(entry)
 								? colour
 								: `color-mix(in srgb, ${colour} ${DIMMED_SHARE}, transparent)`;
+						const sliced = snapshots ? sliceEntry(entry, start, end) : entry;
 						return {
-							...entry,
+							...sliced,
 							colour: dim(entry.colour),
-							colours: (snapshots
-								? entry.colours?.slice(start, end)
-								: entry.colours
-							)?.map(dim),
-							...(snapshots && {
-								values: entry.values.slice(start, end),
-								negative: entry.negative.slice(start, end),
-							}),
+							colours: sliced.colours?.map(dim),
 						};
 					}),
 			})),
@@ -180,13 +197,41 @@ function ChartLayout({
 	const legendEntries = useMemo(
 		() =>
 			pie && snapshots
-				? entries.map((entry) => ({
-						...entry,
-						values: entry.values.slice(start, end),
-						negative: entry.negative.slice(start, end),
-					}))
+				? entries.map((entry) => sliceEntry(entry, start, end))
 				: entries,
 		[pie, snapshots, entries, start, end],
+	);
+	const shownCount =
+		shownPositions.kind === "time"
+			? shownPositions.snapshots.length
+			: shownPositions.names.length;
+	// A hover past the last position, left by replaced positions or set on a shared store
+	// before this chart mounted, is cleared; until then nothing reads it.
+	const shownHovered =
+		hovered !== null &&
+		Number.isInteger(hovered) &&
+		hovered >= 0 &&
+		hovered < shownCount
+			? hovered
+			: null;
+	useEffect(() => {
+		if (hovered !== null && shownHovered === null) hover(null);
+	}, [hovered, shownHovered, hover]);
+	const hoveredPosition = shownHovered === null ? null : start + shownHovered;
+	const reported = useRef<number | null>(null);
+	const latestOnHover = useRef(onHover);
+	useEffect(() => {
+		latestOnHover.current = onHover;
+		if (hoveredPosition === reported.current) return;
+		reported.current = hoveredPosition;
+		onHover?.(hoveredPosition);
+	}, [hoveredPosition, onHover]);
+	useEffect(
+		() => () => {
+			if (reported.current !== null) latestOnHover.current?.(null);
+			hover(null);
+		},
+		[hover],
 	);
 	// A bar chart over groups stacks its entries in each row.
 	const stacked =
@@ -220,7 +265,7 @@ function ChartLayout({
 			facets && shareY && !pie
 				? valueRange(
 						drawn.map((facet) => facet.entries),
-						stacked,
+						{ stacked, banded: type === "line", positions: shownCount },
 					)
 				: undefined;
 		if (!range) return undefined;
@@ -241,7 +286,17 @@ function ChartLayout({
 						Math.min(MAX_TICKS, Math.floor(plot / TICK_SPACING)),
 					);
 		return roundTicks(range, count);
-	}, [facets, shareY, pie, drawn, stacked, type, plotWidth, facetHeight]);
+	}, [
+		facets,
+		shareY,
+		pie,
+		drawn,
+		stacked,
+		type,
+		plotWidth,
+		facetHeight,
+		shownCount,
+	]);
 	// Under one axis, bar panels leave the same room for their totals, so a value draws
 	// at one length in every panel.
 	const labelRoom = useMemo(() => {
@@ -310,6 +365,7 @@ function ChartLayout({
 		};
 		const readout = (
 			<ChartReadout
+				hovered={shownHovered}
 				entries={facet.entries}
 				positions={shownPositions}
 				unit={unit}
@@ -324,7 +380,7 @@ function ChartLayout({
 			<ChartZoom
 				{...props}
 				positions={shownTime}
-				hovered={hovered}
+				hovered={shownHovered}
 				onHover={hovers[index]}
 				readout={readout}
 				onZoom={zoomTo}
@@ -333,7 +389,7 @@ function ChartLayout({
 		) : (
 			<ChartPanel
 				{...props}
-				hovered={hovered}
+				hovered={shownHovered}
 				onHover={hovers[index]}
 				readout={readout}
 			/>
@@ -341,25 +397,27 @@ function ChartLayout({
 	};
 
 	const legend =
-		(entries.length > 1 || entries.some((entry) => hidden.has(entry.label))) &&
+		(entries.length > 1 ||
+			entries.some((entry) => hidden.has(entryId(entry)))) &&
 		(pie ? (
 			<div className="@container w-full min-w-0 @lg/pie:w-auto @lg/pie:flex-1">
 				<ChartLegend
 					entries={legendEntries}
 					pie
 					maxHeight={panel.height ?? HEIGHT}
+					dashes={false}
 				/>
 			</div>
 		) : (
-			<ChartLegend entries={entries} pie={false} />
+			<ChartLegend entries={entries} pie={false} dashes={type === "line"} />
 		));
 
 	return (
 		<div className="flex flex-col gap-2">
-			{(snapshots || (facets && !pie)) && (
+			{(ownTimeWindow || (facets && !pie)) && (
 				<div className="flex items-center justify-end gap-3 empty:hidden">
 					{facets && !pie && <ChartShareYAxis />}
-					{snapshots && <ChartTimeWindow labels={labels} />}
+					{ownTimeWindow && <ChartTimeWindow labels={labels} />}
 				</div>
 			)}
 			{facets ? (

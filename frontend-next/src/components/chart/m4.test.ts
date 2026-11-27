@@ -58,3 +58,28 @@ test("buckets each position by the column the plot draws it in", () => {
 
 	expect(kept?.has(16)).toBe(true);
 });
+
+test("keeps a spike beside a gap, and the gap itself, on a line wider than the plot", () => {
+	// Arrange
+	const hours = [Number.NaN, 1, 100, 1, 1, 1, Number.NaN, 1, 1, 1];
+
+	// Act
+	const kept = m4Positions([hours], 2);
+
+	// Assert
+	expect(kept?.has(2)).toBe(true);
+	expect(kept?.has(6)).toBe(true);
+});
+
+test("keeps the finite positions either side of a gap, so the line ends where the gap starts", () => {
+	// Arrange
+	const hours = [1, 2, 3, 4, Number.NaN, 4, 3, 2, 1, 0];
+
+	// Act
+	const kept = m4Positions([hours], 1);
+
+	// Assert
+	expect(kept?.has(3)).toBe(true);
+	expect(kept?.has(4)).toBe(true);
+	expect(kept?.has(5)).toBe(true);
+});
