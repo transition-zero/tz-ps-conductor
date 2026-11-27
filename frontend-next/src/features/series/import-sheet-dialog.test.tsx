@@ -16,7 +16,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -547,6 +547,7 @@ test("a file over 50 MB is refused before it is read", async () => {
 	const { user, dialog } = await openDialog();
 	const big = csv(["timestep,G1"], "big.csv");
 	Object.defineProperty(big, "size", { value: 50_000_001 });
+	const read = vi.spyOn(big, "text");
 
 	// Act
 	await user.upload(chooser(), big);
@@ -558,6 +559,7 @@ test("a file over 50 MB is refused before it is read", async () => {
 		),
 	).toBeVisible();
 	expect(dialog.getByRole("button", { name: /^Import/ })).toBeDisabled();
+	expect(read).not.toHaveBeenCalled();
 });
 
 test("an earlier version offers no Import a sheet", async () => {
