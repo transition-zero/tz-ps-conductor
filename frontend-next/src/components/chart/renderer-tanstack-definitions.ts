@@ -56,15 +56,14 @@ interface Row {
 
 /** The room left of a plot for the value axis, in pixels. */
 export const VALUE_AXIS_ROOM = 48;
-/**
- * The most a point scale's last label may reach past the plot, in pixels: a longer label
- * is cut with an ellipsis, so the plot is the chart's width less this and the value axis.
- */
-export const POSITION_LABEL_ROOM = 100;
-export const MARGIN = { left: VALUE_AXIS_ROOM, right: 12, top: 24, bottom: 30 };
-// A point scale centres its last label on the plot's edge, so the right margin is
-// measured to fit it.
-const POINT_MARGIN = { left: VALUE_AXIS_ROOM, top: 24, bottom: 30 };
+/** The room right of a plot, in pixels: a point scale's last label ends at the plot's edge. */
+export const POSITION_LABEL_ROOM = 12;
+export const MARGIN = {
+	left: VALUE_AXIS_ROOM,
+	right: POSITION_LABEL_ROOM,
+	top: 24,
+	bottom: 30,
+};
 // shortcut: a bar's value label is taken as this many pixels per character at 11px,
 // to leave room for it on either side; measure the text if a label still overlaps.
 const LABEL_GLYPH_WIDTH = 6.6;
@@ -72,6 +71,8 @@ const LABEL_GAP = 6;
 /** A band scale's padding over time, as a fraction of a step, before, between and after the bands. */
 export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
+// ~160px at 11px
+const MAX_LABEL_EMS = 14.5;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const BAND_OPACITY = 0.17;
@@ -274,24 +275,28 @@ function valueAxis(
 }
 
 function positionAxis(input: PanelInput, padding = TICK_PADDING) {
+	const last = input.labels.length - 1;
 	return {
 		line: false,
 		ticks: {
 			size: 0,
 			padding,
-			format: (position: number) => input.labels[position] ?? "",
+			format: (position: number) => shortLabel(input.labels[position] ?? ""),
 		},
-		tickLabels: { opacity: 1 },
+		tickLabels: {
+			opacity: 1,
+			// A point scale puts its end labels on the plot's edges.
+			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) =>
+				bandwidth || !last
+					? undefined
+					: value === 0
+						? ("start" as const)
+						: value === last
+							? ("end" as const)
+							: undefined,
+		},
 	} as const;
 }
-
-const TICK_FONT_SIZE = 11;
-// The library's inset between the plot's edge and the chart's.
-const OUTER_INSET = 4;
-// A label centred on the plot's end reaches half its width past it, beyond the inset, so
-// it may be this many ems wide.
-const POINT_LABEL_EMS =
-	(2 * (POSITION_LABEL_ROOM - OUTER_INSET)) / TICK_FONT_SIZE;
 
 // Mirrors @tanstack/charts 1.5.0 guide-layout's estimateCharacterWidth, the library's
 // estimate where it cannot measure text, in ems.
@@ -306,32 +311,29 @@ function emWidth(character: string): number {
 	return 0.54;
 }
 
-function cutLabel(label: string): string {
+function shortLabel(label: string) {
 	const characters = [...label];
 	const width = characters.reduce(
 		(sum, character) => sum + emWidth(character),
 		0,
 	);
-	if (width <= POINT_LABEL_EMS) return label;
-	let kept = "";
-	let used = emWidth("…");
-	for (const character of characters) {
-		if (used + emWidth(character) > POINT_LABEL_EMS) break;
-		kept += character;
-		used += emWidth(character);
-	}
-	return `${kept}…`;
-}
-
-function pointAxis(input: PanelInput) {
-	const axis = positionAxis(input);
-	return {
-		...axis,
-		ticks: {
-			...axis.ticks,
-			format: (position: number) => cutLabel(input.labels[position] ?? ""),
-		},
-	} as const;
+	if (width <= MAX_LABEL_EMS) return label;
+	const half = (MAX_LABEL_EMS - emWidth("…")) / 2;
+	const fits = (from: string[]) => {
+		let used = 0;
+		let count = 0;
+		for (const character of from) {
+			if (used + emWidth(character) > half) break;
+			used += emWidth(character);
+			count += 1;
+		}
+		return count;
+	};
+	const head = characters.slice(0, fits(characters)).join("");
+	const tail = characters
+		.slice(characters.length - fits([...characters].reverse()))
+		.join("");
+	return `${head}…${tail}`;
 }
 
 export function columnDefinition(input: PanelInput) {
@@ -639,7 +641,7 @@ export function lineDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: pointAxis(input),
+				axis: positionAxis(input),
 			},
 			y: valueAxis(
 				input,
@@ -650,7 +652,7 @@ export function lineDefinition(input: PanelInput) {
 				]),
 			),
 		},
-		margin: POINT_MARGIN,
+		margin: MARGIN,
 		...interaction(input),
 	});
 }
@@ -678,11 +680,11 @@ export function areaDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: pointAxis(input),
+				axis: positionAxis(input),
 			},
 			y: valueAxis(input),
 		},
-		margin: POINT_MARGIN,
+		margin: MARGIN,
 		...interaction(input),
 	});
 }
@@ -715,11 +717,11 @@ export function stackedAreaDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: pointAxis(input),
+				axis: positionAxis(input),
 			},
 			y: valueAxis(input),
 		},
-		margin: POINT_MARGIN,
+		margin: MARGIN,
 		...interaction(input),
 	});
 }
@@ -754,11 +756,11 @@ export function stackedLineDefinition(input: PanelInput) {
 		scales: {
 			x: {
 				scale: scalePoint<number>().domain(positionsOf(input)),
-				axis: pointAxis(input),
+				axis: positionAxis(input),
 			},
 			y: valueAxis(input, extent),
 		},
-		margin: POINT_MARGIN,
+		margin: MARGIN,
 		...interaction(input),
 	});
 }
@@ -787,6 +789,7 @@ export function pieDefinition(input: PanelInput) {
 						innerRadius: ({ radius }) => radius * 0.55,
 						fill: (slice) => slice.colour,
 						key: "entry",
+						states: DIMMED,
 					}),
 				],
 				scales: { angle: null, radius: null },
@@ -794,7 +797,6 @@ export function pieDefinition(input: PanelInput) {
 		],
 		scales: { x: null, y: null },
 		guides: false,
-		pointer: false,
-		keyboard: false,
+		focusRing: false,
 	});
 }

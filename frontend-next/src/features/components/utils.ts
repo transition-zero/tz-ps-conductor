@@ -47,6 +47,7 @@ import {
 } from "@/features/drafts/draft";
 import {
 	changedSeries,
+	fallbackOf,
 	type SeriesDraft,
 } from "@/features/drafts/series-draft";
 import { shownValue } from "@/features/drafts/utils";
@@ -785,6 +786,27 @@ export function withSeries(held: TypeSeries, added: TypeSeries): TypeSeries {
 		);
 	}
 	return merged;
+}
+
+/** `series` less each series of `type` the draft removes, so the cell shows its value. */
+export function withoutRemoved(
+	series: TypeSeries,
+	draft: SeriesDraft | undefined,
+	type: string,
+): TypeSeries {
+	const gone = changedSeries(draft).filter(
+		(each) => each.type === type && each.removed,
+	);
+	if (gone.length === 0) return series;
+	const kept: Record<string, Record<string, number>> = Object.create(null);
+	for (const attribute of Object.keys(series)) {
+		kept[attribute] = Object.assign(
+			Object.create(null) as Record<string, number>,
+			series[attribute],
+		);
+	}
+	for (const each of gone) delete kept[each.attribute]?.[each.component];
+	return kept;
 }
 
 // `fields` as the contract lists the type's attributes, a family member after its base.
@@ -1640,3 +1662,14 @@ export function notWritten(skipped: readonly SkippedCells[]) {
 export const keptAs = (field: string, value: unknown): KeptEdit<DraftRow> => ({
 	landed: (row) => sameValue(row.body[field] ?? null, value),
 });
+
+/** Whether the cell is an empty one of a field that takes a series, with a static value to start it from. */
+export function canStartSeries(field: FieldDescription, row: DraftRow) {
+	return (
+		field.series_support !== "none" &&
+		!field.is_output &&
+		row.status !== "deleted" &&
+		!(row.status === "created" && requiredEmpty(field, row.body)) &&
+		fallbackOf(field, row.body[field.name]) !== undefined
+	);
+}

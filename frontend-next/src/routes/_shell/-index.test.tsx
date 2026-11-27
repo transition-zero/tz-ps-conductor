@@ -1,3 +1,4 @@
+import { getGetCapabilitiesQueryKey } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
@@ -28,6 +29,7 @@ import {
 	test,
 	vi,
 } from "vitest";
+import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isActivityRead } from "@/test/activity";
 import {
 	act,
@@ -37,7 +39,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 
 const minutesAgo = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
@@ -204,6 +206,116 @@ test("recent runs show the latest first, and a running one settles without more 
 	const settled = requests;
 	await act(() => vi.advanceTimersByTimeAsync(20_000));
 	expect(requests).toBe(settled);
+});
+
+test("while MCP is served, the project list picks up a project saved while Home is open, and a refusal stops the poll", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let projects = [project("gb")];
+	let reads = 0;
+	let refused = false;
+	server.use(
+		getGetCapabilitiesMockHandler(capabilities({ mcp: true })),
+		http.get("*/projects", () => {
+			reads += 1;
+			if (refused) {
+				return HttpResponse.json(
+					{
+						type: "/problems/invalid",
+						title: "invalid",
+						status: 422,
+						detail: "no",
+					},
+					{
+						status: 422,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			}
+			return HttpResponse.json(page(projects));
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await (await section("Projects")).findByRole("link", { name: /^gb/ });
+	const first = reads;
+	projects = [project("gb"), project("fr")];
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+
+	// Assert
+	expect(
+		await (await section("Projects")).findByRole("link", { name: /^fr/ }),
+	).toBeVisible();
+	expect(reads).toBeGreaterThan(first);
+	refused = true;
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	const stopped = reads;
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+	expect(reads).toBe(stopped);
+});
+
+test("while MCP is not served, Home does not poll the project list", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let reads = 0;
+	server.use(
+		http.get("*/projects", () => {
+			reads += 1;
+			return HttpResponse.json(page([project("gb")]));
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await (await section("Projects")).findByRole("link", { name: /^gb/ });
+	const first = reads;
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+
+	// Assert
+	expect(reads).toBe(first);
+});
+
+test("while MCP is served, a failed read of the capabilities stops the project list poll", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let reads = 0;
+	let unavailable = false;
+	server.use(
+		http.get("*/capabilities", () =>
+			unavailable
+				? HttpResponse.json(
+						{
+							type: "/problems/unavailable",
+							title: "unavailable",
+							status: 503,
+							detail: "busy",
+						},
+						{
+							status: 503,
+							headers: { "content-type": "application/problem+json" },
+						},
+					)
+				: HttpResponse.json(capabilities({ mcp: true })),
+		),
+		http.get("*/projects", () => {
+			reads += 1;
+			return HttpResponse.json(page([project("gb")]));
+		}),
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
+	await (await section("Projects")).findByRole("link", { name: /^gb/ });
+	unavailable = true;
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({ queryKey: getGetCapabilitiesQueryKey() }),
+	);
+	const stopped = reads;
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+
+	// Assert
+	expect(reads).toBe(stopped);
 });
 
 test("a power flow that partly converged says so on its card, and a clean success does not", async () => {

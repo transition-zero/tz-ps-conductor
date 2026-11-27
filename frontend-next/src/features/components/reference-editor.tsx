@@ -3,6 +3,7 @@ import { useQueries } from "@tanstack/react-query";
 import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type RefObject,
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useRef,
@@ -13,6 +14,7 @@ import {
 	editorPortalClass,
 	enterMove,
 } from "@/components/data-grid";
+import { PopupContainer } from "@/components/popup-container";
 import { useEditScope } from "@/features/components/use-edit-scope";
 import {
 	keptAs,
@@ -50,6 +52,7 @@ export function ReferenceEditor({
 }: DataGridEditorProps<DraftRow>) {
 	const { t, i18n } = useLingui();
 	const { project, name, framework, tokens, fields, edit } = useEditScope();
+	const container = useContext(PopupContainer);
 	const field = fields.find((each) => each.name === colId);
 	const targets = referenceTargets(field?.references ?? null, tokens);
 	const catalogue = field?.references?.also_catalogue === true;
@@ -236,6 +239,7 @@ export function ReferenceEditor({
 					className="h-8 w-full"
 				/>
 				<ComboboxContent
+					container={container}
 					className={cn(editorPortalClass, hidden && "invisible")}
 				>
 					{failed.length > 0 && (

@@ -13,12 +13,16 @@ import { Undo2Icon } from "@/ui/icons";
 import { Kbd } from "@/ui/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
+// `shortcut` is false for a second copy, such as Full view's, while the header's copy
+// stays mounted beneath it and owns ⌘Z.
 export function DraftHeaderControls({
 	project,
 	name,
+	shortcut = true,
 }: {
 	project: string;
 	name: string;
+	shortcut?: boolean;
 }) {
 	const { t } = useLingui();
 	const count = changeCount(useDraftRecord(project, name));
@@ -29,7 +33,7 @@ export function DraftHeaderControls({
 		() => useDraftUndo.getState().undo(project, name),
 		[project, name],
 	);
-	useUndoShortcut(undo, canUndo);
+	useUndoShortcut(undo, shortcut && canUndo);
 	return (
 		<>
 			{count > 0 && !stale && (
@@ -53,9 +57,11 @@ function UndoButton({ onUndo }: { onUndo: () => void }) {
 		const button = ref.current;
 		return () => {
 			if (button === null || button !== document.activeElement) return;
-			// The chip is absent while the version cannot be read.
+			// The chip is absent while the version cannot be read. Full view draws its own.
 			const next =
-				document.getElementById(VERSION_CHIP_ID) ??
+				(
+					button.closest("[role=dialog]") ?? document
+				).querySelector<HTMLElement>(`#${VERSION_CHIP_ID}`) ??
 				[...(button.parentElement?.querySelectorAll("button") ?? [])].find(
 					(each) => each !== button && !each.disabled,
 				);

@@ -87,6 +87,20 @@ export function matchAxis(
 	return kept.digest === target.digest ? "same" : "changed";
 }
 
+// A fingerprint with no digest cannot be checked further, but a length or an end that
+// differs still shows another axis.
+export function axisCompatible(
+	kept: AxisFingerprint,
+	target: AxisFingerprint,
+): boolean {
+	return (
+		matchAxis(kept, target) !== "changed" &&
+		kept.count === target.count &&
+		kept.first === target.first &&
+		kept.last === target.last
+	);
+}
+
 export interface SeriesDraft {
 	baseVersion: string;
 	baseAxis?: AxisFingerprint;

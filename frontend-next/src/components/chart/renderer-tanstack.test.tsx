@@ -6,8 +6,12 @@ import {
 	type ChartPanelProps,
 	type ChartType,
 } from "@/components/chart";
-import { CANVAS_BARS } from "@/components/chart/renderer-tanstack-definitions";
-import { renderWithQuery as render, screen } from "@/test/render";
+import {
+	CANVAS_BARS,
+	MARGIN,
+} from "@/components/chart/renderer-tanstack-definitions";
+import { stubPlotRect } from "@/components/chart/testing";
+import { fireEvent, renderWithQuery as render, screen } from "@/test/render";
 
 const HOURS = {
 	kind: "time",
@@ -242,6 +246,52 @@ test("a line chart draws one line per entry with a dot at each point", () => {
 	expect(tickTexts(container)).toEqual(expect.arrayContaining(["6k"]));
 });
 
+test("a line chart over long names shortens them and keeps its end labels inside the plot", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "line",
+		positions: {
+			kind: "groups",
+			names: [
+				"expandable_generation:wind_offshore:500_16",
+				"CALAPAN:southern_mindoro",
+				"gemini_wind_power_project",
+			],
+		},
+	});
+
+	// Assert
+	const labels = [...plot(container).querySelectorAll("text")];
+	const first = labels.find((text) => text.textContent?.startsWith("expand"));
+	const last = labels.find((text) => text.textContent?.startsWith("gemini"));
+	expect(first?.textContent).toBe("expandable_g…fshore:500_16");
+	expect(first?.getAttribute("text-anchor")).toBe("start");
+	expect(last?.getAttribute("text-anchor")).toBe("end");
+});
+
+test("a column chart over long names keeps its end labels centred", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		positions: {
+			kind: "groups",
+			names: [
+				"expandable_generation:wind_offshore:500_16",
+				"CALAPAN:southern_mindoro",
+				"gemini_wind_power_project",
+			],
+		},
+	});
+
+	// Assert
+	const labels = [...plot(container).querySelectorAll("text")];
+	const first = labels.find((text) => text.textContent?.startsWith("expand"));
+	const last = labels.find((text) => text.textContent?.startsWith("gemini"));
+	expect(first?.textContent).toBe("expandable_g…fshore:500_16");
+	expect(first?.getAttribute("text-anchor")).toBe("middle");
+	expect(last?.getAttribute("text-anchor")).toBe("middle");
+});
+
 test("a line chart over more than 48 points draws no dots", () => {
 	// Arrange
 	const snapshots = Array.from({ length: 49 }, (_, index) => ({
@@ -376,6 +426,32 @@ test("a pie draws one slice per entry and prints the total and unit in its centr
 	expect(pathsOf(container, GAS.colour)).toHaveLength(1);
 	expect(screen.getByText("1.2M")).toBeVisible();
 	expect(screen.getByText("MWh")).toBeVisible();
+});
+
+test("a pointer over a pie's slice dims the others and reads out its value and share", () => {
+	// Arrange
+	stubPlotRect(600, 280);
+	const { container } = renderPanel({
+		type: "pie",
+		entries: [
+			{ ...WIND, values: [400_000, 300_000, 200_000] },
+			{ ...GAS, values: [100_000, 100_000, 100_000] },
+		],
+		unit: "MWh",
+	});
+
+	// Act: Wind takes the first three quarters clockwise from twelve o'clock.
+	fireEvent.pointerMove(plot(container), { clientX: 400, clientY: 140 });
+
+	// Assert
+	const readout = screen.getByRole("status");
+	expect(readout).toHaveTextContent("Wind");
+	expect(readout).toHaveTextContent("900,000");
+	expect(readout).toHaveTextContent("75%");
+	const opacity = (colour: string) =>
+		Number(pathsOf(container, colour)[0]?.getAttribute("fill-opacity") ?? 1);
+	expect(opacity(WIND.colour)).toBe(1);
+	expect(opacity(GAS.colour)).toBeLessThan(1);
 });
 
 test("ticks print thousands as k and millions as M", () => {
@@ -575,7 +651,7 @@ test("a stacked line over a year of hours draws", () => {
 });
 
 test.each(["line", "area", "stacked-area", "stacked-line"])(
-	"a %s chart leaves room after its last label",
+	"a %s chart keeps its last label inside the panel",
 	(type) => {
 		// Act
 		const { container } = renderPanel({
@@ -594,7 +670,10 @@ test.each(["line", "area", "stacked-area", "stacked-line"])(
 		const last = [...plot(container).querySelectorAll("text")].find(
 			(text) => text.textContent === "1 Jan 2013, 23:00",
 		);
-		expect(Number(last?.getAttribute("x"))).toBeLessThan(600 - 12 - 20);
+		expect(last?.getAttribute("text-anchor")).toBe("end");
+		expect(Number(last?.getAttribute("x"))).toBeLessThanOrEqual(
+			600 - MARGIN.right,
+		);
 	},
 );
 

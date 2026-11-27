@@ -1,9 +1,20 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
-import { expect, test } from "vitest";
+import { HttpResponse, http } from "msw";
+import { afterEach, expect, test, vi } from "vitest";
+import { RUN_POLL_MS } from "#/features/runs/run-status";
 import { gridTestId } from "#/lib/data-grid/testing";
 import { failTheListing, tree } from "#/test/explorer";
-import { project, projectPage } from "#/test/fixtures";
 import {
+	capabilities,
+	networkPage,
+	project,
+	projectPage,
+} from "#/test/fixtures";
+import { problemResponse } from "#/test/problem";
+import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -11,6 +22,10 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 test("the projects grid lists every project, most recently updated first", async () => {
 	// Arrange
@@ -175,6 +190,63 @@ test("a warehouse with no projects shows the empty state", async () => {
 		}),
 	).toBeInTheDocument();
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+});
+
+test("while MCP is served, the project list picks up a project saved while the page is open, and a refusal stops the poll", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let projects = [project("Iberia 2035")];
+	let reads = 0;
+	let refused = false;
+	server.use(
+		getGetCapabilitiesMockHandler(capabilities("kept", { mcp: true })),
+		getListNetworksMockHandler(networkPage([])),
+		http.get("*/projects", () => {
+			reads += 1;
+			if (refused) return problemResponse(422, "invalid", "no");
+			return HttpResponse.json(projectPage(projects));
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	expect(
+		await tree().findByRole("link", { name: "Iberia 2035" }),
+	).toBeVisible();
+	const first = reads;
+	projects = [project("Iberia 2035"), project("Sandbox")];
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+
+	// Assert
+	expect(await tree().findByRole("link", { name: "Sandbox" })).toBeVisible();
+	expect(reads).toBeGreaterThan(first);
+	refused = true;
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	const stopped = reads;
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+	expect(reads).toBe(stopped);
+});
+
+test("while MCP is not served, the project list is not polled", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let reads = 0;
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		http.get("*/projects", () => {
+			reads += 1;
+			return HttpResponse.json(projectPage([project("Iberia 2035")]));
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/projects" });
+	await tree().findByRole("link", { name: "Iberia 2035" });
+	const first = reads;
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+
+	// Assert
+	expect(reads).toBe(first);
 });
 
 function restoreTheListing() {
