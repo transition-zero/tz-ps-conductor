@@ -130,6 +130,8 @@ export function ActivityTray() {
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
+				// A long list scrolls under the button; it does not slide up over the top bar.
+				collisionAvoidance={{ side: "none" }}
 				aria-label={t`Activity`}
 				className="w-105 gap-0 p-0"
 			>
