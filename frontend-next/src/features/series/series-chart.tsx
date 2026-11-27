@@ -1,5 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+	useContext,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useStore } from "zustand";
 import {
 	Chart,
@@ -75,13 +82,15 @@ export function SeriesChart({
 	const timeWindow = useStore(store, (state) => state.window);
 	const box = useRef<HTMLDivElement>(null);
 	const [measured, setMeasured] = useState<number>();
-	useEffect(() => {
+	// Measured before the chart first draws, and as laid out: getBoundingClientRect takes
+	// in a transform, such as a dialog's zoom-in, which ends with no resize to correct it.
+	useLayoutEffect(() => {
 		const element = box.current;
 		if (width !== undefined || !element) return;
-		const measure = () =>
-			setMeasured(element.getBoundingClientRect().width || undefined);
-		measure();
-		const observer = new ResizeObserver(measure);
+		setMeasured(element.clientWidth);
+		const observer = new ResizeObserver(([entry]) => {
+			if (entry) setMeasured(entry.contentRect.width);
+		});
 		observer.observe(element);
 		return () => observer.disconnect();
 	}, [width]);
@@ -94,7 +103,9 @@ export function SeriesChart({
 		1,
 		Math.floor(
 			BUDGET_SHARE *
-				((width ?? measured ?? WIDTH) - VALUE_AXIS_ROOM - POSITION_LABEL_ROOM),
+				((width ?? (measured || WIDTH)) -
+					VALUE_AXIS_ROOM -
+					POSITION_LABEL_ROOM),
 		),
 	);
 	const lines = useMemo(
@@ -242,20 +253,23 @@ export function SeriesChart({
 
 	return (
 		<div ref={box} data-slot="series-chart" className="min-w-0">
-			<ChartStoreContext value={store}>
-				<Chart
-					type="line"
-					title={title}
-					entries={entries}
-					positions={positions}
-					period={labels}
-					silhouette={silhouette}
-					unit={unit}
-					width={width}
-					height={height}
-					onWindowChange={onWindowChange}
-				/>
-			</ChartStoreContext>
+			{(width !== undefined || measured !== undefined) && (
+				<ChartStoreContext value={store}>
+					<Chart
+						type="line"
+						title={title}
+						entries={entries}
+						positions={positions}
+						period={labels}
+						silhouette={silhouette}
+						unit={unit}
+						width={width}
+						height={height}
+						onWindowChange={onWindowChange}
+						zeroRows
+					/>
+				</ChartStoreContext>
+			)}
 		</div>
 	);
 }

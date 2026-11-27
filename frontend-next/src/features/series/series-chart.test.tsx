@@ -1,5 +1,5 @@
 import axe from "axe-core";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import {
 	ChartStoreContext,
 	type ChartWindow,
@@ -185,36 +185,99 @@ test("a card one pixel too narrow for a bucket a day, with its safety margin, dr
 	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(53);
 });
 
-test("a chart given no width buckets for the width its card measures", () => {
-	// Arrange
-	const resize = captureResizeObservers();
-	const measure = Element.prototype.getBoundingClientRect;
+// The card's own width, and the width a transform such as a dialog's zoom-in scales it
+// to on screen.
+function stubCard(width: number, onScreen = width) {
 	stubPlotRect(600, 280);
 	const plotted = Element.prototype.getBoundingClientRect;
 	Element.prototype.getBoundingClientRect = function (this: Element) {
 		return this.matches('[data-slot="series-chart"]')
-			? new DOMRect(0, 0, 300, 400)
+			? new DOMRect(0, 0, onScreen, 400)
 			: plotted.call(this);
 	};
-	try {
-		render(
-			<SeriesChart
-				title="p_max_pu of Z1_1 wind"
-				unit="p.u."
-				labels={YEAR}
-				series={[{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }]}
-				height={280}
-			/>,
-		);
+	Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+		configurable: true,
+		get(this: HTMLElement) {
+			return this.matches('[data-slot="series-chart"]') ? width : 0;
+		},
+	});
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = plotted;
+		Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+	});
+}
 
-		// Act
-		act(() => resize());
+const unsized = (
+	<SeriesChart
+		title="p_max_pu of Z1_1 wind"
+		unit="p.u."
+		labels={YEAR}
+		series={[{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }]}
+		height={280}
+	/>
+);
 
-		// Assert
-		expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(53);
-	} finally {
-		Element.prototype.getBoundingClientRect = measure;
-	}
+test("a chart given no width draws its first frame for the width its card measures", () => {
+	// Arrange
+	stubCard(300);
+	const drawn: number[] = [];
+	const line = `path[stroke="${DRAFT}"]:not([stroke-dasharray])`;
+	const note = (records: MutationRecord[]) => {
+		for (const record of records) {
+			if (record.type === "attributes" && record.target instanceof Element) {
+				if (record.target.matches(line))
+					drawn.push(
+						(record.oldValue?.match(/-?\d+(\.\d+)?/g) ?? []).length / 2,
+					);
+				continue;
+			}
+			for (const node of record.addedNodes)
+				if (node instanceof Element)
+					for (const path of node.querySelectorAll(line))
+						drawn.push(pointsIn(path));
+		}
+	};
+	const observer = new MutationObserver(note);
+	observer.observe(document.body, {
+		childList: true,
+		subtree: true,
+		attributeFilter: ["d"],
+		attributeOldValue: true,
+	});
+
+	// Act
+	render(unsized);
+	note(observer.takeRecords());
+	observer.disconnect();
+
+	// Assert
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(53);
+	expect(drawn).not.toContain(365);
+});
+
+test("a chart given no width, mounted under a transform that scales it down, buckets for the card's own width", () => {
+	// Arrange
+	stubCard(540, 513);
+
+	// Act
+	render(unsized);
+
+	// Assert
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(365);
+});
+
+test("a chart given no width buckets again for the width its card is resized to", () => {
+	// Arrange
+	stubCard(600);
+	const resize = captureResizeObservers();
+	render(unsized);
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(365);
+
+	// Act
+	act(() => resize([{ contentRect: { width: 300 } } as ResizeObserverEntry]));
+
+	// Assert
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(53);
 });
 
 test("labels that would fill the plot exactly are bucketed with a safety margin", () => {
@@ -453,6 +516,58 @@ test("the readout gives the edited and the saved value at an edited hour", async
 
 	// Assert
 	expect(readout()).toEqual(["Edited0.9p.u.", "Saved0.5p.u."]);
+});
+
+test("the readout names a series at zero, not folding it into a count", async () => {
+	// Arrange
+	renderSeries({
+		series: [{ label: "Z1_1 wind", saved: WEEK.map(() => 0) }],
+	});
+
+	// Act
+	await hoverPosition(1);
+
+	// Assert
+	expect(readout()).toEqual(["Z1_1 wind0p.u."]);
+	expect(screen.getByRole("status")).not.toHaveTextContent("more at 0");
+});
+
+test("the readout names the saved value at zero under an edit from zero", async () => {
+	// Arrange
+	renderSeries({
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: WEEK.map(() => 0),
+				draft: { cells: { "1": "0.2" } },
+			},
+		],
+	});
+
+	// Act
+	await hoverPosition(1);
+
+	// Assert
+	expect(readout()).toEqual(["Edited0.2p.u.", "Saved0p.u."]);
+});
+
+test("the readout names the edited value at zero under an edit to zero", async () => {
+	// Arrange
+	renderSeries({
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: WEEK.map(() => 0.4),
+				draft: { cells: { "1": "0" } },
+			},
+		],
+	});
+
+	// Act
+	await hoverPosition(1);
+
+	// Assert
+	expect(readout()).toEqual(["Saved0.4p.u.", "Edited0p.u."]);
 });
 
 test("the readout gives only the draft value at the hour beside an edited stretch", async () => {
@@ -790,4 +905,114 @@ test("axe finds nothing on an edited series", async () => {
 
 	// Assert
 	expect(results.violations).toEqual([]);
+});
+
+test("a new draft over the same saved values redraws its edits", () => {
+	// Arrange
+	const saved = WEEK.map(() => 0.5);
+	const chart = (cells: Record<string, string>) => (
+		<SeriesChart
+			title="p_max_pu of Z1_1 wind"
+			unit="p.u."
+			labels={WEEK}
+			series={[{ label: "Z1_1 wind", saved, draft: { cells } }]}
+			width={600}
+			height={280}
+		/>
+	);
+	const { rerender } = renderSeries();
+	rerender(chart({ "100": "0.2" }));
+	const before = pointsIn(solidLinesOf(EDITED)[0]);
+
+	// Act
+	rerender(chart({ "100": "0.2", "101": "0.2", "102": "0.2" }));
+
+	// Assert
+	expect(pointsIn(solidLinesOf(EDITED)[0])).toBeGreaterThan(before);
+});
+
+test("the same saved values over a longer axis draw to its end", () => {
+	// Arrange
+	const saved = WEEK.map(() => 0.5);
+	const { rerender } = renderSeries({
+		labels: WEEK.slice(0, 24),
+		series: [{ label: "Z1_1 wind", saved }],
+	});
+
+	// Act
+	rerender(
+		<SeriesChart
+			title="p_max_pu of Z1_1 wind"
+			unit="p.u."
+			labels={WEEK}
+			series={[{ label: "Z1_1 wind", saved }]}
+			width={600}
+			height={280}
+		/>,
+	);
+
+	// Assert
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(168);
+});
+
+test("a year with one hour that is not a number still draws that day's mean and band", () => {
+	// Act
+	renderSeries({
+		labels: YEAR,
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: YEAR.map((_, hour) => (hour === 1000 ? Number.NaN : hour % 24)),
+			},
+		],
+	});
+
+	// Assert
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(365);
+	expect(pointsIn(bandOf(DRAFT))).toBe(2 * 365);
+});
+
+test("a saved hour that is not a number, under a draft that leaves it, draws no amber", () => {
+	// Act
+	renderSeries({
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: WEEK.map((_, hour) => (hour === 50 ? Number.NaN : 0.5)),
+				draft: { cells: {} },
+			},
+		],
+	});
+
+	// Assert
+	expect(solidLinesOf(EDITED)).toEqual([]);
+	expect(legend()).not.toContain("Edited");
+});
+
+test("a store zoomed over labels that are not dates buckets inside the window", async () => {
+	// Arrange
+	const labels = Array.from({ length: 5000 }, (_, index) => `t${index}`);
+	const store = createChartStore();
+	store.getState().zoom({ offset: 3000, length: 1000 });
+	stubPlotRect(300, 280);
+	const onHover = vi.fn<(timestep: number | null) => void>();
+	render(
+		<ChartStoreContext value={store}>
+			<SeriesChart
+				title="p_max_pu of Z1_1 wind"
+				unit="p.u."
+				labels={labels}
+				series={[{ label: "Z1_1 wind", saved: labels.map(() => 0.5) }]}
+				width={300}
+				height={280}
+				onHover={onHover}
+			/>
+		</ChartStoreContext>,
+	);
+
+	// Act
+	await hoverPosition(0);
+
+	// Assert
+	expect(onHover).toHaveBeenLastCalledWith(3000);
 });

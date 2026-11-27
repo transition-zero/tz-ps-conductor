@@ -974,6 +974,47 @@ test("a pointer over a gap hovers the gap, and the readout leaves the missing va
 	);
 });
 
+test("a pointer over a line denser than its plot lands on a position the line kept, so its dot shows", () => {
+	// Arrange
+	const count = 2000;
+	let rect: PlotRect | undefined;
+	renderLine({
+		entries: [
+			{
+				...SAVED,
+				values: Array.from({ length: count }, (_, hour) => Math.sin(hour)),
+			},
+		],
+		positions: {
+			kind: "time",
+			snapshots: Array.from({ length: count }, (_, index) => ({
+				index,
+				label: new Date(Date.UTC(2011, 0, 1) + index * 3_600_000)
+					.toISOString()
+					.slice(0, 16)
+					.replace("T", " "),
+			})),
+		},
+		onPlot: (next) => {
+			rect = next;
+		},
+	});
+	const dotShown = () =>
+		document.querySelectorAll("svg[aria-hidden] circle").length > 0;
+
+	// Act
+	const shown = Array.from({ length: 20 }, (_, step) => {
+		fireEvent.pointerMove(plot(), {
+			clientX: (rect?.x ?? 0) + ((rect?.width ?? 0) * (step + 0.5)) / 20,
+			clientY: 120,
+		});
+		return dotShown();
+	});
+
+	// Assert
+	expect(shown.filter(Boolean).length).toBe(20);
+});
+
 test("readout values stand in for an entry's values and its part below zero", async () => {
 	// Arrange
 	const user = userEvent.setup();
