@@ -246,11 +246,11 @@ export function ProjectCrumb({
 					// A narrow bar keeps only the folder icon.
 					<span title={project} className="flex min-w-0 items-center gap-1.5">
 						<FolderOpenIcon
-							className="hidden size-4 shrink-0 @max-2xl:block"
+							className="hidden size-4 shrink-0 @max-xl:block"
 							strokeWidth={1.75}
 						/>
-						<span className="truncate @max-2xl:hidden">{project}</span>
-						<ChevronDownIcon className="size-4 shrink-0 @max-2xl:hidden" />
+						<span className="truncate @max-xl:hidden">{project}</span>
+						<ChevronDownIcon className="size-4 shrink-0 @max-xl:hidden" />
 					</span>
 				}
 				search={t`Search projects`}
