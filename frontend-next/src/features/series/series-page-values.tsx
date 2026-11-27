@@ -1129,11 +1129,12 @@ function SeriesPageTimestepCell({
 	}, [eGridCell, current, wide, described]);
 	if (data === undefined) return null;
 	if (!wide || bucket === null) return <span>{value}</span>;
+	const last = bucket.last;
 	return (
 		<>
 			<span>{value}</span>
 			<span id={described} hidden>
-				{t`The chart readout covers ${value} to ${bucket.last}`}
+				{t`The chart readout covers ${value} to ${last}`}
 			</span>
 		</>
 	);

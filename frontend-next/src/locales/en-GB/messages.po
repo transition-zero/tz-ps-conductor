@@ -7536,10 +7536,9 @@ msgstr "The cells shown changed before the clipboard was read. Paste again."
 msgid "The change to {shown} was not applied."
 msgstr "The change to {shown} was not applied."
 
-#. placeholder {0}: bucket.last
 #: src/features/series/series-page-values.tsx
-msgid "The chart readout covers {value} to {0}"
-msgstr "The chart readout covers {value} to {0}"
+msgid "The chart readout covers {value} to {last}"
+msgstr "The chart readout covers {value} to {last}"
 
 #: src/features/history/compare-versions.tsx
 msgid "The comparison could not be read."
