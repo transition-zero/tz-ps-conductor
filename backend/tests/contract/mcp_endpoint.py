@@ -175,6 +175,33 @@ def test_serving_mcp_reads_its_folder_from_the_config(
     assert seen[-1] == McpSettings(import_folder=root / IMPORT_FOLDER_NAME)
 
 
+def test_serving_mcp_creates_the_default_import_folder_but_not_a_configured_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    named = tmp_path / "inbox"
+    monkeypatch.setattr(_APP_MODULE, "build_mcp_app", _stop)
+
+    def serve(document: dict[str, object]) -> None:
+        monkeypatch.setenv(ENV_VAR, json.dumps(document))
+        clear_dependencies()
+        with pytest.raises(RuntimeError, match="stop"):
+            build_app(serves_mcp=True)
+
+    # Act
+    serve({"storage": {"root_path": str(root)}, "mcp": {"import_folder": str(named)}})
+    serve({"storage": {"root_path": str(root)}})
+
+    # Assert
+    assert not named.exists()
+    assert (root / IMPORT_FOLDER_NAME).is_dir()
+
+
+def _stop(settings: McpSettings) -> None:
+    raise RuntimeError("stop")
+
+
 @pytest.mark.parametrize("folder", ["imports", "imports/inbox", "."])
 def test_an_import_folder_that_overlaps_the_staged_uploads_is_refused(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, folder: str

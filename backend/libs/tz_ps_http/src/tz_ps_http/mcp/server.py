@@ -501,13 +501,13 @@ _Tool = TypeVar("_Tool", bound=Callable[..., Any])
 
 
 def _build_framework_choice(frameworks: type[StrEnum]) -> Callable[[_Tool], _Tool]:
-    def apply(tool: _Tool) -> _Tool:
+    def set_framework_annotation(tool: _Tool) -> _Tool:
         # The module's string annotations resolve against its globals, where an enum
         # built for each server cannot be named.
         tool.__annotations__["framework"] = frameworks
         return tool
 
-    return apply
+    return set_framework_annotation
 
 
 def _build_version_note(ctx: Context) -> str:

@@ -165,7 +165,10 @@ what to do next.
 
 A tool reads a file, a network file or a timestep CSV, only from the import folder. The
 folder is `mcp.import_folder`, or the storage root's `mcp-imports` folder when that is
-unset. A relative path is read from the folder. A path that resolves outside it, through
+unset. A server that serves MCP creates the default folder at start-up if it is missing,
+so a user can drop files there at once. It never creates a configured folder, so a
+mistyped path leaves the tools finding no file rather than an empty folder that looks
+right. A relative path is read from the folder. A path that resolves outside it, through
 `..` or a link, is refused before a byte is read.
 
 The folder may not be, hold or sit inside the storage root's `imports` folder, where the
