@@ -282,6 +282,32 @@ test("a field held as a time series shows a Time series badge in place of its st
 	expect(panel.queryByDisplayValue("380")).toBeNull();
 });
 
+test("a series removal in a draft resting on another version does not hide the series the network holds", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v2",
+			series: { buses: { v_nom: { North: 8760 } } },
+		}),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v1",
+		entries: [],
+		series: {},
+		seriesRemoved: { buses: { v_nom: { North: true } } },
+	});
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(
+		(await panel.findByText("Nominal voltage")).closest("div")?.parentElement,
+	).toHaveTextContent("Time series");
+});
+
 test("a field only the draft holds as a series shows a Time series badge in place of its static value", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {

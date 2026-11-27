@@ -27,7 +27,7 @@ import {
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import { seriesPart } from "@/features/drafts/record";
-import { seriesAt } from "@/features/drafts/series-draft";
+import { seriesAt, seriesPartAt } from "@/features/drafts/series-draft";
 import { readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -132,13 +132,16 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		target.name,
 		target.pinned === undefined,
 	);
+	// The draft's series count only on the version shown.
+	const part = seriesPartAt(
+		seriesPart(record),
+		series.data?.version_id ?? "",
+		undefined,
+	);
 	const held = useMemo(
 		() =>
-			withSeries(
-				saved,
-				draftOnlySeries(saved, seriesPart(record), target.type, undefined),
-			),
-		[saved, record, target.type],
+			withSeries(saved, draftOnlySeries(saved, part, target.type, undefined)),
+		[saved, part, target.type],
 	);
 	const draft = useDraft(
 		target.project,
@@ -324,7 +327,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			upToDate &&
 			row.status !== "created" &&
 			row.status !== "deleted";
-		const removedBy = seriesPart(record)?.removed;
+		const removedBy = part?.removed;
 		const removed = new Set(
 			fields
 				.map((field) => field.name)
