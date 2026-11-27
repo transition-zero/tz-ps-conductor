@@ -799,12 +799,13 @@ function planSeries(
 		if (body === undefined) {
 			return { ...item, outcome: "dropped", dropped: "component-gone" };
 		}
-		if (removed) {
-			return isSet(body, item.key.attribute)
-				? { ...item, outcome: "dropped", dropped: "scalar-at-target" }
-				: { ...item, outcome: "carried", changed: "same" };
+		if (removed && isSet(body, item.key.attribute)) {
+			return { ...item, outcome: "dropped", dropped: "scalar-at-target" };
 		}
-		const changed = atVersion.series?.changed.get(seriesId(item.key));
+		const changed =
+			atVersion.series?.axis === "same"
+				? atVersion.series.changed.get(seriesId(item.key))
+				: undefined;
 		return changed === false
 			? { ...item, outcome: "carried", changed: "same" }
 			: {
