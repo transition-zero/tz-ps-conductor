@@ -4,7 +4,11 @@ import type {
 	FieldDescription,
 	NetworkSeries,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkSeriesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -18,7 +22,7 @@ import {
 	updateSeries,
 } from "@/features/drafts/store";
 import { loadSeries } from "@/features/series/load-series";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import {
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
@@ -585,6 +589,98 @@ test("a duplicate with no time axis to run its series along cannot be added yet,
 			"The network's time axis is needed to copy the series, and is not available.",
 		),
 	).toBeVisible();
+});
+
+// The network as `arrange` answers it, with its read at a version held until `answer`
+// or failing until `recover`.
+function axisRead(atVersion: "held" | "fails") {
+	let failing = atVersion === "fails";
+	let answer: () => void = () => undefined;
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			if (asked !== null && atVersion === "held") await answered;
+			if (asked !== null && failing)
+				throw HttpResponse.json(
+					{
+						type: "/problems/timeout",
+						title: "Timeout",
+						status: 504,
+						detail: "The network did not answer in time.",
+					},
+					{
+						status: 504,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: asked ?? "v7",
+				status: "not_run",
+				timesteps: LABELS,
+				component_counts: COUNTS,
+				derived_values: [],
+				results_run_id: null,
+				constraints: [],
+			});
+		}),
+	);
+	return { answer, recover: () => (failing = false) };
+}
+
+test("a duplicate waits while the time axis is read, and says it is reading it rather than that it is not available", async () => {
+	// Arrange
+	const read = axisRead("held");
+	const user = await open();
+
+	// Act
+	const duplicate = await openDuplicate(user);
+
+	// Assert
+	expect(duplicate.getByText("Reading the time axis…")).toBeVisible();
+	expect(duplicate.queryByText(/is not available/)).toBeNull();
+	expect(
+		duplicate.getByRole("button", { name: "Add to draft" }),
+	).toBeDisabled();
+
+	// Act
+	read.answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			duplicate.getByRole("button", { name: "Add to draft" }),
+		).toBeEnabled(),
+	);
+	expect(duplicate.queryByText("Reading the time axis…")).toBeNull();
+});
+
+test("a duplicate whose time axis cannot be read says it is not available, and Retry reads it", async () => {
+	// Arrange
+	const read = axisRead("fails");
+	const user = await open();
+	const duplicate = await openDuplicate(user);
+
+	// Act
+	const alert = await duplicate.findByRole("alert");
+	read.recover();
+	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+
+	// Assert
+	expect(alert).toHaveTextContent(
+		"The network's time axis is needed to copy the series, and is not available.",
+	);
+	expect(alert).toHaveTextContent("The network did not answer in time.");
+	await waitFor(() =>
+		expect(
+			duplicate.getByRole("button", { name: "Add to draft" }),
+		).toBeEnabled(),
+	);
 });
 
 test("a series the server does not hold, which the draft never edited, is not copied as a constant", async () => {

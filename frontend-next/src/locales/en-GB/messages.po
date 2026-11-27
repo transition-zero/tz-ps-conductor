@@ -6263,6 +6263,10 @@ msgstr "Reading the file."
 msgid "Reading the series…"
 msgstr "Reading the series…"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "Reading the time axis…"
+msgstr "Reading the time axis…"
+
 #: src/features/components/use-delete-components.ts
 msgid "Reading what refers to {label}…"
 msgstr "Reading what refers to {label}…"

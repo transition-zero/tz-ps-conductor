@@ -1700,6 +1700,9 @@ export function ComponentsPageCard({
 							headingId={panelHeading}
 							editing={panelScope}
 							seriesAxis={axis?.length ? axis : undefined}
+							axisReading={statisticSource === undefined && !atRows.isError}
+							axisError={axisError}
+							onAxisRetry={() => void atRows.refetch()}
 							onOpenSeries={(row, field) =>
 								requestPanel({
 									series: { row, field },

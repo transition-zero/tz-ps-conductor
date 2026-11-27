@@ -68,6 +68,9 @@ export interface ComponentPanelProps {
 	editing?: EditScope;
 	// The time axis a series loaded here runs along; undefined where none can be.
 	seriesAxis?: readonly string[];
+	axisReading?: boolean;
+	axisError?: unknown;
+	onAxisRetry?: () => void;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
 	// False while `editing` is held from before a refresh; Add and Apply wait for it.
 	writable?: boolean;

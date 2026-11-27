@@ -59,6 +59,7 @@ import { readDraftRecord } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
 import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
+import { SeriesPanelFailed } from "@/features/series/series-panel";
 import { useSourceSeries } from "@/features/series/use-source-series";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -147,6 +148,9 @@ export function FormPanel({
 	onDone,
 	onCancel,
 	seriesAxis,
+	axisReading = false,
+	axisError,
+	onAxisRetry,
 	onOpenSeries,
 	typeName,
 }: ComponentPanelProps & {
@@ -1133,11 +1137,22 @@ export function FormPanel({
 				/>
 				<ScrollArea className="min-h-0 flex-1">
 					<fieldset disabled={submitting} className="flex flex-col">
-						{waitingOnAxis && (
-							<p role="status" className="px-4 pt-3 text-muted-foreground">
-								{t`The network's time axis is needed to copy the series, and is not available.`}
-							</p>
-						)}
+						{waitingOnAxis &&
+							(axisError !== undefined ? (
+								<div className="px-4 pt-3">
+									<SeriesPanelFailed
+										title={t`The network's time axis is needed to copy the series, and is not available.`}
+										error={axisError}
+										onRetry={() => onAxisRetry?.()}
+									/>
+								</div>
+							) : (
+								<p role="status" className="px-4 pt-3 text-muted-foreground">
+									{axisReading
+										? t`Reading the time axis…`
+										: t`The network's time axis is needed to copy the series, and is not available.`}
+								</p>
+							))}
 						{source.failed.length > 0 && (
 							<p className="px-4 pt-3 text-muted-foreground">
 								{t`Series that could not be read are not copied: ${unread}.`}

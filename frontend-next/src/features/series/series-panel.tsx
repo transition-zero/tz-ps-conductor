@@ -1026,9 +1026,11 @@ function SeriesPanelLoading() {
 }
 
 export function SeriesPanelFailed({
+	title,
 	error,
 	onRetry,
 }: {
+	title?: string;
 	error: unknown;
 	onRetry: () => void;
 }) {
@@ -1042,7 +1044,7 @@ export function SeriesPanelFailed({
 			<CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 				<span className="font-semibold text-destructive">
-					{t`Could not read the series.`}
+					{title ?? t`Could not read the series.`}
 				</span>
 				{detail && <span className="text-foreground-secondary">{detail}</span>}
 			</div>
