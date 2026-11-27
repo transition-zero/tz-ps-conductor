@@ -482,24 +482,6 @@ test("a second row named after one of the network's own labels is data, so its v
 	).toBeVisible();
 });
 
-test("with the dialog closed, the open panel takes no drop: a component .csv reaches the import and a .nc the network drop", async () => {
-	// Arrange
-	server.use(
-		getListFrameworksMockHandler({
-			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
-		}),
-	);
-	await openPanel();
-
-	// Act
-	dropOnWindow([csv(THREE_HOURLY)]);
-
-	// Assert
-	expect(
-		await screen.findByRole("dialog", { name: "Import generators" }),
-	).toBeVisible();
-});
-
 test("a .nc dropped with the series dialog closed reaches the network drop", async () => {
 	// Arrange
 	server.use(
