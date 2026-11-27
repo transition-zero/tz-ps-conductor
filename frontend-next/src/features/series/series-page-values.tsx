@@ -76,6 +76,8 @@ export interface SeriesPageColumn {
 	// The version's saved series, and the whole series the draft puts in its place.
 	saved: readonly ExtendedFloat[] | undefined;
 	replacement: ArrayLike<number> | undefined;
+	// Whether the version holds a series for it, one the draft removes included.
+	versionHolds: boolean;
 }
 
 interface ValueRow {
@@ -91,14 +93,27 @@ interface ValueRow {
 type Typed = Record<string, Record<string, string>>;
 
 // The create each component was edited on, or null where the draft did not create it:
-// an edit that waits, such as an open dialog, holds them from its opening.
-type Creates = Readonly<Record<string, string | null>>;
+// an edit that waits, such as an open dialog, holds them from its opening. A create
+// with no id, as `frontend/` may write, stays bound by its name.
+type Creates = Readonly<Record<string, string | null | undefined>>;
 
 // The components a range write takes, as it opened: those holding a series then.
 interface Frozen {
 	keys: readonly string[];
 	creates: Creates;
+	versionHolds: Readonly<Record<string, boolean>>;
 }
+
+// Whether the series at `at` stands: the draft's own, or the version's it does not remove.
+const stands = (
+	draft: SeriesDraft,
+	at: SeriesAddress,
+	versionHolds: boolean,
+) =>
+	versionHolds
+		? seriesAt(draft.removed, at) === undefined
+		: seriesAt(draft.values, at) !== undefined ||
+			Object.keys(seriesAt(draft.changes, at) ?? {}).length > 0;
 
 // How the draft took a write, when it settles, with why where it refused.
 export type SeriesPageOutcome = WriteOutcome | SeriesRefusal;
@@ -229,7 +244,7 @@ export function SeriesPageValues({
 			Object.fromEntries(
 				keys.map((key) => {
 					const row = byKey(key)?.row;
-					return [key, row?.status === "created" ? (row.id ?? null) : null];
+					return [key, row?.status === "created" ? row.id : null];
 				}),
 			);
 		const address = (component: string): SeriesAddress => ({
@@ -298,6 +313,7 @@ export function SeriesPageValues({
 							createIds: keys.map((key) => creates[key]),
 							conditional,
 							refuse,
+							axis,
 						},
 					),
 				keepEmptied,
@@ -308,7 +324,7 @@ export function SeriesPageValues({
 		const write = (
 			typed: Readonly<Typed>,
 			creates?: Creates,
-			frozen = false,
+			frozen?: Frozen,
 		) => {
 			let settle: (outcome: SeriesPageOutcome) => void = () => {};
 			const landed = new Promise<SeriesPageOutcome>((resolve) => {
@@ -321,7 +337,8 @@ export function SeriesPageValues({
 			let count = 0;
 			for (const [key, cells] of Object.entries(typed)) {
 				const column = byKey(key);
-				if (column === undefined || (!frozen && !column.held)) continue;
+				if (column === undefined || (frozen === undefined && !column.held))
+					continue;
 				for (const [id, text] of Object.entries(cells)) {
 					const next = cellText(text);
 					count += 1;
@@ -352,9 +369,16 @@ export function SeriesPageValues({
 					conditional: Object.keys(unless).length > 0,
 					// A range write takes the components that held a series as it opened, or
 					// none of them.
-					...(frozen && {
+					...(frozen !== undefined && {
 						refuse: (draft: SeriesDraft, ats: readonly SeriesAddress[]) =>
-							ats.some((at) => seriesAt(draft.removed, at) !== undefined),
+							ats.some(
+								(at, index) =>
+									!stands(
+										draft,
+										at,
+										frozen.versionHolds[keys[index] ?? ""] === true,
+									),
+							),
 					}),
 					settle,
 				},
@@ -370,19 +394,25 @@ export function SeriesPageValues({
 				const keys = range.colIds
 					.flatMap((colId) => keyOf(colId) ?? [])
 					.filter(writable);
-				return { keys, creates: createsOf(keys) };
+				return {
+					keys,
+					creates: createsOf(keys),
+					versionHolds: Object.fromEntries(
+						keys.map((key) => [key, byKey(key)?.versionHolds === true]),
+					),
+				};
 			},
 			write: (typed, creates) => write(typed, creates),
-			set: (range, text, { keys, creates }) =>
+			set: (range, text, frozen) =>
 				void write(
 					Object.fromEntries(
-						keys.map((key) => [
+						frozen.keys.map((key) => [
 							key,
 							Object.fromEntries(range.rowIds.map((id) => [id, text])),
 						]),
 					),
-					creates,
-					true,
+					frozen.creates,
+					frozen,
 				),
 			revert: (ids) =>
 				change(
@@ -431,11 +461,9 @@ export function SeriesPageValues({
 							axis,
 						),
 					{
-						// Another tab's series, there first, is kept; a removal is not one.
+						// A series another tab gave it or brought back first is kept.
 						refuse: (draft, [at]) =>
-							at !== undefined &&
-							(seriesAt(draft.values, at) !== undefined ||
-								Object.keys(seriesAt(draft.changes, at) ?? {}).length > 0),
+							at !== undefined && stands(draft, at, column.versionHolds),
 					},
 				);
 			},
@@ -716,34 +744,41 @@ export function SeriesPageValues({
 							}
 							const { count, landed } = editing.write(typed);
 							void landed.then((outcome) => {
-								if (outcome === "stored" && (dropped > 0 || onStatic > 0))
-									toast.add({
-										title: plural(taken.length, {
-											one: "Pasted into # cell",
-											other: "Pasted into # cells",
-										}),
-										description: [
-											...(dropped > 0
-												? [
-														plural(dropped, {
-															one: "# pasted cell past the grid's edge left out.",
-															other:
-																"# pasted cells past the grid's edge left out.",
-														}),
-													]
-												: []),
-											...(onStatic > 0
-												? [
-														plural(onStatic, {
-															one: "# pasted cell on a column with no series left out.",
-															other:
-																"# pasted cells on a column with no series left out.",
-														}),
-													]
-												: []),
-										].join(" "),
-										type: "warning",
-									});
+								if (outcome !== "stored" || (dropped === 0 && onStatic === 0))
+									return;
+								const left = [
+									...(dropped > 0
+										? [
+												plural(dropped, {
+													one: "# pasted cell past the grid's edge left out.",
+													other:
+														"# pasted cells past the grid's edge left out.",
+												}),
+											]
+										: []),
+									...(onStatic > 0
+										? [
+												plural(onStatic, {
+													one: "# pasted cell on a column with no series left out.",
+													other:
+														"# pasted cells on a column with no series left out.",
+												}),
+											]
+										: []),
+								].join(" ");
+								// With nothing pasted, what it left out is the whole of it.
+								toast.add(
+									taken.length === 0
+										? { title: left, type: "warning" }
+										: {
+												title: plural(taken.length, {
+													one: "Pasted into # cell",
+													other: "Pasted into # cells",
+												}),
+												description: left,
+												type: "warning",
+											},
+								);
 							});
 							return {
 								cells: taken.map(({ rowId, colId }) => ({ rowId, colId })),
@@ -816,19 +851,21 @@ export function SeriesPageValueEditor({
 	const key = keyOf(colId) ?? colId;
 	// The creates and range as the editor opened, which a commit is bound to however long
 	// it waits.
+	// Its text as it opened, too: the editor commits pending text when that changes.
 	const [opened] = useState(() => ({
+		initial: editing?.textOf(key, row.id) ?? "",
 		creates: editing?.createsOf([key]),
 		frozen: range && editing?.freeze(range),
 	}));
 	if (editing === undefined) return null;
-	const { attribute, write, set, retry, textOf, nameOf } = editing;
+	const { attribute, write, set, retry, nameOf } = editing;
 	const { frozen } = opened;
 	const component = nameOf(key);
 	const label = row.label;
 	return (
 		<TextCellEditor
 			label={t`${attribute} of ${component} at ${label}`}
-			initial={textOf(key, row.id)}
+			initial={opened.initial}
 			typed={typed}
 			numeric
 			cell={cell}

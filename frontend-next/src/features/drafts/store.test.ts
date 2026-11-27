@@ -2412,11 +2412,9 @@ test("a write to two series replayed over a rename of one's created component la
 		);
 
 		// Assert
-		expect(stored).toMatchObject({
-			series: {
-				generators: {
-					p_max_pu: { g1: { "0": "0.5" }, "Solar 2": { "0": "0.5" } },
-				},
+		expect((stored as { series: unknown }).series).toEqual({
+			generators: {
+				p_max_pu: { g1: { "0": "0.5" }, "Solar 2": { "0": "0.5" } },
 			},
 		});
 		expect(outcomes).toEqual(["stored"]);
@@ -2432,7 +2430,8 @@ test("a write to two series replayed over the delete of one's created component 
 	);
 
 	// Assert
-	expect(stored).toMatchObject({ entries: edited.entries, series: {} });
+	expect(stored).toMatchObject({ entries: edited.entries });
+	expect((stored as { series: unknown }).series).toEqual({});
 	expect(outcomes).toEqual(["changed"]);
 });
 

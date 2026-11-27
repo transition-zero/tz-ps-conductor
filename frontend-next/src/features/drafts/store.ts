@@ -27,6 +27,7 @@ import {
 import {
 	type AxisFingerprint,
 	changedSeries,
+	matchAxis,
 	type SeriesAddress,
 	type SeriesDraft,
 	writtenOverRemoval,
@@ -1266,7 +1267,8 @@ export function updateSeries(
  * order given: each is bound to its own create, or to its entry of `createIds`, and a
  * run over a draft that no longer holds any one of them, or that deletes any one of
  * their components, applies nothing at all. So does a run where `refuse` holds of the
- * series as they stand, before the edit.
+ * series as they stand, before the edit, or where they rest on an axis other than
+ * `axis`, the one the edit was made on.
  */
 export function updateSeriesAt(
 	project: string,
@@ -1280,11 +1282,13 @@ export function updateSeriesAt(
 		conditional = false,
 		reports = false,
 		refuse,
+		axis,
 	}: {
 		createIds?: readonly (string | null | undefined)[];
 		conditional?: boolean;
 		reports?: boolean;
 		refuse?: (series: SeriesDraft, ats: readonly SeriesAddress[]) => boolean;
+		axis?: AxisFingerprint;
 	} = {},
 ): number | undefined {
 	const key = draftKey(project, network);
@@ -1336,6 +1340,10 @@ export function updateSeriesAt(
 			? (ats as SeriesAddress[])
 			: undefined;
 	};
+	const otherAxis = (part: SeriesDraft) =>
+		axis !== undefined &&
+		part.baseAxis?.digest !== undefined &&
+		matchAxis(part.baseAxis, axis) === "changed";
 	const held = loaded.get(key);
 	const early = held === undefined ? undefined : idsIn(held.record);
 	if (held !== undefined && early !== undefined) {
@@ -1344,11 +1352,13 @@ export function updateSeriesAt(
 		const why =
 			prev.baseVersion !== baseVersion
 				? "version"
-				: ats === undefined
-					? "gone"
-					: refuse?.(prev, ats)
-						? "series"
-						: undefined;
+				: otherAxis(prev)
+					? "axis"
+					: ats === undefined
+						? "gone"
+						: refuse?.(prev, ats)
+							? "series"
+							: undefined;
 		if (why !== undefined || ats === undefined) {
 			settle?.("changed", why);
 			return undefined;
@@ -1377,7 +1387,7 @@ export function updateSeriesAt(
 			refusal =
 				part.baseVersion !== baseVersion
 					? "version"
-					: !axesAgree(part.baseAxis, bound.axis)
+					: !axesAgree(part.baseAxis, bound.axis) || otherAxis(part)
 						? "axis"
 						: resolved === undefined
 							? "gone"

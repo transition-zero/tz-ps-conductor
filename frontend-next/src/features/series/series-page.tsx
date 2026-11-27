@@ -706,6 +706,7 @@ function SeriesPageBoard({
 			),
 		[rows, savedHeld, part, type, field.name],
 	);
+	const reading = useMemo(() => new Set(holders), [holders]);
 	const read = useQuery({
 		...seriesSetQueryOptions({
 			project,
@@ -718,13 +719,20 @@ function SeriesPageBoard({
 			output,
 		}),
 		enabled: holders.length > 0,
+		// The grid, and a dialog open over it, stay through a change of the components
+		// read, such as another tab's removal.
+		placeholderData: (previous) =>
+			previous?.version_id === version ? previous : undefined,
 	});
 	const labels = read.data?.timesteps ?? timesteps;
 	const columns = useMemo((): Column[] => {
 		const colours = seriesColours(rows.length);
 		return rows.map((row, at) => {
 			const address = { type, attribute: field.name, component: row.key };
-			const saved = own(read.data?.series, row.key);
+			// The data kept while a new set loads may hold a series no longer read.
+			const saved = reading.has(row.key)
+				? own(read.data?.series, row.key)
+				: undefined;
 			const cells = seriesAt(part?.changes, address);
 			const values = seriesAt(part?.values, address);
 			const under =
@@ -741,6 +749,9 @@ function SeriesPageBoard({
 				saved,
 				cells,
 				replacement: values,
+				versionHolds:
+					row.status !== "created" &&
+					stepsOf(savedHeld, field.name, row.key) !== undefined,
 				fallback,
 				staticValue: output
 					? undefined
@@ -756,7 +767,17 @@ function SeriesPageBoard({
 							),
 			};
 		});
-	}, [rows, type, field, read.data, part, labels.length, output]);
+	}, [
+		rows,
+		type,
+		field,
+		read.data,
+		part,
+		labels.length,
+		output,
+		reading,
+		savedHeld,
+	]);
 	const chartSeries = useMemo(
 		(): SeriesChartSeries[] =>
 			columns.map(({ row, held: isHeld, saved, shown, fallback }) => {

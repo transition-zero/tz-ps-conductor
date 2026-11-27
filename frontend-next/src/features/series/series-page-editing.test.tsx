@@ -1292,3 +1292,186 @@ test.each<
 		).toBeVisible();
 	},
 );
+
+test("Set selected cells writes nothing once another tab takes back a series the draft added", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		values: {
+			generators: { p_max_pu: { G1: new Float64Array([0.6, 0.6, 0.6]) } },
+		},
+	});
+	await open();
+	await waitFor(() => expect(cell(1, "G1")).toHaveTextContent("0.6"));
+	const dialog = await openSet(user, [1, "G1"], [1, "G2"]);
+	storeElsewhere({});
+
+	// Act
+	await setTo(user, dialog, "0.7");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Another tab changed which components hold a series, so the change was not made.",
+		),
+	).toBeVisible();
+	const after = (await stored()) as Record<string, unknown>;
+	expect(after.series).toEqual({});
+	expect(after.values).toBeUndefined();
+});
+
+test("Add series keeps a saved series another tab brought back", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G3: true } } },
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	const add = await screen.findByRole("button", {
+		name: "Add series for p_max_pu of G3",
+	});
+	storeElsewhere({});
+
+	// Act
+	await user.click(add);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Another tab changed which components hold a series, so the change was not made.",
+		),
+	).toBeVisible();
+	const after = (await stored()) as Record<string, unknown>;
+	expect(after.values).toBeUndefined();
+	expect(after.seriesRemoved).toBeUndefined();
+});
+
+test("Set selected cells stays open through another tab's removal, and then writes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	const dialog = await openSet(user, [1, "G2"], [1, "G3"]);
+	storeElsewhere(
+		{ seriesRemoved: { generators: { p_max_pu: { G2: true } } } },
+		true,
+	);
+	await waitFor(() => expect(cell(1, "G2")).not.toHaveTextContent("0.4"));
+	expect(dialog).toBeInTheDocument();
+
+	// Act
+	await setTo(user, dialog, "0.5");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Another tab changed which components hold a series, so the change was not made.",
+		),
+	).toBeVisible();
+	expect(await storedCells()).toEqual({});
+});
+
+test("a paste on a draft of the same version on other timesteps says the timesteps changed", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { G3: { "1": "0.9" } } } },
+		seriesBaseAxis: {
+			count: 3,
+			first: "2030-01-01 00:00",
+			last: "2030-01-01 02:00",
+			digest: "x",
+		},
+	});
+	await open();
+	await user.click(cell(0, "G2"));
+
+	// Act
+	await user.paste("0.11\n0.12");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The draft's timesteps changed, so the change was not made.",
+		),
+	).toBeVisible();
+	expect(inRange(1, "G2")).toBe(false);
+});
+
+test("a paste only on static columns says what it left out", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell(0, "G1"));
+
+	// Act
+	await user.paste("0.11");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"1 pasted cell on a column with no series left out.",
+		),
+	).toBeVisible();
+	expect(screen.queryByText(/^Pasted into/)).toBeNull();
+});
+
+test("a typed value lands on a component a create with no id makes", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { id: _, ...withoutId } = G4;
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [withoutId],
+		series: {},
+		values: {
+			generators: { p_max_pu: { G4: new Float64Array([0.3, 0.3, 0.3]) } },
+		},
+	});
+	await open();
+	await waitFor(() => expect(cell(1, "G4")).toHaveTextContent("0.3"));
+
+	// Act
+	await typeInto(user, 1, "G4", "0.5");
+
+	// Assert
+	expect(await storedCells()).toEqual({
+		generators: { p_max_pu: { G4: { "1": "0.5" } } },
+	});
+});
+
+test("another tab's change under an open editor does not commit the editor's text", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.dblClick(cell(1, "G2"));
+	const input = await screen.findByRole("textbox", {
+		name: `p_max_pu of G2 at ${LABELS[1]}`,
+	});
+	await user.clear(input);
+	await user.type(input, "0.5");
+
+	// Act
+	storeElsewhere(
+		{
+			series: {
+				generators: { p_max_pu: { G2: { "1": "0.9" }, G3: { "2": "0.95" } } },
+			},
+		},
+		true,
+	);
+	await waitFor(() => expect(cell(2, "G3")).toHaveTextContent("0.95"));
+
+	// Assert
+	expect(input).toBeInTheDocument();
+	expect(await storedCells()).toEqual({
+		generators: { p_max_pu: { G2: { "1": "0.9" }, G3: { "2": "0.95" } } },
+	});
+});
