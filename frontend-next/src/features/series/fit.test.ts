@@ -1444,3 +1444,76 @@ describe("notes that say only what the fit did", () => {
 		expect(notes.join(" ")).not.toContain("Same resolution");
 	});
 });
+
+describe("a second round of parser edge cases", () => {
+	test("a network copy keeps a label that opens with a quote apart from the one without", () => {
+		// Act
+		const fit = fitSeries(
+			["'-peak", "-peak"],
+			[1, 2],
+			readAxis(["'-peak", "-peak"]),
+			HOLD,
+			"Iberia",
+		);
+
+		// Assert
+		expect(fit).toMatchObject({ columns: [{ values: [1, 2] }] });
+	});
+
+	test("a lone column keyed by the axis keeps a label that opens with a quote apart from the one without", () => {
+		// Act
+		const fitted = exactFit(table("1\n2"), readAxis(["'-peak", "-peak"]));
+
+		// Assert
+		expect(fitted?.map(({ values }) => values)).toEqual([[1, 2]]);
+	});
+
+	test("two header rows after a blank row are joined", () => {
+		// Act
+		const { fit, column } = fittedColumn(
+			"\nregion,VIC\ntech,wind\n2030-01-01T00:00,1\n2030-01-01T01:00,2",
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		expect(fit.headers).toEqual(["region tech", "VIC wind"]);
+		expect(column.values).toEqual([1, 2]);
+	});
+
+	test("an ISO date heading a value column in the second header row is joined", () => {
+		// Act
+		const { fit, column } = fittedColumn(
+			"snapshot,VIC\n,2030-01-02\n2030-01-01T00:00,1\n2030-01-01T01:00,2",
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		expect(fit.headers).toEqual(["snapshot", "VIC 2030-01-02"]);
+		expect(column.values).toEqual([1, 2]);
+	});
+
+	test("a joined heading that opens with a quoted formula start is decoded once", () => {
+		// Act
+		const { fit } = fittedColumn(
+			"snapshot,''=north\n,wind\n2030-01-01T00:00,1\n2030-01-01T01:00,2",
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		expect(fit.headers).toEqual(["snapshot", "'=north wind"]);
+	});
+
+	test("a blank line between pasted timesteps written with an offset still fits exactly", () => {
+		// Arrange
+		const labels = ["2030-01-01 00:00:00+01:00", "2030-01-01 01:00:00+01:00"];
+
+		// Act
+		const fitted = exactFit(
+			table(`${labels[0]}\t0\n\n${labels[1]}\t1`),
+			readAxis(labels),
+		);
+
+		// Assert
+		expect(fitted?.map(({ values }) => values)).toEqual([[0, 1]]);
+	});
+});

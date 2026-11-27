@@ -1,5 +1,6 @@
 import { plural, t } from "@lingui/core/macro";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import { guardFormula } from "@/components/data-grid/formula-guard";
 import { i18n } from "@/i18n";
 import {
 	type CsvRead,
@@ -363,6 +364,15 @@ function isHeader(cells: readonly string[], delimiter: string): boolean {
 	);
 }
 
+// A second header row may name a column like an ISO date; the caller rules out a date
+// under the time column.
+function isNamesRow(cells: readonly string[], delimiter: string): boolean {
+	return (
+		cells.some((text) => text.trim() !== "") &&
+		cells.every((text) => readValue(text, delimiter) === undefined)
+	);
+}
+
 function isBlankRow({ cells }: CsvRow): boolean {
 	return cells.every((text) => text.trim() === "");
 }
@@ -437,26 +447,28 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 	if ("problem" in table) {
 		return table;
 	}
-	const [first, second, third] = table.rows;
-	const secondTime = cell(
-		second?.cells ?? [],
-		timeColumnOf({ ...table, rows: table.rows.slice(2) }),
+	const rows = table.rows.slice(
+		Math.max(
+			table.rows.findIndex((row) => !isBlankRow(row)),
+			0,
+		),
 	);
-	const secondHoldsLabel = holdsLabel(second?.cells ?? [], axis);
+	const [first, second, third] = rows;
+	const secondColumn = timeColumnOf({ ...table, rows: rows.slice(2) });
 	if (
 		first === undefined ||
 		second === undefined ||
 		third === undefined ||
 		!isHeader(first.cells, table.delimiter) ||
-		!isHeader(second.cells, table.delimiter) ||
+		!isNamesRow(second.cells, table.delimiter) ||
 		// A date in the body's time column makes the second row data, even one no
 		// calendar has, so the fit refuses it rather than a header hiding it.
-		isDateShaped(secondTime) ||
-		secondHoldsLabel
+		isDateShaped(cell(second.cells, secondColumn)) ||
+		holdsLabel(second.cells, axis)
 	) {
 		return table;
 	}
-	const rest = table.rows.slice(3);
+	const rest = rows.slice(3);
 	const restTime = timeColumnOf({ ...table, rows: rest });
 	const indexName =
 		isHeader(third.cells, table.delimiter) &&
@@ -466,7 +478,7 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 		readsAsTime(cell(rest[0]?.cells ?? [], restTime))
 			? third
 			: undefined;
-	const body = table.rows.slice(indexName === undefined ? 2 : 3);
+	const body = rows.slice(indexName === undefined ? 2 : 3);
 	const time = timeColumnOf({ ...table, rows: body });
 	let region = "";
 	const joined = Array.from({ length: table.columns }, (_, index) => {
@@ -482,7 +494,10 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 			.filter((part) => part !== "")
 			.join(" ");
 	});
-	return { ...table, rows: [{ ...first, cells: joined }, ...body] };
+	return {
+		...table,
+		rows: [{ ...first, cells: joined.map(guardFormula) }, ...body],
+	};
 }
 
 /** With a label `axis`, a first row holding one of its labels is data, as in the fit. */
@@ -529,7 +544,7 @@ export function byTimestep(
 	}
 	const rows = body.map(({ row, cells }, index) => ({
 		row,
-		cells: [labels[index] ?? "", cells[0] ?? ""],
+		cells: [guardFormula(labels[index] ?? ""), cells[0] ?? ""],
 	}));
 	return {
 		...table,
@@ -591,7 +606,7 @@ function onAxis(table: CsvTable, time: number, axis: TimeAxis): boolean {
 	if (axis.kind !== "dated") {
 		return false;
 	}
-	const body = bodyRows(table);
+	const body = bodyRows(table).filter(({ cells }) => cell(cells, time) !== "");
 	return (
 		body.length === axis.times.length &&
 		body.every(
@@ -1206,7 +1221,7 @@ export function fitSeries(
 		columns: 2,
 		rows: labels.map((label, index) => ({
 			row: index + 1,
-			cells: [label, String(values[index])],
+			cells: [guardFormula(label), String(values[index])],
 		})),
 	};
 	return fitTable(table, { time: 0, values: [1] }, axis, choices, source);

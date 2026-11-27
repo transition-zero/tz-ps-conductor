@@ -247,3 +247,54 @@ test("writeWideCsv writes the wide series contract fixture byte for byte, as the
 	// Assert
 	expect(text).toBe(WIDE_SERIES.csv);
 });
+
+test("in skip mode a header below leading blank cells is still the header", () => {
+	// Arrange
+	const read = parseCsv("\np_set [MW]\n1");
+	if ("problem" in read) throw new Error(read.problem);
+
+	// Act
+	const column = readValueColumn(read.rows, 0, read.delimiter, "skip");
+
+	// Assert
+	expect(column).toEqual({
+		values: [1],
+		rows: [3],
+		header: { text: "p_set [MW]", name: "p_set", unit: "MW" },
+	});
+});
+
+test("names and labels holding another delimiter read back from a wide file as they were", () => {
+	// Arrange
+	const labels = ["winter|A|peak", "summer|B|peak"];
+	const table = parseCsv(writeWideCsv(["wind|east|MW"], labels, [[1, 2]]));
+	if ("problem" in table) throw new Error(table.problem);
+
+	// Act
+	const headers = tableHeaders(table);
+	const read = readLabels(table, 0);
+	const values = readValueColumn(table.rows, 1, table.delimiter);
+
+	// Assert
+	expect(headers?.slice(1)).toEqual(["wind|east|MW"]);
+	expect(read).toMatchObject({ labels });
+	expect(values).toMatchObject({ values: [1, 2] });
+});
+
+test("a header and labels holding a pipe read back from a series file as they were", () => {
+	// Arrange
+	const labels = ["winter|A|peak", "summer|B|peak"];
+	const table = parseCsv(writeSeriesCsv("wind|east|MW", labels, [1, 2]));
+	if ("problem" in table) throw new Error(table.problem);
+
+	// Act
+	const read = readLabels(table, 0);
+	const column = readValueColumn(table.rows, 1, table.delimiter);
+
+	// Assert
+	expect(read).toMatchObject({ labels });
+	expect(column).toMatchObject({
+		values: [1, 2],
+		header: { name: "wind|east|MW", unit: undefined },
+	});
+});

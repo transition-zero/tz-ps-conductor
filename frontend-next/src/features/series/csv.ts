@@ -49,7 +49,8 @@ function rowsProblem(rows: readonly number[]): string {
 
 /**
  * A first row whose cell is not a value is the column's header. With `blanks`
- * "skip", a row whose cell is blank gives no value rather than being refused.
+ * "skip", a row whose cell is blank gives no value rather than being refused, and the
+ * header is looked for below any such rows.
  */
 export function readValueColumn(
 	rows: readonly CsvRow[],
@@ -57,14 +58,16 @@ export function readValueColumn(
 	delimiter: string,
 	blanks: "refuse" | "skip" = "refuse",
 ): ValueColumnRead {
-	const first = rows[0]?.cells[column] ?? "";
+	const read =
+		blanks === "refuse"
+			? rows
+			: rows.filter(({ cells }) => (cells[column] ?? "").trim() !== "");
+	const first = read[0]?.cells[column] ?? "";
 	const header =
 		first.trim() !== "" && readValue(first, delimiter) === undefined
 			? readSeriesHeader(first)
 			: undefined;
-	const body = (header === undefined ? rows : rows.slice(1)).filter(
-		({ cells }) => blanks === "refuse" || (cells[column] ?? "").trim() !== "",
-	);
+	const body = header === undefined ? read : read.slice(1);
 	if (body.length === 0) {
 		return { problem: t(i18n)`The file holds no values.` };
 	}
@@ -88,6 +91,11 @@ export function seriesHeader(attribute: string, unit: string | null): string {
 	return unit === null ? attribute : `${attribute} [${unit}]`;
 }
 
+// Papaparse quotes only a field holding its own delimiter, and a reader guessing the
+// delimiter takes unquoted pipes, semicolons or tabs found in every row for it.
+const quotes = (value: unknown) =>
+	typeof value === "string" && /[|;\t]/.test(value);
+
 /**
  * Without `values` it is the template: every label, each value left empty.
  */
@@ -96,13 +104,16 @@ export function writeSeriesCsv(
 	labels: readonly string[],
 	values?: readonly ExtendedFloat[],
 ): string {
-	return Papa.unparse({
-		fields: ["timestep", guardFormula(header)],
-		data: labels.map((label, index) => [
-			guardFormula(label),
-			values === undefined ? "" : String(values[index] ?? ""),
-		]),
-	});
+	return Papa.unparse(
+		{
+			fields: ["timestep", guardFormula(header)],
+			data: labels.map((label, index) => [
+				guardFormula(label),
+				values === undefined ? "" : String(values[index] ?? ""),
+			]),
+		},
+		{ quotes },
+	);
 }
 
 /**
@@ -113,14 +124,17 @@ export function writeWideCsv(
 	labels: readonly string[],
 	columns?: readonly (readonly ExtendedFloat[] | undefined)[],
 ): string {
-	return Papa.unparse({
-		fields: ["timestep", ...headers.map(guardFormula)],
-		data: labels.map((label, index) => [
-			guardFormula(label),
-			...headers.map((_, column) => {
-				const value = columns?.[column]?.[index];
-				return value === undefined ? "" : String(value);
-			}),
-		]),
-	});
+	return Papa.unparse(
+		{
+			fields: ["timestep", ...headers.map(guardFormula)],
+			data: labels.map((label, index) => [
+				guardFormula(label),
+				...headers.map((_, column) => {
+					const value = columns?.[column]?.[index];
+					return value === undefined ? "" : String(value);
+				}),
+			]),
+		},
+		{ quotes },
+	);
 }
