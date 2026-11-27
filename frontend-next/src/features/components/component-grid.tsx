@@ -115,6 +115,9 @@ export interface ComponentGridProps
 	// The `beside` columns as read-only outputs, which a write over a range skips.
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
+	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// Whether a series cell's chip opens it; false keeps the chip as text.
+	opensSeries?: (row: DraftRow, field: FieldDescription) => boolean;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -232,19 +235,60 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 	);
 }
 
-function SeriesChip({ text, draft }: { text: string; draft: boolean }) {
+// Read by each cell, as `DeletedReferenceContext` is, so a draft change reaches it.
+const SeriesOpensContext = createContext<
+	((row: DraftRow, field: FieldDescription) => boolean) | undefined
+>(undefined);
+
+const chipLook = (draft: boolean) =>
+	cn(
+		"inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border px-2 text-xs",
+		draft
+			? "border-warning bg-warning/10 text-warning-text"
+			: "border-border-strong bg-card text-foreground-secondary",
+	);
+
+function SeriesChipFace({ text, draft }: { text: string; draft: boolean }) {
 	return (
-		<span
+		<span className={chipLook(draft)}>
+			<ChartLineIcon className="size-3.5 shrink-0" />
+			<span className="truncate">{text}</span>
+		</span>
+	);
+}
+
+function SeriesChip({
+	row,
+	field,
+	text,
+	draft,
+	onOpen,
+}: {
+	row: DraftRow;
+	field: FieldDescription;
+	text: string;
+	draft: boolean;
+	onOpen: () => void;
+}) {
+	const opens = use(SeriesOpensContext);
+	if (opens !== undefined && !opens(row, field))
+		return <SeriesChipFace text={text} draft={draft} />;
+	return (
+		<button
+			type="button"
+			onClick={(event) => {
+				event.stopPropagation();
+				onOpen();
+			}}
 			className={cn(
-				"inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border px-2 text-xs",
-				draft
-					? "border-warning bg-warning/10 text-warning-text"
-					: "border-border-strong bg-card text-foreground-secondary",
+				chipLook(draft),
+				"outline-none focus-visible:ring-2 focus-visible:ring-ring",
+				draft ? "hover:bg-warning/20" : "hover:bg-accent hover:text-foreground",
 			)}
 		>
 			<ChartLineIcon className="size-3.5 shrink-0" />
 			<span className="truncate">{text}</span>
-		</span>
+		</button>
 	);
 }
 
@@ -486,6 +530,8 @@ export function ComponentGrid({
 	beside,
 	besideFields,
 	nameNote,
+	onOpenSeries,
+	opensSeries: chipOpens,
 	rowClasses,
 	ref,
 	...grid
@@ -613,6 +659,11 @@ export function ComponentGrid({
 					}
 				: undefined;
 	}, [onEditRow, onDuplicateRow, onDeleteRows, onRestoreRow]);
+	const openSeries = useRef(onOpenSeries);
+	useLayoutEffect(() => {
+		openSeries.current = onOpenSeries;
+	}, [onOpenSeries]);
+	const opensSeries = onOpenSeries !== undefined;
 	const noted = useMemo(
 		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
 		[rows, nameNote],
@@ -722,8 +773,16 @@ export function ComponentGrid({
 					const plain =
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
+						) : cell.kind === "series" && opensSeries ? (
+							<SeriesChip
+								row={data}
+								field={field}
+								text={cell.text}
+								draft={held}
+								onOpen={() => openSeries.current?.(data, field)}
+							/>
 						) : cell.kind === "series" ? (
-							<SeriesChip text={cell.text} draft={held} />
+							<SeriesChipFace text={cell.text} draft={held} />
 						) : (
 							<span
 								className={cn(
@@ -877,43 +936,46 @@ export function ComponentGrid({
 		beside,
 		nameNote,
 		noted,
+		opensSeries,
 	]);
 
 	return (
 		<DeletedReferenceContext value={deletedReference}>
-			<EditScopeContext value={editorScope}>
-				<SetCellsContext value={writes?.set}>
-					<DataGrid<DraftRow>
-						{...grid}
-						ref={ref}
-						aria-label={label}
-						look="sheet"
-						fitContent
-						framed={false}
-						columns={columns}
-						rows={shownRows}
-						rowId={rowId}
-						rowClasses={shownClasses}
-						uncounted={isDeleted}
-						quickFilter={quickFilter}
-						rowFilter={rowFilter}
-						onShownChange={onShownChange}
-						noRows={noRows}
-						focusCell={focusCell}
-						onSelectionChange={onSelectionChange}
-						onShownSelectionChange={onShownSelectionChange}
-						selected={onSelectionChange && tickedKeys}
-						cellRange
-						onCellRangeClear={writes?.clear}
-						onCellRangeFillDown={writes?.fillDown}
-						onCellRangeSpace={writes?.space}
-						onPaste={writes?.paste}
-						menuItems={writes?.menuItems}
-						onFocusCellUsed={onFocusCellUsed}
-					/>
-				</SetCellsContext>
-				{writes?.dialog}
-			</EditScopeContext>
+			<SeriesOpensContext value={chipOpens}>
+				<EditScopeContext value={editorScope}>
+					<SetCellsContext value={writes?.set}>
+						<DataGrid<DraftRow>
+							{...grid}
+							ref={ref}
+							aria-label={label}
+							look="sheet"
+							fitContent
+							framed={false}
+							columns={columns}
+							rows={shownRows}
+							rowId={rowId}
+							rowClasses={shownClasses}
+							uncounted={isDeleted}
+							quickFilter={quickFilter}
+							rowFilter={rowFilter}
+							onShownChange={onShownChange}
+							noRows={noRows}
+							focusCell={focusCell}
+							onSelectionChange={onSelectionChange}
+							onShownSelectionChange={onShownSelectionChange}
+							selected={onSelectionChange && tickedKeys}
+							cellRange
+							onCellRangeClear={writes?.clear}
+							onCellRangeFillDown={writes?.fillDown}
+							onCellRangeSpace={writes?.space}
+							onPaste={writes?.paste}
+							menuItems={writes?.menuItems}
+							onFocusCellUsed={onFocusCellUsed}
+						/>
+					</SetCellsContext>
+					{writes?.dialog}
+				</EditScopeContext>
+			</SeriesOpensContext>
 		</DeletedReferenceContext>
 	);
 }
