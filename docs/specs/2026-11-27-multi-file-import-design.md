@@ -63,7 +63,10 @@ tray already tracks each job on its own.
 12. **Each accepted upload goes to the tray** with `tray.track` and `rememberUpload`, as
     a single import does, so "Import as" works on it. Files join the tray one by one as
     each is accepted; each entry then reads queued, reading, saving and done, exactly as
-    today. The tray does not change.
+    today. While the queue uploads, the tray's first row reads "Uploading 3 of 14" with
+    the file uploading, "Keep this tab open until every file is uploaded." and a Stop,
+    and its button counts the files not yet sent as running. The tray opens on it before
+    any upload is accepted.
 13. **Rows read waiting, uploading or sent.** No percentage: the SDK exposes no upload
     progress. The project picker and the rows are locked while the queue uploads.
 14. **A 409 `network-exists` is retried once under the next free name,** without asking,
@@ -71,12 +74,17 @@ tray already tracks each job on its own.
 15. **Any other refusal** (422, 503, a dropped connection) leaves that row in the list
     with its reason, and the queue carries on. Sent rows leave the list. When the queue
     ends with refused rows, the dialog stays open on them, and Import sends them again.
-16. **While the queue uploads, the footer button reads Stop,** and closing the dialog
-    stops too. The file uploading finishes and goes to the tray; the files not yet sent
-    stay in the list, which a close keeps. An upload is never aborted halfway, and a 409
-    being retried when Stop comes is still retried. The primary button is disabled and
-    reads "Sending 3 of 5", with a spinner. Once pressed, Stop is disabled and reads
-    "Stopping after this file".
+16. **While the queue uploads, the footer button reads Stop.** The file uploading
+    finishes and goes to the tray; the files not yet sent stay in the list. An upload is
+    never aborted halfway, and a 409 being retried when Stop comes is still retried. The
+    primary button is disabled and reads "Sending 3 of 5", with a spinner. Once pressed,
+    Stop is disabled and reads "Stopping after this file". The tray's Stop does the same.
+16a. **Closing the dialog does not stop the queue** (Escape, the overlay or ✕, which
+    shows while it sends). Escape or a stray click should not cost the files not yet
+    sent. The send carries on and the tray shows it (decision 12). Reopening the Import
+    tab shows the queue still sending, or what it left. A file refused while the dialog
+    is closed is reported in a toast as well as kept in the list. While files wait to
+    upload, leaving the page asks first, as a reload ends every upload not yet sent.
 17. **When every file is accepted, the dialog closes and the tray opens.** No toast.
 
 ### The window overlay
@@ -112,7 +120,9 @@ tray already tracks each job on its own.
 - Importing: uploads go one at a time; each accepted one is tracked in the tray; a 409
   retries once under the next free name; a 503 leaves its row with the reason and the
   rest carry on; Stop sends no further file; all accepted closes the dialog and opens
-  the tray.
+  the tray. Closing the dialog mid-send lets the rest upload, with "Uploading 1 of 3"
+  and a Stop in the tray; the tray's Stop sends no further file; a file refused while
+  the dialog is closed is toasted.
 
 ## Left out
 

@@ -3939,6 +3939,10 @@ msgstr "Keep the old name"
 msgid "Keep the old name of {entryName}"
 msgstr "Keep the old name of {entryName}"
 
+#: src/features/networks/import-tray.tsx
+msgid "Keep this tab open until every file is uploaded."
+msgstr "Keep this tab open until every file is uploaded."
+
 #. placeholder {0}: i18n.number(kept)
 #. placeholder {1}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
@@ -6257,6 +6261,7 @@ msgid "Step"
 msgstr "Step"
 
 #: src/features/networks/import-queue.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Stop"
 msgstr "Stop"
 
@@ -6273,6 +6278,7 @@ msgid "Stopped."
 msgstr "Stopped."
 
 #: src/features/networks/import-queue.tsx
+#: src/features/networks/import-tray.tsx
 msgid "Stopping after this file"
 msgstr "Stopping after this file"
 
@@ -7127,6 +7133,10 @@ msgstr "Upload CSV"
 #: src/features/networks/import-queue.tsx
 msgid "Uploading"
 msgstr "Uploading"
+
+#: src/features/networks/import-tray.tsx
+msgid "Uploading {at} of {total}"
+msgstr "Uploading {at} of {total}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion}"

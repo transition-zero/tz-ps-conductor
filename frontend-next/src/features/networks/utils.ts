@@ -648,3 +648,11 @@ export function refusesOtherFiles(files: File[]) {
 	});
 	return true;
 }
+
+/** Which file of the queue is uploading, counting from 1. */
+export const queuePosition = (rows: QueuedFile[]) =>
+	Math.min(
+		rows.filter((row) => row.status === "sent" || row.status === "refused")
+			.length + 1,
+		rows.length,
+	);

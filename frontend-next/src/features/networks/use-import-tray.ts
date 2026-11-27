@@ -1,6 +1,7 @@
 import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { create } from "zustand";
+import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	countsOf,
 	type ImportedCounts,
@@ -132,8 +133,11 @@ export const useImportTray = create<ImportTray>((set) => ({
 				? [...state.retrying, id]
 				: state.retrying.filter((held) => held !== id),
 		})),
+	// Before the first upload is accepted the tray holds only the queue's progress.
 	setOpen: (open) =>
-		set(({ entries }) => ({ open: open && entries.length > 0 })),
+		set(({ entries }) => ({
+			open: open && (entries.length > 0 || useImportQueue.getState().sending),
+		})),
 	watch: (watching) => set({ watching }),
 	track: (imported) =>
 		set(({ entries }) => ({

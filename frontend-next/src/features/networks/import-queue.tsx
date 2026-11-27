@@ -18,6 +18,7 @@ import {
 	fileSizeWords,
 	findImportFormat,
 	queueNames,
+	queuePosition,
 	stemOf,
 } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,7 @@ import {
 	PlusIcon,
 	XIcon,
 } from "@/ui/icons";
+import { ScrollArea } from "@/ui/scroll-area";
 
 export function ImportQueue({
 	fields,
@@ -78,10 +80,7 @@ export function ImportQueue({
 	const size = fileSizeWords(
 		rows.reduce((total, row) => total + row.file.size, 0),
 	);
-	const done = rows.filter(
-		(row) => row.status === "sent" || row.status === "refused",
-	).length;
-	const at = i18n.number(Math.min(done + 1, rows.length));
+	const at = i18n.number(queuePosition(rows));
 	const total = i18n.number(rows.length);
 	const sendingWords = t`Sending ${at} of ${total}`;
 
@@ -162,18 +161,20 @@ export function ImportQueue({
 						</>
 					)}
 				</div>
-				<ul>
-					{rows.map((row, i) => (
-						<ImportQueueRow
-							key={`${row.file.name}-${row.file.size}-${row.file.lastModified}`}
-							row={row}
-							name={names[i] ?? ""}
-							format={format?.title}
-							sending={sending}
-							locked={starting}
-						/>
-					))}
-				</ul>
+				<ScrollArea className="max-h-72">
+					<ul className="contain-inline-size">
+						{rows.map((row, i) => (
+							<ImportQueueRow
+								key={`${row.file.name}-${row.file.size}-${row.file.lastModified}`}
+								row={row}
+								name={names[i] ?? ""}
+								format={format?.title}
+								sending={sending}
+								locked={starting}
+							/>
+						))}
+					</ul>
+				</ScrollArea>
 				<input
 					ref={fileInput}
 					type="file"

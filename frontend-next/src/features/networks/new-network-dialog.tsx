@@ -78,9 +78,9 @@ export function NewNetworkDialog() {
 				open={isOpen}
 				onOpenChange={(next) => {
 					if (next) return;
-					// The file uploading finishes and goes to the tray; the rest stay listed.
+					// The send carries on, and the tray shows it.
 					if (sending) {
-						useImportQueue.getState().stop(true);
+						useImportQueue.getState().hide();
 						done();
 						return;
 					}
@@ -89,10 +89,7 @@ export function NewNetworkDialog() {
 					else done();
 				}}
 			>
-				<DialogContent
-					className="sm:max-w-140"
-					showCloseButton={!busy && !sending}
-				>
+				<DialogContent className="sm:max-w-140" showCloseButton={!busy}>
 					{/* A retry starts the dialog over, even one sent while it shows the failure. */}
 					<NewNetworkDialogBody
 						key={retry?.replaces}

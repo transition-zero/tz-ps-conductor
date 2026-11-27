@@ -50,7 +50,9 @@ type ImportQueue = {
 	add: (files: File[]) => void;
 	remove: (file: File) => void;
 	clear: () => void;
-	stop: (closed?: boolean) => void;
+	stop: () => void;
+	// The dialog closed mid-send: the send carries on, and the tray shows it.
+	hide: () => void;
 	send: (job: QueueJob) => Promise<void>;
 };
 
@@ -134,8 +136,8 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					? { stopping: true, discarding: true }
 					: { rows: [], ended: undefined, kept: undefined },
 			),
-		stop: (closed = false) =>
-			set((state) => ({ stopping: true, closed: state.closed || closed })),
+		stop: () => set({ stopping: true }),
+		hide: () => set({ closed: true }),
 		send: async (job) => {
 			set(({ rows }) => ({
 				sending: true,
@@ -149,6 +151,9 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 				})),
 			}));
 			const sentNames: string[] = [];
+			// A reload ends every upload not yet sent.
+			const warnOnUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+			window.addEventListener("beforeunload", warnOnUnload);
 			for (;;) {
 				const row = get().rows.find((each) => each.status === "waiting");
 				if (row === undefined || get().stopping) break;
@@ -167,8 +172,9 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					patch(row.file, { status: "refused", reason: refusalOf(error) });
 				}
 			}
+			window.removeEventListener("beforeunload", warnOnUnload);
 			const { stopping: stopped, closed, discarding, kept } = get();
-			if (discarding)
+			if (discarding || !useNewNetwork.getState().isOpen)
 				for (const row of get().rows)
 					if (row.status === "refused") {
 						const name = row.file.name;

@@ -11,13 +11,14 @@ import { CANT_CHECK_AFTER } from "@/features/networks/constants";
 import { ImportMessageList } from "@/features/networks/import-message-list";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
 import { useImportFailureWords } from "@/features/networks/use-import-failure-words";
+import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	type TrayEntry,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
 import { useImportedSummary } from "@/features/networks/use-imported-summary";
 import { useOpenImported } from "@/features/networks/use-open-imported";
-import { isFinished } from "@/features/networks/utils";
+import { isFinished, queuePosition } from "@/features/networks/utils";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -53,10 +54,19 @@ export function ImportTray() {
 	const open = useImportTray((state) => state.open);
 	const setOpen = useImportTray((state) => state.setOpen);
 	const clearFinished = useImportTray((state) => state.clearFinished);
+	const sending = useImportQueue((state) => state.sending);
+	const unsent = useImportQueue(
+		(state) =>
+			state.rows.filter(
+				(row) => row.status === "waiting" || row.status === "uploading",
+			).length,
+	);
 
-	if (entries.length === 0) return null;
+	if (entries.length === 0 && !sending) return null;
 
-	const running = entries.filter((entry) => !isFinished(entry.status)).length;
+	const running =
+		entries.filter((entry) => !isFinished(entry.status)).length +
+		(sending ? unsent : 0);
 	const failed = entries.filter((entry) => entry.status === "failed").length;
 	const runningCount = i18n.number(running);
 	const failedCount = i18n.number(failed);
@@ -115,6 +125,11 @@ export function ImportTray() {
 				<ScrollArea className="max-h-96">
 					{/* ScrollArea's content is min-width fit-content; containment keeps a long name from widening it. */}
 					<ul className="contain-inline-size">
+						{sending && (
+							<li className="border-b last:border-b-0">
+								<UploadingRow />
+							</li>
+						)}
 						{[...entries].sort(byRank).map((entry) => (
 							<li key={entry.id} className="border-b last:border-b-0">
 								<TrayRow entry={entry} />
@@ -174,6 +189,36 @@ function Row({
 			</div>
 			{action && <div className="shrink-0 self-center">{action}</div>}
 		</div>
+	);
+}
+
+function UploadingRow() {
+	const { t, i18n } = useLingui();
+	const rows = useImportQueue((state) => state.rows);
+	const stopping = useImportQueue((state) => state.stopping);
+	const at = i18n.number(queuePosition(rows));
+	const total = i18n.number(rows.length);
+
+	return (
+		<Row
+			icon={<Loader2Icon className="animate-spin text-primary" />}
+			title={t`Uploading ${at} of ${total}`}
+			fileName={rows.find((row) => row.status === "uploading")?.file.name}
+			action={
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={stopping}
+					onClick={() => useImportQueue.getState().stop()}
+				>
+					{stopping ? t`Stopping after this file` : t`Stop`}
+				</Button>
+			}
+		>
+			<span className="text-muted-foreground">
+				{t`Keep this tab open until every file is uploaded.`}
+			</span>
+		</Row>
 	);
 }
 
