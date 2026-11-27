@@ -8,6 +8,7 @@ import {
 	createContext,
 	type Ref,
 	use,
+	useId,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -175,9 +176,11 @@ interface Editing {
 
 const SeriesPageValuesContext = createContext<Editing | undefined>(undefined);
 
+// The bucket's first timestep and the one after its last, and its last as shown.
 const SeriesPageHoveredContext = createContext<{
 	from: number;
 	to: number;
+	last: string;
 } | null>(null);
 
 const TIMESTEP = "timestep";
@@ -775,6 +778,14 @@ export function SeriesPageValues({
 		],
 		[columns, editable, editing, output, attribute, t, i18n],
 	);
+	const bucket = useMemo(
+		() =>
+			hovered && {
+				...hovered,
+				last: timestepLabel(labels[hovered.to - 1] ?? ""),
+			},
+		[hovered, labels],
+	);
 	const rowClasses = useMemo(
 		() => ({
 			"bg-brand-soft!": (row: ValueRow) =>
@@ -955,7 +966,7 @@ export function SeriesPageValues({
 				/>
 			)}
 			<SeriesPageValuesContext value={editing}>
-				<SeriesPageHoveredContext value={hovered}>
+				<SeriesPageHoveredContext value={bucket}>
 					<DataGrid<ValueRow>
 						ref={ref}
 						aria-label={t`Values`}
@@ -1097,11 +1108,26 @@ function SeriesPageTimestepCell({
 	data,
 	value,
 }: DataGridCellProps<ValueRow, string>) {
-	const hovered = use(SeriesPageHoveredContext);
+	const { t } = useLingui();
+	const bucket = use(SeriesPageHoveredContext);
+	const described = useId();
 	if (data === undefined) return null;
-	const current =
-		hovered !== null && data.index >= hovered.from && data.index < hovered.to;
-	return <span aria-current={current ? "time" : undefined}>{value}</span>;
+	// One timestep is the current time; the rest of a wider bucket shows by its row.
+	if (bucket === null || data.index !== bucket.from)
+		return <span>{value}</span>;
+	const wide = bucket.to - bucket.from > 1;
+	return (
+		<>
+			<span aria-current="time" aria-describedby={wide ? described : undefined}>
+				{value}
+			</span>
+			{wide && (
+				<span id={described} hidden>
+					{t`The chart readout covers ${value} to ${bucket.last}`}
+				</span>
+			)}
+		</>
+	);
 }
 
 function SeriesPageValueCell({
