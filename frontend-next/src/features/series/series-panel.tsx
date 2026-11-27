@@ -167,6 +167,7 @@ export function SeriesPanel({
 		[description.url_token, field.name, component],
 	);
 	const part = seriesPart(record);
+	// A draft's edits are by position, so they hold only on the axis they were made on.
 	const draft = useMemo(() => {
 		const cells = seriesAt(part?.changes, address);
 		const values = seriesAt(part?.values, address);
