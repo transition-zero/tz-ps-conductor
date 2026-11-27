@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import json
 import re
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -11,10 +12,17 @@ import pytest
 from fastapi.testclient import TestClient
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import IMPORT_FOLDER_NAME, ImportFolderOverlapsStagingError, McpSettings
+from tz_ps_http.mcp import server as mcp_server
 from tz_ps_models import Framework
+from tz_ps_testing.paths import BACKEND
 
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import (
+    ENV_VAR,
+    clear_dependencies,
+    discover_frameworks,
+    get_import_store,
+)
 
 _INITIALIZE = {
     "jsonrpc": "2.0",
@@ -70,6 +78,37 @@ def test_a_version_an_mcp_tool_saves_names_the_request_that_wrote_it(
     # Assert
     version = Project.get("iberia").get_network_record("zonal").version
     assert re.fullmatch(r"request urn:uuid:[0-9a-f-]{36}", version.description), created
+
+
+def test_an_import_an_mcp_tool_submits_names_the_request_that_wrote_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    discover_frameworks()
+    monkeypatch.setattr(mcp_server, "get_import_executor", _HeldImports)
+    shutil.copyfile(BACKEND / "tests" / "fixtures" / "example_3.nc", tmp_path / "baseline.nc")
+    settings = McpSettings(import_folder=tmp_path)
+    with TestClient(build_app(mcp=settings), base_url=_LOOPBACK) as client:
+        _call_tool(client, "create_project", {"name": "iberia"})
+
+        # Act
+        started = _call_tool(
+            client,
+            "import_network_file",
+            {"project": "iberia", "name": "baseline", "path": "baseline.nc", "framework": "PyPSA"},
+        )
+
+    # Assert
+    request = get_import_store().get(started["import_id"]).request
+    assert re.fullmatch(r"request urn:uuid:[0-9a-f-]{36}", request.description or ""), request
+
+
+class _HeldImports:
+    """An executor that takes every import and runs none."""
+
+    def submit_import(self, import_id: str) -> None: ...
+
+    def cancel_import(self, import_id: str) -> None: ...
 
 
 def test_create_network_takes_any_framework_the_server_registers(

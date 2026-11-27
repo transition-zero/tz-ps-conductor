@@ -131,8 +131,9 @@ message, so an internal bug never reads as a refusal.
 
 #1425 adds the tools that build a network. Each calls `Project` in this process, and a
 refusal writes nothing. Each version a tool saves over HTTP is described by its request
-note, `request urn:uuid:<correlation id>`, as a REST write's is; `copy_network` takes the
-caller's description instead when it is not blank, as the copy route does. A client in
+note, `request urn:uuid:<correlation id>`, as a REST write's is; `copy_network` and
+`import_network_file` take the caller's description instead when it is not blank, as the
+copy and import routes do. A client in
 the same process, such as the tests' in-memory one, sends no HTTP request, so its
 versions carry no note. A tool that takes a `framework` offers the frameworks this server
 registers, read when the server is built.
@@ -198,7 +199,8 @@ of the capabilities counts as not served, and a 4xx answer stops the poll.
   the API's own 405 over a streamed response, is absent and reported unavailable when
   off, accepts a loopback `Host` without a port, refuses a foreign `Origin` with 403,
   reads its folder from the config, refuses a folder, the default one included, that
-  overlaps the staged uploads, describes a saved version by its request note, and takes
+  overlaps the staged uploads, describes a saved version and a submitted import by their
+  request note, and takes
   any framework the server registers.
 - `tz_ps_http`'s own tests cover each tool's answers, refusals and schema, the progress
   `get_import` sends, the time axis, and the start-up warning; `tz_ps_app`'s cover the

@@ -433,7 +433,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     @server.tool(annotations=_CREATES)
     @takes_framework
     def import_network_file(
-        project: str, name: str, path: str, framework: str, description: str = ""
+        project: str, name: str, path: str, framework: str, ctx: Context, description: str = ""
     ) -> ImportState:
         """Start importing a network file from the import folder, as version 1 of a new
         network.
@@ -442,6 +442,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         any other path is refused before a byte is read. The import runs in the
         background: pass the ``import_id`` to get_import to wait for it.
         """
+        given = description if description.strip() else None
         with _raise_refusals_as_tool_errors():
             file = validate_path_in_folder(path, settings.import_folder)
             file_format = _get_import_format(file, framework)
@@ -453,7 +454,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                     file_format=file_format,
                     file_name=file.name,
                     max_bytes=None,
-                    description=description or None,
+                    description=given or _build_version_note(ctx) or None,
+                    network_description=given,
                 )
             except PermissionError as failure:
                 raise UnreadableImportFileError(file) from failure
