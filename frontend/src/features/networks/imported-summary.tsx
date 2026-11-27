@@ -13,6 +13,7 @@ import {
 	AlertTitle,
 } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
+import { ImportMessageList } from "./import-message-list";
 
 // The slug the API gives a value the framework refused, which the import left out.
 const VALUE_LEFT_OUT = "network-file-value-left-out";
@@ -102,26 +103,12 @@ export function ImportedSummary({ network }: { network: Network }) {
 				) : (
 					<div>
 						<div id={warningsId}>{plural(warnings.length, "warning")}</div>
-						<ul
-							ref={warningList}
-							tabIndex={-1}
-							aria-labelledby={warningsId}
-							className="list-disc ps-4"
-						>
-							{warnings.map((warning) => (
-								<li key={`${warning.location}-${warning.message}`}>
-									{warning.location}: {warning.message}
-								</li>
-							))}
-						</ul>
-						{imported.dropped_warnings > 0 && (
-							<div>
-								{plural(imported.dropped_warnings, "more warning")}{" "}
-								{imported.dropped_warnings === 1 ? "was" : "were"} not kept; the
-								server log holds{" "}
-								{imported.dropped_warnings === 1 ? "it" : "them all"}.
-							</div>
-						)}
+						<ImportMessageList
+							messages={warnings}
+							dropped={imported.dropped_warnings}
+							labelledBy={warningsId}
+							listRef={warningList}
+						/>
 					</div>
 				)}
 			</AlertDescription>

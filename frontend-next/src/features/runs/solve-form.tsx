@@ -110,7 +110,8 @@ export interface SaveFirst {
 export interface OnPage {
 	// The open draft, which Save and solve saves before it solves with the page's options;
 	// without them, as when the page could not read the methods, it asks for them.
-	draft: { count: number; stale: boolean } | undefined;
+	// `unsavable` holds a series cell that is not a number, which keeps Save off.
+	draft: { count: number; stale: boolean; unsavable?: boolean } | undefined;
 	saveAndSolve: (chosen: Chosen | undefined) => void;
 }
 
@@ -789,6 +790,7 @@ function OptionsForm({
 	const cannotSolve =
 		overtaken ||
 		draft?.stale === true ||
+		draft?.unsavable === true ||
 		saveFirst?.disabled === true ||
 		versionId === "" ||
 		((unavailable !== undefined || repeated !== undefined) && !recovering) ||

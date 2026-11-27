@@ -17,6 +17,12 @@ import {
 import { type ProgressToast, progressToast } from "#/lib/progress-toast";
 import { downloadFile } from "#/lib/save-file";
 import { settleJob } from "#/lib/settle-job";
+import {
+	buildFailureView,
+	type FailureView,
+	hasMoreToShow,
+} from "./failure-detail";
+import { showFailureDetail } from "./failure-opener";
 
 export interface ExportRequest {
 	network: Network;
@@ -99,8 +105,17 @@ function land(
 		shown.finish(`The export of ${exported.name} was cancelled.`);
 		return;
 	}
+	// The toast's action opens the detail whenever the server said more than the
+	// sentence here: where the writer refused the network, or its own words.
+	const view = buildExportFailureView(exported);
 	shown.fail(`Could not export ${exported.name}.`, {
-		description: exportFailureWords(exported),
+		description: view.words,
+		...(hasMoreToShow(view) && {
+			action: {
+				label: "Show details",
+				onClick: () => showFailureDetail(view),
+			},
+		}),
 	});
 }
 
@@ -140,6 +155,28 @@ function lostExportWords(error: unknown): string {
 		readProblem(error)?.detail ??
 		"Could not check on the export. It may still be running."
 	);
+}
+
+export function buildExportFailureView(exported: NetworkExport): FailureView {
+	return buildFailureView({
+		title: `Could not export ${exported.name}`,
+		words: exportFailureWords(exported),
+		problems: exported.problems,
+		error: errorWorthShowing(exported),
+	});
+}
+
+// Only these two failures hold a text of their own: the writer's reason for a network it
+// refused, and the limit a write went over. Every other reason answers a fixed sentence
+// that says no more than the words above, which a view would then show twice.
+const REASONS_WITH_THEIR_OWN_TEXT: ReadonlyArray<
+	NetworkExport["failure_reason"]
+> = ["network-file-unwritable", "out-of-memory"];
+
+function errorWorthShowing(exported: NetworkExport): string | null | undefined {
+	return REASONS_WITH_THEIR_OWN_TEXT.includes(exported.failure_reason)
+		? exported.error
+		: null;
 }
 
 function exportFailureWords(exported: NetworkExport): string {

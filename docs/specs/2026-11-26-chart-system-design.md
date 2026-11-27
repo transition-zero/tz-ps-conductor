@@ -13,7 +13,7 @@ A reusable chart system for `frontend-next/`, in `src/components/chart/`. It tak
 - **Keyboard:** with a chart focused, the arrow keys move the readout one position and Esc clears it.
 - **Time window:** the range shown, set by a drag across the plot (at least 6 snapshots), the overview strip, or From and To. Double-click or "Reset zoom" clears it.
 - **Resolution:** how values are grouped inside the window: as modelled (the default), daily, weekly or monthly. A card asks for its resolution first and steps down to the next coarser one only once the server refuses the answer as too large (over 200,000 numbers across every series), and the caption names the one drawn.
-- **Thinning:** a line, area, stacked area or stacked line with more positions than its plot has pixels draws only the positions M4 keeps: in each pixel column, its first and last and the lowest and highest. Each line keeps its own; a stacked chart keeps one set from every layer's edge, so the layers stay aligned. A dot on the crosshair shows only for a series that kept the position hovered. Each kept position is a real snapshot, so the pointer and the readout land on values as modelled. It is recomputed on every zoom and resize, and a window with no more snapshots than pixels draws every one.
+- **Thinning:** a line, area, stacked area or stacked line with more positions than its plot has pixels draws only the positions M4 keeps: in each pixel column, its first and last, the lowest and highest finite values, and each value that is not finite with the positions either side. Each line keeps its own; a stacked chart keeps one set from every layer's edge, so the layers stay aligned. A dot on the crosshair shows only for a series that kept the position hovered. Each kept position is a real snapshot, so the pointer and the readout land on values as modelled. It is recomputed on every zoom and resize, and a window with no more snapshots than pixels draws every one.
 - **The overview strip** under the chart is a silhouette of the whole period with a window box and two handles.
 - **Facets:** one chart split into panels that share one legend, one y-axis range, one hover position with a readout on every panel, and one time window with one overview strip. A **Share y-axis** switch, on by default, lets each panel fit its own data instead. Panels arrange themselves by the card's own width: one column in a narrow card, two from 512px, and never more than two.
 - **Tall bar charts:** a bar chart over groups grows 18px a row. Taller than its 280px default, it draws its value axis in a strip pinned under the plot (`pinAxis`), so the axis stays in view while the plot scrolls, inside a card past `maxHeight` or in a page that scrolls.
@@ -21,9 +21,22 @@ A reusable chart system for `frontend-next/`, in `src/components/chart/`. It tak
 
 ### How it is built
 
-1. **Shared state.** The visible legend entries, the hovered position, the time window, the y-axis range and the Share y-axis switch. One store per chart, read by every panel.
+1. **Shared state.** The visible legend entries, the hovered position, the time window, the y-axis range and the Share y-axis switch. One store per chart, read by every panel. A `Chart` under a `ChartStoreContext` uses that store instead of its own, so a `ChartTimeWindow` placed beside it drives it; `timeWindowControl={false}` then leaves out the chart's own control.
 2. **Panel renderer.** TanStack Charts draws one panel: marks, axes, the crosshair. It is the only place that imports the charting library.
 3. **Layout.** The facet grid, the legend, the readout and the overview strip.
+
+Added for the series chart:
+
+- **`band`** on an entry: a line chart shades each position from its lower to its upper value behind the line, and counts both in the value axis. A position with no band either side draws as a rule from lower to upper.
+- **`dashed`** on an entry: a line chart draws its line dashed, under the solid lines, and its legend swatch as a dash.
+- **A value that is not finite** leaves a gap in a line and no readout row; a value with none either side draws as a dot, and a pointer over a gap hovers the gap.
+- **`id`** on an entry: its identity in place of its label, so a hidden entry stays hidden when its label changes.
+- **`reference`** on an entry: a line chart draws these values dashed in the entry's colour under its line, a lone value as a dot, as part of the entry, with no legend entry or readout row of its own.
+- **`readoutValues`** on an entry: the net value the readout gives in place of its values and negative part, so a line may reach further than the readout reports.
+- **`VALUE_AXIS_ROOM` and `POSITION_LABEL_ROOM`**: the room a point scale keeps left of its plot, and the most its last label reaches past it. A longer label, by the library's per-character width estimate (wide Latin and East Asian characters count wider), is cut with an ellipsis on the axis and kept whole in the readout, so a caller can size buckets for the plot before it is drawn.
+- **`bucketStartsOf` and `automaticResolutionOf`** take labels already read by `parseLabels`, for a caller that buckets one axis on every window or width change.
+- **`zeroRows`** on `Chart`: an entry at zero takes a readout row of its own rather than a place in "N more at 0", for a chart of a few named lines.
+- **`onHover`** on `Chart`: the hovered position as an index into its positions, so a zoomed chart reports a position in the whole period.
 
 The card, its settings and its request are part 2.
 
@@ -32,7 +45,7 @@ The card, its settings and its request are part 2.
 - **Fetching,** the card, Customise and the list: part 2.
 - **A Columns option** for facets. Panels follow the card's width.
 - **Other chart surfaces:** the Components tab, the series panel and the Overview adopt the system in later work.
-- **Chart export, click-through to a component, reference lines and wheel zoom.** The library's canvas renderer paints only the bars of a column chart of more than 5,000 bars; every other mark, and every axis, stays SVG.
+- **Chart export, click-through to a component, a fixed threshold line and wheel zoom.** The library's canvas renderer paints only the bars of a column chart of more than 5,000 bars; every other mark, and every axis, stays SVG.
 - **Not configurable:** axis minimum and maximum, a log axis, number format, sort order, colours and legend position.
 
 ### What every sub-issue shares

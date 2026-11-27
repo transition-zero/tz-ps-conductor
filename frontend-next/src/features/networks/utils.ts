@@ -7,6 +7,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model/capabilities";
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
@@ -384,6 +385,22 @@ export function matchesSpacing(
 
 export function ifMatch(version: string | undefined): Record<string, string> {
 	return version === undefined ? {} : { "If-Match": `"${version}"` };
+}
+
+/**
+ * The place one import message is about, empty when it names none. A component name
+ * can hold a dot, so the place quotes the name rather than joining the fields with
+ * dots.
+ */
+export function buildPlace({
+	component_type,
+	name,
+	attribute,
+}: LocatedMessage): string {
+	const quoted = name === null ? null : `'${name}'`;
+	return [component_type, quoted, attribute]
+		.filter((part) => part !== null)
+		.join(" ");
 }
 
 export type DialogRefusal =

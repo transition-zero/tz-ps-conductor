@@ -147,9 +147,9 @@ const rowNames = () =>
 // waits.
 const clickHeader = async (name: string) =>
 	userEvent.click(
-		within(
+		await within(
 			await screen.findByRole("columnheader", { name: new RegExp(`^${name}`) }),
-		).getByText(name),
+		).findByText(name),
 	);
 
 async function openPage(location = "/projects/Aurelia") {
@@ -1387,13 +1387,17 @@ function anImport(overrides: Partial<NetworkImport>): NetworkImport {
 		name: "scigrid-de",
 		framework: "pypsa",
 		file_name: "scigrid-de.nc",
+		format: "pypsa-netcdf",
+		submitted_at: "2026-11-25T09:00:00Z",
 		status: "queued",
 		phase: null,
 		started_at: null,
 		finished_at: null,
 		error: null,
 		failure_reason: null,
+		load_failure_reason: null,
 		network: null,
+		problems: [],
 		warnings: [],
 		dropped_warnings: 0,
 		...overrides,
@@ -1458,7 +1462,7 @@ test("a network imported into an empty project goes with it when the project is 
 	);
 	networks = [network("scigrid-de", 0)];
 	current = anImport({ status: "succeeded", network: networks[0] });
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
 	expect(await screen.findByText("Imported scigrid-de")).toBeVisible();
 
 	// Act

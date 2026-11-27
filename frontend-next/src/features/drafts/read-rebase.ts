@@ -388,6 +388,7 @@ export async function readRebase(
 			...record.entries.map((entry) => entry.type),
 			...Object.keys(record.series),
 			...Object.keys(record.values ?? {}),
+			...Object.keys(record.seriesRemoved ?? {}),
 		]),
 	];
 	const entryTypes = new Set(record.entries.map((entry) => entry.type));

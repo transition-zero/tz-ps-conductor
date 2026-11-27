@@ -31,6 +31,7 @@ import { useImportReferenceNames } from "@/features/components/use-import-refere
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
 	gridFields,
+	seriesLabel,
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
@@ -1160,10 +1161,7 @@ function ImportPreview({
 												>
 													{kept === undefined
 														? show(next ?? held(row, field))
-														: plural(kept, {
-																one: "Series · # step",
-																other: "Series · # steps",
-															})}
+														: seriesLabel(kept)}
 												</span>
 											)}
 										</td>

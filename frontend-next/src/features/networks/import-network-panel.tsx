@@ -30,6 +30,7 @@ import {
 	CANT_CHECK_AFTER,
 	MAX_IMPORT_BYTES,
 } from "@/features/networks/constants";
+import { ImportFailureNotice } from "@/features/networks/import-failure-notice";
 import { ImportQueue } from "@/features/networks/import-queue";
 import {
 	NewNetworkFields,
@@ -246,8 +247,10 @@ function TrackedImport({
 				);
 				const shown = toast.add({
 					title: t`Couldn't import ${name}`,
-					description: imported.error ?? undefined,
+					description: <ImportFailureNotice imported={imported} />,
 					type: "error",
+					// The notice lists every problem, so the toast waits to be closed.
+					timeout: 0,
 					actionProps: {
 						children: action.label,
 						onClick: () => {
@@ -753,10 +756,9 @@ function ImportProgress({
 			? (problemOf(poll.error)?.detail ??
 				t`Could not check on the import. It may still be running.`)
 			: undefined;
-	const detail =
-		status === "failed"
-			? (imported?.error ?? t`The import failed.`)
-			: (problem ?? lost);
+	const detail = status === "failed" ? undefined : (problem ?? lost);
+	const failureClass =
+		"mt-3 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive";
 
 	return (
 		<div className="grid gap-4">
@@ -800,11 +802,13 @@ function ImportProgress({
 						</li>
 					))}
 				</ul>
+				{status === "failed" && imported !== undefined && (
+					<div role="alert" className={failureClass}>
+						<ImportFailureNotice imported={imported} />
+					</div>
+				)}
 				{detail !== undefined && (
-					<p
-						role="alert"
-						className="mt-3 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
-					>
+					<p role="alert" className={failureClass}>
 						{detail}
 					</p>
 				)}

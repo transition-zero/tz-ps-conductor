@@ -141,6 +141,7 @@ export function arrange({
 	supportsConstraints = false,
 	constraints = [],
 	versionConstraints = constraints,
+	timesteps = [],
 }: {
 	framework?: string;
 	types?: ComponentTypeSummary[];
@@ -172,6 +173,7 @@ export function arrange({
 	// The network's custom constraints, and an earlier version's.
 	constraints?: Constraint[];
 	versionConstraints?: Constraint[];
+	timesteps?: string[];
 } = {}) {
 	const network = getGetNetworkResponseMock({
 		project: "gb",
@@ -179,7 +181,7 @@ export function arrange({
 		framework,
 		version_id: currentVersion,
 		status,
-		timesteps: [],
+		timesteps,
 		component_counts: counts,
 		derived_values: derivedValues,
 		results_run_id: resultsRunId,

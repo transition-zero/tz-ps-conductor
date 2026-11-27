@@ -45,29 +45,36 @@ export function SearchPill() {
 
 	return (
 		<>
-			<Button
-				ref={pill}
-				variant="ghost"
-				aria-label={t`Search`}
-				aria-haspopup="dialog"
-				aria-expanded={open}
-				aria-keyshortcuts={ON_MAC ? "Meta+K" : "Control+K"}
-				onClick={() => {
-					returnFocus.current = pill.current;
-					setOpen(true);
-				}}
-				className="me-2 w-50 justify-start gap-2.5 rounded-md bg-foreground/7 ps-3 pe-3.5 font-normal text-muted-foreground hover:bg-foreground/10 hover:text-muted-foreground aria-expanded:bg-foreground/10 @max-3xl/bar:w-35 @max-lg/bar:w-8 @max-lg/bar:justify-center @max-lg/bar:px-0"
-			>
-				<SearchIcon className="text-foreground-secondary" />
-				<span className="flex-1 truncate text-start @max-lg/bar:hidden">
-					{t`Search`}
-				</span>
-				<Kbd aria-hidden className="@max-3xl/bar:hidden">
+			{/* The hint sits beside the button, not in it: the accessibility audit
+			    counts aria-hidden text as visible, and then wants "K" in the name. */}
+			<div className="relative me-2 shrink-0">
+				<Button
+					ref={pill}
+					variant="ghost"
+					aria-label={t`Search`}
+					aria-haspopup="dialog"
+					aria-expanded={open}
+					aria-keyshortcuts={ON_MAC ? "Meta+K" : "Control+K"}
+					onClick={() => {
+						returnFocus.current = pill.current;
+						setOpen(true);
+					}}
+					className="w-50 justify-start gap-2.5 rounded-md bg-foreground/7 ps-3 pe-3.5 font-normal text-muted-foreground hover:bg-foreground/10 hover:text-muted-foreground aria-expanded:bg-foreground/10 @max-3xl/bar:w-35 @max-lg/bar:w-8 @max-lg/bar:justify-center @max-lg/bar:px-0"
+				>
+					<SearchIcon className="text-foreground-secondary" />
+					<span className="flex-1 truncate text-start @max-lg/bar:hidden">
+						{t`Search`}
+					</span>
+				</Button>
+				<Kbd
+					aria-hidden
+					className="absolute end-3.5 top-1/2 -translate-y-1/2 @max-3xl/bar:hidden"
+				>
 					{formatForDisplay("Mod+K", {
 						separatorToken: ON_MAC ? "" : null,
 					})}
 				</Kbd>
-			</Button>
+			</div>
 			<CommandPalette
 				open={open}
 				onOpenChange={setOpen}

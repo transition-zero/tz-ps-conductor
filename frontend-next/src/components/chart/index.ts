@@ -3,12 +3,27 @@ export { entryColours } from "@/components/chart/colours";
 export { STACKED } from "@/components/chart/range";
 export { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 export {
+	POSITION_LABEL_ROOM,
+	VALUE_AXIS_ROOM,
+} from "@/components/chart/renderer-tanstack-definitions";
+export {
+	type ChartState,
+	type ChartStore,
+	ChartStoreContext,
+	createChartStore,
+	useChartStore,
+} from "@/components/chart/store";
+export {
+	automaticResolutionOf,
 	bucketStarts,
+	bucketStartsOf,
+	parseLabels,
 	RESOLUTION_NAMES,
 	type Resolution,
 	resolutionsFor,
 	timeQuery,
 } from "@/components/chart/time";
+export { ChartTimeWindow } from "@/components/chart/time-window";
 export type {
 	ChartEntry,
 	ChartFacet,

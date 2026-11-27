@@ -8,6 +8,7 @@ import {
 	draftsSettled,
 	forgetLoadedDrafts,
 } from "#/features/components/draft/store";
+import { closeFailureDetail } from "#/features/networks/failure-opener";
 import { forgetFolderImports } from "#/features/networks/folder-imports";
 import { closeImportNetworks } from "#/features/networks/import-networks-opener";
 import { registerGridModules } from "#/lib/data-grid";
@@ -113,6 +114,7 @@ afterEach(async () => {
 	// Before the close, which would otherwise send a running import to a toast.
 	forgetFolderImports();
 	closeImportNetworks();
+	closeFailureDetail();
 	document.documentElement.className = "";
 });
 

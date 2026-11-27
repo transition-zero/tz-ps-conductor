@@ -6,35 +6,68 @@ export const STACKED: ReadonlySet<ChartType> = new Set([
 	"stacked-line",
 ]);
 
+const finite = (value: number | undefined) =>
+	value !== undefined && Number.isFinite(value) ? value : 0;
+
+export const finiteSum = (values: readonly number[]) =>
+	values.reduce((total, value) => total + finite(value), 0);
+
 /**
  * Stacked: from the lowest stack below zero to the highest above it; otherwise from the
- * lowest value to the highest. Undefined when every value is zero.
+ * lowest value to the highest, and, when `banded`, each band's ends and reference. Only
+ * the first `positions` count: past them nothing is drawn.
+ * Undefined when every value is zero.
  */
 export function valueRange(
 	panels: readonly (readonly ChartEntry[])[],
-	stacked: boolean,
+	{
+		stacked,
+		banded = false,
+		positions = Number.POSITIVE_INFINITY,
+	}: { stacked: boolean; banded?: boolean; positions?: number },
 ): readonly [number, number] | undefined {
 	let low = 0;
 	let high = 0;
 	for (const entries of panels) {
-		const count = Math.max(
-			0,
-			...entries.map((entry) =>
-				Math.max(entry.values.length, entry.negative.length),
+		const count = Math.min(
+			positions,
+			Math.max(
+				0,
+				...entries.map((entry) =>
+					Math.max(
+						entry.values.length,
+						entry.negative.length,
+						banded ? (entry.band?.lower.length ?? 0) : 0,
+						banded ? (entry.band?.upper.length ?? 0) : 0,
+						banded ? (entry.reference?.length ?? 0) : 0,
+					),
+				),
 			),
 		);
 		for (let position = 0; position < count; position++) {
 			let below = 0;
 			let above = 0;
 			for (const entry of entries) {
-				const up = entry.values[position] ?? 0;
-				const down = entry.negative[position] ?? 0;
 				if (stacked) {
-					above += up;
-					below += down;
+					above += finite(entry.values[position]);
+					below += finite(entry.negative[position]);
 				} else {
-					above = Math.max(above, up + down);
-					below = Math.min(below, up + down);
+					// The line draws the net value, and leaves a gap where it is not finite.
+					const net = finite(
+						(entry.values[position] ?? 0) + (entry.negative[position] ?? 0),
+					);
+					above = Math.max(
+						above,
+						net,
+						banded ? finite(entry.band?.upper[position]) : above,
+						banded ? finite(entry.reference?.[position]) : above,
+					);
+					below = Math.min(
+						below,
+						net,
+						banded ? finite(entry.band?.lower[position]) : below,
+						banded ? finite(entry.reference?.[position]) : below,
+					);
 				}
 			}
 			high = Math.max(high, above);
