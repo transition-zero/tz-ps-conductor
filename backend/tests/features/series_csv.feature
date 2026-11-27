@@ -2,9 +2,8 @@
 #
 # The CSV network is built from contracts/fixtures/wide-series.json: its timesteps, a
 # generator for each of its components, and the p_max_pu series its `series` gives. Its
-# `csv` is what the frontend's writeWideCsv writes for the same series, which
-# frontend/src/features/series/csv.test.ts checks, so a file equal to it reads back
-# through Import a sheet as all unchanged. The components are named in the fixture's
+# `csv` is the wide CSV of the same series, so a file equal to it reads back as all
+# unchanged. The components are named in the fixture's
 # order, which is not the order the network sorts them in. "idle" holds no series, so its
 # column is empty: the file is the template a person fills in.
 
