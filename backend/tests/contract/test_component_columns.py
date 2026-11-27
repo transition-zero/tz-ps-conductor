@@ -243,7 +243,6 @@ class TestAPortFamily:
         assert section["name"] == ["electrolyser", "interconnector"]
         assert section["columns"] == {
             "bus0": ["elec", "elec"],
-            "bus1": ["h2", "h2"],
             "bus2": ["heat", None],
         }
 
@@ -536,6 +535,18 @@ class TestTheRefusals:
         response = get(
             client, _columns_url(type="buses", attribute=["buses.v_nom", "buses.wobble"])
         )
+
+        # Assert
+        assert response.status_code == 422, response.text
+        assert response.json()["type"] == "/problems/unknown-attribute"
+
+    def test_a_port_family_the_type_has_not_got_answers_422(self, client: TestClient) -> None:
+        # Arrange
+        create_project(client)
+        create_network(client)
+
+        # Act
+        response = get(client, _columns_url(type="links", port_family="links.wobble"))
 
         # Assert
         assert response.status_code == 422, response.text

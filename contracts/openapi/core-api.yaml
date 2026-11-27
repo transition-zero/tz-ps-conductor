@@ -7787,7 +7787,8 @@ paths:
         of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
         values are read as that attribute's own value type: a number that is not finite
         answers null, and so does a text that is not a string. A `port_family` adds each
-        port a component of the page connects as a column of its own, named as the port is.
+        member a component of the page holds as a column of its own, named as the member
+        is.
 
         An attribute held as a series answers null, because a column reads no series value.
         `aggregate` answers a number worked out from every value of each such series
@@ -7832,8 +7833,13 @@ paths:
           style: form
           explode: true
           description: >-
-            A port family whose used ports each become a column, named
-            `<url token>.<family>`. Repeatable.
+            A port family whose members each become a column, named as the member is.
+            A member is an attribute the family's `pattern` matches, as
+            `GET /frameworks/{framework}/component-types/{type}` publishes that pattern,
+            so a member carries a port number or a dimension as its framework declares.
+            Repeatable. A name that names no type this read answers is refused with
+            422 `unknown-component-type`, and a family the type does not declare with
+            422 `unknown-attribute`.
         - name: aggregate
           in: query
           required: false

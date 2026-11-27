@@ -3,8 +3,7 @@ versions of a segment added, less the rows they removed."""
 
 from __future__ import annotations
 
-import re
-from collections.abc import Mapping, Sequence, Set
+from collections.abc import Callable, Mapping, Sequence, Set
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
@@ -30,6 +29,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.functions import Function
 from sqlalchemy.sql.selectable import TableValuedAlias
 from sqlalchemy.types import NullType
 from tz_ps_models import ComponentKey, SeriesAggregate, TypeColumns
@@ -264,6 +264,17 @@ def _build_selected_values(lineage: Lineage, selection: ValueSelection) -> Subqu
     return selected.subquery("selected_values")
 
 
+_PYTHON_END = r"(?![\s\S])"
+
+
+def _build_postgresql_pattern(pattern: str) -> str:
+    """A ``PortFamily.pattern`` as PostgreSQL reads it. The pattern ends with
+    ``(?![\\s\\S])`` so that Python's ``$`` cannot match before a final newline, and
+    PostgreSQL has no lookahead, so the end takes its own ``$``. No stored attribute
+    name holds a newline, so the two match the same names."""
+    return f"{pattern.removesuffix(_PYTHON_END)}$"
+
+
 def _build_columns_condition(
     in_version: Subquery, columns: Mapping[str, TypeColumns]
 ) -> ColumnElement[bool]:
@@ -275,8 +286,8 @@ def _build_columns_condition(
                 or_(
                     attribute == any_(_build_text_array(selected.attributes)),
                     *(
-                        attribute.regexp_match(f"^{re.escape(prefix)}(0|[1-9][0-9]*)$")
-                        for prefix in selected.port_families
+                        attribute.regexp_match(_build_postgresql_pattern(pattern))
+                        for pattern in selected.port_patterns
                     ),
                 ),
             )
@@ -329,14 +340,17 @@ def build_component_count_query(lineage: Lineage) -> Select[Any]:
     )
 
 
+_FUNCTION_BY_AGGREGATE: dict[SeriesAggregate, Callable[[ColumnElement[Any]], Function[Any]]] = {
+    SeriesAggregate.MEAN: func.avg,
+    SeriesAggregate.MIN: func.min,
+    SeriesAggregate.MAX: func.max,
+}
+"""PostgreSQL holds a NaN to be larger than every other value, as DuckDB does, so the
+minimum of a series holding one is its smallest number, and the maximum is the NaN."""
+
+
 def _build_aggregate(aggregate: SeriesAggregate, number: ColumnElement[Any]) -> ColumnElement[Any]:
-    """PostgreSQL holds a NaN to be larger than every other value, as DuckDB does, so the
-    minimum of a series holding one is its smallest number, and the maximum is the NaN."""
-    if aggregate is SeriesAggregate.MEAN:
-        return func.avg(number)
-    if aggregate is SeriesAggregate.MIN:
-        return func.min(number)
-    return func.max(number)
+    return _FUNCTION_BY_AGGREGATE[aggregate](number)
 
 
 AGGREGATE_LABELS = {

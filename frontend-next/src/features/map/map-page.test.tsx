@@ -468,6 +468,26 @@ test("a failed component types read shows the failure instead of staying blank",
 	).toBeVisible();
 });
 
+test("a failed component types read shows the failure although the map answers", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/component-types", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Try again" }),
+	).toBeVisible();
+});
+
 test("a failed read offers Try again, which reads the map again", async () => {
 	// Arrange
 	let failing = true;

@@ -72,7 +72,7 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
    - **It is 380px tall, cannot be panned or zoomed, and is one link.** `MapCanvas` takes `interactive={false}`, and one full-size link, "Open the map", lies over it: focusable, opened with Enter, with a focus ring. It opens the Map tab through `tabLinks(...).map`, so on `versions/$version` it opens that version's Map tab. The header's "Open map →" stays.
    - **The attribution sits bottom-right, above the link,** so its links stay clickable; `MapCanvas` takes the attribution's position. The "{n} buses · {m} branches" chip sits bottom-left, where branches are lines + links + transformers.
    - **It draws the route's version, saved.** It reads `networkMapQueryOptions` for the version shown, the Map tab's query key, so the click lands on a cached response. Draft edits are not drawn, as on the Map tab. A new current version keeps the last map drawn until its own arrives.
-   - **The card fetches; the canvas is lazy.** The Overview's loader does not prefetch `/map`, and `MapCanvas` comes in through `React.lazy`, so the Overview's route chunk holds no MapLibre code. A 380px skeleton, "Loading the map", holds the space until both are ready.
+   - **The card fetches; the canvas is lazy.** The Overview's loader does not prefetch the columns read, and `MapCanvas` comes in through `React.lazy`, so the Overview's route chunk holds no MapLibre code. A 380px skeleton, "Loading the map", holds the space until both are ready.
    - **When there is no map, text replaces it:**
      - no buses: "No buses yet." and "Add one in Components.", not a link, and no `/map` request;
      - buses but none with plausible coordinates: "This network's buses have no coordinates" and the counts line;
@@ -245,5 +245,5 @@ Every test renders through the Overview route with the SDK's MSW handlers. Every
 | An import opens the network with the Imported tile, from the dialog and from the background toast's Open; the tile shows every warning and the dropped-warnings notice; × dismisses it and a reload does not bring it back; a tile for another network is ignored | import dialog tests through to the Overview |
 | A card whose read fails shows the problem's detail and Try again, and the rest still renders | Overview test with one failing handler |
 | Decisions 13–17 | a test for each answer |
-| The Network card previews the map with the counts chip; it is one link to the version's Map tab; no buses, no coordinates, a failed or 422 `/map` and no WebGL each draw their text; a skeleton holds the space (Design change 1, epic #2489) | `network-facts.test.tsx` on the MapLibre double |
+| The Network card previews the map with the counts chip; it is one link to the version's Map tab; no buses, no coordinates, a failed or 422 columns read and no WebGL each draw their text; a skeleton holds the space (Design change 1, epic #2489) | `network-facts.test.tsx` on the MapLibre double |
 | Clicking the preview opens the Map tab in a real browser | `e2e/network-tabs.spec.ts` |

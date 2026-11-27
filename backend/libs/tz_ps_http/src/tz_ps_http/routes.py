@@ -104,6 +104,7 @@ from tz_ps_models import (
     StoredVersionInput,
     TimeWindow,
     TypeColumns,
+    UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueKind,
@@ -2842,8 +2843,9 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
         "read answers every type a caller draws, so the stored document is parsed once "
         "for all of them, and `aggregate` reads the version once more. "
         "`attribute` and `port_family` each name their type, as `buses.x` and `links.bus` "
-        "do, and the type must be one `type` names. A `port_family` adds each port a "
-        "component of the page connects as a column of its own.\n\n"
+        "do, and the type must be one `type` names. A `port_family` must be one the type "
+        "declares, and adds each member a component of the page holds as a column of its "
+        "own, named as the member is.\n\n"
         "An attribute held as a series answers null, because a column reads no series "
         "value. `aggregate` answers a number worked out from every value of each such "
         "series instead, beside the columns, keyed aggregate, then url token, then "
@@ -2851,8 +2853,8 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
         "`GET …/series:index` says which series the version holds.\n\n"
         "A type the network holds none of answers empty columns. A url token the framework "
         "does not declare, and a qualified name that names no type the request reads, "
-        "answer 422 `unknown-component-type`; an attribute a type has not got answers 422 "
-        "`unknown-attribute`."
+        "answer 422 `unknown-component-type`; an attribute a type has not got, and a port "
+        "family it does not declare, answer 422 `unknown-attribute`."
     ),
 )
 def get_component_columns(
@@ -2914,22 +2916,45 @@ def _build_type_columns(
     families: Sequence[str],
     spellings: ComponentTypeSpellings,
 ) -> tuple[TypeColumns, ...]:
-    """One ``TypeColumns`` for each url token, holding the qualified names that name it."""
+    """One ``TypeColumns`` for each url token, holding the qualified names that name it.
+    A family is kept as the ``pattern`` its type declares for it, so one member test
+    serves every framework."""
     declared = {token: spellings.get_component_type_by_url_token(token) for token in tokens}
-    held: dict[str, tuple[set[str], set[str]]] = {token: (set(), set()) for token in tokens}
-    for qualified, into_ports in ((attributes, False), (families, True)):
-        for value in qualified:
-            token, _, rest = value.partition(".")
-            if not rest or token not in held:
-                raise UnknownComponentTypeError(
-                    f"{value!r} must name a type this read answers and a field of it, "
-                    "as 'buses.x' does"
-                )
-            held[token][1 if into_ports else 0].add(rest)
+    named_attributes = {token: set[str]() for token in tokens}
+    named_patterns = {token: set[str]() for token in tokens}
+    for value in attributes:
+        token, field = _parse_qualified_name(value, declared)
+        named_attributes[token].add(field)
+    for value in families:
+        token, field = _parse_qualified_name(value, declared)
+        named_patterns[token].add(_get_port_pattern(declared[token], field))
     return tuple(
-        TypeColumns(declared[token].name, frozenset(attrs), frozenset(ports))
-        for token, (attrs, ports) in held.items()
+        TypeColumns(
+            declared[token].name,
+            frozenset(named_attributes[token]),
+            frozenset(named_patterns[token]),
+        )
+        for token in declared
     )
+
+
+def _parse_qualified_name(value: str, declared: Mapping[str, ComponentType]) -> tuple[str, str]:
+    token, _, field = value.partition(".")
+    if not field or token not in declared:
+        raise UnknownComponentTypeError(
+            f"{value!r} must name a type this read answers and a field of it, as 'buses.x' does"
+        )
+    return token, field
+
+
+def _get_port_pattern(component_type: ComponentType, family: str) -> str:
+    found = next(
+        (declared for declared in component_type.port_families if declared.name == family),
+        None,
+    )
+    if found is None:
+        raise UnknownAttributeError(f"{component_type.name} has no port family {family!r}")
+    return found.pattern
 
 
 def _build_digest_parts(values: Sequence[str]) -> list[str]:
@@ -2948,7 +2973,7 @@ def _build_columns_etag(version_id: str, revision: str, request: ColumnsRequest)
     ]
     for columns in sorted(request.types, key=lambda held: held.component_type):
         selection += _build_digest_parts(sorted(columns.attributes))
-        selection += _build_digest_parts(sorted(columns.port_families))
+        selection += _build_digest_parts(sorted(columns.port_patterns))
     return _build_etag(_hash_revisions([version_id, revision, *selection]))
 
 

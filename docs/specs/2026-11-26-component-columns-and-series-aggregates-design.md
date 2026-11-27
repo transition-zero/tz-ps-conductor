@@ -420,11 +420,13 @@ Measured on this machine, on a synthetic PyPSA network with 5,392 buses, 6,692 l
 links, 628 transformers, 26,803 generators, 3,000 loads and 1,183 storage units, each load
 holding an hourly `p_set` series of 8,760 steps.
 
+Amended after the build. The amendments to decisions 1 and 3 made the map one request,
+not nine, so the two read rows below are one row.
+
 | Call | Now | Expected |
 | --- | --- | --- |
 | The whole map payload | 1.2 s | not applicable |
-| Nine column reads, in parallel | not applicable | about 0.3 s in total |
-| The aggregates read | not applicable | about 0.2 s |
+| One columns read of every type, with `aggregate=mean` | not applicable | about 0.3 s |
 | Another read of the same network, during the above | up to 0.85 s | about 0.04 s |
 
 The expected column is an estimate. The 0.19 s document read, the 0.08 s column build and

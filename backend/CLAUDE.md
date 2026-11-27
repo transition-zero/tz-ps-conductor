@@ -337,8 +337,7 @@ section keeps only what none of them states.
 
 - **A route, a request field and a response field are named for the data, not for what
   draws it.** The server draws nothing. Name the keys, the values and the limits, and let
-  the client decide which key is a colour and which is a panel. Known deviation:
-  `GET …/map`, because the contract publishes the name.
+  the client decide which key is a colour and which is a panel.
 - **A project name is checked by `validate_project_name` (tz_ps_models `project.py`)
   alone.** `ProjectModel`, the warehouse's `validate_renameable` and
   `tz_ps_http.schemas.ProjectName` call it; do not copy it.

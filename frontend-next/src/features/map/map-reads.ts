@@ -11,7 +11,7 @@ import type { MapType } from "@/features/map/constants";
  * none of this: the whole list becomes one columns request, and a `number` attribute a
  * network holds as a series takes its mean from the aggregates the same read answers.
  */
-export const MAP_LAYERS = [
+const MAP_LAYERS = [
 	{ type: "buses", numbers: ["x", "y", "v_nom"], texts: ["carrier"] },
 	{ type: "lines", numbers: ["s_nom", "length"], texts: ["bus0", "bus1"] },
 	{ type: "transformers", numbers: ["s_nom"], texts: ["bus0", "bus1"] },
@@ -28,14 +28,14 @@ export const MAP_LAYERS = [
 	{ type: "carriers", numbers: [], texts: ["color", "nice_name"] },
 ] as const satisfies readonly MapLayer[];
 
-export type MapLayer = {
+type MapLayer = {
 	type: MapType | "carriers";
 	numbers: readonly string[];
 	texts: readonly string[];
 	portFamily?: string;
 };
 
-export type MapToken = (typeof MAP_LAYERS)[number]["type"];
+type MapToken = (typeof MAP_LAYERS)[number]["type"];
 
 type Numbers = (number | null)[];
 type Texts = (string | null)[];
@@ -83,7 +83,7 @@ const PORT_FAMILIES: string[] = (MAP_LAYERS as readonly MapLayer[]).flatMap(
 const EMPTY_SECTION: ComponentTypeColumns = { name: [], columns: {}, total: 0 };
 
 /** Every type, attribute, port family and aggregate the map draws, as one request. */
-export function mapColumnsParams(version: string | undefined) {
+function mapColumnsParams(version: string | undefined) {
 	return {
 		type: MAP_LAYERS.map((layer) => layer.type),
 		attribute: MAP_LAYERS.flatMap((layer) =>
@@ -141,10 +141,14 @@ function buildReader(read: ComponentColumns): Reader {
 		names: (token) => section(token).name,
 		numbers: (token, attribute) => {
 			const held = column(token, attribute);
-			const means = read.aggregates?.mean?.[token]?.[attribute];
+			// A component name is the user's, so a plain object would answer a name such
+			// as "constructor" with an inherited function.
+			const means = new Map(
+				Object.entries(read.aggregates?.mean?.[token]?.[attribute] ?? {}),
+			);
 			return section(token).name.map((name, index) => {
 				const value = held[index];
-				return typeof value === "number" ? value : (means?.[name] ?? null);
+				return typeof value === "number" ? value : (means.get(name) ?? null);
 			});
 		},
 		texts: (token, attribute) =>
@@ -161,11 +165,7 @@ function buildReader(read: ComponentColumns): Reader {
 	};
 }
 
-/**
- * The read's sections and the mean of each series among them, as one map to draw.
- * @example
- * drawNetwork(buildMapData(read), format);
- */
+/** The read's sections and the mean of each series among them, as one map to draw. */
 export function buildMapData(read: ComponentColumns): MapData {
 	const column = buildReader(read);
 	return {

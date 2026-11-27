@@ -83,74 +83,74 @@ def build_component_columns(
     """``document`` is the read of ``ColumnSelection(request.types)``, so it holds every
     component of those types and no field the request left out."""
     held = _build_held_values(document)
-    sections = tuple(
-        _build_section(request, columns, spellings, document, held) for columns in request.types
+    pages = tuple(
+        _build_page(request, columns, spellings, document, held) for columns in request.types
     )
     return ComponentColumns(
         document.record.version.version_id,
-        sections,
-        _build_aggregates_of(sections, request, spellings, aggregates),
+        tuple(page.values for page in pages),
+        _build_aggregates_of(pages, request, spellings, aggregates),
     )
 
 
+@dataclass(frozen=True)
+class _PageOfType:
+    """The page one type answers, and the stored key each column entry was read from."""
+
+    values: TypeColumnValues
+    stored_keys: frozenset[ComponentKey]
+
+
 def _build_aggregates_of(
-    sections: tuple[TypeColumnValues, ...],
+    pages: tuple[_PageOfType, ...],
     request: ColumnsRequest,
     spellings: ComponentTypeSpellings,
     aggregates: Mapping[SeriesIdentity, dict[SeriesAggregate, float | None]],
 ) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
-    """Only a series a column of this read answers. The selection narrows by type and by
-    attribute as two separate sets, so it also keeps an attribute that another type named,
-    and every component of the type rather than the ones on the page."""
+    """Only a series of a component this read answers, read from the stored component its
+    column was read from: two stored spellings of one type can hold one name, and the page
+    keeps one of them. The selection narrows by type and by attribute as two separate sets,
+    so it also keeps an attribute that another type named."""
     wanted = {
         (spellings.get_declared_type(columns.component_type).url_token, attribute)
         for columns in request.types
         for attribute in columns.attributes
     }
-    names = {section.url_token: frozenset(section.names) for section in sections}
+    on_page = {key for page in pages for key in page.stored_keys}
     kept: dict[SeriesIdentity, dict[SeriesAggregate, float | None]] = {}
-    for identity in sorted(aggregates, key=lambda held: _build_spelling_rank(spellings, held)):
+    for identity, found in aggregates.items():
         declared = spellings.find_declared_type(identity.component_type)
         if declared is None or (declared.url_token, identity.attribute) not in wanted:
             continue
-        if identity.component_name not in names.get(declared.url_token, frozenset()):
+        if ComponentKey(identity.component_name, identity.component_type) not in on_page:
             continue
-        kept.setdefault(
-            SeriesIdentity(declared.name, identity.component_name, identity.attribute),
-            aggregates[identity],
-        )
+        kept[SeriesIdentity(declared.name, identity.component_name, identity.attribute)] = found
     return kept
 
 
-def _build_spelling_rank(
-    spellings: ComponentTypeSpellings, identity: SeriesIdentity
-) -> tuple[int, str]:
-    """The rank `_build_spelling_order` gives a component, for a series identity: where two
-    stored spellings of one type hold one name, the declared spelling wins, then code-point
-    order."""
-    declared = spellings.find_declared_type(identity.component_type)
-    is_declared = declared is not None and identity.component_type == declared.name
-    return (0 if is_declared else 1, identity.component_type)
-
-
-def _build_section(
+def _build_page(
     request: ColumnsRequest,
     columns: TypeColumns,
     spellings: ComponentTypeSpellings,
     document: NetworkDocument,
     held: Mapping[SeriesIdentity, Any],
-) -> TypeColumnValues:
+) -> _PageOfType:
     """Where two stored spellings of the type hold one name, the declared spelling wins, as
     in the series read."""
     declared = spellings.get_declared_type(columns.component_type)
     kept = _build_components_by_name(declared.name, spellings, document)
     page = request.build_page(kept, declared.name)
     components = [kept[key.name] for key in page.keys]
-    return TypeColumnValues(
-        declared.url_token,
-        tuple(key.name for key in page.keys),
-        _build_columns(columns, declared, components, held),
-        page.total,
+    return _PageOfType(
+        TypeColumnValues(
+            declared.url_token,
+            tuple(key.name for key in page.keys),
+            _build_columns(columns, declared, components, held),
+            page.total,
+        ),
+        frozenset(
+            ComponentKey(component["name"], component["component_type"]) for component in components
+        ),
     )
 
 
@@ -215,7 +215,7 @@ def _build_column(
 def _build_used_ports(columns: TypeColumns, components: Sequence[Mapping[str, Any]]) -> set[str]:
     """Each port a component on the page connects. The warehouse read kept no field but
     the request's attributes and the members of its port families."""
-    if not columns.port_families:
+    if not columns.port_patterns:
         return set()
     return {
         field
