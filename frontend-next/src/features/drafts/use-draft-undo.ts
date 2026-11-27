@@ -9,6 +9,7 @@ import {
 import {
 	draftKey,
 	draftRevision,
+	dropPendingEdit,
 	readDraftRecord,
 	subscribeDrafts,
 	undoEdit,
@@ -49,6 +50,15 @@ export const useDraftUndo = create<{
 		change: () => number | undefined,
 		keepEmptied?: boolean,
 	) => number | undefined;
+	// Takes `operation`, an edit whose write was refused, out of the draft's queue and out
+	// of its Undo history together with the steps after it. The redraw that follows
+	// would drop every step, so the ones before it are recorded again under the new
+	// revision.
+	dropStep: (
+		project: string,
+		network: string,
+		operation: number | undefined,
+	) => void;
 	undo: (project: string, network: string) => void;
 	// Undoes `step` only while it is still the last one.
 	undoStep: (project: string, network: string, step: number) => void;
@@ -115,6 +125,19 @@ export const useDraftUndo = create<{
 				keepEmptied,
 			);
 			return kept.length > 0 ? step : undefined;
+		},
+		dropStep: (project, network, operation) => {
+			const held = get().histories[draftKey(project, network)];
+			const at = held?.past.findIndex((each) => each.edit === operation) ?? -1;
+			if (!dropPendingEdit(project, network, operation) || held === undefined)
+				return;
+			record(
+				project,
+				network,
+				at < 0 ? held.past : held.past.slice(0, at),
+				++steps,
+				true,
+			);
 		},
 		undo: (project, network) => {
 			const past = pastAt(

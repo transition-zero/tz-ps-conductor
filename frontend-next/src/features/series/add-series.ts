@@ -7,7 +7,7 @@ import {
 	seriesAt,
 } from "@/features/drafts/series-draft";
 import {
-	dropPendingEdit,
+	draftsSettled,
 	updateSeries,
 	type WriteOutcome,
 } from "@/features/drafts/store";
@@ -60,9 +60,17 @@ export function addSeries(
 				};
 			},
 			(outcome) => {
-				// A refused edit stays queued for the next write, which would land it later.
-				if (outcome !== "stored") dropPendingEdit(project, network, operation);
-				settled(outcome);
+				if (outcome === "stored") {
+					settled(outcome);
+					return;
+				}
+				// A refused edit stays queued for the next write, which would land it later;
+				// a conflicted one the store has already taken out.
+				if (outcome === "refused")
+					useDraftUndo.getState().dropStep(project, network, operation);
+				// The store settles this edit before it takes the draft it found, so the
+				// caller looks at the draft once it has.
+				void draftsSettled().then(() => settled(outcome));
 			},
 		);
 		return operation;

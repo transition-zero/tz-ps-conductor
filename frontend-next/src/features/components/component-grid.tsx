@@ -40,6 +40,7 @@ import {
 	useRangeWrites,
 } from "@/features/components/use-range-writes";
 import {
+	canStartSeries,
 	deletedMessage,
 	hasNoValue,
 	isSet,
@@ -54,7 +55,6 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
-import { fallbackOf } from "@/features/drafts/series-draft";
 import {
 	type BatchRefusal,
 	shownOrEmpty,
@@ -508,17 +508,6 @@ function NameCell({
 				{data.body.name}
 			</span>
 		</Refused>
-	);
-}
-
-// An empty cell of a field that takes a series, with a static value to start it from.
-function canStartSeries(field: FieldDescription, row: DraftRow) {
-	return (
-		field.series_support !== "none" &&
-		!field.is_output &&
-		row.status !== "deleted" &&
-		!(row.status === "created" && requiredEmpty(field, row.body)) &&
-		fallbackOf(field, row.body[field.name]) !== undefined
 	);
 }
 

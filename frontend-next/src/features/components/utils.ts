@@ -47,6 +47,7 @@ import {
 } from "@/features/drafts/draft";
 import {
 	changedSeries,
+	fallbackOf,
 	type SeriesDraft,
 } from "@/features/drafts/series-draft";
 import { shownValue } from "@/features/drafts/utils";
@@ -1640,3 +1641,14 @@ export function notWritten(skipped: readonly SkippedCells[]) {
 export const keptAs = (field: string, value: unknown): KeptEdit<DraftRow> => ({
 	landed: (row) => sameValue(row.body[field] ?? null, value),
 });
+
+// An empty cell of a field that takes a series, with a static value to start it from.
+export function canStartSeries(field: FieldDescription, row: DraftRow) {
+	return (
+		field.series_support !== "none" &&
+		!field.is_output &&
+		row.status !== "deleted" &&
+		!(row.status === "created" && requiredEmpty(field, row.body)) &&
+		fallbackOf(field, row.body[field.name]) !== undefined
+	);
+}

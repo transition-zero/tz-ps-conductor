@@ -57,6 +57,7 @@ import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
+	canStartSeries,
 	carrierColours,
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
@@ -975,15 +976,16 @@ export function ComponentsPageCard({
 			if (requested.current === token)
 				showPanel({ series: { row: latest, field: target.field } }, false);
 		};
-		const value = fallbackOf(target.field, latest.body[target.field.name]);
 		const held = stepsOf(series, target.field.name, latest.key) !== undefined;
 		if (held) {
 			if (opensSeries(latest, target.field)) reveal();
 			return;
 		}
+		const value = fallbackOf(target.field, latest.body[target.field.name]);
 		if (
 			editing === undefined ||
 			value === undefined ||
+			!canStartSeries(target.field, latest) ||
 			axis === undefined ||
 			axis.length === 0
 		)
@@ -1000,7 +1002,14 @@ export function ComponentsPageCard({
 					reveal();
 					return;
 				}
-				if (outcome === "changed")
+				// A taken-back edit settles "changed" too, so the toast follows the cause.
+				const record = readDraftRecord(project, name);
+				const resting = seriesPart(record)?.baseVersion ?? record?.baseVersion;
+				if (
+					outcome === "changed" &&
+					resting !== undefined &&
+					resting !== current.version
+				)
 					toast.add({
 						title: t`The series was not added`,
 						description: t`The draft rests on another version. Save or discard it first.`,
@@ -1012,7 +1021,6 @@ export function ComponentsPageCard({
 					attribute: target.field.name,
 					component: latest.key,
 				};
-				const record = readDraftRecord(project, name);
 				if (
 					(seriesAt(record?.values, at) !== undefined ||
 						seriesAt(record?.series, at) !== undefined) &&

@@ -1,6 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactElement, useEffect, useId, useRef, useState } from "react";
+import {
+	type ReactElement,
+	useCallback,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import type { DraftRow } from "@/features/drafts/draft";
 import { SeriesChart } from "@/features/series/series-chart";
 import { useSeriesValues } from "@/features/series/use-series-values";
@@ -62,27 +69,40 @@ export function SeriesHoverCard({
 }: SeriesHoverCardProps) {
 	const id = useId();
 	const [open, setOpen] = useState(false);
+	// The keyboard focus's pending open, which any close cancels.
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const stop = useCallback(() => {
+		clearTimeout(timer.current);
+		timer.current = undefined;
+	}, []);
+	const close = useCallback(() => {
+		stop();
+		setOpen(false);
+	}, [stop]);
 	const chip = useRef<HTMLAnchorElement | null>(null);
 	useEffect(() => {
 		const cell = chip.current?.closest<HTMLElement>("[role=gridcell]");
 		if (cell == null) return;
-		let timer: ReturnType<typeof setTimeout> | undefined;
 		let keyboardAt = Number.NEGATIVE_INFINITY;
 		const grid = cell.closest<HTMLElement>("[role=grid]");
-		const stop = () => {
-			clearTimeout(timer);
-			timer = undefined;
-		};
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.key === "Escape") stop();
 			if (NAVIGATION.has(event.key)) keyboardAt = Date.now();
+		};
+		const onFocusOut = (event: FocusEvent) => {
+			if (!grid?.contains(event.relatedTarget as Node | null))
+				keyboardAt = Number.NEGATIVE_INFINITY;
+		};
+		const onKeyUp = () => {
+			keyboardAt = Number.NEGATIVE_INFINITY;
 		};
 		const onFocus = (event: FocusEvent) => {
 			// Focus that a key just moved here; a key that left the grid, or a script that
 			// returns focus, does not count.
 			if (event.target !== cell || Date.now() - keyboardAt > KEY_FOCUS_MS)
 				return;
-			timer = setTimeout(() => setOpen(true), OPEN_DELAY);
+			stop();
+			timer.current = setTimeout(() => setOpen(true), OPEN_DELAY);
 		};
 		const onBlur = (event: FocusEvent) => {
 			if (event.target !== cell) return;
@@ -90,23 +110,31 @@ export function SeriesHoverCard({
 			setOpen(false);
 		};
 		grid?.addEventListener("keydown", onKeyDown, true);
+		grid?.addEventListener("keyup", onKeyUp, true);
+		grid?.addEventListener("focusout", onFocusOut);
 		cell.addEventListener("focus", onFocus);
 		cell.addEventListener("blur", onBlur);
 		return () => {
 			stop();
 			grid?.removeEventListener("keydown", onKeyDown, true);
+			grid?.removeEventListener("keyup", onKeyUp, true);
+			grid?.removeEventListener("focusout", onFocusOut);
 			cell.removeEventListener("focus", onFocus);
 			cell.removeEventListener("blur", onBlur);
 		};
-	}, []);
+	}, [stop]);
 	return (
-		<HoverCard open={open} onOpenChange={setOpen} triggerId={id}>
+		<HoverCard
+			open={open}
+			onOpenChange={(next) => (next ? setOpen(true) : close())}
+			triggerId={id}
+		>
 			<HoverCardTrigger
 				id={id}
 				ref={chip}
 				delay={OPEN_DELAY}
 				render={children}
-				onClick={() => setOpen(false)}
+				onClick={close}
 			/>
 			<HoverCardContent side="bottom" align="start" className="w-70 p-4">
 				<SeriesCard

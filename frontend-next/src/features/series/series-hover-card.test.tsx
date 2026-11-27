@@ -1244,3 +1244,95 @@ test("the cell's menu offers no Add series on a created row whose required value
 	// Assert
 	expect(menu.queryByRole("menuitem", { name: "Add series" })).toBeNull();
 });
+
+test("a refused Add series keeps the Undo steps before it", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Enter}");
+	const input = await screen.findByRole("textbox", { name: /^P nom of / });
+	await user.clear(input);
+	await user.type(input, "5{Enter}");
+	await act(() => draftsSettled());
+	const allow = refuseIndexedDbWrites();
+
+	// Act
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+	await act(() => draftsSettled());
+	allow();
+	await pass(500);
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	const undo = screen.getByRole("button", { name: "Undo last edit" });
+	expect(undo).toBeEnabled();
+	await user.click(undo);
+	await act(() => draftsSettled());
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
+});
+
+test("taking an Add series back before its write lands does not say the draft rests on another version", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	holdIndexedDbWrites();
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
+	releaseIndexedDbWrites();
+	await act(() => draftsSettled());
+	await pass(500);
+
+	// Assert
+	expect(screen.queryByText("The series was not added")).toBeNull();
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+});
+
+test("focus returned to the cell right after a navigation key's release does not open the card", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	const grid = cell("Z2 wind", "p_nom").closest<HTMLElement>("[role=grid]");
+	fireEvent.keyDown(grid as HTMLElement, { key: "Tab" });
+	fireEvent.keyUp(grid as HTMLElement, { key: "Tab" });
+
+	// Act
+	act(() => cell("Z2 wind").focus());
+	await pass(1000);
+
+	// Assert
+	expect(screen.queryByText("Click to open")).toBeNull();
+});
+
+test("leaving the chip cancels a keyboard preview that was still pending", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	await user.hover(chip("Z2 wind"));
+	await pass(400);
+	await screen.findByText("Click to open");
+	await user.keyboard("{ArrowRight}");
+
+	// Act
+	await user.unhover(chip("Z2 wind"));
+	await pass(3000);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByText("Click to open")).toBeNull());
+});
