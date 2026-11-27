@@ -1227,6 +1227,15 @@ export const NO_ID: unique symbol = Symbol("no id");
 // The create an edit is bound to: its id, NO_ID, null for a component the draft did not
 // create, or undefined to bind it at its first run.
 export type CreateBinding = string | null | typeof NO_ID | undefined;
+/** `null` where the draft creates no such component, `undefined` for a create without an id. */
+export const createBindingOf = (
+	record: DraftRecord | undefined,
+	type: string,
+	name: string,
+): string | null | undefined => {
+	const create = createAt(record, type, name);
+	return create === undefined ? null : create.id;
+};
 
 /**
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
@@ -1253,10 +1262,14 @@ export function updateSeries(
 		createId,
 		conditional = false,
 		reports = false,
+		axis,
 	}: {
 		createId?: CreateBinding;
 		conditional?: boolean;
 		reports?: boolean;
+		// The axis the edit was made on: a run over series recorded on another one applies
+		// nothing and settles as changed, for that reason.
+		axis?: AxisFingerprint;
 	} = {},
 ): number | undefined {
 	return updateSeriesAt(
@@ -1266,16 +1279,16 @@ export function updateSeries(
 		[address],
 		(series, [at = address]) => edit(series, at),
 		settle,
-		{ createIds: [createId], conditional, reports },
+		{ createIds: [createId], conditional, reports, ...(axis && { axis }) },
 	);
 }
 
 /**
  * As `updateSeries`, for the series at every one of `addresses` in one change, which
  * one Undo takes back. `edit` is given each address as it stands in the draft, in the
- * order given, and the whole draft it runs over: each is bound to its own create, or to its entry of `createIds`, and a
- * run over a draft that no longer holds any one of them, or that deletes any one of
- * their components, applies nothing at all. So does a run where `refuse` holds of the
+ * order given, and the whole draft it runs over: each is bound to its own create, or
+ * to its entry of `createIds`, and a run over a draft that no longer holds any one of
+ * them, or that deletes any one of their components, applies nothing at all. So does a run where `refuse` holds of the
  * series as they stand, before the edit, or where they rest on an axis other than
  * `axis`, the one the edit was made on.
  */
@@ -1359,10 +1372,15 @@ export function updateSeriesAt(
 			? (ats as SeriesAddress[])
 			: undefined;
 	};
+	// A recorded axis that is not the edit's by its count and ends, whether or not it
+	// was recorded with a digest.
 	const otherAxis = (part: SeriesDraft) =>
 		axis !== undefined &&
-		part.baseAxis?.digest !== undefined &&
-		matchAxis(part.baseAxis, axis) === "changed";
+		part.baseAxis !== undefined &&
+		(part.baseAxis.count !== axis.count ||
+			part.baseAxis.first !== axis.first ||
+			part.baseAxis.last !== axis.last ||
+			matchAxis(part.baseAxis, axis) === "changed");
 	const held = loaded.get(key);
 	const early = held === undefined ? undefined : idsIn(held.record);
 	if (held !== undefined && early !== undefined) {

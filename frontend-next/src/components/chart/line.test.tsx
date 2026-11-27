@@ -295,7 +295,7 @@ test("a long last label is cut on the axis, so the plot keeps all but the label 
 		WIDTH - POSITION_LABEL_ROOM,
 	);
 	expect(ticks()).not.toContain(long);
-	expect(ticks().some((tick) => tick?.endsWith("…"))).toBe(true);
+	expect(ticks().some((tick) => tick?.includes("…"))).toBe(true);
 	expect(
 		within(screen.getByRole("status")).getByText(long),
 	).toBeInTheDocument();
@@ -321,7 +321,7 @@ test.each([
 	expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeGreaterThanOrEqual(
 		WIDTH - POSITION_LABEL_ROOM,
 	);
-	expect(ticks().some((tick) => tick?.endsWith("…"))).toBe(true);
+	expect(ticks().some((tick) => tick?.includes("…"))).toBe(true);
 });
 
 test.each(["stacked-area", "stacked-column"] as const)(

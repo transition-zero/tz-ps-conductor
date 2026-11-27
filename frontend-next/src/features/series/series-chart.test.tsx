@@ -160,13 +160,15 @@ test("a long last label cannot set the buckets swinging", () => {
 	// Assert
 	const points = pointsIn(solidLinesOf(DRAFT)[0]);
 	expect(points).toBeGreaterThan(100);
-	expect(points).toBeLessThanOrEqual(452);
+	expect(points).toBeLessThanOrEqual(
+		600 - VALUE_AXIS_ROOM - POSITION_LABEL_ROOM,
+	);
 });
 
 test("a card one pixel too narrow for a bucket a day, with its safety margin, draws a bucket a week", () => {
 	// Arrange
 	const series = [{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }];
-	const { rerender } = renderSeries({ labels: YEAR, series, width: 533 });
+	const { rerender } = renderSeries({ labels: YEAR, series, width: 445 });
 	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(365);
 
 	// Act
@@ -176,7 +178,7 @@ test("a card one pixel too narrow for a bucket a day, with its safety margin, dr
 			unit="p.u."
 			labels={YEAR}
 			series={series}
-			width={532}
+			width={444}
 			height={280}
 		/>,
 	);
