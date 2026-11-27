@@ -24,9 +24,9 @@ import {
 	type DataGridOwnMenuItems,
 	type PastedCell,
 } from "@/components/data-grid";
+import { SetCellsDialog } from "@/components/set-cells-dialog";
 import { PanelHeader } from "@/features/component-panel/panel-header";
 import { useTypeName } from "@/features/component-panel/use-type-name";
-import { SetCellsDialog } from "@/features/components/set-cells-dialog";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	axisFingerprint,

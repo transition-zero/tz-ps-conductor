@@ -143,6 +143,10 @@ test.each([
 	["src/features/expressions/x.test.tsx", "@/features/constraints/y"],
 	["src/features/expressions/x.tsx", "@/routes/__root"],
 	["src/features/expressions/x.tsx", "msw"],
+	["src/features/series/x.tsx", "@/routes/__root"],
+	["src/features/series/x.test.tsx", "@/routes/__root"],
+	["src/features/series/x.tsx", "msw"],
+	["src/features/series/x.tsx", "@/test/render"],
 ])("%s importing %s fails", (file, path) => {
 	// Act
 	const categories = lint(
@@ -157,6 +161,8 @@ test.each([
 test.each([
 	["src/features/expressions/x.tsx", "@/features/forms/y"],
 	["src/features/expressions/x.test.tsx", "msw"],
+	["src/features/series/x.tsx", "@/features/drafts/y"],
+	["src/features/series/x.test.tsx", "msw"],
 ])("%s importing %s passes", (file, path) => {
 	// Act
 	const categories = lint(

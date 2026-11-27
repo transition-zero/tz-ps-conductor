@@ -1,0 +1,951 @@
+import { createRequire } from "node:module";
+import {
+	type APIRequestContext,
+	expect,
+	type Locator,
+	type Page,
+	test,
+} from "@playwright/test";
+
+test.describe.configure({ timeout: 60_000 });
+test.use({ viewport: { width: 1440, height: 900 } });
+
+const AXE_SOURCE = createRequire(import.meta.url).resolve(
+	"axe-core/axe.min.js",
+);
+
+const HOURS = Array.from(
+	{ length: 24 },
+	(_, hour) => `2030-01-01T${String(hour).padStart(2, "0")}:00`,
+);
+
+const WIND = HOURS.map((_, hour) => Math.round((hour / 23) * 100) / 100);
+
+async function networkWithSeries(request: APIRequestContext) {
+	const project = `series-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	const ok = async (response: ReturnType<APIRequestContext["post"]>) =>
+		expect(await response).toBeOK();
+	await ok(request.post("/api/projects", { data: { name: project } }));
+	await ok(
+		request.post(`/api/projects/${project}/networks`, {
+			data: { name: "zonal", framework: "PyPSA", timesteps: HOURS },
+		}),
+	);
+	const api = `/api/projects/${project}/networks/zonal`;
+	await ok(
+		request.post(`${api}/components:batch`, {
+			data: {
+				title: "Seed",
+				operations: [
+					{ op: "create", type: "buses", name: "Z1", body: {} },
+					{
+						op: "create",
+						type: "generators",
+						name: "Z1 gas",
+						body: { bus: "Z1", p_nom: 1600 },
+					},
+					{
+						op: "create",
+						type: "generators",
+						name: "Z2 wind",
+						body: { bus: "Z1", p_nom: 900 },
+					},
+				],
+			},
+		}),
+	);
+	await ok(writeWind(request, api, WIND));
+	return { base: `/projects/${project}/networks/zonal`, api };
+}
+
+const writeWind = (
+	request: APIRequestContext,
+	api: string,
+	values: readonly number[],
+) =>
+	request.put(`${api}/series/generators/p_max_pu/Z2 wind`, {
+		data: { values },
+	});
+
+async function latestVersion(request: APIRequestContext, api: string) {
+	const response = await request.get(`${api}/versions`);
+	await expect(response).toBeOK();
+	const { items } = (await response.json()) as {
+		items: { version_number: number }[];
+	};
+	return Math.max(...items.map((version) => version.version_number));
+}
+
+async function versionIdOf(
+	request: APIRequestContext,
+	api: string,
+	number: number,
+) {
+	const response = await request.get(`${api}/versions`);
+	await expect(response).toBeOK();
+	const { items } = (await response.json()) as {
+		items: { version_id: string; version_number: number }[];
+	};
+	const found = items.find((version) => version.version_number === number);
+	if (found === undefined) throw new Error(`no version ${number}`);
+	return found.version_id;
+}
+
+const csvOf = (values: readonly number[]) =>
+	[
+		"time,value",
+		...HOURS.map((hour, at) => `${hour.replace("T", " ")},${values[at]}`),
+	].join("\n");
+
+const cellOf = (scope: Locator | Page, row: string, column: string) =>
+	scope.locator(`[row-id="${row}"] [col-id="${column}"]`);
+
+const chipOf = (page: Page, component: string) =>
+	cellOf(page, component, "p_max_pu").getByRole("button", {
+		name: /^Series · [\d,]+ steps$/,
+	});
+
+const panelOf = (page: Page, component: string) =>
+	page.getByRole("region", { name: component });
+
+const valueAt = (panel: Locator, step: number) =>
+	cellOf(panel, String(step), "value");
+
+async function expectValuesShown(panel: Locator) {
+	await expect(
+		panel.getByRole("grid", { name: "Values of p_max_pu" }),
+	).toBeVisible();
+	await expect(valueAt(panel, 0)).not.toBeEmpty();
+}
+
+async function openPanel(page: Page, component: string) {
+	await chipOf(page, component).click();
+	const panel = panelOf(page, component);
+	await expectValuesShown(panel);
+	return panel;
+}
+
+async function expectValues(panel: Locator, values: readonly number[]) {
+	for (const step of [0, 1, 2])
+		await expect(valueAt(panel, step)).toHaveText(String(values[step]));
+}
+
+async function typeValue(
+	page: Page,
+	panel: Locator,
+	step: number,
+	text: string,
+) {
+	await valueAt(panel, step).dblclick();
+	const input = page.getByRole("textbox", { name: /^p_max_pu at / });
+	await input.fill(text);
+	await input.press("Enter");
+	await expect(valueAt(panel, step)).toHaveText(
+		new RegExp(`^${text.replace(".", "\\.")}\\s*Edited in your draft$`),
+	);
+}
+
+// A second page reads the draft back from IndexedDB, so its banner shows only what the
+// store wrote; the first page shows an edit before the write lands.
+async function expectStored(page: Page, banner: RegExp) {
+	const other = await page.context().newPage();
+	await other.goto(page.url());
+	await expect(
+		other.getByRole("banner").getByRole("button", { name: banner }),
+	).toBeVisible();
+	await other.close();
+}
+
+const DRAFT_OF_ONE = /^V\d+ · Draft · 1 change, open versions$/;
+
+async function saveVersion(
+	page: Page,
+	request: APIRequestContext,
+	api: string,
+	{ accessible = false } = {},
+) {
+	const next = (await latestVersion(request, api)) + 1;
+	await page.getByRole("button", { name: "Save version" }).click();
+	const save = page.getByRole("dialog", { name: "Save a new version" });
+	if (accessible) await expectAccessible(page, save);
+	await save.getByRole("button", { name: `Save v${next}` }).click();
+	await expect(save).toBeHidden();
+	await expect(page.getByText(`Saved v${next}`)).toBeVisible();
+	await expectStored(page, new RegExp(`^V${next}, open versions$`));
+}
+
+async function chooseFile(
+	page: Page,
+	dialog: Locator,
+	name: string,
+	text: string,
+) {
+	const chooser = page.waitForEvent("filechooser");
+	await dialog.getByRole("button", { name: "Choose a file" }).click();
+	await (await chooser).setFiles({
+		name,
+		mimeType: "text/csv",
+		buffer: Buffer.from(text),
+	});
+}
+
+async function loadInto(dialog: Locator, name = "Load into draft") {
+	const load = dialog.getByRole("button", { name });
+	await expect(load).toBeEnabled();
+	await load.click();
+	await expect(dialog).toBeHidden();
+}
+
+// Each event is dispatched on `over` and bubbles to the window's handlers; each answers
+// whether a handler cancelled it, as a browser's drop needs its dragover cancelled.
+async function dragOver(over: Locator, name: string, text: string) {
+	const dataTransfer = await over.page().evaluateHandle(
+		([fileName, contents]) => {
+			const transfer = new DataTransfer();
+			transfer.items.add(new File([contents], fileName, { type: "text/csv" }));
+			return transfer;
+		},
+		[name, text] as const,
+	);
+	const fire = (type: string) =>
+		over.evaluate(
+			(element, [eventType, transfer]) => {
+				const event = new DragEvent(eventType, {
+					bubbles: true,
+					cancelable: true,
+					dataTransfer: transfer,
+				});
+				element.dispatchEvent(event);
+				return event.defaultPrevented;
+			},
+			[type, dataTransfer] as const,
+		);
+	await fire("dragenter");
+	expect(await fire("dragover")).toBe(true);
+	return () => fire("drop");
+}
+
+// Waits for each key's focus move before the next, so a slow one is not overshot, and
+// answers each stop it passed as role:label:column.
+async function pressUntilFocused(page: Page, key: string, target: Locator) {
+	const stops: string[] = [];
+	for (let presses = 0; presses < 60; presses++) {
+		if (await target.evaluate((element) => element === document.activeElement))
+			return stops;
+		const before = await page.evaluateHandle(() => document.activeElement);
+		await page.keyboard.press(key);
+		await expect
+			.poll(() =>
+				before.evaluate((element) => element !== document.activeElement),
+			)
+			.toBe(true);
+		stops.push(
+			await page.evaluate(() => {
+				const active = document.activeElement;
+				return [
+					active?.getAttribute("role") ?? active?.tagName.toLowerCase(),
+					active?.getAttribute("aria-label") ?? "",
+					active?.getAttribute("col-id") ?? "",
+				].join(":");
+			}),
+		);
+	}
+	await expect(target).toBeFocused();
+	return stops;
+}
+
+// Runs axe on `scope` in light and in dark, which the theme follows from the system.
+async function expectAccessible(page: Page, scope: Locator) {
+	for (const colorScheme of ["light", "dark"] as const) {
+		await page.emulateMedia({ colorScheme });
+		await expect(page.locator("html")).toHaveClass(
+			new RegExp(`\\b${colorScheme}\\b`),
+		);
+		// A colour mid-transition would be measured for contrast.
+		await expect
+			.poll(() =>
+				page.evaluate(() =>
+					document
+						.getAnimations()
+						.filter(
+							(animation) =>
+								animation.playState === "running" &&
+								animation.timeline === document.timeline &&
+								animation.effect?.getTiming().iterations !==
+									Number.POSITIVE_INFINITY,
+						)
+						.map((animation) =>
+							animation instanceof CSSTransition
+								? `transition ${animation.transitionProperty}`
+								: `animation ${(animation as CSSAnimation).animationName}`,
+						),
+				),
+			)
+			.toEqual([]);
+		if (!(await page.evaluate(() => "axe" in window)))
+			await page.addScriptTag({ path: AXE_SOURCE });
+		const violations = await scope.evaluate(async (element) => {
+			const { axe } = window as unknown as {
+				axe: typeof import("axe-core");
+			};
+			const { violations } = await axe.run(element);
+			return violations.map(
+				(violation) =>
+					`${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`,
+			);
+		});
+		expect(violations, `axe in ${colorScheme}`).toEqual([]);
+	}
+	await page.emulateMedia({ colorScheme: "light" });
+}
+
+test("a typed value goes into the draft, is saved, and reads back after a reload", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	const panel = await openPanel(page, "Z2 wind");
+
+	// Act
+	await typeValue(page, panel, 1, "0.5");
+	await expectAccessible(page, panel);
+	await saveVersion(page, request, api, { accessible: true });
+	await page.reload();
+	const reread = await openPanel(page, "Z2 wind");
+
+	// Assert
+	await expect(valueAt(reread, 1)).toHaveText("0.5");
+	await expect(valueAt(reread, 2)).toHaveText(String(WIND[2]));
+});
+
+test("from the keyboard, arrowing onto a series previews it, Enter opens its panel, a value is typed, and Escape returns to the cell", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	await expect(chipOf(page, "Z2 wind")).toBeVisible();
+	await cellOf(page, "Z2 wind", "name").click();
+
+	// Act
+	const across = await pressUntilFocused(
+		page,
+		"ArrowRight",
+		cellOf(page, "Z2 wind", "p_max_pu"),
+	);
+	const card = page.locator("[data-slot=series-card]");
+	await expect(
+		card
+			.locator("div")
+			.filter({ has: page.getByText("Peak", { exact: true }) })
+			.last()
+			.getByRole("definition"),
+	).toHaveText("1");
+	await expectAccessible(page, card);
+	await page.keyboard.press("Enter");
+	const panel = panelOf(page, "Z2 wind");
+	await expect(panel).toBeFocused();
+	await expectValuesShown(panel);
+	const first = valueAt(panel, 0);
+	const down = await pressUntilFocused(page, "Tab", first);
+	await page.keyboard.press("Enter");
+	const input = page.getByRole("textbox", { name: /^p_max_pu at / });
+	await expect(input).toBeFocused();
+	await page.keyboard.press("ControlOrMeta+A");
+	await page.keyboard.type("0.7");
+	await page.keyboard.press("Enter");
+	await expect(first).toHaveText(/^0\.7\s*Edited in your draft$/);
+	await page.keyboard.press("Escape");
+
+	// Assert
+	expect(across).toContain("gridcell::p_nom");
+	expect(down).toEqual(
+		expect.arrayContaining([
+			"button:Close:",
+			"slider:Start of the time window:",
+			"slider:End of the time window:",
+			"columnheader::value",
+		]),
+	);
+	await expect(panel).toBeHidden();
+	await expect(cellOf(page, "Z2 wind", "p_max_pu")).toBeFocused();
+	await expectStored(page, DRAFT_OF_ONE);
+});
+
+test("Load CSV by its button fits a file into the draft, which is saved and reads back after a reload", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	const loaded = HOURS.map((_, hour) => hour / 100);
+	await page.goto(`${base}/components/generators`);
+	const panel = await openPanel(page, "Z2 wind");
+
+	// Act
+	await panel.getByRole("button", { name: "Load CSV" }).click();
+	const dialog = page.getByRole("dialog", {
+		name: "Load p_max_pu for Z2 wind",
+	});
+	await chooseFile(page, dialog, "wind.csv", csvOf(loaded));
+	await expect(dialog.getByText("wind.csv")).toBeVisible();
+	await expect(
+		dialog.getByRole("img", { name: "The loaded series" }),
+	).toBeVisible();
+	await expect(
+		dialog.getByRole("button", { name: "Load into draft" }),
+	).toBeEnabled();
+	await expectAccessible(page, dialog);
+	await loadInto(dialog);
+	await expect(valueAt(panel, 1)).toHaveText(String(loaded[1]));
+	await saveVersion(page, request, api);
+	await page.reload();
+
+	// Assert
+	await expectValues(await openPanel(page, "Z2 wind"), loaded);
+});
+
+test("a .csv dropped over the series panel names the series, then opens Load CSV with the file", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithSeries(request);
+	const loaded = HOURS.map(() => 0.25);
+	await page.goto(`${base}/components/generators`);
+	const panel = await openPanel(page, "Z2 wind");
+
+	// Act
+	const drop = await dragOver(panel, "dropped.csv", csvOf(loaded));
+	await expect(
+		page.getByText("Drop to load into Z2 wind · p_max_pu"),
+	).toBeVisible();
+	expect(await drop()).toBe(true);
+
+	// Assert
+	const dialog = page.getByRole("dialog", {
+		name: "Load p_max_pu for Z2 wind",
+	});
+	await expect(dialog.getByText("dropped.csv")).toBeVisible();
+	await loadInto(dialog);
+	await expect(valueAt(panel, 0)).toHaveText("0.25");
+	await expectStored(page, DRAFT_OF_ONE);
+});
+
+test("Add series starts a series from the static value, Copy from… replaces it with another series, and the copy reads back after a save and a reload", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	const cell = cellOf(page, "Z1 gas", "p_max_pu");
+	await cell.hover();
+	await cell
+		.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" })
+		.click();
+	const panel = panelOf(page, "Z1 gas");
+	await expectValuesShown(panel);
+	await expect(valueAt(panel, 1)).toHaveText("1");
+
+	// Act
+	await panel.getByRole("button", { name: "Copy from…" }).click();
+	const dialog = page.getByRole("dialog", { name: "Copy from another series" });
+	await expect(
+		dialog.getByRole("combobox", { name: "Component", exact: true }),
+	).toHaveText(/Z2 wind/);
+	const copy = dialog.getByRole("button", { name: "Copy into the draft" });
+	await expect(copy).toBeEnabled();
+	await expectAccessible(page, dialog);
+	await copy.click();
+	await expect(dialog).toBeHidden();
+	await expect(valueAt(panel, 1)).toHaveText(String(WIND[1]));
+	await saveVersion(page, request, api);
+	await page.reload();
+
+	// Assert
+	await expectValues(await openPanel(page, "Z1 gas"), WIND);
+});
+
+test("a component added in the panel with a loaded series is saved in one version and reads back after a reload", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	const loaded = HOURS.map((_, hour) => (hour % 2) / 2);
+	await page.goto(`${base}/components/generators`);
+	await page
+		.getByRole("button", { name: "More ways to add generators" })
+		.click();
+	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
+	const add = page.getByRole("form", { name: "Add generators" });
+	await add.getByRole("textbox", { name: "Name" }).fill("Z3 wind");
+	const bus = add.getByRole("combobox", { name: /^Bus/ });
+	await bus.fill("Z1");
+	await page.getByRole("option", { name: "Z1", exact: true }).click();
+
+	// Act
+	await add.getByRole("button", { name: "Load CSV for Availability" }).click();
+	const dialog = page.getByRole("dialog", { name: /^Load p_max_pu for / });
+	await chooseFile(page, dialog, "z3.csv", csvOf(loaded));
+	await loadInto(dialog, "Load into the form");
+	await expect(add.getByText("Time series · 24 steps")).toBeVisible();
+	await expectAccessible(page, add);
+	await add.getByRole("button", { name: "Add to draft" }).click();
+	await expect(chipOf(page, "Z3 wind")).toBeVisible();
+	await saveVersion(page, request, api);
+	await page.reload();
+
+	// Assert
+	await expectValues(await openPanel(page, "Z3 wind"), loaded);
+});
+
+test("Duplicate carries the source's series into the draft, and the copy reads back after a save and a reload", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	await cellOf(page, "Z2 wind", "p_nom").click({ button: "right" });
+
+	// Act
+	await page.getByRole("menuitem", { name: "Duplicate…" }).click();
+	const duplicate = page.getByRole("form", { name: "Duplicate Z2 wind" });
+	await expect(duplicate.getByText("Time series · 24 steps")).toBeVisible();
+	await expect(duplicate.getByText("Copied from Z2 wind")).toBeVisible();
+	await duplicate.getByRole("button", { name: "Add to draft" }).click();
+	await expect(chipOf(page, "Z2 wind 2")).toBeVisible();
+	await saveVersion(page, request, api);
+	await page.reload();
+
+	// Assert
+	await expectValues(await openPanel(page, "Z2 wind 2"), WIND);
+});
+
+async function openReapply(page: Page) {
+	await page
+		.getByRole("region", { name: "Stale draft" })
+		.getByRole("button", { name: /^Re-apply on v\d+…$/ })
+		.click();
+	const dialog = page.getByRole("dialog", {
+		name: /^Re-apply your changes on v/,
+	});
+	const row = dialog
+		.getByRole("list", { name: "Series to re-apply" })
+		.getByRole("listitem")
+		.filter({ hasText: "Z2 wind" });
+	await expect(
+		row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }),
+	).toHaveAttribute("aria-pressed", "true");
+	return { dialog, row };
+}
+
+async function reapply(page: Page, dialog: Locator) {
+	await dialog.getByRole("button", { name: /^Re-apply on v\d+$/ }).click();
+	await expect(page.getByText(/^Re-applied on v\d+$/)).toBeVisible();
+}
+
+test("an edit to a series a newer version changed is kept by Re-apply, then saved over the newer values", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	await typeValue(page, await openPanel(page, "Z2 wind"), 0, "0.5");
+	await expectStored(page, DRAFT_OF_ONE);
+	await expect(
+		writeWind(
+			request,
+			api,
+			HOURS.map(() => 0.8),
+		),
+	).resolves.toBeOK();
+	await page.reload();
+
+	// Act
+	const { dialog } = await openReapply(page);
+	await expectAccessible(page, dialog);
+	await reapply(page, dialog);
+	await saveVersion(page, request, api);
+	await page.reload();
+
+	// Assert
+	const reread = await openPanel(page, "Z2 wind");
+	await expect(valueAt(reread, 0)).toHaveText("0.5");
+	await expect(valueAt(reread, 1)).toHaveText("0.8");
+});
+
+test("an edit to a series a newer version changed is dropped by Re-apply, so the newer values stay while the draft's other change is saved", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	await typeValue(page, await openPanel(page, "Z2 wind"), 0, "0.5");
+	await page.keyboard.press("Escape");
+	await cellOf(page, "Z1 gas", "p_nom").dblclick();
+	const capacity = page.locator(".ag-popup-editor").getByRole("textbox");
+	await capacity.fill("1700");
+	await capacity.press("Enter");
+	await expectStored(page, /^V\d+ · Draft · 2 changes, open versions$/);
+	await expect(
+		writeWind(
+			request,
+			api,
+			HOURS.map(() => 0.8),
+		),
+	).resolves.toBeOK();
+	await page.reload();
+
+	// Act
+	const { dialog, row } = await openReapply(page);
+	await row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }).click();
+	await expect(dialog.getByRole("status", { name: "Left out" })).toHaveText(
+		"1 series edit is left out: you dropped it.",
+	);
+	await reapply(page, dialog);
+	await saveVersion(page, request, api);
+	await page.reload();
+
+	// Assert
+	await expect(cellOf(page, "Z1 gas", "p_nom")).toHaveText("1,700");
+	const reread = await openPanel(page, "Z2 wind");
+	await expect(valueAt(reread, 0)).toHaveText("0.8");
+	await expect(valueAt(reread, 1)).toHaveText("0.8");
+});
+
+const seriesPage = (base: string, search = "") =>
+	`${base}/components/generators/series?attribute=p_max_pu${search}`;
+
+const pageValues = (page: Page) => page.getByRole("grid", { name: "Values" });
+
+const pageCell = (page: Page, step: number, component: string) =>
+	cellOf(pageValues(page), String(step), `c:${component}`);
+
+async function openSeriesPage(page: Page, base: string, search = "") {
+	await page.goto(seriesPage(base, search));
+	await expect(pageCell(page, 0, "Z2 wind")).toHaveText(String(WIND[0]));
+}
+
+async function typePageValue(
+	page: Page,
+	step: number,
+	component: string,
+	text: string,
+) {
+	await pageCell(page, step, component).dblclick();
+	const input = page.getByRole("textbox", {
+		name: new RegExp(`^p_max_pu of ${component} at `),
+	});
+	await input.fill(text);
+	await input.press("Enter");
+	await expect(pageCell(page, step, component)).toHaveText(
+		new RegExp(`^${text.replace(".", "\\.")}\\s*Edited in your draft$`),
+	);
+}
+
+const sheetOf = (columns: Record<string, readonly number[]>, separator = ",") =>
+	[
+		["time", ...Object.keys(columns)].join(separator),
+		...HOURS.map((hour, at) =>
+			[
+				hour.replace("T", " "),
+				...Object.values(columns).map((values) => values[at]),
+			].join(separator),
+		),
+	].join("\n");
+
+test("Open in editor in the series panel opens the full page on its attribute and component", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	const panel = await openPanel(page, "Z2 wind");
+
+	// Act
+	await panel.getByRole("link", { name: "Open in editor" }).click();
+
+	// Assert
+	await expect(page).toHaveURL(
+		(url) =>
+			url.pathname === `${base}/components/generators/series` &&
+			url.searchParams.get("attribute") === "p_max_pu" &&
+			url.searchParams.get("name") === "Z2 wind",
+	);
+	await expect(
+		page.getByText("Generators 1 to 1 of 1 · 1 holds a series"),
+	).toBeVisible();
+	await expect(pageCell(page, 0, "Z2 wind")).toHaveText(String(WIND[0]));
+	await expect(pageCell(page, 0, "Z1 gas")).toHaveCount(0);
+});
+
+test("the column header's series count opens the full page on that attribute", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	const header = page.locator('.ag-header-cell[col-id="p_max_pu"]');
+
+	// Act
+	await header.getByRole("link", { name: "1 series" }).click();
+
+	// Assert
+	await expect(page).toHaveURL(
+		(url) =>
+			url.pathname === `${base}/components/generators/series` &&
+			url.searchParams.get("attribute") === "p_max_pu" &&
+			!url.searchParams.has("name"),
+	);
+	await expect(
+		page.getByText("Generators 1 to 2 of 2 · 1 holds a series"),
+	).toBeVisible();
+	await expect(pageCell(page, 0, "Z2 wind")).toHaveText(String(WIND[0]));
+});
+
+test("a value typed on the full page goes into the draft, is saved, and reads back after a reload", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	await openSeriesPage(page, base);
+
+	// Act
+	await typePageValue(page, 1, "Z2 wind", "0.5");
+	await expectAccessible(page, page.getByRole("main"));
+	await saveVersion(page, request, api);
+	await page.reload();
+
+	// Assert
+	await expect(pageCell(page, 1, "Z2 wind")).toHaveText("0.5");
+	await expect(pageCell(page, 2, "Z2 wind")).toHaveText(String(WIND[2]));
+});
+
+test("from the keyboard, the full page's readout highlights the hour, its time window sets the rows, and a value is typed", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithSeries(request);
+	await openSeriesPage(page, base, "&name=Z2 wind");
+	const chart = page.getByRole("img", { name: "p_max_pu of Z2 wind" });
+	await page.getByRole("combobox", { name: "Attribute" }).focus();
+
+	// Act
+	await pressUntilFocused(page, "Tab", chart);
+	await page.keyboard.press("End");
+	await expect(
+		pageCell(page, 23, "Z2 wind").locator("xpath=ancestor::*[@role='row'][1]"),
+	).toHaveClass(/bg-brand-soft!/);
+	const timeWindow = page.getByRole("button", { name: /^Time window/ });
+	await pressUntilFocused(page, "Shift+Tab", timeWindow);
+	await page.keyboard.press("Enter");
+	for (const [label, typed] of [
+		["From", "010120300600A"],
+		["To", "010120301100A"],
+	] as const) {
+		await page.getByLabel(label, { exact: true }).focus();
+		await page.keyboard.type(typed);
+		await page.keyboard.press("Enter");
+	}
+	await page.keyboard.press("Escape");
+	await expect(
+		page.getByText("6 of 24 timesteps · 1 Jan 06:00 to 1 Jan 11:00"),
+	).toBeVisible();
+	await expect(pageValues(page)).toHaveAttribute("aria-rowcount", "7");
+	const first = pageCell(page, 6, "Z2 wind");
+	await expect(first).toHaveText(String(WIND[6]));
+	await expect(pageCell(page, 11, "Z2 wind")).toHaveText(String(WIND[11]));
+	await pressUntilFocused(page, "Tab", first);
+	await page.keyboard.press("Enter");
+	const input = page.getByRole("textbox", { name: /^p_max_pu of Z2 wind at / });
+	await expect(input).toBeFocused();
+	await page.keyboard.press("ControlOrMeta+A");
+	await page.keyboard.type("0.7");
+	await page.keyboard.press("Enter");
+
+	// Assert
+	await expect(first).toHaveText(/^0\.7\s*Edited in your draft$/);
+	await expect(pageValues(page)).toHaveAttribute("aria-rowcount", "7");
+	await expectStored(page, DRAFT_OF_ONE);
+});
+
+test("the full page shows 8 components at a time, pages to the rest, and its name filter narrows them", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	const names = Array.from({ length: 9 }, (_, at) => `Z3 wind ${at + 1}`);
+	await expect(
+		request.post(`${api}/components:batch`, {
+			data: {
+				title: "More wind",
+				operations: names.map((name) => ({
+					op: "create",
+					type: "generators",
+					name,
+					body: { bus: "Z1", p_nom: 100 },
+				})),
+			},
+		}),
+	).resolves.toBeOK();
+	await expect(
+		request.patch(`${api}/series`, {
+			data: {
+				generators: {
+					p_max_pu: Object.fromEntries(names.map((name) => [name, WIND])),
+				},
+			},
+		}),
+	).resolves.toBeOK();
+	await openSeriesPage(page, base);
+
+	// Act
+	await expect(
+		page.getByText("Generators 1 to 8 of 11 · 10 hold a series"),
+	).toBeVisible();
+	await expect(pageCell(page, 0, "Z3 wind 9")).toHaveCount(0);
+	await page.getByRole("button", { name: "Next page" }).click();
+	await expect(
+		page.getByText("Generators 9 to 11 of 11 · 10 hold a series"),
+	).toBeVisible();
+	await expect(pageCell(page, 1, "Z3 wind 9")).toHaveText(String(WIND[1]));
+	await expect(pageCell(page, 1, "Z2 wind")).toHaveCount(0);
+	await page.getByRole("searchbox", { name: "Name" }).fill("Z2");
+
+	// Assert
+	await expect(
+		page.getByText("Generators 1 to 1 of 1 · 1 holds a series"),
+	).toBeVisible();
+	await expect(pageCell(page, 1, "Z2 wind")).toHaveText(String(WIND[1]));
+	await expect(pageCell(page, 1, "Z3 wind 9")).toHaveCount(0);
+});
+
+test("Import a sheet asks first over a draft edit it replaces, Save draft… saves the edit, and the import lands in the next version", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	const gas = HOURS.map(() => 0.9);
+	const wind = HOURS.map(() => 0.4);
+	await openSeriesPage(page, base);
+	await typePageValue(page, 1, "Z2 wind", "0.5");
+	await expectStored(page, DRAFT_OF_ONE);
+	const before = await latestVersion(request, api);
+
+	// Act
+	await page.getByRole("button", { name: "Import a sheet" }).click();
+	const dialog = page.getByRole("dialog", { name: "Import p_max_pu" });
+	await chooseFile(
+		page,
+		dialog,
+		"sheet.csv",
+		sheetOf({ "Z1 gas": gas, "Z2 wind": wind }),
+	);
+	await expect(dialog.getByRole("list", { name: "Columns" })).toBeVisible();
+	await expect(dialog.getByText("Z2 wind has unsaved edits")).toBeVisible();
+	await expectAccessible(page, dialog);
+	await dialog.getByRole("button", { name: "Import 2 series" }).click();
+	const guard = page.getByRole("alertdialog", {
+		name: "Unsaved edits to 1 series this import replaces",
+	});
+	await expectAccessible(page, guard);
+	await guard.getByRole("button", { name: "Save draft…" }).click();
+	const save = page.getByRole("dialog", { name: "Save a new version" });
+	await save.getByRole("button", { name: `Save v${before + 1}` }).click();
+	await expect(
+		page.getByText("Imported p_max_pu: 1 new, 1 replaced."),
+	).toBeVisible();
+	await expect(dialog).toBeHidden();
+	await page.reload();
+
+	// Assert
+	expect(await latestVersion(request, api)).toBe(before + 2);
+	await expect(pageCell(page, 0, "Z1 gas")).toHaveText("0.9");
+	await expect(pageCell(page, 1, "Z2 wind")).toHaveText("0.4");
+	const saved = await request.get(
+		`${api}/series?type=generators&attribute=p_max_pu&component=Z2 wind&version=${await versionIdOf(request, api, before + 1)}`,
+	);
+	await expect(saved).toBeOK();
+	expect(
+		(
+			(await saved.json()) as {
+				series: { generators: { p_max_pu: Record<string, number[]> } };
+			}
+		).series.generators.p_max_pu["Z2 wind"]?.[1],
+	).toBe(0.5);
+});
+
+test("a .csv dropped on the full page names Import a sheet, then opens it with the file", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithSeries(request);
+	await openSeriesPage(page, base);
+
+	// Act
+	const drop = await dragOver(
+		page.getByRole("main"),
+		"winter.csv",
+		sheetOf({ "Z2 wind": HOURS.map(() => 0.3) }),
+	);
+	await expect(
+		page.getByText(/^Drop a CSV to import series into .+ · p_max_pu$/),
+	).toBeVisible();
+	expect(await drop()).toBe(true);
+
+	// Assert
+	const dialog = page.getByRole("dialog", { name: "Import p_max_pu" });
+	await expect(dialog.getByText("winter.csv")).toBeVisible();
+	await expect(dialog.getByRole("list", { name: "Columns" })).toBeVisible();
+	await expect(
+		dialog.getByRole("button", { name: "Import 1 series" }),
+	).toBeEnabled();
+});
+
+test("a timed table pasted on the full page that fits the axis lands as edits in the draft", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithSeries(request);
+	const pasted = WIND.map((value, at) => (at === 3 || at === 4 ? 0.6 : value));
+	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+	await openSeriesPage(page, base);
+	await page.evaluate(
+		(text) => navigator.clipboard.writeText(text),
+		sheetOf({ "Z2 wind": pasted }, "\t"),
+	);
+
+	// Act
+	await pageCell(page, 0, "Z2 wind").click();
+	await page.keyboard.press("ControlOrMeta+V");
+
+	// Assert
+	await expect(
+		page.getByText("Pasted 2 changed values into the draft."),
+	).toBeVisible();
+	for (const step of [3, 4])
+		await expect(pageCell(page, step, "Z2 wind")).toHaveText(
+			/^0\.6\s*Edited in your draft$/,
+		);
+	await expect(pageCell(page, 2, "Z2 wind")).toHaveText(String(WIND[2]));
+	await expect(
+		page.getByRole("dialog", { name: "Import p_max_pu" }),
+	).toHaveCount(0);
+	await expectStored(page, DRAFT_OF_ONE);
+});
