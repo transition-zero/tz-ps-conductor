@@ -3294,6 +3294,37 @@ describe("editing", () => {
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
 
+	test("a field holding a series has Open in Edit, which opens that component's series on the Components tab", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkSeriesIndexMockHandler({
+				version_id: "v2",
+				series: { buses: { v_nom: { North: 8760 } } },
+			}),
+		);
+		const { router } = await openMap();
+		click("buses", named("buses", "North"));
+		const aside = within(await inspector("North"));
+		await userEvent.click(await aside.findByRole("button", { name: "Edit" }));
+		await aside.findByRole("heading", { name: "Edit North" });
+		expect(aside.getByText("Time series · 8,760 steps")).toBeVisible();
+
+		// Act
+		await userEvent.click(
+			aside.getByRole("button", { name: "Open Nominal voltage" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(router.history.location.pathname).toBe(
+				`${NETWORK}/components/buses/series`,
+			),
+		);
+		expect(
+			Object.fromEntries(new URLSearchParams(router.history.location.search)),
+		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
+	});
+
 	test("Edit and Apply to draft write the draft, and Undo takes it back", async () => {
 		// Arrange
 		await openMap();

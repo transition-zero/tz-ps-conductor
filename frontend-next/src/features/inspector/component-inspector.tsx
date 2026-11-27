@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { notFound, useBlocker } from "@tanstack/react-router";
+import { notFound, useBlocker, useNavigate } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -38,6 +38,7 @@ import {
 } from "@/features/inspector/use-inspector";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeNoun, typeNounOne } from "@/features/networks/utils";
+import { seriesPageLink } from "@/features/shell/tab-links";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
 import { Drawer, DrawerContent } from "@/ui/drawer";
@@ -93,6 +94,7 @@ export function ComponentInspector() {
 
 function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const { t } = useLingui();
+	const navigate = useNavigate();
 	const title = useId();
 	const rows = useQuery({
 		...getListComponentsQueryOptions(target.project, target.name, target.type, {
@@ -402,6 +404,15 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 						items ?? [],
 						references,
 					).find((each) => each.key === edited.key)
+				}
+				onOpenSeries={(edited, field) =>
+					void navigate(
+						seriesPageLink(target.project, target.name, null, target.type, {
+							attribute: field.name,
+							name: edited.body.name,
+							component: edited.body.name,
+						}),
+					)
 				}
 				onUnsavedChange={setUnsaved}
 				onDone={leave}
