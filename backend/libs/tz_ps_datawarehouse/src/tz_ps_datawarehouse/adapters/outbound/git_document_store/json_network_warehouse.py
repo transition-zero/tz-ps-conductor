@@ -675,6 +675,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_changed_inputs(parent, read_topology(content.handover))
         if isinstance(content, DerivedValuesChange):
             return build_document_with_derived_values(parent, content.derived_values)
+        # A components change builds from the parent itself, so it answers before `cleared`,
+        # which walks every component of the network.
+        components = new.components
+        if components is not None:
+            validate_components_change(new.key, components, build_parent_holdings(parent))
+            return build_document_with_components(parent, components)
         # A series change is an edit, so it clears the last solve as every other edit does.
         cleared = document_without_results(parent)
         if isinstance(content, TimestepsChange):
@@ -683,10 +689,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_constraints(cleared, content.constraints)
         if isinstance(content, SnapshotWeightingsChange):
             return build_document_with_snapshot_weightings(cleared, content.snapshot_weightings)
-        components = new.components
-        if components is not None:
-            validate_components_change(new.key, components, build_parent_holdings(parent))
-            return build_document_with_components(parent, components)
         return cleared
 
     def _build_incoming_series_reader(

@@ -17,14 +17,19 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import (
+    ComponentsChange,
     CorruptRecordError,
     NetworkNotFoundError,
     ProjectNotFoundError,
+    PutComponent,
     SolveResult,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound._run_values import write_merged_run_values
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    git_json_network_warehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -55,6 +60,7 @@ from tz_ps_models import (
     RunAttempt,
     VersionId,
     VersionInfo,
+    document_without_results,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -1400,4 +1406,34 @@ def _count_git_processes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return real(args, **options)
 
     monkeypatch.setattr(_git, "_run_git", counting)
+    return counted
+
+
+class TestDocumentPasses:
+    def test_a_save_of_some_components_makes_no_more_document_passes_than_it_needs(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One pass over the stored document costs 43 ms at 26,041 components, so a save of
+        a few components takes the pass its answer needs and no other. Raise this bound only
+        beside a measurement."""
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        change = ComponentsChange(put_components=(PutComponent(_component("north")),))
+        counted = _count_document_passes(monkeypatch)
+
+        # Act
+        warehouse.update(KEY, change, "add one bus")
+
+        # Assert
+        assert len(counted) <= 1, f"a save now walks the whole document {len(counted)} times"
+
+
+def _count_document_passes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    counted: list[int] = []
+
+    def counting(document: Mapping[str, Any]) -> dict[str, Any]:
+        counted.append(len(document.get("components", ())))
+        return document_without_results(document)
+
+    monkeypatch.setattr(f"{git_json_network_warehouse.__name__}.document_without_results", counting)
     return counted
