@@ -8,7 +8,6 @@ from typing import Any, NamedTuple
 
 from tz_ps_models import (
     ComponentKey,
-    ComponentModel,
     SeriesIdentity,
     ValueKind,
     build_document_with_constraints,
@@ -26,7 +25,6 @@ from tz_ps_datawarehouse.errors import ComponentsChangeRefusedError
 from tz_ps_datawarehouse.warehouse import ComponentsChange, PutComponent
 
 _PARQUET = "parquet"
-_IDENTITY_KEYS = ("component_type", "name")
 
 
 class ParentHoldings(NamedTuple):
@@ -70,7 +68,7 @@ def _list_put_reasons(put: PutComponent, parent: ParentHoldings) -> Iterator[str
     for parameter in component.parameters:
         if parameter.value_kind is ValueKind.SERIES:
             yield f"{named} holds the series {parameter.attribute!r}, which no put component may"
-    held = list_held_attributes(component)
+    held = set(component.list_held_attributes())
     attributes = [identity.attribute for identity in put.kept_series]
     for identity in sorted(put.kept_series):
         if identity not in parent.input_series:
@@ -86,15 +84,6 @@ def _list_put_reasons(put: PutComponent, parent: ParentHoldings) -> Iterator[str
             yield f"{named} replaces the series {attribute!r} and keeps it"
         if attribute not in held:
             yield f"{named} replaces the series {attribute!r} with no value of its own"
-
-
-def list_held_attributes(component: ComponentModel) -> set[str]:
-    """Each attribute the component holds a value for, other than a series."""
-    body = component.serialize_stored_body()
-    held = {attribute for attribute in body if attribute not in _IDENTITY_KEYS}
-    held |= set(body.get("unmapped") or {})
-    held |= {parameter.attribute for parameter in component.parameters}
-    return held
 
 
 def _build_label(key: ComponentKey) -> str:

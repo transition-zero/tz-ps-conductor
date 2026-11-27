@@ -171,13 +171,34 @@ Feature: Components and their series in one request
     When "loads/demand" of "acme"/"baseline" is looked up in its type's list
     Then the type's list holds no such component
 
-  Scenario: A removal under the name of a component the batch deleted and made again is a plain removal
+  Scenario: A value a component the batch makes again sets replaces the series removed under its name
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When a p_set of 30.0 then 20.0 is uploaded for load "demand"
     And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "delete", "type": "loads", "name": "demand"}, {"op": "create", "type": "loads", "name": "demand", "body": {"bus": "zone_1", "p_set": 7.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
     Then the API answers 200
-    And the load body for "demand" carries no p_set
+    And the load body for "demand" carries a p_set of 7
+    When the series item "loads/p_set/demand" is read
+    Then the API answers 404
+
+  Scenario: A value a created component sets stays when the request removes a series under its name
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "create", "type": "loads", "name": "city", "body": {"bus": "zone_1", "p_set": 7.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"city": null}}}
+    Then the API answers 200
+    And the load body for "city" carries a p_set of 7
+
+  Scenario: A text value replaces the series the request removes
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Tech" at "techs" with a text or series field "mode"
+    And project "acme" holds network "baseline" on "stub-fw" over 2 timesteps with tech "ccgt"
+    When the series item "techs/mode/ccgt" is put as [0.5, 1.0]
+    And {"operations": [{"op": "update", "type": "techs", "name": "ccgt", "body": {"mode": "baseload"}}]} is sent as a batch to "acme"/"baseline" with the series {"techs": {"mode": {"ccgt": null}}}
+    Then the API answers 200
+    When "techs/ccgt" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "mode" as "baseload"
+    When the series item "techs/mode/ccgt" is read
+    Then the API answers 404
 
   Scenario: A removal in a request that sets no value for its attribute drops the value too
     Given a running API against an empty warehouse

@@ -485,11 +485,16 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. An update in a form may set a value for an attribute
- * that holds a series when the series part removes that series, under
- * the name the batch leaves the component: the value takes the series'
- * place. A value for a series the form keeps or writes is refused with
- * 422 `invalid-component-attributes`. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set or clear a value for an
+ * attribute that holds a series when the series part removes that
+ * series, under the name the batch leaves the component: the value takes
+ * the series' place. An update of a component the batch keeps that sets
+ * or clears a value for an attribute whose series the form keeps or
+ * writes is refused with 422 `invalid-component-attributes`. A value a
+ * create sets also takes the place of a series the series part removes
+ * under the component's name. A value for an attribute that holds no
+ * series is accepted beside a series the series part writes for it, and
+ * the series wins. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
@@ -618,11 +623,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. An update in a form may set a value for an attribute
- * that holds a series when the series part removes that series, under
- * the name the batch leaves the component: the value takes the series'
- * place. A value for a series the form keeps or writes is refused with
- * 422 `invalid-component-attributes`. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set or clear a value for an
+ * attribute that holds a series when the series part removes that
+ * series, under the name the batch leaves the component: the value takes
+ * the series' place. An update of a component the batch keeps that sets
+ * or clears a value for an attribute whose series the form keeps or
+ * writes is refused with 422 `invalid-component-attributes`. A value a
+ * create sets also takes the place of a series the series part removes
+ * under the component's name. A value for an attribute that holds no
+ * series is accepted beside a series the series part writes for it, and
+ * the series wins. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
@@ -719,11 +729,16 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. An update in a form may set a value for an attribute
- * that holds a series when the series part removes that series, under
- * the name the batch leaves the component: the value takes the series'
- * place. A value for a series the form keeps or writes is refused with
- * 422 `invalid-component-attributes`. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set or clear a value for an
+ * attribute that holds a series when the series part removes that
+ * series, under the name the batch leaves the component: the value takes
+ * the series' place. An update of a component the batch keeps that sets
+ * or clears a value for an attribute whose series the form keeps or
+ * writes is refused with 422 `invalid-component-attributes`. A value a
+ * create sets also takes the place of a series the series part removes
+ * under the component's name. A value for an attribute that holds no
+ * series is accepted beside a series the series part writes for it, and
+ * the series wins. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
@@ -852,11 +867,16 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. An update in a form may set a value for an attribute
- * that holds a series when the series part removes that series, under
- * the name the batch leaves the component: the value takes the series'
- * place. A value for a series the form keeps or writes is refused with
- * 422 `invalid-component-attributes`. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set or clear a value for an
+ * attribute that holds a series when the series part removes that
+ * series, under the name the batch leaves the component: the value takes
+ * the series' place. An update of a component the batch keeps that sets
+ * or clears a value for an attribute whose series the form keeps or
+ * writes is refused with 422 `invalid-component-attributes`. A value a
+ * create sets also takes the place of a series the series part removes
+ * under the component's name. A value for an attribute that holds no
+ * series is accepted beside a series the series part writes for it, and
+ * the series wins. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
