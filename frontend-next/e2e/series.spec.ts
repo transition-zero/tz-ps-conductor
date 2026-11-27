@@ -424,6 +424,12 @@ test("a typed value goes into the draft, is saved, and reads back after a reload
 	// Assert
 	await expect(valueAt(reread, 1)).toHaveText("0.5");
 	await expect(valueAt(reread, 2)).toHaveText(String(WIND[2]));
+	await expectSaved(
+		request,
+		api,
+		"Z2 wind",
+		WIND.map((value, at) => (at === 1 ? 0.5 : value)),
+	);
 });
 
 test("from the keyboard, arrowing onto a series previews it, Enter opens its panel, a value is typed, and Escape returns to the cell", async ({
@@ -710,6 +716,12 @@ test("an edit to a series a newer version changed is kept by Re-apply, then save
 	const reread = await openPanel(page, "Z2 wind");
 	await expect(valueAt(reread, 0)).toHaveText("0.5");
 	await expect(valueAt(reread, 1)).toHaveText("0.8");
+	await expectSaved(
+		request,
+		api,
+		"Z2 wind",
+		HOURS.map((_, at) => (at === 0 ? 0.5 : 0.8)),
+	);
 });
 
 test("an edit to a series a newer version changed is dropped by Re-apply, so the newer values stay while the draft's other change is saved", async ({
@@ -747,6 +759,12 @@ test("an edit to a series a newer version changed is dropped by Re-apply, so the
 	const reread = await openPanel(page, "Z2 wind");
 	await expect(valueAt(reread, 0)).toHaveText("0.8");
 	await expect(valueAt(reread, 1)).toHaveText("0.8");
+	await expectSaved(
+		request,
+		api,
+		"Z2 wind",
+		HOURS.map(() => 0.8),
+	);
 });
 
 const seriesPage = (base: string, search = "") =>
@@ -891,6 +909,12 @@ test("a value typed on the full page goes into the draft, is saved, and reads ba
 	// Assert
 	await expect(pageCell(page, 1, "Z2 wind")).toHaveText("0.5");
 	await expect(pageCell(page, 2, "Z2 wind")).toHaveText(String(WIND[2]));
+	await expectSaved(
+		request,
+		api,
+		"Z2 wind",
+		WIND.map((value, at) => (at === 1 ? 0.5 : value)),
+	);
 });
 
 test("from the keyboard, the full page's readout highlights the hour, its time window sets the rows, and a value is typed", async ({
