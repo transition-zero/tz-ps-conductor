@@ -60,6 +60,7 @@ import {
 	typeNoun,
 } from "@/features/networks/utils";
 import { shortId } from "@/features/runs/utils";
+import { ImportSheetDialog } from "@/features/series/import-sheet-dialog";
 import {
 	SeriesChart,
 	type SeriesChartSeries,
@@ -95,7 +96,7 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
-import { ChevronLeft, ChevronRight } from "@/ui/icons";
+import { ChevronLeft, ChevronRight, Upload } from "@/ui/icons";
 import {
 	Select,
 	SelectContent,
@@ -371,6 +372,30 @@ export function SeriesPage({
 		const { page: _page, ...kept } = search;
 		go({ ...kept, ...change }, replace);
 	};
+	const [importing, setImporting] = useState(false);
+	// The page stays mounted across types, and an import's columns are matched to one
+	// type's components: another type closes it before it renders there.
+	const [importType, setImportType] = useState(type);
+	if (importType !== type) {
+		setImportType(type);
+		setImporting(false);
+	}
+	// The axis stays only while the network is read again at a new version, so an open
+	// import keeps its fit until it is matched again; an empty axis read turns Import off.
+	const [importSteps, setImportSteps] = useState(timesteps);
+	if (atRows.data !== undefined && timesteps !== importSteps)
+		setImportSteps(timesteps);
+	const savedNames = useMemo(
+		() => (rows.data?.items ?? []).map((row) => row.name),
+		[rows.data],
+	);
+	const createdNames = useMemo(
+		() =>
+			draftRows
+				.filter((row) => row.status === "created")
+				.map((row) => row.body.name),
+		[draftRows],
+	);
 	const failed =
 		(network.data === undefined && network.error) ||
 		(description.data === undefined && description.error) ||
@@ -435,6 +460,38 @@ export function SeriesPage({
 					/>
 				)}
 				<span className="flex-1" />
+				{!earlier &&
+					!output &&
+					field !== undefined &&
+					rows.data !== undefined && (
+						<>
+							<Button
+								variant="outline"
+								disabled={behind || !loaded || importSteps.length === 0}
+								onClick={() => setImporting(true)}
+							>
+								<Upload />
+								{t`Import a sheet`}
+							</Button>
+							<ImportSheetDialog
+								project={project}
+								network={name}
+								type={type}
+								componentType={componentType}
+								field={field}
+								components={savedNames}
+								created={createdNames}
+								heldBy={savedSeries}
+								part={part}
+								ready={loaded}
+								current={network.data?.version_id ?? undefined}
+								version={rows.data.version_id}
+								timesteps={importSteps}
+								open={importing}
+								onOpenChange={setImporting}
+							/>
+						</>
+					)}
 				{field !== undefined && rows.data !== undefined && (
 					<SeriesPageDownload
 						project={project}

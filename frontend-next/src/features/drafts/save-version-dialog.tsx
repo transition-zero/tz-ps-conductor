@@ -80,6 +80,7 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import {
 	type OpenedSave,
+	type SaveSent,
 	useSaveVersion,
 } from "@/features/drafts/use-save-version";
 import {
@@ -175,6 +176,26 @@ function readsOf<T>(
 		data: results.map((each) => each.data),
 		reading: results.map((each) => each.data === undefined && !each.isError),
 		failed: results.map((each) => each.data === undefined && each.isError),
+	};
+}
+
+// Only what a caller needs of a save, so a cleared draft is not kept alive.
+function sentOf(record: DraftRecord): SaveSent {
+	return {
+		baseVersion: record.baseVersion,
+		// A cascading delete takes the components that required it too.
+		moved: (componentPart(record)?.entries ?? []).flatMap((entry) =>
+			entry.op === "delete"
+				? [
+						{ type: entry.type, name: entry.name },
+						...(entry.cascade
+							? entry.referrers.map(({ type, name }) => ({ type, name }))
+							: []),
+					]
+				: entry.op === "update" && typeof entry.patch.name === "string"
+					? [{ type: entry.type, name: entry.name }]
+					: [],
+		),
 	};
 }
 
@@ -557,6 +578,8 @@ function SaveVersionDialogBody({
 	// Set once the save landed, so a solve that failed after it solves that version
 	// when tried again rather than saving a second time.
 	const saved = useRef<SavedVersion>(undefined);
+	// The draft the last save read and sent.
+	const sentRecord = useRef<DraftRecord>(undefined);
 	// Moved on by each save and by closing, so a type list that answers late links the
 	// refusals only of the save still shown.
 	const attempt = useRef(0);
@@ -685,7 +708,12 @@ function SaveVersionDialogBody({
 		});
 	};
 
-	const settle = () => {
+	// The network's version as the cache holds it now, not as the dialog last drew it.
+	const liveVersion = () =>
+		queryClient.getQueryData<Network>(getGetNetworkQueryKey(project, name))
+			?.version_id;
+	// `emptied` is the version a draft found empty at the save rests on: nothing to write.
+	const settle = (emptied?: string) => {
 		if (!sending.current) return undefined;
 		sending.current = false;
 		useSaveVersion
@@ -693,6 +721,14 @@ function SaveVersionDialogBody({
 			.settleSave(
 				draftKey(project, name),
 				saved.current?.saved === true ? saved.current.version : null,
+				{
+					...(saved.current?.saved === false
+						? { kept: saved.current.version }
+						: emptied !== undefined && { kept: emptied }),
+					...(sentRecord.current !== undefined && {
+						sent: sentOf(sentRecord.current),
+					}),
+				},
 			);
 		onBusyChange(false);
 		return undefined;
@@ -754,9 +790,13 @@ function SaveVersionDialogBody({
 			return settle();
 		}
 		const settled = readDraftRecord(project, name);
+		sentRecord.current = settled;
 		const life = draftLife(project, name);
 		if (settled === undefined) {
-			settle();
+			// Kept only where it is still the network's version; else no version is known.
+			settle(
+				record.baseVersion === liveVersion() ? record.baseVersion : undefined,
+			);
 			if (toSolve) return nothingToSave(record.baseVersion);
 			onDone();
 			return undefined;
@@ -771,7 +811,9 @@ function SaveVersionDialogBody({
 			parts.series === undefined &&
 			parts.constraints === undefined
 		) {
-			settle();
+			settle(
+				settled.baseVersion === liveVersion() ? settled.baseVersion : undefined,
+			);
 			if (toSolve) return nothingToSave(settled.baseVersion);
 			onDone();
 			return undefined;
