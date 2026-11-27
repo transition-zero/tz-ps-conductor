@@ -109,7 +109,7 @@ Feature: Running a network file import
     When "names-the-same-once-stripped.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "names-the-same-once-stripped.nc"
-    And the import's only warning is located at "Generator.g0" and names "this row was not imported"
+    And the import's only warning is located at "Generator.g0" and names "so that row was not imported"
     And generator "g0" of network "iberia" of "acme" holds no "p_max_pu" and p_nom 100
 
   Scenario: An import replayed after its save still reports the file's warnings

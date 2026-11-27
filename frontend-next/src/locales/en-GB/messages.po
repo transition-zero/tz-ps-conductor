@@ -2103,7 +2103,6 @@ msgstr "Controllable links such as HVDC"
 msgid "Copied from"
 msgstr "Copied from"
 
-#: src/components/copy-button.tsx
 #: src/features/solve/copy-button.tsx
 #: src/features/solve/solver-log.tsx
 msgid "Copied."
@@ -2113,7 +2112,6 @@ msgstr "Copied."
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
 msgstr "Copies that version's inputs. Drafts, results and History stay with the original."
 
-#: src/components/copy-button.tsx
 #: src/components/data-grid/range-menu.tsx
 msgid "Copy"
 msgstr "Copy"
@@ -2144,6 +2142,7 @@ msgstr "Copy saved"
 msgid "Copy tab"
 msgstr "Copy tab"
 
+#: src/features/networks/import-failure-notice.tsx
 #: src/features/solve/failure-card.tsx
 msgid "Copy the error"
 msgstr "Copy the error"
@@ -2181,10 +2180,6 @@ msgstr "Could not check the latest version. Your draft is kept."
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."
-
-#: src/components/copy-button.tsx
-msgid "Could not copy the text."
-msgstr "Could not copy the text."
 
 #: src/features/solve/copy-button.tsx
 #: src/features/solve/solver-log.tsx

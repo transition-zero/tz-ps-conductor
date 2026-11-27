@@ -1268,7 +1268,7 @@ test("a failed import lists each place in the file it was refused at", async () 
 	// The listing the server writes beside the problems says the same, so the notice
 	// shows neither it nor a way to copy it.
 	expect(failure.queryByText(UNSHOWN_ERROR)).toBeNull();
-	expect(failure.queryByRole("button", { name: "Copy" })).toBeNull();
+	expect(failure.queryByRole("button", { name: "Copy the error" })).toBeNull();
 });
 
 test("a problem that names no place in the file shows its message alone", async () => {
@@ -1353,7 +1353,7 @@ test("a failed import's text can be copied, and shows no fold of its own", async
 			name: "Could not import scigrid-de 2",
 		}),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Copy" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Copy the error" }));
 
 	// Assert
 	expect(written).toEqual([UNREADABLE_WORDS]);

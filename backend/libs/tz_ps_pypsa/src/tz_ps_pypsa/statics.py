@@ -378,7 +378,8 @@ def _build_without_invalid_values(
 ) -> _BuiltComponent:
     """The component with each value the framework refused left unset, so a person can put
     it right in the editor. A component that cannot be built without one answers its
-    problems instead, since the network could not hold it.
+    problems instead, since the network could not hold it, and beside them what the
+    untyped model refuses. A model validator of the typed model never runs on such a row.
 
     A refusal can name only some of the bad values, since a model validator runs once
     every field has passed and a port check stops at its first, so it rebuilds until no
@@ -390,17 +391,19 @@ def _build_without_invalid_values(
     while True:
         missing = find_missing_fields(latest, component_type, invalid)
         if missing:
-            return _BuiltComponent(
-                problems=build_required_value_problems(
-                    Inconsistency(
-                        component_type,
-                        name,
-                        field,
-                        f"The value {show_value(metadata[field])} is not valid, and the "
-                        f"component cannot be built without it: {invalid[field]}",
-                    )
-                    for field in missing
+            required = build_required_value_problems(
+                Inconsistency(
+                    component_type,
+                    name,
+                    field,
+                    f"The value {show_value(metadata[field])} is not valid, and the "
+                    f"component cannot be built without it: {invalid[field]}",
                 )
+                for field in missing
+            )
+            kept = {field: value for field, value in metadata.items() if field not in invalid}
+            return _BuiltComponent(
+                problems=required + _build_untyped_problems(kept, component_type)
             )
         found = find_invalid_fields(latest, component_type, metadata)
         kept = {field: value for field, value in metadata.items() if field not in found | invalid}
@@ -418,6 +421,18 @@ def _build_without_invalid_values(
     for field, reason in invalid.items():
         log_value_left_out(component_type, name, field, metadata[field], reason)
     return built
+
+
+def _build_untyped_problems(
+    metadata: dict[str, Any], component_type: str
+) -> tuple[LocatedMessage, ...]:
+    """What the untyped model refuses in a row, such as its name, which a refusal at a
+    required field holds but does not report."""
+    try:
+        ComponentModel(**metadata)
+    except ValidationError as refused:
+        return build_refused_component_problems(refused, component_type, str(metadata["name"]))
+    return ()
 
 
 def _build_registry_refusal(refused: ValidationError) -> str:

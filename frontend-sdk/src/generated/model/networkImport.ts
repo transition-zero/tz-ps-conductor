@@ -99,7 +99,7 @@ export interface NetworkImport {
   load_failure_reason?: LoadFailureReason | null;
   /** The network at the version the import wrote, with its component counts and time axis. Null until the import succeeds, and once that version, or the network, is gone or renamed. */
   network?: Network | null;
-  /** Why the import failed, one message for each place in the file that it was refused at. Empty until the import ends, and empty unless `failure_reason` is `invalid-network-values`: every other failure is about the file as a whole, and `error` holds its words. Each `type` is a slug this list alone uses. */
+  /** Why the import failed, one message for each place in the file that it was refused at. Empty until the import ends, and empty unless `failure_reason` is `invalid-network-values`: every other failure is about the file as a whole, and `error` holds its words. Each `type` is a slug this list alone uses, apart from `more-problems`, which counts what a capped list left out and which an export's `problems` holds too. */
   problems: LocatedMessage[];
   /** What the file reader could not carry into the network, such as a row with no name. Each names the component type, then its name and attribute where the file names them. A value the framework refuses, or a series holding one, is left out of the network and reported with type `network-file-value-left-out`, its message naming the value and the reason; every other warning has type `network-file-warning`. Empty until the import ends; a failed import keeps those raised before it failed. At most 500 are kept, the first in the order the reader logged them; the server log holds every one. */
   warnings: LocatedMessage[];

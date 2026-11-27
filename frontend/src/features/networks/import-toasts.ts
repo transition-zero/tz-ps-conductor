@@ -5,6 +5,7 @@ import { nextNewName } from "#/features/forms/names";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { progressToast } from "#/lib/progress-toast";
+import { hasMoreToShow } from "./failure-detail";
 import { showFailureDetail } from "./failure-opener";
 import {
 	buildImportFailureView,
@@ -77,25 +78,28 @@ export function importToast(
 				});
 				return;
 			}
-			// The toast's one action slot goes to the detail whenever the server said
-			// where the file was refused.
-			if (imported.problems.length > 0) {
+			const { chooseFormat } = context;
+			if (
+				imported.failure_reason === "network-file-unreadable" &&
+				chooseFormat !== undefined
+			) {
 				shown.fail(failed, {
 					description,
-					action: {
-						label: "Show details",
-						onClick: () => showFailureDetail(buildImportFailureView(imported)),
-					},
+					action: { label: "Choose format", onClick: chooseFormat },
 				});
 				return;
 			}
-			const { chooseFormat } = context;
+			// The toast's one action slot goes to the detail whenever it holds more than
+			// the toast does.
+			const view = buildImportFailureView(imported);
 			shown.fail(failed, {
 				description,
-				...(imported.failure_reason === "network-file-unreadable" &&
-				chooseFormat !== undefined
-					? { action: { label: "Choose format", onClick: chooseFormat } }
-					: {}),
+				...(hasMoreToShow(view) && {
+					action: {
+						label: "Show details",
+						onClick: () => showFailureDetail(view),
+					},
+				}),
 			});
 		},
 		async refused(error) {

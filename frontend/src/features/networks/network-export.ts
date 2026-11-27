@@ -17,7 +17,11 @@ import {
 import { type ProgressToast, progressToast } from "#/lib/progress-toast";
 import { downloadFile } from "#/lib/save-file";
 import { settleJob } from "#/lib/settle-job";
-import { buildFailureView, type FailureView } from "./failure-detail";
+import {
+	buildFailureView,
+	type FailureView,
+	hasMoreToShow,
+} from "./failure-detail";
 import { showFailureDetail } from "./failure-opener";
 
 export interface ExportRequest {
@@ -113,10 +117,6 @@ function land(
 			},
 		}),
 	});
-}
-
-function hasMoreToShow(view: FailureView): boolean {
-	return view.problems.length > 0 || view.technical !== undefined;
 }
 
 // The server deletes the file after a full download and at a restart, so the export

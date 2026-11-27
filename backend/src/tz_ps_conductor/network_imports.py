@@ -32,7 +32,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
-from tz_ps_models.network_import import build_message_text
+from tz_ps_models.network_import import build_message_text, build_sentence
 from tz_ps_models.validation_summary import build_validation_summary
 from tz_ps_ports import (
     ImportExecutor,
@@ -443,7 +443,7 @@ def _build_problem(problem: UnresolvedReference | Inconsistency) -> LocatedMessa
         component_type=problem.component_type,
         name=problem.name,
         attribute=problem.attribute,
-        message=build_message_text(problem.message, _REMEDY_BY_PROBLEM[slug]),
+        message=build_message_text(build_sentence(problem.message), _REMEDY_BY_PROBLEM[slug]),
     )
 
 
@@ -469,7 +469,7 @@ def _build_load_failure_text(failure: NetworkLoadError) -> str:
     diagnosis = _DIAGNOSIS_BY_LOAD_FAILURE[failure.reason]
     said = _find_detail_in_words(failure.detail)
     if said:
-        diagnosis = build_message_text(diagnosis, said)
+        diagnosis = build_message_text(diagnosis, build_sentence(said))
     return build_message_text(diagnosis, _REMEDY_BY_LOAD_FAILURE[failure.reason])
 
 

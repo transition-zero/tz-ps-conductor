@@ -1570,6 +1570,67 @@ test("the technical detail is left out when the failure's words are already the 
 	).not.toBeInTheDocument();
 });
 
+test("a file the reader could not open offers its words to copy", async () => {
+	// Arrange
+	const copied: string[] = [];
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: {
+			writeText: (text: string) => {
+				copied.push(text);
+				return Promise.resolve();
+			},
+		},
+	});
+	const failure = await failImportInDialog(UNREADABLE);
+
+	// Act
+	await userEvent.click(failure.getByRole("button", { name: "Copy" }));
+
+	// Assert
+	expect(copied).toEqual([UNREADABLE_WORDS]);
+});
+
+test("a failed import that located no problem opens the server's text from its toast", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(
+		QUEUED,
+		networkImport("i-1", {
+			status: "failed",
+			finished_at: "2026-10-09T09:00:02Z",
+			failure_reason: "invalid-network-values",
+			error: STRIPPED_REFUSAL,
+		}),
+	);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+	await submitImport(dialog);
+	await within(dialog).findByRole("button", { name: /Importing…/ });
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Continue in background" }),
+	);
+	await tick();
+	expect(
+		await screen.findByText("Could not import example_3.nc."),
+	).toBeInTheDocument();
+
+	// Act
+	// Not userEvent: its pointerdown reaches Sonner's toast, which calls
+	// setPointerCapture, and jsdom has none.
+	fireEvent.click(await screen.findByRole("button", { name: "Show details" }));
+
+	// Assert
+	const detail = within(
+		await screen.findByRole("dialog", {
+			name: "Could not import example_3.nc",
+		}),
+	);
+	expect(
+		detail.getByRole("button", { name: "Technical detail" }),
+	).toBeInTheDocument();
+});
+
 test("a failed import's toast opens the same detail with Show details", async () => {
 	// Arrange
 	pollEveryTick();

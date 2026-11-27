@@ -195,6 +195,19 @@ class TestARefusedRequiredValue:
             "should be a valid string. Correct the value in the file, then import it again."
         )
 
+    def test_a_refused_name_on_the_same_row_answers_its_own_problem_too(self) -> None:
+        # Arrange
+        network = _build_network([_build_generators({_NUL_IN_A_NAME: {"bus": 5}})])
+
+        # Act
+        problems = _catch_problems(network)
+
+        # Assert
+        assert _list_places(problems) == [
+            ("value-required", "Generator", _REPLACED_NUL_IN_A_NAME, "bus"),
+            ("attribute-refused", "Generator", _REPLACED_NUL_IN_A_NAME, "name"),
+        ]
+
     def test_the_problem_holds_no_pydantic_prefix(self) -> None:
         # Arrange
         # A validator's own refusal, which pydantic prefixes with "Value error, ".
@@ -961,8 +974,10 @@ class TestWhatEveryWarningOfThisReaderHolds:
 
         # Assert
         for warning in warnings:
-            for part in (warning.component_type, warning.name, warning.attribute):
+            for part in (warning.component_type, warning.attribute):
                 assert part is None or part not in warning.message, warning
+            # A message may quote another row's spelling, which holds this row's name.
+            assert warning.name is None or repr(warning.name) not in warning.message, warning
 
     @pytest.mark.parametrize("driven", sorted(_NETWORK_BY_WARNING))
     def test_no_message_opens_with_a_lower_case_letter(

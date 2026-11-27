@@ -564,7 +564,7 @@ def test_an_unresolved_reference_becomes_a_problem_of_its_own_type(
         ("reference-unresolved", "bus")
     ]
     assert [problem.message for problem in outcome.problems] == [
-        "names Bus 'ghost', which the network does not hold. Add the component it names "
+        "Names Bus 'ghost', which the network does not hold. Add the component it names "
         "to the file, or point the value at one the file holds. Then import it again."
     ]
 
@@ -713,7 +713,8 @@ def test_a_load_failure_keeps_the_words_of_the_reader_after_the_diagnosis(
     # Assert
     reason = LoadFailureReason.UNREADABLE_CONTENT
     assert outcome.detail == (
-        f"{_DIAGNOSIS_BY_LOAD_FAILURE[reason]} {said}. {_REMEDY_BY_LOAD_FAILURE[reason]}"
+        f"{_DIAGNOSIS_BY_LOAD_FAILURE[reason]} {said[0].upper()}{said[1:]}. "
+        f"{_REMEDY_BY_LOAD_FAILURE[reason]}"
     )
 
 

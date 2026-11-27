@@ -37,7 +37,7 @@ function droppedWords(dropped: number): string {
 }
 
 // One list for an import's problems and for its warnings: both hold the same five
-// fields, and the dotted place is read from three of them.
+// fields, and the place is read from three of them.
 export function ImportMessageList({
 	messages,
 	dropped = 0,

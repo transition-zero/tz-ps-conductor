@@ -1,9 +1,9 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
-import { CopyButton } from "@/components/copy-button";
 import { ImportMessageList } from "@/features/networks/import-message-list";
 import { useImportFailureWords } from "@/features/networks/use-import-failure-words";
+import { CopyButton } from "@/features/solve/copy-button";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -14,6 +14,7 @@ import { ChevronUpIcon } from "@/ui/icons";
 // Each place the file was refused at, or the server's text with a Copy when it named
 // none.
 function ImportFailureNoticeReason({ imported }: { imported: NetworkImport }) {
+	const { t } = useLingui();
 	const words = useImportFailureWords();
 	if (imported.problems.length > 0) {
 		return <ImportMessageList messages={imported.problems} />;
@@ -22,7 +23,9 @@ function ImportFailureNoticeReason({ imported }: { imported: NetworkImport }) {
 	return (
 		<>
 			<p className="wrap-anywhere whitespace-pre-wrap">{text ?? words}</p>
-			{text !== null && text !== undefined && <CopyButton text={text} />}
+			{text !== null && text !== undefined && (
+				<CopyButton text={text} label={t`Copy the error`} />
+			)}
 		</>
 	);
 }

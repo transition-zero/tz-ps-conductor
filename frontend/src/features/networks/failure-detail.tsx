@@ -21,10 +21,12 @@ export interface FailureView {
 	warnings?: readonly LocatedMessage[];
 	droppedWarnings?: number;
 	technical?: string;
+	wordsAreTechnical?: boolean;
 }
 
 // What a failed job holds, before the one rule below decides what the view shows.
-export interface FailureFacts extends Omit<FailureView, "technical"> {
+export interface FailureFacts
+	extends Omit<FailureView, "technical" | "wordsAreTechnical"> {
 	error: string | null | undefined;
 }
 
@@ -35,8 +37,21 @@ export function buildFailureView({
 	// The server's own text goes in the part that starts closed, and only where it adds
 	// to what is already on screen: the problems say the same, and a failure whose own
 	// words are that text would show it twice.
-	const repeats = facts.problems.length > 0 || error === facts.words;
-	return { ...facts, ...(!repeats && error != null && { technical: error }) };
+	const wordsAreTechnical = error != null && error === facts.words;
+	const repeats = facts.problems.length > 0 || wordsAreTechnical;
+	return {
+		...facts,
+		...(!repeats && error != null && { technical: error }),
+		...(wordsAreTechnical && { wordsAreTechnical }),
+	};
+}
+
+export function hasMoreToShow(view: FailureView): boolean {
+	return (
+		view.problems.length > 0 ||
+		(view.warnings ?? []).length > 0 ||
+		view.technical !== undefined
+	);
 }
 
 function Disclosure({
@@ -78,6 +93,13 @@ export function FailureDetail({ view }: { view: FailureView }) {
 		// the last, which would double this grid's gap.
 		<div className="grid gap-2">
 			<div>{view.words}</div>
+			{view.wordsAreTechnical && (
+				<CopyButton
+					text={view.words}
+					failure="Could not copy the detail."
+					className="justify-self-start"
+				/>
+			)}
 			{problems.length > 0 && <ImportMessageList messages={problems} />}
 			{warnings.length > 0 && (
 				<div className="grid gap-1 text-warning">

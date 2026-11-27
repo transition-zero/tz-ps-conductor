@@ -21,10 +21,13 @@ _RENAMED = (
     "The name in the file has whitespace at its start or end, "
     "so the component was imported without it"
 )
-_LEFT_OUT = (
-    "Another row already holds this name, and this row differs from it only by "
-    "whitespace at its start or end, so this row was not imported"
-)
+
+
+def _left_out(name_in_file: str) -> str:
+    return (
+        f"The file also holds a row named {name_in_file!r}, which differs from this one only "
+        "by whitespace at its start or end, so that row was not imported"
+    )
 
 
 def _import(network: Any, tmp_path: Path) -> NetworkModel:
@@ -159,7 +162,7 @@ class TestTwoNamesThatAreTheSameOnceStripped:
             _import(clashing, tmp_path)
 
         assert _list_located_warnings(caplog) == [
-            ("Generator.g", _LEFT_OUT),
-            ("Generator.h", _LEFT_OUT),
+            ("Generator.g", _left_out(f"g{NBSP}")),
+            ("Generator.h", _left_out("h ")),
             ("Generator.h", _RENAMED),
         ]

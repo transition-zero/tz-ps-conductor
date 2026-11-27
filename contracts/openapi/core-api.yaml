@@ -3664,7 +3664,9 @@ components:
             Why the import failed, one message for each place in the file that it was
             refused at. Empty until the import ends, and empty unless `failure_reason` is
             `invalid-network-values`: every other failure is about the file as a whole,
-            and `error` holds its words. Each `type` is a slug this list alone uses.
+            and `error` holds its words. Each `type` is a slug this list alone uses,
+            apart from `more-problems`, which counts what a capped list left out and
+            which an export's `problems` holds too.
         warnings:
           type: array
           items: {$ref: '#/components/schemas/LocatedMessage'}

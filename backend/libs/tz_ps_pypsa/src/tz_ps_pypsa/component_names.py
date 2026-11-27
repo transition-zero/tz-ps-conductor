@@ -65,10 +65,11 @@ def log_name_changes(changes: dict[str, NameChanges]) -> None:
                 "was imported without it",
                 extra=NetworkFileWarning.build_log_extra(component_type, new_name),
             )
-        for kept_name in found.left_out.values():
+        for left_out_name, kept_name in found.left_out.items():
             logger.warning(
-                "Another row already holds this name, and this row differs from it only by "
-                "whitespace at its start or end, so this row was not imported",
+                "The file also holds a row named %r, which differs from this one only by "
+                "whitespace at its start or end, so that row was not imported",
+                left_out_name,
                 extra=NetworkFileWarning.build_log_extra(component_type, kept_name),
             )
 

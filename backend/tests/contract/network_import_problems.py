@@ -147,8 +147,6 @@ def test_a_failed_import_answers_an_error_holding_no_pydantic_url_or_input(
 ) -> None:
     # Arrange
     def refuse_the_file(*_: object, **__: object) -> object:
-        # No file drives the reader's own untyped refusal yet, so the reader stands in for
-        # it: sub-issue 2 gives that path a typed error.
         return _Row(count="lots")  # type: ignore[arg-type]
 
     monkeypatch.setattr(
