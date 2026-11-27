@@ -43,6 +43,7 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
     PutComponent,
     RunFilter,
+    SeriesChange,
     SeriesChangeRefusedError,
     UnknownResultError,
     VersionConflictError,
@@ -115,7 +116,6 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     WorkflowRunRecord,
-    get_series_fields,
     list_incoming_references,
     list_negative_capacities,
     validate_storable_text,
@@ -2430,9 +2430,7 @@ def _write_batch_form(
             components_change=edits.build_components_change_replacing_series(
                 network.build_components_change()
             ),
-            validate_change=lambda change: edits.validate_held_series_removed(
-                change.removed_series
-            ),
+            prepare_change=edits.build_series_change_to_write,
         )
         _validate_no_change_at_read_version(network, batch, written)
     version_id = written.version.version_id
@@ -2660,12 +2658,13 @@ class _ComponentEdits:
     until every operation has applied.
 
     One that ``defers_held_series`` takes a value for an attribute holding a series, for
-    ``validate_held_series_removed`` to check against the series change sent with it."""
+    ``build_series_change_to_write`` to check against the series change sent with it."""
 
     def __init__(self, network: Network, *, defers_held_series: bool = False) -> None:
         self._network = network
         self._defers_held_series = defers_held_series
         self._values_set: list[_ValueSet] = []
+        self._put_keys: set[tuple[str, str]] = set()
         self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
         self._deleted: list[tuple[int, str, str]] = []
         self._removed: list[ComponentModel] = []
@@ -2739,7 +2738,7 @@ class _ComponentEdits:
             )
         self._values_set.extend(
             _ValueSet(index, created.component_type, created.name, created.name, attribute)
-            for attribute in self._list_series_capable(created, body.attributes)
+            for attribute in body.attributes
         )
         return created
 
@@ -2753,6 +2752,9 @@ class _ComponentEdits:
             if (identity := named.identity) is not None:
                 key = (identity.component_type, identity.component_name)
                 replaced.setdefault(key, set()).add(identity.attribute)
+        self._put_keys = {
+            (put.component.component_type, put.component.name) for put in change.put_components
+        }
         return replace(
             change,
             put_components=tuple(
@@ -2763,7 +2765,29 @@ class _ComponentEdits:
             ),
         )
 
-    def validate_held_series_removed(self, removed: Collection[SeriesIdentity]) -> None:
+    def build_series_change_to_write(self, change: SeriesChange) -> SeriesChange:
+        """``change`` less each removal whose component no put rewrites, and which holds the
+        value the batch set for it, so a request sent again changes nothing. Refuses a
+        value set over a held series the change does not remove. Called after
+        ``build_components_change_replacing_series``."""
+        self._validate_held_series_removed(change.removed_series)
+        return replace(
+            change,
+            removed_series=frozenset(
+                identity
+                for identity in change.removed_series
+                if not self._holds_the_value_set(identity)
+            ),
+        )
+
+    def _holds_the_value_set(self, identity: SeriesIdentity) -> bool:
+        key = (identity.component_type, identity.component_name)
+        if key in self._put_keys or identity not in {named.identity for named in self._values_set}:
+            return False
+        held = self._network.find_component(*key)
+        return held is not None and identity.attribute in held.list_held_attributes()
+
+    def _validate_held_series_removed(self, removed: Collection[SeriesIdentity]) -> None:
         kept: dict[int, list[_ValueSet]] = {}
         for named in self._values_set:
             if named.is_deferred and named.identity is not None and named.identity not in removed:
@@ -2796,7 +2820,9 @@ class _ComponentEdits:
             )
         for pending in self._list_values_set_of(component_type, held_name):
             pending.component_name = updated.name
-        set_here = dict.fromkeys([*named, *self._list_series_capable(updated, changed)])
+        set_here = dict.fromkeys(
+            [*named, *(attribute for attribute in changed if attribute != "name")]
+        )
         self._values_set.extend(
             _ValueSet(
                 index,
@@ -2809,18 +2835,6 @@ class _ComponentEdits:
             for attribute in set_here
         )
         return updated
-
-    def _list_series_capable(
-        self, component: ComponentModel, attributes: Iterable[str]
-    ) -> list[str]:
-        """As the series check reads capability: the framework's declaration, or the
-        model's own."""
-        declared = get_series_fields(component, self._network.framework_name)
-        return [
-            attribute
-            for attribute in attributes
-            if attribute in declared or type(component).can_hold_series(attribute)
-        ]
 
     def _list_values_set_of(self, component_type: str, component_name: str) -> list[_ValueSet]:
         return [
@@ -2850,8 +2864,8 @@ class _ComponentEdits:
 
 @dataclass
 class _ValueSet:
-    """A value the batch set for an attribute that can hold a series: by a create, or by an
-    update over a held series, which ``is_deferred`` until the series change is checked.
+    """A value the batch set, by a create or an update; one an update sets over a held
+    series ``is_deferred`` until the series change is checked.
     ``component_name`` follows the component through every later rename in the batch, so
     a component given its old name cannot answer for it, and is None once the batch
     deletes it, when the value and the series go with it. ``named_as`` is the name the

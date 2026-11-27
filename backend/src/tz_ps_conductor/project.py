@@ -751,7 +751,7 @@ class Project:
         expected_version_id: VersionId | None = None,
         base_version_id: VersionId | None = None,
         components_change: ComponentsChange | None = None,
-        validate_change: Callable[[SeriesChange], None] | None = None,
+        prepare_change: Callable[[SeriesChange], SeriesChange] | None = None,
     ) -> SeriesWriteSummary:
         """Change the per-timestep series of one of this project's networks.
 
@@ -774,8 +774,9 @@ class Project:
         builds it, is written with the series as one version, and ``content`` then names each
         component by its name after it.
 
-        ``validate_change`` is given the series change once ``content`` is staged, and may
-        refuse it by raising before the warehouse writes anything.
+        ``prepare_change`` is given the series change once ``content`` is staged, and answers
+        the change to write; it may refuse it by raising before the warehouse writes
+        anything.
 
         ``staging_id`` is the key segment of the staged objects, so an object a killed
         process leaves behind names the caller that wrote it. It defaults to a fresh id.
@@ -801,8 +802,8 @@ class Project:
             if item is not None:
                 staging.spellings.get_component_type_by_url_token(item.url_token)
             change = build_series_change(key, staging, content, item)
-            if validate_change is not None:
-                validate_change(change)
+            if prepare_change is not None:
+                change = prepare_change(change)
             written = self._warehouse.networks.write_series(
                 key,
                 change,
