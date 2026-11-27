@@ -918,9 +918,12 @@ async function saveDraftFirst(page: Page, guard: Locator, next: number) {
 	await save.getByRole("button", { name: `Save v${next}` }).click();
 }
 
-const sheetOf = (columns: Record<string, readonly number[]>, separator = ",") =>
+const sheetOf = (
+	columns: Record<string, readonly number[]>,
+	{ separator = ",", time = "time" } = {},
+) =>
 	[
-		["time", ...Object.keys(columns)].join(separator),
+		[time, ...Object.keys(columns)].join(separator),
 		...HOURS.map((hour, at) =>
 			[
 				hour.replace("T", " "),
@@ -1226,7 +1229,7 @@ test("a .csv dropped on the full page names Import a sheet, then opens it with t
 	).toBeEnabled();
 });
 
-test("a timed table pasted on the full page that fits the axis lands as edits in the draft", async ({
+test("a timed table pasted on a later row of the full page lands as edits at its own times", async ({
 	page,
 	request,
 }) => {
@@ -1237,11 +1240,11 @@ test("a timed table pasted on the full page that fits the axis lands as edits in
 	await openSeriesPage(page, base);
 	await page.evaluate(
 		(text) => navigator.clipboard.writeText(text),
-		sheetOf({ "Z2 wind": pasted }, "\t"),
+		sheetOf({ "Z2 wind": pasted }, { separator: "\t", time: "Hour" }),
 	);
 
 	// Act
-	await pageCell(page, 0, "Z2 wind").click();
+	await pageCell(page, 10, "Z2 wind").click();
 	await page.keyboard.press("ControlOrMeta+V");
 
 	// Assert
@@ -1252,7 +1255,10 @@ test("a timed table pasted on the full page that fits the axis lands as edits in
 		await expect(pageCell(page, step, "Z2 wind")).toHaveText(
 			/^0\.6\s*Edited in your draft$/,
 		);
-	await expect(pageCell(page, 2, "Z2 wind")).toHaveText(String(WIND[2]));
+	for (const step of [2, 13, 14])
+		await expect(pageCell(page, step, "Z2 wind")).toHaveText(
+			String(WIND[step]),
+		);
 	await expect(
 		page.getByRole("dialog", { name: "Import p_max_pu" }),
 	).toHaveCount(0);
