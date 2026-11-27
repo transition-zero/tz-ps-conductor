@@ -81,6 +81,11 @@ def _list_put_reasons(put: PutComponent, parent: ParentHoldings) -> Iterator[str
             yield f"{named} keeps two series {identity.attribute!r}"
         if identity.attribute in held:
             yield f"{named} keeps the series {identity.attribute!r} and holds it itself"
+    for attribute in sorted(put.replaced_series):
+        if attribute in attributes:
+            yield f"{named} replaces the series {attribute!r} and keeps it"
+        if attribute not in held:
+            yield f"{named} replaces the series {attribute!r} with no value of its own"
 
 
 def list_held_attributes(component: ComponentModel) -> set[str]:

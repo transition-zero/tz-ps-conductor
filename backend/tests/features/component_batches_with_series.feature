@@ -93,6 +93,7 @@ Feature: Components and their series in one request
     Then the API answers 422
     And the problem is a "invalid-component-attributes"
     And the refusal locates "operations[0].p_set"
+    And the refusal says "remove the series in the same request or leave out the value"
     And the network is still at the version that was remembered
 
     Examples:
@@ -108,6 +109,26 @@ Feature: Components and their series in one request
     And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0, "q_set": 1.0}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}}
     Then the API answers 422
     And the refusal locates "operations[0].p_set", "operations[0].q_set" in that order
+
+  Scenario: A value for a series the request keeps is answered 412 under a stale If-Match
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the current version of network "baseline" of "acme" is remembered as "before"
+    And a q_set of 3.0 then 2.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}}, if it is still at version "before"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+
+  Scenario: A value the batch sets and then clears leaves only the removal
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "update", "type": "loads", "name": "demand", "body": {"p_set": null}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 200
+    And the load body for "demand" carries no p_set
+    When the series item "loads/p_set/demand" is read
+    Then the API answers 404
 
   Scenario: A value set before a rename replaces the series removed under the new name
     Given a running API against an empty warehouse

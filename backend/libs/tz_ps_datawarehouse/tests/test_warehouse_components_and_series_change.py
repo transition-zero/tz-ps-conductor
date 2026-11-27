@@ -550,6 +550,42 @@ class TestAChangeThatDoesNotFitWritesNothing:
         assert [refused.identity for refused in raised.value.refused] == [_identity(GAS)]
         assert warehouse.get_record(KEY).version.version_id == before
 
+    @pytest.mark.parametrize(
+        ("put", "reason"),
+        [
+            pytest.param(
+                PutComponent(
+                    _build_generator(GAS),
+                    frozenset({_identity(GAS)}),
+                    replaced_series=frozenset({"p_max_pu"}),
+                ),
+                "replaces the series 'p_max_pu' and keeps it",
+                id="kept",
+            ),
+            pytest.param(
+                PutComponent(_build_generator(GAS), replaced_series=frozenset({"p_max_pu"})),
+                "replaces the series 'p_max_pu' with no value of its own",
+                id="no-value",
+            ),
+        ],
+    )
+    def test_a_put_that_replaces_a_series_it_keeps_or_holds_no_value_for_is_refused(
+        self, warehouse: NetworkWarehouse, count: int, put: PutComponent, reason: str
+    ) -> None:
+        # Arrange
+        before = warehouse.get_record(KEY).version.version_id
+
+        # Act
+        with pytest.raises(ComponentsChangeRefusedError, match=reason):
+            _write(
+                warehouse,
+                _series_change({}, frozenset({_identity(GAS)})),
+                ComponentsChange(put_components=(put,)),
+            )
+
+        # Assert
+        assert warehouse.get_record(KEY).version.version_id == before
+
     def test_a_series_for_a_component_the_network_lacks_after_the_change_is_refused(
         self, warehouse: NetworkWarehouse, count: int
     ) -> None:

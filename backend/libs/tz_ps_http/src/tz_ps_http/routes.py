@@ -2739,7 +2739,11 @@ class _ComponentEdits:
                 replace(
                     put,
                     replaced_series=frozenset(
-                        replaced.get((put.component.component_type, put.component.name), ())
+                        attribute
+                        for attribute in replaced.get(
+                            (put.component.component_type, put.component.name), ()
+                        )
+                        if _holds_a_value(put.component, attribute)
                     ),
                 )
                 for put in change.put_components
@@ -2757,6 +2761,7 @@ class _ComponentEdits:
                     operation_named[0].component_type,
                     operation_named[0].named_as,
                     [named.attribute for named in operation_named],
+                    _HELD_SERIES_REMEDY_IN_A_FORM,
                 )
 
     def _update(
@@ -2832,6 +2837,14 @@ class _HeldSeriesNamed:
         if self.component_name is None:
             return None
         return SeriesIdentity(self.component_type, self.component_name, self.attribute)
+
+
+def _holds_a_value(component: ComponentModel, attribute: str) -> bool:
+    """A later operation of the batch may have cleared the value an update set."""
+    return (
+        component.find_parameter(attribute) is not None
+        or component.find_value(attribute) is not None
+    )
 
 
 def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
@@ -3847,8 +3860,16 @@ def _list_held_series_named(held: ComponentModel, attributes: Mapping[str, Any])
     ]
 
 
+_HELD_SERIES_REMEDY = "change or remove it with PATCH on the network's series"
+
+_HELD_SERIES_REMEDY_IN_A_FORM = "remove the series in the same request or leave out the value"
+
+
 def _validate_no_held_series_named(
-    component_type: str, component_name: str, attributes: Sequence[str]
+    component_type: str,
+    component_name: str,
+    attributes: Sequence[str],
+    remedy: str = _HELD_SERIES_REMEDY,
 ) -> None:
     """``attributes`` are those a request names that hold a series. A component body never
     shows a series, so a client naming one cannot know it would replace or clear it,
@@ -3859,13 +3880,7 @@ def _validate_no_held_series_named(
         f"invalid attributes for {component_type} {component_name!r}: "
         + ", ".join(attributes)
         + " hold a series",
-        tuple(
-            AttributeFailure(
-                attribute,
-                "holds a series; change or remove it with PATCH on the network's series",
-            )
-            for attribute in attributes
-        ),
+        tuple(AttributeFailure(attribute, f"holds a series; {remedy}") for attribute in attributes),
     )
 
 
