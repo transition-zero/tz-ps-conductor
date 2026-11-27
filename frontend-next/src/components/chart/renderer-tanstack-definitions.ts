@@ -64,6 +64,9 @@ const LABEL_GAP = 6;
 /** A band scale's padding over time, as a fraction of a step, before, between and after the bands. */
 export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
+// About 140px at 11px: room for a component id's distinguishing ends once the axis
+// thins its labels.
+const MAX_LABEL_CHARS = 24;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const MAX_DOTS = 48;
@@ -245,15 +248,38 @@ function valueAxis(
 	} as const;
 }
 
+/**
+ * Cuts a label longer than `max` characters in the middle, keeping both ends of an id.
+ * @example shortLabel("expandable_generation:wind_offshore:500_16") // "expandable_g…hore:500_16"
+ */
+export function shortLabel(label: string, max = MAX_LABEL_CHARS) {
+	if (label.length <= max) return label;
+	const head = Math.ceil((max - 1) / 2);
+	return `${label.slice(0, head)}…${label.slice(label.length - (max - 1 - head))}`;
+}
+
 function positionAxis(input: PanelInput, padding = TICK_PADDING) {
+	const last = input.labels.length - 1;
 	return {
 		line: false,
 		ticks: {
 			size: 0,
 			padding,
-			format: (position: number) => input.labels[position] ?? "",
+			format: (position: number) => shortLabel(input.labels[position] ?? ""),
 		},
-		tickLabels: { opacity: 1 },
+		tickLabels: {
+			opacity: 1,
+			// A point scale puts its first and last positions on the plot's edges, where a
+			// centred label hangs half outside the card. Undefined keeps the library's anchor.
+			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) =>
+				bandwidth || last < 1
+					? undefined
+					: value === 0
+						? ("start" as const)
+						: value === last
+							? ("end" as const)
+							: undefined,
+		},
 	} as const;
 }
 
