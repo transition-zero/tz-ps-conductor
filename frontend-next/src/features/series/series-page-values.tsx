@@ -8,6 +8,7 @@ import {
 	createContext,
 	type Ref,
 	use,
+	useId,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -174,6 +175,13 @@ interface Editing {
 }
 
 const SeriesPageValuesContext = createContext<Editing | undefined>(undefined);
+
+// The bucket's first timestep and the one after its last, and its last as shown.
+const SeriesPageHoveredContext = createContext<{
+	from: number;
+	to: number;
+	last: string;
+} | null>(null);
 
 const TIMESTEP = "timestep";
 
@@ -691,6 +699,7 @@ export function SeriesPageValues({
 				valueGetter: ({ data }) =>
 					data === undefined ? undefined : timestepLabel(data.label),
 				cellClass: "text-foreground-secondary",
+				cellRenderer: SeriesPageTimestepCell,
 				pinned: "left",
 				width: 150,
 				sortable: false,
@@ -768,6 +777,14 @@ export function SeriesPageValues({
 			}),
 		],
 		[columns, editable, editing, output, attribute, t, i18n],
+	);
+	const bucket = useMemo(
+		() =>
+			hovered && {
+				...hovered,
+				last: timestepLabel(labels[hovered.to - 1] ?? ""),
+			},
+		[hovered, labels],
 	);
 	const rowClasses = useMemo(
 		() => ({
@@ -949,137 +966,177 @@ export function SeriesPageValues({
 				/>
 			)}
 			<SeriesPageValuesContext value={editing}>
-				<DataGrid<ValueRow>
-					ref={ref}
-					aria-label={t`Values`}
-					look="sheet"
-					compact={compact}
-					columns={gridColumns}
-					rows={rows}
-					rowId={rowIdOf}
-					rowClasses={rowClasses}
-					focusCell={goTo}
-					onFocusCellUsed={() => setGoTo(undefined)}
-					{...(editing && {
-						cellRange: true,
-						...(onTimedPaste && {
-							takePaste: (text: string) => {
-								if (!isTimedPaste(text, axis) && !headedByTime(text))
-									return false;
-								onTimedPaste(text);
-								return true;
-							},
-						}),
-						// A column with no static value has nothing to clear to.
-						onCellRangeClear: (range: CellRange) =>
-							void editing.write(
-								Object.fromEntries(
-									stepsOf(range).flatMap((key) => {
-										const fallback = fallbackOf(key);
-										return fallback === undefined
-											? []
-											: [
-													[
-														key,
-														Object.fromEntries(
-															range.rowIds.map((id) => [id, String(fallback)]),
-														),
-													],
-												];
-									}),
+				<SeriesPageHoveredContext value={bucket}>
+					<DataGrid<ValueRow>
+						ref={ref}
+						aria-label={t`Values`}
+						look="sheet"
+						compact={compact}
+						columns={gridColumns}
+						rows={rows}
+						rowId={rowIdOf}
+						rowClasses={rowClasses}
+						focusCell={goTo}
+						onFocusCellUsed={() => setGoTo(undefined)}
+						{...(editing && {
+							cellRange: true,
+							...(onTimedPaste && {
+								takePaste: (text: string) => {
+									if (!isTimedPaste(text, axis) && !headedByTime(text))
+										return false;
+									onTimedPaste(text);
+									return true;
+								},
+							}),
+							// A column with no static value has nothing to clear to.
+							onCellRangeClear: (range: CellRange) =>
+								void editing.write(
+									Object.fromEntries(
+										stepsOf(range).flatMap((key) => {
+											const fallback = fallbackOf(key);
+											return fallback === undefined
+												? []
+												: [
+														[
+															key,
+															Object.fromEntries(
+																range.rowIds.map((id) => [
+																	id,
+																	String(fallback),
+																]),
+															),
+														],
+													];
+										}),
+									),
 								),
-							),
-						onCellRangeFillDown: (range: CellRange) => {
-							const [top, ...below] = range.rowIds;
-							if (top === undefined) return;
-							// A blank top cell has nothing to fill down, unless the draft typed it so.
-							void editing.write(
-								Object.fromEntries(
-									stepsOf(range).flatMap((key) => {
-										const text = editing.textOf(key, top);
-										return text === "" &&
-											columns.find((column) => column.row.key === key)?.cells?.[
-												top
-											] === undefined
-											? []
-											: [
-													[
-														key,
-														Object.fromEntries(below.map((id) => [id, text])),
-													],
-												];
-									}),
-								),
-							);
-						},
-						onPaste: (pasted: PastedCell[], dropped: number) => {
-							const typed: Typed = Object.create(null);
-							const taken: PastedCell[] = [];
-							let onStatic = 0;
-							for (const cell of pasted) {
-								const key = keyOf(cell.colId);
-								if (key === undefined) continue;
-								if (!editing.writable(key)) {
-									onStatic += 1;
-									continue;
-								}
-								taken.push(cell);
-								const into = typed[key] ?? Object.create(null);
-								typed[key] = into;
-								into[cell.rowId] = unguardFormula(cell.text);
-							}
-							const { count, landed } = editing.write(typed);
-							void landed.then((outcome) => {
-								if (outcome !== "stored" || (dropped === 0 && onStatic === 0))
-									return;
-								const left = [
-									...(dropped > 0
-										? [
-												plural(dropped, {
-													one: "# pasted cell past the grid's edge left out.",
-													other:
-														"# pasted cells past the grid's edge left out.",
-												}),
-											]
-										: []),
-									...(onStatic > 0
-										? [
-												plural(onStatic, {
-													one: "# pasted cell on a column with no series left out.",
-													other:
-														"# pasted cells on a column with no series left out.",
-												}),
-											]
-										: []),
-								].join(" ");
-								// With nothing pasted, what it left out is the whole of it.
-								toast.add(
-									taken.length === 0
-										? { title: left, type: "warning" }
-										: {
-												title: plural(taken.length, {
-													one: "Pasted into # cell",
-													other: "Pasted into # cells",
-												}),
-												description: left,
-												type: "warning",
-											},
+							onCellRangeFillDown: (range: CellRange) => {
+								const [top, ...below] = range.rowIds;
+								if (top === undefined) return;
+								// A blank top cell has nothing to fill down, unless the draft typed it so.
+								void editing.write(
+									Object.fromEntries(
+										stepsOf(range).flatMap((key) => {
+											const text = editing.textOf(key, top);
+											return text === "" &&
+												columns.find((column) => column.row.key === key)
+													?.cells?.[top] === undefined
+												? []
+												: [
+														[
+															key,
+															Object.fromEntries(below.map((id) => [id, text])),
+														],
+													];
+										}),
+									),
 								);
-							});
-							return {
-								cells: taken.map(({ rowId, colId }) => ({ rowId, colId })),
-								// Selected as written once the draft takes the cells.
-								wrote:
-									count === 0
-										? false
-										: landed.then((outcome) => outcome === "stored"),
-							};
-						},
-						menu,
-					})}
-				/>
+							},
+							onPaste: (pasted: PastedCell[], dropped: number) => {
+								const typed: Typed = Object.create(null);
+								const taken: PastedCell[] = [];
+								let onStatic = 0;
+								for (const cell of pasted) {
+									const key = keyOf(cell.colId);
+									if (key === undefined) continue;
+									if (!editing.writable(key)) {
+										onStatic += 1;
+										continue;
+									}
+									taken.push(cell);
+									const into = typed[key] ?? Object.create(null);
+									typed[key] = into;
+									into[cell.rowId] = unguardFormula(cell.text);
+								}
+								const { count, landed } = editing.write(typed);
+								void landed.then((outcome) => {
+									if (outcome !== "stored" || (dropped === 0 && onStatic === 0))
+										return;
+									const left = [
+										...(dropped > 0
+											? [
+													plural(dropped, {
+														one: "# pasted cell past the grid's edge left out.",
+														other:
+															"# pasted cells past the grid's edge left out.",
+													}),
+												]
+											: []),
+										...(onStatic > 0
+											? [
+													plural(onStatic, {
+														one: "# pasted cell on a column with no series left out.",
+														other:
+															"# pasted cells on a column with no series left out.",
+													}),
+												]
+											: []),
+									].join(" ");
+									// With nothing pasted, what it left out is the whole of it.
+									toast.add(
+										taken.length === 0
+											? { title: left, type: "warning" }
+											: {
+													title: plural(taken.length, {
+														one: "Pasted into # cell",
+														other: "Pasted into # cells",
+													}),
+													description: left,
+													type: "warning",
+												},
+									);
+								});
+								return {
+									cells: taken.map(({ rowId, colId }) => ({ rowId, colId })),
+									// Selected as written once the draft takes the cells.
+									wrote:
+										count === 0
+											? false
+											: landed.then((outcome) => outcome === "stored"),
+								};
+							},
+							menu,
+						})}
+					/>
+				</SeriesPageHoveredContext>
 			</SeriesPageValuesContext>
 		</div>
+	);
+}
+
+function SeriesPageTimestepCell({
+	data,
+	value,
+	eGridCell,
+}: DataGridCellProps<ValueRow, string>) {
+	const { t } = useLingui();
+	const bucket = use(SeriesPageHoveredContext);
+	const described = useId();
+	// One timestep is the current time; the rest of a wider bucket shows by its row.
+	const current =
+		data !== undefined && bucket !== null && data.index === bucket.from;
+	const wide = current && bucket.to - bucket.from > 1;
+	// On the gridcell, as AG Grid focuses it rather than this renderer's content, and
+	// taken off it again as AG Grid reuses the cell for another row.
+	useLayoutEffect(() => {
+		if (!current) return;
+		eGridCell.setAttribute("aria-current", "time");
+		if (wide) eGridCell.setAttribute("aria-describedby", described);
+		return () => {
+			eGridCell.removeAttribute("aria-current");
+			eGridCell.removeAttribute("aria-describedby");
+		};
+	}, [eGridCell, current, wide, described]);
+	if (data === undefined) return null;
+	if (!wide || bucket === null) return <span>{value}</span>;
+	const last = bucket.last;
+	return (
+		<>
+			<span>{value}</span>
+			<span id={described} hidden>
+				{t`The chart readout covers ${value} to ${last}`}
+			</span>
+		</>
 	);
 }
 

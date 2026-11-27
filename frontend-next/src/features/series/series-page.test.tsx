@@ -18,7 +18,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { handles, setDate, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
@@ -464,11 +464,21 @@ test("the time window sets the grid's rows to the window", async () => {
 	).toBeVisible();
 });
 
-test("the readout scrolls the grid to the hovered hour and highlights it", async () => {
+test("the readout scrolls the grid to the hovered bucket, highlights its hours, and marks the first's cell the current time", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	arrangeTwoDays();
 	stubPlotRect(600, 280);
+	// A chart this narrow buckets the two days' hours by day.
+	Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+		configurable: true,
+		get(this: HTMLElement) {
+			return this.matches('[data-slot="series-chart"]') ? 100 : 0;
+		},
+	});
+	onTestFinished(() => {
+		Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+	});
 	await open(`${PAGE}?attribute=p_max_pu&name=G02`);
 	await waitFor(() => expect(cell("0", "G02")).toHaveTextContent("0.2"));
 	const scrolled = watchScroll();
@@ -480,10 +490,56 @@ test("the readout scrolls the grid to the hovered hour and highlights it", async
 	// Assert
 	await waitFor(() => expect(scrolled.at(-1) ?? 0).toBeGreaterThan(0));
 	await waitFor(() =>
-		expect(cell("47", "G02").closest('[role="row"]')).toHaveClass(
-			"bg-brand-soft!",
-		),
+		expect(
+			[...values().querySelectorAll('[role="row"].bg-brand-soft\\!')].map(
+				(row) => row.getAttribute("row-id"),
+			),
+		).toEqual(Array.from({ length: 24 }, (_, hour) => String(24 + hour))),
 	);
+	expect([...values().querySelectorAll('[aria-current="time"]')]).toEqual([
+		cell("24", "timestep"),
+	]);
+	expect(cell("24", "timestep")).toHaveRole("gridcell");
+	expect(cell("24", "timestep")).toHaveAccessibleDescription(
+		"The chart readout covers 2019-01-08 00:00 to 2019-01-08 23:00",
+	);
+});
+
+test("a timestep's cell stops being the current time when the readout moves off it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrangeTwoDays();
+	stubPlotRect(600, 280);
+	Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+		configurable: true,
+		get(this: HTMLElement) {
+			return this.matches('[data-slot="series-chart"]') ? 100 : 0;
+		},
+	});
+	onTestFinished(() => {
+		Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+	});
+	await open(`${PAGE}?attribute=p_max_pu&name=G02`);
+	await waitFor(() => expect(cell("0", "G02")).toHaveTextContent("0.2"));
+	screen.getByRole("img", { name: "p_max_pu of G02" }).focus();
+	await user.keyboard("{End}");
+	await waitFor(() =>
+		expect(cell("24", "timestep")).toHaveAttribute("aria-current", "time"),
+	);
+
+	// Act
+	await user.keyboard("{Home}");
+
+	// Assert
+	await waitFor(() =>
+		expect([...values().querySelectorAll('[aria-current="time"]')]).toEqual([
+			cell("0", "timestep"),
+		]),
+	);
+	expect(cell("0", "timestep")).toHaveAccessibleDescription(
+		"The chart readout covers 2019-01-07 00:00 to 2019-01-07 23:00",
+	);
+	expect(cell("24", "timestep")).not.toHaveAttribute("aria-describedby");
 });
 
 test("an earlier version reads at that version and is read-only", async () => {

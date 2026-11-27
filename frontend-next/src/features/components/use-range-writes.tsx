@@ -14,7 +14,7 @@ import type {
 	DataGridMenuItem,
 	PastedCell,
 } from "@/components/data-grid";
-import { SetCellsDialog } from "@/features/components/set-cells-dialog";
+import { SetCellsDialog } from "@/components/set-cells-dialog";
 import { SkippedList } from "@/features/components/skipped-list";
 import type {
 	EditScope,

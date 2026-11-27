@@ -23,7 +23,7 @@ import {
 	createChartStore,
 } from "@/components/chart";
 import type { DataGridHandle } from "@/components/data-grid";
-import { SetCellsDialog } from "@/features/components/set-cells-dialog";
+import { SetCellsDialog } from "@/components/set-cells-dialog";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	componentRowsQueryOptions,

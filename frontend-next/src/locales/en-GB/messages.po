@@ -625,7 +625,7 @@ msgstr "{cells, plural, one {# cell of {attribute} in {names} is in the draft. W
 msgid "{cells, plural, one {Copied # cell} other {Copied # cells}}"
 msgstr "{cells, plural, one {Copied # cell} other {Copied # cells}}"
 
-#: src/features/components/set-cells-dialog.tsx
+#: src/components/set-cells-dialog.tsx
 msgid "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
 msgstr "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
 
@@ -2439,10 +2439,10 @@ msgstr "Can't check on this import. Trying again."
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
+#: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/form-panel.tsx
 #: src/features/components/delete-dialog.tsx
 #: src/features/components/import-dialog.tsx
-#: src/features/components/set-cells-dialog.tsx
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/blank-network-panel.tsx
@@ -6870,11 +6870,11 @@ msgstr "Series to discard"
 msgid "Series to re-apply"
 msgstr "Series to re-apply"
 
-#: src/features/components/set-cells-dialog.tsx
+#: src/components/set-cells-dialog.tsx
 msgid "Set"
 msgstr "Set"
 
-#: src/features/components/set-cells-dialog.tsx
+#: src/components/set-cells-dialog.tsx
 msgid "Set selected cells"
 msgstr "Set selected cells"
 
@@ -7535,6 +7535,10 @@ msgstr "The cells shown changed before the clipboard was read. Paste again."
 #: src/features/component-panel/form-panel.tsx
 msgid "The change to {shown} was not applied."
 msgstr "The change to {shown} was not applied."
+
+#: src/features/series/series-page-values.tsx
+msgid "The chart readout covers {value} to {last}"
+msgstr "The chart readout covers {value} to {last}"
 
 #: src/features/history/compare-versions.tsx
 msgid "The comparison could not be read."
@@ -8457,7 +8461,7 @@ msgstr "V{shown} · Draft · {short}"
 msgid "V{staleOn} · Stale"
 msgstr "V{staleOn} · Stale"
 
-#: src/features/components/set-cells-dialog.tsx
+#: src/components/set-cells-dialog.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/runs/option-rows.tsx
