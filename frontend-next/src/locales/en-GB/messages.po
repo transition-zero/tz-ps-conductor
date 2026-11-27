@@ -6850,10 +6850,9 @@ msgstr "Series in the way"
 msgid "Series removed"
 msgstr "Series removed"
 
-#. placeholder {0}: listOf(source.failed)
 #: src/features/component-panel/form-panel.tsx
-msgid "Series that could not be read are not copied: {0}."
-msgstr "Series that could not be read are not copied: {0}."
+msgid "Series that could not be read are not copied: {unread}."
+msgstr "Series that could not be read are not copied: {unread}."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "Series to discard"
@@ -7966,11 +7965,6 @@ msgstr "There is no component type {name}."
 msgid "these components"
 msgstr "these components"
 
-#. placeholder {0}: listOf(nowHeld)
-#: src/features/component-panel/form-panel.tsx
-msgid "These now hold a series, which the panel does not edit: {0}. Put back their values to apply the rest."
-msgstr "These now hold a series, which the panel does not edit: {0}. Put back their values to apply the rest."
-
 #: src/features/component-panel/form-panel.tsx
 msgid "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
 msgstr "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
@@ -8115,6 +8109,7 @@ msgid "Time resolution"
 msgstr "Time resolution"
 
 #: src/features/component-panel/panel-control.tsx
+#: src/features/component-panel/series-field.tsx
 msgid "Time series"
 msgstr "Time series"
 

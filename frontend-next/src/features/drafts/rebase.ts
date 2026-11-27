@@ -129,7 +129,6 @@ export interface SeriesItem {
 	key: SeriesKey;
 	cells: number;
 	whole: boolean;
-	// The draft removes the series rather than edits it.
 	removed?: boolean;
 	outcome: "carried" | "dropped" | "flagged";
 	dropped?:

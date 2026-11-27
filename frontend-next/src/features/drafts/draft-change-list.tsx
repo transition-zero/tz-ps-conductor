@@ -52,7 +52,6 @@ export interface DraftChangeListSeries {
 	type: string;
 	component: string;
 	attribute: string;
-	// Follows the attribute.
 	note?: string;
 	// Struck through: the series is left out.
 	dropped?: boolean;

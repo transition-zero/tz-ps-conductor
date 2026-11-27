@@ -285,6 +285,7 @@ export function FormPanel({
 		duplicate !== undefined &&
 		sourceHeld.length > 0 &&
 		seriesAxis === undefined;
+	const unread = listOf(source.failed);
 	const [loading, setLoading] = useState<FieldDescription>();
 	const [copying, setCopying] = useState<FieldDescription>();
 	const [problem, setProblem] = useState<string>();
@@ -445,9 +446,10 @@ export function FormPanel({
 							!each.removed,
 					),
 			);
+			const names = listOf(nowHeld);
 			setProblem(
 				nowHeld.length > 0
-					? t`These now hold a series, which the panel does not edit: ${listOf(nowHeld)}. Put back their values to apply the rest.`
+					? t`These now hold a series, which the panel does not edit: ${names}. Put back their values to apply the rest.`
 					: t`The change to ${shown} was not applied.`,
 			);
 		}
@@ -723,7 +725,6 @@ export function FormPanel({
 			: warned.length > 0
 				? t`With == the total is held at the constant for ${warnedNames}; a cap needs <=.`
 				: undefined;
-	// A field the source holds as a series is not copied, so it takes no values per name.
 	const splittable = (field: FieldDescription) =>
 		editRow === undefined &&
 		count > 1 &&
@@ -1139,7 +1140,7 @@ export function FormPanel({
 						)}
 						{source.failed.length > 0 && (
 							<p className="px-4 pt-3 text-muted-foreground">
-								{t`Series that could not be read are not copied: ${listOf(source.failed)}.`}
+								{t`Series that could not be read are not copied: ${unread}.`}
 							</p>
 						)}
 						{curves.length > 0 && (

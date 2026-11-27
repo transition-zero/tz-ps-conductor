@@ -122,7 +122,6 @@ export interface SeriesPanelProps {
 	runId?: string | null;
 	headingId: string;
 	onClose: () => void;
-	// Shows the panel this one opened from again.
 	onBack?: () => void;
 }
 
