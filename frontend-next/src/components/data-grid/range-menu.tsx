@@ -33,11 +33,27 @@ export interface DataGridOwnMenuItems {
 const MAC = onMac();
 const COMMAND = MAC ? "⌘" : "Ctrl+";
 
+interface Actions {
+	onPaste: ((text: string, target: PasteTarget) => void) | undefined;
+	onClear: ((range: CellRange) => void) | undefined;
+	onFillDown: ((range: CellRange) => void) | undefined;
+	groups: ((range: CellRange) => DataGridMenuItem[][]) | undefined;
+	layout:
+		| ((
+				own: DataGridOwnMenuItems,
+				range: CellRange | undefined,
+		  ) => DataGridMenuItem[][])
+		| undefined;
+}
+
 interface Held {
 	range: CellRange;
 	target: PasteTarget | undefined;
 	// What a write reaches of `range`.
 	writes: CellRange | undefined;
+	// The page's writes as the menu opened, so rows that change under it are not written
+	// through a later page's.
+	actions: Actions;
 }
 
 export function RangeMenu({
@@ -52,23 +68,13 @@ export function RangeMenu({
 	onFillDown,
 	groups,
 	layout,
-}: {
+}: Actions & {
 	area: ReactElement;
 	current: () => CellRange | undefined;
 	writableCurrent: () => CellRange | undefined;
 	press: (event: Event) => boolean;
 	pasteTarget: () => PasteTarget | undefined;
 	onCopy: () => void;
-	onPaste: ((text: string, target: PasteTarget) => void) | undefined;
-	onClear: ((range: CellRange) => void) | undefined;
-	onFillDown: ((range: CellRange) => void) | undefined;
-	groups: ((range: CellRange) => DataGridMenuItem[][]) | undefined;
-	layout:
-		| ((
-				own: DataGridOwnMenuItems,
-				range: CellRange | undefined,
-		  ) => DataGridMenuItem[][])
-		| undefined;
 }) {
 	const { t } = useLingui();
 	// Held from the menu's opening until it has closed, so its items keep their state
@@ -81,6 +87,13 @@ export function RangeMenu({
 			mounted.current = false;
 		};
 	}, []);
+	const actions: Actions = held?.actions ?? {
+		onPaste,
+		onClear,
+		onFillDown,
+		groups,
+		layout,
+	};
 	const paste = async (target: PasteTarget) => {
 		let text: string;
 		try {
@@ -92,7 +105,7 @@ export function RangeMenu({
 			});
 			return;
 		}
-		if (mounted.current) onPaste?.(text, target);
+		if (mounted.current) actions.onPaste?.(text, target);
 	};
 	const own: DataGridOwnMenuItems = {
 		copy: {
@@ -101,7 +114,7 @@ export function RangeMenu({
 			disabled: held === undefined,
 			onSelect: onCopy,
 		},
-		...(onPaste !== undefined && {
+		...(actions.onPaste !== undefined && {
 			paste: {
 				label: t`Paste`,
 				shortcut: `${COMMAND}V`,
@@ -111,33 +124,33 @@ export function RangeMenu({
 				},
 			},
 		}),
-		...(onClear !== undefined && {
+		...(actions.onClear !== undefined && {
 			clear: {
 				label: t`Clear`,
 				shortcut: MAC ? "⌫" : t`Delete`,
 				disabled: held?.writes === undefined,
-				onSelect: () => held?.writes && onClear(held.writes),
+				onSelect: () => held?.writes && actions.onClear?.(held.writes),
 			},
 		}),
-		...(onFillDown !== undefined && {
+		...(actions.onFillDown !== undefined && {
 			fillDown: {
 				label: t`Fill down`,
 				shortcut: `${COMMAND}D`,
 				disabled: held?.writes === undefined || held.writes.rowIds.length < 2,
-				onSelect: () => held?.writes && onFillDown(held.writes),
+				onSelect: () => held?.writes && actions.onFillDown?.(held.writes),
 			},
 		}),
 	};
 	const shown =
-		layout !== undefined
-			? layout(own, held?.writes)
+		actions.layout !== undefined
+			? actions.layout(own, held?.writes)
 			: [
 					[own.copy, own.paste, own.clear, own.fillDown].filter(
 						(item) => item !== undefined,
 					),
-					...(held?.writes === undefined || groups === undefined
+					...(held?.writes === undefined || actions.groups === undefined
 						? []
-						: groups(held.writes)),
+						: actions.groups(held.writes)),
 				];
 	return (
 		<ContextMenu
@@ -151,7 +164,12 @@ export function RangeMenu({
 				setHeld(
 					range === undefined
 						? undefined
-						: { range, writes: writableCurrent(), target: pasteTarget() },
+						: {
+								range,
+								writes: writableCurrent(),
+								target: pasteTarget(),
+								actions: { onPaste, onClear, onFillDown, groups, layout },
+							},
 				);
 			}}
 			onOpenChangeComplete={(open) => {

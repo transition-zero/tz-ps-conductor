@@ -1,5 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useId } from "react";
+import { timestepLabel } from "@/features/networks/time-axis/timesteps";
 import { Button } from "@/ui/button";
 import { CircleAlertIcon } from "@/ui/icons";
 
@@ -23,19 +25,22 @@ export function SeriesProblems({
 	onGoTo: (cell: BadCell) => void;
 }) {
 	const { t } = useLingui();
+	const titleId = useId();
 	const [first] = cells;
 	const count = cells.length + elsewhere;
 	if (count === 0) return null;
-	const label = first === undefined ? "" : (labels[first.index] ?? "");
+	const label =
+		first === undefined ? "" : timestepLabel(labels[first.index] ?? "");
 	const text = first?.text ?? "";
 	return (
 		<div
-			role="alert"
+			role="status"
+			aria-labelledby={titleId}
 			className="flex shrink-0 items-start gap-2.5 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2.5 text-sm"
 		>
 			<CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<span className="font-semibold text-destructive">
+				<span id={titleId} className="font-semibold text-destructive">
 					{plural(count, {
 						one: "# cell is not a number",
 						other: "# cells are not numbers",

@@ -29,6 +29,8 @@ import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 
+const PROBLEMS = /^\d+ cells? (is not a number|are not numbers)$/;
+
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
 	field("p_max_pu", {
@@ -375,7 +377,7 @@ test("a cell that is not a number turns red, is listed with Go to, and keeps Sav
 	const bad = valueCell(values, 2);
 	await waitFor(() => expect(bad).toHaveTextContent("0.3o"));
 	expect(within(bad).getByText("Not a number")).toBeInTheDocument();
-	const problem = within(panel).getByRole("alert");
+	const problem = within(panel).getByRole("status", { name: PROBLEMS });
 	expect(problem).toHaveTextContent("1 cell is not a number");
 	expect(problem).toHaveTextContent(
 		"Z2 wind at 2019-01-07 02:00: “0.3o”. Save stays off until it is fixed.",
@@ -396,7 +398,9 @@ test("a cell that is not a number turns red, is listed with Go to, and keeps Sav
 	await typeInto(user, values, 2, "0.3");
 
 	// Assert
-	await waitFor(() => expect(within(panel).queryByRole("alert")).toBeNull());
+	await waitFor(() =>
+		expect(within(panel).queryByRole("status", { name: PROBLEMS })).toBeNull(),
+	);
 	expect(screen.getByRole("button", { name: "Save version" })).toBeEnabled();
 });
 
@@ -412,7 +416,7 @@ test("a cell that is not a number in another series is counted, and still keeps 
 	const { panel } = await openPanel();
 
 	// Assert
-	const problem = within(panel).getByRole("alert");
+	const problem = within(panel).getByRole("status", { name: PROBLEMS });
 	expect(problem).toHaveTextContent("1 cell is not a number");
 	expect(problem).toHaveTextContent(
 		"1 cell in other series of the draft. Save stays off until it is fixed.",
@@ -458,7 +462,7 @@ test("a draft made on another version and axis shows the saved values, with no e
 	// Assert
 	expect(valueCell(values, 1)).toHaveTextContent("0.4");
 	expect(within(values).queryByText("Edited in your draft")).toBeNull();
-	expect(within(panel).queryByRole("alert")).toBeNull();
+	expect(within(panel).queryByRole("status", { name: PROBLEMS })).toBeNull();
 	expect(screen.queryByRole("textbox", { name: /^p_max_pu at / })).toBeNull();
 });
 
@@ -567,7 +571,7 @@ test("a cell that is not a number on a component the draft deletes is not counte
 	const { panel } = await openPanel();
 
 	// Assert
-	expect(within(panel).queryByRole("alert")).toBeNull();
+	expect(within(panel).queryByRole("status", { name: PROBLEMS })).toBeNull();
 	expect(screen.getByRole("button", { name: "Save version" })).toBeEnabled();
 });
 
@@ -831,12 +835,12 @@ test("a component the draft deletes takes no edit, and its cells that are not nu
 	await user.dblClick(valueCell(values, 1));
 
 	// Assert
-	expect(within(panel).queryByRole("alert")).toBeNull();
+	expect(within(panel).queryByRole("status", { name: PROBLEMS })).toBeNull();
 	expect(screen.queryByRole("textbox", { name: /^p_max_pu at / })).toBeNull();
 	expect(screen.getByRole("button", { name: "Save version" })).toBeEnabled();
 });
 
-test("after Revert over a whole series the draft replaces, the steps read as saved and no Revert is left", async () => {
+test("after Revert over a whole series the draft replaces, no Revert is left", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -864,9 +868,6 @@ test("after Revert over a whole series the draft replaces, the steps read as sav
 
 	// Assert
 	expect(within(menu).queryByRole("menuitem", { name: /^Revert/ })).toBeNull();
-	expect(
-		within(valueCell(values, 0)).queryByText("Edited in your draft"),
-	).toBeNull();
 });
 
 test("Ctrl+S on a draft that cannot be saved keeps the browser's Save page away", async () => {
@@ -882,4 +883,261 @@ test("Ctrl+S on a draft that cannot be saved keeps the browser's Save page away"
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
+});
+
+function storeReplaced(values: number[], cells: Record<string, string> = {}) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: Object.keys(cells).length === 0 ? {} : cellsOf(cells),
+		values: {
+			generators: { p_max_pu: { "Z2 wind": new Float64Array(values) } },
+		},
+	});
+}
+
+test("typing the saved value over a whole series the draft replaces is an edit", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeReplaced([0.5, 0.6, 0.7]);
+	const { values } = await openPanel();
+
+	// Act
+	await typeInto(user, values, 0, "0.2");
+
+	// Assert
+	await waitFor(() => expect(valueCell(values, 0)).toHaveTextContent("0.2"));
+	expect(
+		within(valueCell(values, 0)).getByText("Edited in your draft"),
+	).toBeInTheDocument();
+});
+
+test("Revert takes out a typed cell where the draft's whole series already holds the saved value", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeReplaced([0.2, 0.6, 0.7], { "0": "0.9" });
+	const { values } = await openPanel();
+	await user.click(valueCell(values, 0));
+	const menu = await rangeMenu(user, values, 0);
+
+	// Act
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Revert 1 cell" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(valueCell(values, 0)).toHaveTextContent("0.2"));
+	expect((await stored())?.series).toEqual({});
+});
+
+test("Revert is offered for a typed cell on a series only the draft holds", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z1 gas": { "1": "0.9" } } } },
+		values: {
+			generators: {
+				p_max_pu: { "Z1 gas": new Float64Array([0.5, 0.25, 0.75]) },
+			},
+		},
+	});
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	await userEvent.click(
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "p_max_pu"))).getByRole(
+			"button",
+			{ name: /^Series · \d+ steps$/ },
+		),
+	);
+	const panel = await screen.findByRole("region", { name: "Z1 gas" });
+	const values = await within(panel).findByRole("grid", {
+		name: "Values of p_max_pu",
+	});
+	await act(() => draftsSettled());
+	await within(values).findByTestId(gridTestId.cell("1", "value"));
+	await user.click(valueCell(values, 1));
+
+	// Act
+	const menu = await rangeMenu(user, values, 1);
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Revert 1 cell" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(valueCell(values, 1)).toHaveTextContent("0.25"));
+});
+
+test("an open range menu clears the steps of the version it opened on", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values, queryClient } = await openPanelWithClient();
+	await selectSteps(user, values, 0, 1);
+	const menu = await rangeMenu(user, values, 1);
+	await showNewerVersion(queryClient, [0, 0.1, 0.2, 0.3]);
+
+	// Act
+	await user.click(
+		within(menu).getByRole("menuitem", { name: /^Clear to the static value/ }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		baseVersion: "v7",
+		series: cellsOf({ "0": "1", "1": "1" }),
+	});
+});
+
+test("an editor on a component the draft creates writes nothing once another tab takes the create away", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const create = {
+		op: "create",
+		type: "generators",
+		name: "Z3 new",
+		id: "c1",
+		body: { bus: "Z1" },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [create],
+		series: { generators: { p_max_pu: { "Z3 new": { "0": "0.5" } } } },
+	});
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(gridTestId.cell("Z3 new", "name"));
+	await userEvent.click(
+		within(screen.getByTestId(gridTestId.cell("Z3 new", "p_max_pu"))).getByRole(
+			"button",
+			{ name: /^Series · \d+ steps$/ },
+		),
+	);
+	const panel = await screen.findByRole("region", { name: "Z3 new" });
+	const values = await within(panel).findByRole("grid", {
+		name: "Values of p_max_pu",
+	});
+	await act(() => draftsSettled());
+	await user.dblClick(
+		await within(values).findByTestId(gridTestId.cell("1", "value")),
+	);
+	const input = await screen.findByRole("textbox", {
+		name: `p_max_pu at ${LABELS[1]}`,
+	});
+	await user.type(input, "7");
+
+	// Act
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { bus: "Z9" },
+				before: { bus: "Z1" },
+			},
+		],
+		series: {},
+		stamp: "another-tab",
+	});
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	otherTab.postMessage(KEY);
+	otherTab.close();
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z3 new", "name"))).toBeNull(),
+	);
+	await user.keyboard("{Enter}");
+
+	// Assert
+	expect((await stored())?.series).toEqual({});
+});
+
+test("the problem list names the step as the app writes a timestep", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const seconds = LABELS.map((label) => `${label}:00`);
+	arrangeVersion("v7", seconds);
+	const { values } = await openPanel();
+
+	// Act
+	await user.dblClick(valueCell(values, 2));
+	const input = await screen.findByRole("textbox", { name: /^p_max_pu at / });
+	await user.clear(input);
+	await user.type(input, "x{Enter}");
+
+	// Assert
+	expect(
+		await within(screen.getByRole("region", { name: "Z2 wind" })).findByRole(
+			"status",
+			{ name: PROBLEMS },
+		),
+	).toHaveTextContent("Z2 wind at 2019-01-07 02:00: “x”.");
+});
+
+test("a range of timesteps only offers no Fill down or Clear, which would write nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	const timestep = (step: number) =>
+		within(values).getByTestId(gridTestId.cell(String(step), "timestep"));
+	await user.click(timestep(0));
+	await user.keyboard("{Shift>}");
+	await user.click(timestep(1));
+	await user.keyboard("{/Shift}");
+
+	// Act
+	await user.pointer({ keys: "[MouseRight]", target: timestep(1) });
+	const menu = await screen.findByRole("menu");
+
+	// Assert
+	expect(
+		within(menu).getByRole("menuitem", { name: /^Fill down/ }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		within(menu).getByRole("menuitem", { name: /^Clear to the static value/ }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		within(menu).getByRole("menuitem", { name: /^Copy/ }),
+	).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("an editor open on a component another tab's draft deletes writes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeCells({ "0": "0.5" });
+	const { values } = await openPanel();
+	await user.dblClick(valueCell(values, 1));
+	const input = await screen.findByRole("textbox", {
+		name: `p_max_pu at ${LABELS[1]}`,
+	});
+	await user.type(input, "7");
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Z2 wind",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: cellsOf({ "0": "0.5" }),
+		stamp: "another-tab",
+	});
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	otherTab.postMessage(KEY);
+	otherTab.close();
+	await screen.findByRole("button", { name: /^Discard/ });
+	await act(() => draftsSettled());
+
+	// Act
+	await user.keyboard("{Enter}");
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "0": "0.5" }));
 });

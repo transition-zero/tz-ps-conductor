@@ -3,7 +3,6 @@ import {
 	axisFingerprint,
 	type SeriesAddress,
 	type SeriesCells,
-	type SeriesDraft,
 } from "@/features/drafts/series-draft";
 import { updateSeries } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
@@ -21,7 +20,8 @@ export interface SeriesWrites {
 
 /**
  * Cell edits to the series at `address`, made on `baseVersion` along `labels`: a write
- * whose draft rests on another version or axis writes nothing.
+ * whose draft rests on another version or axis, or no longer holds the create it began
+ * on, writes nothing.
  */
 export function useSeriesWrites({
 	project,
@@ -29,12 +29,15 @@ export function useSeriesWrites({
 	baseVersion,
 	address,
 	labels,
+	createId,
 }: {
 	project: string;
 	network: string;
 	baseVersion: string;
 	address: SeriesAddress;
 	labels: readonly string[];
+	// The draft's create of the component, where it creates it.
+	createId?: string;
 }): SeriesWrites {
 	const { type, attribute, component } = address;
 	return useMemo(() => {
@@ -42,12 +45,6 @@ export function useSeriesWrites({
 		const undoable = (change: () => number | undefined, keepEmptied = false) =>
 			useDraftUndo.getState().undoable(project, network, change, keepEmptied);
 		const axis = axisFingerprint(labels);
-		// Checked on every run, a replay included: a draft that has moved to another
-		// version since the edit began takes nothing by position.
-		const onBase =
-			(edit: (part: SeriesDraft, there: SeriesAddress) => SeriesDraft) =>
-			(part: SeriesDraft, there: SeriesAddress) =>
-				part.baseVersion === baseVersion ? edit(part, there) : part;
 		return {
 			write: (cells) => {
 				if (Object.keys(cells).length === 0) return;
@@ -57,7 +54,9 @@ export function useSeriesWrites({
 						network,
 						baseVersion,
 						at,
-						onBase((part, there) => withCells(part, there, cells, axis)),
+						(part, there) => withCells(part, there, cells, axis),
+						undefined,
+						createId,
 					),
 				);
 			},
@@ -69,14 +68,15 @@ export function useSeriesWrites({
 							network,
 							baseVersion,
 							at,
-							onBase((part, there) =>
+							(part, there) =>
 								withCells(
 									withoutCells(part, there, indices, axis),
 									there,
 									cells,
 									axis,
 								),
-							),
+							undefined,
+							createId,
 						),
 					true,
 				),
@@ -84,5 +84,14 @@ export function useSeriesWrites({
 				updateSeries(project, network, baseVersion, at, (part) => part);
 			},
 		};
-	}, [project, network, baseVersion, type, attribute, component, labels]);
+	}, [
+		project,
+		network,
+		baseVersion,
+		type,
+		attribute,
+		component,
+		labels,
+		createId,
+	]);
 }
