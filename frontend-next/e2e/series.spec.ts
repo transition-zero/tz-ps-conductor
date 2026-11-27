@@ -8,7 +8,12 @@ import {
 } from "@playwright/test";
 
 test.describe.configure({ timeout: 60_000 });
-test.use({ viewport: { width: 1440, height: 900 } });
+test.use({
+	viewport: { width: 1440, height: 900 },
+	locale: "en-US",
+	// Chromium orders a date-time input's fields by its own language, not by `locale`.
+	launchOptions: { args: ["--lang=en-US"] },
+});
 
 const AXE_SOURCE = createRequire(import.meta.url).resolve(
 	"axe-core/axe.min.js",
@@ -837,8 +842,8 @@ const highlightedHours = (page: Page) =>
 	pageValues(page).locator('[aria-current="time"]');
 
 // From the keyboard, from a stop after the Time window button, to the hours of 1 Jan 2030
-// from `from` to `to`. Typing into a date-time input fills its fields in the browser's
-// locale order, here US: month, day, year, hour, minute, AM or PM.
+// from `from` to `to`. Typing into a date-time input fills its fields in the order of
+// the language this file pins: month, day, year, hour, minute, AM or PM.
 async function setTimeWindow(page: Page, from: number, to: number) {
 	const typed = (hour: number) =>
 		`01012030${String(hour % 12 || 12).padStart(2, "0")}00${hour < 12 ? "A" : "P"}`;
