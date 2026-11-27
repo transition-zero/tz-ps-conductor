@@ -115,16 +115,15 @@ export function withoutSeries(
 	part: SeriesDraft,
 	ats: readonly SeriesAddress[],
 ): SeriesDraft {
-	const at = (address: SeriesAddress) =>
-		ats.some(
-			(each) =>
-				each.type === address.type &&
-				each.attribute === address.attribute &&
-				each.component === address.component,
-		);
+	const id = ({ type, attribute, component }: SeriesAddress) =>
+		JSON.stringify([type, attribute, component]);
+	const gone = new Set(ats.map(id));
 	const keep = <T>(
 		byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
-	) => byComponent([...addressed(byType)].filter(([address]) => !at(address)));
+	) =>
+		byComponent(
+			[...addressed(byType)].filter(([address]) => !gone.has(id(address))),
+		);
 	const { removed, values, ...rest } = part;
 	const kept = removed && keep(removed);
 	const left = values && keep(values);
