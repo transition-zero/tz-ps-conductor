@@ -199,7 +199,9 @@ for (const [width, size, hint, label] of [
 		// Assert
 		await expect(pill).toBeVisible();
 		expect((await pill.boundingBox())?.width).toBe(size);
-		await expect(pill.locator("kbd")).toBeVisible({ visible: hint });
+		await expect(pill.locator("xpath=following-sibling::kbd")).toBeVisible({
+			visible: hint,
+		});
 		await expect(pill.getByText("Search", { exact: true })).toBeVisible({
 			visible: label,
 		});

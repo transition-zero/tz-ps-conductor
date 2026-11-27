@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Run, RunLogLine } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type Ref, useState } from "react";
+import { memo, type ReactNode, type Ref, useState } from "react";
 import { writeClipboard } from "@/components/data-grid/clipboard";
 import { TooltipButton } from "@/components/tooltip-button";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
@@ -57,7 +57,8 @@ function SolverLogMarker({ children }: { children: string }) {
 	);
 }
 
-function SolverLogLine({
+// Memoised: a live log polls every 2 s, and each poll would render every line again.
+const SolverLogLine = memo(function SolverLogLine({
 	line,
 	started,
 	wrap,
@@ -97,7 +98,7 @@ function SolverLogLine({
 			</span>
 		</li>
 	);
-}
+});
 
 export function SolverLog({
 	run,
