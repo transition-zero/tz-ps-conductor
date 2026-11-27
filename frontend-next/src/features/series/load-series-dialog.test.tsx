@@ -800,7 +800,7 @@ test("a refused load leaves the Undo of an earlier edit in place", async () => {
 	);
 
 	// Assert
-	await waitFor(() => expect(meanOf(panel)).toHaveTextContent("0.5"));
+	await waitFor(() => expect(meanOf(panel)).toHaveTextContent(/^0\.5$/));
 });
 
 test("the file, columns and fit cannot change while the load's write is pending", async () => {
