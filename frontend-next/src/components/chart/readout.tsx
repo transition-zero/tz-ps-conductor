@@ -119,3 +119,39 @@ export function ChartReadout({
 		</div>
 	);
 }
+
+export function ChartPieReadout({
+	entry,
+	value,
+	share,
+	unit,
+}: {
+	entry: ChartEntry;
+	value: number;
+	share: number;
+	unit: string | null;
+}) {
+	const { i18n } = useLingui();
+	return (
+		<div
+			role="status"
+			aria-live="polite"
+			className="flex w-max max-w-full flex-col gap-1.5 rounded-lg border border-border-strong bg-popover p-3 text-popover-foreground text-xs shadow-float"
+		>
+			<span className="flex items-center gap-2 font-medium text-sm">
+				<span
+					className="size-2 shrink-0 rounded-full"
+					style={{ backgroundColor: entry.colour }}
+				/>
+				<span className="truncate">{entry.label}</span>
+			</span>
+			<span className="flex items-center gap-2">
+				<span className="tabular-nums">{formatValue(i18n, value)}</span>
+				{unit && <span className="text-muted-foreground">{unit}</span>}
+				<span className="ms-auto ps-2 text-muted-foreground tabular-nums">
+					{i18n.number(share, { style: "percent", maximumFractionDigits: 1 })}
+				</span>
+			</span>
+		</div>
+	);
+}
