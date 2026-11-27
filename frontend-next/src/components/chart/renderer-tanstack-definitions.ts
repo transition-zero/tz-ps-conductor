@@ -54,10 +54,17 @@ interface Row {
 	colour: string;
 }
 
+/**
+ * The room a point scale keeps either side of its plot, in pixels: the value axis on the
+ * left, and on the right the most its last label may reach past the plot. A longer label
+ * is cut with an ellipsis, so the plot is the chart's width less both.
+ */
+export const VALUE_AXIS_ROOM = 48;
+export const POSITION_LABEL_ROOM = 100;
 export const MARGIN = { left: 48, right: 12, top: 24, bottom: 30 };
 // A point scale centres its last label on the plot's edge, so the right margin is
 // measured to fit it.
-const POINT_MARGIN = { left: 48, top: 24, bottom: 30 };
+const POINT_MARGIN = { left: VALUE_AXIS_ROOM, top: 24, bottom: 30 };
 // shortcut: a bar's value label is taken as this many pixels per character at 11px,
 // to leave room for it on either side; measure the text if a label still overlaps.
 const LABEL_GLYPH_WIDTH = 6.6;
@@ -132,8 +139,8 @@ const DIMMED = [
 	{ when: { focus: "unmatched" }, style: { fillOpacity: DIMMED_OPACITY } },
 ] as const;
 
-// Every row stops at the last position: a value past it has nowhere to draw, so it is
-// left out of the marks and the value axis alike.
+// Every row, net or signed, stops at the last position: a value past it has nowhere to
+// draw, so it is left out of the marks and the value axis alike.
 function netRows({ entries, labels }: PanelInput): Row[] {
 	return entries.flatMap((entry, index) =>
 		Array.from(
@@ -156,22 +163,29 @@ function netRows({ entries, labels }: PanelInput): Row[] {
 
 // A stack is split by sign: each entry's values below zero are a series of their own,
 // so they stack under the axis.
-function signedRows({ entries }: Pick<PanelInput, "entries">): Row[] {
+function signedRows({
+	entries,
+	labels,
+}: Pick<PanelInput, "entries" | "labels">): Row[] {
 	return entries.flatMap((entry, index) => {
-		const above = entry.values.map((value, position) => ({
-			position,
-			entry: index,
-			series: `${index}+`,
-			value,
-			colour: entry.colours?.[position] ?? entry.colour,
-		}));
-		const below = entry.negative.map((value, position) => ({
-			position,
-			entry: index,
-			series: `${index}-`,
-			value,
-			colour: entry.colours?.[position] ?? entry.colour,
-		}));
+		const above = entry.values
+			.slice(0, labels.length)
+			.map((value, position) => ({
+				position,
+				entry: index,
+				series: `${index}+`,
+				value,
+				colour: entry.colours?.[position] ?? entry.colour,
+			}));
+		const below = entry.negative
+			.slice(0, labels.length)
+			.map((value, position) => ({
+				position,
+				entry: index,
+				series: `${index}-`,
+				value,
+				colour: entry.colours?.[position] ?? entry.colour,
+			}));
 		const drawn = (rows: Row[]) => rows.some((row) => row.value !== 0);
 		return drawn(below) ? (drawn(above) ? [...above, ...below] : below) : above;
 	});
@@ -271,15 +285,41 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 	} as const;
 }
 
-/**
- * The most a point scale's last label may reach past the plot, in pixels: a longer label is
- * cut with an ellipsis, so the plot keeps the chart's width less this and the value axis.
- */
-export const POSITION_LABEL_ROOM = 100;
-// A label centred on the plot's end reaches half its width past it.
-const POINT_LABEL_CHARACTERS = Math.floor(
-	(2 * POSITION_LABEL_ROOM) / LABEL_GLYPH_WIDTH,
-);
+const TICK_FONT_SIZE = 11;
+// A label centred on the plot's end reaches half its width past it, beyond the tick's
+// padding, so it may be this many ems wide.
+const POINT_LABEL_EMS =
+	(2 * (POSITION_LABEL_ROOM - TICK_PADDING)) / TICK_FONT_SIZE;
+
+// The charting library's own estimate where it cannot measure text, in ems; a browser
+// measures, and its glyphs are no wider.
+function emWidth(character: string): number {
+	if (/\s/u.test(character)) return 0.33;
+	if (/[\u0300-\u036f]/u.test(character)) return 0;
+	if (/[ilI1|!.,:;'`]/u.test(character)) return 0.28;
+	if (/[mwMW@#%&]/u.test(character)) return 0.9;
+	if (/[A-Z]/u.test(character)) return 0.64;
+	if (/[0-9]/u.test(character)) return 0.56;
+	if ((character.codePointAt(0) ?? 0) > 127) return 1;
+	return 0.54;
+}
+
+function cutLabel(label: string): string {
+	const characters = [...label];
+	const width = characters.reduce(
+		(sum, character) => sum + emWidth(character),
+		0,
+	);
+	if (width <= POINT_LABEL_EMS) return label;
+	let kept = "";
+	let used = emWidth("…");
+	for (const character of characters) {
+		if (used + emWidth(character) > POINT_LABEL_EMS) break;
+		kept += character;
+		used += emWidth(character);
+	}
+	return `${kept}…`;
+}
 
 function pointAxis(input: PanelInput) {
 	const axis = positionAxis(input);
@@ -287,12 +327,7 @@ function pointAxis(input: PanelInput) {
 		...axis,
 		ticks: {
 			...axis.ticks,
-			format: (position: number) => {
-				const label = input.labels[position] ?? "";
-				return label.length > POINT_LABEL_CHARACTERS
-					? `${label.slice(0, POINT_LABEL_CHARACTERS - 1)}…`
-					: label;
-			},
+			format: (position: number) => cutLabel(input.labels[position] ?? ""),
 		},
 	} as const;
 }

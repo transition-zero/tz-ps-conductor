@@ -208,7 +208,12 @@ function ChartLayout({
 	// A hover past the last position, left by replaced positions or set on a shared store
 	// before this chart mounted, is cleared; until then nothing reads it.
 	const shownHovered =
-		hovered !== null && hovered < shownCount ? hovered : null;
+		hovered !== null &&
+		Number.isInteger(hovered) &&
+		hovered >= 0 &&
+		hovered < shownCount
+			? hovered
+			: null;
 	useEffect(() => {
 		if (hovered !== null && shownHovered === null) hover(null);
 	}, [hovered, shownHovered, hover]);

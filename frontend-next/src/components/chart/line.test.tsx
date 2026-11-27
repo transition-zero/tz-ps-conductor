@@ -301,6 +301,90 @@ test("a long last label is cut on the axis, so the plot keeps all but the label 
 	).toBeInTheDocument();
 });
 
+test.each([
+	["East Asian", "風力発電".repeat(8)],
+	["wide Latin", "W".repeat(40)],
+])("a last label of %s characters is cut to the same room", (_, wide) => {
+	// Arrange
+	let rect: PlotRect | undefined;
+
+	// Act
+	renderLine({
+		positions: { kind: "groups", names: ["a", "b", wide] },
+		entries: [{ ...SAVED, values: [1, 2, 3] }],
+		onPlot: (next) => {
+			rect = next;
+		},
+	});
+
+	// Assert
+	expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeGreaterThanOrEqual(
+		WIDTH - POSITION_LABEL_ROOM,
+	);
+	expect(ticks().some((tick) => tick?.endsWith("…"))).toBe(true);
+});
+
+test.each(["stacked-area", "stacked-column"] as const)(
+	"a %s over groups draws nothing past the last group",
+	(type) => {
+		// Act
+		renderLine({
+			type,
+			positions: { kind: "groups", names: ["a", "b", "c"] },
+			entries: [
+				{ ...SAVED, values: [1, 2, 3, 900], negative: [0, 0, 0, -900] },
+			],
+		});
+
+		// Assert
+		expect(ticks()).not.toContain("800");
+		expect(ticks()).not.toContain("-800");
+		const shapes = [...plot().querySelectorAll("path, rect")].map((shape) =>
+			[
+				shape.getAttribute("d"),
+				shape.getAttribute("x"),
+				shape.getAttribute("y"),
+				shape.getAttribute("height"),
+			].join(" "),
+		);
+		expect(shapes.some((shape) => shape.includes("NaN"))).toBe(false);
+		expect(
+			plot().querySelectorAll(`[fill="${SAVED.colour}"]`).length,
+		).toBeLessThanOrEqual(type === "stacked-column" ? 6 : 2);
+	},
+);
+
+test.each([-1, 0.5])(
+	"a hover of %s in the store is cleared when the chart mounts",
+	(position) => {
+		// Arrange
+		const store = createChartStore();
+		store.getState().hover(position);
+		const onHover = vi.fn<(position: number | null) => void>();
+		stubPlotRect(WIDTH, HEIGHT);
+
+		// Act
+		render(
+			<ChartStoreContext value={store}>
+				<Chart
+					type="line"
+					title="Dispatch"
+					entries={[{ ...LOAD, band: undefined }]}
+					positions={HOURS}
+					unit="MW"
+					width={WIDTH}
+					height={HEIGHT}
+					onHover={onHover}
+				/>
+			</ChartStoreContext>,
+		);
+
+		// Assert
+		expect(store.getState().hovered).toBeNull();
+		expect(onHover).not.toHaveBeenCalledWith(position);
+	},
+);
+
 test("a band follows the time window", () => {
 	// Arrange
 	let rect: PlotRect | undefined;

@@ -33,7 +33,7 @@ Added for the series chart:
 - **`id`** on an entry: its identity in place of its label, so a hidden entry stays hidden when its label changes.
 - **`reference`** on an entry: a line chart draws these values dashed in the entry's colour under its line, a lone value as a dot, as part of the entry, with no legend entry or readout row of its own.
 - **`readoutValues`** on an entry: the net value the readout gives in place of its values and negative part, so a line may reach further than the readout reports.
-- **`POSITION_LABEL_ROOM`**: the most a point scale's last label reaches past the plot; a longer label is cut with an ellipsis on the axis and kept whole in the readout, so a caller can size buckets for the plot before it is drawn.
+- **`VALUE_AXIS_ROOM` and `POSITION_LABEL_ROOM`**: the room a point scale keeps left of its plot, and the most its last label reaches past it. A longer label, by the library's per-character width estimate (wide Latin and East Asian characters count wider), is cut with an ellipsis on the axis and kept whole in the readout, so a caller can size buckets for the plot before it is drawn.
 - **`bucketStartsOf` and `automaticResolutionOf`** take labels already read by `parseLabels`, for a caller that buckets one axis on every window or width change.
 - **`onHover`** on `Chart`: the hovered position as an index into its positions, so a zoomed chart reports a position in the whole period.
 
