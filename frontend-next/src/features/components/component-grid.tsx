@@ -517,6 +517,7 @@ function canStartSeries(field: FieldDescription, row: DraftRow) {
 		field.series_support !== "none" &&
 		!field.is_output &&
 		row.status !== "deleted" &&
+		!(row.status === "created" && requiredEmpty(field, row.body)) &&
 		fallbackOf(field, row.body[field.name]) !== undefined
 	);
 }

@@ -670,7 +670,9 @@ test("a component named for an Object property reads its own value, not a series
 
 	// Assert
 	await screen.findByTestId(gridTestId.cell("constructor", "name"));
-	expect(cell("constructor", "p_max_pu")).toHaveTextContent(/^1/);
+	expect(
+		within(cell("constructor", "p_max_pu")).getByText("1", { exact: true }),
+	).toBeVisible();
 	expect(cell("constructor", "p_max_pu")).not.toHaveTextContent("Series");
 	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
 });

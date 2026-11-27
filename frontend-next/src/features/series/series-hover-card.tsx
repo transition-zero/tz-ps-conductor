@@ -34,6 +34,8 @@ export interface SeriesHoverCardProps {
 }
 
 const OPEN_DELAY = 350;
+// How long after a navigation key a focus on the cell still counts as its doing.
+const KEY_FOCUS_MS = 100;
 // The keys that move the grid's focus, so only they open a card on focus.
 const NAVIGATION = new Set([
 	"ArrowUp",
@@ -65,20 +67,21 @@ export function SeriesHoverCard({
 		const cell = chip.current?.closest<HTMLElement>("[role=gridcell]");
 		if (cell == null) return;
 		let timer: ReturnType<typeof setTimeout> | undefined;
-		let keyboard = false;
+		let keyboardAt = Number.NEGATIVE_INFINITY;
 		const grid = cell.closest<HTMLElement>("[role=grid]");
 		const stop = () => {
 			clearTimeout(timer);
 			timer = undefined;
 		};
 		const onKeyDown = (event: KeyboardEvent) => {
-			keyboard = NAVIGATION.has(event.key);
-		};
-		const onKeyUp = () => {
-			keyboard = false;
+			if (event.key === "Escape") stop();
+			if (NAVIGATION.has(event.key)) keyboardAt = Date.now();
 		};
 		const onFocus = (event: FocusEvent) => {
-			if (event.target !== cell || !keyboard) return;
+			// Focus that a key just moved here; a key that left the grid, or a script that
+			// returns focus, does not count.
+			if (event.target !== cell || Date.now() - keyboardAt > KEY_FOCUS_MS)
+				return;
 			timer = setTimeout(() => setOpen(true), OPEN_DELAY);
 		};
 		const onBlur = (event: FocusEvent) => {
@@ -87,13 +90,11 @@ export function SeriesHoverCard({
 			setOpen(false);
 		};
 		grid?.addEventListener("keydown", onKeyDown, true);
-		grid?.addEventListener("keyup", onKeyUp, true);
 		cell.addEventListener("focus", onFocus);
 		cell.addEventListener("blur", onBlur);
 		return () => {
 			stop();
 			grid?.removeEventListener("keydown", onKeyDown, true);
-			grid?.removeEventListener("keyup", onKeyUp, true);
 			cell.removeEventListener("focus", onFocus);
 			cell.removeEventListener("blur", onBlur);
 		};

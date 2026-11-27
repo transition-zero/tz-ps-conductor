@@ -1347,6 +1347,29 @@ export function undoEdit(
 	void write(key);
 }
 
+// Takes an edit this tab made out of the log while it is not being written, whatever
+// edits and Undos followed it, which replay over the draft without it. For a caller
+// whose edit was refused and must not land with a later write.
+export function dropPendingEdit(
+	project: string,
+	network: string,
+	operation: number | undefined,
+): void {
+	const key = draftKey(project, network);
+	const log = logs.get(key) ?? [];
+	const pending = log.find(
+		(each) => each.id === operation && each.kind === "edit" && !each.writing,
+	);
+	if (pending === undefined) return;
+	const life = loaded.get(key)?.life;
+	logs.set(
+		key,
+		log.filter((each) => each !== pending && each.target !== pending.id),
+	);
+	keepLife(key, life);
+	refresh(key);
+}
+
 // Takes out of the draft what the save of `saved` sent, keeping what another tab
 // added while it was in flight. `life` is the draft's life when the save took it.
 export function clearSaved(

@@ -22,6 +22,7 @@ import {
 import { arrange, field, NETWORK } from "@/test/components";
 import {
 	holdIndexedDbWrites,
+	refuseIndexedDbWrites,
 	releaseIndexedDbWrites,
 	storedInIndexedDb,
 	storeInIndexedDb,
@@ -646,7 +647,7 @@ test("a draft's edit made on another time axis is left out of the card's figures
 		baseVersion: "v7",
 		entries: [],
 		series: { generators: { p_max_pu: { "Z2 wind": { "0": "9" } } } },
-		seriesBaseVersion: "v6",
+		seriesBaseVersion: "v7",
 		seriesBaseAxis: {
 			count: 3,
 			first: "2018-01-07 00:00",
@@ -840,7 +841,7 @@ test("a series the draft removes is not counted in the header", async () => {
 	expect(within(header).queryByText(/series$/)).toBeNull();
 });
 
-test("the cell's menu, opened as the context-menu key does, is chosen from with the keyboard", async () => {
+test("the cell's menu, opened by the contextmenu event the context-menu key raises, is chosen from with the keyboard", async () => {
 	// Arrange
 	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 	countReads([0.2, "NaN", 0.8]);
@@ -960,6 +961,7 @@ test("confirming the discard writes nothing onto a row the draft deleted meanwhi
 
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	expect(screen.queryByRole("form", { name: /^Add generators/ })).toBeNull();
 	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
 		values?: unknown;
 	};
@@ -1122,4 +1124,123 @@ test("an Add series the draft's version refuses says so and writes nothing", asy
 		values?: unknown;
 	};
 	expect(stored.values).toBeUndefined();
+});
+
+test("an Add series whose write was refused does not land with a later write", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	const allow = refuseIndexedDbWrites();
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+	await act(() => draftsSettled());
+	allow();
+
+	// Act
+	act(() => {
+		updateSeries(
+			"gb",
+			"zonal",
+			"v7",
+			{ type: "generators", attribute: "p_max_pu", component: "Z2 wind" },
+			(part, at) => ({
+				...part,
+				changes: {
+					[at.type]: { [at.attribute]: { [at.component]: { "0": "0.5" } } },
+				},
+			}),
+		);
+	});
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
+		values?: unknown;
+		series: { generators: { p_max_pu: Record<string, unknown> } };
+	};
+	expect(stored.values).toBeUndefined();
+	expect(Object.keys(stored.series.generators.p_max_pu)).toEqual(["Z2 wind"]);
+});
+
+test("a Tab out of the grid does not leave the card ready to open when focus returns to the cell", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	const grid = cell("Z2 wind", "p_nom").closest<HTMLElement>("[role=grid]");
+	fireEvent.keyDown(grid as HTMLElement, { key: "Tab" });
+	await pass(1000);
+
+	// Act
+	act(() => cell("Z2 wind").focus());
+	await pass(1000);
+
+	// Assert
+	expect(screen.queryByText("Click to open")).toBeNull();
+});
+
+test("Escape before the card opens cancels it", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	const reads = countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	await user.keyboard("{ArrowRight}");
+	await pass(100);
+
+	// Act
+	await user.keyboard("{Escape}");
+	await pass(1000);
+
+	// Assert
+	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(reads).toHaveLength(0);
+});
+
+test("the cell's menu offers no Add series on a created row whose required value is not set", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	arrange({
+		fields: {
+			generators: [
+				field("bus", { value_type: "string", required: true, rank: 1 }),
+				field("p_max_pu", {
+					group: "operation",
+					unit: "p.u.",
+					default: 1,
+					required: true,
+					series: "optional",
+					rank: 3,
+				}),
+			],
+		},
+		rows: { generators: GENERATORS },
+		timesteps: LABELS,
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 new",
+				id: "c1",
+				body: { bus: "Z9" },
+			},
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const menu = await rightClick(user, "Z9 new");
+
+	// Assert
+	expect(menu.queryByRole("menuitem", { name: "Add series" })).toBeNull();
 });

@@ -956,6 +956,11 @@ export function ComponentsPageCard({
 	};
 	const requested = useRef(0);
 	const startSeries = (next: PanelRequest, token: number) => {
+		// The form the switch replaces is gone at once, whatever follows, so nothing typed
+		// into it is lost when a write settles or the request ends early.
+		panelUnsaved.current = false;
+		setPanel(undefined);
+		focusPastPanel();
 		const target = next.series;
 		const latest =
 			target && draftRows.find((each) => tickId(each) === tickId(target.row));
@@ -983,10 +988,6 @@ export function ComponentsPageCard({
 			axis.length === 0
 		)
 			return;
-		// The form the switch replaces is gone at once, so nothing typed into it is lost
-		// when the write settles.
-		panelUnsaved.current = false;
-		setPanel(undefined);
 		addSeries(
 			project,
 			name,
@@ -999,17 +1000,22 @@ export function ComponentsPageCard({
 					reveal();
 					return;
 				}
-				toast.add({
-					title: t`The series was not added`,
-					description: t`The draft rests on another version. Save or discard it first.`,
-					type: "warning",
-				});
+				if (outcome === "changed")
+					toast.add({
+						title: t`The series was not added`,
+						description: t`The draft rests on another version. Save or discard it first.`,
+						type: "warning",
+					});
+				// What the draft holds without the refused edit.
+				const at = {
+					type,
+					attribute: target.field.name,
+					component: latest.key,
+				};
+				const record = readDraftRecord(project, name);
 				if (
-					seriesAt(readDraftRecord(project, name)?.values, {
-						type,
-						attribute: target.field.name,
-						component: latest.key,
-					}) !== undefined &&
+					(seriesAt(record?.values, at) !== undefined ||
+						seriesAt(record?.series, at) !== undefined) &&
 					opensSeries(latest, target.field)
 				)
 					reveal();

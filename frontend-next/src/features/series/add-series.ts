@@ -6,7 +6,11 @@ import {
 	type SeriesAddress,
 	seriesAt,
 } from "@/features/drafts/series-draft";
-import { updateSeries, type WriteOutcome } from "@/features/drafts/store";
+import {
+	dropPendingEdit,
+	updateSeries,
+	type WriteOutcome,
+} from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 
 /**
@@ -24,8 +28,9 @@ export function addSeries(
 	settled: (outcome: WriteOutcome) => void,
 ): void {
 	const values = new Float64Array(labels.length).fill(Number(value));
-	useDraftUndo.getState().undoable(project, network, () =>
-		updateSeries(
+	let operation: number | undefined;
+	useDraftUndo.getState().undoable(project, network, () => {
+		operation = updateSeries(
 			project,
 			network,
 			baseVersion,
@@ -54,7 +59,12 @@ export function addSeries(
 					}),
 				};
 			},
-			settled,
-		),
-	);
+			(outcome) => {
+				// A refused edit stays queued for the next write, which would land it later.
+				if (outcome !== "stored") dropPendingEdit(project, network, operation);
+				settled(outcome);
+			},
+		);
+		return operation;
+	});
 }
