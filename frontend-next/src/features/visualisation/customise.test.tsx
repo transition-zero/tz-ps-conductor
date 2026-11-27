@@ -10,6 +10,7 @@ import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getPreviewNetworkExpressionMockHandler,
 	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
@@ -239,6 +240,13 @@ function sent(expression: string) {
 const card = (title: string) => screen.findByRole("region", { name: title });
 
 async function customise(title: string) {
+	// Apply keeps Customise open, so a fresh one starts from closed.
+	if (screen.queryByRole("dialog", { name: "Customise" })) {
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "Customise" })).toBeNull(),
+		);
+	}
 	await userEvent.click(
 		within(await card(title)).getByRole("button", { name: /^Customise/ }),
 	);
@@ -299,7 +307,7 @@ beforeEach(() => {
 		class {
 			constructor(public callback: ResizeObserverCallback) {}
 			observe(target: Element) {
-				if (target.matches('[data-slot="chart-card-body"]'))
+				if (target.matches('[data-slot="chart-card"]'))
 					this.callback(
 						[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
 						this as unknown as ResizeObserver,
@@ -310,6 +318,14 @@ beforeEach(() => {
 		},
 	);
 	server.use(
+		getPreviewNetworkExpressionMockHandler({
+			version_id: "v7",
+			timesteps: [],
+			matched: 0,
+			components: [],
+			value: null,
+			problem: null,
+		}),
 		getGetNetworkMockHandler(({ params, request }) => ({
 			...current,
 			project: String(params.project),
@@ -901,6 +917,36 @@ test("a pie offers and sends its X axis alone", async () => {
 		expect(sent("Generator.p_nom")).toContainEqual(
 			expect.objectContaining({ group_by: ["bus"] }),
 		),
+	);
+});
+
+test("a pie sends its smaller slices as one Other slice until Others is turned off", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await choose(popover, "Chart type", "Pie");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({
+				group_by: ["bus"],
+				limits: { bus: { count: 20, other: true } },
+			}),
+		),
+	);
+});
+
+test("the closed Value shows the field's display name, its name and its unit", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Assert
+	expect(within(popover).getByLabelText("Value")).toHaveTextContent(
+		"Capacity (p_nom)· MW",
 	);
 });
 
@@ -1788,24 +1834,21 @@ async function writeFormula(title: string) {
 	await userEvent.click(
 		await screen.findByRole("button", { name: /Write a formula…/ }),
 	);
-	return screen.findByRole("dialog", { name: "New formula" });
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+	return popover;
 }
 
-async function apply(panel: HTMLElement, name: string, expression: string) {
+async function apply(popover: HTMLElement, expression: string) {
 	await userEvent.type(
-		within(panel).getByRole("textbox", { name: "Name" }),
-		name,
-	);
-	await userEvent.type(
-		within(panel).getByRole("textbox", { name: "Expression" }),
+		within(popover).getByRole("textbox", { name: "Expression" }),
 		expression,
 	);
-	const button = within(panel).getByRole("button", { name: "Apply to chart" });
+	const button = within(popover).getByRole("button", { name: "Apply" });
 	await waitFor(() => expect(button).toBeEnabled());
 	await userEvent.click(button);
 }
 
-test("Write a formula… at the foot of the Value list opens the formula panel empty", async () => {
+test("Write a formula… at the foot of the Value list opens an empty expression in the drawer", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 
@@ -1818,7 +1861,7 @@ test("Write a formula… at the foot of the Value list opens the formula panel e
 	).toHaveValue("");
 });
 
-test("Edit formula on the formula line opens the panel on the card's formula", async () => {
+test("Edit formula under the Value list opens the card's formula in the formula view", async () => {
 	// Arrange
 	solved();
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1830,9 +1873,9 @@ test("Edit formula on the formula line opens the panel on the card's formula", a
 	);
 
 	// Assert
-	const panel = await screen.findByRole("dialog", { name: "Edit formula" });
+	expect(screen.getByRole("dialog", { name: "Edit formula" })).toBe(popover);
 	expect(
-		within(panel).getByRole("textbox", { name: "Expression" }),
+		within(popover).getByRole("textbox", { name: "Expression" }),
 	).toHaveValue("curtailment(Generator)");
 });
 
@@ -1843,7 +1886,7 @@ test("Apply changes the card as picking the value would, and survives a reload",
 	const panel = await writeFormula("Dispatch over time by carrier");
 
 	// Act
-	await apply(panel, "Capacity", "Generator.p_nom");
+	await apply(panel, "Generator.p_nom");
 
 	// Assert
 	await waitFor(() =>
@@ -1887,7 +1930,7 @@ test("after Apply the card shows loading, not the old formula's chart, until the
 	const panel = await writeFormula("Dispatch over time by carrier");
 
 	// Act
-	await apply(panel, "Double dispatch", "Generator.p * 2");
+	await apply(panel, "Generator.p * 2");
 
 	// Assert
 	await waitFor(() =>
@@ -1907,10 +1950,6 @@ test("a formula that reads results keeps Apply off on an unsolved version, and s
 
 	// Act
 	await userEvent.type(
-		within(panel).getByRole("textbox", { name: "Name" }),
-		"Dispatch",
-	);
-	await userEvent.type(
 		within(panel).getByRole("textbox", { name: "Expression" }),
 		"Generator.p",
 	);
@@ -1919,9 +1958,7 @@ test("a formula that reads results keeps Apply off on an unsolved version, and s
 	expect(
 		await within(panel).findByText("Reads results; solve this version first."),
 	).toBeTruthy();
-	expect(
-		within(panel).getByRole("button", { name: "Apply to chart" }),
-	).toBeDisabled();
+	expect(within(panel).getByRole("button", { name: "Apply" })).toBeDisabled();
 });
 
 test("a written formula over a type the network lacks keeps its card, which asks for it", async () => {
@@ -1932,7 +1969,7 @@ test("a written formula over a type the network lacks keeps its card, which asks
 	const panel = await writeFormula("Installed capacity by carrier");
 
 	// Act
-	await apply(panel, "Line capacity", "Line.s_nom");
+	await apply(panel, "Line.s_nom");
 
 	// Assert
 	await waitFor(() => expect(sent("Line.s_nom").length).toBeGreaterThan(0));
@@ -1944,7 +1981,7 @@ test("a written plain reference can be edited again, and marks its preset card c
 	const panel = await writeFormula("Installed capacity by carrier");
 
 	// Act
-	await apply(panel, "My capacity", "Generator.p_nom");
+	await apply(panel, "Generator.p_nom");
 
 	// Assert
 	await waitFor(() =>
@@ -1972,7 +2009,7 @@ test("a written formula that sums over components offers no Each component", asy
 	const panel = await writeFormula("Installed capacity by carrier");
 
 	// Act
-	await apply(panel, "Total", "sum(Generator.p_nom, over=components)");
+	await apply(panel, "sum(Generator.p_nom, over=components)");
 
 	// Assert
 	await waitFor(() =>
@@ -2019,7 +2056,7 @@ test("a formula over time written on a pie keeps it off the time axis", async ()
 	const panel = await writeFormula(heading?.textContent ?? "");
 
 	// Act
-	await apply(panel, "Double availability", "Generator.p_max_pu * 2");
+	await apply(panel, "Generator.p_max_pu * 2");
 
 	// Assert
 	await waitFor(() =>
@@ -2038,10 +2075,6 @@ test("on an unsolved version a formula over a type the network lacks keeps Apply
 
 	// Act
 	await userEvent.type(
-		within(panel).getByRole("textbox", { name: "Name" }),
-		"Line flow",
-	);
-	await userEvent.type(
 		within(panel).getByRole("textbox", { name: "Expression" }),
 		"Line.p0",
 	);
@@ -2050,44 +2083,24 @@ test("on an unsolved version a formula over a type the network lacks keeps Apply
 	expect(
 		await within(panel).findByText("Reads results; solve this version first."),
 	).toBeTruthy();
-	expect(
-		within(panel).getByRole("button", { name: "Apply to chart" }),
-	).toBeDisabled();
+	expect(within(panel).getByRole("button", { name: "Apply" })).toBeDisabled();
 });
 
-test("a written unit labels the chart, not the unit the server answers", async () => {
+test("a written formula is named by its expression and labelled with the unit the server answers", async () => {
 	// Arrange
 	respond = (body) => ({ ...answer(body), unit: "MW" });
 	await renderWithRouter({ initialLocation: PAGE });
 	const panel = await writeFormula("Installed capacity by carrier");
-	await userEvent.type(
-		within(panel).getByRole("textbox", { name: "Unit" }),
-		"MW installed",
-	);
 
 	// Act
-	await apply(panel, "Capacity", "Generator.p_nom");
+	await apply(panel, "Generator.p_nom * 2");
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.queryByRole("region", { name: "Installed capacity by carrier" }),
-		).toBeNull(),
-	);
-	const [heading] = screen.getAllByRole("heading", { level: 2 });
-	const chart = await card(heading?.textContent ?? "");
-	expect(await within(chart).findByText("MW installed")).toBeTruthy();
-	expect(within(chart).queryByText("MW")).toBeNull();
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	const headers = await within(chart).findAllByRole("columnheader");
-	expect(
-		headers.some((header) => /MW installed/.test(header.textContent ?? "")),
-	).toBe(true);
+	const chart = await card("Generator.p_nom * 2 by carrier");
+	expect(await within(chart).findByText("MW")).toBeTruthy();
 });
 
-test("on an earlier version the Value list offers no Write a formula…, and View formula opens with no Apply", async () => {
+test("on an earlier version the Value list offers no Write a formula…, and View formula shows it read-only with no Apply", async () => {
 	// Arrange
 	solved();
 	await renderWithRouter({
@@ -2106,32 +2119,45 @@ test("on an earlier version the Value list offers no Write a formula…, and Vie
 	);
 
 	// Assert
-	const panel = await screen.findByRole("dialog", { name: "Formula" });
+	expect(screen.getByRole("dialog", { name: "View formula" })).toBe(popover);
 	expect(
-		within(panel).queryByRole("button", { name: "Apply to chart" }),
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveAttribute("readonly");
+	expect(within(popover).queryByRole("button", { name: "Apply" })).toBeNull();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(popover);
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
 	).toBeNull();
 });
 
-test("closing the formula panel returns focus to Customise", async () => {
+test("Cancel closes the formula and leaves the card's value as it was", async () => {
 	// Arrange
 	solved();
 	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Curtailment by carrier");
 	const popover = await customise("Curtailment by carrier");
 	await userEvent.click(
 		within(popover).getByRole("button", { name: "Edit formula" }),
 	);
-	const panel = await screen.findByRole("dialog", { name: "Edit formula" });
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		" * 2",
+	);
 
 	// Act
-	await userEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Cancel" }),
+	);
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			within(chart).getByRole("button", { name: /^Customise/ }),
-		).toHaveFocus(),
-	);
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	expect(sent("curtailment(Generator) * 2")).toEqual([]);
 });
 
 test("a formula applied over another type heads its card with that type and its count", async () => {
@@ -2146,7 +2172,7 @@ test("a formula applied over another type heads its card with that type and its 
 	const panel = await writeFormula("Installed capacity by carrier");
 
 	// Act
-	await apply(panel, "Line capacity", "Line.s_nom");
+	await apply(panel, "Line.s_nom");
 
 	// Assert
 	await waitFor(() =>
@@ -2171,10 +2197,6 @@ test("on an unsolved version a port of an output family keeps Apply off", async 
 
 	// Act
 	await userEvent.type(
-		within(panel).getByRole("textbox", { name: "Name" }),
-		"Port 2",
-	);
-	await userEvent.type(
 		within(panel).getByRole("textbox", { name: "Expression" }),
 		"Link.p2",
 	);
@@ -2183,9 +2205,7 @@ test("on an unsolved version a port of an output family keeps Apply off", async 
 	expect(
 		await within(panel).findByText("Reads results; solve this version first."),
 	).toBeTruthy();
-	expect(
-		within(panel).getByRole("button", { name: "Apply to chart" }),
-	).toBeDisabled();
+	expect(within(panel).getByRole("button", { name: "Apply" })).toBeDisabled();
 });
 
 test("a formula applied over one other type moves Component to that type", async () => {
@@ -2194,7 +2214,7 @@ test("a formula applied over one other type moves Component to that type", async
 	const panel = await writeFormula("Installed capacity by carrier");
 
 	// Act
-	await apply(panel, "Line capacity", "Line.s_nom");
+	await apply(panel, "Line.s_nom");
 
 	// Assert
 	await waitFor(() =>
@@ -2209,7 +2229,7 @@ test("a formula applied over one other type moves Component to that type", async
 	);
 });
 
-test("a formula over several lines keeps its line breaks through Edit formula and Apply", async () => {
+test("a formula over several lines keeps its line breaks in the editor, and an unchanged Apply keeps the statistic", async () => {
 	// Arrange
 	const multiline = "Generator.p_nom\n* 2";
 	current = {
@@ -2223,42 +2243,406 @@ test("a formula over several lines keeps its line breaks through Edit formula an
 	await userEvent.click(
 		within(popover).getByRole("button", { name: "Edit formula" }),
 	);
-	const panel = await screen.findByRole("dialog", { name: "Edit formula" });
 	expect(
-		within(panel).getByRole("textbox", { name: "Expression" }),
+		within(popover).getByRole("textbox", { name: "Expression" }),
 	).toHaveValue(multiline);
-	const button = within(panel).getByRole("button", { name: "Apply to chart" });
+	const button = within(popover).getByRole("button", { name: "Apply" });
 	await waitFor(() => expect(button).toBeEnabled());
 
 	// Act
 	await userEvent.click(button);
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			useChartLists
-				.getState()
-				.lists.gb?.zonal?.some(({ value }) => value?.id === "formula:Doubled"),
-		).toBe(true),
-	);
 	expect(
 		useChartLists
 			.getState()
-			.lists.gb?.zonal?.find(({ value }) => value?.id === "formula:Doubled")
+			.lists.gb?.zonal?.find(({ value }) => value?.id === "statistic:Doubled")
 			?.value?.expression,
 	).toBe(multiline);
 });
 
-test("opening the formula panel closes Customise", async () => {
+test("Write a formula… swaps the drawer to the formula view, with the expression focused and no other option", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
-	await writeFormula("Installed capacity by carrier");
+	const drawer = await writeFormula("Installed capacity by carrier");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Write a formula" })).toBe(drawer);
+	expect(screen.queryByRole("listbox")).toBeNull();
+	expect(within(drawer).queryByLabelText("Value")).toBeNull();
+	expect(
+		within(drawer).getByRole("button", { name: "Back to Customise" }),
+	).toBeTruthy();
+	await waitFor(() =>
+		expect(
+			within(drawer).getByRole("textbox", { name: "Expression" }),
+		).toHaveFocus(),
+	);
+});
+
+test("Back discards the formula and returns to the form, focusing the Value list", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(drawer).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 3",
+	);
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Back to Customise" }),
+	);
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(drawer);
+	expect(
+		within(drawer).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	await waitFor(() =>
+		expect(within(drawer).getByLabelText("Value")).toHaveFocus(),
+	);
+	expect(sent("Generator.p_nom * 3")).toEqual([]);
+});
+
+test("Apply returns to the form, focuses the Value list and tints its row", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Dispatch over time by carrier");
+
+	// Act
+	await apply(drawer, "Generator.p_nom * 2");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(drawer);
+	const value = within(drawer).getByLabelText("Value");
+	await waitFor(() => expect(value).toHaveFocus());
+	expect(value.closest(".bg-brand-soft")).not.toBeNull();
+	expect(within(drawer).getByTitle("Generator.p_nom * 2")).toBeVisible();
+	expect(
+		within(drawer).getByRole("button", { name: "Edit formula" }),
+	).toBeTruthy();
+});
+
+test("a formula the server's check finds an error in keeps Apply off and says what is wrong", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler({
+			derived_values: [
+				{
+					name: "formula",
+					problems: [
+						{
+							severity: "error",
+							message: "Generator has no attribute p_nomm.",
+							position: 10,
+							end: 16,
+						},
+					],
+				},
+			],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nomm",
+	);
+
+	// Assert
+	expect(
+		await within(popover).findByText("Generator has no attribute p_nomm."),
+	).toBeTruthy();
+	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a formula the check only warns about can be applied", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler({
+			derived_values: [
+				{
+					name: "formula",
+					problems: [
+						{
+							severity: "warning",
+							message: "Some generators have no efficiency.",
+							position: null,
+							end: null,
+						},
+					],
+				},
+			],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(popover, "Generator.p_nom * Generator.efficiency");
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("dialog", { name: "Customise" })).toBeNull(),
+		expect(
+			sent("Generator.p_nom * Generator.efficiency").length,
+		).toBeGreaterThan(0),
 	);
-	expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+test("a check that fails says why and keeps Apply off", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/unavailable",
+					title: "Unavailable",
+					status: 503,
+					detail: "The checker is down.",
+				},
+				{
+					status: 503,
+					headers: { "Content-Type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 2",
+	);
+
+	// Assert
+	expect(
+		await within(popover).findByText(/The checker is down\./),
+	).toBeTruthy();
+	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Escape in the formula view returns to the form, not out of Customise", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(popover);
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	await waitFor(() =>
+		expect(
+			within(popover).getByRole("button", { name: "Edit formula" }),
+		).toHaveFocus(),
+	);
+});
+
+test("Customise with a formula open has no accessibility violations", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom",
+	);
+	await within(popover).findByText("Checks out");
+	await userEvent.tab();
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+
+	// Assert
+	expect((await axe.run(popover)).violations).toEqual([]);
+});
+
+test("a second Write a formula… in a row starts from an empty box again", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom",
+	);
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Back to Customise" }),
+	);
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Write a formula…/ }),
+	);
+
+	// Assert
+	expect(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue("");
+});
+
+test("Apply stays off in a new formula until something is written", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Assert
+	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a second Apply while the Value row is tinted keeps the tint for its own 1.2 seconds", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Dispatch over time by carrier");
+	await userEvent.type(
+		within(drawer).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 2",
+	);
+	const first = within(drawer).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(first).toBeEnabled());
+	const tinted = () =>
+		within(drawer).getByLabelText("Value").closest(".bg-brand-soft") !== null;
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	await act(async () => fireEvent.click(first));
+	act(() => vi.advanceTimersByTime(900));
+	fireEvent.click(within(drawer).getByRole("button", { name: "Edit formula" }));
+
+	// Act
+	await act(async () =>
+		fireEvent.click(within(drawer).getByRole("button", { name: "Apply" })),
+	);
+	act(() => vi.advanceTimersByTime(1000));
+
+	// Assert
+	expect(tinted()).toBe(true);
+	act(() => vi.advanceTimersByTime(300));
+	expect(tinted()).toBe(false);
+});
+
+test("Back from Edit formula returns the focus to Edit formula", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Back to Customise" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(drawer).getByRole("button", { name: "Edit formula" }),
+		).toHaveFocus(),
+	);
+});
+
+test("closing Customise drops an unapplied formula, so it opens on the form again", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(drawer).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 3",
+	);
+
+	// Act
+	await userEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+	const reopened = await customise("Installed capacity by carrier");
+
+	// Assert
+	expect(
+		within(reopened).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	expect(within(reopened).getByLabelText("Value")).toBeTruthy();
+});
+
+test("the formula view's footer holds Cancel and Apply alone", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Installed capacity by carrier");
+
+	// Assert
+	expect(
+		within(drawer).queryByRole("button", { name: "Reset to preset" }),
+	).toBeNull();
+	expect(within(drawer).getByRole("button", { name: "Cancel" })).toBeTruthy();
+	expect(within(drawer).getByRole("button", { name: "Apply" })).toBeTruthy();
+});
+
+test("a written formula takes the name given above it, which Edit formula shows again", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Dispatch over time by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Name" }),
+		"Coal capacity",
+	);
+
+	// Act
+	await apply(panel, "Generator.p_nom * 2");
+
+	// Assert
+	await screen.findByRole("heading", { name: /^Coal capacity/ });
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+	expect(within(panel).getByRole("textbox", { name: "Name" })).toHaveValue(
+		"Coal capacity",
+	);
+});
+
+test("a written formula's limit line keeps the formula's case", async () => {
+	// Arrange
+	respond = (body) =>
+		body.expression === "Line.s_nom * 2"
+			? {
+					...answer(body),
+					component_types: ["Line"],
+					keys: [
+						{
+							by: "component",
+							values: Array.from({ length: 20 }, (_, at) => `line ${at}`),
+							total: 852,
+							has_other: false,
+						},
+					],
+					series: [
+						{
+							groups: [],
+							values: Array.from({ length: 20 }, () => 5),
+							negative: null,
+						},
+					],
+				}
+			: answer(body);
+	current = { ...current, component_counts: { lines: 852 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Line capacity");
+
+	// Act
+	await apply(panel, "Line.s_nom * 2");
+
+	// Assert
+	expect(
+		await screen.findByText("Top 20 of 852 lines, by Line.s_nom * 2"),
+	).toBeInTheDocument();
 });

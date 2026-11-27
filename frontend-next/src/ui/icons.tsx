@@ -1,4 +1,5 @@
 import { createLucideIcon } from "lucide-react";
+import type { ComponentProps } from "react";
 
 export * from "lucide-react";
 
@@ -170,3 +171,32 @@ export const CustomSavePlay = createLucideIcon("custom-save-play", [
 		},
 	],
 ]);
+
+export function CustomAxisIcon(props: ComponentProps<"svg">) {
+	return (
+		<svg viewBox="0 0 16 16" fill="none" aria-hidden {...props}>
+			<path
+				d="M4.6 3.9v7.9h8M11 10.2l1.7 1.6-1.7 1.6"
+				stroke="currentColor"
+				strokeWidth="0.64"
+				strokeLinecap="round"
+				strokeLinejoin="round"
+			/>
+			<path
+				d="M9.54 4.32 8.43 6l-.16.03-1.6 2.22h1l1.16-1.73.18-.06 1.54-2.14zm-2.84 0 1.54 2.1.18-.01 1.25 1.84h.96L8.96 6.01l-.17.02-1.12-1.71z"
+				fill="currentColor"
+			/>
+		</svg>
+	);
+}
+
+export function CustomSwatchesIcon(props: ComponentProps<"svg">) {
+	return (
+		<svg viewBox="0 0 16 16" aria-hidden {...props}>
+			<circle cx="5" cy="5" r="2.5" fill="var(--chart-4)" />
+			<circle cx="11" cy="5" r="2.5" fill="var(--chart-7)" />
+			<circle cx="5" cy="11" r="2.5" fill="var(--chart-6)" />
+			<path d="M11 9v4M9 11h4" stroke="currentColor" strokeLinecap="round" />
+		</svg>
+	);
+}

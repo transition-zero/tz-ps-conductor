@@ -15,6 +15,7 @@ import {
 	stackRowsY,
 	text,
 } from "@tanstack/charts";
+import { canvasChartRenderer } from "@tanstack/charts/canvas";
 import { crosshair } from "@tanstack/charts/crosshair";
 import {
 	type ChartCursorController,
@@ -25,6 +26,7 @@ import { pie, polar, radialArc } from "@tanstack/charts/polar";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scalePoint } from "@tanstack/charts/scales/point";
+import { m4Positions, seriesValues } from "@/components/chart/m4";
 import type { ChartEntry } from "@/components/chart/types";
 
 export interface PanelInput {
@@ -34,9 +36,13 @@ export interface PanelInput {
 	yRange?: readonly [number, number];
 	yTicks?: readonly number[];
 	labelRoom?: readonly [number, number];
+	/** Leaves the value axis's labels to the caller, which pins them under a scrolling plot. */
+	pinAxis?: boolean;
 	formatTick: (value: number, step?: number) => string;
 	formatValue: (value: number) => string;
 	cursor: ChartCursorController<number, number>;
+	/** The plot's width in pixels, which a line denser than it is thinned to; 0 before it is measured. */
+	columns: number;
 }
 
 interface Row {
@@ -62,6 +68,11 @@ const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const MAX_DOTS = 48;
 const DIMMED_OPACITY = 0.35;
+/** Above this many bars, a column chart paints its bars on a canvas; its axes stay SVG. */
+export const CANVAS_BARS = 5000;
+
+const rendererFor = (rows: readonly Row[]) =>
+	rows.length > CANVAS_BARS ? { renderer: canvasChartRenderer } : {};
 
 const positionsOf = ({ labels }: PanelInput) => labels.map((_, index) => index);
 
@@ -124,7 +135,7 @@ function netRows({ entries }: PanelInput): Row[] {
 				entry: index,
 				series: String(index),
 				value: (entry.values[position] ?? 0) + (entry.negative[position] ?? 0),
-				colour: entry.colour,
+				colour: entry.colours?.[position] ?? entry.colour,
 			}),
 		),
 	);
@@ -139,14 +150,14 @@ function signedRows({ entries }: Pick<PanelInput, "entries">): Row[] {
 			entry: index,
 			series: `${index}+`,
 			value,
-			colour: entry.colour,
+			colour: entry.colours?.[position] ?? entry.colour,
 		}));
 		const below = entry.negative.map((value, position) => ({
 			position,
 			entry: index,
 			series: `${index}-`,
 			value,
-			colour: entry.colour,
+			colour: entry.colours?.[position] ?? entry.colour,
 		}));
 		const drawn = (rows: Row[]) => rows.some((row) => row.value !== 0);
 		return drawn(below) ? (drawn(above) ? [...above, ...below] : below) : above;
@@ -162,6 +173,26 @@ function extentOf(values: Iterable<number>): [number, number] | undefined {
 		if (value > high) high = value;
 	}
 	return low === high ? undefined : [low, high];
+}
+
+// A line denser than its plot keeps only the positions M4 picks for its width. Each is
+// a real snapshot, so the pointer and the readout land on values as modelled.
+function thinned<R extends { position: number }>(
+	rows: readonly R[],
+	kept: Set<number> | undefined,
+): readonly R[] {
+	return kept ? rows.filter((row) => kept.has(row.position)) : rows;
+}
+
+// Each series keeps its own positions, as nothing stacks on it.
+function thinnedEach(rows: readonly Row[], columns: number): readonly Row[] {
+	const kept = new Map(
+		[...seriesValues(rows, (row) => row.value)].map(([series, values]) => [
+			series,
+			m4Positions([values], columns),
+		]),
+	);
+	return rows.filter((row) => kept.get(row.series)?.has(row.position) ?? true);
 }
 
 type LinearScale = ReturnType<typeof scaleLinear>;
@@ -227,9 +258,11 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 }
 
 export function columnDefinition(input: PanelInput) {
+	const rows = netRows(input);
 	return defineChart({
 		marks: [
-			barY(netRows(input), {
+			barY(rows, {
+				...rendererFor(rows),
 				x: "position",
 				y: "value",
 				z: "series",
@@ -253,9 +286,11 @@ export function columnDefinition(input: PanelInput) {
 }
 
 export function stackedColumnDefinition(input: PanelInput) {
+	const rows = signedRows(input);
 	return defineChart({
 		marks: [
-			barY(signedRows(input), {
+			barY(rows, {
+				...rendererFor(rows),
 				x: "position",
 				y: "value",
 				z: "series",
@@ -322,6 +357,12 @@ function labelRoomOf(
 	return [room(true), room(false)];
 }
 
+const PINNED_BOTTOM = 4;
+
+function pinnedAxis(axis: ReturnType<typeof valueAxis>) {
+	return { ...axis, axis: { ...axis.axis, tickLabels: { opacity: 0 } } };
+}
+
 export function barDefinition(input: PanelInput) {
 	const rows = signedRows(input);
 	const { above, below, totals } = barTotals(rows, input.labels);
@@ -349,14 +390,20 @@ export function barDefinition(input: PanelInput) {
 			}),
 		],
 		scales: {
-			x: valueAxis(input, extent, input.unit ?? undefined),
+			x: input.pinAxis
+				? pinnedAxis(valueAxis(input, extent))
+				: valueAxis(input, extent, input.unit ?? undefined),
 			y: {
 				scale: scaleBand<number>().domain(positionsOf(input)).padding(0.25),
 				// A label below zero prints left of its bar, where the group names are.
 				axis: positionAxis(input, TICK_PADDING + left),
 			},
 		},
-		margin: { top: MARGIN.top, right: Math.max(MARGIN.right, right) },
+		margin: {
+			top: MARGIN.top,
+			right: Math.max(MARGIN.right, right),
+			...(input.pinAxis && { bottom: PINNED_BOTTOM }),
+		},
 		...interaction(input, "y"),
 	});
 }
@@ -365,7 +412,7 @@ export function lineDefinition(input: PanelInput) {
 	const rows = netRows(input);
 	return defineChart({
 		marks: [
-			lineY(rows, {
+			lineY(thinnedEach(rows, input.columns), {
 				x: "position",
 				y: "value",
 				z: "series",
@@ -391,7 +438,7 @@ export function areaDefinition(input: PanelInput) {
 	const rows = netRows(input);
 	return defineChart({
 		marks: [
-			areaY(rows, {
+			areaY(thinnedEach(rows, input.columns), {
 				x: "position",
 				y2: "value",
 				z: "series",
@@ -420,9 +467,14 @@ export function areaDefinition(input: PanelInput) {
 }
 
 export function stackedAreaDefinition(input: PanelInput) {
+	const rows = signedRows(input);
+	// Thinned on the layers' edges, so every layer keeps the same positions.
+	const series = [
+		...seriesValues(stackedEdges(input), (row) => row.edge).values(),
+	];
 	return defineChart({
 		marks: [
-			areaY(signedRows(input), {
+			areaY(thinned(rows, m4Positions(series, input.columns)), {
 				x: "position",
 				y: "value",
 				z: "series",
@@ -465,9 +517,10 @@ export function stackedLineDefinition(input: PanelInput) {
 	const edges = stackedEdges(input);
 	// A line has no baseline of its own to put zero in the domain.
 	const extent = extentOf(edges.map((row) => row.edge));
+	const series = [...seriesValues(edges, (row) => row.edge).values()];
 	return defineChart({
 		marks: [
-			lineY(edges, {
+			lineY(thinned(edges, m4Positions(series, input.columns)), {
 				x: "position",
 				y: "edge",
 				z: "series",

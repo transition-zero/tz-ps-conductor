@@ -14,6 +14,8 @@ export type ChartType =
 export interface ChartEntry {
 	label: string;
 	colour: string;
+	/** A colour for each position, in place of `colour`. */
+	colours?: readonly string[];
 	values: readonly number[];
 	negative: readonly number[];
 }
@@ -71,6 +73,8 @@ export interface ChartProps extends PanelProps {
 	/** The overview strip's silhouette: any number of values, stretched over the whole period. */
 	silhouette?: readonly number[];
 	onWindowChange?: (window: ChartWindow | null) => void;
+	/** A chart of one panel taller than this scrolls inside it. */
+	maxHeight?: number;
 	/**
 	 * Splits the chart into one panel per facet group, all on the chart's positions,
 	 * each filling its grid cell and `height` tall (180 by default). `entries` is then
@@ -89,6 +93,8 @@ export interface ChartPanelProps extends PanelProps {
 	yTicks?: readonly number[];
 	/** Pixels a bar chart over groups leaves for its totals, left of zero and right. */
 	labelRoom?: readonly [number, number];
+	/** Draws a bar chart's value axis in a strip that stays in view while the plot scrolls. */
+	pinAxis?: boolean;
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	hovered?: number | null;
 	onHover?: (position: number | null) => void;

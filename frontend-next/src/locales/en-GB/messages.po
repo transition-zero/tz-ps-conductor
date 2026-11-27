@@ -1700,9 +1700,9 @@ msgstr "Applies only when {name} is {first}."
 msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
 
-#: src/features/visualisation/formula-panel.tsx
-msgid "Apply to chart"
-msgstr "Apply to chart"
+#: src/features/visualisation/customise.tsx
+msgid "Apply"
+msgstr "Apply"
 
 #: src/features/component-panel/form-panel.tsx
 #: src/features/constraints/constraint-panel.tsx
@@ -1748,31 +1748,10 @@ msgstr "At most {0} timesteps; the file has {1}."
 msgid "At the cursor"
 msgstr "At the cursor"
 
-#: src/features/visualisation/customise.tsx
-msgid "Automatic"
-msgstr "Automatic"
-
-#: src/components/chart/time.ts
-msgid "Automatic (as modelled)"
-msgstr "Automatic (as modelled)"
-
-#: src/components/chart/time.ts
-msgid "Automatic (daily)"
-msgstr "Automatic (daily)"
-
-#: src/components/chart/time.ts
-msgid "Automatic (monthly)"
-msgstr "Automatic (monthly)"
-
-#: src/components/chart/time.ts
-msgid "Automatic (weekly)"
-msgstr "Automatic (weekly)"
-
 #: src/features/visualisation/constants.ts
 msgid "Availability over time by carrier"
 msgstr "Availability over time by carrier"
 
-#: src/features/visualisation/formula-panel.tsx
 #: src/features/visualisation/utils.ts
 msgid "Average"
 msgstr "Average"
@@ -1785,6 +1764,10 @@ msgstr "Avg load"
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
 msgstr "Back"
+
+#: src/features/visualisation/customise.tsx
+msgid "Back to Customise"
+msgstr "Back to Customise"
 
 #: src/features/visualisation/customise.tsx
 msgid "Bar"
@@ -1908,7 +1891,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/runs/solve-form.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
-#: src/features/visualisation/formula-panel.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -2006,16 +1989,11 @@ msgstr "Changes to re-apply"
 msgid "Chart type"
 msgstr "Chart type"
 
-#: src/features/visualisation/formula-panel.tsx
-msgid "Chart value"
-msgstr "Chart value"
-
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Charts show the saved version, not your unsaved changes."
 msgstr "Charts show the saved version, not your unsaved changes."
 
 #: src/features/expressions/expression-problems.tsx
-#: src/features/visualisation/formula-panel.tsx
 msgid "Checks out"
 msgstr "Checks out"
 
@@ -2079,7 +2057,7 @@ msgstr "Click two versions in Version history on the left."
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/projects/project-details.tsx
-#: src/features/visualisation/formula-panel.tsx
+#: src/features/visualisation/customise.tsx
 #: src/ui/command.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
@@ -2678,6 +2656,10 @@ msgid "Customise"
 msgstr "Customise"
 
 #: src/features/visualisation/customise.tsx
+msgid "Customise · changed from preset"
+msgstr "Customise · changed from preset"
+
+#: src/features/visualisation/customise.tsx
 msgid "Customise, changed from its preset"
 msgstr "Customise, changed from its preset"
 
@@ -3057,7 +3039,6 @@ msgid "edit {parts}"
 msgstr "edit {parts}"
 
 #: src/features/visualisation/customise.tsx
-#: src/features/visualisation/formula-panel.tsx
 msgid "Edit formula"
 msgstr "Edit formula"
 
@@ -3278,7 +3259,7 @@ msgstr "Export selected"
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/history/compare-table.tsx
-#: src/features/visualisation/formula-panel.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Expression"
 msgstr "Expression"
 
@@ -3386,7 +3367,7 @@ msgstr "for"
 msgid "For example {shown}."
 msgstr "For example {shown}."
 
-#: src/features/visualisation/formula-panel.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Formula"
 msgstr "Formula"
 
@@ -3554,6 +3535,10 @@ msgstr "Hide advanced types"
 #: src/features/components/type-card.tsx
 msgid "Hide components list"
 msgstr "Hide components list"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Hide data"
+msgstr "Hide data"
 
 #: src/features/runs/run-controls.tsx
 msgid "Hide the solver log"
@@ -4209,7 +4194,7 @@ msgstr "MW installed"
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
-#: src/features/visualisation/formula-panel.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -4234,6 +4219,10 @@ msgstr "Name each option."
 #: src/features/constraints/custom-constraints.tsx
 msgid "Name of {0}"
 msgstr "Name of {0}"
+
+#: src/features/visualisation/customise.tsx
+msgid "Named by its formula"
+msgstr "Named by its formula"
 
 #: src/features/component-panel/names-field.tsx
 msgid "Names"
@@ -4325,10 +4314,6 @@ msgstr "New constraint"
 #: src/features/constraints/constraint-panel.tsx
 msgid "New custom constraint"
 msgstr "New custom constraint"
-
-#: src/features/visualisation/formula-panel.tsx
-msgid "New formula"
-msgstr "New formula"
 
 #: src/features/home/new-network-button.tsx
 #: src/features/networks/new-network-dialog.tsx
@@ -4898,6 +4883,10 @@ msgstr "Other projects"
 msgid "Others as one bar"
 msgstr "Others as one bar"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "Others as one slice"
+msgstr "Others as one slice"
+
 #: src/features/runs/use-failure-words.ts
 msgid "out of memory"
 msgstr "out of memory"
@@ -4913,10 +4902,6 @@ msgstr "Outcome"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "over the {limit} limit"
 msgstr "over the {limit} limit"
-
-#: src/features/visualisation/formula-panel.tsx
-msgid "Over time"
-msgstr "Over time"
 
 #: src/features/history/version-panel.tsx
 msgid "overtaken"
@@ -6166,7 +6151,6 @@ msgstr "Succeeded · partly converged"
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
 
-#: src/features/visualisation/formula-panel.tsx
 #: src/features/visualisation/utils.ts
 msgid "Sum"
 msgstr "Sum"
@@ -6375,10 +6359,6 @@ msgstr "The file is over {megabytes} MB; at most {0} rows."
 #: src/features/components/import-dialog.tsx
 msgid "The file needs a header row and at least one row of values."
 msgstr "The file needs a header row and at least one row of values."
-
-#: src/features/visualisation/formula-panel.tsx
-msgid "The formula could not be checked."
-msgstr "The formula could not be checked."
 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
@@ -6844,7 +6824,6 @@ msgstr "Undo last edit"
 
 #: src/features/forms/field-help.tsx
 #: src/features/history/compare-table.tsx
-#: src/features/visualisation/formula-panel.tsx
 msgid "Unit"
 msgstr "Unit"
 
@@ -7161,6 +7140,10 @@ msgstr "Workspace"
 #: src/features/solve/solver-log.tsx
 msgid "Wrap lines"
 msgstr "Wrap lines"
+
+#: src/features/visualisation/customise.tsx
+msgid "Write a formula"
+msgstr "Write a formula"
 
 #: src/features/visualisation/customise.tsx
 msgid "Write a formula…"

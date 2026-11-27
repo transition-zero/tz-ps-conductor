@@ -407,7 +407,7 @@ function VisualisationTabChart({
 	index: number;
 	added: boolean;
 	onOpened: () => void;
-	actions: Omit<ChartCardMenuProps, "title" | "onReset">;
+	actions: Omit<ChartCardMenuProps, "title" | "onReset" | "moved">;
 }) {
 	const { t, i18n } = useLingui();
 	const { id, width } = props.settings;
@@ -443,11 +443,12 @@ function VisualisationTabChart({
 						<GripVerticalIcon />
 					</Button>
 				}
-				menu={(onReset) => (
+				menu={(onReset, moved) => (
 					<ChartCardMenu
 						title={title}
 						{...actions}
 						onReset={canReset(props.settings) ? onReset : undefined}
+						moved={moved}
 					/>
 				)}
 			/>

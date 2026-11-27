@@ -1,11 +1,12 @@
 import axe from "axe-core";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import {
 	type ChartEntry,
 	ChartPanel,
 	type ChartPanelProps,
 	type ChartType,
 } from "@/components/chart";
+import { CANVAS_BARS } from "@/components/chart/renderer-tanstack-definitions";
 import { renderWithQuery as render, screen } from "@/test/render";
 
 const HOURS = {
@@ -259,6 +260,35 @@ test("a line chart over more than 48 points draws no dots", () => {
 	// Assert
 	expect(plot(container).querySelectorAll("circle")).toHaveLength(0);
 });
+
+test.each(["line", "area", "stacked-area", "stacked-line"])(
+	"a %s chart of a year of hours draws at most four points per pixel",
+	(type) => {
+		// Arrange
+		const snapshots = Array.from({ length: 8760 }, (_, index) => ({
+			index,
+			label: String(index),
+		}));
+		const values = snapshots.map(({ index }) => index % 24);
+
+		// Act
+		const { container } = renderPanel({
+			type: type as ChartType,
+			positions: { kind: "time", snapshots },
+			entries: [{ ...WIND, values, negative: values.map(() => 0) }],
+		});
+
+		// Assert
+		const path = plot(container).querySelector(
+			`path[${type === "line" || type === "stacked-line" ? "stroke" : "fill"}="${WIND.colour}"]`,
+		);
+		const vertices = path?.getAttribute("d")?.match(/[ML]/g)?.length ?? 0;
+		expect(vertices).toBeGreaterThan(0);
+		expect(vertices).toBeLessThanOrEqual(
+			4 * 600 * (type.includes("area") ? 2 : 1),
+		);
+	},
+);
 
 test.each(["area", "stacked-area", "stacked-line"])(
 	"a %s chart draws one shape per entry",
@@ -747,3 +777,49 @@ test.each([
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
 });
+
+test.each([
+	["column", CANVAS_BARS, 0],
+	["column", CANVAS_BARS + 1, 1],
+	["stacked-column", CANVAS_BARS + 1, 1],
+] as const)(
+	"a %s chart of %i bars paints them on a canvas (%i) or as SVG (0), its axes SVG either way",
+	(type, bars, canvases) => {
+		// Arrange
+		// jsdom has no 2D context; this one takes every call and reads back nothing.
+		const context: object = new Proxy(
+			{},
+			{
+				get: (_, key) =>
+					key === "canvas"
+						? document.createElement("canvas")
+						: key === "measureText"
+							? () => ({ width: 0 })
+							: () => context,
+				set: () => true,
+			},
+		);
+		vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+			context as CanvasRenderingContext2D,
+		);
+		onTestFinished(() => {
+			vi.restoreAllMocks();
+		});
+		const snapshots = Array.from({ length: bars }, (_, index) => ({
+			index,
+			label: String(index),
+		}));
+
+		// Act
+		const { container } = renderPanel({
+			type,
+			entries: [{ ...WIND, values: snapshots.map(() => 1), negative: [] }],
+			positions: { kind: "time", snapshots },
+		});
+
+		// Assert
+		expect(container.querySelectorAll("canvas").length > 0).toBe(canvases > 0);
+		expect(rectsOf(container, WIND.colour)).toHaveLength(canvases ? 0 : bars);
+		expect(container.querySelectorAll("svg text").length).toBeGreaterThan(0);
+	},
+);

@@ -1,11 +1,12 @@
 import axe from "axe-core";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import {
 	Chart,
 	type ChartEntry,
 	type ChartProps,
 	type ChartType,
 } from "@/components/chart";
+import { CANVAS_BARS } from "@/components/chart/renderer-tanstack-definitions";
 import { stubPlotRect } from "@/components/chart/testing";
 import {
 	fireEvent,
@@ -86,6 +87,13 @@ function pointAt(clientX: number) {
 	fireEvent.pointerMove(plot(), { clientX, clientY: 120 });
 }
 
+const MANY_LEGEND: ChartEntry[] = Array.from({ length: 40 }, (_, index) => ({
+	label: `Unit ${index + 1}`,
+	colour: "#3b6fd6",
+	values: [index + 1, index + 1, index + 1],
+	negative: [0, 0, 0],
+}));
+
 function legendEntry(name: string) {
 	return screen.getByRole("button", { name });
 }
@@ -126,6 +134,7 @@ test("a click hides an entry's marks and Show all brings them back", async () =>
 
 	// Act
 	await user.click(legendEntry("Gas"));
+	await user.unhover(legendEntry("Gas"));
 
 	// Assert
 	expect(legendEntry("Gas")).toHaveAttribute("aria-pressed", "false");
@@ -174,6 +183,108 @@ test("an option-click leaves only that entry", async () => {
 	expect(rectsOf(WIND.colour)).toHaveLength(0);
 });
 
+test("a double click shows only that entry, even a hidden one", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+	await user.click(legendEntry("Solar"));
+
+	// Act
+	await user.dblClick(legendEntry("Solar"));
+
+	// Assert
+	expect(legendEntry("Solar")).toHaveAttribute("aria-pressed", "true");
+	expect(legendEntry("Wind")).toHaveAttribute("aria-pressed", "false");
+	expect(legendEntry("Gas")).toHaveAttribute("aria-pressed", "false");
+	await user.unhover(legendEntry("Solar"));
+	expect(rectsOf(SOLAR.colour)).toHaveLength(3);
+	expect(rectsOf(WIND.colour)).toHaveLength(0);
+});
+
+test("a double click on the only entry shown brings every entry back", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+	await user.dblClick(legendEntry("Gas"));
+
+	// Act
+	await user.dblClick(legendEntry("Gas"));
+
+	// Assert
+	for (const name of ["Wind", "Gas", "Solar"])
+		expect(legendEntry(name)).toHaveAttribute("aria-pressed", "true");
+	expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+});
+
+const dimmed = (colour: string) =>
+	`color-mix(in srgb, ${colour} 20%, transparent)`;
+
+test("hovering an entry dims every other entry's marks to a fifth", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+
+	// Act
+	await user.hover(legendEntry("Gas"));
+
+	// Assert
+	expect(rectsOf(GAS.colour)).toHaveLength(3);
+	expect(rectsOf(dimmed(WIND.colour))).toHaveLength(3);
+	expect(rectsOf(dimmed(SOLAR.colour))).toHaveLength(3);
+
+	// Act
+	await user.unhover(legendEntry("Gas"));
+
+	// Assert
+	expect(rectsOf(WIND.colour)).toHaveLength(3);
+});
+
+test("focusing an entry from the keyboard dims a pie's other slices, and a pointer passing over leaves it dimmed", async () => {
+	// Arrange
+	renderChart({ type: "pie", entries: [WIND, GAS] });
+
+	// Act
+	await userEvent.tab();
+	while (document.activeElement !== legendEntry("Wind")) await userEvent.tab();
+
+	// Assert
+	const fills = [...plot().querySelectorAll("path[fill]")].map((path) =>
+		path.getAttribute("fill"),
+	);
+	expect(fills).toContain(WIND.colour);
+	expect(fills).toContain(dimmed(GAS.colour));
+
+	// Act
+	await userEvent.hover(legendEntry("Gas"));
+	await userEvent.unhover(legendEntry("Gas"));
+
+	// Assert
+	expect(
+		[...plot().querySelectorAll("path[fill]")].map((path) =>
+			path.getAttribute("fill"),
+		),
+	).toContain(dimmed(GAS.colour));
+});
+
+test("a pie's legend scrolls past the plot's height, and a column chart's past three rows", () => {
+	// Act
+	const { unmount } = renderChart({ type: "pie", entries: MANY_LEGEND });
+
+	// Assert
+	expect(
+		legendEntry("Unit 1").closest('[data-slot="scroll-area"]'),
+	).toHaveStyle({ maxHeight: `${HEIGHT}px` });
+	unmount();
+
+	// Act
+	renderChart({ type: "column", entries: MANY_LEGEND });
+
+	// Assert
+	expect(
+		legendEntry("Unit 1").closest('[data-slot="scroll-area"]'),
+	).toHaveClass("max-h-18");
+});
+
 test("hiding an entry keeps the others' colours and stacking order", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -188,6 +299,7 @@ test("hiding an entry keeps the others' colours and stacking order", async () =>
 
 	// Act
 	await user.click(legendEntry("Gas"));
+	await user.unhover(legendEntry("Gas"));
 
 	// Assert
 	expect(rect(WIND.colour)?.outerHTML).toBe(wind);
@@ -376,6 +488,7 @@ test("hiding an entry while hovering takes its dot away", async () => {
 
 	// Act
 	await user.click(legendEntry("Gas"));
+	await user.unhover(legendEntry("Gas"));
 
 	// Assert
 	expect(fills()).toEqual([WIND.colour]);
@@ -641,6 +754,104 @@ test("Show all stays reachable when every entry left is hidden", async () => {
 	expect(rectsOf(GAS.colour)).toHaveLength(3);
 });
 
+test("a key that moves the readout scrolls it into view, and a pointer does not", async () => {
+	// Arrange
+	const scrolled = vi.fn();
+	Element.prototype.scrollIntoView = scrolled;
+	onTestFinished(() => {
+		Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+	});
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+	plot().focus();
+	pointAt(COLUMN_CENTRES[1] ?? 0);
+	expect(scrolled).not.toHaveBeenCalled();
+
+	// Act
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+});
+
+test("clicking one entry, then hovering another, dims the others", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+	await user.click(legendEntry("Gas"));
+	await user.click(legendEntry("Gas"));
+
+	// Act
+	await user.hover(legendEntry("Solar"));
+
+	// Assert
+	expect(rectsOf(dimmed(WIND.colour))).toHaveLength(3);
+});
+
+test("a line chart of more points than a canvas column chart holds still dims on hover", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const many = (entry: ChartEntry) => ({
+		...entry,
+		values: Array.from({ length: CANVAS_BARS }, (_, index) => index),
+		negative: Array.from({ length: CANVAS_BARS }, () => 0),
+	});
+	renderChart({
+		type: "line",
+		entries: [many(WIND), many(GAS)],
+		positions: {
+			kind: "groups",
+			names: Array.from({ length: CANVAS_BARS }, (_, index) => `${index}`),
+		},
+	});
+
+	// Act
+	await user.hover(legendEntry("Gas"));
+
+	// Assert
+	expect(
+		plot().querySelector(`[stroke="${dimmed(WIND.colour)}"]`),
+	).not.toBeNull();
+});
+
+test("a stacked column chart whose entries each hold one sign counts each once, and dims on hover", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const length = 2000;
+	const zeros = Array.from({ length }, () => 0);
+	const ones = Array.from({ length }, () => 1);
+	renderChart({
+		type: "stacked-column",
+		entries: [
+			{ ...WIND, values: zeros, negative: ones },
+			{ ...GAS, values: ones, negative: zeros },
+		],
+		positions: {
+			kind: "groups",
+			names: Array.from({ length }, (_, index) => `${index}`),
+		},
+	});
+
+	// Act
+	await user.hover(legendEntry("Gas"));
+
+	// Assert
+	expect(rectsOf(dimmed(WIND.colour)).length).toBeGreaterThan(0);
+});
+
+test("hiding the entry under the pointer leaves the rest at full colour", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+
+	// Act
+	await user.click(legendEntry("Gas"));
+
+	// Assert
+	expect(rectsOf(WIND.colour)).toHaveLength(3);
+	expect(rectsOf(SOLAR.colour)).toHaveLength(3);
+});
+
 test("focusing the chart shows the first position, the arrow keys move the readout and Esc clears it", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -722,4 +933,21 @@ test("axe finds nothing on a chart with a hidden entry and a readout", async () 
 
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
+});
+
+test("hovering an entry dims another entry's colours for each position too", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const PER_POSITION: ChartEntry = {
+		...WIND,
+		colours: ["#111111", "#222222", "#333333"],
+	};
+	renderChart({ type: "column", entries: [PER_POSITION, GAS] });
+
+	// Act
+	await user.hover(legendEntry("Gas"));
+
+	// Assert
+	expect(rectsOf(dimmed("#222222"))).toHaveLength(1);
+	expect(rectsOf("#222222")).toHaveLength(0);
 });

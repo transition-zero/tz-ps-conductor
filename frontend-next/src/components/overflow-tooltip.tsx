@@ -44,22 +44,49 @@ function useCloseOnceTextFits(
 	}, [isOpen, trigger, setOpen]);
 }
 
+function useClipped(trigger: Element | null, watch: boolean) {
+	const [clipped, setClipped] = useState(false);
+	useEffect(() => {
+		if (!watch || trigger === null) return;
+		const measure = () => setClipped(isClipped(trigger));
+		measure();
+		const resized = new ResizeObserver(measure);
+		resized.observe(trigger);
+		// A new text can overflow a box whose size does not change, which no resize reports.
+		const edited = new MutationObserver(measure);
+		edited.observe(trigger, {
+			characterData: true,
+			childList: true,
+			subtree: true,
+		});
+		return () => {
+			resized.disconnect();
+			edited.disconnect();
+		};
+	}, [trigger, watch]);
+	return clipped;
+}
+
 /**
  * Shows `text` in a tooltip only while the element clips it. The element given as
  * `render` must be the one that clips: it needs `truncate` and a width to clip
- * against, such as a grid cell's or a flex parent's.
+ * against, such as a grid cell's or a flex parent's. `focusable` makes an element
+ * outside a grid a tab stop while it clips, so the keyboard can open it too.
  */
 export function OverflowTooltip({
 	text,
 	render,
+	focusable = false,
 }: {
 	text: string;
 	render: ReactElement;
+	focusable?: boolean;
 }) {
 	const [trigger, setTrigger] = useState<Element | null>(null);
 	const [isOpen, setIsOpen] = useState(false);
 	useOpenWhileCellHasFocus(trigger, setIsOpen);
 	useCloseOnceTextFits(trigger, isOpen, setIsOpen);
+	const clipped = useClipped(trigger, focusable);
 	return (
 		<Tooltip
 			open={isOpen}
@@ -71,7 +98,11 @@ export function OverflowTooltip({
 				setIsOpen(open);
 			}}
 		>
-			<TooltipTrigger ref={setTrigger} render={render}>
+			<TooltipTrigger
+				ref={setTrigger}
+				render={render}
+				tabIndex={focusable && clipped ? 0 : undefined}
+			>
 				{text}
 			</TooltipTrigger>
 			<TooltipContent className="wrap-anywhere">{text}</TooltipContent>

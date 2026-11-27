@@ -44,6 +44,7 @@ import {
 	useChartLists,
 } from "@/features/visualisation/use-chart-lists";
 import type { ChartSettings } from "@/features/visualisation/utils";
+import { clipEvery } from "@/test/clipping";
 import {
 	act,
 	cleanup,
@@ -54,6 +55,10 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+
+// The most positions over time the server answers; only its refusal steps a
+// chart's resolution down.
+let answerCap = Number.POSITIVE_INFINITY;
 
 const PAGE = "/projects/gb/networks/zonal/visualisation";
 const LABELS = HOURS.snapshots.map(({ label }) => label);
@@ -266,9 +271,22 @@ function sent(expression: string) {
 	return bodies.filter(({ body }) => body.expression === expression);
 }
 
+// Leaves out the card's request for the whole period as modelled.
+function windowsSent(expression: string) {
+	return sent(expression).filter(
+		({ body }) =>
+			!(
+				body.time?.offset === 0 &&
+				body.time.limit === LABELS.length &&
+				body.time.bucket_starts === undefined
+			),
+	);
+}
+
 function titles() {
 	return screen
 		.getAllByRole("heading", { level: 2 })
+		.filter((heading) => !heading.closest('[role="dialog"]'))
 		.map((heading) => heading.textContent);
 }
 
@@ -277,6 +295,7 @@ function card(title: string | RegExp) {
 }
 
 beforeEach(() => {
+	answerCap = Number.POSITIVE_INFINITY;
 	useChartLists.setState(useChartLists.getInitialState(), true);
 	current = getGetNetworkResponseMock({
 		project: "gb",
@@ -321,7 +340,7 @@ beforeEach(() => {
 			constructor(public callback: ResizeObserverCallback) {}
 			observe(target: Element) {
 				resizers.push({ callback: this.callback, target });
-				if (target.matches('[data-slot="chart-card-body"]'))
+				if (target.matches('[data-slot="chart-card"]'))
 					this.callback(
 						[
 							{
@@ -390,6 +409,14 @@ beforeEach(() => {
 			const body = (await request.clone().json()) as ValueQuery;
 			const version = new URL(request.url).searchParams.get("version");
 			bodies.push({ body, version });
+			if (
+				(body.time?.bucket_starts?.length ?? body.time?.limit ?? 0) > answerCap
+			)
+				throw problem(
+					422,
+					"/problems/query-too-large",
+					"This formula reads too many values.",
+				);
 			const result = await respond(body);
 			return version === null ? result : { ...result, version_id: version };
 		}),
@@ -858,7 +885,7 @@ test("a chart over time asks for its window in buckets that fit the card", async
 	]);
 });
 
-test("Automatic asks a stacked, coloured, faceted chart for no more numbers than one answer may hold", async () => {
+test("a chart over time asks as modelled first, and steps down only once the server refuses it", async () => {
 	// Arrange
 	current = {
 		...current,
@@ -866,7 +893,7 @@ test("Automatic asks a stacked, coloured, faceted chart for no more numbers than
 			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
 		),
 	};
-	cardWidth = 1000;
+	answerCap = 100;
 	const [chart] = DEFAULT_CHARTS.filter(({ id }) => id === "availability");
 	useChartLists.setState({
 		lists: {
@@ -875,9 +902,7 @@ test("Automatic asks a stacked, coloured, faceted chart for no more numbers than
 					{
 						...(chart as ChartSettings),
 						type: "stacked-area",
-						aggregate: "sum",
-						facet: "bus",
-						resolution: "automatic",
+						resolution: "as-modelled",
 					},
 				],
 			},
@@ -886,13 +911,16 @@ test("Automatic asks a stacked, coloured, faceted chart for no more numbers than
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
-	await waitFor(() => expect(sent("Generator.p_max_pu")).not.toEqual([]));
 
 	// Assert
-	for (const { body } of sent("Generator.p_max_pu")) {
-		const points = body.time?.bucket_starts?.length ?? body.time?.limit ?? 0;
-		expect(13 * 12 * 2 * points).toBeLessThanOrEqual(200_000);
-	}
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_max_pu").map(
+				({ body }) => body.time?.bucket_starts?.length ?? body.time?.limit,
+			),
+		).toEqual([720, 30]),
+	);
+	expect(screen.queryByText("Too much data")).toBeNull();
 });
 
 test("a chart over time whose labels are not dates captions the resolution it was answered at", async () => {
@@ -1038,7 +1066,7 @@ test("a window change sends one request after the pause, and keeps the old chart
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
+	answerCap = 40;
 	let release = () => {};
 	respond = async (body) => {
 		if (body.time?.offset === 2)
@@ -1052,9 +1080,9 @@ test("a window change sends one request after the pause, and keeps the old chart
 	await within(chart).findByRole("img", {
 		name: "Nodal prices over time by bus",
 	});
-	expect(sent("Bus.marginal_price").map(({ body }) => body.time)).toEqual([
-		{ offset: 0, limit: 48, bucket_starts: [0, 24] },
-	]);
+	expect(
+		windowsSent("Bus.marginal_price").map(({ body }) => body.time),
+	).toEqual([{ offset: 0, limit: 48, bucket_starts: [0, 24] }]);
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
@@ -1067,14 +1095,14 @@ test("a window change sends one request after the pause, and keeps the old chart
 	await settle();
 
 	// Assert
-	expect(sent("Bus.marginal_price")).toHaveLength(1);
+	expect(windowsSent("Bus.marginal_price")).toHaveLength(1);
 	act(() => vi.advanceTimersByTime(1));
 	await settle();
-	expect(sent("Bus.marginal_price")).toHaveLength(2);
+	expect(windowsSent("Bus.marginal_price")).toHaveLength(2);
 	act(() => vi.advanceTimersByTime(1000));
 	await settle();
-	expect(sent("Bus.marginal_price")).toHaveLength(2);
-	expect(sent("Bus.marginal_price")[1]?.body.time).toEqual({
+	expect(windowsSent("Bus.marginal_price")).toHaveLength(2);
+	expect(windowsSent("Bus.marginal_price")[1]?.body.time).toEqual({
 		offset: 2,
 		limit: 10,
 	});
@@ -1092,7 +1120,7 @@ test("a failed zoom keeps the chart, and after Try again Reset zoom returns to t
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
+	answerCap = 40;
 	let failures = 1;
 	respond = (body) => {
 		if (body.time?.offset === 2 && failures-- > 0)
@@ -1135,7 +1163,9 @@ test("a failed zoom keeps the chart, and after Try again Reset zoom returns to t
 	expect(
 		within(chart).queryByRole("button", { name: "Reset zoom" }),
 	).toBeNull();
-	expect(sent("Bus.marginal_price").map(({ body }) => body.time)).toEqual([
+	expect(
+		windowsSent("Bus.marginal_price").map(({ body }) => body.time),
+	).toEqual([
 		{ offset: 0, limit: 48, bucket_starts: [0, 24] },
 		{ offset: 2, limit: 10 },
 		{ offset: 2, limit: 10 },
@@ -1149,7 +1179,7 @@ test("a window is checked against the answer it holds, not one shown while anoth
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
+	answerCap = 40;
 	let release = () => {};
 	respond = async (body) => {
 		if (body.time?.offset === 24)
@@ -1168,10 +1198,14 @@ test("a window is checked against the answer it holds, not one shown while anoth
 	);
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
+	);
 	setDate("To", "2011-01-02T09:00");
 	setDate("From", "2011-01-02T00:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(3));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
+	);
 
 	// Act
 	setDate("From", "2011-01-01T04:00");
@@ -1179,7 +1213,9 @@ test("a window is checked against the answer it holds, not one shown while anoth
 
 	// Assert
 	await waitFor(() =>
-		expect(sent("Bus.marginal_price").map(({ body }) => body.time)).toEqual([
+		expect(
+			windowsSent("Bus.marginal_price").map(({ body }) => body.time),
+		).toEqual([
 			{ offset: 0, limit: 48, bucket_starts: [0, 24] },
 			{ offset: 2, limit: 10 },
 			{ offset: 24, limit: 10 },
@@ -1189,60 +1225,21 @@ test("a window is checked against the answer it holds, not one shown while anoth
 	await act(async () => release());
 });
 
-test("a caption names the resolution of the answer drawn, not of one still on its way", async () => {
+test("a pan from a window the server refused to one that fits asks as modelled again", async () => {
 	// Arrange
 	current = {
 		...current,
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
-	let release = () => {};
-	respond = async (body) => {
-		if (body.group_by?.[0] === "time" && body.time?.bucket_starts === undefined)
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
-		return answer(body);
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Nodal prices over time by bus");
-	const daily = "Average of marginal_price, daily, coloured by component";
-	await within(chart).findByText(daily);
-
-	// Act
-	act(() => {
-		for (const { callback, target } of resizers)
-			if (target.matches('[data-slot="chart-card-body"]'))
-				callback(
-					[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
-					{} as ResizeObserver,
-				);
-	});
-
-	// Assert
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
-	expect(within(chart).getByText(daily)).toBeTruthy();
-	await act(async () => release());
-	await within(chart).findByText(
-		"Average of marginal_price, as modelled, coloured by component",
-	);
-});
-
-test("a window beyond the slice held draws, and tables, from the whole period while its own answer is asked for", async () => {
-	// Arrange
-	current = {
-		...current,
-		results_run_id: "run-1",
-		component_counts: { buses: 585 },
-	};
-	cardWidth = 40;
-	let release = () => {};
-	respond = async (body) => {
-		if (body.time?.offset === 24)
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
+	answerCap = 40;
+	respond = (body) => {
+		if (body.time?.offset === 2 && body.time.bucket_starts === undefined)
+			throw problem(
+				422,
+				"/problems/query-too-large",
+				"This formula reads too many values.",
+			);
 		return answer(body);
 	};
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1251,108 +1248,25 @@ test("a window beyond the slice held draws, and tables, from the whole period wh
 		name: "Nodal prices over time by bus",
 	});
 	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	await within(chart).findByRole("table");
-	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
-	await within(chart).findByText(
-		"Average of marginal_price, as modelled, coloured by component",
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
 	);
 
 	// Act
 	setDate("To", "2011-01-02T09:00");
 	setDate("From", "2011-01-02T00:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(3));
-	await userEvent.keyboard("{Escape}");
-	act(() =>
-		within(chart)
-			.getByRole("img", { name: "Nodal prices over time by bus" })
-			.focus(),
-	);
 
 	// Assert
-	const readout = chart.querySelector('[data-slot="chart-readout"]');
-	expect(readout).toHaveTextContent("2 Jan 2011");
-	expect(readout).not.toHaveTextContent("1 Jan 2011");
 	await waitFor(() =>
-		expect(
-			texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
-		).toEqual(["2011-01-02 00:00"]),
+		expect(windowsSent("Bus.marginal_price").at(-1)?.body.time).toEqual({
+			offset: 24,
+			limit: 10,
+		}),
 	);
-	await act(async () => release());
-});
-
-test("a resize keeps the whole period's answer until the new one lands, so a pan past the slice still draws, and tables, from it", async () => {
-	// Arrange
-	current = {
-		...current,
-		results_run_id: "run-1",
-		component_counts: { buses: 585 },
-	};
-	cardWidth = 40;
-	const held: (() => void)[] = [];
-	respond = async (body) => {
-		const whole = body.time?.offset === 0 && !body.time.bucket_starts;
-		if (whole || body.time?.offset === 24)
-			await new Promise<void>((resolve) => held.push(resolve));
-		return answer(body);
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Nodal prices over time by bus");
-	await within(chart).findByRole("img", {
-		name: "Nodal prices over time by bus",
-	});
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	await within(chart).findByRole("table");
-	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Time window/ }),
-	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
-	await within(chart).findByText(
-		"Average of marginal_price, as modelled, coloured by component",
-	);
-	act(() => {
-		for (const { callback, target } of resizers)
-			if (target.matches('[data-slot="chart-card-body"]'))
-				callback(
-					[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
-					{} as ResizeObserver,
-				);
-	});
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(3));
-
-	// Act
-	setDate("To", "2011-01-02T09:00");
-	setDate("From", "2011-01-02T00:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(4));
-	await userEvent.keyboard("{Escape}");
-	act(() =>
-		within(chart)
-			.getByRole("img", { name: "Nodal prices over time by bus" })
-			.focus(),
-	);
-
-	// Assert
-	const readout = chart.querySelector('[data-slot="chart-readout"]');
-	expect(readout).toHaveTextContent("2 Jan 2011");
-	expect(readout).not.toHaveTextContent("1 Jan 2011");
-	await waitFor(() =>
-		expect(
-			texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
-		).toEqual(["2011-01-02 00:00"]),
-	);
-	await act(async () => {
-		for (const release of held) release();
-	});
 });
 
 test("a window the held points already cover at one per snapshot sends no request", async () => {
@@ -1478,7 +1392,7 @@ const PER_BUS: ChartSettings = {
 	colour: null,
 	facet: "bus",
 	aggregate: "sum",
-	resolution: "automatic",
+	resolution: "as-modelled",
 	type: "column",
 	width: "full",
 	xLimit: "largest",
@@ -1572,7 +1486,7 @@ test("Show data lists every group, from its own request sent only when opened", 
 		"100",
 	]);
 	expect(rows[21]).toHaveTextContent("bus 20");
-	const button = within(chart).getByRole("button", { name: "Show data" });
+	const button = within(chart).getByRole("button", { name: "Hide data" });
 	expect(button).toHaveAttribute("aria-expanded", "true");
 	expect(
 		document.getElementById(button.getAttribute("aria-controls") ?? ""),
@@ -1806,7 +1720,7 @@ test("Show data controls its region before the table can be read", async () => {
 	);
 
 	// Assert
-	const button = within(chart).getByRole("button", { name: "Show data" });
+	const button = within(chart).getByRole("button", { name: "Hide data" });
 	expect(
 		document.getElementById(button.getAttribute("aria-controls") ?? ""),
 	).not.toBeNull();
@@ -1892,7 +1806,7 @@ test("a Customise change in full view starts the card in the list over", async (
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
+	answerCap = 40;
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Nodal prices over time by bus");
 	await within(chart).findByRole("img", {
@@ -1903,7 +1817,9 @@ test("a Customise change in full view starts the card in the list over", async (
 	);
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
+	);
 	await userEvent.keyboard("{Escape}");
 	await userEvent.click(
 		within(chart).getByRole("button", { name: "Full view" }),
@@ -1930,12 +1846,13 @@ test("a Customise change in full view starts the card in the list over", async (
 	await card(/over time, coloured by component$/);
 	await waitFor(() =>
 		expect(
-			sent("Bus.marginal_price").filter(({ body }) => body.aggregate === "max")
-				.length,
+			windowsSent("Bus.marginal_price").filter(
+				({ body }) => body.aggregate === "max",
+			).length,
 		).toBeGreaterThan(0),
 	);
 	expect(
-		sent("Bus.marginal_price")
+		windowsSent("Bus.marginal_price")
 			.filter(({ body }) => body.aggregate === "max")
 			.map(({ body }) => body.time?.offset),
 	).not.toContain(2);
@@ -1984,7 +1901,7 @@ test("a zoom the drawn answer covers keeps the table at the drawn resolution whi
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
+	answerCap = 40;
 	let release = () => {};
 	respond = async (body) => {
 		if (body.time?.offset === 2)
@@ -2009,7 +1926,9 @@ test("a zoom the drawn answer covers keeps the table at the drawn resolution whi
 	// Act
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
+	);
 
 	// Assert
 	expect(
@@ -2184,6 +2103,13 @@ test("Add chart appends a blank full-width card, scrolls to it and asks for noth
 	// Assert
 	expect(titles().at(-1)).toBe("New chart");
 	const added = await card("New chart");
+	await waitFor(() =>
+		expect(
+			within(screen.getByRole("dialog", { name: "Customise" })).getByLabelText(
+				"Component",
+			),
+		).toHaveFocus(),
+	);
 	expect(within(added).getByText("Set up this chart")).toBeVisible();
 	expect(scrolled.mock.contexts.at(-1)).toBe(added.parentElement);
 	expect(
@@ -2742,4 +2668,251 @@ test("a version whose every chart reads results still says how many are hidden",
 		),
 	).toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Add chart" })).toBeInTheDocument();
+});
+
+test("Show all on a bar chart grows it a row at a time, and scrolls it inside the card past 560px under a value axis that stays in view", async () => {
+	// Arrange
+	const buses = Array.from({ length: 40 }, (_, index) => `bus ${index}`);
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [
+					{
+						...PER_BUS,
+						id: "bars",
+						x: "bus",
+						facet: null,
+						type: "bar",
+						xLimit: "all",
+					},
+				],
+			},
+		},
+	});
+	respond = (body) => ({
+		...answer(body),
+		keys: [{ by: "bus", values: buses, total: 40, has_other: false }],
+		series: [{ groups: [], values: buses.map(() => 1), negative: null }],
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card(/by bus/);
+	expect(
+		await within(chart).findByRole("img", { name: "p_nom by bus" }),
+	).toHaveAttribute("viewBox", "0 0 600 680");
+	expect(chart.querySelector('[data-slot="chart-scroll"]')).toHaveStyle({
+		maxHeight: "560px",
+	});
+	const axis = chart.querySelector('[data-slot="chart-pinned-axis"]');
+	expect(axis).toHaveClass("sticky");
+	expect(axis).toHaveTextContent("0");
+});
+
+test("a card title the header cuts off shows in full on hover, and takes the keyboard's focus", async () => {
+	// Arrange
+	clipEvery(HTMLSpanElement);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const heading = await screen.findByRole("heading", {
+		name: "Installed capacity by carrier",
+	});
+	const title = heading.firstElementChild as HTMLElement;
+
+	// Act
+	act(() => {
+		for (const { callback, target } of resizers)
+			if (target === title) callback([], {} as ResizeObserver);
+	});
+	await user.hover(title);
+
+	// Assert
+	expect(title).toHaveAttribute("tabindex", "0");
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Installed capacity by carrier"),
+	);
+	// Act
+	await user.unhover(title);
+	await waitFor(() =>
+		expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull(),
+	);
+	act(() => title.focus());
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Installed capacity by carrier"),
+	);
+});
+
+test("in full view the page scrolls Show data's table, which has no height of its own", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Full view" }),
+	);
+	const dialog = await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Show data" }),
+	);
+
+	// Assert
+	const table = await within(dialog).findByRole("table");
+	expect(table.closest('[data-slot="scroll-area-viewport"]')).not.toHaveClass(
+		"max-h-90",
+	);
+});
+
+test("a card under 448px wide moves Show data and Full view into its menu, and its glyph names the type and count", async () => {
+	// Arrange
+	cardWidth = 400;
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+
+	// Act
+	await user.click(
+		within(await cardMenu("Installed capacity by carrier")).getByRole(
+			"menuitem",
+			{ name: "Show data" },
+		),
+	);
+
+	// Assert
+	expect(await within(chart).findByRole("table")).toBeTruthy();
+	expect(
+		within(await cardMenu("Installed capacity by carrier")).getByRole(
+			"menuitem",
+			{ name: "Full view" },
+		),
+	).toBeVisible();
+	await user.keyboard("{Escape}");
+	const glyph = within(chart).getByRole("img", {
+		name: "Generators · 1,423",
+	});
+	act(() => glyph.focus());
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Generators · 1,423"),
+	);
+	expect(within(chart).queryByText("Generators")).toBeNull();
+});
+
+test("Full view opened from a narrow card's menu gives the focus back to the menu button", async () => {
+	// Arrange
+	cardWidth = 400;
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+
+	// Act
+	await user.click(
+		within(await cardMenu("Installed capacity by carrier")).getByRole(
+			"menuitem",
+			{ name: "Full view" },
+		),
+	);
+	await screen.findByRole("button", { name: "Exit full view" });
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", {
+				name: "Installed capacity by carrier actions",
+			}),
+		).toHaveFocus(),
+	);
+});
+
+test("a card 448px wide or more keeps Show data and Full view in its header, not its menu", async () => {
+	// Arrange
+	cardWidth = 448;
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const menu = await cardMenu("Installed capacity by carrier");
+
+	// Assert
+	expect(
+		within(menu).queryByRole("menuitem", { name: "Show data" }),
+	).toBeNull();
+	expect(
+		within(menu).queryByRole("menuitem", { name: "Full view" }),
+	).toBeNull();
+});
+
+test("a card under 672px wide names its icon-only Customise in a tooltip, with its change from the preset", async () => {
+	// Arrange
+	cardWidth = 600;
+	const [chart] = DEFAULT_CHARTS.filter(
+		({ id }) => id === "installed-capacity",
+	);
+	useChartLists.setState({
+		lists: {
+			gb: { zonal: [{ ...(chart as ChartSettings), aggregate: "mean" }] },
+		},
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const customise = await screen.findByRole("button", {
+		name: "Customise, changed from its preset",
+	});
+
+	// Act
+	await user.hover(customise);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Customise · changed from preset"),
+	);
+});
+
+test("a card under 672px wide keeps Show data named, with its tooltip", async () => {
+	// Arrange
+	cardWidth = 600;
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const show = within(await card("Installed capacity by carrier")).getByRole(
+		"button",
+		{ name: "Show data" },
+	);
+
+	// Act
+	await user.hover(show);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Show data"),
+	);
+});
+
+test("a card 672px wide or more gives its labelled Customise no tooltip", async () => {
+	// Arrange
+	cardWidth = 672;
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const customise = within(
+		await card("Installed capacity by carrier"),
+	).getByRole("button", { name: "Customise" });
+
+	// Act
+	await user.hover(customise);
+
+	// Assert
+	await settle();
+	expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
 });

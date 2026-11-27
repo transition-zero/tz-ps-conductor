@@ -25,7 +25,6 @@ import type {
 	ValueQuery,
 	ValueQueryAggregate,
 	ValueQueryLimits,
-	ValueQueryOverTime,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	bucketStarts,
@@ -57,7 +56,6 @@ export interface Formula {
 	name: string;
 	expression: string;
 	unit: string | null;
-	over_time?: ValueQueryOverTime;
 }
 
 /**
@@ -75,7 +73,7 @@ export interface ChartSettings {
 	colour: string | null;
 	facet: string | null;
 	aggregate: ValueQueryAggregate;
-	resolution: Resolution | "automatic";
+	resolution: Resolution;
 	type: ChartProps["type"];
 	width: "full" | "half";
 	xLimit: "largest" | "all" | "other";
@@ -98,7 +96,6 @@ export function valueQuery(
 			(key): key is string => key !== null && key !== "",
 		),
 		aggregate,
-		...(value?.over_time && { over_time: value.over_time }),
 		...(time && { time }),
 		limits,
 		split_by_sign: STACKED.has(type) && aggregate === "sum",
@@ -265,6 +262,12 @@ function groupLabels(
 	});
 }
 
+const BARS = new Set<ChartSettings["type"]>([
+	"bar",
+	"column",
+	"stacked-column",
+]);
+
 /**
  * The route's answer as the chart system's props: the only place that knows which key
  * is the x axis, which the colour and which the panel. A pie's slices are its x axis.
@@ -345,6 +348,11 @@ export function chartView(
 
 	const entryLabels = colourKey ? labelsOf(colourKey) : [""];
 	const colours = coloursOf(colourKey);
+	// With no colour key, each bar along a carrier axis takes its carrier's colour.
+	const carrierColours =
+		!colourKey && along?.by === "carrier" && BARS.has(settings.type)
+			? along.values.map((value) => carriers.get(value ?? "")?.colour)
+			: undefined;
 	const panelLabels = facetKey ? labelsOf(facetKey) : [""];
 	const panels = panelLabels.map(() => new Map<number, ChartEntry>());
 	const legend = new Map<number, ChartEntry>();
@@ -354,9 +362,12 @@ export function chartView(
 		const length = series.values.length;
 		const values = numbers(series.values, length);
 		// A chart entry holds its values below zero apart, which an unsplit answer does not.
-		const entry = {
+		const entry: ChartEntry = {
 			label: entryLabels[colour] ?? "",
 			colour: colours[colour] ?? "",
+			...(carrierColours && {
+				colours: carrierColours.map((each) => each ?? colours[colour] ?? ""),
+			}),
 			values: series.negative
 				? values
 				: values.map((value) => Math.max(value, 0)),

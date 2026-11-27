@@ -8,14 +8,16 @@ A reusable chart system for `frontend-next/`, in `src/components/chart/`. It tak
 - **Value axis:** the unit printed once, ticks at round steps with k and M, hairline gridlines.
 - **Values below zero are drawn below zero,** and a stack is split by sign, so storage charging shows under the axis and discharging above it.
 - **Colour** is given to the chart, one per entry. A 12-colour palette is added as tokens; "Other" takes the faint colour and a single entry the accent.
-- **Legend** under any chart with more than one entry, largest first. Click hides or shows an entry, ⌥-click shows only that one, and "Show all" appears while anything is hidden. A pie's legend sits to the right with each share.
+- **Legend** under any chart with more than one entry, largest first. Click hides or shows an entry; a double click or ⌥-click shows only that one, and a double click on the only one shown brings back all. Hover or keyboard focus dims every other entry's marks to 0.2, except on a chart of more than 5,000 bars, where dimming would redraw every bar. "Show all" appears below the legend while anything is hidden. The legend scrolls past three rows; a pie's scrolls past the plot's height, sits to the right with each share, and moves below the pie in two columns in a card narrower than about 560px.
 - **Readout** on hover: the app's own card. Its title is the time bucket or group; each row is a colour dot, label, value and unit, largest first, entries at zero left out, at most 10 rows, then "+ N more". A stacked chart adds a Total row. A crosshair shows on charts over time; on a column chart the other columns dim.
 - **Keyboard:** with a chart focused, the arrow keys move the readout one position and Esc clears it.
 - **Time window:** the range shown, set by a drag across the plot (at least 6 snapshots), the overview strip, or From and To. Double-click or "Reset zoom" clears it.
-- **Resolution:** how values are grouped inside the window: as modelled, daily, weekly or monthly. Automatic picks the finest that fits the card's width.
+- **Resolution:** how values are grouped inside the window: as modelled (the default), daily, weekly or monthly. A card asks for its resolution first and steps down to the next coarser one only once the server refuses the answer as too large (over 200,000 numbers across every series), and the caption names the one drawn.
+- **Thinning:** a line, area, stacked area or stacked line with more positions than its plot has pixels draws only the positions M4 keeps: in each pixel column, its first and last and the lowest and highest. Each line keeps its own; a stacked chart keeps one set from every layer's edge, so the layers stay aligned. A dot on the crosshair shows only for a series that kept the position hovered. Each kept position is a real snapshot, so the pointer and the readout land on values as modelled. It is recomputed on every zoom and resize, and a window with no more snapshots than pixels draws every one.
 - **The overview strip** under the chart is a silhouette of the whole period with a window box and two handles.
 - **Facets:** one chart split into panels that share one legend, one y-axis range, one hover position with a readout on every panel, and one time window with one overview strip. A **Share y-axis** switch, on by default, lets each panel fit its own data instead. Panels arrange themselves by the card's own width: one column in a narrow card, two from 512px, and never more than two.
-- **Limits:** a card draws at most 12 legend entries plus "Other", 12 panels (40 in full view), and no more points per entry than its plot is wide. Target: under 150 ms for a legend click or a zoom step at 12 panels × 12 entries.
+- **Tall bar charts:** a bar chart over groups grows 18px a row. Taller than its 280px default, it draws its value axis in a strip pinned under the plot (`pinAxis`), so the axis stays in view while the plot scrolls, inside a card past `maxHeight` or in a page that scrolls.
+- **Limits:** a card draws at most 12 legend entries plus "Other", and 12 panels (40 in full view). A line or area draws no more positions than M4 keeps for its plot's width. Target: under 150 ms for a legend click or a zoom step at 12 panels × 12 entries.
 
 ### How it is built
 
@@ -30,7 +32,7 @@ The card, its settings and its request are part 2.
 - **Fetching,** the card, Customise and the list: part 2.
 - **A Columns option** for facets. Panels follow the card's width.
 - **Other chart surfaces:** the Components tab, the series panel and the Overview adopt the system in later work.
-- **Chart export, click-through to a component, reference lines, wheel zoom,** and the library's canvas renderer.
+- **Chart export, click-through to a component, reference lines and wheel zoom.** The library's canvas renderer paints only the bars of a column chart of more than 5,000 bars; every other mark, and every axis, stays SVG.
 - **Not configurable:** axis minimum and maximum, a log axis, number format, sort order, colours and legend position.
 
 ### What every sub-issue shares

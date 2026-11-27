@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
-	automaticResolution,
 	bucketStarts,
 	dayAway,
+	fittingResolution,
 	parseLabel,
 	resolutionsFor,
 	timeQuery,
@@ -133,22 +133,39 @@ test("daily snapshots offer no daily resolution", () => {
 	expect(offered).toEqual(["as-modelled", "weekly", "monthly"]);
 });
 
-test("Automatic picks the finest resolution whose buckets fit the plot", () => {
+test("As modelled steps down only as far as one answer needs", () => {
 	// Arrange
 	const labels = hourly("2011-01-01T00:00", 8760);
 
 	// Act
-	const picks = [2000, 9000, 400, 60, 10].map((width) =>
-		automaticResolution(labels, null, width),
+	const picks = [9000, 8760, 400, 60, 10].map((points) =>
+		fittingResolution(labels, null, "as-modelled", points),
 	);
 
 	// Assert: 365 days, 53 weeks, 12 months.
-	expect(picks).toEqual(["daily", "as-modelled", "daily", "weekly", "monthly"]);
+	expect(picks).toEqual([
+		"as-modelled",
+		"as-modelled",
+		"daily",
+		"weekly",
+		"monthly",
+	]);
 });
 
-test("Automatic is As modelled for labels that are not dates", () => {
+test("a set resolution never steps finer", () => {
+	// Arrange
+	const labels = hourly("2011-01-01T00:00", 8760);
+
 	// Act
-	const pick = automaticResolution(["A", "B", "C"], null, 1);
+	const pick = fittingResolution(labels, null, "weekly", 9000);
+
+	// Assert
+	expect(pick).toEqual("weekly");
+});
+
+test("As modelled stays for labels that are not dates", () => {
+	// Act
+	const pick = fittingResolution(["A", "B", "C"], null, "as-modelled", 1);
 
 	// Assert
 	expect(pick).toEqual("as-modelled");
@@ -176,12 +193,12 @@ test("the time part of a daily window sends its buckets", () => {
 	expect(time).toEqual({ offset: 30, limit: 40, bucket_starts: [30, 48] });
 });
 
-test("the time part on Automatic buckets as Automatic picks", () => {
+test("the time part of a period too long for one answer buckets coarser", () => {
 	// Arrange
 	const labels = hourly("2011-01-01T00:00", 8760);
 
 	// Act
-	const time = timeQuery(labels, "automatic", null, 60);
+	const time = timeQuery(labels, "as-modelled", null, 60);
 
 	// Assert
 	expect(time.bucket_starts).toHaveLength(53);
@@ -208,7 +225,7 @@ test("snapshots seconds apart read as distinct times", () => {
 	expect(times[1]).toBe((times[0] ?? 0) + 30_250);
 });
 
-test("Automatic picks Daily for a day of five-minute snapshots on a narrow plot", () => {
+test("As modelled steps down to Daily for a day of five-minute snapshots", () => {
 	// Arrange
 	const from = Date.parse("2011-01-01T00:00Z");
 	const labels = Array.from({ length: 288 }, (_, index) =>
@@ -216,7 +233,7 @@ test("Automatic picks Daily for a day of five-minute snapshots on a narrow plot"
 	);
 
 	// Act
-	const pick = automaticResolution(labels, null, 240);
+	const pick = fittingResolution(labels, null, "as-modelled", 240);
 
 	// Assert
 	expect(pick).toEqual("daily");

@@ -29,6 +29,8 @@ export interface ChartDataProps {
 	period: readonly string[];
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 	labelledBy: string;
+	/** In full view the page scrolls the table, not a viewport of its own. */
+	fullView?: boolean;
 }
 
 // Rows mounted per page; a year of hourly rows is 8,760.
@@ -45,6 +47,7 @@ export function ChartData({
 	period,
 	carriers,
 	labelledBy,
+	fullView = false,
 }: ChartDataProps) {
 	const { t, i18n } = useLingui();
 	const limits = Object.fromEntries(
@@ -120,7 +123,7 @@ export function ChartData({
 			<ScrollArea
 				orientation="both"
 				className="w-full rounded-lg border"
-				viewportClassName="max-h-90"
+				viewportClassName={fullView ? undefined : "max-h-90"}
 			>
 				<table
 					aria-labelledby={labelledBy}

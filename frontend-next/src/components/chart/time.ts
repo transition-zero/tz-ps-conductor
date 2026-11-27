@@ -18,13 +18,6 @@ export const RESOLUTION_NAMES = {
 	monthly: msg`Monthly`,
 } as const;
 
-export const AUTOMATIC_NAMES = {
-	"as-modelled": msg`Automatic (as modelled)`,
-	daily: msg`Automatic (daily)`,
-	weekly: msg`Automatic (weekly)`,
-	monthly: msg`Automatic (monthly)`,
-} as const;
-
 export const DAY = 86_400_000;
 const LABEL =
 	/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?(?:Z|([+-])(\d{2}):?(\d{2}))?$/;
@@ -147,38 +140,41 @@ export function resolutionsFor(
 	);
 }
 
-/** The finest resolution whose bucket count fits a plot this many pixels wide, else the coarsest. */
-export function automaticResolution(
+/**
+ * The resolution asked for, or the next coarser one whose bucket count fits `points`
+ * where it does not, else the coarsest.
+ */
+export function fittingResolution(
 	labels: readonly string[],
 	timeWindow: ChartWindow | null,
-	width: number,
+	resolution: Resolution,
+	points: number,
 ): Resolution {
-	const counts = RESOLUTIONS.flatMap((resolution) => {
+	let coarsest = resolution;
+	for (const candidate of RESOLUTIONS.slice(RESOLUTIONS.indexOf(resolution))) {
 		const count =
-			resolution === "as-modelled"
+			candidate === "as-modelled"
 				? windowOf(labels, timeWindow).length
-				: bucketStarts(labels, timeWindow, resolution)?.length;
-		return count === undefined ? [] : [{ resolution, count }];
-	});
-	return (
-		counts.find(({ count }) => count <= width)?.resolution ??
-		counts.at(-1)?.resolution ??
-		"as-modelled"
-	);
+				: bucketStarts(labels, timeWindow, candidate)?.length;
+		if (count === undefined) continue;
+		if (count <= points) return candidate;
+		coarsest = candidate;
+	}
+	return coarsest;
 }
 
 export function timeQuery(
 	labels: readonly string[],
-	resolution: Resolution | "automatic",
+	resolution: Resolution,
 	timeWindow: ChartWindow | null,
-	width: number,
+	points: number,
 ): { offset: number; limit: number; bucket_starts?: number[] } {
 	const { offset, length } = windowOf(labels, timeWindow);
-	const chosen =
-		resolution === "automatic"
-			? automaticResolution(labels, timeWindow, width)
-			: resolution;
-	const starts = bucketStarts(labels, timeWindow, chosen);
+	const starts = bucketStarts(
+		labels,
+		timeWindow,
+		fittingResolution(labels, timeWindow, resolution, points),
+	);
 	return starts
 		? { offset, limit: length, bucket_starts: starts }
 		: { offset, limit: length };

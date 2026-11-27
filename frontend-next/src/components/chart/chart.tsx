@@ -1,13 +1,21 @@
 import { useLingui } from "@lingui/react/macro";
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+	type CSSProperties,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useState,
+} from "react";
 import { formatValue } from "@/components/chart/format";
 import { ChartLegend } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
 import { roundTicks, STACKED, valueRange } from "@/components/chart/range";
 import { ChartReadout } from "@/components/chart/readout";
-import { ChartPanel } from "@/components/chart/renderer-tanstack";
+import { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 import {
 	barLabelRoom,
+	CANVAS_BARS,
 	MARGIN,
 } from "@/components/chart/renderer-tanstack-definitions";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
@@ -31,7 +39,9 @@ import type {
 	PlotRect,
 } from "@/components/chart/types";
 import { ChartZoom } from "@/components/chart/zoom";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { Button } from "@/ui/button";
+import { ScrollArea } from "@/ui/scroll-area";
 
 export function Chart({ onWindowChange, ...props }: ChartProps) {
 	const [store] = useState(createChartStore);
@@ -50,6 +60,7 @@ export function Chart({ onWindowChange, ...props }: ChartProps) {
 }
 
 const FACET_HEIGHT = 180;
+const DIMMED_SHARE = "20%";
 // The library's defaults: a value tick every 48px up a plot, at most 7, and every 92px
 // across one, at most 8.
 const TICK_SPACING = 48;
@@ -64,12 +75,14 @@ function ChartLayout({
 	silhouette,
 	period,
 	facets,
+	maxHeight,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
 	const { type, positions, unit, title } = panel;
 	const hidden = useChartStore((state) => state.hidden);
 	const hovered = useChartStore((state) => state.hovered);
+	const highlighted = useChartStore((state) => state.highlighted);
 	const hover = useChartStore((state) => state.hover);
 	const timeWindow = useChartStore((state) => state.window);
 	const zoom = useChartStore((state) => state.zoom);
@@ -106,23 +119,62 @@ function ChartLayout({
 		() => facets?.panels ?? [{ title, entries }],
 		[facets, title, entries],
 	);
+	// shortcut: a column chart on a canvas redraws every bar to dim, so it does not; dim on
+	// the canvas alone if wanted. As `signedRows` draws it, a stacked entry counts twice
+	// only when its shown values hold both signs.
+	const signs = (values: readonly number[]) =>
+		values.slice(start, end).some((value) => value !== 0);
+	const canvas =
+		(type === "column" || type === "stacked-column") &&
+		panels.some(
+			(facet) =>
+				facet.entries.reduce(
+					(rows, entry) =>
+						hidden.has(entry.label)
+							? rows
+							: rows +
+								(Math.min(end, entry.values.length) - start) *
+									(type === "stacked-column" &&
+									signs(entry.negative) &&
+									signs(entry.values)
+										? 2
+										: 1),
+					0,
+				) > CANVAS_BARS,
+		);
+	const lit =
+		highlighted !== null &&
+		!hidden.has(highlighted) &&
+		!canvas &&
+		entries.some((entry) => entry.label === highlighted)
+			? highlighted
+			: null;
 	const drawn = useMemo(
 		() =>
 			panels.map((facet) => ({
 				title: facet.title,
 				entries: facet.entries
 					.filter((entry) => !hidden.has(entry.label))
-					.map((entry) =>
-						snapshots
-							? {
-									...entry,
-									values: entry.values.slice(start, end),
-									negative: entry.negative.slice(start, end),
-								}
-							: entry,
-					),
+					.map((entry) => {
+						const dim = (colour: string) =>
+							lit === null || lit === entry.label
+								? colour
+								: `color-mix(in srgb, ${colour} ${DIMMED_SHARE}, transparent)`;
+						return {
+							...entry,
+							colour: dim(entry.colour),
+							colours: (snapshots
+								? entry.colours?.slice(start, end)
+								: entry.colours
+							)?.map(dim),
+							...(snapshots && {
+								values: entry.values.slice(start, end),
+								negative: entry.negative.slice(start, end),
+							}),
+						};
+					}),
 			})),
-		[panels, hidden, snapshots, start, end],
+		[panels, hidden, lit, snapshots, start, end],
 	);
 	// A pie's legend gives each entry's share of the window.
 	const legendEntries = useMemo(
@@ -250,6 +302,11 @@ function ChartLayout({
 			yTicks,
 			labelRoom,
 			height,
+			pinAxis:
+				!facets &&
+				type === "bar" &&
+				positions.kind === "groups" &&
+				(height ?? HEIGHT) > HEIGHT,
 		};
 		const readout = (
 			<ChartReadout
@@ -286,8 +343,12 @@ function ChartLayout({
 	const legend =
 		(entries.length > 1 || entries.some((entry) => hidden.has(entry.label))) &&
 		(pie ? (
-			<div className="@container min-w-0 flex-1">
-				<ChartLegend entries={legendEntries} pie />
+			<div className="@container w-full min-w-0 @lg/pie:w-auto @lg/pie:flex-1">
+				<ChartLegend
+					entries={legendEntries}
+					pie
+					maxHeight={panel.height ?? HEIGHT}
+				/>
 			</div>
 		) : (
 			<ChartLegend entries={entries} pie={false} />
@@ -306,19 +367,34 @@ function ChartLayout({
 					<div className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
 						{drawn.map((facet, index) => (
 							<div key={facet.title} className="flex min-w-0 flex-col gap-1">
-								<span className="truncate font-medium text-sm">
-									{facet.title}
-								</span>
+								<OverflowTooltip
+									text={facet.title}
+									focusable
+									render={<span className="truncate font-medium text-sm" />}
+								/>
 								{draw(facet, index)}
 							</div>
 						))}
 					</div>
 				</div>
 			) : pie ? (
-				<div className="flex flex-row items-center">
-					{drawn[0] && draw(drawn[0], 0)}
-					{legend}
+				<div className="@container/pie">
+					<div className="flex flex-col gap-2 @lg/pie:flex-row @lg/pie:items-center">
+						{drawn[0] && draw(drawn[0], 0)}
+						{legend}
+					</div>
 				</div>
+			) : drawn[0] &&
+				maxHeight !== undefined &&
+				(panel.height ?? HEIGHT) > maxHeight ? (
+				<ScrollArea
+					data-slot="chart-scroll"
+					className="flex min-h-0 flex-col"
+					// The pinned value axis sits at the bottom, which a fade would hide.
+					style={{ maxHeight, "--scroll-fade-b-size": "0px" } as CSSProperties}
+				>
+					{draw(drawn[0], 0)}
+				</ScrollArea>
 			) : (
 				drawn[0] && draw(drawn[0], 0)
 			)}
@@ -338,7 +414,7 @@ function ChartLayout({
 						className="ms-auto flex w-22 shrink-0 justify-end"
 					>
 						{timeWindow && (
-							<Button variant="link" size="xs" onClick={() => zoom(null)}>
+							<Button variant="ghost" size="xs" onClick={() => zoom(null)}>
 								{t`Reset zoom`}
 							</Button>
 						)}
