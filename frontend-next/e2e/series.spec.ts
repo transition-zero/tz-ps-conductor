@@ -665,9 +665,13 @@ async function openReapply(page: Page) {
 		.getByRole("list", { name: "Series to re-apply" })
 		.getByRole("listitem")
 		.filter({ hasText: "Z2 wind" });
+	for (const side of ["Keep", "Drop"])
+		await expect(
+			row.getByRole("button", { name: `${side} p_max_pu of Z2 wind` }),
+		).toHaveAttribute("aria-pressed", "false");
 	await expect(
-		row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }),
-	).toHaveAttribute("aria-pressed", "true");
+		dialog.getByRole("button", { name: /^Re-apply on v\d+$/ }),
+	).toBeDisabled();
 	return { dialog, row };
 }
 
@@ -695,7 +699,8 @@ test("an edit to a series a newer version changed is kept by Re-apply, then save
 	await page.reload();
 
 	// Act
-	const { dialog } = await openReapply(page);
+	const { dialog, row } = await openReapply(page);
+	await row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }).click();
 	await expectAccessible(page, dialog);
 	await reapply(page, dialog);
 	await saveVersion(page, request, api);
