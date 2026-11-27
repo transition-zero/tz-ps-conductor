@@ -881,11 +881,12 @@ const pageValues = (page: Page) => page.getByRole("grid", { name: "Values" });
 const pageCell = (page: Page, step: number, component: string) =>
 	cellOf(pageValues(page), String(step), `c:${component}`);
 
-// The chart takes keys only once it has drawn, which can come after it shows; it draws
-// its axis ticks in the same pass.
+// The chart takes keys only once it has drawn, which can come after it shows.
 async function drawnChart(page: Page, name: string) {
 	const chart = page.getByRole("img", { name });
-	await expect(chart.locator(".ts-chart__axes text").first()).toBeVisible();
+	await expect(
+		page.locator('[data-state="drawn"]', { has: chart }),
+	).toBeVisible();
 	return chart;
 }
 

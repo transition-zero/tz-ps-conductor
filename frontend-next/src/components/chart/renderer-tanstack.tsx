@@ -247,6 +247,7 @@ export function ChartPanel({
 
 	return (
 		<div
+			data-state={scene === null ? "drawing" : "drawn"}
 			className="relative text-muted-foreground text-xs"
 			style={{ width }}
 			onKeyDownCapture={() => {
