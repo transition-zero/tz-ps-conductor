@@ -1,5 +1,8 @@
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
-import { getNetworkSeries } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getNetworkOutputSeries,
+	getNetworkSeries,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { own } from "@/lib/own";
 
 export interface AttributeAddress {
@@ -10,6 +13,8 @@ export interface AttributeAddress {
 	components: readonly string[];
 	// The latest version when left out.
 	version?: string;
+	// Reads the output series a solve wrote, in place of the inputs.
+	output?: boolean;
 }
 
 export interface AttributeSeries {
@@ -78,16 +83,18 @@ export async function readAttributeSeries(
 		attribute,
 		components: named,
 		version: asked,
+		output = false,
 	}: AttributeAddress,
 	steps: number,
 	signal?: AbortSignal,
 ): Promise<AttributeSeries> {
+	const readSet = output ? getNetworkOutputSeries : getNetworkSeries;
 	const read = async (
 		names: readonly string[],
 		version?: string,
 		window?: { offset: number; limit: number },
 	): Promise<AttributeSeries> => {
-		const answer = await getNetworkSeries(
+		const answer = await readSet(
 			project,
 			network,
 			{

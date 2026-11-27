@@ -351,7 +351,8 @@ const TRUE = new Set(["true", "1", "yes"]);
 const FALSE = new Set(["false", "0", "no"]);
 
 // What a grid export writes for a series or a curve. A series label counts as a series
-// cell left as it is; a curve label reads back as no change.
+// cell left as it is, its count `?` where the grid did not know it; a curve label reads
+// back as no change.
 const SERIES_LABEL = /^series · \S+$/i;
 
 const CURVE_LABEL = /^curve · \d+ points?$/i;

@@ -263,7 +263,7 @@ test("a line chart over long names shortens them and keeps its end labels inside
 	const labels = [...plot(container).querySelectorAll("text")];
 	const first = labels.find((text) => text.textContent?.startsWith("expand"));
 	const last = labels.find((text) => text.textContent?.startsWith("gemini"));
-	expect(first?.textContent).toBe("expandable_g…hore:500_16");
+	expect(first?.textContent).toBe("expandable_g…fshore:500_16");
 	expect(first?.getAttribute("text-anchor")).toBe("start");
 	expect(last?.getAttribute("text-anchor")).toBe("end");
 });
@@ -286,7 +286,7 @@ test("a column chart over long names keeps its end labels centred", () => {
 	const labels = [...plot(container).querySelectorAll("text")];
 	const first = labels.find((text) => text.textContent?.startsWith("expand"));
 	const last = labels.find((text) => text.textContent?.startsWith("gemini"));
-	expect(first?.textContent).toBe("expandable_g…hore:500_16");
+	expect(first?.textContent).toBe("expandable_g…fshore:500_16");
 	expect(first?.getAttribute("text-anchor")).toBe("middle");
 	expect(last?.getAttribute("text-anchor")).toBe("middle");
 });

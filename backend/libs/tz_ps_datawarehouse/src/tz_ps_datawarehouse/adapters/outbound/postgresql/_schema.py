@@ -404,7 +404,8 @@ IMPORTS = Table(
     Column("failure_reason", Text, nullable=True),
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", Text, nullable=True),
-    # JSON text, as on SQLite, so both read it with one codec.
+    # JSON text, as on SQLite, so both read each with one codec.
+    Column("problems", Text, nullable=True),
     Column("warnings", Text, nullable=True),
     Column("dropped_warnings", Integer, nullable=False, server_default="0"),
     Column("cleaned_up_at", DateTime(timezone=True), nullable=True),
@@ -429,6 +430,8 @@ EXPORTS = Table(
     Column("file_key", Text, nullable=True),
     Column("failure_reason", Text, nullable=True),
     Column("failure_detail", Text, nullable=True),
+    # JSON text, as on SQLite, so both read it with one codec.
+    Column("problems", Text, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(

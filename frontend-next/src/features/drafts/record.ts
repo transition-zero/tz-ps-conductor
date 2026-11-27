@@ -17,11 +17,13 @@ import {
 	isAxisFingerprint,
 	isBaseNames,
 	isSeriesChanges,
+	isSeriesRemovals,
 	isSeriesValues,
 	type SeriesAddress,
 	type SeriesCells,
 	type SeriesChanges,
 	type SeriesDraft,
+	type SeriesRemovals,
 	type SeriesValues,
 	seriesAt,
 } from "@/features/drafts/series-draft";
@@ -40,6 +42,8 @@ export interface DraftRecord {
 	constraints?: readonly DraftEntry[];
 	series: SeriesChanges;
 	values?: SeriesValues;
+	// The series the draft removes; absent while there are none. `frontend/` drops it.
+	seriesRemoved?: SeriesRemovals;
 	// Set only while the series part rests on another version than the components.
 	seriesBaseVersion?: string;
 	seriesBaseAxis?: AxisFingerprint;
@@ -101,6 +105,8 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
 			(Array.isArray(value.constraints) && value.constraints.every(isEntry))) &&
 		isSeriesChanges(value.series) &&
 		(value.values === undefined || isSeriesValues(value.values)) &&
+		(value.seriesRemoved === undefined ||
+			isSeriesRemovals(value.seriesRemoved)) &&
 		(value.seriesBaseVersion === undefined ||
 			typeof value.seriesBaseVersion === "string") &&
 		(value.seriesBaseAxis === undefined ||
@@ -139,6 +145,11 @@ export function recordOf(
 		series: seriesBase === undefined ? {} : (series?.changes ?? {}),
 		...(seriesBase !== undefined && series?.values !== undefined
 			? { values: series.values }
+			: {}),
+		...(seriesBase !== undefined &&
+		series?.removed !== undefined &&
+		Object.keys(series.removed).length > 0
+			? { seriesRemoved: series.removed }
 			: {}),
 		...(seriesBase !== undefined && seriesBase !== baseVersion
 			? { seriesBaseVersion: seriesBase }
@@ -201,6 +212,7 @@ export function seriesPart(
 		view?.baseVersion === baseVersion &&
 		view.baseAxis === record.seriesBaseAxis &&
 		view.values === record.values &&
+		view.removed === record.seriesRemoved &&
 		view.baseNames === record.seriesBaseNames
 	) {
 		return view;
@@ -212,6 +224,9 @@ export function seriesPart(
 			: { baseAxis: record.seriesBaseAxis }),
 		changes: record.series,
 		...(record.values === undefined ? {} : { values: record.values }),
+		...(record.seriesRemoved === undefined
+			? {}
+			: { removed: record.seriesRemoved }),
 		...(record.seriesBaseNames === undefined
 			? {}
 			: { baseNames: record.seriesBaseNames }),
@@ -338,7 +353,12 @@ export function followCreates(
 	}
 	const series = rekeyed(after.series, moves);
 	const values = after.values && rekeyed(after.values, moves);
-	if (series === after.series && values === after.values) {
+	const removed = after.seriesRemoved && rekeyed(after.seriesRemoved, moves);
+	if (
+		series === after.series &&
+		values === after.values &&
+		removed === after.seriesRemoved
+	) {
 		return after;
 	}
 	if (
@@ -348,11 +368,20 @@ export function followCreates(
 			baseVersion: after.baseVersion,
 			changes: series,
 			...(values === undefined ? {} : { values }),
+			...(removed === undefined ? {} : { removed }),
 		}).length === 0
 	) {
 		return undefined;
 	}
-	return { ...after, series, ...(values === undefined ? {} : { values }) };
+	const { seriesRemoved: _, ...rest } = after;
+	return {
+		...rest,
+		series,
+		...(values === undefined ? {} : { values }),
+		...(removed === undefined || Object.keys(removed).length === 0
+			? {}
+			: { seriesRemoved: removed }),
+	};
 }
 
 type ByComponent<T> = Record<string, Record<string, Record<string, T>>>;
@@ -394,7 +423,11 @@ export function afterBatch<T>(
 // it has at that base, where Re-apply reads it.
 function afterSentRenames(series: SeriesDraft, sent: Draft): SeriesDraft {
 	const names: BaseNames = {};
-	const held: ByComponent<unknown>[] = [series.changes, series.values ?? {}];
+	const held: ByComponent<unknown>[] = [
+		series.changes,
+		series.values ?? {},
+		series.removed ?? {},
+	];
 	for (const byType of held) {
 		for (const [type, attributes] of Object.entries(byType)) {
 			for (const key of Object.values(attributes).flatMap(Object.keys)) {
@@ -408,11 +441,13 @@ function afterSentRenames(series: SeriesDraft, sent: Draft): SeriesDraft {
 	}
 	const changes = afterBatch(series.changes, sent);
 	const values = series.values && afterBatch(series.values, sent);
+	const removed = series.removed && afterBatch(series.removed, sent);
 	return {
 		baseVersion: series.baseVersion,
 		...(series.baseAxis === undefined ? {} : { baseAxis: series.baseAxis }),
 		changes,
 		...(values === undefined ? {} : { values }),
+		...(removed === undefined ? {} : { removed }),
 		...(Object.keys(names).length === 0 ? {} : { baseNames: names }),
 	};
 }
@@ -607,7 +642,18 @@ export function withoutSaved(
 	const series = seriesPart(current);
 	const keptCells: [SeriesAddress, SeriesCells][] = [];
 	const keptValues: [SeriesAddress, Float64Array][] = [];
+	const keptRemovals: [SeriesAddress, true][] = [];
+	// A marker holds nothing to compare but its base.
+	const removalsSent =
+		series?.baseVersion === (saved.seriesBaseVersion ?? saved.baseVersion)
+			? saved.seriesRemoved
+			: undefined;
 	for (const item of changedSeries(series)) {
+		if (item.removed) {
+			if (seriesAt(removalsSent, item) === undefined)
+				keptRemovals.push([item, true]);
+			continue;
+		}
 		const keepsValues = !sameArray(item.values, seriesAt(saved.values, item));
 		const cells = keepsValues
 			? item.cells
@@ -621,6 +667,7 @@ export function withoutSaved(
 	}
 	const changes: SeriesChanges = byComponent(keptCells);
 	const values: SeriesValues = byComponent(keptValues);
+	const removed: SeriesRemovals = byComponent(keptRemovals);
 	return recordOf(
 		{ baseVersion: current.baseVersion, entries },
 		series &&
@@ -632,6 +679,7 @@ export function withoutSaved(
 						: { baseAxis: series.baseAxis }),
 					changes,
 					...(Object.keys(values).length > 0 ? { values } : {}),
+					...(Object.keys(removed).length > 0 ? { removed } : {}),
 					...(series.baseNames === undefined
 						? {}
 						: { baseNames: series.baseNames }),

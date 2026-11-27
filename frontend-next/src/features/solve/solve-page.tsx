@@ -28,7 +28,10 @@ export function SolvePage({
 	const navigate = useNavigate();
 	const router = useRouter();
 	const post = useRef<Post>({ key: crypto.randomUUID() });
-	const { count, drafted, stale, openSave } = useSolveGate(project, name);
+	const { count, drafted, stale, unsavable, openSave } = useSolveGate(
+		project,
+		name,
+	);
 	const shown = useShownRun(project, name, runId, pending);
 	const { run, latest } = shown;
 	const step = useRunNextStep(run, project, name);
@@ -70,7 +73,8 @@ export function SolvePage({
 										}
 							}
 							onPage={{
-								draft: drafted || stale ? { count, stale } : undefined,
+								draft:
+									drafted || stale ? { count, stale, unsavable } : undefined,
 								saveAndSolve: (chosen) => openSave(true, chosen),
 							}}
 						/>

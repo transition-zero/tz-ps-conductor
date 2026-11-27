@@ -6,19 +6,27 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import pandas as pd
 import pypsa
 import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
+from pydantic import BaseModel
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
     ImportRequest,
+    Inconsistency,
+    InvalidNetworkFileError,
+    InvalidNetworkValuesError,
+    LocatedMessage,
     NetworkFileWarning,
 )
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.references import UnresolvedReference
+from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
 import tz_ps_conductor.network as network_module
 import tz_ps_conductor.network_imports as network_imports_module
@@ -43,16 +51,26 @@ def _log_located_warning(message: str) -> None:
 
 
 class _Project:
+    def __init__(self, save_network: Callable[[], object] | None = None) -> None:
+        self._save_network = save_network
+
     def add_imported_network(self, *_: Any, **__: Any) -> Any:
+        if self._save_network is not None:
+            self._save_network()
         return SimpleNamespace(version_id="v1")
 
 
-BuildImports = Callable[[Callable[[], object]], NetworkImports]
+class BuildImports(Protocol):
+    def __call__(
+        self, read_file: Callable[[], object], save_network: Callable[[], object] | None = None
+    ) -> NetworkImports: ...
 
 
 @pytest.fixture
 def build_imports(monkeypatch: pytest.MonkeyPatch) -> BuildImports:
-    def build(read_file: Callable[[], object]) -> NetworkImports:
+    def build(
+        read_file: Callable[[], object], save_network: Callable[[], object] | None = None
+    ) -> NetworkImports:
         def load_uploaded_network_file(*_: Any, **__: Any) -> object:
             read_file()
             return SimpleNamespace()
@@ -67,12 +85,14 @@ def build_imports(monkeypatch: pytest.MonkeyPatch) -> BuildImports:
             name="iberia",
             framework="PyPSA",
             format="pypsa-netcdf",
-            file_name="f.nc",
-            staged_file="s",
+            file_name="iberia.nc",
+            staged_file="0123.nc",
         )
         store = SimpleNamespace(get=lambda _: SimpleNamespace(request=request))
-        staging = SimpleNamespace(build_path=lambda _: Path("s"))
-        projects = SimpleNamespace(get=lambda _: _Project())
+        # A staged path of one character would make the detail's path replacement rewrite
+        # every other use of that character.
+        staging = SimpleNamespace(build_path=lambda _: Path("/staged/0123.nc"))
+        projects = SimpleNamespace(get=lambda _: _Project(save_network))
         return NetworkImports(
             projects=projects,  # type: ignore[arg-type]
             store=store,
@@ -425,3 +445,290 @@ def test_an_imported_file_whose_investment_periods_are_weighted_warns_they_are_l
     assert outcome.failure_reason is None
     [warning] = [w for w in outcome.warnings if w.location == "investment_periods_objective"]
     assert "1.0 on 1 period, 0.5 on 1 period" in warning.message
+
+
+def _read_a_valid_file() -> None:
+    return None
+
+
+def _refuse_two_inconsistent_values() -> None:
+    # The save check is the one step that raises this error now: the translate step
+    # raises InvalidNetworkFileError, which carries its own slug for each problem.
+    raise InvalidNetworkValuesError(
+        [
+            Inconsistency("Link", "l0", "bus0", "5 is not valid, and the Link needs one"),
+            Inconsistency("Link", "l0", "bus1", "6 is not valid, and the Link needs one"),
+        ]
+    )
+
+
+def test_each_value_the_save_check_refuses_becomes_one_problem(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    imports = build_imports(_read_a_valid_file, _refuse_two_inconsistent_values)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
+    assert [
+        (problem.type, problem.component_type, problem.name, problem.attribute)
+        for problem in outcome.problems
+    ] == [
+        ("value-inconsistent", "Link", "l0", "bus0"),
+        ("value-inconsistent", "Link", "l0", "bus1"),
+    ]
+
+
+def test_a_refused_value_s_problem_says_what_to_do_next(build_imports: BuildImports) -> None:
+    # Arrange
+    imports = build_imports(_read_a_valid_file, _refuse_two_inconsistent_values)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert [problem.message for problem in outcome.problems] == [
+        "5 is not valid, and the Link needs one. Correct the value in the file, then "
+        "import it again.",
+        "6 is not valid, and the Link needs one. Correct the value in the file, then "
+        "import it again.",
+    ]
+
+
+def test_a_refused_required_value_keeps_the_slug_the_translate_step_gave_it(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    problem = LocatedMessage(
+        type="value-required",
+        component_type="Link",
+        name="l0",
+        attribute="bus0",
+        message="The value 5 is not valid, and the component cannot be built without it.",
+    )
+
+    def refuse() -> None:
+        raise InvalidNetworkFileError([problem])
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
+    assert outcome.problems == (problem,)
+
+
+def test_a_problem_whose_reason_ends_in_a_full_stop_does_not_gain_a_second(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    def refuse() -> None:
+        raise InvalidNetworkValuesError(
+            [Inconsistency("Bus", "b0", "v_nom", "'x' holds the NUL character.")]
+        )
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert [problem.message for problem in outcome.problems] == [
+        "'x' holds the NUL character. Correct the value in the file, then import it again."
+    ]
+
+
+def test_an_unresolved_reference_becomes_a_problem_of_its_own_type(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    reference = UnresolvedReference(
+        "Generator", "wind", "bus", "ghost", ("Bus",), ReferenceStrength.REQUIRED
+    )
+
+    def refuse() -> None:
+        raise InvalidNetworkValuesError([reference])
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert [(problem.type, problem.attribute) for problem in outcome.problems] == [
+        ("reference-unresolved", "bus")
+    ]
+    assert [problem.message for problem in outcome.problems] == [
+        "Names Bus 'ghost', which the network does not hold. Add the component it names "
+        "to the file, or point the value at one the file holds. Then import it again."
+    ]
+
+
+def test_a_refused_file_keeps_each_problem_s_own_type(build_imports: BuildImports) -> None:
+    # Arrange
+    problems = (
+        LocatedMessage(
+            type="series-misaligned",
+            component_type="Generator",
+            name="g0",
+            attribute="p_max_pu",
+            message="holds 2 values, but the file has 3 timesteps; give it 3.",
+        ),
+        LocatedMessage(type="more-problems", message="and 3 more problems"),
+    )
+
+    def refuse() -> None:
+        raise InvalidNetworkFileError(problems)
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
+    assert outcome.problems == problems
+
+
+def test_a_pydantic_refusal_is_recorded_without_its_url_or_its_input(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    class _Row(BaseModel):
+        count: int
+
+    def refuse() -> None:
+        _Row(count="lots")  # type: ignore[arg-type]
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.detail is not None
+    assert outcome.detail.startswith("count: Input should be a valid integer")
+    assert "errors.pydantic.dev" not in outcome.detail
+    assert "lots" not in outcome.detail
+    assert outcome.problems == ()
+
+
+_DIAGNOSIS_BY_LOAD_FAILURE = {
+    LoadFailureReason.FILE_NOT_FOUND: "The server no longer has the file that you uploaded.",
+    LoadFailureReason.PERMISSION_DENIED: (
+        "The server has the file that you uploaded, but it cannot open it."
+    ),
+    LoadFailureReason.NOT_A_FILE: "The upload did not reach the server as one file.",
+    LoadFailureReason.UNREADABLE_CONTENT: (
+        "The server could not read this file as a file in this format."
+    ),
+    LoadFailureReason.LOAD_FAILED: (
+        "The server read the file, but it found no network of this format in it."
+    ),
+}
+
+_REMEDY_BY_LOAD_FAILURE = {
+    LoadFailureReason.FILE_NOT_FOUND: "Upload the file again.",
+    LoadFailureReason.PERMISSION_DENIED: (
+        "Upload the file again. If the next import also fails, tell your administrator."
+    ),
+    LoadFailureReason.NOT_A_FILE: (
+        "Upload one network file. Do not upload a folder or a web address."
+    ),
+    LoadFailureReason.UNREADABLE_CONTENT: (
+        "Check that the file is complete and that you chose the correct format. "
+        "Then upload the file again."
+    ),
+    LoadFailureReason.LOAD_FAILED: (
+        "Choose the format that matches the file, or upload a file that holds a network."
+    ),
+}
+
+
+def _build_expected_text(reason: LoadFailureReason) -> str:
+    return f"{_DIAGNOSIS_BY_LOAD_FAILURE[reason]} {_REMEDY_BY_LOAD_FAILURE[reason]}"
+
+
+def test_every_load_failure_reason_has_a_diagnosis_and_a_remedy_of_its_own() -> None:
+    for words in (_DIAGNOSIS_BY_LOAD_FAILURE, _REMEDY_BY_LOAD_FAILURE):
+        assert set(words) == set(LoadFailureReason)
+        assert len(set(words.values())) == len(LoadFailureReason)
+
+
+@pytest.mark.parametrize("reason", list(LoadFailureReason))
+def test_a_file_the_reader_cannot_open_is_recorded_with_its_own_remedy_and_no_problems(
+    build_imports: BuildImports, reason: LoadFailureReason
+) -> None:
+    # Arrange
+    def refuse() -> None:
+        raise NetworkLoadError(reason)
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert (outcome.load_failure_reason, outcome.problems) == (reason.value, ())
+    assert outcome.detail == _build_expected_text(reason)
+
+
+@pytest.mark.parametrize("reason", list(LoadFailureReason))
+def test_a_load_failure_is_recorded_with_no_reason_slug_in_the_words_the_user_reads(
+    build_imports: BuildImports, reason: LoadFailureReason
+) -> None:
+    # Arrange
+    def refuse() -> None:
+        raise NetworkLoadError(reason)
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.detail is not None
+    assert [slug for slug in LoadFailureReason if slug.value in outcome.detail] == []
+
+
+def test_a_load_failure_keeps_the_words_of_the_reader_after_the_diagnosis(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    said = "did not find a match in any of xarray's installed IO backends"
+
+    def refuse() -> None:
+        raise NetworkLoadError(LoadFailureReason.UNREADABLE_CONTENT, said)
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    reason = LoadFailureReason.UNREADABLE_CONTENT
+    assert outcome.detail == (
+        f"{_DIAGNOSIS_BY_LOAD_FAILURE[reason]} {said[0].upper()}{said[1:]}. "
+        f"{_REMEDY_BY_LOAD_FAILURE[reason]}"
+    )
+
+
+def test_a_load_failure_leaves_out_a_one_word_detail_a_caller_branches_on(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    def refuse() -> None:
+        raise NetworkLoadError(LoadFailureReason.LOAD_FAILED, "not_pypsa")
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.detail == _build_expected_text(LoadFailureReason.LOAD_FAILED)

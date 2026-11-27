@@ -14,6 +14,7 @@ from tz_ps_ports.errors import (
     StepNotRecordedError,
     TransientSolveError,
     UnknownScheduledJobError,
+    UnwritableNetworkError,
 )
 from tz_ps_ports.executor import Executor, ExportExecutor, ImportExecutor, WorkflowRunExecutor
 from tz_ps_ports.export_steps import ExportSteps
@@ -111,6 +112,7 @@ __all__ = [
     "SolveError",
     "TransientSolveError",
     "UnknownScheduledJobError",
+    "UnwritableNetworkError",
     "set_log_context",
     "build_log_context",
 ]

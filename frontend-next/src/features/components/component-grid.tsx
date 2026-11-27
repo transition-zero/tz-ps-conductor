@@ -1,5 +1,4 @@
 import type { I18n } from "@lingui/core";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
 	ComponentBody,
@@ -48,6 +47,7 @@ import {
 	type OutputValues,
 	requiredEmpty,
 	requiredMessage,
+	seriesLabel,
 	stepsOf,
 	type TypeSeries,
 	tickId,
@@ -62,7 +62,7 @@ import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
-import { Undo2Icon } from "@/ui/icons";
+import { ChartLineIcon, Undo2Icon } from "@/ui/icons";
 
 export interface ComponentGridProps
 	extends Pick<
@@ -79,6 +79,8 @@ export interface ComponentGridProps
 	visible: ReadonlySet<string>;
 	rows: DraftRow[];
 	series: TypeSeries;
+	// The series of `series` that only the draft holds, drawn as draft edits.
+	draftSeries?: TypeSeries;
 	outputs?: OutputValues;
 	quickFilter?: string;
 	rowFilter?: (row: DraftRow) => boolean;
@@ -113,6 +115,9 @@ export interface ComponentGridProps
 	// The `beside` columns as read-only outputs, which a write over a range skips.
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
+	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// Whether a series cell's chip opens it; false keeps the chip as text.
+	opensSeries?: (row: DraftRow, field: FieldDescription) => boolean;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -230,6 +235,63 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 	);
 }
 
+// Read by each cell, as `DeletedReferenceContext` is, so a draft change reaches it.
+const SeriesOpensContext = createContext<
+	((row: DraftRow, field: FieldDescription) => boolean) | undefined
+>(undefined);
+
+const chipLook = (draft: boolean) =>
+	cn(
+		"inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border px-2 text-xs",
+		draft
+			? "border-warning bg-warning/10 text-warning-text"
+			: "border-border-strong bg-card text-foreground-secondary",
+	);
+
+function SeriesChipFace({ text, draft }: { text: string; draft: boolean }) {
+	return (
+		<span className={chipLook(draft)}>
+			<ChartLineIcon className="size-3.5 shrink-0" />
+			<span className="truncate">{text}</span>
+		</span>
+	);
+}
+
+function SeriesChip({
+	row,
+	field,
+	text,
+	draft,
+	onOpen,
+}: {
+	row: DraftRow;
+	field: FieldDescription;
+	text: string;
+	draft: boolean;
+	onOpen: () => void;
+}) {
+	const opens = use(SeriesOpensContext);
+	if (opens !== undefined && !opens(row, field))
+		return <SeriesChipFace text={text} draft={draft} />;
+	return (
+		<button
+			type="button"
+			onClick={(event) => {
+				event.stopPropagation();
+				onOpen();
+			}}
+			className={cn(
+				chipLook(draft),
+				"outline-none focus-visible:ring-2 focus-visible:ring-ring",
+				draft ? "hover:bg-warning/20" : "hover:bg-accent hover:text-foreground",
+			)}
+		>
+			<ChartLineIcon className="size-3.5 shrink-0" />
+			<span className="truncate">{text}</span>
+		</button>
+	);
+}
+
 const NO_OUTPUTS: OutputValues = {};
 
 // Room for a name of about 12 characters beside a note such as "Not applied" and the row
@@ -285,7 +347,8 @@ function exportValue(
 	series: TypeSeries,
 ) {
 	const steps = stepsOf(series, field.name, key);
-	if (steps !== undefined) return `series · ${steps}`;
+	if (steps !== undefined)
+		return `series · ${Number.isNaN(steps) ? "?" : steps}`;
 	const value = row[field.name];
 	if (
 		typeof value === "string" ||
@@ -325,6 +388,7 @@ function DraftedCell({
 	label,
 	numeric,
 	saved,
+	revertible = true,
 	children,
 }: {
 	row: DraftRow;
@@ -332,6 +396,8 @@ function DraftedCell({
 	label: string;
 	numeric: boolean;
 	saved: string;
+	// Revert takes back component edits only.
+	revertible?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -347,6 +413,7 @@ function DraftedCell({
 		>
 			<DraftMark label={t`Edited in your draft`} />
 			{editing !== undefined &&
+				revertible &&
 				(field !== "name" || editing.rename !== undefined) &&
 				editing.revertible(row, field) && (
 					<button
@@ -439,6 +506,7 @@ export function ComponentGrid({
 	visible,
 	rows,
 	series,
+	draftSeries = NO_SERIES,
 	outputs = NO_OUTPUTS,
 	quickFilter,
 	rowFilter,
@@ -462,6 +530,8 @@ export function ComponentGrid({
 	beside,
 	besideFields,
 	nameNote,
+	onOpenSeries,
+	opensSeries: chipOpens,
 	rowClasses,
 	ref,
 	...grid
@@ -589,14 +659,18 @@ export function ComponentGrid({
 					}
 				: undefined;
 	}, [onEditRow, onDuplicateRow, onDeleteRows, onRestoreRow]);
+	const openSeries = useRef(onOpenSeries);
+	useLayoutEffect(() => {
+		openSeries.current = onOpenSeries;
+	}, [onOpenSeries]);
+	const opensSeries = onOpenSeries !== undefined;
 	const noted = useMemo(
 		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
 		[rows, nameNote],
 	);
 	const columns = useMemo(() => {
 		const words: Words = {
-			series: (steps) =>
-				plural(steps, { one: "Series · # step", other: "Series · # steps" }),
+			series: seriesLabel,
 		};
 		// A row the draft changes has no results of its own.
 		const seriesOf = (field: FieldDescription, row: DraftRow) =>
@@ -608,15 +682,34 @@ export function ComponentGrid({
 		// A row the draft adds shows a dash, not the default, in a required field it
 		// leaves empty.
 		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
-			row?.status === "created" && requiredEmpty(field, row.body);
-		const savedText = (field: FieldDescription, row: DraftRow) => {
+			row?.status === "created" &&
+			requiredEmpty(field, row.body) &&
+			stepsOf(series, field.name, row.key) === undefined;
+		// Under a series only the draft holds, the saved value is the static one.
+		const savedText = (
+			field: FieldDescription,
+			row: DraftRow,
+			seriesHeld: boolean,
+		) => {
 			const saved = row.saved?.[field.name];
-			const text = shownOrEmpty(
-				i18n,
-				isNumeric(field) ? unboundedAsNumber(saved) : saved,
-			);
+			const held = seriesHeld
+				? shownOf(field, row.saved ?? row.body, row.key, NO_SERIES, i18n, words)
+				: undefined;
+			const text =
+				held === undefined
+					? shownOrEmpty(
+							i18n,
+							isNumeric(field) ? unboundedAsNumber(saved) : saved,
+						)
+					: held.kind === "none"
+						? t`empty`
+						: held.text;
 			return t`Draft · saved value ${text}`;
 		};
+		// A created row is the draft's whole, and a deleted one shows no edit.
+		const draftHeld = (field: FieldDescription, row: DraftRow) =>
+			(row.status === undefined || row.status === "updated") &&
+			stepsOf(draftSeries, field.name, row.key) !== undefined;
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
 			const isBool = isTrueFalse(field);
@@ -673,16 +766,27 @@ export function ComponentGrid({
 							</Refused>
 						);
 					const cell = shown(field, data);
+					const held = draftHeld(field, data);
 					const changed =
-						data.status !== "deleted" && data.changed.includes(field.name);
+						held ||
+						(data.status !== "deleted" && data.changed.includes(field.name));
 					const plain =
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
+						) : cell.kind === "series" && opensSeries ? (
+							<SeriesChip
+								row={data}
+								field={field}
+								text={cell.text}
+								draft={held}
+								onOpen={() => openSeries.current?.(data, field)}
+							/>
+						) : cell.kind === "series" ? (
+							<SeriesChipFace text={cell.text} draft={held} />
 						) : (
 							<span
 								className={cn(
 									"min-w-0 truncate",
-									cell.kind === "series" && "text-foreground-secondary",
 									cell.kind === "default" && "text-foreground-faint italic",
 								)}
 							>
@@ -711,7 +815,8 @@ export function ComponentGrid({
 							field={field.name}
 							label={field.display_name}
 							numeric={isNumeric(field)}
-							saved={savedText(field, data)}
+							saved={savedText(field, data, held)}
+							revertible={!held}
 						>
 							{value}
 						</DraftedCell>
@@ -820,6 +925,7 @@ export function ComponentGrid({
 		shownFields,
 		visible,
 		series,
+		draftSeries,
 		labels,
 		identity,
 		t,
@@ -830,43 +936,46 @@ export function ComponentGrid({
 		beside,
 		nameNote,
 		noted,
+		opensSeries,
 	]);
 
 	return (
 		<DeletedReferenceContext value={deletedReference}>
-			<EditScopeContext value={editorScope}>
-				<SetCellsContext value={writes?.set}>
-					<DataGrid<DraftRow>
-						{...grid}
-						ref={ref}
-						aria-label={label}
-						look="sheet"
-						fitContent
-						framed={false}
-						columns={columns}
-						rows={shownRows}
-						rowId={rowId}
-						rowClasses={shownClasses}
-						uncounted={isDeleted}
-						quickFilter={quickFilter}
-						rowFilter={rowFilter}
-						onShownChange={onShownChange}
-						noRows={noRows}
-						focusCell={focusCell}
-						onSelectionChange={onSelectionChange}
-						onShownSelectionChange={onShownSelectionChange}
-						selected={onSelectionChange && tickedKeys}
-						cellRange
-						onCellRangeClear={writes?.clear}
-						onCellRangeFillDown={writes?.fillDown}
-						onCellRangeSpace={writes?.space}
-						onPaste={writes?.paste}
-						menuItems={writes?.menuItems}
-						onFocusCellUsed={onFocusCellUsed}
-					/>
-				</SetCellsContext>
-				{writes?.dialog}
-			</EditScopeContext>
+			<SeriesOpensContext value={chipOpens}>
+				<EditScopeContext value={editorScope}>
+					<SetCellsContext value={writes?.set}>
+						<DataGrid<DraftRow>
+							{...grid}
+							ref={ref}
+							aria-label={label}
+							look="sheet"
+							fitContent
+							framed={false}
+							columns={columns}
+							rows={shownRows}
+							rowId={rowId}
+							rowClasses={shownClasses}
+							uncounted={isDeleted}
+							quickFilter={quickFilter}
+							rowFilter={rowFilter}
+							onShownChange={onShownChange}
+							noRows={noRows}
+							focusCell={focusCell}
+							onSelectionChange={onSelectionChange}
+							onShownSelectionChange={onShownSelectionChange}
+							selected={onSelectionChange && tickedKeys}
+							cellRange
+							onCellRangeClear={writes?.clear}
+							onCellRangeFillDown={writes?.fillDown}
+							onCellRangeSpace={writes?.space}
+							onPaste={writes?.paste}
+							menuItems={writes?.menuItems}
+							onFocusCellUsed={onFocusCellUsed}
+						/>
+					</SetCellsContext>
+					{writes?.dialog}
+				</EditScopeContext>
+			</SeriesOpensContext>
 		</DeletedReferenceContext>
 	);
 }

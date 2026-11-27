@@ -24,6 +24,10 @@ export const useSaveVersion = create<{
 	// The draft key of a save in flight, which its own new version does not make stale.
 	saving: string | null;
 	setSaving: (key: string | null) => void;
+	// By draft key, the version the last save wrote, null for one that wrote none. A new
+	// object each save, so a watcher can tell one save's end from the last.
+	wrote: Readonly<Record<string, { version: string | null }>>;
+	settleSave: (key: string, version: string | null) => void;
 	open: (network: Network, solve: boolean, chosen?: Chosen) => void;
 	// Closes only the dialog given, so a save that settles late leaves a later one open.
 	close: (opened: OpenedSave) => void;
@@ -49,6 +53,12 @@ export const useSaveVersion = create<{
 	focus: null,
 	saving: null,
 	setSaving: (saving) => set({ saving }),
+	wrote: {},
+	settleSave: (key, version) =>
+		set(({ wrote }) => ({
+			saving: null,
+			wrote: { ...wrote, [key]: { version } },
+		})),
 	open: (network, solve, chosen) =>
 		set({ network: { ...network, solve, chosen } }),
 	close: (opened) =>

@@ -5,7 +5,10 @@ import { nextNewName } from "#/features/forms/names";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { progressToast } from "#/lib/progress-toast";
+import { hasMoreToShow } from "./failure-detail";
+import { showFailureDetail } from "./failure-opener";
 import {
+	buildImportFailureView,
 	freshNetworkNames,
 	importFailureWords,
 	lostImportWords,
@@ -76,12 +79,27 @@ export function importToast(
 				return;
 			}
 			const { chooseFormat } = context;
+			if (
+				imported.failure_reason === "network-file-unreadable" &&
+				chooseFormat !== undefined
+			) {
+				shown.fail(failed, {
+					description,
+					action: { label: "Choose format", onClick: chooseFormat },
+				});
+				return;
+			}
+			// The toast's one action slot goes to the detail whenever it holds more than
+			// the toast does.
+			const view = buildImportFailureView(imported);
 			shown.fail(failed, {
 				description,
-				...(imported.failure_reason === "network-file-unreadable" &&
-				chooseFormat !== undefined
-					? { action: { label: "Choose format", onClick: chooseFormat } }
-					: {}),
+				...(hasMoreToShow(view) && {
+					action: {
+						label: "Show details",
+						onClick: () => showFailureDetail(view),
+					},
+				}),
 			});
 		},
 		async refused(error) {

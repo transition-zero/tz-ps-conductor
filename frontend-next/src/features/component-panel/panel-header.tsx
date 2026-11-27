@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ReactNode } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { Badge } from "@/ui/badge";
@@ -8,6 +9,8 @@ export function PanelHeader({
 	glyph,
 	title,
 	savedAs,
+	subtitle,
+	tag,
 	typeName,
 	headingId,
 	onClose,
@@ -17,6 +20,8 @@ export function PanelHeader({
 	glyph: string;
 	title: string;
 	savedAs?: string;
+	subtitle?: string;
+	tag?: ReactNode;
 	typeName: string;
 	headingId: string;
 	onClose: (() => void) | undefined;
@@ -33,11 +38,18 @@ export function PanelHeader({
 						{title}
 					</h2>
 					<Badge variant="secondary">{typeName}</Badge>
+					{tag}
 				</div>
-				{savedAs !== undefined && (
+				{subtitle !== undefined ? (
 					<p className="truncate ps-6 text-foreground-secondary text-xs">
-						{t`Saved as ${savedAs}`}
+						{subtitle}
 					</p>
+				) : (
+					savedAs !== undefined && (
+						<p className="truncate ps-6 text-foreground-secondary text-xs">
+							{t`Saved as ${savedAs}`}
+						</p>
+					)
 				)}
 			</div>
 			{onClose !== undefined && (

@@ -1,5 +1,6 @@
 import { getGetCapabilitiesQueryKey } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
@@ -16,6 +17,7 @@ import { serveIberiaWithBase } from "#/test/networks";
 import { problemResponse } from "#/test/problem";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -367,6 +369,189 @@ test("an export that fails says why, and downloads nothing", async () => {
 		screen.getByText("PyPSA could not write this network to a file."),
 	).toBeVisible();
 	expect(downloads).toEqual([]);
+});
+
+// Only the Calliope writer locates a problem, so a refused export is a Calliope one.
+// The message and the listing are the server's own, read off the export of a network
+// holding the constraint `backend/tests/contract/calliope_export_problems.py` writes.
+const UNRESOLVED_CONSTRAINT: LocatedMessage = {
+	type: "constraint-unresolved",
+	component_type: "constraints",
+	name: "ghost",
+	attribute: "expression",
+	message:
+		"The constraint holds no decision variable: every quantity in it matches nothing, " +
+		"so it cannot constrain the solve. Correct the constraint, or take it off the " +
+		"network, then export it again.",
+};
+
+const UNRESOLVED_LISTING =
+	"this format cannot write 1 part of this network: constraints.ghost.expression: " +
+	UNRESOLVED_CONSTRAINT.message;
+
+const CALLIOPE_REFUSED =
+	"calliope refused the model: Must define at least one timeseries data input in a " +
+	"Calliope model.";
+
+// The export of a Calliope network, as the server answers it from the submit onwards.
+const CALLIOPE_QUEUED = networkExport("e-1", {
+	name: "iberia-base",
+	framework: "Calliope",
+	format: "calliope-netcdf",
+	file_name: "iberia-base.nc",
+});
+
+function refusedWrite(problems: LocatedMessage[], error: string) {
+	return networkExport("e-1", {
+		...CALLIOPE_QUEUED,
+		status: "failed",
+		failure_reason: "network-file-unwritable",
+		error,
+		problems,
+	});
+}
+
+function serveCalliopeNetwork() {
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			Response.json(
+				network("Iberia 2035", "iberia-base", { framework: "Calliope" }),
+			),
+		),
+	);
+	serveFormats(
+		fileFormat("calliope-netcdf", {
+			framework: "Calliope",
+			title: "Calliope NetCDF",
+			can_export: true,
+		}),
+	);
+}
+
+async function exportAsCalliope() {
+	const menu = await openNetworkActions();
+	await userEvent.click(
+		await within(menu).findByRole("menuitem", {
+			name: "Export as Calliope NetCDF (.nc)",
+		}),
+	);
+}
+
+async function failTheExport(failed: NetworkExport) {
+	pollEveryTick();
+	serveIberiaWithBase();
+	serveCalliopeNetwork();
+	arrangeExport(CALLIOPE_QUEUED, failed);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsCalliope();
+	await tick();
+	expect(
+		await screen.findByText("Could not export iberia-base."),
+	).toBeVisible();
+}
+
+test("a refused export opens its problems with Show details", async () => {
+	// Arrange
+	await failTheExport(
+		refusedWrite([UNRESOLVED_CONSTRAINT], UNRESOLVED_LISTING),
+	);
+
+	// Act
+	// Not userEvent: its pointerdown reaches Sonner's toast, which calls
+	// setPointerCapture, and jsdom has none.
+	fireEvent.click(await screen.findByRole("button", { name: "Show details" }));
+
+	// Assert
+	const detail = within(
+		await screen.findByRole("dialog", { name: "Could not export iberia-base" }),
+	);
+	expect(
+		detail.getByText(
+			`constraints 'ghost' expression: ${UNRESOLVED_CONSTRAINT.message}`,
+		),
+	).toBeInTheDocument();
+	expect(detail.queryByText(UNRESOLVED_LISTING)).not.toBeInTheDocument();
+	expect(
+		detail.queryByRole("button", { name: "Technical detail" }),
+	).not.toBeInTheDocument();
+});
+
+test("a refused export that located nothing keeps the server's text in the detail", async () => {
+	// Arrange
+	await failTheExport(refusedWrite([], CALLIOPE_REFUSED));
+
+	// Act
+	fireEvent.click(await screen.findByRole("button", { name: "Show details" }));
+
+	// Assert
+	const detail = within(
+		await screen.findByRole("dialog", { name: "Could not export iberia-base" }),
+	);
+	await userEvent.click(
+		detail.getByRole("button", { name: "Technical detail" }),
+	);
+	expect(detail.getByText(CALLIOPE_REFUSED)).toBeInTheDocument();
+});
+
+test("an export that went over its memory limit shows the limit in the detail", async () => {
+	// Arrange
+	// The server's own text, which names a limit the toast's sentence does not.
+	const OVER_THE_LIMIT = "the export went over its memory limit of 4.0 GiB";
+	pollEveryTick();
+	serveIberiaWithBase();
+	arrangeExport(
+		QUEUED,
+		networkExport("e-1", {
+			status: "failed",
+			failure_reason: "out-of-memory",
+			error: OVER_THE_LIMIT,
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+	await tick();
+	expect(
+		await screen.findByText("The export ran out of memory."),
+	).toBeVisible();
+
+	// Act
+	fireEvent.click(await screen.findByRole("button", { name: "Show details" }));
+
+	// Assert
+	const detail = within(
+		await screen.findByRole("dialog", { name: "Could not export iberia-base" }),
+	);
+	await userEvent.click(
+		detail.getByRole("button", { name: "Technical detail" }),
+	);
+	expect(detail.getByText(OVER_THE_LIMIT)).toBeInTheDocument();
+});
+
+test("a failure whose words are all the server said offers no details", async () => {
+	// Arrange
+	pollEveryTick();
+	serveIberiaWithBase();
+	arrangeExport(
+		QUEUED,
+		networkExport("e-1", {
+			status: "failed",
+			failure_reason: "unknown",
+			error: "the export failed unexpectedly; the server log holds the cause",
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+
+	// Act
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByText("The export failed. The server log says why."),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("button", { name: "Show details" }),
+	).not.toBeInTheDocument();
 });
 
 test("an export the server refuses says why", async () => {

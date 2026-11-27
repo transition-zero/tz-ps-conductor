@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from tz_ps_models.constraints import ConstraintProblem
+    from tz_ps_models.network_import import LocatedMessage
     from tz_ps_models.references import UnresolvedReference
     from tz_ps_models.run_method import MethodPrecondition
     from tz_ps_models.snapshot_weightings import WeightingProblem
@@ -114,6 +115,11 @@ class MalformedPreviewError(ModelsError): ...
 class SeriesLengthMismatchError(ModelsError): ...
 
 
+class StructuredTimestepsError(ModelsError):
+    """A time axis whose label is itself several labels, such as a pandas MultiIndex of
+    an investment period and a timestep."""
+
+
 class GroupOrderError(ModelsError): ...
 
 
@@ -173,6 +179,41 @@ class InvalidNetworkValuesError(ModelsError):
         tuple[tuple[UnresolvedReference | Inconsistency, ...]],
     ]:
         return (type(self), (self.problems,))
+
+
+class InvalidNetworkFileError(ModelsError):
+    """A file read, and its content was refused. Each problem carries its own ``type``
+    slug. A reader that locates no problem yet raises it with ``detail`` alone, and the
+    import then answers that text and an empty list."""
+
+    def __init__(self, problems: Iterable[LocatedMessage] = (), detail: str = "") -> None:
+        self.problems = tuple(problems)
+        self.detail = detail
+        super().__init__(detail or self._build_listing())
+
+    @property
+    def summary(self) -> str:
+        count = len(self.problems)
+        return f"the file holds {count} problem{'' if count == 1 else 's'}"
+
+    def _build_listing(self) -> str:
+        return f"{self.summary}: {build_located_listing(self.problems)}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidNetworkFileError], tuple[tuple[LocatedMessage, ...], str]]:
+        return (type(self), (self.problems, self.detail))
+
+
+def build_located_listing(problems: Iterable[LocatedMessage]) -> str:
+    """Each message after the place it is about."""
+    # Each message is a sentence of its own, so a colon holds the place apart from it.
+    return "; ".join(
+        f"{problem.location}: {problem.message}" if problem.location else problem.message
+        for problem in problems
+    )
 
 
 class InvalidConstraintsError(ModelsError):

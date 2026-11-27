@@ -9,6 +9,7 @@ import { readProblem } from "#/features/forms/problem";
 import type { ImportOutcome } from "#/features/product-tips/events";
 import { track } from "#/features/product-tips/track";
 import { settleJob } from "#/lib/settle-job";
+import { buildFailureView, type FailureView } from "./failure-detail";
 
 // The server's default `http_server.max_import_bytes`. The server counts the bytes
 // only as they arrive, so an over-size file would otherwise be sent in full first.
@@ -155,20 +156,14 @@ export function importFailureWords(imported: NetworkImport): string {
 	if (imported.status === "cancelled") {
 		return "The import was cancelled.";
 	}
+	// The server writes the words for a file the reader could not open, its remedy
+	// included, so the app adds none of its own.
+	if (imported.load_failure_reason != null) {
+		return imported.error ?? "The file could not be read as a network.";
+	}
 	switch (imported.failure_reason) {
 		case "network-file-unreadable":
-			switch (imported.load_failure_reason) {
-				case "unreadable_content":
-					return `The file is not a network ${imported.framework} can read.`;
-				case "load_failed":
-					return `${imported.framework} could not load the file as a network.`;
-				case "file_not_found":
-				case "permission_denied":
-				case "not_a_file":
-					return "The server lost the uploaded file before reading it. Try again.";
-				default:
-					return "The file reads, but holds a network that cannot be modelled here.";
-			}
+			return "The file reads, but holds a network that cannot be modelled here.";
 		case "network-exists":
 			return `A network named ${imported.name} was made while the import waited.`;
 		case "project-not-found":
@@ -180,4 +175,15 @@ export function importFailureWords(imported: NetworkImport): string {
 		default:
 			return "The import failed. The server log says why.";
 	}
+}
+
+export function buildImportFailureView(imported: NetworkImport): FailureView {
+	return buildFailureView({
+		title: `Could not import ${imported.file_name}`,
+		words: importFailureWords(imported),
+		problems: imported.problems,
+		warnings: imported.warnings,
+		droppedWarnings: imported.dropped_warnings,
+		error: imported.error,
+	});
 }
