@@ -52,6 +52,7 @@ import {
 	fileSizeWords,
 	findImportFormat,
 	isFinished,
+	refusesOtherFiles,
 	stemOf,
 } from "@/features/networks/utils";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
@@ -438,6 +439,7 @@ export function ImportNetworkPanel({
 			take(first);
 			return;
 		}
+		if (refusesOtherFiles(chosen)) return;
 		setProblem(undefined);
 		form.setFieldValue("file", null);
 		useImportQueue.getState().add(chosen);

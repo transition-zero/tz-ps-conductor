@@ -28,7 +28,7 @@ export type QueuedFile = {
 export type QueueJob = {
 	project: string;
 	format: string;
-	names: string[];
+	names: Map<File, string>;
 	queryClient: QueryClient;
 };
 
@@ -125,10 +125,10 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 				stopping: false,
 				closed: false,
 				ended: undefined,
-				rows: rows.map((row, i) => ({
+				rows: rows.map((row) => ({
 					file: row.file,
 					status: "waiting",
-					name: job.names[i],
+					name: job.names.get(row.file),
 				})),
 			}));
 			let sent = 0;

@@ -44,7 +44,7 @@ export function ImportQueue({
 	onFiles: (files: File[]) => void;
 	onDone: () => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { destination } = fields;
@@ -73,7 +73,9 @@ export function ImportQueue({
 	const done = rows.filter(
 		(row) => row.status === "sent" || row.status === "refused",
 	).length;
-	const sendingWords = t`Sending ${Math.min(done + 1, rows.length)} of ${rows.length}`;
+	const at = i18n.number(Math.min(done + 1, rows.length));
+	const total = i18n.number(rows.length);
+	const sendingWords = t`Sending ${at} of ${total}`;
 
 	const send = async () => {
 		setProblem(undefined);
@@ -89,7 +91,7 @@ export function ImportQueue({
 			void useImportQueue.getState().send({
 				project,
 				format: format.format,
-				names,
+				names: new Map(rows.map((row, i) => [row.file, names[i] ?? ""])),
 				queryClient,
 			});
 		} finally {

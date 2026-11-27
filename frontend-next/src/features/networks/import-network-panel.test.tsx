@@ -1751,3 +1751,20 @@ test("Cancel lets go of a list never sent, so a later file opens the form", asyn
 	);
 	expect(reopened.queryByText("a.nc")).toBeNull();
 });
+
+test("several files chosen with one that is not .nc are refused whole", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	fireEvent.change(fileInput(), {
+		target: { files: [ncFile("a.nc"), ncFile("notes.txt")] },
+	});
+
+	// Assert
+	expect(await screen.findByText("Couldn't import 2 files.")).toBeVisible();
+	expect(
+		screen.getByText("notes.txt isn't a .nc file. Drop only .nc files."),
+	).toBeVisible();
+	expect(dialog.queryByText("a.nc")).toBeNull();
+});

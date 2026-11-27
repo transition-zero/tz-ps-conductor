@@ -1,10 +1,10 @@
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import { useNewNetwork } from "@/features/networks/use-new-network";
+import { refusesOtherFiles } from "@/features/networks/utils";
 import type { FileDrop } from "@/features/shell/use-window-drop-handler";
 import { toast } from "@/ui/toast";
 
@@ -32,22 +32,7 @@ export function useNetworkFileDrop() {
 			});
 			return;
 		}
-		const other = files.find(
-			(file) => !file.name.toLowerCase().endsWith(".nc"),
-		);
-		if (files.length === 0) return;
-		if (other !== undefined) {
-			const name = other.name;
-			toast.add({
-				title: plural(files.length, {
-					one: "Couldn't import # file.",
-					other: "Couldn't import # files.",
-				}),
-				description: t`${name} isn't a .nc file. Drop only .nc files.`,
-				type: "error",
-			});
-			return;
-		}
+		if (files.length === 0 || refusesOtherFiles(files)) return;
 		if (useImportQueue.getState().sending) {
 			toast.add({
 				title: t`A network is already being created.`,

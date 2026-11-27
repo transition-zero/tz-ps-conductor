@@ -200,7 +200,7 @@ msgid "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to 
 msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 
 #. placeholder {0}: files.length
-#: src/features/networks/use-network-file-drop.ts
+#: src/features/networks/utils.ts
 msgid "{0, plural, one {Couldn't import # file.} other {Couldn't import # files.}}"
 msgstr "{0, plural, one {Couldn't import # file.} other {Couldn't import # files.}}"
 
@@ -1133,7 +1133,7 @@ msgstr "{name} is read-only"
 msgid "{name} is required"
 msgstr "{name} is required"
 
-#: src/features/networks/use-network-file-drop.ts
+#: src/features/networks/utils.ts
 msgid "{name} isn't a .nc file. Drop only .nc files."
 msgstr "{name} isn't a .nc file. Drop only .nc files."
 
@@ -5648,11 +5648,9 @@ msgstr "Selected"
 msgid "Send feedback"
 msgstr "Send feedback"
 
-#. placeholder {0}: Math.min(done + 1, rows.length)
-#. placeholder {1}: rows.length
 #: src/features/networks/import-queue.tsx
-msgid "Sending {0} of {1}"
-msgstr "Sending {0} of {1}"
+msgid "Sending {at} of {total}"
+msgstr "Sending {at} of {total}"
 
 #: src/features/networks/import-queue.tsx
 msgid "Sent"

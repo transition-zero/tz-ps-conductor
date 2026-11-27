@@ -18,6 +18,7 @@ import type { QueuedFile } from "@/features/networks/use-import-queue";
 import { pageNumber, searchText } from "@/features/projects/utils";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { toast } from "@/ui/toast";
 
 export function networkOverviewQueryOptions(
 	project: string,
@@ -611,4 +612,20 @@ export function queueNames(rows: QueuedFile[], held: readonly string[]) {
 		names.push(row.name ?? freeName(stemOf(row.file), taken));
 	}
 	return names;
+}
+
+/** Toasts and returns true when any of `files` is not a `.nc`, so all are refused. */
+export function refusesOtherFiles(files: File[]) {
+	const other = files.find((file) => !file.name.toLowerCase().endsWith(".nc"));
+	if (other === undefined) return false;
+	const name = other.name;
+	toast.add({
+		title: plural(files.length, {
+			one: "Couldn't import # file.",
+			other: "Couldn't import # files.",
+		}),
+		description: t`${name} isn't a .nc file. Drop only .nc files.`,
+		type: "error",
+	});
+	return true;
 }
