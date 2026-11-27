@@ -881,6 +881,14 @@ const pageValues = (page: Page) => page.getByRole("grid", { name: "Values" });
 const pageCell = (page: Page, step: number, component: string) =>
 	cellOf(pageValues(page), String(step), `c:${component}`);
 
+// The chart takes keys only once it has drawn, which can come after it shows; it draws
+// its axis ticks in the same pass.
+async function drawnChart(page: Page, name: string) {
+	const chart = page.getByRole("img", { name });
+	await expect(chart.locator(".ts-chart__axes text").first()).toBeVisible();
+	return chart;
+}
+
 const highlightedHours = (page: Page) =>
 	pageValues(page).locator('[aria-current="time"]');
 
@@ -1057,18 +1065,13 @@ test("from the keyboard, the full page's readout highlights the hour, its time w
 	// Arrange
 	const { base } = await networkWithSeries(request);
 	await openSeriesPage(page, base, "&name=Z2 wind");
-	const chart = page.getByRole("img", { name: "p_max_pu of Z2 wind" });
+	const chart = await drawnChart(page, "p_max_pu of Z2 wind");
 	await page.getByRole("combobox", { name: "Attribute" }).focus();
 
 	// Act
 	await pressUntilFocused(page, "Tab", chart);
-	// The chart takes keys only once it has laid out, which can come after its focus.
-	await expect(async () => {
-		await page.keyboard.press("End");
-		await expect(highlightedHours(page)).toHaveText(["2030-01-01 23:00"], {
-			timeout: 1_000,
-		});
-	}).toPass({ timeout: 15_000 });
+	await page.keyboard.press("End");
+	await expect(highlightedHours(page)).toHaveText(["2030-01-01 23:00"]);
 	await setTimeWindow(page, 6, 11);
 	await expect(
 		page.getByText("6 of 24 timesteps · 1 Jan 06:00 to 1 Jan 11:00"),
