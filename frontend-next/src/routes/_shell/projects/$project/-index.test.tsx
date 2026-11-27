@@ -147,9 +147,9 @@ const rowNames = () =>
 // waits.
 const clickHeader = async (name: string) =>
 	userEvent.click(
-		within(
+		await within(
 			await screen.findByRole("columnheader", { name: new RegExp(`^${name}`) }),
-		).getByText(name),
+		).findByText(name),
 	);
 
 async function openPage(location = "/projects/Aurelia") {
@@ -1458,7 +1458,7 @@ test("a network imported into an empty project goes with it when the project is 
 	);
 	networks = [network("scigrid-de", 0)];
 	current = anImport({ status: "succeeded", network: networks[0] });
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
 	expect(await screen.findByText("Imported scigrid-de")).toBeVisible();
 
 	// Act

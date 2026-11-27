@@ -335,7 +335,8 @@ test.each([
 		await userEvent.keyboard(keys);
 
 		// Assert
-		expect(pill).toHaveTextContent(hint);
+		expect(pill).not.toHaveTextContent(hint);
+		expect(pill.parentElement).toHaveTextContent(hint);
 		expect(pill).toHaveAttribute("aria-keyshortcuts", shortcut);
 		expect(palette().getByRole("combobox", { name: "Search" })).toHaveFocus();
 	},

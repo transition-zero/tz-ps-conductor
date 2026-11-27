@@ -727,8 +727,13 @@ export function ComponentsPageCard({
 	// Whichever answered first is the one read again: rows read after another writer
 	// moved the network are newer than it.
 	const rowsNewer = behind && rows.dataUpdatedAt > network.dataUpdatedAt;
+	// Each pair of versions read again once: the network can move on while the rows'
+	// re-read is in flight, and the pair then differs again with `behind` still set.
+	const behindPair = behind
+		? JSON.stringify([rows.data?.version_id, networkVersion])
+		: undefined;
 	useEffect(() => {
-		if (!behind) return;
+		if (behindPair === undefined) return;
 		void queryClient.invalidateQueries({
 			queryKey: rowsNewer
 				? networkOverviewQueryOptions(project, name).queryKey
@@ -736,7 +741,7 @@ export function ComponentsPageCard({
 			// The current network alone: a read at a version stays that version's.
 			exact: rowsNewer,
 		});
-	}, [behind, rowsNewer, queryClient, project, name, type]);
+	}, [behindPair, rowsNewer, queryClient, project, name, type]);
 	const deleting = useDeleteComponents({
 		project,
 		name,
@@ -883,7 +888,11 @@ export function ComponentsPageCard({
 	if (
 		panel?.series !== undefined &&
 		liveSeriesRow !== undefined &&
-		tickId(liveSeriesRow) !== tickId(panel.series.row)
+		(tickId(liveSeriesRow) !== tickId(panel.series.row) ||
+			// A rename typed after opening, which a save then re-keys. A save clears the
+			// draft before its version lands, so a row no longer drafted keeps the name.
+			(liveSeriesRow.status === "updated" &&
+				liveSeriesRow.body.name !== panel.series.row.body.name))
 	)
 		setPanel({ ...panel, series: { ...panel.series, row: liveSeriesRow } });
 	const seriesRow = liveSeriesRow ?? openedRow;
@@ -953,7 +962,10 @@ export function ComponentsPageCard({
 			(panel.source !== undefined &&
 				tickId(next.source.row) === tickId(panel.source.row)));
 	const requestPanel = (next: PanelRequest | undefined) => {
-		if (samePanel(next)) return;
+		if (samePanel(next)) {
+			if (next?.series !== undefined) seriesCard.current?.focus();
+			return;
+		}
 		if (panel !== undefined && panelUnsaved.current) setAsking({ next });
 		else showPanel(next);
 	};
@@ -969,6 +981,15 @@ export function ComponentsPageCard({
 			grid.current?.isShown(from.row.key) === true
 		)
 			setAddedFocus({ rowId: from.row.key, colId: from.field.name });
+	};
+	const retryRead = () => {
+		if (network.isError) void network.refetch();
+		// The series' version may have gone, and the rows read the current one.
+		if (rows.isError || networkStuck || seriesIndex.isError) {
+			void rows.refetch();
+		}
+		if (description.isError) void description.refetch();
+		if (seriesIndex.isError) void seriesIndex.refetch();
 	};
 	const seriesField = panel?.series?.field;
 	// A save that wrote nothing, or whose new version cannot be read, ends the wait.
@@ -1223,15 +1244,7 @@ export function ComponentsPageCard({
 					<ReadFailed
 						title={t`${label} could not be read`}
 						error={error}
-						onRetry={() => {
-							if (network.isError) void network.refetch();
-							// The series' version may have gone, and the rows read the current one.
-							if (rows.isError || networkStuck || seriesIndex.isError) {
-								void rows.refetch();
-							}
-							if (description.isError) void description.refetch();
-							if (seriesIndex.isError) void seriesIndex.refetch();
-						}}
+						onRetry={retryRead}
 						className="items-center p-10 text-center"
 					/>
 				) : !loaded ? (
@@ -1414,6 +1427,8 @@ export function ComponentsPageCard({
 							}
 							onAxisRetry={() => void atRows.refetch()}
 							landing={landing !== undefined}
+							pageError={error ?? undefined}
+							onPageRetry={retryRead}
 							runId={
 								statisticSource !== undefined
 									? statisticSource.results_run_id

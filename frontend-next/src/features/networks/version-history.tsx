@@ -311,17 +311,20 @@ export function VersionHistoryRow({
 							accentBottom: mode.accentBottom,
 						})}
 			/>
+			{/* The {" "} between parts draw nothing in a flex box, but without them the
+			    accessibility audit reads "v1" and the title as one word, which the
+			    button's aria-label then fails to contain. */}
 			<span className="min-w-8.5 shrink-0 text-xs text-muted-foreground tabular-nums">
 				{number}
-			</span>
+			</span>{" "}
 			<span className="flex min-w-0 flex-1 flex-col">
 				<span className="truncate text-sm text-foreground">
 					{version.title}
-				</span>
+				</span>{" "}
 				{note !== undefined && (
 					<span className="truncate text-xs text-muted-foreground">{note}</span>
 				)}
-			</span>
+			</span>{" "}
 			{"link" in mode && mode.action !== undefined && (
 				<span aria-hidden className={CHANGES_SLOT} />
 			)}

@@ -97,6 +97,10 @@ export interface SeriesPanelProps {
 	onAxisRetry?: () => void;
 	// While a save lands, until the version it wrote is read.
 	landing?: boolean;
+	// Why the page's own read failed; the panel shows it rather than values the page no
+	// longer stands behind.
+	pageError?: unknown;
+	onPageRetry?: () => void;
 	// The solve that wrote an output; undefined while it is read, null when unknown.
 	runId?: string | null;
 	headingId: string;
@@ -118,7 +122,6 @@ function hourly(labels: readonly string[]) {
 const asNumber = (value: ExtendedFloat | undefined) =>
 	value === undefined ? Number.NaN : Number(value);
 
-/** One series in the Components tab's side panel: its statistics, chart and values. */
 export function SeriesPanel({
 	project,
 	network,
@@ -132,6 +135,8 @@ export function SeriesPanel({
 	axisError,
 	onAxisRetry,
 	landing = false,
+	pageError,
+	onPageRetry,
 	runId,
 	headingId,
 	onClose,
@@ -288,11 +293,13 @@ export function SeriesPanel({
 
 	const failure = landing
 		? undefined
-		: read.isError
-			? { error: read.error, retry: () => void read.refetch() }
-			: savedSteps === undefined && axisError !== undefined
-				? { error: axisError, retry: () => onAxisRetry?.() }
-				: undefined;
+		: pageError !== undefined
+			? { error: pageError, retry: () => onPageRetry?.() }
+			: read.isError
+				? { error: read.error, retry: () => void read.refetch() }
+				: savedSteps === undefined && axisError !== undefined
+					? { error: axisError, retry: () => onAxisRetry?.() }
+					: undefined;
 	const loading =
 		landing ||
 		shown === undefined ||
