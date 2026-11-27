@@ -103,6 +103,11 @@ export interface ChartProps extends PanelProps {
 	 */
 	timeWindowControl?: boolean;
 	/**
+	 * True gives an entry at zero a readout row of its own, for a chart of a few named
+	 * lines; otherwise it is counted in "N more at 0".
+	 */
+	zeroRows?: boolean;
+	/**
 	 * Splits the chart into one panel per facet group, all on the chart's positions,
 	 * each filling its grid cell and `height` tall (180 by default). `entries` is then
 	 * only the legend's, `silhouette` should be the total across panels, `width` and
