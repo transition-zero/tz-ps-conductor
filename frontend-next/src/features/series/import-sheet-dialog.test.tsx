@@ -1669,6 +1669,50 @@ test("the page moving to another attribute while the guard asks leaves the impor
 	});
 });
 
+test("the page moving to another component type closes the import, so its columns are not written there", async () => {
+	// Arrange
+	const names = ["G1", "G2", "G3", "G4"];
+	arrange({
+		fields: { generators: FIELDS, loads: FIELDS },
+		rows: { generators: names.map(generator), loads: names.map(generator) },
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
+	});
+	const patches = capturePatches();
+	const user = userEvent.setup({ applyAccept: false });
+	// Loads is read first, so the page has its rows when Back returns to it.
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/loads/series?attribute=p_max_pu`,
+	});
+	await screen.findByRole("grid", { name: "Values" });
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components/$type/series",
+			params: { project: "gb", name: "zonal", type: "generators" },
+			search: { attribute: "p_max_pu" },
+		}),
+	);
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Import a sheet" }),
+		).toBeEnabled(),
+	);
+	await user.click(screen.getByRole("button", { name: "Import a sheet" }));
+	await user.upload(chooser(), SHEET);
+	await screen.findByRole("list", { name: "Columns" });
+
+	// Act
+	await act(() => router.history.back());
+	await waitFor(() =>
+		expect(router.state.location.pathname).toContain("/loads/"),
+	);
+	await act(async () => {});
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+	expect(patches).toEqual([]);
+});
+
 test("an import refused as stale after its Discard says the edits were discarded, and offers Reload", async () => {
 	// Arrange
 	const patches = capturePatches(() =>

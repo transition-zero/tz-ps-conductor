@@ -373,6 +373,13 @@ export function SeriesPage({
 		go({ ...kept, ...change }, replace);
 	};
 	const [importing, setImporting] = useState(false);
+	// The page stays mounted across types, and an import's columns are matched to one
+	// type's components: another type closes it before it renders there.
+	const [importType, setImportType] = useState(type);
+	if (importType !== type) {
+		setImportType(type);
+		setImporting(false);
+	}
 	// The axis stays only while the network is read again at a new version, so an open
 	// import keeps its fit until it is matched again; an empty axis read turns Import off.
 	const [importSteps, setImportSteps] = useState(timesteps);
