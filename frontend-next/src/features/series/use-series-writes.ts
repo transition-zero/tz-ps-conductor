@@ -2,17 +2,15 @@ import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo } from "react";
 import {
 	axisFingerprint,
-	extendedFloat,
 	type SeriesAddress,
 	type SeriesCells,
-	seriesAt,
 } from "@/features/drafts/series-draft";
 import { readDraftRecord, updateSeries } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import {
-	withCells,
-	withoutCells,
-	withValues,
+	type Unless,
+	withRevert,
+	withWrite,
 } from "@/features/series/cell-edits";
 
 export interface SeriesWrites {
@@ -23,7 +21,7 @@ export interface SeriesWrites {
 	// draft's whole series, else `under` (the saved or static value, as text).
 	write: (
 		cells: Readonly<SeriesCells>,
-		unless?: Readonly<Record<string, { text: string; under: string }>>,
+		unless?: Readonly<Record<string, Unless>>,
 	) => { changed: boolean; landed: Promise<boolean> };
 	// Takes out the typed cells at `indices`, and sets `saved` (each step's saved
 	// value) wherever the draft's whole series covers the step with another value, as
@@ -83,29 +81,7 @@ export function useSeriesWrites({
 							baseVersion,
 							at,
 							(part, there) => {
-								const held = seriesAt(part.changes, there);
-								const whole = seriesAt(part.values, there);
-								const shows = (index: string, under: string) => {
-									const step = Number(index);
-									return (
-										held?.[index] ??
-										(whole !== undefined && step < whole.length
-											? String(extendedFloat(whole[step] ?? Number.NaN))
-											: under)
-									);
-								};
-								const since = Object.entries(unless).flatMap(
-									([index, { text, under }]) =>
-										shows(index, under) === text
-											? []
-											: [[index, text] as const],
-								);
-								const next = withCells(
-									part,
-									there,
-									{ ...cells, ...Object.fromEntries(since) },
-									axis,
-								);
+								const next = withWrite(part, there, cells, unless, axis);
 								applied = next !== part;
 								return next;
 							},
@@ -127,13 +103,7 @@ export function useSeriesWrites({
 							network,
 							baseVersion,
 							at,
-							(part, there) =>
-								withValues(
-									withoutCells(part, there, indices, axis),
-									there,
-									saved,
-									axis,
-								),
+							(part, there) => withRevert(part, there, indices, saved, axis),
 							undefined,
 							{ createId, conditional: true },
 						),

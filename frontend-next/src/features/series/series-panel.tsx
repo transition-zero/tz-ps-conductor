@@ -20,18 +20,14 @@ import { PanelHeader } from "@/features/component-panel/panel-header";
 import { useTypeName } from "@/features/component-panel/use-type-name";
 import { SetCellsDialog } from "@/features/components/set-cells-dialog";
 import type { DraftRow } from "@/features/drafts/draft";
-import {
-	extendedFloat,
-	readValue,
-	type SeriesCells,
-} from "@/features/drafts/series-draft";
+import { readValue, type SeriesCells } from "@/features/drafts/series-draft";
 import { createIdOf } from "@/features/drafts/store";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { invalidCells } from "@/features/drafts/utils";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { shortId } from "@/features/runs/utils";
-import { cellText } from "@/features/series/cell-edits";
+import { cellText, reverts as revertsStep } from "@/features/series/cell-edits";
 import { SeriesChart } from "@/features/series/series-chart";
 import {
 	type BadCell,
@@ -575,17 +571,7 @@ export function SeriesPanelValues({
 				),
 		};
 		function reverts(id: string): boolean {
-			const index = Number(id);
-			const savedValue = saved?.[index];
-			const under =
-				replacement === undefined || index >= replacement.length
-					? savedValue
-					: extendedFloat(replacement[index] ?? Number.NaN);
-			return (
-				Object.hasOwn(cells, id) ||
-				(savedValue !== undefined &&
-					!Object.is(Number(under), Number(savedValue)))
-			);
+			return revertsStep(Number(id), cells, saved, replacement);
 		}
 	}, [writes, field.name, rows, cells, replacement, saved, fallback]);
 	const columns = useMemo(

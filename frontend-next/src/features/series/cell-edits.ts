@@ -4,6 +4,7 @@ import {
 	addressed,
 	byComponent,
 	changedSeries,
+	extendedFloat,
 	matchAxis,
 	readValue,
 	type SeriesAddress,
@@ -98,22 +99,27 @@ export function withoutCells(
 }
 
 /**
- * The draft with `values` (timestep index -> value) set in the whole series it puts at
- * `at`, where that series covers the step with another value.
+ * The draft with the series at `at` held whole. A whole series in `values` starts or
+ * replaces it, as Add series does; a map of timestep index to value sets those steps in
+ * the series the draft already holds whole.
  */
 export function withValues(
 	part: SeriesDraft,
 	at: SeriesAddress,
-	values: Readonly<Record<string, ExtendedFloat>>,
+	values: Float64Array | Readonly<Record<string, ExtendedFloat>>,
 	axis: AxisFingerprint,
 ): SeriesDraft {
+	if (otherAxis(part, axis)) return part;
+	if (values instanceof Float64Array)
+		return {
+			...part,
+			...(part.baseAxis === undefined &&
+				changedSeries(part).length === 0 && { baseAxis: axis }),
+			values: withSeries<Float64Array>(part.values ?? {}, at, values),
+		};
 	const held = seriesAt(part.values, at);
-	if (
-		otherAxis(part, axis) ||
-		held === undefined ||
-		Object.keys(values).length === 0
-	)
-		return part;
+	if (held === undefined) return part;
+	// Only a step the series covers with another value.
 	const changed = Object.entries(values).filter(
 		([index, value]) =>
 			Number(index) < held.length &&
@@ -128,4 +134,78 @@ export function withValues(
 		...part,
 		values: withSeries<Float64Array>(part.values ?? {}, at, next),
 	};
+}
+
+// A write that changed nothing as the edit began: written wherever the step shows
+// another value by the time the write lands.
+export interface Unless {
+	text: string;
+	// The saved or static value under the step, as text.
+	under: string;
+}
+
+/**
+ * The draft with `cells` written into the series at `at`, and each of `unless` wherever
+ * the step shows another value than its text: its typed cell, else the draft's whole
+ * series, else its `under`.
+ */
+export function withWrite(
+	part: SeriesDraft,
+	at: SeriesAddress,
+	cells: Readonly<SeriesCells>,
+	unless: Readonly<Record<string, Unless>>,
+	axis: AxisFingerprint,
+): SeriesDraft {
+	const held = seriesAt(part.changes, at);
+	const whole = seriesAt(part.values, at);
+	const shows = (index: string, under: string) => {
+		const step = Number(index);
+		return (
+			held?.[index] ??
+			(whole !== undefined && step < whole.length
+				? String(extendedFloat(whole[step] ?? Number.NaN))
+				: under)
+		);
+	};
+	const since = Object.entries(unless).flatMap(([index, { text, under }]) =>
+		shows(index, under) === text ? [] : [[index, text] as const],
+	);
+	return withCells(part, at, { ...cells, ...Object.fromEntries(since) }, axis);
+}
+
+/**
+ * The draft with the typed cells at `indices` taken out of the series at `at`, and
+ * `saved` (each step's saved value) set wherever the draft's whole series covers the
+ * step with another value.
+ */
+export function withRevert(
+	part: SeriesDraft,
+	at: SeriesAddress,
+	indices: readonly string[],
+	saved: Readonly<Record<string, ExtendedFloat>>,
+	axis: AxisFingerprint,
+): SeriesDraft {
+	return withValues(withoutCells(part, at, indices, axis), at, saved, axis);
+}
+
+/**
+ * Whether Revert changes the step at `index`: a typed cell there, or a saved value the
+ * draft's whole series covers with another. A series only the draft holds has no saved
+ * value, so only its typed cells revert.
+ */
+export function reverts(
+	index: number,
+	cells: Readonly<SeriesCells> | undefined,
+	saved: readonly ExtendedFloat[] | undefined,
+	replacement: ArrayLike<number> | undefined,
+): boolean {
+	const savedValue = saved?.[index];
+	const under =
+		replacement === undefined || index >= replacement.length
+			? savedValue
+			: extendedFloat(replacement[index] ?? Number.NaN);
+	return (
+		(cells !== undefined && Object.hasOwn(cells, String(index))) ||
+		(savedValue !== undefined && !Object.is(Number(under), Number(savedValue)))
+	);
 }
