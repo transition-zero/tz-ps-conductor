@@ -2211,6 +2211,14 @@ msgstr "Changed length"
 msgid "Changes"
 msgstr "Changes"
 
+#: src/features/series/series-panel.tsx
+msgid "Changes are off: the draft deletes this component."
+msgstr "Changes are off: the draft deletes this component."
+
+#: src/features/series/series-panel.tsx
+msgid "Changes are off: the draft rests on another version or time axis. Save or discard the draft first."
+msgstr "Changes are off: the draft rests on another version or time axis. Save or discard the draft first."
+
 #: src/features/networks/version-history.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Changes in v{number}, {title}"
@@ -4383,14 +4391,6 @@ msgstr "Load {attribute} for {component}"
 #: src/features/series/series-panel.tsx
 msgid "Load CSV"
 msgstr "Load CSV"
-
-#: src/features/series/series-panel.tsx
-msgid "Load CSV and Remove are off: the draft deletes this component."
-msgstr "Load CSV and Remove are off: the draft deletes this component."
-
-#: src/features/series/series-panel.tsx
-msgid "Load CSV and Remove are off: the draft rests on another version or time axis. Save or discard the draft first."
-msgstr "Load CSV and Remove are off: the draft rests on another version or time axis. Save or discard the draft first."
 
 #: src/features/series/load-series-dialog.tsx
 msgid "Load into draft"

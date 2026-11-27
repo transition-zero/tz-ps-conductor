@@ -401,8 +401,8 @@ export function SeriesPanel({
 						unavailable={
 							!readOnly && !writable
 								? kept
-									? t`Load CSV and Remove are off: the draft rests on another version or time axis. Save or discard the draft first.`
-									: t`Load CSV and Remove are off: the draft deletes this component.`
+									? t`Changes are off: the draft rests on another version or time axis. Save or discard the draft first.`
+									: t`Changes are off: the draft deletes this component.`
 								: undefined
 						}
 					/>

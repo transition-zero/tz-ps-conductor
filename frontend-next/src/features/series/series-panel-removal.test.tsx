@@ -512,7 +512,7 @@ test("Remove is off for a draft on another time axis", async () => {
 	expect(panel.getByRole("button", { name: "Remove" })).toBeDisabled();
 	expect(
 		panel.getByText(
-			/^Load CSV and Remove are off: the draft rests on another version or time axis/,
+			"Changes are off: the draft rests on another version or time axis. Save or discard the draft first.",
 		),
 	).toBeVisible();
 });
