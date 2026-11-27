@@ -27,6 +27,8 @@ import {
 import { isClientError, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 
+const RUNS_PER_PAGE = 200;
+
 export function isInFlight(
 	run: Run | undefined,
 ): run is Run & { status: "queued" | "running" } {
@@ -114,6 +116,30 @@ export const recentRunsQueryOptions = (project: string, network: string) => {
 			return page;
 		},
 		refetchInterval: runsRefetchInterval,
+	});
+};
+
+/**
+ * The newest runs on any network, for the activity tray. `GET /runs` has no status
+ * filter, so a run in flight beyond these is not seen.
+ */
+export const activityRunsQueryOptions = () => {
+	const params = { limit: RUNS_PER_PAGE };
+	return queryOptions({
+		queryKey: getListRunsQueryKey(params),
+		queryFn: async ({ client, queryKey, signal }) => {
+			const was = client.getQueryData<RunPage>(queryKey)?.items;
+			const page = await listRuns(params, { signal });
+			if (hasSettled(was, page.items)) void refreshAfterRun(client);
+			return page;
+		},
+		staleTime: 0,
+		// A read that failed is tried again, so the tray can say when it cannot check.
+		refetchInterval: ({ state }) =>
+			!isClientError(state.error) &&
+			(state.error !== null || state.data?.items.some(isInFlight) === true)
+				? RUN_POLL_MS
+				: false,
 	});
 };
 
@@ -435,8 +461,6 @@ export function fullObjective(value: ExtendedFloat, i18n: I18n): string {
 		? nonFinite(value, i18n)
 		: fullNumber(value, i18n);
 }
-
-const RUNS_PER_PAGE = 200;
 
 const ALL_RUNS = "all";
 

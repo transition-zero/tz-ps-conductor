@@ -861,7 +861,7 @@ msgstr "{entryName}.{field} now names {on}'s {retargeted}."
 msgid "{entryName}.{field} was {theirs} in {on}; yours wins."
 msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
 
-#: src/features/networks/import-tray.tsx
+#: src/features/shell/activity-tray.tsx
 msgid "{failedCount} failed"
 msgstr "{failedCount} failed"
 
@@ -1325,7 +1325,7 @@ msgstr "{rest} or {last}"
 msgid "{rows, plural, one {# row} other {# rows}}"
 msgstr "{rows, plural, one {# row} other {# rows}}"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/shell/activity-tray.tsx
 msgid "{runningCount} running"
 msgstr "{runningCount} running"
 
@@ -1430,6 +1430,10 @@ msgstr "{title} was put back at position {at} of {total}."
 #: src/components/chart/chart.tsx
 msgid "{title}: {facetTitle}"
 msgstr "{title}: {facetTitle}"
+
+#: src/features/runs/run-tray-row.tsx
+msgid "{title}. {meaning}"
+msgstr "{title}. {meaning}"
 
 #: src/features/drafts/move-on-rename.ts
 msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
@@ -1579,6 +1583,10 @@ msgstr "29 Feb {year} takes the file's 28 February values."
 msgid "29 Feb {year} takes the source network's 28 February values."
 msgstr "29 Feb {year} takes the source network's 28 February values."
 
+#: src/features/shell/activity-tray.tsx
+msgid "99+"
+msgstr "99+"
+
 #: src/features/components/utils.ts
 msgid "A component cannot be named {name}."
 msgstr "A component cannot be named {name}."
@@ -1686,6 +1694,15 @@ msgstr "Actions for {0}"
 #: src/features/networks/network-menu.tsx
 msgid "Actions for {name}"
 msgstr "Actions for {name}"
+
+#: src/features/shell/activity-tray.tsx
+msgid "Activity"
+msgstr "Activity"
+
+#. placeholder {0}: counts.join(", ")
+#: src/features/shell/activity-tray.tsx
+msgid "Activity: {0}"
+msgstr "Activity: {0}"
 
 #: src/features/components/add-menu.tsx
 msgid "Add {one}"
@@ -2058,7 +2075,11 @@ msgstr "Buses"
 msgid "Calculated"
 msgstr "Calculated"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/shell/activity-tray.tsx
+msgid "Can't check on solves. Trying again."
+msgstr "Can't check on solves. Trying again."
+
+#: src/features/networks/import-tray-row.tsx
 msgid "Can't check on this import. Trying again."
 msgstr "Can't check on this import. Trying again."
 
@@ -2076,7 +2097,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/edit-weightings-dialog.tsx
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
@@ -2098,7 +2119,7 @@ msgstr "Cancel import"
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 #: src/features/runs/use-run-status-labels.ts
 #: src/features/solve/run-timeline.tsx
 msgid "Cancelled"
@@ -2226,7 +2247,7 @@ msgstr "Clear"
 msgid "Clear filter"
 msgstr "Clear filter"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/shell/activity-tray.tsx
 msgid "Clear finished"
 msgstr "Clear finished"
 
@@ -2512,7 +2533,7 @@ msgid "Costs"
 msgstr "Costs"
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Could not cancel the import. Try again."
 msgstr "Could not cancel the import. Try again."
 
@@ -2715,7 +2736,7 @@ msgid "Couldn't import {0}."
 msgstr "Couldn't import {0}."
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 #: src/features/networks/use-import-failure-action.ts
 msgid "Couldn't import {name}"
 msgstr "Couldn't import {name}"
@@ -2752,6 +2773,10 @@ msgstr "Couldn't read what refers to {label}."
 #: src/features/components/use-type-edit-scope.ts
 msgid "Couldn't rename {from}."
 msgstr "Couldn't rename {from}."
+
+#: src/features/runs/run-tray-row.tsx
+msgid "Couldn't solve {name}"
+msgstr "Couldn't solve {name}"
 
 #: src/features/networks/blank-network-panel.tsx
 msgid "Create network"
@@ -3070,8 +3095,9 @@ msgstr "Discard your input?"
 msgid "Dislike"
 msgstr "Dislike"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 #: src/features/networks/imported-tile.tsx
+#: src/features/runs/run-tray-row.tsx
 msgid "Dismiss"
 msgstr "Dismiss"
 
@@ -3880,7 +3906,7 @@ msgid "Imported {fileName}"
 msgstr "Imported {fileName}"
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Imported {name}"
 msgstr "Imported {name}"
 
@@ -3893,26 +3919,25 @@ msgstr "Imported {name}, {count, plural, one {# value left out} other {# values 
 msgid "Importing {name}"
 msgstr "Importing {name}"
 
-#: src/features/networks/import-tray.tsx
-msgid "Importing {runningCount}"
-msgstr "Importing {runningCount}"
+#: src/features/shell/activity-tray.tsx
+msgid "Imports and solves carry on if you close this window. Finished ones clear after 24 hours."
+msgstr "Imports and solves carry on if you close this window. Finished ones clear after 24 hours."
 
-#: src/features/networks/import-tray.tsx
-msgid "Imports"
-msgstr "Imports"
+#: src/features/shell/activity-tray.tsx
+msgid "Imports and solves show here while they run, whichever network you are in."
+msgstr "Imports and solves show here while they run, whichever network you are in."
 
-#: src/features/networks/import-tray.tsx
-msgid "Imports started in this browser. They carry on if you close the tab and show again when you come back."
-msgstr "Imports started in this browser. They carry on if you close the tab and show again when you come back."
-
-#. placeholder {0}: counts.join(", ")
-#: src/features/networks/import-tray.tsx
-msgid "Imports: {0}"
-msgstr "Imports: {0}"
+#: src/features/runs/run-tray-row.tsx
+msgid "in {project}"
+msgstr "in {project}"
 
 #: src/features/palette/command-palette.tsx
 msgid "In {project}"
 msgstr "In {project}"
+
+#: src/features/runs/run-tray-row.tsx
+msgid "in {project} · {when}"
+msgstr "in {project} · {when}"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "In progress"
@@ -3954,7 +3979,7 @@ msgstr "Installed energy capacity"
 msgid "Interior point (ipm)"
 msgstr "Interior point (ipm)"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "into {project}"
 msgstr "into {project}"
 
@@ -4083,15 +4108,15 @@ msgstr "Largest {shown} of {total} by {by}"
 msgid "Largest error where converged: {error} MW"
 msgstr "Largest error where converged: {error} MW"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Last seen reading the file, {ago}"
 msgstr "Last seen reading the file, {ago}"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Last seen saving components, {ago}"
 msgstr "Last seen saving components, {ago}"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Last seen waiting, {ago}"
 msgstr "Last seen waiting, {ago}"
 
@@ -4958,6 +4983,10 @@ msgstr "Nothing changed."
 msgid "Nothing is left to save."
 msgstr "Nothing is left to save."
 
+#: src/features/shell/activity-tray.tsx
+msgid "Nothing running"
+msgstr "Nothing running"
+
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/chart-data.tsx
 msgid "Nothing to chart"
@@ -5038,7 +5067,7 @@ msgid "Only {onlyCount} {lower}"
 msgstr "Only {onlyCount} {lower}"
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/runs/use-open-solve-action.ts
@@ -5215,6 +5244,10 @@ msgstr "Page not found"
 #: src/ui/pagination.tsx
 msgid "Pagination"
 msgstr "Pagination"
+
+#: src/features/runs/run-tray-row.tsx
+msgid "partly converged"
+msgstr "partly converged"
 
 #: src/components/data-grid/range-menu.tsx
 msgid "Paste"
@@ -5423,7 +5456,7 @@ msgid "Reading the {kinds} names…"
 msgstr "Reading the {kinds} names…"
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Reading the file"
 msgstr "Reading the file"
 
@@ -5843,7 +5876,7 @@ msgid "Saves a new version. The network will need to be run again."
 msgstr "Saves a new version. The network will need to be run again."
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Saving components"
 msgstr "Saving components"
 
@@ -6275,6 +6308,10 @@ msgstr "Solved"
 msgid "Solved {0}"
 msgstr "Solved {0}"
 
+#: src/features/runs/run-tray-row.tsx
+msgid "Solved {name}"
+msgstr "Solved {name}"
+
 #: src/features/solve/solve-page.tsx
 msgid "Solver"
 msgstr "Solver"
@@ -6306,6 +6343,10 @@ msgstr "Solver not provisioned"
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Solves v{solving}."
 msgstr "Solves v{solving}."
+
+#: src/features/runs/run-tray-row.tsx
+msgid "Solving {name}"
+msgstr "Solving {name}"
 
 #: src/features/runs/solve-form.tsx
 msgid "Solving…"
@@ -6390,7 +6431,7 @@ msgstr "Statistics"
 msgid "Step"
 msgstr "Step"
 
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Stop following"
 msgstr "Stop following"
 
@@ -7097,6 +7138,10 @@ msgstr "Toggle attribution"
 msgid "Too much data"
 msgstr "Too much data"
 
+#: src/features/runs/run-tray-row.tsx
+msgid "Took {took} · {when}"
+msgstr "Took {took} · {when}"
+
 #: src/features/visualisation/chart-card.tsx
 msgid "Top {top} of {total} {noun}, by {by}"
 msgstr "Top {top} of {total} {noun}, by {by}"
@@ -7407,6 +7452,7 @@ msgid "Versions"
 msgstr "Versions"
 
 #: src/features/projects/projects-page.tsx
+#: src/features/runs/run-tray-row.tsx
 msgid "View"
 msgstr "View"
 
@@ -7446,7 +7492,7 @@ msgid "Wait for the table to load, then drop the file again."
 msgstr "Wait for the table to load, then drop the file again."
 
 #: src/features/networks/import-network-panel.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/import-tray-row.tsx
 msgid "Waiting"
 msgstr "Waiting"
 
@@ -7543,6 +7589,7 @@ msgid "Withdrawal"
 msgstr "Withdrawal"
 
 #: src/features/home/recent-runs.tsx
+#: src/features/runs/run-tray-row.tsx
 msgid "Workflow run"
 msgstr "Workflow run"
 

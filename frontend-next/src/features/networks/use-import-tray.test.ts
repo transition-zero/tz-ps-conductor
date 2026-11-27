@@ -65,9 +65,9 @@ test("Clear finished keeps what is running and what failed", () => {
 	]);
 });
 
-test("a finished import older than a week is dropped on load, and a running one is kept", () => {
+test("a finished import older than a day is dropped on load, and a running one is kept", () => {
 	// Arrange
-	const old = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+	const old = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
 	localStorage.setItem(
 		"conductor.imports",
 		JSON.stringify([
@@ -137,19 +137,6 @@ test("storage that refuses writes keeps the list in memory", () => {
 	]);
 });
 
-test("the popover closes once its last entry goes, so the next import does not open it", () => {
-	// Arrange
-	const tray = useImportTray.getState();
-	tray.track(anImport());
-	tray.setOpen(true);
-
-	// Act
-	tray.forget("imp-1");
-
-	// Assert
-	expect(useImportTray.getState().open).toBe(false);
-});
-
 test("a change starts from the list another tab stored, not this tab's copy", () => {
 	// Arrange
 	useImportTray.getState().track(anImport({ id: "mine" }));
@@ -204,18 +191,6 @@ test("storage that refuses a write keeps later changes in memory, not the stored
 		"new",
 		"stored",
 	]);
-});
-
-test("Show on an empty list does not leave the popover to open on the next import", () => {
-	// Arrange
-	const tray = useImportTray.getState();
-
-	// Act
-	tray.setOpen(true);
-	tray.track(anImport());
-
-	// Assert
-	expect(useImportTray.getState().open).toBe(false);
 });
 
 test("a late running answer does not take back an end another tab stored", () => {
