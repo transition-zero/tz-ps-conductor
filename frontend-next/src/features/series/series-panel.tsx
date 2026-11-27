@@ -33,7 +33,7 @@ import {
 	readValue,
 	type SeriesCells,
 } from "@/features/drafts/series-draft";
-import { createIdOf } from "@/features/drafts/store";
+import { createBindingOf, createIdOf } from "@/features/drafts/store";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { invalidCells } from "@/features/drafts/utils";
@@ -196,22 +196,23 @@ export function SeriesPanel({
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
 
 	const createId = createIdOf(record, description.url_token, component);
+	const binding = createBindingOf(record, description.url_token, component);
 	// The create the component had when the dialog opened: a load is bound to it, and the
 	// dialog goes when another tab replaces it.
 	const [loadBound, setLoadBound] = useState<{
-		createId: string | undefined;
+		createId: string | null | undefined;
 	}>();
-	if (loadBound !== undefined && (!writable || loadBound.createId !== createId))
+	if (loadBound !== undefined && (!writable || loadBound.createId !== binding))
 		setLoadBound(undefined);
 	const [copyBound, setCopyBound] = useState<{
-		createId: string | undefined;
+		createId: string | null | undefined;
 	}>();
-	if (copyBound !== undefined && (!writable || copyBound.createId !== createId))
+	if (copyBound !== undefined && (!writable || copyBound.createId !== binding))
 		setCopyBound(undefined);
 	// What the Remove confirmation was opened on: it goes, with a note, when the draft stops
 	// being what it showed.
 	const [removeBound, setRemoveBound] = useState<{
-		createId: string | undefined;
+		createId: string | null | undefined;
 	}>();
 	const [dropped, setDropped] = useState<File>();
 	const name = row.body.name;
@@ -259,18 +260,18 @@ export function SeriesPanel({
 							return;
 						}
 						setDropped(only);
-						setLoadBound({ createId });
+						setLoadBound({ createId: binding });
 					},
 				},
 	);
 	const openLoad = () => {
 		setDropped(undefined);
-		setLoadBound({ createId });
+		setLoadBound({ createId: binding });
 	};
 	useEffect(() => {
 		if (
 			removeBound !== undefined &&
-			(!writable || removeBound.createId !== createId)
+			(!writable || removeBound.createId !== binding)
 		) {
 			setRemoveBound(undefined);
 			toast.add({
@@ -278,7 +279,7 @@ export function SeriesPanel({
 				type: "warning",
 			});
 		}
-	}, [removeBound, writable, createId, t]);
+	}, [removeBound, writable, binding, t]);
 	const writes = useSeriesWrites({
 		project,
 		network,
@@ -405,8 +406,10 @@ export function SeriesPanel({
 						readOnly={readOnly}
 						earlier={earlier}
 						onLoad={openLoad}
-						onCopy={() => setCopyBound({ createId })}
-						onRemove={readOnly ? undefined : () => setRemoveBound({ createId })}
+						onCopy={() => setCopyBound({ createId: binding })}
+						onRemove={
+							readOnly ? undefined : () => setRemoveBound({ createId: binding })
+						}
 						unavailable={
 							!readOnly && !writable
 								? kept
@@ -420,12 +423,14 @@ export function SeriesPanel({
 			{writable && labels !== undefined && (
 				<LoadSeriesDialog
 					open={loadBound !== undefined}
-					onOpenChange={(open) => setLoadBound(open ? { createId } : undefined)}
+					onOpenChange={(open) =>
+						setLoadBound(open ? { createId: binding } : undefined)
+					}
 					project={project}
 					network={network}
 					version={version}
 					address={address}
-					createId={loadBound?.createId ?? null}
+					createId={loadBound === undefined ? null : loadBound.createId}
 					unit={field.unit}
 					timesteps={labels}
 					held={shown?.length}
@@ -436,7 +441,9 @@ export function SeriesPanel({
 			{writable && labels !== undefined && (
 				<CopySeriesDialog
 					open={copyBound !== undefined}
-					onOpenChange={(open) => setCopyBound(open ? { createId } : undefined)}
+					onOpenChange={(open) =>
+						setCopyBound(open ? { createId: binding } : undefined)
+					}
 					project={project}
 					network={network}
 					version={version}
@@ -444,14 +451,14 @@ export function SeriesPanel({
 					componentName={name}
 					unit={field.unit}
 					timesteps={labels}
-					createId={copyBound?.createId ?? null}
+					createId={copyBound === undefined ? null : copyBound.createId}
 				/>
 			)}
 			{!readOnly && (
 				<RemoveSeriesDialog
 					open={removeBound !== undefined}
 					onOpenChange={(open) =>
-						setRemoveBound(open ? { createId } : undefined)
+						setRemoveBound(open ? { createId: binding } : undefined)
 					}
 					attribute={field.name}
 					component={name}
@@ -468,7 +475,7 @@ export function SeriesPanel({
 							version,
 							address,
 							savedSteps !== undefined,
-							removeBound?.createId ?? null,
+							removeBound === undefined ? null : removeBound.createId,
 							labels === undefined ? undefined : axisFingerprint(labels),
 						);
 						if (outcome === "changed")

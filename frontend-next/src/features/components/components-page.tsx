@@ -103,7 +103,12 @@ import {
 	sameArray,
 	seriesPart,
 } from "@/features/drafts/record";
-import { fallbackOf, seriesAt } from "@/features/drafts/series-draft";
+import {
+	axisCompatible,
+	axisFingerprint,
+	fallbackOf,
+	seriesAt,
+} from "@/features/drafts/series-draft";
 import {
 	createIdOf,
 	draftKey,
@@ -484,14 +489,28 @@ export function ComponentsPageCard({
 		network.data.version_id === recordSeries?.baseVersion
 			? network.data.timesteps?.length
 			: undefined;
+	const shownAxis = network.data?.timesteps;
+	// A removal is laid over the series only where the series part rests on the shown
+	// version and axis.
+	const removalsApply =
+		networkVersion !== undefined &&
+		(recordSeries?.baseVersion ?? record?.baseVersion ?? networkVersion) ===
+			networkVersion &&
+		(recordSeries?.baseAxis === undefined ||
+			shownAxis === undefined ||
+			axisCompatible(recordSeries.baseAxis, axisFingerprint(shownAxis)));
 	const draftSeries = useMemo(
 		() => draftOnlySeries(savedSeries, recordSeries, type, timesteps),
 		[savedSeries, recordSeries, type, timesteps],
 	);
 	const series = useMemo(
 		() =>
-			withoutRemoved(withSeries(savedSeries, draftSeries), recordSeries, type),
-		[savedSeries, draftSeries, recordSeries, type],
+			withoutRemoved(
+				withSeries(savedSeries, draftSeries),
+				removalsApply ? recordSeries : undefined,
+				type,
+			),
+		[savedSeries, draftSeries, recordSeries, removalsApply, type],
 	);
 	const fields = useMemo(
 		() =>
@@ -894,13 +913,14 @@ export function ComponentsPageCard({
 	}, [seriesOpened]);
 	const seriesRemoved = useCallback(
 		(row: DraftRow, field: FieldDescription) =>
+			removalsApply &&
 			!field.is_output &&
 			seriesAt(record?.seriesRemoved, {
 				type,
 				attribute: field.name,
 				component: row.key,
 			}) !== undefined,
-		[record, type],
+		[record, type, removalsApply],
 	);
 	const opensSeries = useCallback(
 		(row: DraftRow, field: FieldDescription) =>

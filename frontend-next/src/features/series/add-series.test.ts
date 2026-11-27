@@ -175,3 +175,21 @@ test("Add series writes nothing into a draft whose series rest on another time a
 	expect(skipped).toBe(true);
 	expect(readDraftRecord("p", "n")?.values).toBeUndefined();
 });
+
+test("Add series from a NaN static value is stored, and is not reported as lost", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+
+	// Act
+	const lost = await new Promise<boolean | undefined>((resolve) => {
+		addSeries("p", "n", "v7", AT, ["a", "b", "c"], "NaN", (_o, _s, _r, gone) =>
+			resolve(gone),
+		);
+	});
+
+	// Assert
+	expect(lost).toBe(false);
+	expect(
+		readDraftRecord("p", "n")?.values?.generators?.p_max_pu?.g1,
+	).toHaveLength(3);
+});

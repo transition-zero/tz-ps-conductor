@@ -43,7 +43,6 @@ export function indexWithDraft(
 	record: DraftRecord | undefined,
 	part: SeriesDraft | undefined,
 ): NetworkSeriesIndexSeries {
-	if (part === undefined) return index;
 	const components = componentPart(record);
 	const kept = ({ type, component }: SeriesAddress) =>
 		seriesKept(components, type, component);
@@ -55,10 +54,10 @@ export function indexWithDraft(
 		merged[type][attribute][component] = steps;
 	};
 	for (const [address, steps] of addressed(index)) {
-		if (seriesAt(part.removed, address) === undefined && kept(address))
+		if (seriesAt(part?.removed, address) === undefined && kept(address))
 			put(address, steps);
 	}
-	for (const [address, whole] of addressed(part.values ?? {})) {
+	for (const [address, whole] of addressed(part?.values ?? {})) {
 		if (kept(address)) put(address, whole.length);
 	}
 	return merged;

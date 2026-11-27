@@ -1219,6 +1219,16 @@ export const createIdOf = (
 	name: string,
 ): string | undefined => createAt(record, type, name)?.id;
 
+/** `null` where the draft creates no such component, `undefined` for a create without an id. */
+export const createBindingOf = (
+	record: DraftRecord | undefined,
+	type: string,
+	name: string,
+): string | null | undefined => {
+	const create = createAt(record, type, name);
+	return create === undefined ? null : create.id;
+};
+
 /**
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
  * each draft the edit is replayed over. `baseVersion` is the version the edit was made

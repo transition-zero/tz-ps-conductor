@@ -104,7 +104,9 @@ export function addSeries(
 									?.step === step &&
 								(held === undefined ||
 									held.length !== values.length ||
-									!Array.from(held).every((each) => each === values[0])),
+									!Array.from(held).every((each) =>
+										Object.is(each, values[0]),
+									)),
 						);
 					});
 					return;

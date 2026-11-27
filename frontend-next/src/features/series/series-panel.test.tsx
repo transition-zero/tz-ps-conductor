@@ -977,6 +977,25 @@ test("a series the draft removes shows the static value in its cell, not a chip"
 	expect(within(held).queryByRole("button", { name: /^Series ·/ })).toBeNull();
 });
 
+test("a removal the draft made on another version leaves the shown version's series in its cell", async () => {
+	// Arrange
+	countReads();
+	storeDraft({
+		seriesRemoved: { generators: { p_max_pu: { "Z2 wind": true } } },
+		seriesBaseVersion: "v6",
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		within(
+			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
+		).getByRole("button", { name: /^Series ·/ }),
+	).toBeVisible();
+});
+
 test("Close leaves focus in the grid, and filters as they are, when the chip's row is filtered out", async () => {
 	// Arrange
 	const user = userEvent.setup();

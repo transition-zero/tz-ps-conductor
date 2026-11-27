@@ -710,6 +710,31 @@ test("a series the draft removed is not offered as a source", async () => {
 	).toBeVisible();
 });
 
+test("a series whose component the draft deletes is not offered as a source, though the draft changes no series", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Z1 gas",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {},
+	});
+
+	// Act
+	const { dialog } = await openDialogWithoutSource();
+
+	// Assert
+	expect(
+		await dialog.findByText("zonal holds no other p_max_pu series."),
+	).toBeVisible();
+});
+
 test("the series being copied into is not offered as its own source", async () => {
 	// Arrange
 	const { user, dialog } = await openDialog();

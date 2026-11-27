@@ -1130,3 +1130,64 @@ test("the dialog goes when another tab replaces the component's create, so a loa
 		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
 	);
 });
+
+test("a load into a component the draft creates without an id is stored, and Undo takes it back", async () => {
+	// Arrange
+	const user = userEvent.setup({ applyAccept: false });
+	await open();
+	act(() => {
+		useDraftUndo.getState().undoable("gb", "zonal", () => {
+			updateDraft("gb", "zonal", "v7", (draft) => ({
+				...draft,
+				entries: [
+					...draft.entries,
+					{
+						op: "create",
+						type: "generators",
+						name: "Z9 new",
+						body: { bus: "Z9", p_nom: 10 },
+					},
+				],
+			}));
+			return undefined;
+		});
+	});
+	await screen.findByTestId(gridTestId.cell("Z9 new", "name"));
+	await user.click(
+		within(screen.getByTestId(gridTestId.cell("Z9 new", "p_max_pu"))).getByRole(
+			"button",
+			{ name: "Add series for p_max_pu of Z9 new" },
+		),
+	);
+	const panel = await screen.findByRole("region", { name: "Z9 new" });
+	await user.click(within(panel).getByRole("button", { name: "Load CSV" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for Z9 new" }),
+	);
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Load p_max_pu for Z9 new" }),
+		).toBeNull(),
+	);
+	const loaded = await stored();
+	expect(
+		Array.from(loaded?.values?.generators?.p_max_pu?.["Z9 new"] ?? []),
+	).not.toEqual([1, 1, 1, 1, 1, 1, 1]);
+	await user.click(
+		await screen.findByRole("button", { name: "Undo last edit" }),
+	);
+	expect(
+		Array.from(
+			(await stored())?.values?.generators?.p_max_pu?.["Z9 new"] ?? [],
+		),
+	).toEqual([1, 1, 1, 1, 1, 1, 1]);
+});
