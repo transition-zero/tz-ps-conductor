@@ -958,14 +958,6 @@ msgstr "{label}: {0}"
 msgid "{label}: {reason}"
 msgstr "{label}: {reason}"
 
-#: src/features/networks/import-queue.tsx
-msgid "{left, plural, one {The # below was not sent.} other {The # below were not sent.}}"
-msgstr "{left, plural, one {The # below was not sent.} other {The # below were not sent.}}"
-
-#: src/features/networks/import-queue.tsx
-msgid "{left, plural, one {The server did not take the # below. Import sends it again.} other {The server did not take the # below. Import sends them again.}}"
-msgstr "{left, plural, one {The server did not take the # below. Import sends it again.} other {The server did not take the # below. Import sends them again.}}"
-
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
 msgstr "{length, plural, one {# value} other {# values}}"
@@ -1168,6 +1160,10 @@ msgstr "{named} was not deleted: {why}"
 msgid "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
 msgstr "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
 
+#: src/features/networks/import-queue.tsx
+msgid "{notSent, plural, one {The # below was not sent.} other {The # below were not sent.}}"
+msgstr "{notSent, plural, one {The # below was not sent.} other {The # below were not sent.}}"
+
 #: src/features/networks/utils.ts
 msgid "{only} at every snapshot"
 msgstr "{only} at every snapshot"
@@ -1191,6 +1187,10 @@ msgstr "{planRows} · {planColumns}"
 #: src/features/drafts/utils.ts
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
+
+#: src/features/networks/import-queue.tsx
+msgid "{refused, plural, one {The server did not take the # below. Import sends it again.} other {The server did not take the # below. Import sends them again.}}"
+msgstr "{refused, plural, one {The server did not take the # below. Import sends it again.} other {The server did not take the # below. Import sends them again.}}"
 
 #: src/features/expressions/use-local-check.ts
 msgid "{rest} and {last}"
@@ -2566,6 +2566,7 @@ msgstr "Couldn't import {0}."
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray.tsx
 #: src/features/networks/use-import-failure-action.ts
+#: src/features/networks/use-import-queue.ts
 msgid "Couldn't import {name}"
 msgstr "Couldn't import {name}"
 
@@ -3364,6 +3365,10 @@ msgstr "Feedback opened on GitHub"
 msgid "Field"
 msgstr "Field"
 
+#: src/features/networks/network-file-drop.tsx
+msgid "Files open in the Import file tab, keeping the project you chose"
+msgstr "Files open in the Import file tab, keeping the project you chose"
+
 #: src/components/data-grid/range-menu.tsx
 msgid "Fill down"
 msgstr "Fill down"
@@ -3795,10 +3800,6 @@ msgstr "It isn't a {first} file."
 #: src/features/shell/window-drop.tsx
 msgid "It isn't a {first} or {second} file."
 msgstr "It isn't a {first} or {second} file."
-
-#: src/features/networks/network-file-drop.tsx
-msgid "It opens in the Import file tab, keeping the project you chose"
-msgstr "It opens in the Import file tab, keeping the project you chose"
 
 #: src/features/drafts/move-on-rename.ts
 msgid "It stays in this browser under the old name, {from}."
@@ -6133,6 +6134,10 @@ msgstr "Stopped"
 msgid "Stopped."
 msgstr "Stopped."
 
+#: src/features/networks/import-queue.tsx
+msgid "Stopping after this file"
+msgstr "Stopping after this file"
+
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
@@ -7289,8 +7294,8 @@ msgid "You can close this. The import carries on and you will be told when it is
 msgstr "You can close this. The import carries on and you will be told when it is done."
 
 #: src/features/networks/network-file-drop.tsx
-msgid "You choose its name and project next"
-msgstr "You choose its name and project next"
+msgid "You choose the project next"
+msgstr "You choose the project next"
 
 #: src/features/drafts/use-stale-words.ts
 msgid "Your component and constraint edits sit on {was}."

@@ -32,7 +32,6 @@ import {
 	XIcon,
 } from "@/ui/icons";
 
-/** Two or more files, each sent as its own import into one project. */
 export function ImportQueue({
 	fields,
 	onBusyChange,
@@ -51,11 +50,18 @@ export function ImportQueue({
 	const rows = useImportQueue((state) => state.rows);
 	const sending = useImportQueue((state) => state.sending);
 	const ended = useImportQueue((state) => state.ended);
+	const stopping = useImportQueue((state) => state.stopping);
+	const kept = useImportQueue((state) => state.kept);
 	const [starting, setStarting] = useState(false);
 	const [problem, setProblem] = useState<string>();
 	const fileInput = useRef<HTMLInputElement>(null);
 
-	const names = queueNames(rows, destination.networkNames);
+	const names = queueNames(
+		rows,
+		kept?.project === destination.values.project
+			? [...destination.networkNames, ...kept.names]
+			: destination.networkNames,
+	);
 	const framework = destination.values.framework;
 	const format = findImportFormat(
 		capabilities.data,
@@ -119,11 +125,8 @@ export function ImportQueue({
 				<ImportQueueEnded
 					stopped={ended.stopped}
 					sent={ended.sent}
-					left={
-						rows.filter(
-							(row) => row.status === (ended.stopped ? "not-sent" : "refused"),
-						).length
-					}
+					notSent={rows.filter((row) => row.status === "not-sent").length}
+					refused={rows.filter((row) => row.status === "refused").length}
 				/>
 			)}
 			<div className="overflow-hidden rounded-lg border bg-background">
@@ -211,9 +214,10 @@ export function ImportQueue({
 						type="button"
 						variant="outline"
 						size="lg"
+						disabled={stopping}
 						onClick={() => useImportQueue.getState().stop()}
 					>
-						{t`Stop`}
+						{stopping ? t`Stopping after this file` : t`Stop`}
 					</Button>
 				) : (
 					<Button
@@ -247,11 +251,13 @@ export function ImportQueue({
 function ImportQueueEnded({
 	stopped,
 	sent,
-	left,
+	notSent,
+	refused,
 }: {
 	stopped: boolean;
 	sent: number;
-	left: number;
+	notSent: number;
+	refused: number;
 }) {
 	const { t } = useLingui();
 	const importing =
@@ -261,38 +267,42 @@ function ImportQueueEnded({
 					one: "# file is importing in the tray.",
 					other: "# files are importing in the tray.",
 				});
-	if (stopped) {
-		const notSent =
-			left === 0
-				? ""
-				: plural(left, {
-						one: "The # below was not sent.",
-						other: "The # below were not sent.",
-					});
-		return (
-			<p
-				role="status"
-				className="flex items-start gap-2.5 rounded-sm border border-border-strong bg-muted px-3 py-2.5"
-			>
-				<InfoIcon className="mt-0.5 size-4 shrink-0" />
-				<span>
-					{[t`Stopped.`, importing, notSent].filter(Boolean).join(" ")}
-				</span>
-			</p>
-		);
-	}
-	const refused = plural(left, {
+	const notSentWords =
+		notSent === 0
+			? ""
+			: plural(notSent, {
+					one: "The # below was not sent.",
+					other: "The # below were not sent.",
+				});
+	const refusedWords = plural(refused, {
 		one: "The server did not take the # below. Import sends it again.",
 		other: "The server did not take the # below. Import sends them again.",
 	});
 	return (
-		<p
-			role="alert"
-			className="flex items-start gap-2.5 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-destructive"
-		>
-			<CircleAlertIcon className="mt-0.5 size-4 shrink-0" />
-			<span>{[importing, refused].filter(Boolean).join(" ")}</span>
-		</p>
+		<>
+			{stopped && (
+				<p
+					role="status"
+					className="flex items-start gap-2.5 rounded-sm border border-border-strong bg-muted px-3 py-2.5"
+				>
+					<InfoIcon className="mt-0.5 size-4 shrink-0" />
+					<span>
+						{[t`Stopped.`, importing, notSentWords].filter(Boolean).join(" ")}
+					</span>
+				</p>
+			)}
+			{refused > 0 && (
+				<p
+					role="alert"
+					className="flex items-start gap-2.5 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2.5 text-destructive"
+				>
+					<CircleAlertIcon className="mt-0.5 size-4 shrink-0" />
+					<span>
+						{[stopped ? "" : importing, refusedWords].filter(Boolean).join(" ")}
+					</span>
+				</p>
+			)}
+		</>
 	);
 }
 

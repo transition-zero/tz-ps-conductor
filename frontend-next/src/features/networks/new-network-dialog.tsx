@@ -129,7 +129,8 @@ function NewNetworkDialogBody({
 	const tab = useNewNetwork((state) => state.tab);
 	const setTab = useNewNetwork((state) => state.setTab);
 	const project = useNewNetwork((state) => state.project);
-	const fields = useNewNetworkFields(project);
+	const keptProject = useImportQueue((state) => state.kept?.project);
+	const fields = useNewNetworkFields(keptProject ?? project);
 	const [openedOn] = useState(tab);
 	const [visited, setVisited] = useState<NewNetworkTab[]>([tab]);
 	if (!visited.includes(tab)) setVisited([...visited, tab]);

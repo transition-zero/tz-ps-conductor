@@ -54,8 +54,8 @@ export function NetworkFileDropLabel({
 			) : (
 				<WindowDropLine>
 					{place.kind === "dialog"
-						? t`It opens in the Import file tab, keeping the project you chose`
-						: t`You choose its name and project next`}
+						? t`Files open in the Import file tab, keeping the project you chose`
+						: t`You choose the project next`}
 				</WindowDropLine>
 			)}
 			<WindowDropNote>{t`PyPSA netCDF (.nc) files`}</WindowDropNote>

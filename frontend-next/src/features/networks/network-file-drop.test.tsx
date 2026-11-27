@@ -197,7 +197,7 @@ test("dragging files over Home says the name and project come next", async () =>
 	dragFiles();
 
 	// Assert
-	expect(overlay()).toHaveTextContent("You choose its name and project next");
+	expect(overlay()).toHaveTextContent("You choose the project next");
 });
 
 test("a .nc dropped on a project page opens New network on Import file with the file, its stem and the project", async () => {
@@ -253,7 +253,7 @@ test("over the open New network dialog a drop switches to Import file, replaces 
 
 	// Assert
 	expect(overlay()).toHaveTextContent(
-		"It opens in the Import file tab, keeping the project you chose",
+		"Files open in the Import file tab, keeping the project you chose",
 	);
 
 	// Act

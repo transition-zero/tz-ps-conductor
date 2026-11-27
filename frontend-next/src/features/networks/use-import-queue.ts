@@ -15,6 +15,7 @@ import {
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { stemOf } from "@/features/networks/utils";
 import { problemOf } from "@/lib/errors";
+import { toast } from "@/ui/toast";
 
 export type QueuedFile = {
 	file: File;
@@ -43,6 +44,9 @@ type ImportQueue = {
 	discarding: boolean;
 	// How the last send ended, while it left rows behind.
 	ended?: { stopped: boolean; sent: number };
+	// While rows remain: the project they were sent to, and the names sent there, which
+	// a network still importing does not yet hold in the listing.
+	kept?: { project: string; names: string[] };
 	add: (files: File[]) => void;
 	remove: (file: File) => void;
 	clear: () => void;
@@ -87,7 +91,6 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					(networks) => networks.items.map((network) => network.name),
 					() => [],
 				);
-			if (get().stopping) throw error;
 			const others = get().rows.flatMap((each) => each.name ?? []);
 			return importNetwork(
 				job.project,
@@ -122,13 +125,14 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					ended: left.some((row) => row.status !== "waiting")
 						? ended
 						: undefined,
+					...(left.length === 0 && { kept: undefined }),
 				};
 			}),
 		clear: () =>
 			set(({ sending }) =>
 				sending
 					? { stopping: true, discarding: true }
-					: { rows: [], ended: undefined },
+					: { rows: [], ended: undefined, kept: undefined },
 			),
 		stop: (closed = false) =>
 			set((state) => ({ stopping: true, closed: state.closed || closed })),
@@ -144,7 +148,7 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					name: job.names.get(row.file),
 				})),
 			}));
-			let sent = 0;
+			const sentNames: string[] = [];
 			for (;;) {
 				const row = get().rows.find((each) => each.status === "waiting");
 				if (row === undefined || get().stopping) break;
@@ -157,13 +161,23 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					);
 					rememberUpload(accepted.id, { file: row.file, format: job.format });
 					useImportTray.getState().track(accepted);
-					sent += 1;
+					sentNames.push(accepted.name);
 					patch(row.file, { status: "sent", name: accepted.name });
 				} catch (error) {
 					patch(row.file, { status: "refused", reason: refusalOf(error) });
 				}
 			}
-			const { stopping: stopped, closed, discarding } = get();
+			const { stopping: stopped, closed, discarding, kept } = get();
+			if (discarding)
+				for (const row of get().rows)
+					if (row.status === "refused") {
+						const name = row.file.name;
+						toast.add({
+							title: t`Couldn't import ${name}`,
+							description: row.reason,
+							type: "error",
+						});
+					}
 			const left = discarding
 				? []
 				: get()
@@ -180,7 +194,18 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 				closed: false,
 				discarding: false,
 				rows: left,
-				ended: left.length === 0 ? undefined : { stopped, sent },
+				ended:
+					left.length === 0 ? undefined : { stopped, sent: sentNames.length },
+				kept:
+					left.length === 0
+						? undefined
+						: {
+								project: job.project,
+								names: [
+									...(kept?.project === job.project ? kept.names : []),
+									...sentNames,
+								],
+							},
 			});
 			if (left.length > 0 || discarding) return;
 			if (!closed) useNewNetwork.getState().close();

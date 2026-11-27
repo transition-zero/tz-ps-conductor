@@ -73,21 +73,33 @@ tray already tracks each job on its own.
     ends with refused rows, the dialog stays open on them, and Import sends them again.
 16. **While the queue uploads, the footer button reads Stop,** and closing the dialog
     stops too. The file uploading finishes and goes to the tray; the files not yet sent
-    stay in the list, which a close keeps. An upload is never aborted halfway. The primary
-    button is disabled and reads "Sending 3 of 5", with a spinner.
+    stay in the list, which a close keeps. An upload is never aborted halfway, and a 409
+    being retried when Stop comes is still retried. The primary button is disabled and
+    reads "Sending 3 of 5", with a spinner. Once pressed, Stop is disabled and reads
+    "Stopping after this file".
 17. **When every file is accepted, the dialog closes and the tray opens.** No toast.
+
+### The window overlay
+
+18. The overlay reads "Drop to import networks", "Each file becomes a new network in
+    [project]" and "PyPSA netCDF (.nc) files". Off a project page its second line reads
+    "You choose the project next", and over the dialog "Files open in the Import file
+    tab, keeping the project you chose". A drop of several files opens the Import tab
+    with the route's project, as one file does.
+
+### After a send
 
 19. **A list that holds a refused or unsent row stays a list,** even with one row left,
     so its reason and the summary above it stay in view. The summary reads "Stopped. 3
     files are importing in the tray. The 2 below were not sent." after Stop, and "3 files
     are importing in the tray. The server did not take the 2 below. Import sends them
-    again." after a refusal. An unsent row reads "Not sent"; a refused one, its reason.
-
-### The window overlay
-
-18. The overlay reads "Drop to import networks", "Each file becomes a new network in
-    [project]" and "PyPSA netCDF (.nc) files". A drop
-    of several files opens the Import tab with the route's project, as one file does.
+    again." after a refusal. A Stop that also left refused rows shows both boxes, the
+    second without the tray sentence. An unsent row reads "Not sent"; a refused one, its
+    reason. The list keeps the project it was sent to, and the names it sent count as
+    taken, so a reopened dialog sends the rest to the same project.
+20. **A retry from the tray replaces the list** with the one-file form, since the form
+    holds the file being retried. When the retry begins mid-send, each file that send
+    refuses is reported in a toast, as the list it would have stayed in is gone.
 
 ## Tests
 
@@ -106,6 +118,6 @@ tray already tracks each job on its own.
 
 - Folders, dropped or chosen (decision 3).
 - Tray entries before the server accepts an upload, so all files show at once. It needs
-  an entry with no import id and an upload loop that outlives the dialog.
+  an entry with no import id.
 - Upload progress as a percentage.
 - A rename, title or description per file.

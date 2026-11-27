@@ -158,7 +158,8 @@ The time axis defaults to None rather than Define. There is no toast after creat
 - **Option A:** one `.nc` file, as the prototype draws. Several files give "Drop one file at a time."
 - **Option B:** also a folder or several files, as `frontend/` does.
 
-**Decided:** A, by @jdunkerley (13 Nov 2026).
+**Decided:** A, by @jdunkerley (13 Nov 2026). Replaced by
+`2026-11-27-multi-file-import-design.md`, which allows several `.nc` files.
 
 ### 9. Entry points — **Decided**
 

@@ -1947,3 +1947,211 @@ test("files chosen while a send still runs are refused with a toast", async () =
 	).toBeVisible();
 	release();
 });
+
+test("a list kept across a close goes back to its project, and counts the names it sent as taken", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent: string[] = [];
+	server.use(
+		http.post(
+			"*/projects/:project/networks\\:import",
+			async ({ request, params }) => {
+				const name = new URL(request.url).searchParams.get("name") ?? "";
+				await held;
+				sent.push(`${String(params.project)}/${name}`);
+				return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+					status: 202,
+				});
+			},
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "a.nc") as File,
+		new NodeFile(["netcdf, larger"], "a.nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+	]);
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+	await userEvent.click(await screen.findByRole("option", { name: "gb" }));
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 3" });
+	await userEvent.keyboard("{Escape}");
+	release();
+	await waitFor(() => expect(sent).toEqual(["gb/a"]));
+	await waitFor(() => expect(useImportQueue.getState().sending).toBe(false));
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to create a network" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import a file…" }),
+	);
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			reopened.getByRole("combobox", { name: "Project" }),
+		).toHaveTextContent("gb"),
+	);
+	expect(rowOf(reopened, "a.nc").getByText("a 2")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		reopened.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	expect(sent).toEqual(["gb/a", "gb/a 2", "gb/b"]);
+});
+
+test("a Stop during a 409 retry still sends the file under the next free name, and Stop says it is stopping", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const sent: string[] = [];
+	server.use(
+		http.post("*/projects/:project/networks\\:import", async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			sent.push(name);
+			if (name === "a")
+				return problem(409, "network-exists", "That name is taken.");
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [
+		new NodeFile(["netcdf"], "a.nc") as File,
+		new NodeFile(["netcdf"], "b.nc") as File,
+	]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+
+	// Assert
+	expect(
+		dialog.getByRole("button", { name: "Stopping after this file" }),
+	).toBeDisabled();
+
+	// Act
+	release();
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Stopped. 1 file is importing in the tray. The 1 below was not sent.",
+	);
+	expect(sent).toEqual(["a", "a 2"]);
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("a Stop after a refusal names both the files not sent and the refused one", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.post("*/projects/:project/networks\\:import", async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			if (name === "a")
+				return problem(
+					503,
+					"storage-unavailable",
+					"The server cannot write to its storage. Try again shortly.",
+				);
+			await held;
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 2 of 3" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Stop" }));
+	release();
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Stopped. 1 file is importing in the tray. The 1 below was not sent.",
+	);
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"The server did not take the 1 below. Import sends it again.",
+	);
+	expect(dialog.getByRole("alert")).not.toHaveTextContent("importing");
+});
+
+test("a file in flight when Import as lets the list go is toasted if it is refused", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.post("*/projects/:project/networks\\:import", async () => {
+			await held;
+			return problem(
+				503,
+				"storage-unavailable",
+				"The server cannot write to its storage. Try again shortly.",
+			);
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc"].map((name) => new NodeFile(["netcdf"], name) as File),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	act(() => {
+		useImportQueue.getState().clear();
+		useNewNetwork
+			.getState()
+			.open("import", "vn", { replaces: "imp-old", name: "old" });
+	});
+	release();
+
+	// Assert
+	expect(await screen.findByText("Couldn't import a.nc")).toBeVisible();
+	expect(
+		screen.getByText(
+			"The server cannot write to its storage. Try again shortly.",
+		),
+	).toBeVisible();
+});
