@@ -1236,7 +1236,8 @@ export function updateSeries(
 	{
 		createId,
 		conditional = false,
-	}: { createId?: string; conditional?: boolean } = {},
+		reports = false,
+	}: { createId?: string; conditional?: boolean; reports?: boolean } = {},
 ): number | undefined {
 	const key = draftKey(project, network);
 	const partOf = (record: DraftRecord | undefined): SeriesDraft =>
@@ -1299,7 +1300,7 @@ export function updateSeries(
 				? current
 				: recordOf(componentPart(current), edited, constraintPart(current));
 		},
-		{ settle, conflicted: () => conflicted },
+		{ settle, reports, conflicted: () => conflicted },
 	);
 }
 

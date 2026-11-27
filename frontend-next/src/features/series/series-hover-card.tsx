@@ -170,19 +170,31 @@ function SeriesCard({
 	const { t, i18n } = useLingui();
 	const { project, network, version, earlier, type, timesteps, axisError } =
 		context;
-	const { read, record, labels, shown, statistics, chartSeries } =
-		useSeriesValues({
-			project,
-			network,
-			version,
-			type,
-			field,
-			row,
-			savedSteps,
-			timesteps,
-			readOnly: earlier || field.is_output,
-		});
-	const steps = shown?.length ?? savedSteps ?? timesteps?.length ?? 0;
+	const {
+		axisChanged,
+		read,
+		record,
+		draft,
+		applies,
+		labels,
+		shown,
+		statistics,
+		chartSeries,
+	} = useSeriesValues({
+		project,
+		network,
+		version,
+		type,
+		field,
+		row,
+		savedSteps,
+		timesteps,
+		readOnly: earlier || field.is_output,
+	});
+	const stale = draft !== undefined && savedSteps === undefined && !applies;
+	const steps = stale
+		? (draft.values?.length ?? draft.axis?.count ?? timesteps?.length ?? 0)
+		: (shown?.length ?? savedSteps ?? timesteps?.length ?? 0);
 	const meta = [
 		field.name,
 		plural(steps, { one: "# step", other: "# steps" }),
@@ -212,6 +224,12 @@ function SeriesCard({
 				<div className="mt-3 text-destructive text-xs">
 					{t`Could not read the series.`}
 				</div>
+			) : stale ? (
+				<p className="mt-3 text-foreground-secondary text-xs">
+					{axisChanged
+						? t`Your draft holds this series on another time axis. Re-apply the draft to see it.`
+						: t`Your draft holds this series on another version. Re-apply the draft to see it.`}
+				</p>
 			) : (
 				<>
 					{loading ? (
@@ -222,7 +240,7 @@ function SeriesCard({
 							<div className="mt-3">
 								<SeriesChart
 									title={t`${field.name} of ${name}`}
-									unit={field.unit}
+									unit={null}
 									labels={labels}
 									series={chartSeries}
 									width={248}

@@ -6710,6 +6710,10 @@ msgstr "This browser would not move your draft of {network} to {to}."
 msgid "This browser would not move your draft to {to}."
 msgstr "This browser would not move your draft to {to}."
 
+#: src/features/components/components-page.tsx
+msgid "This browser would not store the draft, so the series was left out."
+msgstr "This browser would not store the draft, so the series was left out."
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "This browser would not store the re-applied draft."
 msgstr "This browser would not store the re-applied draft."
@@ -7397,10 +7401,12 @@ msgstr "Your draft adds another constraint of this name. Rename or delete the on
 msgid "Your draft changed in another tab, so check it again."
 msgstr "Your draft changed in another tab, so check it again."
 
+#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "Your draft holds this series on another time axis. Re-apply the draft to see it."
 msgstr "Your draft holds this series on another time axis. Re-apply the draft to see it."
 
+#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "Your draft holds this series on another version. Re-apply the draft to see it."
 msgstr "Your draft holds this series on another version. Re-apply the draft to see it."

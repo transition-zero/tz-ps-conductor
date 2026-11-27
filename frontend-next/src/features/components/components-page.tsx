@@ -1035,6 +1035,14 @@ export function ComponentsPageCard({
 					reveal();
 					return;
 				}
+				if (outcome === "refused") {
+					toast.add({
+						title: t`The series was not added`,
+						description: t`This browser would not store the draft, so the series was left out.`,
+						type: "warning",
+					});
+					return;
+				}
 				// A taken-back edit settles "changed" too, so the toast follows the cause.
 				const resting = seriesPart(record)?.baseVersion ?? record?.baseVersion;
 				if (

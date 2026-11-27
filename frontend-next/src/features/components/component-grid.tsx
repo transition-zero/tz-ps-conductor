@@ -840,9 +840,9 @@ export function ComponentGrid({
 				exportHeader: field.name,
 				...((hasFieldHelp(field) || counted > 0) && {
 					headerEnd: (
-						<>
+						<span className="flex items-center gap-1.5">
 							{counted > 0 && (
-								<Badge variant="outline" className="ms-auto">
+								<Badge variant="outline">
 									<ChartLineIcon />
 									{t`${i18n.number(counted)} series`}
 								</Badge>
@@ -857,7 +857,7 @@ export function ComponentGrid({
 									description={field.description}
 								/>
 							)}
-						</>
+						</span>
 					),
 				}),
 				// Sort and the column filter take the number a numeric cell shows, and the
@@ -951,8 +951,13 @@ export function ComponentGrid({
 								titled={refusalAt(refusals, data.key, field.name) === undefined}
 							>
 								{startable ? (
-									<span className="flex w-full min-w-0 items-center gap-2">
-										{plain}
+									<span
+										className={cn(
+											"flex w-full min-w-0 items-center gap-2",
+											numeric && "justify-end",
+										)}
+									>
+										{!numeric && plain}
 										<button
 											type="button"
 											tabIndex={-1}
@@ -961,11 +966,15 @@ export function ComponentGrid({
 												event.stopPropagation();
 												addSeries.current?.(data, field);
 											}}
-											className="ms-auto hidden h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring [.ag-cell-focus_&]:inline-flex [.ag-cell:hover_&]:inline-flex"
+											className={cn(
+												"hidden h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring [.ag-cell-focus_&]:inline-flex [.ag-cell:hover_&]:inline-flex",
+												!numeric && "ms-auto",
+											)}
 										>
 											<PlusIcon className="size-3" />
 											{t`Add series`}
 										</button>
+										{numeric && plain}
 									</span>
 								) : (
 									plain

@@ -8,9 +8,9 @@ import {
 } from "@/features/drafts/record";
 import {
 	addressed,
+	axisCompatible,
 	axisFingerprint,
 	byComponent,
-	matchAxis,
 	type SeriesAddress,
 	seriesAt,
 } from "@/features/drafts/series-draft";
@@ -49,7 +49,7 @@ export function addSeries(
 				if (
 					part.baseVersion !== baseVersion ||
 					(part.baseAxis !== undefined &&
-						matchAxis(part.baseAxis, axisFingerprint(labels)) === "changed")
+						!axisCompatible(part.baseAxis, axisFingerprint(labels)))
 				) {
 					skipped = true;
 					return part;
@@ -93,7 +93,7 @@ export function addSeries(
 				// caller looks at the draft once it has.
 				void draftsSettled().then(() => settled(outcome, skipped));
 			},
-			{ createId },
+			{ createId, reports: true },
 		);
 		return operation;
 	});

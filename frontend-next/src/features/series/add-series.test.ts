@@ -13,7 +13,7 @@ import {
 	updateSeries,
 } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
-import { withSeriesAs } from "@/features/series/add-series";
+import { addSeries, withSeriesAs } from "@/features/series/add-series";
 import { abortIndexedDbCommits, holdIndexedDbWrites } from "@/test/indexed-db";
 import "@/i18n";
 
@@ -153,4 +153,25 @@ test("undoing the last of two edits made to a series after a refused write to it
 	expect(readDraftRecord("p", "n")?.series).toMatchObject({
 		generators: { p_max_pu: { g1: { "1": "a" } } },
 	});
+});
+
+test("Add series writes nothing into a draft whose series rest on another time axis, though that axis was kept with no digest", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	updateSeries("p", "n", "v7", { ...AT, component: "g2" }, (part, at) => ({
+		...withCells({ "0": "0.5" })(part, at),
+		baseAxis: { count: 5, first: "a", last: "e" },
+	}));
+	await draftsSettled();
+	let skipped: boolean | undefined;
+
+	// Act
+	addSeries("p", "n", "v7", AT, ["a", "b", "c"], 1, (_, wasSkipped) => {
+		skipped = wasSkipped;
+	});
+	await draftsSettled();
+
+	// Assert
+	expect(skipped).toBe(true);
+	expect(readDraftRecord("p", "n")?.values).toBeUndefined();
 });

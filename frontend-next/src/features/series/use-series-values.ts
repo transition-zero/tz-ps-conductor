@@ -7,12 +7,11 @@ import { useMemo } from "react";
 import type { DraftRow } from "@/features/drafts/draft";
 import { componentPart, seriesPart } from "@/features/drafts/record";
 import {
-	type AxisFingerprint,
+	axisCompatible,
 	axisFingerprint,
 	editedSeries,
 	extendedFloat,
 	fallbackOf,
-	matchAxis,
 	type SeriesAddress,
 	seriesAt,
 } from "@/features/drafts/series-draft";
@@ -36,18 +35,6 @@ export interface SeriesValuesSource {
 	timesteps: readonly string[] | undefined;
 	// An earlier version or an output has no draft.
 	readOnly: boolean;
-}
-
-// A fingerprint with no digest cannot be checked further, but a length or an end that
-// differs still shows another axis.
-function axisHolds(kept: AxisFingerprint, labels: readonly string[]) {
-	const now = axisFingerprint(labels);
-	return (
-		matchAxis(kept, now) !== "changed" &&
-		kept.count === now.count &&
-		kept.first === now.first &&
-		kept.last === now.last
-	);
 }
 
 const asNumber = (value: ExtendedFloat | undefined) =>
@@ -105,7 +92,7 @@ export function useSeriesValues({
 	const axisChanged =
 		labels !== undefined &&
 		part?.baseAxis !== undefined &&
-		!axisHolds(part.baseAxis, labels);
+		!axisCompatible(part.baseAxis, axisFingerprint(labels));
 	const compatible =
 		labels !== undefined &&
 		(base === undefined || base === version) &&

@@ -298,6 +298,59 @@ test("a series only the draft holds shows the draft's figures on its card and re
 	expect(reads).toHaveLength(0);
 });
 
+test("a series only the draft holds, on another version, says so on its card with the draft's own length", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v6",
+		entries: [],
+		series: {},
+		values: {
+			generators: {
+				p_max_pu: { "Z1 gas": new Float64Array([0.5, 0.25, 0.75]) },
+			},
+		},
+	});
+	await open();
+
+	// Act
+	await user.hover(chip("Z1 gas"));
+	await pass(350);
+
+	// Assert
+	await screen.findByText("Click to open");
+	const shown = card();
+	expect(shown).not.toBeNull();
+	if (shown === null) return;
+	expect(within(shown).getByText("p_max_pu · 3 steps · p.u.")).toBeVisible();
+	expect(
+		within(shown).getByText(
+			"Your draft holds this series on another version. Re-apply the draft to see it.",
+		),
+	).toBeVisible();
+	expect(within(shown).queryByText("Mean")).toBeNull();
+});
+
+test("the card names the unit once, in its line under the name, not again on the chart", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+
+	// Act
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+
+	// Assert
+	await screen.findByText("Click to open");
+	const shown = card();
+	expect(shown).not.toBeNull();
+	if (shown === null) return;
+	await within(shown).findByRole("img");
+	expect(within(shown).queryAllByText("p.u.")).toEqual([]);
+});
+
 test("Add series on an empty cell opens the panel on a series of the static value, in the draft", async () => {
 	// Arrange
 	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -332,6 +385,45 @@ test("Add series on an empty cell opens the panel on a series of the static valu
 		1, 1, 1,
 	]);
 	expect(reads).toHaveLength(0);
+});
+
+test("a number in a cell that can start a series stays at the end of its cell, with Add series before it", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const add = within(cell("Z1 gas")).getByRole("button", {
+		name: "Add series for p_max_pu of Z1 gas",
+	});
+	const row = add.parentElement;
+	expect(row).toHaveClass("justify-end");
+	expect(row?.lastElementChild).toHaveTextContent("1");
+	expect(add).not.toHaveClass("ms-auto");
+});
+
+test("Add series the browser refuses to store says the series was not added, not that the draft is kept", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	const allow = refuseIndexedDbWrites();
+
+	// Act
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+	await act(() => draftsSettled());
+	allow();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"This browser would not store the draft, so the series was left out.",
+		),
+	).toBeVisible();
+	expect(screen.queryByText(/kept in this tab only/)).toBeNull();
 });
 
 test("a cell that holds a series and a field that takes none offer no Add series", async () => {
@@ -378,6 +470,23 @@ test("the column header counts the series the attribute holds, and a field that 
 	// Assert
 	expect(within(series).getByText("1 series")).toBeVisible();
 	expect(within(none).queryByText(/series$/)).toBeNull();
+});
+
+test("a header's series count and its help sit centred on one line", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const header = await screen.findByRole("columnheader", {
+		name: /^p_max_pu/,
+	});
+	const badge = within(header)
+		.getByText("1 series")
+		.closest('[data-slot="badge"]');
+	const help = within(header).getAllByRole("button")[0] ?? null;
+	expect(badge?.parentElement).toHaveClass("items-center");
+	expect(badge?.parentElement).toContainElement(help);
+	expect(badge).not.toHaveClass("ms-auto");
 });
 
 test("a series only the draft holds counts in the header", async () => {
