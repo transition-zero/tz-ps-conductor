@@ -7,6 +7,7 @@ import {
 	ImportNetworkPanelTrackers,
 } from "@/features/networks/import-network-panel";
 import { NetworkFileDropLabel } from "@/features/networks/network-file-drop";
+import { useImportQueue } from "@/features/networks/use-import-queue";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import {
@@ -26,6 +27,7 @@ export function NewNetworkDialog() {
 	const close = useNewNetwork((state) => state.close);
 	const retry = useNewNetwork((state) => state.retry);
 	const [busy, setBusy] = useState(false);
+	const sending = useImportQueue((state) => state.sending);
 	const [running, setRunning] = useState<string>();
 	const runningRef = useRef(running);
 	useEffect(() => {
@@ -62,6 +64,9 @@ export function NewNetworkDialog() {
 		close();
 	};
 	const done = () => {
+		// A list never sent goes as a form's file does; one a send left behind stays.
+		const queue = useImportQueue.getState();
+		if (queue.rows.every((row) => row.status === "waiting")) queue.clear();
 		setRunning(undefined);
 		useImportTray.getState().watch(undefined);
 		close();
@@ -72,7 +77,13 @@ export function NewNetworkDialog() {
 			<Dialog
 				open={isOpen}
 				onOpenChange={(next) => {
-					if (next || busy) return;
+					if (next) return;
+					// The send carries on, and the tray shows it.
+					if (sending) {
+						done();
+						return;
+					}
+					if (busy) return;
 					if (running) toBackground(running);
 					else done();
 				}}
@@ -81,8 +92,8 @@ export function NewNetworkDialog() {
 					{/* A retry starts the dialog over, even one sent while it shows the failure. */}
 					<NewNetworkDialogBody
 						key={retry?.replaces}
-						busy={busy}
-						refusesDrop={busy || running !== undefined}
+						busy={busy || sending}
+						refusesDrop={busy || sending || running !== undefined}
 						onBusyChange={setBusy}
 						onRunningChange={setRunning}
 						onBackground={toBackground}
@@ -114,7 +125,8 @@ function NewNetworkDialogBody({
 	const tab = useNewNetwork((state) => state.tab);
 	const setTab = useNewNetwork((state) => state.setTab);
 	const project = useNewNetwork((state) => state.project);
-	const fields = useNewNetworkFields(project);
+	const keptProject = useImportQueue((state) => state.kept?.project);
+	const fields = useNewNetworkFields(project ?? keptProject);
 	const [openedOn] = useState(tab);
 	const [visited, setVisited] = useState<NewNetworkTab[]>([tab]);
 	if (!visited.includes(tab)) setVisited([...visited, tab]);

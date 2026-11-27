@@ -15,7 +15,6 @@ import {
 	useCancelImport,
 	useImportNetwork,
 } from "@tz-ps-conductor/sdk/generated/imports/imports";
-import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model/capabilities";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
 	getListAllNetworksQueryKey,
@@ -32,12 +31,14 @@ import {
 	MAX_IMPORT_BYTES,
 } from "@/features/networks/constants";
 import { ImportFailureNotice } from "@/features/networks/import-failure-notice";
+import { ImportQueue } from "@/features/networks/import-queue";
 import {
 	NewNetworkFields,
 	NewNetworkFieldsInfo,
 	NewNetworkFieldsProblem,
 } from "@/features/networks/new-network-fields";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
+import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	rememberUpload,
 	type TrayEntry,
@@ -47,7 +48,14 @@ import { useImportedSummary } from "@/features/networks/use-imported-summary";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
 import { useOpenImported } from "@/features/networks/use-open-imported";
-import { countsOf, isFinished } from "@/features/networks/utils";
+import {
+	countsOf,
+	fileSizeWords,
+	findImportFormat,
+	isFinished,
+	refusesOtherFiles,
+	stemOf,
+} from "@/features/networks/utils";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { problemOf } from "@/lib/errors";
@@ -268,20 +276,6 @@ function TrackedImport({
 	return null;
 }
 
-// The import names a format, and only the server knows which ones it reads.
-function findImportFormat(
-	capabilities: Capabilities | undefined,
-	framework: string,
-	fileName: string,
-) {
-	return capabilities?.network_files.formats?.find(
-		(format) =>
-			format.can_import &&
-			format.framework.toLowerCase() === framework.toLowerCase() &&
-			fileName.toLowerCase().endsWith(format.file_extension.toLowerCase()),
-	);
-}
-
 export function ImportNetworkPanel({
 	fields,
 	active,
@@ -301,7 +295,7 @@ export function ImportNetworkPanel({
 	onBackground: (id: string) => void;
 	onDone: () => void;
 }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const refreshLists = useRefreshLists();
@@ -396,7 +390,7 @@ export function ImportNetworkPanel({
 	const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
 	const name = useStore(fields.form.store, (state) => state.values.name);
 
-	const stem = file?.name.replace(/\.[^.]*$/, "") ?? "";
+	const stem = file ? stemOf(file) : "";
 	const suggestion = retry
 		? retry.name
 		: !destination.networksSettled || stem === ""
@@ -405,25 +399,62 @@ export function ImportNetworkPanel({
 
 	const retryFileName = retry?.fileName;
 
-	const dropped = useNewNetwork((state) => state.file);
-	const takeDropped = useEffectEvent((chosen: File) => {
-		useNewNetwork.getState().takeFile();
-		// A drop after a failed or cancelled import starts again with its file.
+	const dropped = useNewNetwork((state) => state.files);
+	const takeDropped = useEffectEvent((chosen: File[]) => {
+		useNewNetwork.getState().takeFiles();
+		// A drop after a failed or cancelled import starts again with its files.
 		if (importId !== undefined) {
 			form.reset();
 			setImportId(undefined);
 		}
-		take(chosen);
+		takeFiles(chosen);
 	});
 	useEffect(() => {
 		if (dropped !== undefined) takeDropped(dropped);
 	}, [dropped]);
+
+	// The queue holds two files or more, or any it could not send; one left goes back
+	// to the form.
+	const held = useImportQueue((state) => state.rows);
+	const discarding = useImportQueue((state) => state.discarding);
+	const rows = discarding ? [] : held;
+	const [lone] = rows;
+	const loneFile =
+		rows.length === 1 && lone?.status === "waiting" ? lone.file : undefined;
+	const takeLone = useEffectEvent((chosen: File) => {
+		useImportQueue.getState().clear();
+		take(chosen);
+	});
+	useEffect(() => {
+		if (loneFile !== undefined) takeLone(loneFile);
+	}, [loneFile]);
 
 	const take = (chosen: File) => {
 		setProblem(undefined);
 		form.setFieldValue("file", chosen);
 		// A name in error gives way to the new file's.
 		if (fields.nameError !== undefined) fields.form.resetField("name");
+	};
+
+	// A list takes more files; otherwise the files chosen replace the form's.
+	const takeFiles = (chosen: File[]) => {
+		const [first] = chosen;
+		if (first === undefined) return;
+		if (useImportQueue.getState().sending) {
+			toast.add({
+				title: t`A network is already being created.`,
+				type: "error",
+			});
+			return;
+		}
+		if (rows.length === 0 && chosen.length === 1) {
+			take(first);
+			return;
+		}
+		if (refusesOtherFiles(chosen)) return;
+		setProblem(undefined);
+		form.setFieldValue("file", null);
+		useImportQueue.getState().add(chosen);
 	};
 
 	const refusal = !file
@@ -448,10 +479,14 @@ export function ImportNetworkPanel({
 			ref={fileInput}
 			type="file"
 			accept=".nc"
+			multiple={!file}
 			hidden
 			onChange={(event) => {
-				const [chosen] = event.target.files ?? [];
-				if (chosen) take(chosen);
+				const chosen = Array.from(event.target.files ?? []);
+				if (file) {
+					const [replacement] = chosen;
+					if (replacement) take(replacement);
+				} else takeFiles(chosen);
 				event.target.value = "";
 			}}
 		/>
@@ -503,11 +538,17 @@ export function ImportNetworkPanel({
 			/>
 		);
 
-	const size = !file
-		? ""
-		: file.size > 1e6
-			? t`${i18n.number(file.size / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`
-			: t`${i18n.number(Math.max(1, Math.round(file.size / 1e3)))} kB`;
+	if (rows.length > 0 && loneFile === undefined)
+		return (
+			<ImportQueue
+				fields={fields}
+				onBusyChange={onBusyChange}
+				onFiles={takeFiles}
+				onDone={onDone}
+			/>
+		);
+
+	const size = file ? fileSizeWords(file.size) : "";
 
 	return (
 		<form

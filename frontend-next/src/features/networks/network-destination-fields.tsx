@@ -17,9 +17,11 @@ import {
 export function NetworkDestinationFields({
 	destination,
 	framework = true,
+	disabled = false,
 }: {
 	destination: NetworkDestination;
 	framework?: boolean;
+	disabled?: boolean;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -41,7 +43,7 @@ export function NetworkDestinationFields({
 							<Label htmlFor={`${id}-framework`}>{t`Framework`}</Label>
 							<Select
 								value={field.state.value}
-								disabled={frameworksPending}
+								disabled={disabled || frameworksPending}
 								items={frameworkNames.map((name) => ({
 									value: name,
 									label: name,
@@ -70,7 +72,7 @@ export function NetworkDestinationFields({
 							<Label htmlFor={`${id}-project`}>{t`Project`}</Label>
 							<Select
 								value={field.state.value}
-								disabled={projectsPending}
+								disabled={disabled || projectsPending}
 								items={[
 									...choices.map((name) => ({ value: name, label: name })),
 									{ value: NEW_PROJECT, label: t`New project` },
@@ -103,6 +105,7 @@ export function NetworkDestinationFields({
 								<Input
 									id={`${id}-project-name`}
 									required
+									disabled={disabled}
 									value={field.state.value}
 									aria-invalid={projectNameError !== undefined}
 									aria-describedby={

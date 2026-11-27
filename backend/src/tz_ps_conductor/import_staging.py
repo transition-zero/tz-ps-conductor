@@ -23,11 +23,11 @@ class ImportStagingSpace:
         return self.directory / staged_file
 
     def write_staged_file(
-        self, chunks: Iterable[bytes], *, max_bytes: int, file_extension: str
+        self, chunks: Iterable[bytes], *, max_bytes: int | None, file_extension: str
     ) -> str:
         """Answers the staged file's name, which takes the file extension of the format the
         import names, so each reader opens a name it expects. A file refused for its size,
-        or a write that fails, leaves nothing behind."""
+        or a write that fails, leaves nothing behind. ``max_bytes`` None sets no limit."""
         self.directory.mkdir(parents=True, exist_ok=True)
         staged_file = uuid4().hex + file_extension
         path = self.build_path(staged_file)
@@ -36,7 +36,7 @@ class ImportStagingSpace:
                 written = 0
                 for chunk in chunks:
                     written += len(chunk)
-                    if written > max_bytes:
+                    if max_bytes is not None and written > max_bytes:
                         raise FileTooLargeError(max_bytes)
                     target.write(chunk)
         except BaseException:

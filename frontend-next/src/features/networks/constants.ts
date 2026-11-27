@@ -89,5 +89,8 @@ export const NETWORKS_SORTS = [
 
 export const NETWORKS_PAGE_SIZE = 50;
 
-// Failed polls in a row before the import tray says it cannot check on an import.
+// Failed reads in a row before the activity tray says it cannot check.
 export const CANT_CHECK_AFTER = 3;
+
+// How long a finished import or solve stays in the activity tray.
+export const KEEP_FINISHED_MS = 24 * 60 * 60 * 1000;

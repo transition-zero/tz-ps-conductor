@@ -532,11 +532,12 @@ test("while the formats are read, Load a network says so and takes no file", asy
 
 test("a failed read of the formats says so in Load a network, and Try again reads them again", async () => {
 	// Arrange
+	let failing = true;
 	server.use(
-		http.get(
-			"*/capabilities",
-			() => problemResponse(503, "unavailable", "The server is busy."),
-			{ once: true },
+		http.get("*/capabilities", () =>
+			failing
+				? problemResponse(503, "unavailable", "The server is busy.")
+				: undefined,
 		),
 	);
 	const dialog = await openLoadDialog();
@@ -553,6 +554,7 @@ test("a failed read of the formats says so in Load a network, and Try again read
 	).toBeDisabled();
 
 	// Act
+	failing = false;
 	await userEvent.click(
 		within(dialog).getByRole("button", { name: "Try again" }),
 	);

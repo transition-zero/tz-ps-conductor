@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useState } from "react";
-import { nameInUse, nameRefusal, nextNewName } from "@/features/forms/names";
+import { nameRefusal } from "@/features/forms/names";
 import { useNetworkDestination } from "@/features/networks/use-network-destination";
+import { freeName as freeNameIn } from "@/features/networks/utils";
 
 export type NewNetworkFieldsState = ReturnType<typeof useNewNetworkFields>;
 
@@ -36,10 +37,7 @@ export function useNewNetworkFields(initialProject?: string) {
 		form.setFieldValue("name", form.state.values.name);
 		return true;
 	};
-	const freeName = (base: string) =>
-		nameInUse(base, networkNames) === undefined
-			? base
-			: nextNewName(base, networkNames);
+	const freeName = (base: string) => freeNameIn(base, networkNames);
 
 	return {
 		form,
