@@ -201,3 +201,54 @@ test("a Ctrl-click on a column's series badge does not sort the column", async (
 		screen.getByRole("columnheader", { name: /p_max_pu/ }),
 	).toHaveAttribute("aria-sort", "none");
 });
+
+test("a page opened for one component shows its name in the Name box", async () => {
+	// Arrange / Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators/series?attribute=p_max_pu&component=G2`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "Values of G2" }),
+	).toBeVisible();
+	expect(screen.getByRole("searchbox", { name: "Name" })).toHaveValue("G2");
+});
+
+test("emptying the Name box drops the one-component filter", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators/series?attribute=p_max_pu&component=G2`,
+	});
+	const box = await screen.findByRole("searchbox", { name: "Name" });
+	await waitFor(() => expect(box).toHaveValue("G2"));
+
+	// Act
+	await user.clear(box);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).not.toHaveProperty("component"),
+	);
+	expect(box).toHaveValue("");
+});
+
+test("Clear filters empties the Name box a one-component page filled", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators/series?attribute=p_max_pu&component=G2`,
+	});
+	const box = await screen.findByRole("searchbox", { name: "Name" });
+	await waitFor(() => expect(box).toHaveValue("G2"));
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Clear filters" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).not.toHaveProperty("component"),
+	);
+	expect(box).toHaveValue("");
+});

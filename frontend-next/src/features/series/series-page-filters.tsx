@@ -36,8 +36,9 @@ export function SeriesPageFilters({
 }: SeriesPageFiltersProps) {
 	const { t } = useLingui();
 	const nameId = useId();
-	const [typed, setTyped] = useState(search.name ?? "");
-	const name = search.name ?? "";
+	// A one-component page shows its component here, so its filter is seen and cleared.
+	const name = search.name ?? search.component ?? "";
+	const [typed, setTyped] = useState(name);
 	const sent = useRef(name);
 	const latest = useRef(onChange);
 	latest.current = onChange;
