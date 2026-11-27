@@ -158,17 +158,13 @@ export function fittingResolution(
 	resolution: Resolution,
 	points: number,
 ): Resolution {
-	let coarsest = resolution;
-	for (const candidate of RESOLUTIONS.slice(RESOLUTIONS.indexOf(resolution))) {
-		const count =
-			candidate === "as-modelled"
-				? windowOf(labels.length, timeWindow).length
-				: bucketStarts(labels, timeWindow, candidate)?.length;
-		if (count === undefined) continue;
-		if (count <= points) return candidate;
-		coarsest = candidate;
-	}
-	return coarsest;
+	return fittingResolutionOf(
+		parseLabels(labels),
+		labels.length,
+		timeWindow,
+		resolution,
+		points,
+	);
 }
 
 /**
@@ -181,18 +177,33 @@ export function automaticResolutionOf(
 	timeWindow: ChartWindow | null,
 	width: number,
 ): Resolution {
-	const counts = RESOLUTIONS.flatMap((resolution) => {
-		const count =
-			resolution === "as-modelled"
-				? windowOf(labelCount, timeWindow).length
-				: bucketStartsOf(times, timeWindow, resolution)?.length;
-		return count === undefined ? [] : [{ resolution, count }];
-	});
-	return (
-		counts.find(({ count }) => count <= width)?.resolution ??
-		counts.at(-1)?.resolution ??
-		"as-modelled"
+	return fittingResolutionOf(
+		times,
+		labelCount,
+		timeWindow,
+		"as-modelled",
+		width,
 	);
+}
+
+function fittingResolutionOf(
+	times: readonly number[] | undefined,
+	labelCount: number,
+	timeWindow: ChartWindow | null,
+	resolution: Resolution,
+	points: number,
+): Resolution {
+	let coarsest = resolution;
+	for (const candidate of RESOLUTIONS.slice(RESOLUTIONS.indexOf(resolution))) {
+		const count =
+			candidate === "as-modelled"
+				? windowOf(labelCount, timeWindow).length
+				: bucketStartsOf(times, timeWindow, candidate)?.length;
+		if (count === undefined) continue;
+		if (count <= points) return candidate;
+		coarsest = candidate;
+	}
+	return coarsest;
 }
 
 export function timeQuery(

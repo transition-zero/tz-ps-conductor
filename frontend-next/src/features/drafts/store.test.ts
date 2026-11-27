@@ -6,6 +6,7 @@ import {
 	type DraftEntry,
 	editField,
 	emptyDraft,
+	revertField,
 } from "@/features/drafts/draft";
 import {
 	removeSeries,
@@ -2243,6 +2244,41 @@ test("a move that replays a series edit over another version settles that edit a
 		baseVersion: "v8",
 		series: {},
 	});
+});
+
+test("a field reverted with the whole of its update, replayed over another tab's series there, keeps its prior value", async () => {
+	// Arrange
+	const update = {
+		op: "update" as const,
+		type: "generators",
+		name: "g1",
+		patch: { p_max_pu: 0.5 },
+		before: { p_max_pu: 0.2 },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [update],
+		series: {},
+		stamp: "a",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [update],
+		series: {},
+		values: { generators: { p_max_pu: { g1: new Float64Array([1, 2]) } } },
+		stamp: "b",
+	});
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) => revertField(draft, G1, "p_max_pu"));
+	await draftsSettled();
+
+	// Assert
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as {
+		entries: object[];
+	};
+	expect(stored.entries).toEqual([update]);
 });
 
 test("a field cleared on a created component, replayed over another tab's series there, keeps its prior value", async () => {

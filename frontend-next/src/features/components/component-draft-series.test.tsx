@@ -94,6 +94,21 @@ test("a series only the draft holds shows its steps, marked as a draft edit over
 	expect((await axe.run(held)).violations).toEqual([]);
 });
 
+test("a series only the draft holds shows as an amber chip, and a saved series as a plain one", async () => {
+	// Arrange
+	storeDraft(DRAFT_ONLY);
+
+	// Act
+	await open();
+
+	// Assert
+	const chipIn = (row: string) =>
+		within(cell(row, "p_max_pu")).getByText(/^Series ·/).parentElement;
+	expect(chipIn("Z1 gas")).toHaveClass("border-warning", "bg-warning/10");
+	expect(chipIn("Z2 wind")).toHaveClass("border-border-strong");
+	expect(chipIn("Z2 wind")).not.toHaveClass("border-warning");
+});
+
 test("a required field a draft-created component holds only as a series shows the series, not a missing value", async () => {
 	// Arrange
 	storeDraft({
@@ -276,7 +291,7 @@ test("the version chip counts a series only the draft holds and one it removes",
 	// Assert
 	expect(
 		await screen.findByRole("button", {
-			name: "Version 3, draft with 2 changes, open versions",
+			name: "V3 · Draft · 2 changes, open versions",
 		}),
 	).toHaveTextContent("V3 · Draft · 2 changes");
 });

@@ -988,7 +988,6 @@ function keepingCreateIds<A extends unknown[]>(
 	};
 }
 
-// The fields of an entry that a save writes: an update's patch, a create's body.
 const writtenFields = (
 	entry: DraftEntry,
 ): Record<string, unknown> | undefined =>
@@ -998,7 +997,6 @@ const writtenFields = (
 			? entry.body
 			: undefined;
 
-// Whether `field` is held alike, set or not, in both.
 const sameField = (
 	a: Record<string, unknown> | undefined,
 	b: Record<string, unknown> | undefined,
@@ -1068,6 +1066,32 @@ function withoutWritesUnderSeries(
 			? []
 			: [{ ...entry, patch: kept, before: fieldsBefore }];
 	});
+	const after = indexed(to.entries);
+	for (const was of from.entries) {
+		if (was.op !== "update" || find(after, was) !== undefined) continue;
+		const fields = Object.keys(was.patch);
+		const written = fields.filter((field) =>
+			held.has(JSON.stringify([was.type, was.name, field])),
+		);
+		if (written.length === 0) continue;
+		guarded = true;
+		if (written.length === fields.length) {
+			entries.push(was);
+			continue;
+		}
+		other = true;
+		entries.push({
+			...was,
+			patch: Object.fromEntries(
+				written.map((field) => [field, was.patch[field]]),
+			),
+			before: Object.fromEntries(
+				written.flatMap((field) =>
+					Object.hasOwn(was.before, field) ? [[field, was.before[field]]] : [],
+				),
+			),
+		});
+	}
 	if (!guarded) return to;
 	return other || entries.length !== from.entries.length
 		? { ...to, entries }

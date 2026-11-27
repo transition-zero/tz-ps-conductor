@@ -200,10 +200,7 @@ async function readSeriesAt(
 	deleted: (key: EntryKey) => "own" | "cascade" | undefined,
 	signal: AbortSignal | undefined,
 ): Promise<AtVersion["series"]> {
-	// A removal holds no value to compare, so it reads nothing.
-	const edited = changedSeries(seriesPart(record)).filter(
-		(each) => !each.removed,
-	);
+	const edited = changedSeries(seriesPart(record));
 	if (
 		edited.every(
 			({ type, component }) => deleted({ type, name: component }) === "own",
