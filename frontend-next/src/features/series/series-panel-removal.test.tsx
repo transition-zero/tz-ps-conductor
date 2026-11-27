@@ -238,7 +238,12 @@ test("several files dropped over the open panel go to the network drop, as befor
 	dropOnWindow([new File(["x"], "a.nc"), new File(["x"], "b.nc")]);
 
 	// Assert
-	expect(await screen.findByText("Drop one .nc file at a time.")).toBeVisible();
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(
+		await dialog.findByRole("button", { name: "Import 2 networks" }),
+	).toBeVisible();
 	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
 });
 

@@ -5,7 +5,11 @@ import {
 	CANT_CHECK_AFTER,
 	KEEP_FINISHED_MS,
 } from "@/features/networks/constants";
-import { ImportTrayRow } from "@/features/networks/import-tray-row";
+import {
+	ImportTrayRow,
+	UploadingRow,
+} from "@/features/networks/import-tray-row";
+import { useImportQueue } from "@/features/networks/use-import-queue";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { isFinished } from "@/features/networks/utils";
 import { RunTrayRow } from "@/features/runs/run-tray-row";
@@ -35,6 +39,13 @@ export function ActivityTray() {
 	const dismissed = useDismissedRuns((state) => state.ids);
 	const dismissRuns = useDismissedRuns((state) => state.dismiss);
 	const sweepDismissed = useDismissedRuns((state) => state.sweep);
+	const sending = useImportQueue((state) => state.sending);
+	const unsent = useImportQueue(
+		(state) =>
+			state.rows.filter(
+				(row) => row.status === "waiting" || row.status === "uploading",
+			).length,
+	);
 	const { data, dataUpdatedAt, errorUpdateCount, refetch } = useQuery(
 		activityRunsQueryOptions(),
 	);
@@ -103,7 +114,9 @@ export function ActivityTray() {
 		return () => clearTimeout(timer);
 	}, [nextExpiry]);
 
-	const running = rows.filter((row) => RANK[row.status] < RANK.failed).length;
+	const running =
+		rows.filter((row) => RANK[row.status] < RANK.failed).length +
+		(sending ? unsent : 0);
 	const failed = rows.filter((row) => row.status === "failed").length;
 	const runningCount = i18n.number(running);
 	const failedCount = i18n.number(failed);
@@ -154,7 +167,7 @@ export function ActivityTray() {
 			>
 				<div className="flex items-center gap-2 border-b px-4 py-3">
 					<span className="font-semibold">{t`Activity`}</span>
-					{rows.length > 0 && (
+					{(rows.length > 0 || sending) && (
 						<>
 							<span className="text-xs text-muted-foreground">
 								{counts.length > 0 && `· ${counts.join(" · ")}`}
@@ -176,7 +189,7 @@ export function ActivityTray() {
 						{t`Can't check on solves. Trying again.`}
 					</p>
 				)}
-				{rows.length === 0 ? (
+				{rows.length === 0 && !sending ? (
 					<div className="flex flex-col items-center gap-1 px-8 pt-9 pb-10 text-center">
 						<CircleCheckIcon className="mb-2 size-6 text-foreground-faint" />
 						<span className="font-medium">{t`Nothing running`}</span>
@@ -189,6 +202,11 @@ export function ActivityTray() {
 						<ScrollArea className="flex min-h-0 flex-col">
 							{/* ScrollArea's content is min-width fit-content; containment keeps a long name from widening it. */}
 							<ul className="contain-inline-size">
+								{sending && (
+									<li className="border-b last:border-b-0">
+										<UploadingRow />
+									</li>
+								)}
 								{rows.map(({ id, row }) => (
 									<li key={id} className="border-b last:border-b-0">
 										{row}

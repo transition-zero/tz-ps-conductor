@@ -5,17 +5,21 @@ import type {
 	ComponentTypeDescription,
 	ComponentTypeSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
+import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model/capabilities";
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { nameInUse, nextNewName } from "@/features/forms/names";
 import { NETWORKS_PAGE_SIZE } from "@/features/networks/constants";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
+import type { QueuedFile } from "@/features/networks/use-import-queue";
 import { pageNumber, searchText } from "@/features/projects/utils";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { toast } from "@/ui/toast";
 
 export function networkOverviewQueryOptions(
 	project: string,
@@ -590,3 +594,65 @@ export const countsOf = (imported: NetworkImport): ImportedCounts | null =>
 
 export const isFinished = (status: NetworkImport["status"]) =>
 	status !== "queued" && status !== "running";
+
+/** The import format for a file in a framework; only the server knows which it reads. */
+export function findImportFormat(
+	capabilities: Capabilities | undefined,
+	framework: string,
+	fileName: string,
+) {
+	return capabilities?.network_files.formats?.find(
+		(format) =>
+			format.can_import &&
+			format.framework.toLowerCase() === framework.toLowerCase() &&
+			fileName.toLowerCase().endsWith(format.file_extension.toLowerCase()),
+	);
+}
+
+export const fileSizeWords = (bytes: number) =>
+	bytes > 1e6
+		? t`${i18n.number(bytes / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`
+		: t`${i18n.number(Math.max(1, Math.round(bytes / 1e3)))} kB`;
+
+// A name that is all extension, such as `.nc`, is its own stem: a network needs a name.
+export const stemOf = (file: File) =>
+	file.name.replace(/\.[^.]*$/, "").trim() || file.name.trim();
+
+/** `base`, or the next numbered name after it when `names` holds it. */
+export const freeName = (base: string, names: readonly string[]) =>
+	nameInUse(base, names) === undefined ? base : nextNewName(base, names);
+
+/** The network each row becomes: its fixed name, or its stem made free of the
+ * project's names and the rows above it. */
+export function queueNames(rows: QueuedFile[], held: readonly string[]) {
+	const names: string[] = [];
+	for (const row of rows) {
+		const taken = [...held, ...names];
+		names.push(row.name ?? freeName(stemOf(row.file), taken));
+	}
+	return names;
+}
+
+/** Toasts and returns true when any of `files` is not a `.nc`, so all are refused. */
+export function refusesOtherFiles(files: File[]) {
+	const other = files.find((file) => !file.name.toLowerCase().endsWith(".nc"));
+	if (other === undefined) return false;
+	const name = other.name;
+	toast.add({
+		title: plural(files.length, {
+			one: "Couldn't import # file.",
+			other: "Couldn't import # files.",
+		}),
+		description: t`${name} isn't a .nc file. Drop only .nc files.`,
+		type: "error",
+	});
+	return true;
+}
+
+/** Which file of the queue is uploading, counting from 1. */
+export const queuePosition = (rows: QueuedFile[]) =>
+	Math.min(
+		rows.filter((row) => row.status === "sent" || row.status === "refused")
+			.length + 1,
+		rows.length,
+	);

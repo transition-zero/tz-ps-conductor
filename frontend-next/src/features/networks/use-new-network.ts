@@ -17,11 +17,11 @@ export const useNewNetwork = create<{
 	tab: NewNetworkTab;
 	project?: string;
 	retry?: ImportRetry;
-	// A file dropped on the window, until the Import panel takes it.
-	file?: File;
+	// Files dropped on the window, until the Import panel takes them.
+	files?: File[];
 	open: (tab?: NewNetworkTab, project?: string, retry?: ImportRetry) => void;
-	dropFile: (file: File) => void;
-	takeFile: () => void;
+	dropFiles: (files: File[]) => void;
+	takeFiles: () => void;
 	setTab: (tab: NewNetworkTab) => void;
 	close: () => void;
 }>((set) => ({
@@ -33,11 +33,11 @@ export const useNewNetwork = create<{
 			tab: tab ?? state.tab,
 			project,
 			retry,
-			file: undefined,
+			files: undefined,
 		})),
 	// Keeps the project, which the open dialog may have changed.
-	dropFile: (file) => set({ tab: "import", file }),
-	takeFile: () => set({ file: undefined }),
+	dropFiles: (files) => set({ tab: "import", files }),
+	takeFiles: () => set({ files: undefined }),
 	setTab: (tab) => set({ tab }),
 	close: () => set({ isOpen: false }),
 }));

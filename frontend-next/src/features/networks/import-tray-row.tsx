@@ -11,13 +11,14 @@ import { CANT_CHECK_AFTER } from "@/features/networks/constants";
 import { ImportMessageList } from "@/features/networks/import-message-list";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
 import { useImportFailureWords } from "@/features/networks/use-import-failure-words";
+import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	type TrayEntry,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
 import { useImportedSummary } from "@/features/networks/use-imported-summary";
 import { useOpenImported } from "@/features/networks/use-open-imported";
-import { isFinished } from "@/features/networks/utils";
+import { isFinished, queuePosition } from "@/features/networks/utils";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Button } from "@/ui/button";
@@ -40,6 +41,36 @@ export function ImportTrayRow({ entry }: { entry: TrayEntry }) {
 	if (entry.status === "failed") return <FailedRow entry={entry} />;
 	if (entry.status === "succeeded") return <SucceededRow entry={entry} />;
 	return <CancelledRow entry={entry} />;
+}
+
+export function UploadingRow() {
+	const { t, i18n } = useLingui();
+	const rows = useImportQueue((state) => state.rows);
+	const stopping = useImportQueue((state) => state.stopping);
+	const at = i18n.number(queuePosition(rows));
+	const total = i18n.number(rows.length);
+
+	return (
+		<TrayRow
+			icon={<Loader2Icon className="animate-spin text-primary" />}
+			title={t`Uploading ${at} of ${total}`}
+			note={rows.find((row) => row.status === "uploading")?.file.name}
+			action={
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={stopping}
+					onClick={() => useImportQueue.getState().stop()}
+				>
+					{stopping ? t`Stopping after this file` : t`Stop`}
+				</Button>
+			}
+		>
+			<span className="text-muted-foreground">
+				{t`Keep this tab open until every file is uploaded.`}
+			</span>
+		</TrayRow>
+	);
 }
 
 function useStepLabel() {

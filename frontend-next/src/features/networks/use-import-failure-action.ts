@@ -6,6 +6,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/imports/imports";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { nextNewName } from "@/features/forms/names";
+import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	rememberUpload,
 	type TrayEntry,
@@ -77,6 +78,7 @@ export function useImportFailureAction() {
 	// The failed entry stays listed until the import that replaces it is accepted.
 	const reopen = (entry: TrayEntry, retry: Omit<ImportRetry, "replaces">) => {
 		useImportTray.getState().setOpen(false);
+		useImportQueue.getState().clear();
 		openDialog("import", entry.project, { replaces: entry.id, ...retry });
 	};
 
