@@ -7,7 +7,8 @@ import {
 	type ChartType,
 } from "@/components/chart";
 import { CANVAS_BARS } from "@/components/chart/renderer-tanstack-definitions";
-import { renderWithQuery as render, screen } from "@/test/render";
+import { stubPlotRect } from "@/components/chart/testing";
+import { fireEvent, renderWithQuery as render, screen } from "@/test/render";
 
 const HOURS = {
 	kind: "time",
@@ -376,6 +377,32 @@ test("a pie draws one slice per entry and prints the total and unit in its centr
 	expect(pathsOf(container, GAS.colour)).toHaveLength(1);
 	expect(screen.getByText("1.2M")).toBeVisible();
 	expect(screen.getByText("MWh")).toBeVisible();
+});
+
+test("a pointer over a pie's slice dims the others and reads out its value and share", () => {
+	// Arrange
+	stubPlotRect(600, 280);
+	const { container } = renderPanel({
+		type: "pie",
+		entries: [
+			{ ...WIND, values: [400_000, 300_000, 200_000] },
+			{ ...GAS, values: [100_000, 100_000, 100_000] },
+		],
+		unit: "MWh",
+	});
+
+	// Act: Wind takes the first three quarters clockwise from twelve o'clock.
+	fireEvent.pointerMove(plot(container), { clientX: 400, clientY: 140 });
+
+	// Assert
+	const readout = screen.getByRole("status");
+	expect(readout).toHaveTextContent("Wind");
+	expect(readout).toHaveTextContent("900,000");
+	expect(readout).toHaveTextContent("75%");
+	const opacity = (colour: string) =>
+		Number(pathsOf(container, colour)[0]?.getAttribute("fill-opacity") ?? 1);
+	expect(opacity(WIND.colour)).toBe(1);
+	expect(opacity(GAS.colour)).toBeLessThan(1);
 });
 
 test("ticks print thousands as k and millions as M", () => {
