@@ -463,7 +463,8 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * `default` on the framework's component-type description). A curve is
  * replaced whole, never merged breakpoint by breakpoint. An update may
  * not name an attribute that holds a series, whether to set or to clear
- * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`,
+ * or in a form as below.
  * `component_type` may be sent, and must be the component's own. A
  * `name` other than the component's own renames it: every reference of
  * another component that named the old name (a `bus`, an expanded port
@@ -484,7 +485,11 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set a value for an attribute
+ * that holds a series when the series part removes that series, under
+ * the name the batch leaves the component: the value takes the series'
+ * place. A value for a series the form keeps or writes is refused with
+ * 422 `invalid-component-attributes`. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
@@ -591,7 +596,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * `default` on the framework's component-type description). A curve is
  * replaced whole, never merged breakpoint by breakpoint. An update may
  * not name an attribute that holds a series, whether to set or to clear
- * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`,
+ * or in a form as below.
  * `component_type` may be sent, and must be the component's own. A
  * `name` other than the component's own renames it: every reference of
  * another component that named the old name (a `bus`, an expanded port
@@ -612,7 +618,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set a value for an attribute
+ * that holds a series when the series part removes that series, under
+ * the name the batch leaves the component: the value takes the series'
+ * place. A value for a series the form keeps or writes is refused with
+ * 422 `invalid-component-attributes`. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
@@ -687,7 +697,8 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * `default` on the framework's component-type description). A curve is
  * replaced whole, never merged breakpoint by breakpoint. An update may
  * not name an attribute that holds a series, whether to set or to clear
- * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`,
+ * or in a form as below.
  * `component_type` may be sent, and must be the component's own. A
  * `name` other than the component's own renames it: every reference of
  * another component that named the old name (a `bus`, an expanded port
@@ -708,7 +719,11 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set a value for an attribute
+ * that holds a series when the series part removes that series, under
+ * the name the batch leaves the component: the value takes the series'
+ * place. A value for a series the form keeps or writes is refused with
+ * 422 `invalid-component-attributes`. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
@@ -815,7 +830,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * `default` on the framework's component-type description). A curve is
  * replaced whole, never merged breakpoint by breakpoint. An update may
  * not name an attribute that holds a series, whether to set or to clear
- * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`,
+ * or in a form as below.
  * `component_type` may be sent, and must be the component's own. A
  * `name` other than the component's own renames it: every reference of
  * another component that named the old name (a `bus`, an expanded port
@@ -836,7 +852,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set a value for an attribute
+ * that holds a series when the series part removes that series, under
+ * the name the batch leaves the component: the value takes the series'
+ * place. A value for a series the form keeps or writes is refused with
+ * 422 `invalid-component-attributes`. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes

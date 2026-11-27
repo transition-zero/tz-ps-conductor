@@ -120,6 +120,16 @@ Feature: Components and their series in one request
     Then the API answers 412
     And the problem is a "precondition-failed"
 
+  Scenario: A value for a series the request keeps is answered 412 when another writer lands while the series part is read
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the current version of network "baseline" of "acme" is remembered as "read"
+    And another writer deletes generator "gas" of "acme"/"baseline" once, as the series change starts
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"q_set": {"demand": [1.0, 2.0]}}}, if it is still at version "read"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+
   Scenario: A value the batch sets and then clears leaves only the removal
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
@@ -152,16 +162,22 @@ Feature: Components and their series in one request
     And the refusal locates "operations[0].p_set"
     And the network is still at the version that was remembered
 
-  Scenario: A removal under the name of a component the batch deleted does not answer for it
+  Scenario: A value set for a component the batch then deletes goes with it
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When a p_set of 30.0 then 20.0 is uploaded for load "demand"
-    And the network's current version is remembered
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "delete", "type": "loads", "name": "demand"}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}}
+    Then the API answers 200
+    When "loads/demand" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
+
+  Scenario: A removal under the name of a component the batch deleted and made again is a plain removal
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
     And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "delete", "type": "loads", "name": "demand"}, {"op": "create", "type": "loads", "name": "demand", "body": {"bus": "zone_1", "p_set": 7.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
-    Then the API answers 422
-    And the problem is a "invalid-component-attributes"
-    And the refusal locates "operations[0].p_set"
-    And the network is still at the version that was remembered
+    Then the API answers 200
+    And the load body for "demand" carries no p_set
 
   Scenario: A removal in a request that sets no value for its attribute drops the value too
     Given a running API against an empty warehouse

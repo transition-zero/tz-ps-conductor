@@ -191,12 +191,12 @@ class PutComponent:
     same attribute: its own series, or those of a component it renames."""
 
     replaced_series: frozenset[str] = frozenset()
-    """Attributes for which the series change written with this put removes the series
-    under this component's name, and the component's own value takes its place. Each must
-    be an attribute the component holds a value for and does not keep a series of, or the
-    change is refused. An implementer keeps that value when it removes the series, and
-    drops the component's value for every other removal, without comparing it with the
-    parent's."""
+    """Attributes whose series under this component's name the component's own value
+    replaces. A caller names one only when the series change written with this put removes
+    that series. An implementer refuses the change for an attribute the component holds no
+    value for or keeps a series of; otherwise it keeps that value when it removes the
+    series, and drops the component's value for every other removal, without comparing it
+    with the parent's."""
 
 
 @dataclass(frozen=True)

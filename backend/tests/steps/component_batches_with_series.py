@@ -133,6 +133,48 @@ class _NetworksMovedOnBeforeASeriesWrite:
         return self._networks.write_series(*args, **kwargs)
 
 
+class _NetworksMovedOnAsASeriesChangeStarts:
+    """``Project.write_series`` reads the record first, after the route read the network
+    and before the series part is staged."""
+
+    def __init__(self, networks: NetworkWarehouse, project: str, network: str, gone: str) -> None:
+        self._networks = networks
+        self._project = project
+        self._network = network
+        self._gone = gone
+        self._has_moved_on = False
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._networks, name)
+
+    def get_record(self, *args: Any, **kwargs: Any) -> Any:
+        if not self._has_moved_on:
+            self._has_moved_on = True
+            holder = Project.build_factory(
+                get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+            ).get(self._project)
+            held = holder.get_network(self._network)
+            held.remove_component("Generator", self._gone)
+            holder.save_network(held, title="another writer")
+        return self._networks.get_record(*args, **kwargs)
+
+
+@when(
+    parsers.parse(
+        'another writer deletes generator "{generator}" of "{project}"/"{network}" once, as '
+        "the series change starts"
+    )
+)
+def _(lifecycle_context: LifecycleContext, generator: str, project: str, network: str) -> None:
+    warehouse = get_warehouse()
+    moved_on = _NetworksMovedOnAsASeriesChangeStarts(
+        warehouse.networks, project, network, generator
+    )
+    wrapped = Warehouse(networks=cast(NetworkWarehouse, moved_on), projects=warehouse.projects)
+    app: Any = _client(lifecycle_context).app
+    app.dependency_overrides[get_warehouse_dependency] = lambda: wrapped
+
+
 @given(
     parsers.parse(
         'another writer deletes generator "{generator}" of "{project}"/"{network}" just '

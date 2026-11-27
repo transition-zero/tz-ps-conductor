@@ -2452,7 +2452,12 @@ def _list_form_write_guards(
         return [
             _validate_if_match(if_match),
             _refuse_a_stale_read_before_a_refusal(network, if_match),
-            _validate_base_version_after_a_write_refusal(holder, network.name, if_match),
+            _validate_base_version_after_a_write_refusal(
+                holder,
+                network.name,
+                if_match,
+                (ComponentsChangeRefusedError, SeriesChangeRefusedError, BatchRefusedError),
+            ),
             _locate_network_values_problems(edits.written_by),
         ]
     return [
@@ -2472,7 +2477,12 @@ def _list_form_write_guards(
             holder,
             network.name,
             read,
-            (ComponentsChangeRefusedError, SeriesChangeRefusedError, MalformedSeriesChangeError),
+            (
+                ComponentsChangeRefusedError,
+                SeriesChangeRefusedError,
+                MalformedSeriesChangeError,
+                BatchRefusedError,
+            ),
         ),
     ]
 
@@ -2753,7 +2763,7 @@ class _ComponentEdits:
     def validate_held_series_removed(self, removed: Collection[SeriesIdentity]) -> None:
         kept: dict[int, list[_HeldSeriesNamed]] = {}
         for named in self._held_series_named:
-            if named.identity not in removed:
+            if named.identity is not None and named.identity not in removed:
                 kept.setdefault(named.index, []).append(named)
         for index, operation_named in sorted(kept.items()):
             with _locate_operation(index):
@@ -2822,9 +2832,9 @@ class _ComponentEdits:
 @dataclass
 class _HeldSeriesNamed:
     """A value an update set for an attribute holding a series. ``component_name`` follows
-    the component through every later rename in the batch, and is None once the batch
-    deletes it, so a component given its old name cannot answer for it; ``named_as`` is
-    the name the update addressed."""
+    the component through every later rename in the batch, so a component given its old
+    name cannot answer for it, and is None once the batch deletes it, when the value and
+    the series go with it. ``named_as`` is the name the update addressed."""
 
     index: int
     component_type: str
@@ -2911,8 +2921,9 @@ def _validate_base_version_after_a_write_refusal(
     ),
 ) -> Iterator[None]:
     """``write_series`` checks its change against the current version before
-    ``expected_version_id``, so a change that lost a race to another writer arrives as a
-    refusal, not as a VersionConflictError."""
+    ``expected_version_id``, and a form checks its deferred values against the version it
+    read, so a change that lost a race to another writer arrives as a refusal, not as a
+    VersionConflictError."""
     try:
         yield
     except refusals as refusal:
