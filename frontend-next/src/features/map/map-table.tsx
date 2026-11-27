@@ -24,6 +24,7 @@ import {
 	type OutputColumns,
 	useColumnChoice,
 } from "@/features/components/use-column-choice";
+import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	componentSeriesQueryOptions,
@@ -349,6 +350,18 @@ export function MapTable({
 		required,
 		NO_OUTPUTS,
 	);
+	const editing = useTypeEditScope({
+		project,
+		name,
+		version: pinned,
+		framework: "pypsa",
+		type,
+		fields,
+		rows:
+			rows.data === undefined
+				? undefined
+				: { items: rows.data.items, version: rows.data.version_id },
+	});
 	const actions = { type, inspected, container, onFly, onInspect };
 	// The bus filter is on the saved network, so it keeps the saved rows at its bus
 	// and leaves out the rows the draft adds, struck or not.
@@ -508,6 +521,7 @@ export function MapTable({
 									rows={listed}
 									series={series}
 									identity={IDENTITY}
+									editing={editing}
 									selectOnArrival={picked}
 									scrollTo={reveal}
 									onScrolledTo={clearReveal}

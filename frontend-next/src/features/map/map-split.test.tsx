@@ -18,11 +18,16 @@ import {
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
-import { DRAFT_STORE, draftKey, loadDraft } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	loadDraft,
+} from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { PYPSA } from "@/test/components";
-import { storeInIndexedDb } from "@/test/indexed-db";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
 	type DrawnFeature,
@@ -1494,7 +1499,7 @@ describe("the draft", () => {
 	const cell = (name: string, column: string) =>
 		screen.findByTestId(gridTestId.cell(name, column));
 
-	test("the Split table shows a drafted value, marked as changed, and its cells stay read-only", async () => {
+	test("the Split table shows a drafted value, marked as changed", async () => {
 		// Arrange
 		seed([
 			{
@@ -1506,19 +1511,47 @@ describe("the draft", () => {
 			},
 		]);
 		await openSplit();
-		await userEvent.click(tab(/^Lines/));
 
 		// Act
-		const power = await cell("n-c", "s_nom");
-		await userEvent.dblClick(power);
+		await userEvent.click(tab(/^Lines/));
 
 		// Assert
+		const power = await cell("n-c", "s_nom");
 		await waitFor(() => expect(power).toHaveTextContent("700"));
 		expect(power.querySelector("[data-drafted]")).not.toBeNull();
 		expect(
 			(await cell("l00", "s_nom")).querySelector("[data-drafted]"),
 		).toBeNull();
-		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	test("a value edited in the Split table is written to the draft and marked", async () => {
+		// Arrange
+		await openSplit();
+		await userEvent.click(tab(/^Lines/));
+		await userEvent.dblClick(await cell("n-c", "s_nom"));
+		const input = await screen.findByRole("textbox", { name: /of n-c$/ });
+		await userEvent.clear(input);
+
+		// Act
+		await userEvent.type(input, "900{Enter}");
+
+		// Assert
+		await act(() => draftsSettled());
+		expect(
+			await storedInIndexedDb(
+				"conductor",
+				DRAFT_STORE,
+				draftKey("gb", "zonal"),
+			),
+		).toMatchObject({
+			baseVersion: "v2",
+			entries: [
+				{ op: "update", type: "lines", name: "n-c", patch: { s_nom: 900 } },
+			],
+		});
+		const power = await cell("n-c", "s_nom");
+		await waitFor(() => expect(power).toHaveTextContent("900"));
+		expect(power.querySelector("[data-drafted]")).not.toBeNull();
 	});
 
 	test("an unfiltered table shows a row added in the draft, whose name does not fly and whose ⋯ opens it view only", async () => {
@@ -1766,6 +1799,8 @@ describe("the draft", () => {
 		const power = await cell("n-c", "s_nom");
 		expect(power).toHaveTextContent("1,490.4");
 		expect(power.querySelector("[data-drafted]")).toBeNull();
+		await userEvent.dblClick(power);
+		expect(screen.queryByRole("textbox")).toBeNull();
 	});
 
 	test("a port the draft alone sets gets a column, under a bus filter too", async () => {
