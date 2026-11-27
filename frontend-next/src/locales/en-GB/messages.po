@@ -2893,6 +2893,10 @@ msgstr "Download template"
 msgid "Download the log"
 msgstr "Download the log"
 
+#: src/features/series/series-chart.tsx
+msgid "Draft"
+msgstr "Draft"
+
 #: src/features/constraints/custom-constraints.tsx
 msgid "Draft · saved value {saved}"
 msgstr "Draft · saved value {saved}"
@@ -3055,6 +3059,10 @@ msgstr "Edit time axis"
 #: src/features/constraints/custom-constraints.tsx
 msgid "Edit…"
 msgstr "Edit…"
+
+#: src/features/series/series-chart.tsx
+msgid "Edited"
+msgstr "Edited"
 
 #: src/features/component-panel/component-panel.tsx
 #: src/features/components/component-grid.tsx
@@ -5466,6 +5474,10 @@ msgstr "Save v{0}"
 #: src/features/runs/run-controls.tsx
 msgid "Save version"
 msgstr "Save version"
+
+#: src/features/series/series-chart.tsx
+msgid "Saved"
+msgstr "Saved"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Saved a new version"
