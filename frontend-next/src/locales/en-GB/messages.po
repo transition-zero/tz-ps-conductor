@@ -846,6 +846,10 @@ msgid "{count, plural, one {# series edit is left out: the time axis changed.} o
 msgstr "{count, plural, one {# series edit is left out: the time axis changed.} other {# series edits are left out: the time axis changed.}}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series edit is left out: you dropped it.} other {# series edits are left out: you dropped them.}}"
+msgstr "{count, plural, one {# series edit is left out: you dropped it.} other {# series edits are left out: you dropped them.}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{count, plural, one {# series removal is left out: that value is no longer a series.} other {# series removals are left out: those values are no longer series.}}"
 msgstr "{count, plural, one {# series removal is left out: that value is no longer a series.} other {# series removals are left out: those values are no longer series.}}"
 
@@ -1661,6 +1665,10 @@ msgstr "{steps, plural, one {# step} other {# steps}}"
 msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 
+#: src/features/component-panel/series-field.tsx
+msgid "{steps, plural, one {Time series · # step} other {Time series · # steps}}"
+msgstr "{steps, plural, one {Time series · # step} other {Time series · # steps}}"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{taken} is taken in {on}"
 msgstr "{taken} is taken in {on}"
@@ -2298,6 +2306,7 @@ msgstr "Average"
 msgid "Avg load"
 msgstr "Avg load"
 
+#: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
@@ -2527,6 +2536,10 @@ msgstr "Carriers"
 #: src/features/series/load-series-dialog.tsx
 msgid "Change"
 msgstr "Change"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "changed in {on}"
+msgstr "changed in {on}"
 
 #: src/features/history/compare-table.tsx
 msgid "Changed length"
@@ -2883,6 +2896,10 @@ msgstr "Copied as they are, with no conversion."
 msgid "Copied from"
 msgstr "Copied from"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "Copied from {from}"
+msgstr "Copied from {from}"
+
 #. placeholder {0}: resolution(axis.step)
 #: src/features/series/copy-series-dialog.tsx
 msgid "Copied, {0}"
@@ -2913,13 +2930,22 @@ msgstr "Copy existing"
 msgid "Copy from another series"
 msgstr "Copy from another series"
 
+#: src/features/component-panel/form-panel.tsx
 #: src/features/series/series-panel.tsx
 msgid "Copy from…"
 msgstr "Copy from…"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "Copy from… for {display}"
+msgstr "Copy from… for {display}"
+
 #: src/features/series/copy-series-dialog.tsx
 msgid "Copy into the draft"
 msgstr "Copy into the draft"
+
+#: src/features/series/copy-series-dialog.tsx
+msgid "Copy into the form"
+msgstr "Copy into the form"
 
 #: src/features/networks/copy-network-panel.tsx
 msgid "Copy network"
@@ -3651,6 +3677,10 @@ msgid "Drop"
 msgstr "Drop"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Drop {attribute} of {component}"
+msgstr "Drop {attribute} of {component}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Drop {entryName}"
 msgstr "Drop {entryName}"
 
@@ -3704,6 +3734,14 @@ msgstr "Drop to import networks"
 #: src/features/series/series-panel.tsx
 msgid "Drop to load into {name} · {0}"
 msgstr "Drop to load into {name} · {0}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "dropped"
+msgstr "dropped"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "dropped with the series removal"
+msgstr "dropped with the series removal"
 
 #: src/features/constraints/custom-constraints.tsx
 msgid "Dual"
@@ -4569,6 +4607,10 @@ msgstr "into {project}"
 msgid "Into <0>{attribute}</0> of <1>{componentName}</1>, in the draft."
 msgstr "Into <0>{attribute}</0> of <1>{componentName}</1>, in the draft."
 
+#: src/features/series/copy-series-dialog.tsx
+msgid "Into <0>{attribute}</0> of <1>{componentName}</1>, in the form."
+msgstr "Into <0>{attribute}</0> of <1>{componentName}</1>, in the form."
+
 #: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
 msgstr "Invalid"
@@ -4628,6 +4670,14 @@ msgstr "Jump to latest"
 #: src/lib/relative-time.ts
 msgid "just now"
 msgstr "just now"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Keep"
+msgstr "Keep"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Keep {attribute} of {component}"
+msgstr "Keep {attribute} of {component}"
 
 #: src/features/component-panel/discard-dialog.tsx
 #: src/features/drafts/discard-draft-dialog.tsx
@@ -4863,13 +4913,22 @@ msgstr "Load"
 msgid "Load {attribute} for {component}"
 msgstr "Load {attribute} for {component}"
 
+#: src/features/component-panel/form-panel.tsx
 #: src/features/series/series-panel.tsx
 msgid "Load CSV"
 msgstr "Load CSV"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "Load CSV for {display}"
+msgstr "Load CSV for {display}"
+
 #: src/features/series/load-series-dialog.tsx
 msgid "Load into draft"
 msgstr "Load into draft"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Load into the form"
+msgstr "Load into the form"
 
 #: src/features/components/use-statistic-fields.ts
 msgid "Load-weighted price"
@@ -4878,6 +4937,10 @@ msgstr "Load-weighted price"
 #: src/features/series/load-series-dialog.tsx
 msgid "Loaded"
 msgstr "Loaded"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Loaded from {from}"
+msgstr "Loaded from {from}"
 
 #. placeholder {0}: resolution(fit.axis.step)
 #: src/features/series/load-series-dialog.tsx
@@ -5018,6 +5081,10 @@ msgstr "Max"
 #: src/features/visualisation/utils.ts
 msgid "Maximum"
 msgstr "Maximum"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "may have changed in {on}"
+msgstr "may have changed in {on}"
 
 #: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel-statistics.tsx
@@ -5474,6 +5541,7 @@ msgstr "No rows to show"
 msgid "No runs yet"
 msgstr "No runs yet"
 
+#: src/features/component-panel/form-panel.tsx
 #: src/features/series/load-series-dialog.tsx
 msgid "No series yet"
 msgstr "No series yet"
@@ -5751,6 +5819,7 @@ msgstr "Only {label}"
 msgid "Only {onlyCount} {lower}"
 msgstr "Only {onlyCount} {lower}"
 
+#: src/features/component-panel/series-field.tsx
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
 #: src/features/networks/quick-look.tsx
@@ -5758,6 +5827,10 @@ msgstr "Only {onlyCount} {lower}"
 #: src/features/runs/use-open-solve-action.ts
 msgid "Open"
 msgstr "Open"
+
+#: src/features/component-panel/series-field.tsx
+msgid "Open {label}"
+msgstr "Open {label}"
 
 #: src/features/history/compare-versions.tsx
 msgid "Open {name} {number}"
@@ -6262,6 +6335,10 @@ msgstr "Remove series"
 msgid "Remove the {attribute} series of {component}?"
 msgstr "Remove the {attribute} series of {component}?"
 
+#: src/features/component-panel/series-field.tsx
+msgid "Remove the {label} series"
+msgstr "Remove the {label} series"
+
 #: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
 msgid "Removed"
@@ -6765,16 +6842,6 @@ msgstr "Series added"
 msgid "Series are compared by length, not by value."
 msgstr "Series are compared by length, not by value."
 
-#. placeholder {0}: listOf(heldSeries)
-#: src/features/component-panel/form-panel.tsx
-msgid "Series are not copied: {0}."
-msgstr "Series are not copied: {0}."
-
-#. placeholder {0}: listOf(heldSeries)
-#: src/features/component-panel/form-panel.tsx
-msgid "Series are not edited here: {0}."
-msgstr "Series are not edited here: {0}."
-
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Series in the way"
 msgstr "Series in the way"
@@ -6782,6 +6849,11 @@ msgstr "Series in the way"
 #: src/features/history/compare-table.tsx
 msgid "Series removed"
 msgstr "Series removed"
+
+#. placeholder {0}: listOf(source.failed)
+#: src/features/component-panel/form-panel.tsx
+msgid "Series that could not be read are not copied: {0}."
+msgstr "Series that could not be read are not copied: {0}."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "Series to discard"
@@ -6916,6 +6988,10 @@ msgstr "Show on map"
 #: src/features/map/show-on-map.tsx
 msgid "Show on the map"
 msgstr "Show on the map"
+
+#: src/ui/combobox.tsx
+msgid "Show options"
+msgstr "Show options"
 
 #: src/features/map/map-table.tsx
 msgid "Show table"
@@ -7433,6 +7509,10 @@ msgstr "That number is too large to keep exactly."
 msgid "The {kinds} names could not be read."
 msgstr "The {kinds} names could not be read."
 
+#: src/features/component-panel/form-panel.tsx
+msgid "The add was not saved to your draft, so nothing was added. Try again."
+msgstr "The add was not saved to your draft, so nothing was added. Try again."
+
 #: src/features/networks/utils.ts
 msgid "The axis needs at least 2 snapshots to set weightings from their spacing."
 msgstr "The axis needs at least 2 snapshots to set weightings from their spacing."
@@ -7542,6 +7622,10 @@ msgstr "The draft moved to another version, so the change was not made."
 #: src/features/series/import-sheet-guard.tsx
 msgid "The draft removes the {attribute} series of {names}. Writing a new version first would leave that out of date."
 msgstr "The draft removes the {attribute} series of {names}. Writing a new version first would leave that out of date."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "The draft rests on an earlier version. Re-apply it before adding."
+msgstr "The draft rests on an earlier version. Re-apply it before adding."
 
 #: src/features/components/components-page.tsx
 msgid "The draft rests on another version or time axis. Save or discard it first."
@@ -7708,6 +7792,10 @@ msgstr "The network moved to another version. Check the columns, then import aga
 msgid "The network or its results could not be read or written."
 msgstr "The network or its results could not be read or written."
 
+#: src/features/component-panel/form-panel.tsx
+msgid "The network's time axis is needed to copy the series, and is not available."
+msgstr "The network's time axis is needed to copy the series, and is not available."
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "the new version"
 msgstr "the new version"
@@ -7747,6 +7835,10 @@ msgstr "The save renamed or removed components this import writes to. Check the 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "The series do not fit the time axis the draft's series rest on, so nothing was added."
+msgstr "The series do not fit the time axis the draft's series rest on, so nothing was added."
 
 #: src/features/series/copy-series-dialog.tsx
 msgid "The series does not run along this network's time axis."
@@ -7873,6 +7965,11 @@ msgstr "There is no component type {name}."
 #: src/features/components/use-delete-components.ts
 msgid "these components"
 msgstr "these components"
+
+#. placeholder {0}: listOf(nowHeld)
+#: src/features/component-panel/form-panel.tsx
+msgid "These now hold a series, which the panel does not edit: {0}. Put back their values to apply the rest."
+msgstr "These now hold a series, which the panel does not edit: {0}. Put back their values to apply the rest."
 
 #: src/features/component-panel/form-panel.tsx
 msgid "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."

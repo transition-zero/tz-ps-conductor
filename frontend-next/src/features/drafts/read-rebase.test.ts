@@ -914,6 +914,29 @@ test("a draft of series removals alone over a base the server no longer holds ke
 	});
 });
 
+test("a series removal is compared with the target like an edit, so a base that fails to read fails the plan", async () => {
+	// Arrange
+	networkAtBase(() => {
+		throw status(500, "/problems/internal-error");
+	});
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { Z1: true } } },
+	};
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	await expect(reading).rejects.toMatchObject({ status: 500 });
+});
+
 test("a 500 that is not the stored-network problem fails the plan, as a series read at the base", async () => {
 	// Arrange
 	server.use(

@@ -2,10 +2,10 @@ import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type AxisFingerprint,
 	addressed,
+	axisCompatible,
 	byComponent,
 	changedSeries,
 	extendedFloat,
-	matchAxis,
 	readValue,
 	type SeriesAddress,
 	type SeriesCells,
@@ -34,11 +34,9 @@ function withSeries<T>(
 const orNone = (cells: SeriesCells) =>
 	Object.keys(cells).length === 0 ? undefined : cells;
 
-// A draft on another axis takes no edit by position; one that predates the axis check
-// is taken as it is.
+// A draft on another axis takes no edit by position.
 const otherAxis = (part: SeriesDraft, axis: AxisFingerprint) =>
-	part.baseAxis?.digest !== undefined &&
-	matchAxis(part.baseAxis, axis) === "changed";
+	part.baseAxis !== undefined && !axisCompatible(part.baseAxis, axis);
 
 /** A number is kept as its shortest text, anything else as typed, trimmed. */
 export const cellText = (text: string): string => {

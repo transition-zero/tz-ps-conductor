@@ -3,9 +3,10 @@ import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import type {
 	ComponentTypeDescription,
+	ExtendedFloat,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
 	ComponentPanelProps,
 	PanelMode,
@@ -27,12 +28,14 @@ import {
 } from "@/features/component-panel/panel-fields";
 import { PanelHeader } from "@/features/component-panel/panel-header";
 import { PanelRow } from "@/features/component-panel/panel-row";
+import { SeriesField } from "@/features/component-panel/series-field";
 import {
 	type ReferenceNames,
 	useReferenceNames,
 } from "@/features/component-panel/use-reference-names";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
+import type { TypeSeries } from "@/features/components/utils";
 import {
 	hasNoValue,
 	nameAfter,
@@ -44,8 +47,23 @@ import {
 	unboundedAsGlyph,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
+import { componentPart, seriesPart } from "@/features/drafts/record";
+import {
+	type AxisFingerprint,
+	axisFingerprint,
+	changedSeries,
+	seriesAt,
+	seriesPartAt,
+} from "@/features/drafts/series-draft";
+import { readDraftRecord } from "@/features/drafts/store";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
+import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
+import { useSourceSeries } from "@/features/series/use-source-series";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { FieldError, FieldDescription as FieldNote } from "@/ui/field";
+import { CopyIcon, FileUpIcon } from "@/ui/icons";
 import { InputGroup, InputGroupInput } from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
@@ -63,6 +81,14 @@ const spliced = <T,>(
 	added: readonly T[] = [],
 ): T[] => [...items.slice(0, start), ...added, ...items.slice(start + removed)];
 
+// A series the panel holds for a component it has not added yet, by the field's name.
+type Pending = Readonly<
+	Record<
+		string,
+		{ values: readonly ExtendedFloat[]; hint: string; axis: AxisFingerprint }
+	>
+>;
+
 interface FormValues {
 	names: NameEntry[];
 	values: Texts;
@@ -77,9 +103,11 @@ const keyOf = (name: string) =>
 		(char) => `$${char.charCodeAt(0).toString(16)}$`,
 	);
 
-// A series-only field takes no single value, so the panel cannot set it.
-const offered = (field: FieldDescription) =>
-	!field.is_output && field.series_support !== "required";
+// A series-only field takes no single value, so Edit leaves it to the series panel.
+const offered = (field: FieldDescription, adding: boolean) =>
+	!field.is_output && (adding || field.series_support !== "required");
+
+const NO_AXIS: readonly string[] = [];
 
 const isCurve = (value: unknown) => typeof value === "object" && value !== null;
 
@@ -118,6 +146,8 @@ export function FormPanel({
 	onUnsavedChange,
 	onDone,
 	onCancel,
+	seriesAxis,
+	onOpenSeries,
 	typeName,
 }: ComponentPanelProps & {
 	mode: Extract<PanelMode, { kind: "add" | "edit" }>;
@@ -135,10 +165,31 @@ export function FormPanel({
 	// or goes meanwhile neither shows a field nor takes a typed change with it.
 	const [opened] = useState(fields);
 	const [openedSeries] = useState(series);
-	const { heldSeries, curves, inputs } = useMemo(() => {
+	const axisNow = useMemo(
+		() => (seriesAxis === undefined ? undefined : axisFingerprint(seriesAxis)),
+		[seriesAxis],
+	);
+	const removedSeries = seriesPartAt(
+		seriesPart(useDraftRecord(editing.project, editing.name)),
+		editing.base,
+		axisNow,
+	)?.removed;
+	// The index holds a series the draft removes until it is saved.
+	const holdsSeries = useCallback(
+		(index: TypeSeries, field: FieldDescription, component: string) =>
+			stepsOf(index, field.name, component) !== undefined &&
+			seriesAt(removedSeries, {
+				type: editing.type,
+				attribute: field.name,
+				component,
+			}) === undefined,
+		[removedSeries, editing.type],
+	);
+	// Fixed at opening with the fields: a series the draft removes or restores meanwhile
+	// neither moves a field in or out of the form nor changes its defaults.
+	const [{ heldSeries, curves, inputs }] = useState(() => {
 		const held = (field: FieldDescription) =>
-			row !== undefined &&
-			stepsOf(openedSeries, field.name, row.key) !== undefined;
+			row !== undefined && holdsSeries(openedSeries, field, row.key);
 		const curves =
 			row === undefined
 				? []
@@ -148,12 +199,12 @@ export function FormPanel({
 			curves,
 			inputs: opened.filter(
 				(field) =>
-					offered(field) &&
+					offered(field, editRow === undefined) &&
 					!(editRow !== undefined && held(field)) &&
 					!(editRow !== undefined && curves.includes(field)),
 			),
 		};
-	}, [opened, openedSeries, row, editRow]);
+	});
 	const references = useReferenceNames(editing, inputs);
 	const inUse = editing.namesInUse(editRow?.key ?? "");
 	const { one, other } = noun;
@@ -178,27 +229,64 @@ export function FormPanel({
 	const [listed] = useState(() =>
 		panelFields(
 			description,
-			inputs,
+			editRow === undefined
+				? inputs
+				: opened.filter(
+						(field) => inputs.includes(field) || heldSeries.includes(field),
+					),
 			row?.body,
 			new Set(heldSeries.map((field) => field.name)),
 			shownColumns,
 		),
 	);
-	// Edit leaves a series or curve to its own editor, but its group still counts it.
+	// Edit leaves a curve to its own editor, but its group still counts it.
 	const [heldFields] = useState(() =>
 		editRow === undefined
 			? []
 			: panelFields(
 					description,
-					opened.filter(
-						(field) => heldSeries.includes(field) || curves.includes(field),
-					),
+					opened.filter((field) => curves.includes(field)),
 					row?.body,
 					new Set(),
 					shownColumns,
 				),
 	);
 	const [all, setAll] = useState(false);
+	const [pending, setPending] = useState<Pending>({});
+	// A duplicate starts with its source's series, once they are read, and then leaves them
+	// to the user.
+	const duplicate = mode.kind === "add" ? mode.source : undefined;
+	const sourceHeld = useMemo(
+		() =>
+			duplicate === undefined
+				? []
+				: heldSeries.map((field) => ({
+						field,
+						steps: stepsOf(openedSeries, field.name, duplicate.key) ?? 0,
+					})),
+		[duplicate, heldSeries, openedSeries],
+	);
+	const source = useSourceSeries({
+		project: editing.project,
+		network: editing.name,
+		version: editing.base,
+		type: editing.type,
+		row: seriesAxis === undefined ? undefined : duplicate,
+		held: sourceHeld,
+		axis: seriesAxis ?? NO_AXIS,
+	});
+	const [seeded, setSeeded] = useState<Pending>();
+	const seeding =
+		duplicate !== undefined &&
+		sourceHeld.length > 0 &&
+		seriesAxis !== undefined &&
+		seeded === undefined;
+	const waitingOnAxis =
+		duplicate !== undefined &&
+		sourceHeld.length > 0 &&
+		seriesAxis === undefined;
+	const [loading, setLoading] = useState<FieldDescription>();
+	const [copying, setCopying] = useState<FieldDescription>();
 	const [problem, setProblem] = useState<string>();
 	const [reveal, setReveal] = useState<Reveal>({
 		round: 0,
@@ -294,7 +382,9 @@ export function FormPanel({
 	};
 	// A separate field is checked cell by cell instead.
 	const sharedError = (field: FieldDescription, text: string) =>
-		form.state.values.separate[keyOf(field.name)] === undefined
+		form.state.values.separate[keyOf(field.name)] === undefined &&
+		pending[field.name] === undefined &&
+		field.series_support !== "required"
 			? valueError(field, text)
 			: undefined;
 	const parsedValue = (field: FieldDescription, text: string) => {
@@ -324,7 +414,7 @@ export function FormPanel({
 		const seriesNow = inputs.filter(
 			(field) =>
 				writes.some((each) => each.field === field.name) &&
-				stepsOf(series, field.name, edited.key) !== undefined,
+				holdsSeries(series, field, live.key),
 		);
 		if (seriesNow.length > 0) {
 			const names = listOf(seriesNow);
@@ -342,8 +432,25 @@ export function FormPanel({
 		const outcome = await editing.applyEdit(live, writes, to);
 		if (!mounted.current) return;
 		if (outcome === "applied") onDone?.();
-		else if (outcome === "dropped")
-			setProblem(t`The change to ${shown} was not applied.`);
+		else if (outcome === "dropped") {
+			const record = readDraftRecord(editing.project, editing.name);
+			const nowHeld = inputs.filter(
+				(field) =>
+					writes.some((each) => each.field === field.name) &&
+					changedSeries(seriesPart(record)).some(
+						(each) =>
+							each.type === editing.type &&
+							each.attribute === field.name &&
+							each.component === live.key &&
+							!each.removed,
+					),
+			);
+			setProblem(
+				nowHeld.length > 0
+					? t`These now hold a series, which the panel does not edit: ${listOf(nowHeld)}. Put back their values to apply the rest.`
+					: t`The change to ${shown} was not applied.`,
+			);
+		}
 	};
 
 	const refusedCells = (value: FormValues) =>
@@ -375,6 +482,11 @@ export function FormPanel({
 		const bodyOf = (texts: (field: FieldDescription) => string | undefined) =>
 			Object.fromEntries(
 				inputs.flatMap((field) => {
+					if (
+						pending[field.name] !== undefined ||
+						field.series_support === "required"
+					)
+						return [];
 					const text = texts(field);
 					const parsed = text === undefined ? null : parsedValue(field, text);
 					return parsed === null ? [] : [[field.name, parsed] as const];
@@ -387,17 +499,47 @@ export function FormPanel({
 		);
 		const names = value.names.map((entry) => entry.text.trim());
 		if (add === undefined) return;
+		const held = Object.entries(pending).map(([attribute, each]) => ({
+			attribute,
+			values: each.values,
+			axis: each.axis,
+		}));
 		const outcome = await add(
 			value.names.map((entry, index) => ({
 				...shared,
 				...bodyOf((field) => value.separate[keyOf(field.name)]?.[entry.id]),
 				name: names[index] ?? "",
 			})),
+			held.length === 0
+				? undefined
+				: {
+						held,
+						axis:
+							seriesAxis === undefined
+								? undefined
+								: axisFingerprint(seriesAxis),
+					},
 		);
-		if (outcome === "changed") {
+		if (outcome === "refused" && held.length > 0) {
 			if (mounted.current)
 				setProblem(
-					t`The draft changed before this was added, so nothing was added.`,
+					t`The add was not saved to your draft, so nothing was added. Try again.`,
+				);
+			return;
+		}
+		if (outcome === "changed") {
+			const record = readDraftRecord(editing.project, editing.name);
+			const resting = [
+				componentPart(record)?.baseVersion,
+				seriesPart(record)?.baseVersion,
+			].some((each) => each !== undefined && each !== editing.base);
+			if (mounted.current)
+				setProblem(
+					held.length === 0
+						? t`The draft changed before this was added, so nothing was added.`
+						: resting
+							? t`The draft rests on an earlier version. Re-apply it before adding.`
+							: t`The series do not fit the time axis the draft's series rest on, so nothing was added.`,
 				);
 			return;
 		}
@@ -454,6 +596,24 @@ export function FormPanel({
 		},
 	});
 	const values = useStore(form.store, (state) => state.values);
+	if (seeding && !source.reading) {
+		const from = duplicate.body.name;
+		// A value typed while the series were read is the user's, so it stays.
+		const copied = Object.fromEntries(
+			Object.entries(source.series)
+				.filter(
+					([attribute]) =>
+						(values.values[keyOf(attribute)] ?? "") ===
+						(defaults.values[keyOf(attribute)] ?? ""),
+				)
+				.map(([attribute, copy]) => [
+					attribute,
+					{ ...copy, hint: t`Copied from ${from}` },
+				]),
+		);
+		setSeeded(copied);
+		setPending((current) => ({ ...copied, ...current }));
+	}
 	const attempted = useStore(
 		form.store,
 		(state) => state.submissionAttempts > 0,
@@ -512,6 +672,8 @@ export function FormPanel({
 		}
 	}, [references, form]);
 	const unsaved =
+		Object.keys(pending).length !== Object.keys(seeded ?? {}).length ||
+		Object.entries(pending).some(([name, held]) => held !== seeded?.[name]) ||
 		values.names.length !== 1 ||
 		Object.keys(values.separate).length > 0 ||
 		values.names[0]?.text !== defaults.names[0]?.text ||
@@ -565,6 +727,8 @@ export function FormPanel({
 	const splittable = (field: FieldDescription) =>
 		editRow === undefined &&
 		count > 1 &&
+		pending[field.name] === undefined &&
+		field.series_support !== "required" &&
 		!heldSeries.some((held) => held.name === field.name);
 
 	const title =
@@ -574,37 +738,190 @@ export function FormPanel({
 				? t`Edit ${row.body.name}`
 				: t`Duplicate ${row.body.name}`;
 
-	const renderField = ({ field }: PanelField) => (
-		<form.Field
-			key={field.name}
-			name={`values.${keyOf(field.name)}`}
-			validators={{
-				onChange: ({ value }) => sharedError(field, value ?? ""),
-				onSubmit: ({ value }) => sharedError(field, value ?? ""),
-			}}
-		>
-			{(input) => {
-				const id = `add-panel-${field.name}`;
-				const display = field.display_name;
-				const cells = values.separate[keyOf(field.name)];
-				const action = splittable(field) ? (
-					<Button
-						type="button"
-						variant="link"
-						size="xs"
-						className="h-auto p-0"
-						aria-label={
-							cells === undefined
-								? t`Separate values for ${display}`
-								: t`Single value for ${display}`
-						}
-						onClick={() => toggleSeparate(field)}
-					>
-						{cells === undefined ? t`Separate values` : t`Single value`}
-					</Button>
-				) : undefined;
-				if (cells !== undefined) {
-					const labels = cellNames(values.names);
+	const takesSeries = (field: FieldDescription) =>
+		editRow === undefined &&
+		seriesAxis !== undefined &&
+		field.series_support !== "none";
+	const renderField = ({ field }: PanelField) =>
+		editRow !== undefined && heldSeries.includes(field) ? (
+			<PanelRow
+				key={field.name}
+				id={`add-panel-${field.name}`}
+				label={field.display_name}
+				attribute={field.name}
+				description={field.description}
+				unit={field.unit}
+				plain
+			>
+				<SeriesField
+					steps={stepsOf(openedSeries, field.name, editRow.key) ?? 0}
+					label={field.display_name}
+					onOpen={
+						onOpenSeries === undefined
+							? undefined
+							: () => onOpenSeries(editRow, field)
+					}
+				/>
+			</PanelRow>
+		) : (
+			<form.Field
+				key={field.name}
+				name={`values.${keyOf(field.name)}`}
+				validators={{
+					onChange: ({ value }) => sharedError(field, value ?? ""),
+					onSubmit: ({ value }) => sharedError(field, value ?? ""),
+				}}
+			>
+				{(input) => {
+					const id = `add-panel-${field.name}`;
+					const display = field.display_name;
+					const cells = values.separate[keyOf(field.name)];
+					const held = pending[field.name];
+					const separate = splittable(field) ? (
+						<Button
+							type="button"
+							variant="link"
+							size="xs"
+							className="h-auto p-0"
+							aria-label={
+								cells === undefined
+									? t`Separate values for ${display}`
+									: t`Single value for ${display}`
+							}
+							onClick={() => toggleSeparate(field)}
+						>
+							{cells === undefined ? t`Separate values` : t`Single value`}
+						</Button>
+					) : undefined;
+					const offer =
+						takesSeries(field) && held === undefined && cells === undefined ? (
+							<>
+								<Button
+									type="button"
+									variant="link"
+									size="xs"
+									className="h-auto p-0"
+									aria-label={t`Load CSV for ${display}`}
+									onClick={() => setLoading(field)}
+								>
+									<FileUpIcon />
+									{t`Load CSV`}
+								</Button>
+								<Button
+									type="button"
+									variant="link"
+									size="xs"
+									className="h-auto p-0"
+									aria-label={t`Copy from… for ${display}`}
+									onClick={() => setCopying(field)}
+								>
+									<CopyIcon />
+									{t`Copy from…`}
+								</Button>
+							</>
+						) : undefined;
+					const action =
+						separate === undefined && offer === undefined ? undefined : (
+							<span className="flex gap-3.5">
+								{offer}
+								{separate}
+							</span>
+						);
+					if (cells !== undefined) {
+						const labels = cellNames(values.names);
+						return (
+							<PanelRow
+								id={id}
+								label={display}
+								attribute={field.name}
+								description={field.description}
+								unit={field.unit}
+								required={field.required === true}
+								action={action}
+								warning={field.name === "sense" ? sense : undefined}
+								group
+							>
+								{values.names.map((entry, index) => (
+									<SeparateCell
+										key={entry.id}
+										id={`${id}-${entry.id}`}
+										field={field}
+										name={labels[index] ?? ""}
+										text={cells[entry.id] ?? ""}
+										error={
+											attempted
+												? valueError(field, cells[entry.id] ?? "")
+												: undefined
+										}
+										warning={referenceWarning(field, cells[entry.id] ?? "")}
+										listed={references.get(field.name)}
+										disabled={submitting}
+										colours={namesCarrier(field) ? colours : undefined}
+										onText={(text) =>
+											form.setFieldValue("separate", (current) => ({
+												...current,
+												[keyOf(field.name)]: {
+													...current[keyOf(field.name)],
+													[entry.id]: text,
+												},
+											}))
+										}
+									/>
+								))}
+							</PanelRow>
+						);
+					}
+					if (held !== undefined)
+						return (
+							<PanelRow
+								id={id}
+								label={display}
+								attribute={field.name}
+								description={field.description}
+								unit={field.unit}
+								required={field.required === true}
+								plain
+								hint={held.hint}
+							>
+								<SeriesField
+									steps={held.values.length}
+									label={display}
+									loaded
+									onRemove={() =>
+										setPending(({ [field.name]: _, ...rest }) => rest)
+									}
+								/>
+							</PanelRow>
+						);
+					if (field.series_support === "required")
+						return (
+							<PanelRow
+								id={id}
+								label={display}
+								attribute={field.name}
+								description={field.description}
+								unit={field.unit}
+								required={field.required === true}
+								plain
+								action={action}
+							>
+								<div
+									className={cn(
+										"flex items-center rounded-lg border px-3 text-muted-foreground text-sm",
+										BOXED,
+									)}
+								>
+									{t`No series yet`}
+								</div>
+							</PanelRow>
+						);
+					const error = attempted ? input.state.meta.errors[0] : undefined;
+					const text = input.state.value ?? "";
+					const warning =
+						(field.name === "sense" ? sense : undefined) ??
+						referenceWarning(field, text);
+					const listed = references.get(field.name);
+					const typed = text.trim();
 					return (
 						<PanelRow
 							id={id}
@@ -614,84 +931,35 @@ export function FormPanel({
 							unit={field.unit}
 							required={field.required === true}
 							action={action}
-							warning={field.name === "sense" ? sense : undefined}
-							group
-						>
-							{values.names.map((entry, index) => (
-								<SeparateCell
-									key={entry.id}
-									id={`${id}-${entry.id}`}
-									field={field}
-									name={labels[index] ?? ""}
-									text={cells[entry.id] ?? ""}
-									error={
-										attempted
-											? valueError(field, cells[entry.id] ?? "")
-											: undefined
-									}
-									warning={referenceWarning(field, cells[entry.id] ?? "")}
-									listed={references.get(field.name)}
-									disabled={submitting}
-									colours={namesCarrier(field) ? colours : undefined}
-									onText={(text) =>
-										form.setFieldValue("separate", (current) => ({
-											...current,
-											[keyOf(field.name)]: {
-												...current[keyOf(field.name)],
-												[entry.id]: text,
-											},
-										}))
-									}
-								/>
-							))}
-						</PanelRow>
-					);
-				}
-				const error = attempted ? input.state.meta.errors[0] : undefined;
-				const text = input.state.value ?? "";
-				const warning =
-					(field.name === "sense" ? sense : undefined) ??
-					referenceWarning(field, text);
-				const listed = references.get(field.name);
-				const typed = text.trim();
-				return (
-					<PanelRow
-						id={id}
-						label={display}
-						attribute={field.name}
-						description={field.description}
-						unit={field.unit}
-						required={field.required === true}
-						action={action}
-						error={typeof error === "string" ? error : undefined}
-						warning={warning}
-						retry={
-							error !== undefined && listed?.failed === true
-								? listed.retry
-								: undefined
-						}
-					>
-						<PanelControl
-							id={id}
-							describedBy={describedBy(id, error, warning)}
-							field={field}
-							listed={listed}
-							text={text}
-							readOnly={false}
-							disabled={submitting}
-							invalid={error !== undefined}
-							onText={input.handleChange}
-							colour={
-								namesCarrier(field) && colours?.has(typed)
-									? (colours.get(typed) ?? null)
+							error={typeof error === "string" ? error : undefined}
+							warning={warning}
+							retry={
+								error !== undefined && listed?.failed === true
+									? listed.retry
 									: undefined
 							}
-						/>
-					</PanelRow>
-				);
-			}}
-		</form.Field>
-	);
+						>
+							<PanelControl
+								id={id}
+								describedBy={describedBy(id, error, warning)}
+								field={field}
+								listed={listed}
+								text={text}
+								readOnly={false}
+								disabled={submitting}
+								invalid={error !== undefined}
+								onText={input.handleChange}
+								colour={
+									namesCarrier(field) && colours?.has(typed)
+										? (colours.get(typed) ?? null)
+										: undefined
+								}
+							/>
+						</PanelRow>
+					);
+				}}
+			</form.Field>
+		);
 
 	const names = (
 		<form.Field
@@ -821,114 +1089,189 @@ export function FormPanel({
 			.filter((name) => name !== ""),
 	);
 
+	const dialogAddress = (field: FieldDescription) => ({
+		type: editing.type,
+		attribute: field.name,
+		component: values.names[0]?.text.trim() || base,
+	});
 	return (
-		<form
-			ref={formElement}
-			noValidate
-			aria-labelledby={headingId}
-			aria-busy={submitting}
-			className="flex min-h-0 flex-1 flex-col"
-			onSubmit={(event) => {
-				event.preventDefault();
-				if (writable) void form.handleSubmit();
-			}}
-			// An open list's own Escape closes the list, not the panel.
-			onKeyDown={(event) => {
-				const target = event.target as HTMLElement;
-				if (
-					event.key !== "Escape" ||
-					event.defaultPrevented ||
-					submitting ||
-					(target.getAttribute("role") === "combobox" &&
-						target.getAttribute("aria-expanded") === "true")
-				)
-					return;
-				event.preventDefault();
-				onCancel?.();
-			}}
-		>
-			<PanelHeader
-				glyph={description.display.glyph}
-				title={title}
-				typeName={typeName}
-				headingId={headingId}
-				onClose={onCancel}
-				closeContainer={closeContainer}
-				closeDisabled={submitting}
-			/>
-			<ScrollArea className="min-h-0 flex-1">
-				<fieldset disabled={submitting} className="flex flex-col">
-					{heldSeries.length > 0 && (
-						<p className="px-4 pt-3 text-muted-foreground">
-							{editRow === undefined
-								? t`Series are not copied: ${listOf(heldSeries)}.`
-								: t`Series are not edited here: ${listOf(heldSeries)}.`}
-						</p>
-					)}
-					{curves.length > 0 && (
-						<p className="px-4 pt-3 text-muted-foreground">
-							{editRow === undefined
-								? t`Curves are not copied: ${listOf(curves)}.`
-								: t`Curves are not edited here: ${listOf(curves)}.`}
-						</p>
-					)}
-					<GroupedFields
-						listed={listed}
-						renderField={renderField}
-						lead={names}
-						leadSet={values.names.some((entry) => entry.text.trim() !== "")}
-						unlisted={heldFields}
-						isSet={({ field }) => {
-							const cells = values.separate[keyOf(field.name)];
-							const set = (text: string | undefined) =>
-								!hasNoValue(field, text?.trim() || null);
-							return cells === undefined
-								? set(values.values[keyOf(field.name)])
-								: Object.values(cells).some(set);
-						}}
-						reveal={reveal}
-						all={all}
-						onShowAll={() => setAll(true)}
-						searchable
-					/>
-				</fieldset>
-			</ScrollArea>
-			{problem !== undefined && (
-				<p role="alert" className="border-t px-4 py-2 text-destructive text-sm">
-					{problem}
-				</p>
-			)}
-			<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
-				{count > 1 && list !== undefined && (
-					<p className="basis-full text-muted-foreground text-sm">
-						{t`Adds ${list}.`}
+		<>
+			<form
+				ref={formElement}
+				noValidate
+				aria-labelledby={headingId}
+				aria-busy={submitting}
+				className="flex min-h-0 flex-1 flex-col"
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (writable) void form.handleSubmit();
+				}}
+				// An open list's own Escape closes the list, not the panel.
+				onKeyDown={(event) => {
+					const target = event.target as HTMLElement;
+					if (
+						event.key !== "Escape" ||
+						event.defaultPrevented ||
+						submitting ||
+						(target.getAttribute("role") === "combobox" &&
+							target.getAttribute("aria-expanded") === "true")
+					)
+						return;
+					event.preventDefault();
+					onCancel?.();
+				}}
+			>
+				<PanelHeader
+					glyph={description.display.glyph}
+					title={title}
+					typeName={typeName}
+					headingId={headingId}
+					onClose={onCancel}
+					closeContainer={closeContainer}
+					closeDisabled={submitting}
+				/>
+				<ScrollArea className="min-h-0 flex-1">
+					<fieldset disabled={submitting} className="flex flex-col">
+						{waitingOnAxis && (
+							<p role="status" className="px-4 pt-3 text-muted-foreground">
+								{t`The network's time axis is needed to copy the series, and is not available.`}
+							</p>
+						)}
+						{source.failed.length > 0 && (
+							<p className="px-4 pt-3 text-muted-foreground">
+								{t`Series that could not be read are not copied: ${listOf(source.failed)}.`}
+							</p>
+						)}
+						{curves.length > 0 && (
+							<p className="px-4 pt-3 text-muted-foreground">
+								{editRow === undefined
+									? t`Curves are not copied: ${listOf(curves)}.`
+									: t`Curves are not edited here: ${listOf(curves)}.`}
+							</p>
+						)}
+						<GroupedFields
+							listed={listed}
+							renderField={renderField}
+							lead={names}
+							leadSet={values.names.some((entry) => entry.text.trim() !== "")}
+							unlisted={heldFields}
+							isSet={({ field }) => {
+								if (
+									pending[field.name] !== undefined ||
+									(editRow !== undefined && heldSeries.includes(field))
+								)
+									return true;
+								const cells = values.separate[keyOf(field.name)];
+								const set = (text: string | undefined) =>
+									!hasNoValue(field, text?.trim() || null);
+								return cells === undefined
+									? set(values.values[keyOf(field.name)])
+									: Object.values(cells).some(set);
+							}}
+							reveal={reveal}
+							all={all}
+							onShowAll={() => setAll(true)}
+							searchable
+						/>
+					</fieldset>
+				</ScrollArea>
+				{problem !== undefined && (
+					<p
+						role="alert"
+						className="border-t px-4 py-2 text-destructive text-sm"
+					>
+						{problem}
 					</p>
 				)}
-				<Button
-					type="button"
-					variant="outline"
-					size="lg"
-					disabled={submitting}
-					onClick={onCancel}
-				>
-					{t`Cancel`}
-				</Button>
-				<Button type="submit" size="lg" disabled={submitting || !writable}>
-					{submitting
-						? editRow !== undefined
-							? t`Applying to draft…`
-							: t`Adding to draft…`
-						: editRow !== undefined
-							? t`Apply to draft`
-							: count > 1
-								? plural(count, {
-										one: `Add # ${one} to draft`,
-										other: `Add # ${other} to draft`,
-									})
-								: t`Add to draft`}
-				</Button>
-			</div>
-		</form>
+				<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
+					{count > 1 && list !== undefined && (
+						<p className="basis-full text-muted-foreground text-sm">
+							{t`Adds ${list}.`}
+						</p>
+					)}
+					<Button
+						type="button"
+						variant="outline"
+						size="lg"
+						disabled={submitting}
+						onClick={onCancel}
+					>
+						{t`Cancel`}
+					</Button>
+					<Button
+						type="submit"
+						size="lg"
+						disabled={submitting || !writable || seeding || waitingOnAxis}
+					>
+						{submitting
+							? editRow !== undefined
+								? t`Applying to draft…`
+								: t`Adding to draft…`
+							: editRow !== undefined
+								? t`Apply to draft`
+								: count > 1
+									? plural(count, {
+											one: `Add # ${one} to draft`,
+											other: `Add # ${other} to draft`,
+										})
+									: t`Add to draft`}
+					</Button>
+				</div>
+			</form>
+			{seriesAxis !== undefined && loading !== undefined && (
+				<LoadSeriesDialog
+					open
+					onOpenChange={(open) => {
+						if (!open) setLoading(undefined);
+					}}
+					project={editing.project}
+					network={editing.name}
+					version={editing.base}
+					address={dialogAddress(loading)}
+					unit={loading.unit}
+					timesteps={seriesAxis}
+					held={undefined}
+					fallback={undefined}
+					onTake={(taken, from) => {
+						const attribute = loading.name;
+						setPending((current) => ({
+							...current,
+							[attribute]: {
+								values: taken,
+								hint: t`Loaded from ${from}`,
+								axis: axisFingerprint(seriesAxis),
+							},
+						}));
+					}}
+				/>
+			)}
+			{seriesAxis !== undefined && copying !== undefined && (
+				<CopySeriesDialog
+					open
+					onOpenChange={(open) => {
+						if (!open) setCopying(undefined);
+					}}
+					project={editing.project}
+					network={editing.name}
+					version={editing.base}
+					address={dialogAddress(copying)}
+					componentName={dialogAddress(copying).component}
+					unit={copying.unit}
+					timesteps={seriesAxis}
+					onTake={(taken, from) => {
+						const attribute = copying.name;
+						setPending((current) => ({
+							...current,
+							[attribute]: {
+								values: taken,
+								hint: t`Copied from ${from}`,
+								axis: axisFingerprint(seriesAxis),
+							},
+						}));
+					}}
+				/>
+			)}
+		</>
 	);
 }
 

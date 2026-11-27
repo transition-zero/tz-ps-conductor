@@ -17,10 +17,7 @@ import { PanelRow } from "@/features/component-panel/panel-row";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
 import { useTypeName } from "@/features/component-panel/use-type-name";
 import { DraftMark } from "@/features/components/draft-mark";
-import type {
-	AddOutcome,
-	EditScope,
-} from "@/features/components/use-edit-scope";
+import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
 	hasNoValue,
@@ -28,7 +25,7 @@ import {
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import type { Attributes, DraftRow } from "@/features/drafts/draft";
+import type { DraftRow } from "@/features/drafts/draft";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -39,6 +36,8 @@ export type PanelMode =
 			notes?: readonly string[];
 			// The saved name of a row the draft renames.
 			savedAs?: string;
+			// The fields whose series the draft removes.
+			removed?: ReadonlySet<string>;
 			onEdit?: () => void;
 	  }
 	| { kind: "add"; source?: DraftRow }
@@ -67,13 +66,15 @@ export interface ComponentPanelProps {
 	footer?: ReactNode;
 	// The rest are add and edit's.
 	editing?: EditScope;
+	// The time axis a series loaded here runs along; undefined where none can be.
+	seriesAxis?: readonly string[];
+	// Edit's Open on a field holding a series.
+	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
 	// False while `editing` is held from before a refresh; Add and Apply wait for it.
 	writable?: boolean;
 	noun?: TypeNoun;
 	// The host's write of an add's bodies, so the host can record how it was added.
-	add?: (
-		bodies: readonly (Attributes & { name: string })[],
-	) => Promise<AddOutcome>;
+	add?: EditScope["addComponents"];
 	// The row as the draft shows it now, by its tick id; undefined once it is gone.
 	liveRow?: (row: DraftRow) => DraftRow | undefined;
 	// Runs once the add lands, `mounted` false when the panel has gone since.
@@ -137,6 +138,7 @@ export function ComponentPanel(props: ComponentPanelProps) {
 			<ViewBody
 				row={mode.row}
 				notes={mode.notes}
+				removed={mode.removed}
 				description={description}
 				fields={fields}
 				series={series}
@@ -184,6 +186,7 @@ export function ComponentPanel(props: ComponentPanelProps) {
 function ViewBody({
 	row,
 	notes,
+	removed,
 	description,
 	fields,
 	series,
@@ -194,6 +197,7 @@ function ViewBody({
 }: {
 	row: DraftRow;
 	notes: readonly string[] | undefined;
+	removed: ReadonlySet<string> | undefined;
 	description: ComponentTypeDescription;
 	fields: readonly FieldDescription[];
 	series: TypeSeries;
@@ -206,11 +210,16 @@ function ViewBody({
 	const shown = useShownValue();
 	const ids = useId();
 	// As the Components grid, a struck row's edits are not marked.
-	const changed = new Set(row.status === "deleted" ? [] : row.changed);
+	const changed = new Set(
+		row.status === "deleted" ? [] : [...row.changed, ...(removed ?? [])],
+	);
 	const held = new Set(
 		fields
 			.map((field) => field.name)
-			.filter((name) => stepsOf(series, name, row.key) !== undefined),
+			.filter(
+				(name) =>
+					stepsOf(series, name, row.key) !== undefined && !removed?.has(name),
+			),
 	);
 	const listed = panelFields(description, fields, row.body, held, shownColumns);
 	const renderField = ({ field }: PanelField) => {

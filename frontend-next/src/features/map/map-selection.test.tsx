@@ -208,7 +208,7 @@ test("clicking a bus opens its inspector: the type, its attributes grouped, each
 	});
 	expect(voltage).toHaveValue("380");
 	expect(panel.getByText("Bus")).toBeVisible();
-	expect(panel.getByRole("button", { name: "Basics" })).toHaveAttribute(
+	expect(panel.getByRole("button", { name: /^Basics/ })).toHaveAttribute(
 		"aria-expanded",
 		"true",
 	);
@@ -282,6 +282,26 @@ test("a field held as a time series shows a Time series badge in place of its st
 	expect(panel.queryByDisplayValue("380")).toBeNull();
 });
 
+test("a field only the draft holds as a series shows a Time series badge in place of its static value", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v2",
+		entries: [],
+		series: {},
+		values: { buses: { v_nom: { North: new Float64Array([380, 381]) } } },
+	});
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	expect(
+		(await panel.findByText("Nominal voltage")).closest("div")?.parentElement,
+	).toHaveTextContent("Time series");
+});
+
 test("on a pane narrower than 384 px the zoom controls hide while the inspector is open", async () => {
 	// Arrange
 	await openMap();
@@ -334,16 +354,16 @@ test("fields shown only on request wait behind Show all, and a group folds", asy
 	await userEvent.click(
 		panel.getByRole("button", { name: "Show all 5 fields" }),
 	);
-	await userEvent.click(panel.getByRole("button", { name: "Electrical" }));
+	await userEvent.click(panel.getByRole("button", { name: /^Electrical/ }));
 
 	// Assert
 	expect(panel.queryByRole("button", { name: /Show/ })).toBeNull();
-	expect(panel.getByRole("button", { name: "Operation" })).toBeVisible();
+	expect(panel.getByRole("button", { name: /^Operation/ })).toBeVisible();
 	expect(panel.getByRole("textbox", { name: /Control/ })).toHaveAttribute(
 		"placeholder",
 		"default PQ",
 	);
-	expect(panel.getByRole("button", { name: "Electrical" })).toHaveAttribute(
+	expect(panel.getByRole("button", { name: /^Electrical/ })).toHaveAttribute(
 		"aria-expanded",
 		"false",
 	);
@@ -362,11 +382,7 @@ test("required fields come first in their own section, then the parameter groups
 	await within(panel).findByRole("textbox", { name: /Nominal power/ });
 	const sections = within(panel)
 		.getAllByRole("button", { expanded: true })
-		.map(
-			(button) =>
-				document.getElementById(button.getAttribute("aria-labelledby") ?? "")
-					?.textContent,
-		);
+		.map((button) => button.querySelector("span")?.textContent);
 	expect(sections).toEqual(["Required", "Basics", "Capacity"]);
 	expect(
 		within(

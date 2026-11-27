@@ -129,6 +129,8 @@ export interface SeriesItem {
 	key: SeriesKey;
 	cells: number;
 	whole: boolean;
+	// The draft removes the series rather than edits it.
+	removed?: boolean;
 	outcome: "carried" | "dropped" | "flagged";
 	dropped?:
 		| "axis-changed"
@@ -827,6 +829,7 @@ function planSeries(
 				key: { type, attribute, component: name },
 				cells: Object.keys(cells).length,
 				whole: values !== undefined,
+				...(removed && { removed: true }),
 			};
 			switch (deleted({ type, name })) {
 				case "own":
@@ -1018,6 +1021,7 @@ export function unresolved(rebase: Rebase, choices: Choices): number {
 
 export type SeriesLeftOut =
 	| "axis-changed"
+	| "dropped"
 	| "axis-unverified"
 	| "component-gone"
 	| "create-dropped"
@@ -1039,9 +1043,11 @@ export function seriesLeftOut(
 	if (item.dropped === "create-taken") {
 		return "create-dropped";
 	}
-	return item.create !== undefined &&
-		choices.get(entryId(item.create)) === "drop"
-		? "create-dropped"
+	if (item.create !== undefined && choices.get(entryId(item.create)) === "drop")
+		return "create-dropped";
+	return item.outcome === "flagged" &&
+		choices.get(seriesId(item.key)) === "drop"
+		? "dropped"
 		: undefined;
 }
 
@@ -1233,6 +1239,23 @@ export const danglingAfter = (
 	choices: Choices,
 ): ReadonlyMap<string, Retarget[]> => landedWith(rebase, choices).dangling;
 
+/**
+ * The fields, by `[type, component]`, whose series a dropped removal leaves on the
+ * target, so a value typed in its place would be written over a series.
+ */
+export function keptSeriesFields(
+	rebase: Rebase,
+	choices: Choices,
+): ReadonlyMap<string, ReadonlySet<string>> {
+	const kept = new Map<string, Set<string>>();
+	for (const { key, removed } of rebase.series) {
+		if (!removed || choices.get(seriesId(key)) !== "drop") continue;
+		const id = JSON.stringify([key.type, key.component]);
+		kept.set(id, (kept.get(id) ?? new Set()).add(key.attribute));
+	}
+	return kept;
+}
+
 function landedEntries(
 	rebase: Rebase,
 	choices: Choices,
@@ -1252,9 +1275,18 @@ function landedEntries(
 		chosen.flatMap(({ entry }) => (entry === undefined ? [] : [entry])),
 		rebase.componentTypes,
 	);
+	const keptSeries = keptSeriesFields(rebase, choices);
 	return new Map(
-		chosen.map(({ item, entry }) => {
+		chosen.map(({ item, entry: placedEntry }) => {
 			const id = entryId(item.entry);
+			const kept =
+				placedEntry?.op === "update"
+					? keptSeries.get(JSON.stringify([placedEntry.type, placedEntry.name]))
+					: undefined;
+			const entry =
+				placedEntry?.op === "update" && kept !== undefined
+					? without(placedEntry, kept)
+					: placedEntry;
 			if (
 				entry?.op !== "update" ||
 				item.entry.op !== "update" ||

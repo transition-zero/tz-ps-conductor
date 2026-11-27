@@ -19,13 +19,18 @@ import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	carrierColours,
+	draftOnlySeries,
 	gridFields,
 	referenceFields,
 	type TypeSeries,
+	withSeries,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import { seriesPart } from "@/features/drafts/record";
+import { seriesAt } from "@/features/drafts/series-draft";
 import { readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { singular } from "@/features/drafts/utils";
 import {
 	type InspectorTarget,
@@ -119,9 +124,22 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		staleTime: "static",
 		placeholderData: keepPreviousData,
 	});
-	const held = series.data?.series[target.type] ?? NO_SERIES;
+	const saved = series.data?.series[target.type] ?? NO_SERIES;
 	const typeName = useTypeName(target.type, description.data?.component_type);
 	const setUnsaved = useInspector((state) => state.setUnsaved);
+	const record = useDraftRecord(
+		target.project,
+		target.name,
+		target.pinned === undefined,
+	);
+	const held = useMemo(
+		() =>
+			withSeries(
+				saved,
+				draftOnlySeries(saved, seriesPart(record), target.type, undefined),
+			),
+		[saved, record, target.type],
+	);
 	const draft = useDraft(
 		target.project,
 		target.name,
@@ -306,10 +324,24 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			upToDate &&
 			row.status !== "created" &&
 			row.status !== "deleted";
+		const removedBy = seriesPart(record)?.removed;
+		const removed = new Set(
+			fields
+				.map((field) => field.name)
+				.filter(
+					(attribute) =>
+						seriesAt(removedBy, {
+							type: target.type,
+							attribute,
+							component: row.key,
+						}) !== undefined,
+				),
+		);
 		mode = {
 			kind: "view",
 			row,
 			notes,
+			removed,
 			...(row.body.name !== row.key && { savedAs: row.key }),
 			...(editable && { onEdit: () => setEditRow(row) }),
 		};

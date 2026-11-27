@@ -1,4 +1,5 @@
 import { Combobox as ComboboxPrimitive } from "@base-ui/react";
+import { useLingui } from "@lingui/react/macro";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
@@ -23,8 +24,10 @@ function ComboboxTrigger({
 	children,
 	...props
 }: ComboboxPrimitive.Trigger.Props) {
+	const { t } = useLingui();
 	return (
 		<ComboboxPrimitive.Trigger
+			aria-label={t`Show options`}
 			data-slot="combobox-trigger"
 			className={cn("[&_svg:not([class*='size-'])]:size-4", className)}
 			{...props}

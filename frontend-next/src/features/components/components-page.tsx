@@ -108,6 +108,7 @@ import {
 	axisFingerprint,
 	fallbackOf,
 	seriesAt,
+	seriesPartAt,
 } from "@/features/drafts/series-draft";
 import {
 	createIdOf,
@@ -207,6 +208,8 @@ interface SeriesSource {
 interface PanelRequest {
 	source?: PanelSource;
 	series?: SeriesSource;
+	// The panel a series panel opened from, which Back shows again.
+	back?: PanelSource;
 	// Starts the series in the draft, from the data as it stands once the switch is
 	// accepted, and opens the panel when that is stored.
 	add?: boolean;
@@ -508,10 +511,19 @@ export function ComponentsPageCard({
 		() =>
 			withoutRemoved(
 				withSeries(savedSeries, draftSeries),
-				removalsApply ? recordSeries : undefined,
+				removalsApply
+					? seriesPartAt(recordSeries, current?.version ?? "", undefined)
+					: undefined,
 				type,
 			),
-		[savedSeries, draftSeries, recordSeries, removalsApply, type],
+		[
+			savedSeries,
+			draftSeries,
+			recordSeries,
+			removalsApply,
+			current?.version,
+			type,
+		],
 	);
 	const fields = useMemo(
 		() =>
@@ -992,6 +1004,7 @@ export function ComponentsPageCard({
 				: { row: openedKey, field: openedField },
 		[openedKey, openedField],
 	);
+	const back = panel?.back;
 	const openings = useRef(0);
 	const addTrigger = useRef<HTMLButtonElement>(null);
 	const panelUnsaved = useRef(false);
@@ -1649,6 +1662,14 @@ export function ComponentsPageCard({
 							}
 							headingId={panelHeading}
 							onClose={closeSeries}
+							onBack={
+								back === undefined
+									? undefined
+									: () =>
+											requestPanel({
+												source: { ...back, row: seriesRow ?? back.row },
+											})
+							}
 						/>
 					</Card>
 				)}
@@ -1678,14 +1699,24 @@ export function ComponentsPageCard({
 							colours={colours}
 							headingId={panelHeading}
 							editing={panelScope}
+							seriesAxis={axis?.length ? axis : undefined}
+							onOpenSeries={(row, field) =>
+								requestPanel({
+									series: { row, field },
+									back: { mode: "edit", row },
+								})
+							}
 							writable={editing !== undefined}
 							noun={noun}
-							add={async (bodies) => {
+							add={async (bodies, withSeries) => {
 								const landed =
 									panel.source === undefined
 										? useAddWay.getState().begin("panel")
 										: undefined;
-								const outcome = await panelScope.addComponents(bodies);
+								const outcome = await panelScope.addComponents(
+									bodies,
+									withSeries,
+								);
 								if (outcome === "stored" || outcome === "refused") landed?.();
 								return outcome;
 							}}

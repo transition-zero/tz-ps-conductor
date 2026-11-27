@@ -176,6 +176,35 @@ test("Add series writes nothing into a draft whose series rest on another time a
 	expect(readDraftRecord("p", "n")?.values).toBeUndefined();
 });
 
+test("a series is not added over a draft whose series rest on a digest-less axis of another length", async () => {
+	// Arrange
+	await loadDraft("p", "axis");
+	updateSeries("p", "axis", "v7", AT, (part, at) => ({
+		...withCells({ "0": "0.5" })(part, at),
+		baseAxis: { count: 5, first: "a", last: "e" },
+	}));
+	await draftsSettled();
+	const added: boolean[] = [];
+
+	// Act
+	addSeries(
+		"p",
+		"axis",
+		"v7",
+		{ ...AT, component: "g2" },
+		["a", "b", "c"],
+		1,
+		(outcome, skipped) => added.push(outcome === "stored" && !skipped),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(added).toEqual([false]);
+	expect(
+		readDraftRecord("p", "axis")?.values?.generators?.p_max_pu?.g2,
+	).toBeUndefined();
+});
+
 test("Add series from a NaN static value is stored, and is not reported as lost", async () => {
 	// Arrange
 	await loadDraft("p", "n");

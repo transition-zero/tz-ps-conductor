@@ -122,6 +122,8 @@ export interface SeriesPanelProps {
 	runId?: string | null;
 	headingId: string;
 	onClose: () => void;
+	// Shows the panel this one opened from again.
+	onBack?: () => void;
 }
 
 const NO_LABELS: readonly string[] = [];
@@ -154,6 +156,7 @@ export function SeriesPanel({
 	runId,
 	headingId,
 	onClose,
+	onBack,
 }: SeriesPanelProps) {
 	const { t, i18n } = useLingui();
 	const output = field.is_output;
@@ -360,6 +363,7 @@ export function SeriesPanel({
 				typeName={typeName}
 				headingId={headingId}
 				onClose={onClose}
+				onBack={onBack}
 			/>
 			<span role="status" className="sr-only">
 				{failure === undefined && loading ? t`Reading the series…` : ""}
@@ -556,7 +560,7 @@ function SeriesPanelBody({
 	onRemove: (() => void) | undefined;
 	// The full page for this attribute, filtered to the component.
 	editor: LinkProps;
-	// Why Load CSV and Remove are off, where they are.
+	// Why changes are off, where they are.
 	unavailable: string | undefined;
 }) {
 	const { t } = useLingui();

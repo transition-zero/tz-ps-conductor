@@ -72,6 +72,8 @@ export interface LoadSeriesDialogProps {
 	fallback: ExtendedFloat | undefined;
 	// A file already in hand, from a drop on the panel.
 	file?: File;
+	// Hands the fitted values and the file's name over instead of writing them to the draft.
+	onTake?: (values: readonly ExtendedFloat[], from: string) => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -138,6 +140,7 @@ function LoadSeriesContent({
 	held,
 	fallback,
 	file: initial,
+	onTake,
 	open,
 	onWide,
 	onBusyChange,
@@ -170,6 +173,11 @@ function LoadSeriesContent({
 		onSubmit: async ({ value }) => {
 			const column = fittedColumn(value);
 			if (column === undefined) return;
+			if (onTake !== undefined) {
+				onTake(column.values, value.file?.name ?? "");
+				onDone();
+				return;
+			}
 			const outcome = await loadSeries(
 				project,
 				network,
@@ -523,10 +531,12 @@ function LoadSeriesContent({
 			)}
 			<DialogFooter className="items-center">
 				<span className="me-auto flex items-center gap-2 text-sm text-foreground-secondary">
-					{t`Goes into your draft`}
-					<span className="rounded-md bg-warning/18 px-2 py-0.5 text-xs font-semibold text-foreground">
-						{plural(changes, { one: "# change", other: "# changes" })}
-					</span>
+					{onTake === undefined && t`Goes into your draft`}
+					{onTake === undefined && (
+						<span className="rounded-md bg-warning/18 px-2 py-0.5 text-xs font-semibold text-foreground">
+							{plural(changes, { one: "# change", other: "# changes" })}
+						</span>
+					)}
 				</span>
 				<Button
 					type="button"
@@ -543,7 +553,7 @@ function LoadSeriesContent({
 					disabled={good === undefined || submittingNow}
 					onClick={() => void form.handleSubmit()}
 				>
-					{t`Load into draft`}
+					{onTake === undefined ? t`Load into draft` : t`Load into the form`}
 				</Button>
 			</DialogFooter>
 		</div>

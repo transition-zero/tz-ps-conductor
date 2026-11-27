@@ -9,10 +9,14 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSeriesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
-import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useAddWay } from "@/features/components/use-add-way";
 import {
@@ -267,13 +271,13 @@ test("a failed Add opens a folded section holding the error and focuses the fiel
 	// Arrange
 	await open();
 	const panel = await openPanel();
-	await userEvent.click(panel.getByRole("button", { name: "Required" }));
+	await userEvent.click(panel.getByRole("button", { name: /^Required/ }));
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
-	expect(panel.getByRole("button", { name: "Required" })).toHaveAttribute(
+	expect(panel.getByRole("button", { name: /^Required/ })).toHaveAttribute(
 		"aria-expanded",
 		"true",
 	);
@@ -287,13 +291,13 @@ test("a failed Add in a folded Capacity shows its error and focuses the field", 
 	const panel = await openPanel();
 	await pickBus(panel, "Z1");
 	await setText(panel, "P nom", "abc");
-	await userEvent.click(panel.getByRole("button", { name: "Capacity" }));
+	await userEvent.click(panel.getByRole("button", { name: /^Capacity/ }));
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
-	expect(panel.getByRole("button", { name: "Capacity" })).toHaveAttribute(
+	expect(panel.getByRole("button", { name: /^Capacity/ })).toHaveAttribute(
 		"aria-expanded",
 		"true",
 	);
@@ -306,8 +310,8 @@ test("one failed Add shows every error, including an untouched required field", 
 	await open();
 	const panel = await openPanel();
 	await setText(panel, "P nom", "abc");
-	await userEvent.click(panel.getByRole("button", { name: "Required" }));
-	await userEvent.click(panel.getByRole("button", { name: "Capacity" }));
+	await userEvent.click(panel.getByRole("button", { name: /^Required/ }));
+	await userEvent.click(panel.getByRole("button", { name: /^Capacity/ }));
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
@@ -371,7 +375,7 @@ test("Escape on an expanded section heading asks to discard input, while an open
 	expect(screen.getByRole("form", { name: "Add generators" })).toBeVisible();
 
 	// Act
-	const heading = panel.getByRole("button", { name: "Required" });
+	const heading = panel.getByRole("button", { name: /^Required/ });
 	expect(heading).toHaveAttribute("aria-expanded", "true");
 	act(() => heading.focus());
 	await userEvent.keyboard("{Escape}");
@@ -698,6 +702,44 @@ test("the main click repeats the way this browser last added, after a reload", a
 	});
 });
 
+test("the Add form has no accessibility violations", async () => {
+	// Arrange
+	serveSeriesAlongHours();
+	// axe tells a text from an icon ligature by drawing it, which jsdom cannot.
+	const text = { canvas: { width: 0, height: 0 } };
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+		Object.assign(text, {
+			fillText: () => undefined,
+			clearRect: () => undefined,
+			measureText: (each: string) => ({ width: 30 * each.length }),
+			getImageData: () => ({ data: new Uint8ClampedArray([1, 1, 1, 1]) }),
+		}) as unknown as CanvasRenderingContext2D,
+	);
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	await open();
+	const panel = await openPanel();
+	for (const group of panel.getAllByRole("button", { name: /^Show all/ }))
+		await userEvent.click(group);
+
+	// Act
+	const result = await axe.run(
+		screen.getByRole("form", { name: "Add generators" }),
+		{
+			runOnly: {
+				type: "rule",
+				values: ["label-content-name-mismatch", "button-name"],
+			},
+		},
+	);
+
+	// Assert
+	expect(
+		[...result.violations, ...result.incomplete].map((each) => each.id),
+	).toEqual([]);
+});
+
 test("Add a row from the menu makes the main click add a row again", async () => {
 	// Arrange
 	await open();
@@ -719,8 +761,37 @@ test("Add a row from the menu makes the main click add a row again", async () =>
 	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
 });
 
+// A network with a 24-hour axis, whose Z1 gas holds p_max_pu, so a duplicate of it can copy.
+function serveSeriesAlongHours() {
+	const hours = Array.from(
+		{ length: 24 },
+		(_, hour) => `2019-01-01 ${String(hour).padStart(2, "0")}:00`,
+	);
+	arrange({
+		fields: FIELDS_BY_TYPE,
+		rows: ROWS,
+		series: { generators: { p_max_pu: { "Z1 gas": 24 } } },
+		timesteps: hours,
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => ({
+			version_id: "v7",
+			timesteps: hours,
+			series: {
+				generators: {
+					p_max_pu: {
+						[new URL(request.url).searchParams.get("component") ?? ""]:
+							new Array(24).fill(0.4),
+					},
+				},
+			},
+		})),
+	);
+}
+
 test("Duplicate in the selection bar opens the panel on the ticked row and adds its copy", async () => {
 	// Arrange
+	serveSeriesAlongHours();
 	await open();
 	await userEvent.click(
 		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
@@ -736,15 +807,24 @@ test("Duplicate in the selection bar opens the panel on the ticked row and adds 
 	const panel = within(
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
-	expect(panel.getByText("Series are not copied: P max pu.")).toBeVisible();
+	expect(await panel.findByText("Time series · 24 steps")).toBeVisible();
+	expect(panel.getByText("Copied from Z1 gas")).toBeVisible();
 	expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue("Z1 gas 2");
 	expect(panel.getByRole("combobox", { name: /^Bus/ })).toHaveValue("Z1");
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
-	expect(await stored()).toMatchObject({
-		entries: [create("Z1 gas 2", { bus: "Z1", p_nom: 1600 })],
-	});
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [create("Z1 gas 2", { bus: "Z1", p_nom: 1600 })],
+		}),
+	);
+	const held = (await stored()) as {
+		values?: Record<string, Record<string, Record<string, Float64Array>>>;
+	};
+	expect(
+		Array.from(held.values?.generators?.p_max_pu?.["Z1 gas 2"] ?? []),
+	).toEqual(new Array(24).fill(0.4));
 });
 
 test("Duplicate in the bar waits for exactly one ticked row", async () => {
@@ -781,9 +861,7 @@ test("Edit… in the range menu opens the panel on the row and applies its chang
 	const panel = within(
 		await screen.findByRole("form", { name: "Edit Z1 gas" }),
 	);
-	expect(
-		panel.getByText("Series are not edited here: P max pu."),
-	).toBeVisible();
+	expect(panel.getByText("Time series · 24 steps")).toBeVisible();
 	await setText(panel, "P nom", "2000");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
 
@@ -2849,6 +2927,7 @@ describe("several names", () => {
 
 	test("Duplicate adds several copies, each with the source's values", async () => {
 		// Arrange
+		serveSeriesAlongHours();
 		await open();
 		const menu = await rangeMenu("Z1 gas", "p_nom");
 		await userEvent.click(menu.getByRole("menuitem", { name: "Duplicate…" }));
@@ -3141,7 +3220,7 @@ describe("separate values", () => {
 		await pickBus(panel, "Z1");
 		await separate(panel, "P nom");
 		await typeIn(panel, "P nom for G2", "lots");
-		await userEvent.click(panel.getByRole("button", { name: "Capacity" }));
+		await userEvent.click(panel.getByRole("button", { name: /^Capacity/ }));
 
 		// Act
 		await submit(panel, 2);
@@ -3159,13 +3238,13 @@ describe("separate values", () => {
 		await pickBus(panel, "Z1");
 		await separate(panel, "P nom");
 		await typeIn(panel, "P nom for G2", "lots");
-		await userEvent.click(panel.getByRole("button", { name: "Capacity" }));
+		await userEvent.click(panel.getByRole("button", { name: /^Capacity/ }));
 
 		// Act
 		await submit(panel, 2);
 
 		// Assert
-		expect(panel.getByRole("button", { name: "Capacity" })).toHaveAttribute(
+		expect(panel.getByRole("button", { name: /^Capacity/ })).toHaveAttribute(
 			"aria-expanded",
 			"true",
 		);
@@ -3177,18 +3256,18 @@ describe("separate values", () => {
 		const panel = await panelWithNames(2);
 		await separate(panel, "P nom");
 		await typeIn(panel, "P nom for G2", "lots");
-		await userEvent.click(panel.getByRole("button", { name: "Required" }));
-		await userEvent.click(panel.getByRole("button", { name: "Capacity" }));
+		await userEvent.click(panel.getByRole("button", { name: /^Required/ }));
+		await userEvent.click(panel.getByRole("button", { name: /^Capacity/ }));
 
 		// Act
 		await submit(panel, 2);
 
 		// Assert
-		expect(panel.getByRole("button", { name: "Required" })).toHaveAttribute(
+		expect(panel.getByRole("button", { name: /^Required/ })).toHaveAttribute(
 			"aria-expanded",
 			"true",
 		);
-		expect(panel.getByRole("button", { name: "Capacity" })).toHaveAttribute(
+		expect(panel.getByRole("button", { name: /^Capacity/ })).toHaveAttribute(
 			"aria-expanded",
 			"true",
 		);
