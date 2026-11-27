@@ -778,19 +778,24 @@ test("Re-apply offers Keep or Drop for a series the new version changed, and wai
 	expect(await stored()).toBeUndefined();
 });
 
-test("Re-apply offers Keep or Drop for a series the draft removes that a newer version changed", async () => {
+test("Re-apply offers Keep or Drop for a series the draft removes that a newer version changed, and says it is a removal", async () => {
 	// Arrange
 	const { dialog, row } = await openReapplyOnChangedSeries({
 		seriesRemoved: { generators: { p_max_pu: { "Z2 wind": true } } },
 	});
 
 	// Assert
-	expect(row.getByText("p_max_pu · changed in v4")).toBeVisible();
+	expect(row.getByText("p_max_pu · removed · changed in v4")).toBeVisible();
 
 	// Act
 	await userEvent.click(
 		row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }),
 	);
+
+	// Assert
+	expect(row.getByText("p_max_pu · removed · dropped")).toBeVisible();
+
+	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
 
 	// Assert

@@ -6344,6 +6344,10 @@ msgstr "Remove the {label} series"
 msgid "Removed"
 msgstr "Removed"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "removed · {note}"
+msgstr "removed · {note}"
+
 #: src/components/rename-dialog.tsx
 #: src/features/components/import-dialog.tsx
 msgid "Rename"

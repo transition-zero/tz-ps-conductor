@@ -346,16 +346,17 @@ function ReapplyDraftDialogBody({
 						if (leftOutSeries.has(id) && !(dropping && item !== undefined))
 							return [];
 						if (item === undefined) return [{ type, attribute, component }];
+						const note = dropping
+							? t`dropped`
+							: item.changed === "differs"
+								? t`changed in ${on}`
+								: t`may have changed in ${on}`;
 						return [
 							{
 								type,
 								attribute,
 								component,
-								note: dropping
-									? t`dropped`
-									: item.changed === "differs"
-										? t`changed in ${on}`
-										: t`may have changed in ${on}`,
+								note: item.removed ? t`removed · ${note}` : note,
 								dropped: dropping,
 								action: (
 									<span className="flex shrink-0 gap-1">
