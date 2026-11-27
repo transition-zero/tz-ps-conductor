@@ -24,10 +24,8 @@ function ComboboxTrigger({
 	children,
 	...props
 }: ComboboxPrimitive.Trigger.Props) {
-	const { t } = useLingui();
 	return (
 		<ComboboxPrimitive.Trigger
-			aria-label={t`Show options`}
 			data-slot="combobox-trigger"
 			className={cn("[&_svg:not([class*='size-'])]:size-4", className)}
 			{...props}
@@ -62,6 +60,7 @@ function ComboboxInput({
 	showTrigger?: boolean;
 	showClear?: boolean;
 }) {
+	const { t } = useLingui();
 	return (
 		<InputGroup className={cn("w-auto", className)}>
 			<ComboboxPrimitive.Input
@@ -73,7 +72,7 @@ function ComboboxInput({
 					<InputGroupButton
 						size="icon-xs"
 						variant="ghost"
-						render={<ComboboxTrigger />}
+						render={<ComboboxTrigger aria-label={t`Show options`} />}
 						data-slot="input-group-button"
 						className="group-has-data-[slot=combobox-clear]/input-group:hidden data-pressed:bg-transparent"
 						disabled={disabled}
