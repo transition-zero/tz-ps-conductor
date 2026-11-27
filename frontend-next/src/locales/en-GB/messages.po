@@ -400,11 +400,21 @@ msgstr "{0} MWh"
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
 
+#. placeholder {0}: field.name
+#: src/features/series/series-hover-card.tsx
+msgid "{0} of {name}"
+msgstr "{0} of {name}"
+
 #. placeholder {0}: i18n.number(group.removed.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
 msgid "{0} removed"
 msgstr "{0} removed"
+
+#. placeholder {0}: i18n.number(counted)
+#: src/features/components/component-grid.tsx
+msgid "{0} series"
+msgstr "{0} series"
 
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
@@ -1391,6 +1401,7 @@ msgstr "{step}, {start} to {end}"
 msgid "{steps, plural, one {# hourly step} other {# hourly steps}}"
 msgstr "{steps, plural, one {# hourly step} other {# hourly steps}}"
 
+#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "{steps, plural, one {# step} other {# steps}}"
 msgstr "{steps, plural, one {# step} other {# steps}}"
@@ -1748,6 +1759,16 @@ msgstr "Add one in Components."
 #: src/features/runs/solve-option-field.tsx
 msgid "Add option"
 msgstr "Add option"
+
+#: src/features/components/component-grid.tsx
+msgid "Add series"
+msgstr "Add series"
+
+#. placeholder {0}: field.name
+#. placeholder {1}: data.body.name
+#: src/features/components/component-grid.tsx
+msgid "Add series for {0} of {1}"
+msgstr "Add series for {0} of {1}"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "Add to draft"
@@ -2243,6 +2264,10 @@ msgstr "Clear selection"
 msgid "Clear to the static value"
 msgstr "Clear to the static value"
 
+#: src/features/series/series-hover-card.tsx
+msgid "Click to open"
+msgstr "Click to open"
+
 #: src/features/history/compare-versions.tsx
 msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
@@ -2642,6 +2667,7 @@ msgstr "Could not read the run."
 msgid "Could not read the series to save."
 msgstr "Could not read the series to save."
 
+#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "Could not read the series."
 msgstr "Could not read the series."
@@ -4374,6 +4400,7 @@ msgstr "Max"
 msgid "Maximum"
 msgstr "Maximum"
 
+#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "Mean"
 msgstr "Mean"
@@ -5219,6 +5246,10 @@ msgstr "Pagination"
 #: src/components/data-grid/range-menu.tsx
 msgid "Paste"
 msgstr "Paste"
+
+#: src/features/series/series-hover-card.tsx
+msgid "Peak"
+msgstr "Peak"
 
 #: src/features/visualisation/run-summary.tsx
 msgid "Peak line loading"
@@ -6658,6 +6689,10 @@ msgstr "The draft moved to another version while the components that name it wer
 msgid "The draft moved to another version while the delete was read. Delete again."
 msgstr "The draft moved to another version while the delete was read. Delete again."
 
+#: src/features/components/components-page.tsx
+msgid "The draft rests on another version or time axis. Save or discard it first."
+msgstr "The draft rests on another version or time axis. Save or discard it first."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The draft was not cleared."
 msgstr "The draft was not cleared."
@@ -6799,6 +6834,10 @@ msgstr "The run failed on every attempt it was allowed."
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
 
+#: src/features/components/components-page.tsx
+msgid "The series was not added"
+msgstr "The series was not added"
+
 #: src/features/runs/use-failure-words.ts
 msgid "The server could not say why the run failed."
 msgstr "The server could not say why the run failed."
@@ -6927,6 +6966,10 @@ msgstr "This browser would not move your draft of {network} to {to}."
 #: src/features/drafts/move-on-rename.ts
 msgid "This browser would not move your draft to {to}."
 msgstr "This browser would not move your draft to {to}."
+
+#: src/features/components/components-page.tsx
+msgid "This browser would not store the draft, so the series was left out."
+msgstr "This browser would not store the draft, so the series was left out."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "This browser would not store the re-applied draft."
@@ -7624,10 +7667,12 @@ msgstr "Your draft adds another constraint of this name. Rename or delete the on
 msgid "Your draft changed in another tab, so check it again."
 msgstr "Your draft changed in another tab, so check it again."
 
+#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "Your draft holds this series on another time axis. Re-apply the draft to see it."
 msgstr "Your draft holds this series on another time axis. Re-apply the draft to see it."
 
+#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "Your draft holds this series on another version. Re-apply the draft to see it."
 msgstr "Your draft holds this series on another version. Re-apply the draft to see it."
