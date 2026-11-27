@@ -1136,7 +1136,6 @@ test("Import a sheet asks first over a draft edit it replaces, Save draft… sav
 }) => {
 	// Arrange
 	const { base, api } = await networkWithSeries(request);
-	const gas = HOURS.map(() => 0.9);
 	const wind = HOURS.map(() => 0.4);
 	await openSeriesPage(page, base);
 	await typePageValue(page, 1, "Z2 wind", "0.5");
@@ -1147,7 +1146,7 @@ test("Import a sheet asks first over a draft edit it replaces, Save draft… sav
 	const dialog = await chooseSheet(
 		page,
 		"sheet.csv",
-		sheetOf({ "Z1 gas": gas, "Z2 wind": wind }),
+		sheetOf({ "Z1 gas": GAS, "Z2 wind": wind }),
 	);
 	await expect(dialog.getByText("Z2 wind has unsaved edits")).toBeVisible();
 	await expectAccessible(page, dialog);
@@ -1163,7 +1162,7 @@ test("Import a sheet asks first over a draft edit it replaces, Save draft… sav
 
 	// Assert
 	expect(await latestVersion(request, api)).toBe(before + 2);
-	await expect(pageCell(page, 0, "Z1 gas")).toHaveText("0.9");
+	await expect(pageCell(page, 0, "Z1 gas")).toHaveText(String(GAS[0]));
 	await expect(pageCell(page, 1, "Z2 wind")).toHaveText("0.4");
 	await expectSaved(
 		request,
@@ -1172,7 +1171,7 @@ test("Import a sheet asks first over a draft edit it replaces, Save draft… sav
 		WIND.map((value, at) => (at === 1 ? 0.5 : value)),
 		before + 1,
 	);
-	await expectSaved(request, api, "Z1 gas", gas, before + 2);
+	await expectSaved(request, api, "Z1 gas", GAS, before + 2);
 	await expectSaved(request, api, "Z2 wind", wind, before + 2);
 });
 
@@ -1182,9 +1181,8 @@ test("a value typed into one series and a column dropped into another on the ful
 }) => {
 	// Arrange
 	const { base, api } = await networkWithSeries(request);
-	const gas = HOURS.map(() => 0.9);
 	const loaded = HOURS.map((_, hour) => hour / 100);
-	await expect(writeSeries(request, api, "Z1 gas", gas)).resolves.toBeOK();
+	await expect(writeSeries(request, api, "Z1 gas", GAS)).resolves.toBeOK();
 	await openSeriesPage(page, base);
 	const before = await latestVersion(request, api);
 
@@ -1224,7 +1222,7 @@ test("a value typed into one series and a column dropped into another on the ful
 		request,
 		api,
 		"Z1 gas",
-		gas.map((value, at) => (at === 2 ? 0.3 : value)),
+		GAS.map((value, at) => (at === 2 ? 0.3 : value)),
 	);
 	await expectSaved(request, api, "Z2 wind", loaded);
 });
