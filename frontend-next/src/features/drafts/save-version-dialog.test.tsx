@@ -2671,7 +2671,7 @@ test("a series the draft removes is sent as null, beside another's edit, and the
 		generators: { p_max_pu: { "Z1 gas": null, "Z2 wind": [0.5, 0.9, 0.8] } },
 	});
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });

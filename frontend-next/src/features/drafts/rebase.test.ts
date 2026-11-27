@@ -160,7 +160,42 @@ test("a Re-apply leaves out a series removal where the target holds a scalar, wh
 	});
 });
 
-test("a Re-apply carries a series removal across a changed time axis, as a removal holds no timestep", () => {
+test("a Re-apply flags a series removal whose series the target changed, as it flags an edit there", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G0: true } } },
+	};
+	const atVersion = atV8("same");
+	const target: AtVersion = {
+		...atVersion,
+		series: {
+			axis: "same",
+			changed: new Map([
+				[
+					seriesId({
+						type: "generators",
+						attribute: "p_max_pu",
+						component: "G0",
+					}),
+					true,
+				],
+			]),
+		},
+	};
+
+	// Act
+	const rebase = planRebase(record, target);
+
+	// Assert
+	expect(rebase.series).toEqual([
+		expect.objectContaining({ outcome: "flagged", changed: "differs" }),
+	]);
+});
+
+test("a Re-apply keeps a series removal across a changed time axis, as a removal holds no timestep, flagged as uncompared", () => {
 	// Arrange
 	const record: DraftRecord = {
 		baseVersion: "v7",
@@ -175,7 +210,7 @@ test("a Re-apply carries a series removal across a changed time axis, as a remov
 
 	// Assert
 	expect(rebase.series).toEqual([
-		expect.objectContaining({ outcome: "carried" }),
+		expect.objectContaining({ outcome: "flagged", changed: "unknown" }),
 	]);
 	expect(next?.seriesRemoved).toEqual({
 		generators: { p_max_pu: { G0: true } },

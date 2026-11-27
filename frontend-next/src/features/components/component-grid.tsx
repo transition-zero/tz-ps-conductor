@@ -62,7 +62,7 @@ import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
-import { Undo2Icon } from "@/ui/icons";
+import { ChartLineIcon, Undo2Icon } from "@/ui/icons";
 
 export interface ComponentGridProps
 	extends Pick<
@@ -228,6 +228,22 @@ function Missing({ message, titled }: { message: string; titled: boolean }) {
 			/>
 			<span className="text-foreground-faint">—</span>
 			<span className="sr-only">{message}</span>
+		</span>
+	);
+}
+
+function SeriesChip({ text, draft }: { text: string; draft: boolean }) {
+	return (
+		<span
+			className={cn(
+				"inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border px-2 text-xs",
+				draft
+					? "border-warning bg-warning/10 text-warning-text"
+					: "border-border-strong bg-card text-foreground-secondary",
+			)}
+		>
+			<ChartLineIcon className="size-3.5 shrink-0" />
+			<span className="truncate">{text}</span>
 		</span>
 	);
 }
@@ -706,11 +722,12 @@ export function ComponentGrid({
 					const plain =
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
+						) : cell.kind === "series" ? (
+							<SeriesChip text={cell.text} draft={held} />
 						) : (
 							<span
 								className={cn(
 									"min-w-0 truncate",
-									cell.kind === "series" && "text-foreground-secondary",
 									cell.kind === "default" && "text-foreground-faint italic",
 								)}
 							>
