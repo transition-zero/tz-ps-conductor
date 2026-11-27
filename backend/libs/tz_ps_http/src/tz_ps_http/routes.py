@@ -2771,14 +2771,25 @@ class _ComponentEdits:
         value set over a held series the change does not remove. Called after
         ``build_components_change_replacing_series``."""
         self._validate_held_series_removed(change.removed_series)
-        return replace(
-            change,
-            removed_series=frozenset(
-                identity
-                for identity in change.removed_series
-                if not self._holds_the_value_set(identity)
-            ),
+        kept = frozenset(
+            identity
+            for identity in change.removed_series
+            if not self._holds_the_value_set(identity)
         )
+        if kept != change.removed_series:
+            self._validate_still_at_read_version()
+        return replace(change, removed_series=kept)
+
+    def _validate_still_at_read_version(self) -> None:
+        """A removal is dropped on what the batch read, so a version another writer has
+        landed since may hold the series again."""
+        read = VersionId(_get_version_id(self._network))
+        current = VersionId(
+            self._network.project.get_network_record(self._network.name).version.version_id
+        )
+        if current != read:
+            key = NetworkKey(project=self._network.project_name, name=self._network.name)
+            raise VersionConflictError(key, read, current)
 
     def _holds_the_value_set(self, identity: SeriesIdentity) -> bool:
         key = (identity.component_type, identity.component_name)

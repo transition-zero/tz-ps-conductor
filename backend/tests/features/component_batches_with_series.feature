@@ -219,6 +219,16 @@ Feature: Components and their series in one request
       | versioned   |
       | unversioned |
 
+  Scenario: A request sent again after another writer landed is a conflict, not a change that writes nothing
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    And another writer deletes generator "gas" of "acme"/"baseline" once, as the series change starts
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 409
+    And the problem is a "version-conflict"
+
   Scenario: A value for a series of an attribute the framework does not declare replaces it when the batch makes its component again
     Given a running API against an empty warehouse
     And a stub framework "stub-fw" declaring a "Tech" at "techs" with a text or series field "mode"
