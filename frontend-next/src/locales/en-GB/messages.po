@@ -170,6 +170,12 @@ msgstr "{0, plural, one {# new component is left out: it is deleted with what it
 msgid "{0, plural, one {# row} other {# rows}}"
 msgstr "{0, plural, one {# row} other {# rows}}"
 
+#. placeholder {0}: read.rows.length - (tableHeaders(read, axis) === undefined ? 0 : 1)
+#. placeholder {1}: read.columns
+#: src/features/series/load-series-dialog.tsx
+msgid "{0, plural, one {# row} other {# rows}} · {1, plural, one {# column} other {# columns}}"
+msgstr "{0, plural, one {# row} other {# rows}} · {1, plural, one {# column} other {# columns}}"
+
 #. placeholder {0}: counts.snapshots
 #: src/features/networks/use-imported-summary.ts
 msgid "{0, plural, one {# snapshot} other {# snapshots}}"
@@ -506,6 +512,7 @@ msgid "{changed} changed"
 msgstr "{changed} changed"
 
 #: src/features/history/compare-versions.tsx
+#: src/features/series/load-series-dialog.tsx
 msgid "{changes, plural, one {# change} other {# changes}}"
 msgstr "{changes, plural, one {# change} other {# changes}}"
 
@@ -948,6 +955,10 @@ msgstr "{held, plural, =1 {The source network ends at {end}, so the last timeste
 #: src/features/series/fit.ts
 msgid "{held, plural, =1 {The source network starts at {start}, so the first timestep holds its first value.} one {The source network starts at {start}, so the first # timestep holds its first value.} other {The source network starts at {start}, so the first # timesteps hold its first value.}}"
 msgstr "{held, plural, =1 {The source network starts at {start}, so the first timestep holds its first value.} one {The source network starts at {start}, so the first # timestep holds its first value.} other {The source network starts at {start}, so the first # timesteps hold its first value.}}"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "{held, plural, one {A series of # value} other {A series of # values}}"
+msgstr "{held, plural, one {A series of # value} other {A series of # values}}"
 
 #: src/features/expressions/reading.ts
 msgid "{held} and {next}"
@@ -1603,6 +1614,10 @@ msgstr "A copy you can change without touching the original."
 msgid "A description cannot hold the NUL character"
 msgstr "A description cannot hold the NUL character"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too."
+msgstr "A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too."
+
 #: src/features/drafts/store.ts
 msgid "A larger draft can slow this tab. Save it soon."
 msgstr "A larger draft can slow this tab. Save it soon."
@@ -2013,6 +2028,14 @@ msgstr "Begins with"
 msgid "Between"
 msgstr "Between"
 
+#: src/features/series/fit-section.tsx
+msgid "Between the file's values"
+msgstr "Between the file's values"
+
+#: src/features/series/fit-section.tsx
+msgid "Between the source's values"
+msgstr "Between the source's values"
+
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/constraints/use-global-constraint-results.ts
 msgid "Binding"
@@ -2102,6 +2125,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/projects/delete-projects-dialog.tsx
 #: src/features/projects/new-project-dialog.tsx
 #: src/features/runs/solve-form.tsx
+#: src/features/series/load-series-dialog.tsx
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/restore-version.tsx
 #: src/features/visualisation/customise.tsx
@@ -2173,6 +2197,7 @@ msgstr "Carriers"
 
 #: src/features/components/import-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/series/load-series-dialog.tsx
 msgid "Change"
 msgstr "Change"
 
@@ -2210,6 +2235,10 @@ msgstr "Charts show the saved version, not your unsaved changes."
 msgid "Checks out"
 msgstr "Checks out"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "Choose a .csv file."
+msgstr "Choose a .csv file."
+
 #: src/features/component-panel/panel-control.tsx
 msgid "Choose a {kinds}"
 msgstr "Choose a {kinds}"
@@ -2217,6 +2246,10 @@ msgstr "Choose a {kinds}"
 #: src/features/networks/time-axis/utils.ts
 msgid "Choose a CSV file of timestep labels."
 msgstr "Choose a CSV file of timestep labels."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Choose a file"
+msgstr "Choose a file"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "Choose another file"
@@ -2329,6 +2362,14 @@ msgstr "Column {column} has values but no header."
 #: src/features/series/fit.ts
 msgid "column {number}"
 msgstr "column {number}"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Column {number}"
+msgstr "Column {number}"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Column {number}: {header}"
+msgstr "Column {number}: {header}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Column filter"
@@ -3133,6 +3174,10 @@ msgstr "Done"
 msgid "Download"
 msgstr "Download"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "Download CSV template"
+msgstr "Download CSV template"
+
 #: src/features/components/import-dialog.tsx
 msgid "Download template"
 msgstr "Download template"
@@ -3189,9 +3234,21 @@ msgstr "Drop {retryFileName} here again, or <0>browse</0>"
 msgid "Drop a .csv file here"
 msgstr "Drop a .csv file here"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "Drop a .csv file of up to 50 MB here, or"
+msgstr "Drop a .csv file of up to 50 MB here, or"
+
 #: src/features/networks/import-network-panel.tsx
 msgid "Drop a network file here, or <0>browse</0>"
 msgstr "Drop a network file here, or <0>browse</0>"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Drop anywhere on this dialog."
+msgstr "Drop anywhere on this dialog."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Drop one .csv file at a time."
+msgstr "Drop one .csv file at a time."
 
 #: src/features/networks/use-network-file-drop.ts
 msgid "Drop one .nc file at a time."
@@ -3575,6 +3632,11 @@ msgstr "Feedback opened on GitHub"
 msgid "Field"
 msgstr "Field"
 
+#: src/features/series/fit-section.tsx
+#: src/features/series/load-series-dialog.tsx
+msgid "File"
+msgstr "File"
+
 #: src/components/data-grid/range-menu.tsx
 msgid "Fill down"
 msgstr "Fill down"
@@ -3611,6 +3673,10 @@ msgstr "Filtering operator"
 msgid "Find a name…"
 msgstr "Find a name…"
 
+#: src/features/series/fit-section.tsx
+msgid "Finer than the timesteps"
+msgstr "Finer than the timesteps"
+
 #: src/features/solve/run-timeline.tsx
 msgid "Finished"
 msgstr "Finished"
@@ -3632,6 +3698,10 @@ msgstr "First-order PDLP (pdlp)"
 #: src/features/map/map-controls.tsx
 msgid "Fit to network"
 msgstr "Fit to network"
+
+#: src/features/series/fit-section.tsx
+msgid "Fit to the network's timesteps"
+msgstr "Fit to the network's timesteps"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Fix the series cells that are not numbers to save."
@@ -3781,6 +3851,10 @@ msgstr "Go to next page"
 msgid "Go to previous page"
 msgstr "Go to previous page"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "Goes into your draft"
+msgstr "Goes into your draft"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Greater than"
 msgstr "Greater than"
@@ -3833,6 +3907,10 @@ msgstr "HiPO interior point (hipo)"
 #: src/features/shell/network-tabs.tsx
 msgid "History"
 msgstr "History"
+
+#: src/features/series/fit-section.tsx
+msgid "Hold the last value"
+msgstr "Hold the last value"
 
 #: src/features/home/home-page.tsx
 #: src/features/palette/command-palette.tsx
@@ -4275,9 +4353,30 @@ msgctxt "component type"
 msgid "Load"
 msgstr "Load"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "Load {attribute} for {component}"
+msgstr "Load {attribute} for {component}"
+
+#: src/features/series/series-panel.tsx
+msgid "Load CSV"
+msgstr "Load CSV"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Load into draft"
+msgstr "Load into draft"
+
 #: src/features/components/use-statistic-fields.ts
 msgid "Load-weighted price"
 msgstr "Load-weighted price"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Loaded"
+msgstr "Loaded"
+
+#. placeholder {0}: resolution(fit.axis.step)
+#: src/features/series/load-series-dialog.tsx
+msgid "Loaded, {0}"
+msgstr "Loaded, {0}"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "Loading {title}"
@@ -4384,6 +4483,14 @@ msgstr "Marginal cost by carrier"
 msgid "Market value"
 msgstr "Market value"
 
+#: src/features/series/fit-section.tsx
+msgid "Match by month, day and hour"
+msgstr "Match by month, day and hour"
+
+#: src/features/series/fit-section.tsx
+msgid "Match by position from the start"
+msgstr "Match by position from the start"
+
 #: src/features/expressions/expression-reference.tsx
 msgid "Matches"
 msgstr "Matches"
@@ -4404,6 +4511,10 @@ msgstr "Maximum"
 #: src/features/series/series-panel.tsx
 msgid "Mean"
 msgstr "Mean"
+
+#: src/features/series/fit-section.tsx
+msgid "Mean within the timestep"
+msgstr "Mean within the timestep"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
@@ -4541,6 +4652,7 @@ msgstr "Navigate"
 #: src/features/components/type-list.tsx
 #: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/network-card.tsx
+#: src/features/series/fit-section.tsx
 #: src/features/shell/network-tabs.tsx
 msgid "Network"
 msgstr "Network"
@@ -4823,6 +4935,15 @@ msgstr "No rows to show"
 msgid "No runs yet"
 msgstr "No runs yet"
 
+#: src/features/series/load-series-dialog.tsx
+msgid "No series yet"
+msgstr "No series yet"
+
+#. placeholder {0}: shownNumber(i18n, Number(fallback))
+#: src/features/series/load-series-dialog.tsx
+msgid "No series yet · {0} at every timestep"
+msgstr "No series yet · {0} at every timestep"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "No snapshot matches."
 msgstr "No snapshot matches."
@@ -4858,6 +4979,10 @@ msgstr "No stores yet."
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "No time column, so values were read in timestep order."
+msgstr "No time column, so values were read in timestep order."
 
 #: src/features/series/fit.ts
 msgid "No timestep needs filling."
@@ -6354,6 +6479,10 @@ msgstr "Someone saved a newer version since you opened this. The versions are re
 msgid "sortable"
 msgstr "sortable"
 
+#: src/features/series/fit-section.tsx
+msgid "Source"
+msgstr "Source"
+
 #: src/features/components/use-range-writes.tsx
 msgid "Space"
 msgstr "Space"
@@ -6514,6 +6643,10 @@ msgstr "Stores"
 msgid "Stores at their bus"
 msgstr "Stores at their bus"
 
+#: src/features/series/fit-section.tsx
+msgid "Straight line"
+msgstr "Straight line"
+
 #: src/features/solve/solver-log.tsx
 msgid "Streaming"
 msgstr "Streaming"
@@ -6669,6 +6802,10 @@ msgstr "The deletes go to your draft. Undo or Discard brings them back."
 msgid "The draft changed before this was added, so nothing was added."
 msgstr "The draft changed before this was added, so nothing was added."
 
+#: src/features/series/load-series-dialog.tsx
+msgid "The draft changed while the load waited, so it was not saved. Choose the file again."
+msgstr "The draft changed while the load waited, so it was not saved. Choose the file again."
+
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The draft could not be discarded. It is still in this browser."
 msgstr "The draft could not be discarded. It is still in this browser."
@@ -6718,6 +6855,7 @@ msgid "The figure could not be read."
 msgstr "The figure could not be read."
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/series/load-series-dialog.tsx
 msgid "The file could not be read."
 msgstr "The file could not be read."
 
@@ -6758,9 +6896,17 @@ msgstr "The file is larger than 5 MB, the most an import takes."
 msgid "The file is over {megabytes} MB; at most {0} rows."
 msgstr "The file is over {megabytes} MB; at most {0} rows."
 
+#: src/features/series/load-series-dialog.tsx
+msgid "The file is over 50 MB, the most a load takes."
+msgstr "The file is over 50 MB, the most a load takes."
+
 #: src/features/components/import-dialog.tsx
 msgid "The file needs a header row and at least one row of values."
 msgstr "The file needs a header row and at least one row of values."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "The file needs a time column and a value column."
+msgstr "The file needs a time column and a value column."
 
 #: src/features/series/fit.ts
 msgid "The file's {fileYear} is matched to {axisYear} by month, day and hour."
@@ -6781,6 +6927,14 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/use-import-failure-words.ts
 msgid "The import failed."
 msgstr "The import failed."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "The load was not saved to your draft. Try again once the draft is up to date."
+msgstr "The load was not saved to your draft. Try again once the draft is up to date."
+
+#: src/features/series/load-series-dialog.tsx
+msgid "The loaded series"
+msgstr "The loaded series"
 
 #: src/features/map/map-status.tsx
 msgid "The map didn't refresh"
@@ -7073,6 +7227,10 @@ msgstr "Time axis saved"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Time axis sliced"
 msgstr "Time axis sliced"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Time column"
+msgstr "Time column"
 
 #: src/features/visualisation/customise.tsx
 msgid "Time resolution"
@@ -7408,6 +7566,14 @@ msgstr "V{staleOn} · Stale"
 msgid "Value"
 msgstr "Value"
 
+#: src/features/series/fit-section.tsx
+msgid "Value at the timestep"
+msgstr "Value at the timestep"
+
+#: src/features/series/load-series-dialog.tsx
+msgid "Value column"
+msgstr "Value column"
+
 #: src/features/history/compare-table.tsx
 msgid "Values differ"
 msgstr "Values differ"
@@ -7632,6 +7798,10 @@ msgstr "yearly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Yearly"
 msgstr "Yearly"
+
+#: src/features/series/fit-section.tsx
+msgid "Years differ"
+msgstr "Years differ"
 
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/constraints/global-constraint-figure.tsx

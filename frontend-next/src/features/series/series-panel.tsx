@@ -32,6 +32,7 @@ import { invalidCells } from "@/features/drafts/utils";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { shortId } from "@/features/runs/utils";
 import { cellText } from "@/features/series/cell-edits";
+import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
 import { SeriesChart } from "@/features/series/series-chart";
 import {
 	type BadCell,
@@ -51,7 +52,6 @@ import {
 import { problemOf } from "@/lib/errors";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
-import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import {
@@ -60,7 +60,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { ChevronDown, CircleAlertIcon, Download } from "@/ui/icons";
+import { ChevronDown, CircleAlertIcon, Download, FileUpIcon } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
@@ -168,13 +168,21 @@ export function SeriesPanel({
 	const writable = !readOnly && compatible && kept;
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
 
+	const createId = createIdOf(record, description.url_token, component);
+	// The create the component had when the dialog opened: a load is bound to it, and the
+	// dialog goes when another tab replaces it.
+	const [loadBound, setLoadBound] = useState<{
+		createId: string | undefined;
+	}>();
+	if (loadBound !== undefined && (!writable || loadBound.createId !== createId))
+		setLoadBound(undefined);
 	const writes = useSeriesWrites({
 		project,
 		network,
 		baseVersion: version,
 		address,
 		labels: labels ?? timesteps ?? NO_LABELS,
-		createId: createIdOf(record, description.url_token, component),
+		createId,
 	});
 	const cells = applies ? draft?.cells : undefined;
 	const bad = useMemo(
@@ -293,9 +301,29 @@ export function SeriesPanel({
 						fileName={`${component}-${field.name}`}
 						readOnly={readOnly}
 						earlier={earlier}
+						onLoad={() => setLoadBound({ createId })}
 					/>
 				)}
 			</div>
+			{writable && labels !== undefined && (
+				<LoadSeriesDialog
+					open={loadBound !== undefined}
+					onOpenChange={(open) => setLoadBound(open ? { createId } : undefined)}
+					project={project}
+					network={network}
+					version={version}
+					address={address}
+					createId={loadBound?.createId ?? null}
+					unit={field.unit}
+					timesteps={labels}
+					held={
+						savedSteps === undefined && draft === undefined
+							? undefined
+							: shown?.length
+					}
+					fallback={fallback}
+				/>
+			)}
 		</>
 	);
 }
@@ -318,6 +346,7 @@ function SeriesPanelBody({
 	fileName,
 	readOnly,
 	earlier,
+	onLoad,
 }: {
 	title: string;
 	component: string;
@@ -337,6 +366,7 @@ function SeriesPanelBody({
 	fileName: string;
 	readOnly: boolean;
 	earlier: boolean;
+	onLoad: () => void;
 }) {
 	const { t } = useLingui();
 	const grid = useRef<DataGridHandle>(null);
@@ -416,7 +446,18 @@ function SeriesPanelBody({
 							: t`An output is read-only.`}
 					</span>
 				)}
-				<span className={cn(readOnly && "ms-auto")}>
+				{!readOnly && (
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={writes === undefined}
+						onClick={onLoad}
+					>
+						<FileUpIcon />
+						{t`Load CSV`}
+					</Button>
+				)}
+				<span className="ms-auto">
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={<Button variant="outline" size="sm" />}

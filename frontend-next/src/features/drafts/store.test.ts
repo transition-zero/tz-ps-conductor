@@ -2350,3 +2350,108 @@ test("a move whose replay empties the draft settles a skipped series edit as a c
 	expect(moved).toBe("none");
 	expect(outcomes).toEqual(["refused", "changed"]);
 });
+
+test("a series edit that reports its own refusal raises no generic warning", async () => {
+	// Arrange
+	const add = vi.spyOn(toast, "add");
+	await loadDraft("p", "n");
+	refuseIndexedDbWrites();
+
+	// Act
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G1,
+		withCells({ "0": "0.5" }),
+		undefined,
+		{ reports: true },
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(warnings(add)).toEqual([]);
+});
+
+test("a series edit made on one axis, replayed over a draft recorded on another, applies nothing and settles changed for that axis", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: SERIES,
+		seriesBaseVersion: "v7",
+		seriesBaseAxis: { count: 2, first: "a", last: "b" },
+	});
+	await loadDraft("p", "n");
+	const settled: [string, string | undefined][] = [];
+
+	// Act
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G1,
+		withCells({ "1": "0.7" }),
+		(outcome, reason) => settled.push([outcome, reason]),
+		{ axis: { count: 3, first: "x", last: "z", digest: "d" } },
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(settled).toEqual([["changed", "axis"]]);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		series: SERIES,
+	});
+});
+
+test("a series edit bound to no create applies nothing once the draft creates a component of that name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "generators", name: "g1", id: "r", body: {} },
+		],
+		series: {},
+	});
+	await loadDraft("p", "n");
+	const settled: [string, string | undefined][] = [];
+
+	// Act
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G1,
+		withCells({ "0": "0.5" }),
+		(outcome, reason) => settled.push([outcome, reason]),
+		{ createId: null },
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(settled).toEqual([["changed", "gone"]]);
+});
+
+test("a series edit bound to no create applies to a saved component the draft does not create", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const settled: string[] = [];
+
+	// Act
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G1,
+		withCells({ "0": "0.5" }),
+		(outcome) => settled.push(outcome),
+		{ createId: null },
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(settled).toEqual(["stored"]);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		series: SERIES,
+	});
+});
