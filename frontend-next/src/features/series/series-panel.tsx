@@ -794,7 +794,7 @@ function SeriesPanelLoading() {
 	);
 }
 
-function SeriesPanelFailed({
+export function SeriesPanelFailed({
 	error,
 	onRetry,
 }: {

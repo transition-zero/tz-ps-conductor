@@ -77,6 +77,55 @@ export function seriesQueryOptions({
 	});
 }
 
+export interface SeriesSetAddress {
+	project: string;
+	network: string;
+	type: string;
+	attribute: string;
+	// Only those holding a series at `version`.
+	components: readonly string[];
+	version: string;
+	// The time axis' length at `version`, which sizes the read's parts.
+	steps: number;
+	output?: boolean;
+}
+
+/** One attribute's series for a set of components, each whole, at a version. */
+export function seriesSetQueryOptions({
+	project,
+	network,
+	type,
+	attribute,
+	components,
+	version,
+	steps,
+	output = false,
+}: SeriesSetAddress) {
+	const key = output
+		? getGetNetworkOutputSeriesQueryKey
+		: getGetNetworkSeriesQueryKey;
+	return queryOptions({
+		queryKey: [
+			...key(project, network, {
+				type: [type],
+				attribute: [attribute],
+				component: [...components],
+				version,
+			}),
+			// Not "whole": one component's set would share the panel's key, which holds
+			// another shape.
+			"set",
+		],
+		queryFn: ({ signal }) =>
+			readAttributeSeries(
+				{ project, network, type, attribute, components, version, output },
+				steps,
+				signal,
+			),
+		staleTime: "static",
+	});
+}
+
 export interface SeriesStatistics {
 	length: number;
 	// Over the finite values; undefined when there are none.

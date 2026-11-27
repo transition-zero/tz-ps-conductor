@@ -34,6 +34,8 @@ export interface SeriesChartSeries {
 	/** NaN where a timestep holds no number; left out for a series only the draft holds. */
 	saved?: ArrayLike<number>;
 	draft?: SeriesDraftOverlay;
+	/** Draws the line dashed, as a static value is. */
+	dashed?: boolean;
 }
 
 export interface SeriesChartProps {
@@ -48,13 +50,18 @@ export interface SeriesChartProps {
 	/** Leaves out the time window control and the overview strip. */
 	compact?: boolean;
 	onWindowChange?: (window: ChartWindow | null) => void;
-	/** The first timestep of the hovered bucket, as an index into `labels`. */
-	onHover?: (timestep: number | null) => void;
+	/** The hovered bucket's first timestep and the one after its last, as indexes into `labels`. */
+	onHover?: (timestep: number | null, end?: number) => void;
+	timeWindowControl?: boolean;
 }
 
 // The design draws one series in the first palette colour in both themes, so its edits
 // in amber stand apart from it; the accent is amber in the dark theme.
 const SINGLE = "var(--chart-1)";
+
+/** Each series' colour on the chart, in order; one series takes the first palette colour. */
+export const seriesColours = (count: number): readonly string[] =>
+	count === 1 ? [SINGLE] : entryColours(count);
 const EDITED = "var(--warning)";
 const SAVED = "var(--foreground-faint)";
 const WIDTH = 600;
@@ -76,6 +83,7 @@ export function SeriesChart({
 	compact = false,
 	onWindowChange,
 	onHover,
+	timeWindowControl,
 }: SeriesChartProps) {
 	const { t } = useLingui();
 	// The window is read from the store the chart uses, so a chart mounted under a store
@@ -142,7 +150,7 @@ export function SeriesChart({
 	);
 	const entries = useMemo(() => {
 		const single = lines.length === 1;
-		const colours = single ? [SINGLE] : entryColours(lines.length);
+		const colours = seriesColours(lines.length);
 		const reduced = starts.some(
 			(start, bucket) => (starts[bucket + 1] ?? end) - start > 1,
 		);
@@ -154,7 +162,15 @@ export function SeriesChart({
 			const marks = edited && editedBuckets(edited, starts, end);
 			if (!one.saved || !marks?.includes(true))
 				return [
-					{ id, label: name, colour, values: now.mean, negative: [], band },
+					{
+						id,
+						label: name,
+						colour,
+						values: now.mean,
+						negative: [],
+						band,
+						...(one.dashed && { dashed: true }),
+					},
 				];
 			// The edited and saved lines reach one bucket either side to meet the draft
 			// line; the readout gives them only where the draft edits.
@@ -239,14 +255,21 @@ export function SeriesChart({
 	const hovered = useStore(store, (state) => state.hovered);
 	const timestep =
 		hovered === null ? null : (positions.snapshots[hovered]?.index ?? null);
+	const next =
+		hovered === null
+			? undefined
+			: (positions.snapshots[hovered + 1]?.index ?? end);
 	const reported = useRef<number | null>(null);
+	const reportedNext = useRef<number | undefined>(undefined);
 	const latestOnHover = useRef(onHover);
 	useEffect(() => {
 		latestOnHover.current = onHover;
-		if (timestep === reported.current) return;
+		if (timestep === reported.current && next === reportedNext.current) return;
 		reported.current = timestep;
-		onHover?.(timestep);
-	}, [timestep, onHover]);
+		reportedNext.current = next;
+		if (timestep === null) onHover?.(null);
+		else onHover?.(timestep, next);
+	}, [timestep, next, onHover]);
 	useEffect(
 		() => () => {
 			if (reported.current !== null) latestOnHover.current?.(null);
@@ -265,7 +288,7 @@ export function SeriesChart({
 						positions={positions}
 						period={labels}
 						silhouette={compact ? undefined : silhouette}
-						timeWindowControl={!compact}
+						timeWindowControl={timeWindowControl ?? !compact}
 						unit={unit}
 						width={width}
 						height={height}

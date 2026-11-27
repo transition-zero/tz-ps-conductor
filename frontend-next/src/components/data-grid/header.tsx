@@ -7,9 +7,11 @@ import type { ReactNode } from "react";
 export function ColumnHeader({
 	displayName,
 	hint,
+	start,
 	end,
 }: CustomInnerHeaderProps & {
 	hint?: string;
+	start?: ReactNode;
 	end?: ReactNode;
 }) {
 	return (
@@ -20,6 +22,7 @@ export function ColumnHeader({
 					: "column-header-end"
 			}
 		>
+			{start}
 			<span className="column-header-name truncate" title={hint}>
 				{displayName}
 			</span>

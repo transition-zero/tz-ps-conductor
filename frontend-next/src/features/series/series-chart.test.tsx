@@ -399,7 +399,7 @@ test("a zoom under the hover reports no hour from the old buckets", async () => 
 		</ChartStoreContext>,
 	);
 	await hoverPosition(3);
-	expect(onHover).toHaveBeenLastCalledWith(72);
+	expect(onHover.mock.lastCall?.[0]).toBe(72);
 	onHover.mockClear();
 
 	// Act
@@ -744,7 +744,7 @@ test("several edited series draw each edit in its own colour over its saved line
 	expect(legend()).toEqual(["Z1_1 wind", "Z1_2 wind"]);
 });
 
-test("onHover reports the hovered bucket's first hour", async () => {
+test("onHover reports the hovered bucket's first hour and the one after its last", async () => {
 	// Arrange
 	const onHover = vi.fn<(timestep: number | null) => void>();
 	renderSeries({
@@ -757,7 +757,7 @@ test("onHover reports the hovered bucket's first hour", async () => {
 	await hoverPosition(1);
 
 	// Assert
-	expect(onHover).toHaveBeenLastCalledWith(24);
+	expect(onHover).toHaveBeenLastCalledWith(24, 48);
 });
 
 test("onHover reports the new first hour when a resize rebuckets under the hover", async () => {
@@ -766,7 +766,7 @@ test("onHover reports the new first hour when a resize rebuckets under the hover
 	const series = [{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }];
 	const { rerender } = renderSeries({ labels: YEAR, series, onHover });
 	await hoverPosition(7);
-	expect(onHover).toHaveBeenLastCalledWith(168);
+	expect(onHover.mock.lastCall?.[0]).toBe(168);
 
 	// Act
 	stubPlotRect(300, 280);
@@ -783,7 +783,7 @@ test("onHover reports the new first hour when a resize rebuckets under the hover
 	);
 
 	// Assert
-	expect(onHover).toHaveBeenLastCalledWith(7 * 168);
+	expect(onHover.mock.lastCall?.[0]).toBe(7 * 168);
 });
 
 test("unedited hours between two edits draw in the draft colour, over any amber", () => {
@@ -879,7 +879,7 @@ test("onHover reports null when the chart unmounts while hovered", async () => {
 	const onHover = vi.fn<(timestep: number | null) => void>();
 	const { unmount } = renderSeries({ onHover });
 	await hoverPosition(3);
-	expect(onHover).toHaveBeenLastCalledWith(3);
+	expect(onHover.mock.lastCall?.[0]).toBe(3);
 
 	// Act
 	unmount();
@@ -1014,5 +1014,5 @@ test("a store zoomed over labels that are not dates buckets inside the window", 
 	await hoverPosition(0);
 
 	// Assert
-	expect(onHover).toHaveBeenLastCalledWith(3000);
+	expect(onHover.mock.lastCall?.[0]).toBe(3000);
 });
