@@ -58,14 +58,21 @@ async function networkWithSeries(request: APIRequestContext) {
 	return { base: `/projects/${project}/networks/zonal`, api };
 }
 
+const writeSeries = (
+	request: APIRequestContext,
+	api: string,
+	component: string,
+	values: readonly number[],
+) =>
+	request.put(`${api}/series/generators/p_max_pu/${component}`, {
+		data: { values },
+	});
+
 const writeWind = (
 	request: APIRequestContext,
 	api: string,
 	values: readonly number[],
-) =>
-	request.put(`${api}/series/generators/p_max_pu/Z2 wind`, {
-		data: { values },
-	});
+) => writeSeries(request, api, "Z2 wind", values);
 
 async function latestVersion(request: APIRequestContext, api: string) {
 	const response = await request.get(`${api}/versions`);
@@ -89,6 +96,48 @@ async function versionIdOf(
 	const found = items.find((version) => version.version_number === number);
 	if (found === undefined) throw new Error(`no version ${number}`);
 	return found.version_id;
+}
+
+// The p_max_pu series of `component` that version `number` holds, the latest by default.
+async function savedSeries(
+	request: APIRequestContext,
+	api: string,
+	component: string,
+	number?: number,
+) {
+	const version = await versionIdOf(
+		request,
+		api,
+		number ?? (await latestVersion(request, api)),
+	);
+	const response = await request.get(`${api}/series`, {
+		params: {
+			type: "generators",
+			attribute: "p_max_pu",
+			component,
+			version,
+		},
+	});
+	await expect(response).toBeOK();
+	const { series } = (await response.json()) as {
+		series: {
+			generators?: { p_max_pu?: Record<string, number[] | undefined> };
+		};
+	};
+	return series.generators?.p_max_pu?.[component];
+}
+
+async function expectSaved(
+	request: APIRequestContext,
+	api: string,
+	component: string,
+	values: readonly number[] | undefined,
+	number?: number,
+) {
+	expect(
+		await savedSeries(request, api, component, number),
+		`the saved p_max_pu of ${component}`,
+	).toEqual(values);
 }
 
 const csvOf = (values: readonly number[]) =>
@@ -128,6 +177,56 @@ async function openPanel(page: Page, component: string) {
 async function expectValues(panel: Locator, values: readonly number[]) {
 	for (const step of [0, 1, 2])
 		await expect(valueAt(panel, step)).toHaveText(String(values[step]));
+}
+
+async function typeGridValue(
+	page: Page,
+	component: string,
+	column: string,
+	text: string,
+) {
+	await cellOf(page, component, column).dblclick();
+	const input = page.locator(".ag-popup-editor").getByRole("textbox");
+	await input.fill(text);
+	await input.press("Enter");
+}
+
+const columnHeader = (page: Page, column: string) =>
+	page.locator(`.ag-header-cell[col-id="${column}"]`);
+
+const hoverCard = (page: Page) => page.locator("[data-slot=series-card]");
+
+const cardStat = (card: Locator, name: string) =>
+	card
+		.locator("div")
+		.filter({ has: card.page().getByText(name, { exact: true }) })
+		.last()
+		.getByRole("definition");
+
+// A cell with no series shows its static value, and on hover offers Add series where a
+// series would show its chip.
+async function expectStatic(page: Page, component: string, value: string) {
+	const cell = cellOf(page, component, "p_max_pu");
+	await expect(chipOf(page, component)).toHaveCount(0);
+	await cell.hover();
+	await expect(
+		cell.getByRole("button", {
+			name: `Add series for p_max_pu of ${component}`,
+		}),
+	).toBeAttached();
+	await expect(cell).toHaveText(
+		new RegExp(`(?<![\\d.])${value.replace(".", "\\.")}$`),
+	);
+}
+
+async function removeSeries(page: Page, panel: Locator, component: string) {
+	await panel.getByRole("button", { name: "Remove", exact: true }).click();
+	const confirm = page.getByRole("dialog", {
+		name: `Remove the p_max_pu series of ${component}?`,
+	});
+	await confirm.getByRole("button", { name: "Remove series" }).click();
+	await expect(confirm).toBeHidden();
+	await expect(panel).toBeHidden();
 }
 
 async function typeValue(
@@ -226,19 +325,26 @@ async function dragOver(over: Locator, name: string, text: string) {
 }
 
 // Waits for each key's focus move before the next, so a slow one is not overshot, and
-// answers each stop it passed as role:label:column.
+// answers each stop it passed as role:label:column. Tab first steps through a date or
+// time input's own fields, which moves no focus.
 async function pressUntilFocused(page: Page, key: string, target: Locator) {
 	const stops: string[] = [];
 	for (let presses = 0; presses < 60; presses++) {
 		if (await target.evaluate((element) => element === document.activeElement))
 			return stops;
 		const before = await page.evaluateHandle(() => document.activeElement);
+		const fields = await before.evaluate(
+			(element) =>
+				element instanceof HTMLInputElement &&
+				["date", "datetime-local", "time"].includes(element.type),
+		);
 		await page.keyboard.press(key);
-		await expect
-			.poll(() =>
-				before.evaluate((element) => element !== document.activeElement),
-			)
-			.toBe(true);
+		if (!fields)
+			await expect
+				.poll(() =>
+					before.evaluate((element) => element !== document.activeElement),
+				)
+				.toBe(true);
 		stops.push(
 			await page.evaluate(() => {
 				const active = document.activeElement;
@@ -336,14 +442,8 @@ test("from the keyboard, arrowing onto a series previews it, Enter opens its pan
 		"ArrowRight",
 		cellOf(page, "Z2 wind", "p_max_pu"),
 	);
-	const card = page.locator("[data-slot=series-card]");
-	await expect(
-		card
-			.locator("div")
-			.filter({ has: page.getByText("Peak", { exact: true }) })
-			.last()
-			.getByRole("definition"),
-	).toHaveText("1");
+	const card = hoverCard(page);
+	await expect(cardStat(card, "Peak")).toHaveText("1");
 	await expectAccessible(page, card);
 	await page.keyboard.press("Enter");
 	const panel = panelOf(page, "Z2 wind");
@@ -406,6 +506,7 @@ test("Load CSV by its button fits a file into the draft, which is saved and read
 
 	// Assert
 	await expectValues(await openPanel(page, "Z2 wind"), loaded);
+	await expectSaved(request, api, "Z2 wind", loaded);
 });
 
 test("a .csv dropped over the series panel names the series, then opens Load CSV with the file", async ({
@@ -468,6 +569,7 @@ test("Add series starts a series from the static value, Copy from… replaces it
 
 	// Assert
 	await expectValues(await openPanel(page, "Z1 gas"), WIND);
+	await expectSaved(request, api, "Z1 gas", WIND);
 });
 
 test("a component added in the panel with a loaded series is saved in one version and reads back after a reload", async ({
@@ -502,6 +604,7 @@ test("a component added in the panel with a loaded series is saved in one versio
 
 	// Assert
 	await expectValues(await openPanel(page, "Z3 wind"), loaded);
+	await expectSaved(request, api, "Z3 wind", loaded);
 });
 
 test("Duplicate carries the source's series into the draft, and the copy reads back after a save and a reload", async ({
@@ -525,6 +628,29 @@ test("Duplicate carries the source's series into the draft, and the copy reads b
 
 	// Assert
 	await expectValues(await openPanel(page, "Z2 wind 2"), WIND);
+	await expectSaved(request, api, "Z2 wind 2", WIND);
+});
+
+test("Remove takes the series out in the draft, the cell falls back to its static value, and the component is saved without it", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	const panel = await openPanel(page, "Z2 wind");
+
+	// Act
+	await removeSeries(page, panel, "Z2 wind");
+	await expectStatic(page, "Z2 wind", "1");
+	await expectStored(page, DRAFT_OF_ONE);
+	await saveVersion(page, request, api);
+	await page.reload();
+
+	// Assert
+	await expect(cellOf(page, "Z2 wind", "p_nom")).toHaveText("900");
+	await expectStatic(page, "Z2 wind", "1");
+	await expectSaved(request, api, "Z2 wind", undefined);
 });
 
 async function openReapply(page: Page) {
@@ -590,10 +716,7 @@ test("an edit to a series a newer version changed is dropped by Re-apply, so the
 	await page.goto(`${base}/components/generators`);
 	await typeValue(page, await openPanel(page, "Z2 wind"), 0, "0.5");
 	await page.keyboard.press("Escape");
-	await cellOf(page, "Z1 gas", "p_nom").dblclick();
-	const capacity = page.locator(".ag-popup-editor").getByRole("textbox");
-	await capacity.fill("1700");
-	await capacity.press("Enter");
+	await typeGridValue(page, "Z1 gas", "p_nom", "1700");
 	await expectStored(page, /^V\d+ · Draft · 2 changes, open versions$/);
 	await expect(
 		writeWind(
@@ -629,6 +752,9 @@ const pageValues = (page: Page) => page.getByRole("grid", { name: "Values" });
 const pageCell = (page: Page, step: number, component: string) =>
 	cellOf(pageValues(page), String(step), `c:${component}`);
 
+const highlightedHours = (page: Page) =>
+	pageValues(page).locator('[aria-current="time"]');
+
 async function openSeriesPage(page: Page, base: string, search = "") {
 	await page.goto(seriesPage(base, search));
 	await expect(pageCell(page, 0, "Z2 wind")).toHaveText(String(WIND[0]));
@@ -649,6 +775,35 @@ async function typePageValue(
 	await expect(pageCell(page, step, component)).toHaveText(
 		new RegExp(`^${text.replace(".", "\\.")}\\s*Edited in your draft$`),
 	);
+}
+
+async function chooseSheet(page: Page, name: string, text: string) {
+	await page.getByRole("button", { name: "Import a sheet" }).click();
+	const dialog = page.getByRole("dialog", { name: "Import p_max_pu" });
+	await chooseFile(page, dialog, name, text);
+	await expect(dialog.getByRole("list", { name: "Columns" })).toBeVisible();
+	return dialog;
+}
+
+// Imports `series` columns over a draft that edits `edited` of them, which asks first.
+async function importOverEdits(
+	page: Page,
+	dialog: Locator,
+	series: number,
+	edited: number,
+) {
+	await dialog.getByRole("button", { name: `Import ${series} series` }).click();
+	const guard = page.getByRole("alertdialog", {
+		name: `Unsaved edits to ${edited} series this import replaces`,
+	});
+	await expect(guard).toBeVisible();
+	return guard;
+}
+
+async function saveDraftFirst(page: Page, guard: Locator, next: number) {
+	await guard.getByRole("button", { name: "Save draft…" }).click();
+	const save = page.getByRole("dialog", { name: "Save a new version" });
+	await save.getByRole("button", { name: `Save v${next}` }).click();
 }
 
 const sheetOf = (columns: Record<string, readonly number[]>, separator = ",") =>
@@ -695,10 +850,11 @@ test("the column header's series count opens the full page on that attribute", a
 	// Arrange
 	const { base } = await networkWithSeries(request);
 	await page.goto(`${base}/components/generators`);
-	const header = page.locator('.ag-header-cell[col-id="p_max_pu"]');
 
 	// Act
-	await header.getByRole("link", { name: "1 series" }).click();
+	await columnHeader(page, "p_max_pu")
+		.getByRole("link", { name: "1 series" })
+		.click();
 
 	// Assert
 	await expect(page).toHaveURL(
@@ -745,9 +901,7 @@ test("from the keyboard, the full page's readout highlights the hour, its time w
 	// Act
 	await pressUntilFocused(page, "Tab", chart);
 	await page.keyboard.press("End");
-	await expect(
-		pageCell(page, 23, "Z2 wind").locator("xpath=ancestor::*[@role='row'][1]"),
-	).toHaveClass(/bg-brand-soft!/);
+	await expect(highlightedHours(page)).toHaveText(["2030-01-01 23:00"]);
 	const timeWindow = page.getByRole("button", { name: /^Time window/ });
 	await pressUntilFocused(page, "Shift+Tab", timeWindow);
 	await page.keyboard.press("Enter");
@@ -755,7 +909,9 @@ test("from the keyboard, the full page's readout highlights the hour, its time w
 		["From", "010120300600A"],
 		["To", "010120301100A"],
 	] as const) {
-		await page.getByLabel(label, { exact: true }).focus();
+		const bound = page.getByLabel(label, { exact: true });
+		await pressUntilFocused(page, "Tab", bound);
+		await expect(bound).toBeFocused();
 		await page.keyboard.type(typed);
 		await page.keyboard.press("Enter");
 	}
@@ -847,46 +1003,89 @@ test("Import a sheet asks first over a draft edit it replaces, Save draft… sav
 	const before = await latestVersion(request, api);
 
 	// Act
-	await page.getByRole("button", { name: "Import a sheet" }).click();
-	const dialog = page.getByRole("dialog", { name: "Import p_max_pu" });
-	await chooseFile(
+	const dialog = await chooseSheet(
 		page,
-		dialog,
 		"sheet.csv",
 		sheetOf({ "Z1 gas": gas, "Z2 wind": wind }),
 	);
-	await expect(dialog.getByRole("list", { name: "Columns" })).toBeVisible();
 	await expect(dialog.getByText("Z2 wind has unsaved edits")).toBeVisible();
 	await expectAccessible(page, dialog);
-	await dialog.getByRole("button", { name: "Import 2 series" }).click();
-	const guard = page.getByRole("alertdialog", {
-		name: "Unsaved edits to 1 series this import replaces",
-	});
+	const guard = await importOverEdits(page, dialog, 2, 1);
 	await expectAccessible(page, guard);
-	await guard.getByRole("button", { name: "Save draft…" }).click();
-	const save = page.getByRole("dialog", { name: "Save a new version" });
-	await save.getByRole("button", { name: `Save v${before + 1}` }).click();
+	await saveDraftFirst(page, guard, before + 1);
 	await expect(
 		page.getByText("Imported p_max_pu: 1 new, 1 replaced."),
 	).toBeVisible();
 	await expect(dialog).toBeHidden();
+	await expectStored(page, new RegExp(`^V${before + 2}, open versions$`));
 	await page.reload();
 
 	// Assert
 	expect(await latestVersion(request, api)).toBe(before + 2);
 	await expect(pageCell(page, 0, "Z1 gas")).toHaveText("0.9");
 	await expect(pageCell(page, 1, "Z2 wind")).toHaveText("0.4");
-	const saved = await request.get(
-		`${api}/series?type=generators&attribute=p_max_pu&component=Z2 wind&version=${await versionIdOf(request, api, before + 1)}`,
+	await expectSaved(
+		request,
+		api,
+		"Z2 wind",
+		WIND.map((value, at) => (at === 1 ? 0.5 : value)),
+		before + 1,
 	);
-	await expect(saved).toBeOK();
-	expect(
-		(
-			(await saved.json()) as {
-				series: { generators: { p_max_pu: Record<string, number[]> } };
-			}
-		).series.generators.p_max_pu["Z2 wind"]?.[1],
-	).toBe(0.5);
+	await expectSaved(request, api, "Z1 gas", gas, before + 2);
+	await expectSaved(request, api, "Z2 wind", wind, before + 2);
+});
+
+test("a value typed into one series and a column dropped into another on the full page are saved together in one version", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base, api } = await networkWithSeries(request);
+	const gas = HOURS.map(() => 0.9);
+	const loaded = HOURS.map((_, hour) => hour / 100);
+	await expect(writeSeries(request, api, "Z1 gas", gas)).resolves.toBeOK();
+	await openSeriesPage(page, base);
+	const before = await latestVersion(request, api);
+
+	// Act
+	await typePageValue(page, 2, "Z1 gas", "0.3");
+	await page.getByRole("searchbox", { name: "Name" }).fill("Z2 wind");
+	await expect(
+		page.getByText("Generators 1 to 1 of 1 · 1 holds a series"),
+	).toBeVisible();
+	const drop = await dragOver(
+		page.getByRole("main"),
+		"wind.csv",
+		csvOf(loaded),
+	);
+	await expect(
+		page.getByText(
+			"one column that fits the axis loads into the filtered component",
+		),
+	).toBeVisible();
+	expect(await drop()).toBe(true);
+	const dialog = page.getByRole("dialog", {
+		name: "Load p_max_pu for Z2 wind",
+	});
+	await expect(dialog.getByText("wind.csv")).toBeVisible();
+	await loadInto(dialog);
+	await expect(pageCell(page, 1, "Z2 wind")).toHaveText(
+		/^0\.01\s*Edited in your draft$/,
+	);
+	await expectStored(page, /^V\d+ · Draft · 2 changes, open versions$/);
+	await saveVersion(page, request, api);
+	await page.reload();
+
+	// Assert
+	expect(await latestVersion(request, api)).toBe(before + 1);
+	await expect(pageCell(page, 1, "Z2 wind")).toHaveText("0.01");
+	await expectSaved(
+		request,
+		api,
+		"Z1 gas",
+		gas.map((value, at) => (at === 2 ? 0.3 : value)),
+	);
+	await expectSaved(request, api, "Z2 wind", loaded);
 });
 
 test("a .csv dropped on the full page names Import a sheet, then opens it with the file", async ({
