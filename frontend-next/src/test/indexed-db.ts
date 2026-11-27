@@ -513,8 +513,11 @@ export function releaseIndexedDbWrites(): void {
 	releaseWrites();
 }
 
-export function refuseIndexedDbWrites(): void {
+export function refuseIndexedDbWrites(): () => void {
 	writes.refuse = true;
+	return () => {
+		writes.refuse = false;
+	};
 }
 
 // As a browser over its quota usually does: the request succeeds and the

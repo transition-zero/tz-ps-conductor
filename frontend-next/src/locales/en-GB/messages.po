@@ -658,6 +658,10 @@ msgstr "{count, plural, one {# series edit is left out: its time axis could not 
 msgid "{count, plural, one {# series edit is left out: the time axis changed.} other {# series edits are left out: the time axis changed.}}"
 msgstr "{count, plural, one {# series edit is left out: the time axis changed.} other {# series edits are left out: the time axis changed.}}"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series removal is left out: that value is no longer a series.} other {# series removals are left out: those values are no longer series.}}"
+msgstr "{count, plural, one {# series removal is left out: that value is no longer a series.} other {# series removals are left out: those values are no longer series.}}"
+
 #: src/features/networks/network-facts.tsx
 msgid "{count, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{count, plural, one {# snapshot} other {# snapshots}}"
@@ -863,10 +867,6 @@ msgstr "{hidden, plural, one {# result chart is hidden until this version is sol
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
-
-#: src/features/components/import-dialog.tsx
-msgid "{kept, plural, one {Series · # step} other {Series · # steps}}"
-msgstr "{kept, plural, one {Series · # step} other {Series · # steps}}"
 
 #: src/features/expressions/reading.ts
 msgid "{key} is {values}"
@@ -1224,7 +1224,7 @@ msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {o
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
-#: src/features/components/component-grid.tsx
+#: src/features/components/utils.ts
 msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 
@@ -3078,6 +3078,7 @@ msgstr "Emissions"
 msgid "Emissions by carrier"
 msgstr "Emissions by carrier"
 
+#: src/features/components/component-grid.tsx
 #: src/features/drafts/utils.ts
 msgid "empty"
 msgstr "empty"
@@ -5587,6 +5588,7 @@ msgstr "Separate values"
 msgid "Separate values for {display}"
 msgstr "Separate values for {display}"
 
+#: src/features/components/utils.ts
 #: src/features/history/compare-table.tsx
 msgid "Series"
 msgstr "Series"

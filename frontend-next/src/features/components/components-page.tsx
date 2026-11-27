@@ -63,6 +63,7 @@ import {
 	defaultOutputs,
 	defaultStatistics,
 	deletedReferenceIn,
+	draftOnlySeries,
 	exportShown,
 	gridFields,
 	inDeclaredOrder,
@@ -77,6 +78,7 @@ import {
 	type TypeSeries,
 	tickId,
 	withOutputs,
+	withSeries,
 	withStatistics,
 } from "@/features/components/utils";
 import {
@@ -91,7 +93,11 @@ import {
 	overlayRows,
 	sameValue,
 } from "@/features/drafts/draft";
-import { type DraftRecord, sameArray } from "@/features/drafts/record";
+import {
+	type DraftRecord,
+	sameArray,
+	seriesPart,
+} from "@/features/drafts/record";
 import { seriesAt } from "@/features/drafts/series-draft";
 import { draftKey, readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -162,6 +168,7 @@ function holdsRefused(
 	const at = { type: entry.type, attribute: field, component: entry.name };
 	const cells = seriesAt(record.series, at);
 	const values = seriesAt(record.values, at);
+	if (seriesAt(record.seriesRemoved, at) !== undefined) return true;
 	if (cells === undefined && values === undefined) return false;
 	if (sentCells === undefined && sentValues === undefined) return true;
 	return sameValue(cells, sentCells) && sameArray(values, sentValues);
@@ -438,10 +445,25 @@ export function ComponentsPageCard({
 		);
 	}, [loadedRows, items]);
 	const indexed = current?.held;
-	const series =
+	const savedSeries =
 		indexed !== undefined && Object.hasOwn(indexed, type)
 			? (indexed[type] ?? NO_SERIES)
 			: NO_SERIES;
+	const recordSeries = seriesPart(record);
+	// The network's axis counts a series only where the series part rests on its version.
+	const timesteps =
+		network.data !== undefined &&
+		network.data.version_id === recordSeries?.baseVersion
+			? network.data.timesteps?.length
+			: undefined;
+	const draftSeries = useMemo(
+		() => draftOnlySeries(savedSeries, recordSeries, type, timesteps),
+		[savedSeries, recordSeries, type, timesteps],
+	);
+	const series = useMemo(
+		() => withSeries(savedSeries, draftSeries),
+		[savedSeries, draftSeries],
+	);
 	const fields = useMemo(
 		() =>
 			description.data === undefined
@@ -1111,6 +1133,7 @@ export function ComponentsPageCard({
 						visible={visible}
 						rows={draftRows}
 						series={shownSeries}
+						draftSeries={draftSeries}
 						editing={editing}
 						refusals={refusals}
 						ticked={ticked}
