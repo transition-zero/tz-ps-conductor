@@ -108,7 +108,7 @@ const trayPoll = () => act(() => vi.advanceTimersByTimeAsync(5_000));
 
 async function openTray(name: RegExp | string) {
 	await userEvent.click(await screen.findByRole("button", { name }));
-	return within(await screen.findByRole("dialog", { name: "Imports" }));
+	return within(await screen.findByRole("dialog", { name: "Activity" }));
 }
 
 test("a running import shows in the top bar, and the popover names its step", async () => {
@@ -116,12 +116,12 @@ test("a running import shows in the top bar, and the popover names its step", as
 	await showTray(anImport());
 
 	// Act
-	const tray = await openTray("Imports: 1 running");
+	const tray = await openTray("Activity: 1 running");
 
 	// Assert
 	expect(
-		screen.getByRole("button", { name: "Imports: 1 running" }),
-	).toHaveTextContent("Importing 1");
+		screen.getByRole("button", { name: "Activity: 1 running" }),
+	).toHaveTextContent("1");
 	expect(tray.getByText("· 1 running")).toBeVisible();
 	expect(tray.getByText("SciGRID 2035")).toBeVisible();
 	expect(tray.getByText(/Saving components/)).toBeVisible();
@@ -134,14 +134,14 @@ test("Cancel cancels the import and drops it from the tray", async () => {
 		getCancelImportMockHandler(() => anImport({ status: "cancelled" })),
 	);
 	await showTray(anImport());
-	const tray = await openTray("Imports: 1 running");
+	const tray = await openTray("Activity: 1 running");
 
 	// Act
 	await userEvent.click(tray.getByRole("button", { name: "Cancel" }));
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
+		expect(screen.getByRole("button", { name: "Activity" })).toBeVisible(),
 	);
 });
 
@@ -153,7 +153,7 @@ test("a cancel refused as import-finished shows the import as it ended", async (
 		),
 	);
 	await showTray(anImport());
-	const tray = await openTray("Imports: 1 running");
+	const tray = await openTray("Activity: 1 running");
 	current = anImport({
 		status: "failed",
 		error: UNSHOWN_ERROR,
@@ -182,7 +182,7 @@ test("a failed row shows the first place the file was refused at, and never the 
 	);
 
 	// Act
-	const tray = await openTray("Imports: 1 failed");
+	const tray = await openTray("Activity: 1 failed");
 
 	// Assert
 	expect(tray.getByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
@@ -205,7 +205,7 @@ test("a failed row whose import located nothing reads as the failure sentence al
 	);
 
 	// Act
-	const tray = await openTray("Imports: 1 failed");
+	const tray = await openTray("Activity: 1 failed");
 
 	// Assert
 	expect(tray.getByText("The import failed.")).toBeVisible();
@@ -213,7 +213,7 @@ test("a failed row whose import located nothing reads as the failure sentence al
 	expect(tray.getByRole("button", { name: "Choose format" })).toBeVisible();
 });
 
-test("only failed and finished imports leave an icon button, and a failure toasts", async () => {
+test("an import that fails is counted as failed, and toasts", async () => {
 	// Arrange
 	vi.useFakeTimers({
 		shouldAdvanceTime: true,
@@ -231,13 +231,11 @@ test("only failed and finished imports leave an icon button, and a failure toast
 
 	// Assert
 	expect(await screen.findByText("Couldn't import SciGRID 2035")).toBeVisible();
-	const button = screen.getByRole("button", { name: "Imports: 1 failed" });
-	expect(button).not.toHaveTextContent("Importing");
-	const tray = await openTray("Imports: 1 failed");
+	const tray = await openTray("Activity: 1 failed");
 	expect(tray.getByRole("button", { name: "Choose format" })).toBeVisible();
 	await userEvent.click(tray.getByRole("button", { name: "Dismiss" }));
 	await waitFor(() =>
-		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
+		expect(screen.getByRole("button", { name: "Activity" })).toBeVisible(),
 	);
 });
 
@@ -255,14 +253,14 @@ test("a success stays in the tray until opened", async () => {
 	await trayPoll();
 
 	// Act
-	const tray = await openTray("Imports");
+	const tray = await openTray("Activity");
 
 	// Assert
 	expect(tray.getByText("Imported SciGRID 2035")).toBeVisible();
 	expect(tray.getByRole("button", { name: "Open" })).toBeVisible();
 	await userEvent.click(tray.getByRole("button", { name: "Dismiss" }));
 	await waitFor(() =>
-		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
+		expect(screen.getByRole("button", { name: "Activity" })).toBeVisible(),
 	);
 });
 
@@ -283,14 +281,14 @@ test("after three failed checks the entry says it cannot check, and Stop followi
 	await trayPoll();
 
 	// Assert
-	const tray = await openTray("Imports: 1 running");
+	const tray = await openTray("Activity: 1 running");
 	expect(
 		await tray.findByText("Can't check on this import. Trying again."),
 	).toBeVisible();
 	expect(tray.getByText(/^Last seen saving components/)).toBeVisible();
 	await userEvent.click(tray.getByRole("button", { name: "Stop following" }));
 	await waitFor(() =>
-		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
+		expect(screen.getByRole("button", { name: "Activity" })).toBeVisible(),
 	);
 });
 
@@ -307,7 +305,7 @@ test("an import the server no longer knows is dropped", async () => {
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
+		expect(screen.getByRole("button", { name: "Activity" })).toBeVisible(),
 	);
 });
 
@@ -329,7 +327,7 @@ test("a 404 that is not import-not-found keeps the entry", async () => {
 
 	// Assert
 	expect(
-		screen.getByRole("button", { name: "Imports: 1 running" }),
+		screen.getByRole("button", { name: "Activity: 1 running" }),
 	).toBeVisible();
 });
 
@@ -351,7 +349,7 @@ test("a check that answers again after failures clears Can't check", async () =>
 	await trayPoll();
 	await trayPoll();
 	await trayPoll();
-	const tray = await openTray("Imports: 1 running");
+	const tray = await openTray("Activity: 1 running");
 	await tray.findByText("Can't check on this import. Trying again.");
 
 	// Act
@@ -393,7 +391,7 @@ test("Import as sends the file again under a free name and follows the new impor
 		format: "pypsa-netcdf",
 	});
 	await showTray(failed);
-	const tray = await openTray("Imports: 1 failed");
+	const tray = await openTray("Activity: 1 failed");
 
 	// Act
 	await userEvent.click(
@@ -402,7 +400,7 @@ test("Import as sends the file again under a free name and follows the new impor
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Imports: 1 running" }),
+		await screen.findByRole("button", { name: "Activity: 1 running" }),
 	).toBeVisible();
 	expect(sent?.get("name")).toBe("SciGRID 2035 2");
 	expect(sent?.get("format")).toBe("pypsa-netcdf");
@@ -425,7 +423,7 @@ test("Choose format reopens the Import dialog with the same file", async () => {
 		}),
 	);
 	await showTray(failed);
-	const tray = await openTray("Imports: 1 failed");
+	const tray = await openTray("Activity: 1 failed");
 
 	// Act
 	await userEvent.click(tray.getByRole("button", { name: "Choose format" }));
@@ -470,7 +468,7 @@ test("Import as stays disabled while it uploads the file again", async () => {
 		format: "pypsa-netcdf",
 	});
 	await showTray(failed);
-	const tray = await openTray("Imports: 1 failed");
+	const tray = await openTray("Activity: 1 failed");
 
 	const importAs = await tray.findByRole("button", {
 		name: "Import as SciGRID 2035 2",
@@ -488,7 +486,7 @@ test("Import as stays disabled while it uploads the file again", async () => {
 	);
 	accept();
 	expect(
-		await screen.findByRole("button", { name: "Imports: 1 running" }),
+		await screen.findByRole("button", { name: "Activity: 1 running" }),
 	).toBeVisible();
 });
 
@@ -508,7 +506,7 @@ test("after a reload, Import as asks for the file again under the free name", as
 	await showTray(
 		anImport({ status: "failed", failure_reason: "network-exists" }),
 	);
-	const tray = await openTray("Imports: 1 failed");
+	const tray = await openTray("Activity: 1 failed");
 
 	// Act
 	await userEvent.click(
@@ -539,7 +537,7 @@ test("after a reload, Choose format asks for the same file again", async () => {
 			error: "Not a PyPSA file.",
 		}),
 	);
-	const tray = await openTray("Imports: 1 failed");
+	const tray = await openTray("Activity: 1 failed");
 
 	// Act
 	await userEvent.click(tray.getByRole("button", { name: "Choose format" }));
@@ -594,7 +592,7 @@ test("Try another file reopens the dialog with the name and project, and keeps t
 			error: "The worker stopped.",
 		}),
 	);
-	const tray = await openTray("Imports: 1 failed");
+	const tray = await openTray("Activity: 1 failed");
 	await userEvent.click(tray.getByRole("button", { name: "Try another file" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "New network" }),

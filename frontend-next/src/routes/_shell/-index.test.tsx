@@ -30,6 +30,7 @@ import {
 	vi,
 } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { isActivityRead } from "@/test/activity";
 import {
 	act,
 	renderWithRouter,
@@ -363,7 +364,8 @@ test("opening Home reads each list once", async () => {
 	// Arrange
 	let runReads = 0;
 	server.use(
-		getListRunsMockHandler(() => {
+		getListRunsMockHandler(({ request }) => {
+			if (isActivityRead(request)) return page([]);
 			runReads += 1;
 			return page([run("r1", "succeeded", 1)]);
 		}),
@@ -383,7 +385,11 @@ test("a run that lands reads the projects again", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let answer = [run("r1", "running", 1)];
-	server.use(getListRunsMockHandler(() => page(answer)));
+	server.use(
+		getListRunsMockHandler(({ request }) =>
+			page(isActivityRead(request) ? [] : answer),
+		),
+	);
 	await renderWithRouter({ initialLocation: "/" });
 	await (await section("Recent runs")).findByRole("link", {
 		name: /^r1Running/,
@@ -405,7 +411,11 @@ test("a run that lands and leaves the latest four reads the projects again", asy
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let answer = [run("r1", "running", 1)];
-	server.use(getListRunsMockHandler(() => page(answer)));
+	server.use(
+		getListRunsMockHandler(({ request }) =>
+			page(isActivityRead(request) ? [] : answer),
+		),
+	);
 	await renderWithRouter({ initialLocation: "/" });
 	await (await section("Recent runs")).findByRole("link", {
 		name: /^r1Running/,
@@ -428,7 +438,8 @@ test("a poll answered 4xx keeps the cards and stops polling", async () => {
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let requests = 0;
 	server.use(
-		getListRunsMockHandler(() => {
+		getListRunsMockHandler(({ request }) => {
+			if (isActivityRead(request)) return page([]);
 			requests += 1;
 			return page([run("r1", "running", 1)]);
 		}),
@@ -436,8 +447,8 @@ test("a poll answered 4xx keeps the cards and stops polling", async () => {
 	await renderWithRouter({ initialLocation: "/" });
 	await (await section("Recent runs")).findByRole("link", { name: /^r1/ });
 	server.use(
-		http.get("*/runs", () => {
-			requests += 1;
+		http.get("*/runs", ({ request }) => {
+			if (!isActivityRead(request)) requests += 1;
 			return HttpResponse.json(
 				{ title: "Not Found", status: 404, detail: "Gone." },
 				{ status: 404 },

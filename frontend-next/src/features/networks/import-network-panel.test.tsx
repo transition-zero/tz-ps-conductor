@@ -1455,7 +1455,7 @@ test("Show in the Importing toast opens the tray, and Open there goes to the net
 
 	// Act
 	await userEvent.click(await screen.findByRole("button", { name: "Show" }));
-	const tray = within(await screen.findByRole("dialog", { name: "Imports" }));
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
 	expect(tray.getByText("scigrid-de 2")).toBeVisible();
 	current = succeeded();
 	await trayPoll();
@@ -1487,7 +1487,7 @@ test("a failure the dialog shows toasts its next action and stays in the tray on
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "Imports: 1 failed" }),
+		await screen.findByRole("button", { name: "Activity: 1 failed" }),
 	).toBeVisible();
 	expect(await screen.findByText("Couldn't import scigrid-de 2")).toBeVisible();
 	expect(
@@ -1548,8 +1548,10 @@ test("Open in the tray shows the Imported tile when the import is no longer cach
 	queryClient.removeQueries({ queryKey: getGetImportQueryKey("imp-1") });
 
 	// Act
-	await userEvent.click(await screen.findByRole("button", { name: "Imports" }));
-	const tray = within(await screen.findByRole("dialog", { name: "Imports" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Activity" }),
+	);
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
 	await userEvent.click(tray.getByRole("button", { name: "Open" }));
 
 	// Assert
