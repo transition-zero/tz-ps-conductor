@@ -1107,25 +1107,34 @@ export function SeriesPageValues({
 function SeriesPageTimestepCell({
 	data,
 	value,
+	eGridCell,
 }: DataGridCellProps<ValueRow, string>) {
 	const { t } = useLingui();
 	const bucket = use(SeriesPageHoveredContext);
 	const described = useId();
-	if (data === undefined) return null;
 	// One timestep is the current time; the rest of a wider bucket shows by its row.
-	if (bucket === null || data.index !== bucket.from)
-		return <span>{value}</span>;
-	const wide = bucket.to - bucket.from > 1;
+	const current =
+		data !== undefined && bucket !== null && data.index === bucket.from;
+	const wide = current && bucket.to - bucket.from > 1;
+	// On the gridcell, as AG Grid focuses it rather than this renderer's content, and
+	// taken off it again as AG Grid reuses the cell for another row.
+	useLayoutEffect(() => {
+		if (!current) return;
+		eGridCell.setAttribute("aria-current", "time");
+		if (wide) eGridCell.setAttribute("aria-describedby", described);
+		return () => {
+			eGridCell.removeAttribute("aria-current");
+			eGridCell.removeAttribute("aria-describedby");
+		};
+	}, [eGridCell, current, wide, described]);
+	if (data === undefined) return null;
+	if (!wide || bucket === null) return <span>{value}</span>;
 	return (
 		<>
-			<span aria-current="time" aria-describedby={wide ? described : undefined}>
-				{value}
+			<span>{value}</span>
+			<span id={described} hidden>
+				{t`The chart readout covers ${value} to ${bucket.last}`}
 			</span>
-			{wide && (
-				<span id={described} hidden>
-					{t`The chart readout covers ${value} to ${bucket.last}`}
-				</span>
-			)}
 		</>
 	);
 }

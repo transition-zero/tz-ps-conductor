@@ -890,7 +890,7 @@ async function drawnChart(page: Page, name: string) {
 }
 
 const highlightedHours = (page: Page) =>
-	pageValues(page).locator('[aria-current="time"]');
+	pageValues(page).locator('[role="gridcell"][aria-current="time"]');
 
 // From the keyboard, from a stop after the Time window button, to the hours of 1 Jan 2030
 // from `from` to `to`. Typing into a date-time input fills its fields in the order of
