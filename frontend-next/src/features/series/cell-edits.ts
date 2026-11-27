@@ -39,7 +39,7 @@ const otherAxis = (part: SeriesDraft, axis: AxisFingerprint) =>
 	part.baseAxis?.digest !== undefined &&
 	matchAxis(part.baseAxis, axis) === "changed";
 
-// A number is kept as its shortest text, anything else as typed, trimmed.
+/** A number is kept as its shortest text, anything else as typed, trimmed. */
 export const cellText = (text: string): string => {
 	const value = readValue(text);
 	return value === undefined ? text.trim() : String(value);

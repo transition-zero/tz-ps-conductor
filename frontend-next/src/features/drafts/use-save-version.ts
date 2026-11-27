@@ -27,7 +27,6 @@ export const useSaveVersion = create<{
 	// By draft key, the version the last save wrote, null for one that wrote none. A new
 	// object each save, so a watcher can tell one save's end from the last.
 	wrote: Readonly<Record<string, { version: string | null }>>;
-	// Ends the save in flight, recording what it wrote.
 	settleSave: (key: string, version: string | null) => void;
 	open: (network: Network, solve: boolean, chosen?: Chosen) => void;
 	// Closes only the dialog given, so a save that settles late leaves a later one open.

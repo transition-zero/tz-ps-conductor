@@ -424,7 +424,7 @@ test("arrowing onto a series cell previews it, and moving on or Escape closes th
 
 	// Assert
 	await screen.findByText("Click to open");
-	expect(reads).toHaveLength(1);
+	await waitFor(() => expect(reads).toHaveLength(1));
 
 	// Act
 	await user.keyboard("{Escape}");

@@ -282,7 +282,7 @@ export type DraftPatch =
 	| { problems: string[] }
 	| { stale: true };
 
-// Save sends no series of a component the draft deletes, itself or by a cascade.
+/** Save sends no series of a component the draft deletes, itself or by a cascade. */
 export const seriesKept = (
 	components: Draft | undefined,
 	type: string,
@@ -319,7 +319,7 @@ const cellProblem = (
 export function invalidCellProblems(
 	record: DraftRecord | undefined,
 	timesteps: readonly string[],
-): string[] {
+): { key: string; message: string }[] {
 	return changedSeries(seriesPart(record)).flatMap(
 		({ type, attribute, component, cells }) => {
 			if (!seriesKept(componentPart(record), type, component)) return [];
@@ -329,12 +329,15 @@ export function invalidCellProblems(
 				.find((index) => readValue(cells[String(index)] ?? "") === undefined);
 			if (first === undefined) return [];
 			return [
-				cellProblem(
-					component,
-					attribute,
-					cells[String(first)]?.trim(),
-					timesteps[first] ?? String(first + 1),
-				),
+				{
+					key: JSON.stringify([type, attribute, component]),
+					message: cellProblem(
+						component,
+						attribute,
+						cells[String(first)]?.trim(),
+						timesteps[first] ?? String(first + 1),
+					),
+				},
 			];
 		},
 	);

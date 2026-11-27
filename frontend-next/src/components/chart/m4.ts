@@ -1,8 +1,9 @@
 /**
  * The positions an M4 line keeps across `columns` pixel columns: in each column, its
- * first and last position and every series' lowest and highest. A line through them
- * draws the same pixels as one through every position. Undefined when no column holds
- * more than one position.
+ * first and last position and every series' lowest and highest finite value, and every
+ * value that is not finite with the positions either side, so a gap keeps its edges. A
+ * line through them draws the same pixels as one through every position. Undefined
+ * when no column holds more than one position.
  */
 export function m4Positions(
 	series: readonly (readonly number[])[],
@@ -22,15 +23,21 @@ export function m4Positions(
 		kept.add(first);
 		kept.add(last);
 		for (const values of series) {
-			let low = first;
-			let high = first;
-			for (let position = first + 1; position <= last; position++) {
+			let low: number | undefined;
+			let high: number | undefined;
+			for (let position = first; position <= last; position++) {
 				const value = values[position] ?? 0;
-				if (value < (values[low] ?? 0)) low = position;
-				if (value > (values[high] ?? 0)) high = position;
+				if (!Number.isFinite(value)) {
+					if (position > 0) kept.add(position - 1);
+					kept.add(position);
+					if (position < count - 1) kept.add(position + 1);
+					continue;
+				}
+				if (low === undefined || value < (values[low] ?? 0)) low = position;
+				if (high === undefined || value > (values[high] ?? 0)) high = position;
 			}
-			kept.add(low);
-			kept.add(high);
+			if (low !== undefined) kept.add(low);
+			if (high !== undefined) kept.add(high);
 		}
 	}
 	return kept;

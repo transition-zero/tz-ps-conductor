@@ -102,10 +102,14 @@ export function useSeriesValues({
 	const labels =
 		read.data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
 	const base = part?.baseVersion ?? record?.baseVersion;
+	const axisChanged =
+		labels !== undefined &&
+		part?.baseAxis !== undefined &&
+		!axisHolds(part.baseAxis, labels);
 	const compatible =
 		labels !== undefined &&
 		(base === undefined || base === version) &&
-		(part?.baseAxis === undefined || axisHolds(part.baseAxis, labels));
+		!axisChanged;
 	const applies = draft !== undefined && compatible;
 	const kept = seriesKept(componentPart(record), type, component);
 	const shown = useMemo(() => {
@@ -142,6 +146,7 @@ export function useSeriesValues({
 		[field.name, saved, shown],
 	);
 	return {
+		axisChanged,
 		read,
 		record,
 		address,

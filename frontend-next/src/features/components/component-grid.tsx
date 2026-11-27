@@ -255,25 +255,42 @@ const SeriesCardSource = createContext<SeriesCardContext | undefined>(
 	undefined,
 );
 
+const chipLook = (draft: boolean) =>
+	cn(
+		"inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border px-2 text-xs",
+		draft
+			? "border-warning bg-warning/10 text-warning-text"
+			: "border-border-strong bg-card text-foreground-secondary",
+	);
+
+function SeriesChipFace({ text, draft }: { text: string; draft: boolean }) {
+	return (
+		<span className={chipLook(draft)}>
+			<ChartLineIcon className="size-3.5 shrink-0" />
+			<span className="truncate">{text}</span>
+		</span>
+	);
+}
+
 function SeriesChip({
 	row,
 	field,
 	text,
+	draft,
 	onOpen,
 	savedSteps,
 }: {
 	row: DraftRow;
 	field: FieldDescription;
 	text: string;
+	draft: boolean;
 	onOpen: () => void;
 	savedSteps: number | undefined;
 }) {
 	const card = use(SeriesCardSource);
 	const opens = use(SeriesOpensContext);
 	if (opens !== undefined && !opens(row, field))
-		return (
-			<span className="min-w-0 truncate text-foreground-secondary">{text}</span>
-		);
+		return <SeriesChipFace text={text} draft={draft} />;
 	const chip = (
 		<button
 			type="button"
@@ -281,7 +298,11 @@ function SeriesChip({
 				event.stopPropagation();
 				onOpen();
 			}}
-			className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border border-border-strong bg-card px-2 text-foreground-secondary text-xs outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+			className={cn(
+				chipLook(draft),
+				"outline-none focus-visible:ring-2 focus-visible:ring-ring",
+				draft ? "hover:bg-warning/20" : "hover:bg-accent hover:text-foreground",
+			)}
 		>
 			<ChartLineIcon className="size-3.5 shrink-0" />
 			<span className="truncate">{text}</span>
@@ -878,6 +899,7 @@ export function ComponentGrid({
 								row={data}
 								field={field}
 								text={cell.text}
+								draft={held}
 								onOpen={() => openSeries.current?.(data, field)}
 								savedSteps={
 									stepsOf(draftSeries, field.name, data.key) === undefined
@@ -885,11 +907,12 @@ export function ComponentGrid({
 										: undefined
 								}
 							/>
+						) : cell.kind === "series" ? (
+							<SeriesChipFace text={cell.text} draft={held} />
 						) : (
 							<span
 								className={cn(
 									"min-w-0 truncate",
-									cell.kind === "series" && "text-foreground-secondary",
 									cell.kind === "default" && "text-foreground-faint italic",
 								)}
 							>

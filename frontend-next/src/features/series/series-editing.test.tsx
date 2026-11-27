@@ -1106,7 +1106,7 @@ test("the problem list names the step as the app writes a timestep", async () =>
 	).toHaveTextContent("Z2 wind at 2019-01-07 02:00: “x”.");
 });
 
-test("a range of timesteps only offers no Fill down or Clear, which would write nothing", async () => {
+test("a range of timesteps only offers no Paste, Fill down or Clear, which would write nothing", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const { values } = await openPanel();
@@ -1122,6 +1122,9 @@ test("a range of timesteps only offers no Fill down or Clear, which would write 
 	const menu = await screen.findByRole("menu");
 
 	// Assert
+	expect(
+		within(menu).getByRole("menuitem", { name: /^Paste/ }),
+	).toHaveAttribute("aria-disabled", "true");
 	expect(
 		within(menu).getByRole("menuitem", { name: /^Fill down/ }),
 	).toHaveAttribute("aria-disabled", "true");

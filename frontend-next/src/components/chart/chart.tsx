@@ -98,6 +98,7 @@ function ChartLayout({
 	maxHeight,
 	onHover,
 	timeWindowControl = true,
+	zeroRows = false,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -370,6 +371,7 @@ function ChartLayout({
 				positions={shownPositions}
 				unit={unit}
 				total={STACKED.has(type)}
+				zeroRows={zeroRows}
 				announce={index === Math.min(announcer, drawn.length - 1)}
 				room={facets ? facetHeight - MARGIN.top - MARGIN.bottom : undefined}
 			/>

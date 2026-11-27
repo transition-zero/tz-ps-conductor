@@ -39,10 +39,10 @@ import {
 } from "@/features/series/series-problems";
 import type { SeriesStatistics } from "@/features/series/series-read";
 import {
-	SeriesValueEditingContext,
 	SeriesValueEditor,
 	type SeriesValueRow,
 } from "@/features/series/series-value-editor";
+import { SeriesValueEditingContext } from "@/features/series/use-series-value-editing";
 import { useSeriesValues } from "@/features/series/use-series-values";
 import {
 	type SeriesWrites,
@@ -85,6 +85,10 @@ export interface SeriesPanelProps {
 	onAxisRetry?: () => void;
 	// While a save lands, until the version it wrote is read.
 	landing?: boolean;
+	// Why the page's own read failed; the panel shows it rather than values the page no
+	// longer stands behind.
+	pageError?: unknown;
+	onPageRetry?: () => void;
 	// The solve that wrote an output; undefined while it is read, null when unknown.
 	runId?: string | null;
 	headingId: string;
@@ -103,7 +107,6 @@ function hourly(labels: readonly string[]) {
 	return step?.every === "1" && step.unit === "hours";
 }
 
-/** One series in the Components tab's side panel: its statistics, chart and values. */
 export function SeriesPanel({
 	project,
 	network,
@@ -117,6 +120,8 @@ export function SeriesPanel({
 	axisError,
 	onAxisRetry,
 	landing = false,
+	pageError,
+	onPageRetry,
 	runId,
 	headingId,
 	onClose,
@@ -130,6 +135,7 @@ export function SeriesPanel({
 		description.component_type,
 	);
 	const {
+		axisChanged,
 		read,
 		record,
 		address,
@@ -216,11 +222,13 @@ export function SeriesPanel({
 
 	const failure = landing
 		? undefined
-		: read.isError
-			? { error: read.error, retry: () => void read.refetch() }
-			: savedSteps === undefined && axisError !== undefined
-				? { error: axisError, retry: () => onAxisRetry?.() }
-				: undefined;
+		: pageError !== undefined
+			? { error: pageError, retry: () => onPageRetry?.() }
+			: read.isError
+				? { error: read.error, retry: () => void read.refetch() }
+				: savedSteps === undefined && axisError !== undefined
+					? { error: axisError, retry: () => onAxisRetry?.() }
+					: undefined;
 	const loading =
 		landing ||
 		shown === undefined ||
@@ -252,7 +260,9 @@ export function SeriesPanel({
 				) : stale ? (
 					<div className="flex flex-col items-start gap-2 px-4 py-3.5 text-sm">
 						<p className="text-foreground-secondary">
-							{t`Your draft holds this series on another time axis. Re-apply the draft to see it.`}
+							{axisChanged
+								? t`Your draft holds this series on another time axis. Re-apply the draft to see it.`
+								: t`Your draft holds this series on another version. Re-apply the draft to see it.`}
 						</p>
 						<Button
 							variant="outline"
@@ -645,7 +655,10 @@ export function SeriesPanelValues({
 			return [
 				[
 					own.copy,
-					own.paste,
+					own.paste && {
+						...own.paste,
+						disabled: own.paste.disabled || steps === 0,
+					},
 					set,
 					own.fillDown && {
 						...own.fillDown,

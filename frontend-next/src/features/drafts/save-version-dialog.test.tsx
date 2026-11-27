@@ -2671,7 +2671,7 @@ test("a series the draft removes is sent as null, beside another's edit, and the
 		generators: { p_max_pu: { "Z1 gas": null, "Z2 wind": [0.5, 0.9, 0.8] } },
 	});
 	expect(
-		await screen.findByRole("button", { name: "Version 4, open versions" }),
+		await screen.findByRole("button", { name: "V4, open versions" }),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });
@@ -2998,6 +2998,39 @@ test("a series cell that is no number keeps the dialog's Save off, naming the ce
 		),
 	).toBeVisible();
 	expect(patches).toEqual([]);
+});
+
+test("cells that are no number in two types' components of one name are each listed apart", async () => {
+	// Arrange
+	const errors = vi.spyOn(console, "error");
+	storeDraft([], {
+		series: {
+			generators: { p_max_pu: { X: { "1": "lots" } } },
+			storage_units: { p_max_pu: { X: { "1": "lots" } } },
+		},
+	});
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "Save version" });
+
+	// Act
+	act(() =>
+		useSaveVersion.getState().open({ project: "gb", name: "zonal" }, false),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	expect(
+		await dialog.findAllByText(
+			'X p_max_pu: "lots" is not a number at 2026-01-01T01:00:00Z.',
+		),
+	).toHaveLength(2);
+	expect(
+		errors.mock.calls.filter((call) => String(call[0]).includes("same key")),
+	).toEqual([]);
 });
 
 test("a removal of a series whose component is gone from the base keeps the dialog open, naming it", async () => {
@@ -4849,4 +4882,7 @@ test("a Save whose drafts do not settle says nothing was saved, and Save can be 
 
 	// Assert
 	await waitFor(() => expect(batches).toHaveLength(1));
+	// The save reads the new version's number after it lands, and that read must not
+	// outlive the file.
+	expect(await screen.findByText("Saved v4")).toBeVisible();
 });

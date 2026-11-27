@@ -1220,8 +1220,8 @@ function SaveVersionDialogBody({
 						{t`Fix the series cells that are not numbers to save.`}
 					</p>
 					<ul className="flex flex-col gap-1 text-sm">
-						{invalid.map((problem) => (
-							<li key={problem}>{problem}</li>
+						{invalid.map(({ key, message }) => (
+							<li key={key}>{message}</li>
 						))}
 					</ul>
 				</div>

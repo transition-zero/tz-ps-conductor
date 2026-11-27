@@ -15,9 +15,15 @@ import { server } from "@/test/server";
 import "@/test/zustand";
 
 // AG Grid injects no theme CSS where `document.fonts` is missing, as in jsdom, taking
-// it for server rendering. It reads this when its module is first imported.
+// it for server rendering. It reads this when its module is first imported. jsdom
+// resolves every computed style against those 190 KB of rules, half a grid test's
+// time, so only a file that asserts on the theme's own CSS is listed here.
 vi.hoisted(() => {
-	Object.defineProperty(document, "fonts", { value: { forEach() {} } });
+	const themed = ["data-grid.test.tsx", "constraint-results.test.tsx"];
+	const { testPath = "" } = expect.getState();
+	if (themed.some((file) => testPath.endsWith(`/${file}`))) {
+		Object.defineProperty(document, "fonts", { value: { forEach() {} } });
+	}
 });
 
 vi.mock("zustand", async () => ({
