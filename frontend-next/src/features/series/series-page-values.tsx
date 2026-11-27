@@ -25,7 +25,8 @@ import {
 	type PastedCell,
 } from "@/components/data-grid";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
-import type { DraftRow } from "@/features/drafts/draft";
+import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import { componentPart, type DraftRecord } from "@/features/drafts/record";
 import {
 	axisFingerprint,
 	readValue,
@@ -33,6 +34,7 @@ import {
 	type SeriesCells,
 	type SeriesDraft,
 	seriesAt,
+	fallbackOf as staticOf,
 } from "@/features/drafts/series-draft";
 import {
 	type CreateBinding,
@@ -88,6 +90,7 @@ interface ValueRow {
 	values: Record<string, ExtendedFloat | undefined>;
 	// The draft's typed text, by component, where it edits the cell.
 	typed: Record<string, string | undefined>;
+	edited: Record<string, boolean>;
 }
 
 // Text written into the draft, by component then timestep index.
@@ -152,9 +155,12 @@ const keysIn = (range: CellRange) =>
 
 const NO_CELLS: SeriesCells = {};
 
-const stateOf = (typed: string | undefined) =>
+// `edited` is whether the draft's value differs from the saved one, as Revert sees it.
+const stateOf = (typed: string | undefined, edited = false) =>
 	typed === undefined
-		? "held"
+		? edited
+			? "edited"
+			: "held"
 		: readValue(typed) === undefined
 			? "invalid"
 			: "edited";
@@ -215,11 +221,18 @@ export function SeriesPageValues({
 				const values: Record<string, ExtendedFloat | undefined> =
 					Object.create(null);
 				const typed: Record<string, string | undefined> = Object.create(null);
+				const edited: Record<string, boolean> = Object.create(null);
 				for (const column of columns) {
 					values[column.row.key] = column.shown[index];
 					typed[column.row.key] = column.cells?.[id];
+					edited[column.row.key] = reverts(
+						index,
+						column.cells,
+						column.saved,
+						column.replacement,
+					);
 				}
-				return { id, index, label, values, typed };
+				return { id, index, label, values, typed, edited };
 			}),
 		[labels, start, end, columns],
 	);
@@ -249,6 +262,25 @@ export function SeriesPageValues({
 					return [key, row?.status === "created" ? (row.id ?? NO_ID) : null];
 				}),
 			);
+		// The component's static value in `record`, its draft edits included.
+		const staticIn = (
+			record: DraftRecord | undefined,
+			{ row }: SeriesPageColumn,
+		): ExtendedFloat | undefined => {
+			const draft = componentPart(record);
+			const body =
+				draft === undefined
+					? (row.saved ?? row.body)
+					: overlayRows(
+							draft,
+							type,
+							String(row.body.component_type ?? ""),
+							row.saved === undefined ? [] : [row.saved],
+						).find((each) =>
+							row.id === undefined ? each.key === row.key : each.id === row.id,
+						)?.body;
+			return body === undefined ? undefined : staticOf(field, body[attribute]);
+		};
 		const address = (component: string): SeriesAddress => ({
 			type,
 			attribute,
@@ -272,7 +304,12 @@ export function SeriesPageValues({
 		// so one Undo takes it back.
 		const change = (
 			keys: readonly string[],
-			edit: (draft: SeriesDraft, at: SeriesAddress, key: string) => SeriesDraft,
+			edit: (
+				draft: SeriesDraft,
+				at: SeriesAddress,
+				key: string,
+				record: DraftRecord | undefined,
+			) => SeriesDraft,
 			{
 				creates = createsOf(keys),
 				keepEmptied = false,
@@ -300,10 +337,10 @@ export function SeriesPageValues({
 						network,
 						version,
 						keys.map(address),
-						(draft, ats) =>
+						(draft, ats, record) =>
 							ats.reduce(
 								(each, at, index) =>
-									edit(each, at, keys[index] ?? at.component),
+									edit(each, at, keys[index] ?? at.component, record),
 								draft,
 							),
 						(outcome, reason) => {
@@ -342,9 +379,12 @@ export function SeriesPageValues({
 				settle = resolve;
 			});
 			const changed: Typed = Object.create(null);
-			const unless: Record<string, Record<string, Unless>> = Object.create(
-				null,
-			);
+			// A cell left as it showed, with its saved value where the version holds one.
+			const unless: Record<
+				string,
+				Record<string, { text: string; saved: ExtendedFloat | undefined }>
+			> = Object.create(null);
+			const columnsAt: Record<string, SeriesPageColumn> = Object.create(null);
 			let count = 0;
 			for (const key of frozen.keys) {
 				const cells = typed[key] ?? {};
@@ -354,13 +394,10 @@ export function SeriesPageValues({
 					const next = cellText(text);
 					count += 1;
 					if (column !== undefined && textOf(key, id) === next) {
-						const under = column.saved?.[Number(id)] ?? column.fallback;
+						columnsAt[key] = column;
 						const into = unless[key] ?? Object.create(null);
 						unless[key] = into;
-						into[id] = {
-							text: next,
-							under: under === undefined ? "" : String(under),
-						};
+						into[id] = { text: next, saved: column.saved?.[Number(id)] };
 						continue;
 					}
 					const into = changed[key] ?? Object.create(null);
@@ -373,8 +410,27 @@ export function SeriesPageValues({
 			];
 			change(
 				keys,
-				(draft, at, key) =>
-					withWrite(draft, at, changed[key] ?? {}, unless[key] ?? {}, axis),
+				(draft, at, key, record) => {
+					// Under a step the draft leaves: its saved value, or the static value as
+					// the draft the write lands on has it.
+					const column = columnsAt[key];
+					const fallback =
+						column === undefined || seriesAt(draft.removed, at) !== undefined
+							? undefined
+							: staticIn(record, column);
+					const under = Object.fromEntries(
+						Object.entries(unless[key] ?? {}).map(
+							([id, { text, saved }]): [string, Unless] => {
+								const value = saved ?? fallback;
+								return [
+									id,
+									{ text, under: value === undefined ? "" : String(value) },
+								];
+							},
+						),
+					);
+					return withWrite(draft, at, changed[key] ?? {}, under, axis);
+				},
 				{
 					creates: frozen.creates,
 					conditional: Object.keys(unless).length > 0,
@@ -463,7 +519,7 @@ export function SeriesPageValues({
 				);
 			},
 		};
-	}, [editable, type, attribute, project, network, version, labels, t]);
+	}, [editable, type, field, attribute, project, network, version, labels, t]);
 
 	// The selected components that hold a series, which a range write takes.
 	const stepsOf = (range: CellRange) =>
@@ -570,7 +626,7 @@ export function SeriesPageValues({
 					},
 					cellRenderer: SeriesPageValueCell,
 					cellClass: (data) => {
-						const state = stateOf(data?.typed[key]);
+						const state = stateOf(data?.typed[key], data?.edited[key]);
 						return state === "edited"
 							? "bg-warning/15"
 							: state === "invalid"
@@ -808,7 +864,8 @@ function SeriesPageValueCell({
 }: DataGridCellProps<ValueRow>) {
 	const { t } = useLingui();
 	if (data === undefined) return null;
-	const state = stateOf(data.typed[keyOf(colDef?.colId ?? "") ?? ""]);
+	const key = keyOf(colDef?.colId ?? "") ?? "";
+	const state = stateOf(data.typed[key], data.edited[key]);
 	return (
 		<>
 			{state === "invalid" && (

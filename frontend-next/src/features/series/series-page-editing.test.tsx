@@ -1742,3 +1742,60 @@ test("Set selected cells opened before the page moved to another version writes 
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });
+
+test("a paste of the static value a step showed is written once another tab changes that static value", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const cells = { generators: { p_max_pu: { G1: { "0": "0.9" } } } };
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: cells,
+	});
+	await open();
+	await waitFor(() => expect(cell(1, "G1")).toHaveTextContent("0.5"));
+	storeElsewhere({
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "G1",
+				patch: { p_max_pu: 0.7 },
+				before: { p_max_pu: 0.5 },
+			},
+		],
+		series: cells,
+	});
+	await user.click(cell(1, "G1"));
+
+	// Act
+	await user.paste("0.5");
+
+	// Assert
+	expect(await storedCells()).toEqual({
+		generators: { p_max_pu: { G1: { "0": "0.9", "1": "0.5" } } },
+	});
+});
+
+test("a whole series the draft puts in place shows each step it changes as an edit", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		values: {
+			generators: { p_max_pu: { G2: new Float64Array([0.2, 0.5, 0.8]) } },
+		},
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	await waitFor(() => expect(cell(1, "G2")).toHaveTextContent("0.5"));
+
+	// Assert
+	expect(
+		within(cell(1, "G2")).getByText("Edited in your draft"),
+	).toBeInTheDocument();
+	expect(cell(1, "G2")).toHaveClass("bg-warning/15");
+	expect(within(cell(0, "G2")).queryByText("Edited in your draft")).toBeNull();
+});

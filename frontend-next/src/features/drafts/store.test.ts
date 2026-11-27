@@ -2022,7 +2022,7 @@ test("a series edit the write's replay skipped settles as a conflict, though a r
 		stamp: "b",
 	});
 	const release = holdIndexedDbWrites();
-	const outcomes: string[] = [];
+	const outcomes: unknown[] = [];
 	updateDraft("p", "n", "v7", (draft) =>
 		editField(draft, G3, "p_nom", 9, undefined),
 	);
@@ -2032,7 +2032,7 @@ test("a series edit the write's replay skipped settles as a conflict, though a r
 		"v7",
 		P_MAX_PU_OF_G1,
 		withCells({ "0": "0.5" }),
-		(outcome) => outcomes.push(outcome),
+		(outcome, reason) => outcomes.push([outcome, reason]),
 	);
 	for (let turns = 0; heldIndexedDbRequests() === 0; turns += 1) {
 		if (turns === 1000) throw new Error("No write was held");
@@ -2052,7 +2052,7 @@ test("a series edit the write's replay skipped settles as a conflict, though a r
 	await draftsSettled();
 
 	// Assert
-	expect(outcomes).toEqual(["changed"]);
+	expect(outcomes).toEqual([["changed", "version"]]);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
 		baseVersion: "v8",
 		series: {},

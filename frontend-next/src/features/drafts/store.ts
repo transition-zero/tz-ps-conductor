@@ -1273,7 +1273,7 @@ export function updateSeries(
 /**
  * As `updateSeries`, for the series at every one of `addresses` in one change, which
  * one Undo takes back. `edit` is given each address as it stands in the draft, in the
- * order given: each is bound to its own create, or to its entry of `createIds`, and a
+ * order given, and the whole draft it runs over: each is bound to its own create, or to its entry of `createIds`, and a
  * run over a draft that no longer holds any one of them, or that deletes any one of
  * their components, applies nothing at all. So does a run where `refuse` holds of the
  * series as they stand, before the edit, or where they rest on an axis other than
@@ -1284,7 +1284,11 @@ export function updateSeriesAt(
 	network: string,
 	baseVersion: string,
 	addresses: readonly SeriesAddress[],
-	edit: (series: SeriesDraft, ats: readonly SeriesAddress[]) => SeriesDraft,
+	edit: (
+		series: SeriesDraft,
+		ats: readonly SeriesAddress[],
+		record: DraftRecord | undefined,
+	) => SeriesDraft,
 	settle?: (outcome: WriteOutcome, reason?: SeriesRefusal) => void,
 	{
 		createIds,
@@ -1378,7 +1382,7 @@ export function updateSeriesAt(
 			settle?.("changed", why);
 			return undefined;
 		}
-		if (!conditional && edit(prev, ats) === prev) {
+		if (!conditional && edit(prev, ats, held.record) === prev) {
 			if (logs.get(key)?.some((operation) => !operation.writing))
 				void write(key);
 			settle?.("stored");
@@ -1391,8 +1395,9 @@ export function updateSeriesAt(
 				createIds: readonly CreateBinding[];
 		  }
 		| undefined;
-	// Why the last run applied nothing, read as it settles.
+	// Why the last run applied nothing, and why the replay that decided the outcome did.
 	let refusal: SeriesRefusal | undefined;
+	let decided: SeriesRefusal | undefined;
 	return change(
 		key,
 		(current) => {
@@ -1412,7 +1417,7 @@ export function updateSeriesAt(
 			if (refusal !== undefined || resolved === undefined) return current;
 			const edited = resolved.reduce(
 				(each, at) => writtenOverRemoval(each, at),
-				edit(part, resolved),
+				edit(part, resolved, current),
 			);
 			return edited === part
 				? current
@@ -1422,9 +1427,14 @@ export function updateSeriesAt(
 			settle:
 				settle &&
 				((outcome) =>
-					settle(outcome, outcome === "changed" ? refusal : undefined)),
+					settle(outcome, outcome === "changed" ? decided : undefined)),
 			reports,
-			conflicted: () => refusal !== undefined,
+			// Asked straight after the replay that decides the outcome: a refresh may run the
+			// edit again before it settles.
+			conflicted: () => {
+				decided = refusal;
+				return refusal !== undefined;
+			},
 		},
 	);
 }
