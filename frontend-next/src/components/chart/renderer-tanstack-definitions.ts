@@ -787,6 +787,7 @@ export function pieDefinition(input: PanelInput) {
 						innerRadius: ({ radius }) => radius * 0.55,
 						fill: (slice) => slice.colour,
 						key: "entry",
+						states: DIMMED,
 					}),
 				],
 				scales: { angle: null, radius: null },
@@ -794,7 +795,6 @@ export function pieDefinition(input: PanelInput) {
 		],
 		scales: { x: null, y: null },
 		guides: false,
-		pointer: false,
-		keyboard: false,
+		focusRing: false,
 	});
 }

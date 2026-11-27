@@ -23,9 +23,12 @@ export function configureGridForTests(): void {
 	});
 	enableDevValidations({ throwOn: ["error"], showOverlayOn: [] });
 	const measure = Element.prototype.getBoundingClientRect;
+	// Held now: an AG Grid timer can call this after the environment has removed its
+	// globals.
+	const Rect = DOMRect;
 	Element.prototype.getBoundingClientRect = function (this: Element) {
 		return this.matches(".ag-cell, .ag-header-cell-filter-button")
-			? new DOMRect(0, 0, 120, 32)
+			? new Rect(0, 0, 120, 32)
 			: measure.call(this);
 	};
 	// AG Grid takes a scrollbar probe 0 wide for a grid not laid out yet and measures

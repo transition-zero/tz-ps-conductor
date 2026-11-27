@@ -164,6 +164,50 @@ test("a chip opens its series in a side panel with the statistics and every valu
 	expect((await axe.run(shown)).violations).toEqual([]);
 });
 
+test("a series cell sets its chip at the start, as the boards draw it, where a number sits at the end", async () => {
+	// Arrange
+	storeDraft({
+		values: {
+			generators: { p_max_pu: { "Z1 gas": new Float64Array([1, 1, 1]) } },
+		},
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	const starts = (row: string) => {
+		const held = screen
+			.getByTestId(gridTestId.cell(row, "p_max_pu"))
+			.querySelector('[data-slot="series-cell"]');
+		return (
+			held !== null &&
+			held.classList.contains("w-full") &&
+			held.closest(".justify-end") === null
+		);
+	};
+	expect(starts("Z2 wind")).toBe(true);
+	expect(starts("Z1 gas")).toBe(true);
+});
+
+test("the chip whose series is open in the panel is highlighted until the panel closes", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+
+	// Act
+	await user.click(chip("Z2 wind"));
+	await panel();
+
+	// Assert
+	expect(chip("Z2 wind")).toHaveAttribute("aria-expanded", "true");
+	expect(chip("Z2 wind")).toHaveClass("bg-accent", "text-foreground");
+	await user.click(screen.getByRole("button", { name: "Close" }));
+	expect(chip("Z2 wind")).toHaveAttribute("aria-expanded", "false");
+	expect(chip("Z2 wind")).not.toHaveClass("bg-accent");
+});
+
 test("the panel reads its series once, under the key the hover card shares", async () => {
 	// Arrange
 	const user = userEvent.setup();

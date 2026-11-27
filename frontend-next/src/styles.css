@@ -87,6 +87,7 @@
 	--animate-type-reveal-glow: type-reveal 1600ms ease-out;
 	--animate-type-reveal:
 		type-reveal-in 280ms ease-out both, type-reveal 1600ms ease-out;
+	--animate-shimmer: shimmer 1.4s var(--ease-standard) infinite;
 	--color-type-carrier: #8a8f3c;
 	--color-type-constraint: #8d5a97;
 	--color-type-shape: #7a8a99;
@@ -95,6 +96,15 @@
 	--color-type-process: #b5704f;
 	--color-type-technology: #2f9e5b;
 	--color-type-generic: #94a3b8;
+
+	@keyframes shimmer {
+		from {
+			transform: translateX(-100%);
+		}
+		to {
+			transform: translateX(100%);
+		}
+	}
 
 	@keyframes underline-in {
 		from {
