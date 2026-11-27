@@ -61,7 +61,7 @@ const LABEL_GAP = 6;
 /** A band scale's padding over time, as a fraction of a step, before, between and after the bands. */
 export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
-// ~140px at 11px
+// ~160px at 11px
 const MAX_LABEL_CHARS = 24;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
@@ -244,10 +244,6 @@ function valueAxis(
 	} as const;
 }
 
-/**
- * Cuts a long label in the middle, keeping both ends of an id.
- * @example shortLabel("expandable_generation:wind_offshore:500_16") // "expandable_g…hore:500_16"
- */
 function shortLabel(label: string) {
 	if (label.length <= MAX_LABEL_CHARS) return label;
 	const head = Math.ceil((MAX_LABEL_CHARS - 1) / 2);
