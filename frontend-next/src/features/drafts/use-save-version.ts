@@ -12,6 +12,20 @@ export interface CellTarget extends Network {
 	field: string;
 }
 
+export interface SaveSent {
+	baseVersion: string;
+	moved: readonly { type: string; name: string }[];
+}
+
+export interface SaveSettled {
+	version: string | null;
+	// The current version a save that found nothing to write confirmed.
+	kept?: string;
+	// What the save sent, as much as a caller needs: its base, and the saved components
+	// it renamed or deleted.
+	sent?: SaveSent;
+}
+
 // `chosen` is the Solve page's options, which the solve takes as they are.
 export type OpenedSave = Network & { solve: boolean; chosen?: Chosen };
 
@@ -26,8 +40,12 @@ export const useSaveVersion = create<{
 	setSaving: (key: string | null) => void;
 	// By draft key, the version the last save wrote, null for one that wrote none. A new
 	// object each save, so a watcher can tell one save's end from the last.
-	wrote: Readonly<Record<string, { version: string | null }>>;
-	settleSave: (key: string, version: string | null) => void;
+	wrote: Readonly<Record<string, SaveSettled>>;
+	settleSave: (
+		key: string,
+		version: string | null,
+		settled?: Omit<SaveSettled, "version">,
+	) => void;
 	open: (network: Network, solve: boolean, chosen?: Chosen) => void;
 	// Closes only the dialog given, so a save that settles late leaves a later one open.
 	close: (opened: OpenedSave) => void;
@@ -54,10 +72,10 @@ export const useSaveVersion = create<{
 	saving: null,
 	setSaving: (saving) => set({ saving }),
 	wrote: {},
-	settleSave: (key, version) =>
+	settleSave: (key, version, settled) =>
 		set(({ wrote }) => ({
 			saving: null,
-			wrote: { ...wrote, [key]: { version } },
+			wrote: { ...wrote, [key]: { version, ...settled } },
 		})),
 	open: (network, solve, chosen) =>
 		set({ network: { ...network, solve, chosen } }),
