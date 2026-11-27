@@ -926,6 +926,15 @@ export function ComponentsPageCard({
 	)
 		setPanel({ ...panel, series: { ...panel.series, row: liveSeriesRow } });
 	const seriesRow = liveSeriesRow ?? openedRow;
+	const openedKey = seriesRow?.key;
+	const openedField = panel?.series?.field.name;
+	const openedSeries = useMemo(
+		() =>
+			openedKey === undefined || openedField === undefined
+				? undefined
+				: { row: openedKey, field: openedField },
+		[openedKey, openedField],
+	);
 	const openings = useRef(0);
 	const addTrigger = useRef<HTMLButtonElement>(null);
 	const panelUnsaved = useRef(false);
@@ -1395,6 +1404,7 @@ export function ComponentsPageCard({
 										requestPanel({ series: { row, field }, add: true })
 						}
 						opensSeries={opensSeries}
+						openedSeries={openedSeries}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
 						outputs={shownOutputs}
