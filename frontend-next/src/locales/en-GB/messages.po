@@ -1475,6 +1475,7 @@ msgstr "A name cannot hold the NUL character"
 msgid "A name is required."
 msgstr "A name is required."
 
+#: src/features/networks/import-network-panel.tsx
 #: src/features/networks/new-network-dialog.tsx
 #: src/features/networks/use-network-file-drop.ts
 msgid "A network is already being created."

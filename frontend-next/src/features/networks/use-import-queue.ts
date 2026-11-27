@@ -117,7 +117,12 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 		remove: (file) =>
 			set(({ rows, ended }) => {
 				const left = rows.filter((row) => row.file !== file);
-				return { rows: left, ended: left.length === 0 ? undefined : ended };
+				return {
+					rows: left,
+					ended: left.some((row) => row.status !== "waiting")
+						? ended
+						: undefined,
+				};
 			}),
 		clear: () =>
 			set(({ sending }) =>

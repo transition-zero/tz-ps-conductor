@@ -1875,3 +1875,75 @@ test("a file named only .nc gets a name in the list", async () => {
 	// The file name, and the network name it becomes.
 	expect(rowOf(dialog, ".nc").getAllByText(".nc")).toHaveLength(2);
 });
+
+test("removing the refused rows from a list takes its summary with them", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects/:project/networks\\:import", ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			if (name === "a")
+				return problem(503, "storage-unavailable", "The storage is down.");
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc")]);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("alert");
+	await userEvent.upload(fileInput(), [ncFile("c.nc"), ncFile("d.nc")]);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Remove a.nc" }));
+
+	// Assert
+	expect(dialog.queryByRole("alert")).toBeNull();
+	expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+});
+
+test("files chosen while a send still runs are refused with a toast", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			await held;
+			return anImport({ id: `imp-${name}`, name });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc"].map((name) => new NodeFile(["netcdf"], name) as File),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+	await dialog.findByRole("button", { name: "Sending 1 of 2" });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	act(() => {
+		useImportQueue.getState().clear();
+		useNewNetwork
+			.getState()
+			.open("import", "vn", { replaces: "imp-old", name: "old" });
+	});
+	await screen.findByRole("dialog", { name: "New network" });
+
+	// Act
+	await userEvent.upload(fileInput(), [ncFile("c.nc"), ncFile("d.nc")]);
+
+	// Assert
+	expect(
+		await screen.findByText("A network is already being created."),
+	).toBeVisible();
+	release();
+});

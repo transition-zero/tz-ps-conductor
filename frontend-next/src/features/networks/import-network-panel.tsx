@@ -437,6 +437,13 @@ export function ImportNetworkPanel({
 	const takeFiles = (chosen: File[]) => {
 		const [first] = chosen;
 		if (first === undefined) return;
+		if (useImportQueue.getState().sending) {
+			toast.add({
+				title: t`A network is already being created.`,
+				type: "error",
+			});
+			return;
+		}
 		if (rows.length === 0 && chosen.length === 1) {
 			take(first);
 			return;
