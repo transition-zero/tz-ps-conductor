@@ -147,9 +147,9 @@ const rowNames = () =>
 // waits.
 const clickHeader = async (name: string) =>
 	userEvent.click(
-		within(
+		await within(
 			await screen.findByRole("columnheader", { name: new RegExp(`^${name}`) }),
-		).getByText(name),
+		).findByText(name),
 	);
 
 async function openPage(location = "/projects/Aurelia") {
