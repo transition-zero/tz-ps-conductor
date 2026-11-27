@@ -41,10 +41,12 @@ import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import { shortId } from "@/features/runs/utils";
 import { cellText } from "@/features/series/cell-edits";
+import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
 import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
 import { removeSeriesFromDraft } from "@/features/series/remove-series";
 import { RemoveSeriesDialog } from "@/features/series/remove-series-dialog";
 import { SeriesChart } from "@/features/series/series-chart";
+import { SeriesPanelStatistics } from "@/features/series/series-panel-statistics";
 import {
 	type BadCell,
 	SeriesProblems,
@@ -81,6 +83,7 @@ import {
 import {
 	ChevronDown,
 	CircleAlertIcon,
+	CopyIcon,
 	Download,
 	FileUpIcon,
 	Trash2Icon,
@@ -200,6 +203,11 @@ export function SeriesPanel({
 	}>();
 	if (loadBound !== undefined && (!writable || loadBound.createId !== createId))
 		setLoadBound(undefined);
+	const [copyBound, setCopyBound] = useState<{
+		createId: string | undefined;
+	}>();
+	if (copyBound !== undefined && (!writable || copyBound.createId !== createId))
+		setCopyBound(undefined);
 	// What the Remove confirmation was opened on: it goes, with a note, when the draft stops
 	// being what it showed.
 	const [removeBound, setRemoveBound] = useState<{
@@ -397,6 +405,7 @@ export function SeriesPanel({
 						readOnly={readOnly}
 						earlier={earlier}
 						onLoad={openLoad}
+						onCopy={() => setCopyBound({ createId })}
 						onRemove={readOnly ? undefined : () => setRemoveBound({ createId })}
 						unavailable={
 							!readOnly && !writable
@@ -422,6 +431,20 @@ export function SeriesPanel({
 					held={shown?.length}
 					fallback={fallback}
 					file={dropped}
+				/>
+			)}
+			{writable && labels !== undefined && (
+				<CopySeriesDialog
+					open={copyBound !== undefined}
+					onOpenChange={(open) => setCopyBound(open ? { createId } : undefined)}
+					project={project}
+					network={network}
+					version={version}
+					address={address}
+					componentName={name}
+					unit={field.unit}
+					timesteps={labels}
+					createId={copyBound?.createId ?? null}
 				/>
 			)}
 			{!readOnly && (
@@ -485,6 +508,7 @@ function SeriesPanelBody({
 	readOnly,
 	earlier,
 	onLoad,
+	onCopy,
 	onRemove,
 	unavailable,
 }: {
@@ -507,6 +531,7 @@ function SeriesPanelBody({
 	readOnly: boolean;
 	earlier: boolean;
 	onLoad: () => void;
+	onCopy: () => void;
 	onRemove: (() => void) | undefined;
 	// Why Load CSV and Remove are off, where they are.
 	unavailable: string | undefined;
@@ -608,6 +633,17 @@ function SeriesPanelBody({
 						{t`Load CSV`}
 					</Button>
 				)}
+				{!readOnly && (
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={writes === undefined}
+						onClick={onCopy}
+					>
+						<CopyIcon />
+						{t`Copy from…`}
+					</Button>
+				)}
 				{onRemove !== undefined && (
 					<Button
 						variant="outline"
@@ -641,34 +677,6 @@ function SeriesPanelBody({
 				</span>
 			</div>
 		</>
-	);
-}
-
-export function SeriesPanelStatistics({
-	statistics,
-}: {
-	statistics: SeriesStatistics;
-}) {
-	const { t, i18n } = useLingui();
-	const figure = (value: number | undefined) =>
-		value === undefined ? "—" : shownNumber(i18n, value);
-	const tiles: [string, string][] = [
-		[t`Length`, i18n.number(statistics.length)],
-		[t`Min`, figure(statistics.min)],
-		[t`Max`, figure(statistics.max)],
-		[t`Mean`, figure(statistics.mean)],
-		[t`NaN`, i18n.number(statistics.nan)],
-		[t`±Infinity`, i18n.number(statistics.infinite)],
-	];
-	return (
-		<dl className="m-0 grid shrink-0 grid-cols-3 gap-px overflow-hidden rounded-lg border bg-border">
-			{tiles.map(([term, shown]) => (
-				<div key={term} className="flex flex-col gap-px bg-card px-3 py-1.5">
-					<dt className="text-foreground-secondary text-xs">{term}</dt>
-					<dd className="m-0 text-sm tabular-nums">{shown}</dd>
-				</div>
-			))}
-		</dl>
 	);
 }
 
