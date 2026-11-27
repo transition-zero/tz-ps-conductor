@@ -98,6 +98,7 @@ export function LogsSheet({
 
 	return (
 		<section
+			data-solver-log
 			aria-label={t`Solver logs`}
 			style={{ height }}
 			className="fixed inset-x-0 bottom-0 z-40 flex animate-in flex-col rounded-t-xl border-t border-border-strong bg-card text-card-foreground shadow-float duration-200 slide-in-from-bottom motion-reduce:animate-none"
