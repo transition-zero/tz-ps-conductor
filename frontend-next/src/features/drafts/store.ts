@@ -1195,12 +1195,11 @@ export const createIdOf = (
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
  * each draft the edit is replayed over. `baseVersion` is the version the edit was made
  * on. Its first run binds it to the series' axis, and to the create of the component,
- * by id, where the draft creates it; `createId` binds it to the create the edit began
- * on instead, which may have gone by its first run. A run over series resting on
- * another version or axis, over a draft that no longer holds that create, or over one
- * that deletes the component, applies nothing and settles as "changed", since a
- * timestep's index means nothing on another axis. Cells or values the edit writes take
- * the place of a removal there.
+ * by id, where the draft creates it, or to `createId`, the create the edit began on. A
+ * run over series resting on another version or axis, over a draft that no longer
+ * holds that create, or over one that deletes the component, applies nothing and
+ * settles as "changed", since a timestep's index means nothing on another axis. Cells
+ * or values the edit writes take the place of a removal there.
  */
 export function updateSeries(
 	project: string,

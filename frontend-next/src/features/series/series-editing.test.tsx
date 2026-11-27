@@ -526,16 +526,7 @@ test("Revert of the only edited cell empties the draft, and one Undo brings it b
 test("Revert over a whole series the draft replaces puts back the saved values at the selected steps only", async () => {
 	// Arrange
 	const user = userEvent.setup();
-	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
-		baseVersion: "v7",
-		entries: [],
-		series: {},
-		values: {
-			generators: {
-				p_max_pu: { "Z2 wind": new Float64Array([0.5, 0.6, 0.7]) },
-			},
-		},
-	});
+	storeReplaced([0.5, 0.6, 0.7]);
 	const { values } = await openPanel();
 	await selectSteps(user, values, 0, 1);
 	const menu = await rangeMenu(user, values, 1);
@@ -549,6 +540,43 @@ test("Revert over a whole series the draft replaces puts back the saved values a
 	await waitFor(() => expect(valueCell(values, 0)).toHaveTextContent("0.2"));
 	expect(valueCell(values, 1)).toHaveTextContent("0.4");
 	expect(valueCell(values, 2)).toHaveTextContent("0.7");
+	expect(within(values).queryByText("Edited in your draft")).toBeNull();
+	const draft = (await stored()) as {
+		series?: unknown;
+		values?: { generators: { p_max_pu: Record<string, Float64Array> } };
+	};
+	expect(draft.series).toEqual({});
+	expect(
+		Array.from(draft.values?.generators.p_max_pu["Z2 wind"] ?? []),
+	).toEqual([0.2, 0.4, 0.7]);
+});
+
+test("Revert of a typed cell over a whole series the draft replaces puts the saved value in the series, with no edit left", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeReplaced([0.5, 0.6, 0.7], { "0": "0.9" });
+	const { values } = await openPanel();
+	await user.click(valueCell(values, 0));
+	const menu = await rangeMenu(user, values, 0);
+
+	// Act
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Revert 1 cell" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(valueCell(values, 0)).toHaveTextContent("0.2"));
+	expect(
+		within(valueCell(values, 0)).queryByText("Edited in your draft"),
+	).toBeNull();
+	const draft = (await stored()) as {
+		series?: unknown;
+		values?: { generators: { p_max_pu: Record<string, Float64Array> } };
+	};
+	expect(draft.series).toEqual({});
+	expect(
+		Array.from(draft.values?.generators.p_max_pu["Z2 wind"] ?? []),
+	).toEqual([0.2, 0.6, 0.7]);
 });
 
 test("a cell that is not a number on a component the draft deletes is not counted, as Save skips it", async () => {
@@ -1140,4 +1168,87 @@ test("an editor open on a component another tab's draft deletes writes nothing",
 
 	// Assert
 	expect(await storedCells()).toEqual(cellsOf({ "0": "0.5" }));
+});
+
+test("Copy of a cell that is not a number takes the text it shows", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeCells({ "1": "0.3o" });
+	const { values } = await openPanel();
+	await selectSteps(user, values, 1, 2);
+	const data: Record<string, string> = {};
+
+	// Act
+	fireEvent.copy(valueCell(values, 2), {
+		clipboardData: {
+			setData: (type: string, text: string) => {
+				data[type] = text;
+			},
+		},
+	});
+
+	// Assert
+	expect(data["text/plain"]).toBe("0.3o\n0.8");
+});
+
+test("an open Save dialog turns Save off once another tab writes a cell that is not a number", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeCells({ "0": "0.5" });
+	await openPanel();
+	await user.click(screen.getByRole("button", { name: "Save version" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	const save = dialog.getByRole("button", { name: /^Save/ });
+	await user.type(dialog.getByRole("textbox", { name: /title/i }), "A title");
+	expect(save).toBeEnabled();
+
+	// Act
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: cellsOf({ "0": "x" }),
+		stamp: "another-tab",
+	});
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	otherTab.postMessage(KEY);
+	otherTab.close();
+
+	// Assert
+	await waitFor(() => expect(save).toBeDisabled());
+});
+
+test("Set selected cells writes a value the opening showed, once another tab changed it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await user.click(valueCell(values, 1));
+	const menu = await rangeMenu(user, values, 1);
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Set selected cells…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: cellsOf({ "1": "0.9" }),
+		stamp: "another-tab",
+	});
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	otherTab.postMessage(KEY);
+	otherTab.close();
+	await waitFor(() => expect(valueCell(values, 1)).toHaveTextContent("0.9"));
+
+	// Act
+	await user.type(
+		within(dialog).getByRole("textbox", { name: "Value" }),
+		"0.4",
+	);
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
 });

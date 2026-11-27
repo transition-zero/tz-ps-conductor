@@ -2412,21 +2412,6 @@ async function openSeriesSave() {
 	return openSave();
 }
 
-// Save version is off while a series cell is not a number; the dialog still refuses such
-// a cell when opened directly.
-async function openSeriesSaveAnyway() {
-	await renderWithRouter({
-		initialLocation: `${NETWORK}/components/generators`,
-	});
-	await screen.findByRole("button", { name: "Save version" });
-	act(() =>
-		useSaveVersion.getState().open({ project: "gb", name: "zonal" }, false),
-	);
-	return within(
-		await screen.findByRole("dialog", { name: "Save a new version" }),
-	);
-}
-
 // Re-apply opens over the Stale band; a band drawn while it is open is hidden from
 // the accessibility tree until it closes.
 async function expectReapply() {
@@ -2986,23 +2971,27 @@ test("a partial edit of a port-family member series falls back on the member's o
 	});
 });
 
-test("a series cell that is no number keeps the dialog open, naming the cell's text and timestep", async () => {
+test("a series cell that is no number keeps the dialog's Save off", async () => {
 	// Arrange
 	const patches = seriesWrites();
 	storeDraft([], {
 		series: { generators: { p_max_pu: { "Z2 wind": { "1": "lots" } } } },
 	});
-	const dialog = await openSeriesSaveAnyway();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "Save version" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	act(() =>
+		useSaveVersion.getState().open({ project: "gb", name: "zonal" }, false),
+	);
 
 	// Assert
-	expect(
-		await dialog.findByText(
-			'Z2 wind p_max_pu: "lots" is not a number at 2026-01-01T01:00:00Z.',
-		),
-	).toBeVisible();
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
 	expect(patches).toEqual([]);
 });
 
@@ -3067,23 +3056,27 @@ test("a refused removal stays marked on its cell", async () => {
 	).toBeInTheDocument();
 });
 
-test("a series cell left empty keeps the dialog open, naming its timestep", async () => {
+test("a series cell left empty keeps the dialog's Save off", async () => {
 	// Arrange
 	const patches = seriesWrites();
 	storeDraft([], {
 		series: { generators: { p_max_pu: { "Z2 wind": { "2": "" } } } },
 	});
-	const dialog = await openSeriesSaveAnyway();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "Save version" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	act(() =>
+		useSaveVersion.getState().open({ project: "gb", name: "zonal" }, false),
+	);
 
 	// Assert
-	expect(
-		await dialog.findByText(
-			"Z2 wind p_max_pu has no value at 2026-01-01T02:00:00Z.",
-		),
-	).toBeVisible();
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
 	expect(patches).toEqual([]);
 });
 

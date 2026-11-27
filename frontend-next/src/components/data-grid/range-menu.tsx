@@ -1,5 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import {
+	type ReactElement,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { onMac } from "@/components/data-grid/cell-range";
 import type { PasteTarget } from "@/components/data-grid/paste";
 import type { CellRange } from "@/components/data-grid/use-cell-range";
@@ -94,6 +100,12 @@ export function RangeMenu({
 		groups,
 		layout,
 	};
+	// The page as it is now: an item whose write it no longer offers, as when the grid
+	// stops taking edits, does nothing.
+	const latest = useRef<Actions>(actions);
+	useLayoutEffect(() => {
+		latest.current = { onPaste, onClear, onFillDown, groups, layout };
+	});
 	const paste = async (target: PasteTarget) => {
 		let text: string;
 		try {
@@ -105,7 +117,8 @@ export function RangeMenu({
 			});
 			return;
 		}
-		if (mounted.current) actions.onPaste?.(text, target);
+		if (mounted.current && latest.current.onPaste !== undefined)
+			actions.onPaste?.(text, target);
 	};
 	const own: DataGridOwnMenuItems = {
 		copy: {
@@ -129,7 +142,13 @@ export function RangeMenu({
 				label: t`Clear`,
 				shortcut: MAC ? "⌫" : t`Delete`,
 				disabled: held?.writes === undefined,
-				onSelect: () => held?.writes && actions.onClear?.(held.writes),
+				onSelect: () => {
+					if (
+						held?.writes !== undefined &&
+						latest.current.onClear !== undefined
+					)
+						actions.onClear?.(held.writes);
+				},
 			},
 		}),
 		...(actions.onFillDown !== undefined && {
@@ -137,7 +156,13 @@ export function RangeMenu({
 				label: t`Fill down`,
 				shortcut: `${COMMAND}D`,
 				disabled: held?.writes === undefined || held.writes.rowIds.length < 2,
-				onSelect: () => held?.writes && actions.onFillDown?.(held.writes),
+				onSelect: () => {
+					if (
+						held?.writes !== undefined &&
+						latest.current.onFillDown !== undefined
+					)
+						actions.onFillDown?.(held.writes);
+				},
 			},
 		}),
 	};
@@ -194,7 +219,17 @@ export function RangeMenu({
 									key={item.label}
 									variant={item.variant}
 									disabled={item.disabled}
-									onClick={item.onSelect}
+									onClick={() => {
+										const pages =
+											actions.layout === undefined
+												? latest.current.groups
+												: latest.current.layout;
+										if (
+											Object.values(own).includes(item) ||
+											pages !== undefined
+										)
+											item.onSelect();
+									}}
 								>
 									{item.label}
 									{item.shortcut !== undefined && (

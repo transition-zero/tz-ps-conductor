@@ -86,6 +86,7 @@ import {
 	type BatchRefusal,
 	changeCount,
 	draftPatch,
+	invalidCells,
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
@@ -1068,7 +1069,8 @@ function SaveVersionDialogBody({
 				unread.length > 0 ||
 				typeListUnread ||
 				empty.length > 0 ||
-				gone.length > 0));
+				gone.length > 0 ||
+				invalidCells(record) > 0));
 	const next = current.data?.version_number;
 
 	const fields = (

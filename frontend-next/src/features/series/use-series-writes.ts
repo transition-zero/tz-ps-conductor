@@ -1,19 +1,34 @@
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo } from "react";
 import {
 	axisFingerprint,
 	type SeriesAddress,
 	type SeriesCells,
+	seriesAt,
 } from "@/features/drafts/series-draft";
 import { updateSeries } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
-import { withCells, withoutCells } from "@/features/series/cell-edits";
+import {
+	withCells,
+	withoutCells,
+	withValues,
+} from "@/features/series/cell-edits";
 
 export interface SeriesWrites {
-	// One draft change, which one Undo takes back.
-	write: (cells: Readonly<SeriesCells>) => void;
-	// Takes out the typed cells at `indices` and writes `cells`, as one draft change.
-	// Its Undo outlives a draft the change empties, until anything else writes.
-	revert: (indices: readonly string[], cells?: Readonly<SeriesCells>) => void;
+	// One draft change, which one Undo takes back. `unless` holds writes that changed
+	// nothing as the edit began, written only where the draft's typed cell has changed
+	// since (`typed`, absent where there was none).
+	write: (
+		cells: Readonly<SeriesCells>,
+		unless?: Readonly<Record<string, { text: string; typed?: string }>>,
+	) => void;
+	// Takes out the typed cells at `indices` and sets `values` in the whole series the
+	// draft puts in place, as one draft change. Its Undo outlives a draft the change
+	// empties, until anything else writes.
+	revert: (
+		indices: readonly string[],
+		values?: Readonly<Record<string, ExtendedFloat>>,
+	) => void;
 	// Writes again an edit whose write failed, and records no step for Undo.
 	retry: () => void;
 }
@@ -46,21 +61,34 @@ export function useSeriesWrites({
 			useDraftUndo.getState().undoable(project, network, change, keepEmptied);
 		const axis = axisFingerprint(labels);
 		return {
-			write: (cells) => {
-				if (Object.keys(cells).length === 0) return;
+			write: (cells, unless = {}) => {
+				if (Object.keys(cells).length + Object.keys(unless).length === 0)
+					return;
 				undoable(() =>
 					updateSeries(
 						project,
 						network,
 						baseVersion,
 						at,
-						(part, there) => withCells(part, there, cells, axis),
+						(part, there) => {
+							const held = seriesAt(part.changes, there);
+							const since = Object.entries(unless).flatMap(
+								([index, { text, typed }]) =>
+									held?.[index] === typed ? [] : [[index, text] as const],
+							);
+							return withCells(
+								part,
+								there,
+								{ ...cells, ...Object.fromEntries(since) },
+								axis,
+							);
+						},
 						undefined,
 						createId,
 					),
 				);
 			},
-			revert: (indices, cells = {}) =>
+			revert: (indices, values = {}) =>
 				undoable(
 					() =>
 						updateSeries(
@@ -69,10 +97,10 @@ export function useSeriesWrites({
 							baseVersion,
 							at,
 							(part, there) =>
-								withCells(
+								withValues(
 									withoutCells(part, there, indices, axis),
 									there,
-									cells,
+									values,
 									axis,
 								),
 							undefined,

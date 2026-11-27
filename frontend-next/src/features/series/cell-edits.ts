@@ -1,3 +1,4 @@
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type AxisFingerprint,
 	addressed,
@@ -7,7 +8,6 @@ import {
 	readValue,
 	type SeriesAddress,
 	type SeriesCells,
-	type SeriesChanges,
 	type SeriesDraft,
 	seriesAt,
 } from "@/features/drafts/series-draft";
@@ -17,18 +17,21 @@ const sameAddress = (a: SeriesAddress, b: SeriesAddress) =>
 	a.attribute === b.attribute &&
 	a.component === b.component;
 
-function withSeries(
-	changes: SeriesChanges,
+function withSeries<T>(
+	byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
 	at: SeriesAddress,
-	cells: SeriesCells,
-): SeriesChanges {
-	const kept = [...addressed(changes)].filter(
+	held: T | undefined,
+): Record<string, Record<string, Record<string, T>>> {
+	const kept = [...addressed(byType)].filter(
 		([address]) => !sameAddress(address, at),
 	);
 	return byComponent(
-		Object.keys(cells).length === 0 ? kept : [...kept, [at, cells] as const],
+		held === undefined ? kept : [...kept, [at, held] as const],
 	);
 }
+
+const orNone = (cells: SeriesCells) =>
+	Object.keys(cells).length === 0 ? undefined : cells;
 
 // A draft on another axis takes no edit by position; one that predates the axis check
 // is taken as it is.
@@ -62,7 +65,7 @@ export function withCells(
 		...part,
 		...(part.baseAxis === undefined &&
 			changedSeries(part).length === 0 && { baseAxis: axis }),
-		changes: withSeries(part.changes, at, { ...held, ...cells }),
+		changes: withSeries(part.changes, at, orNone({ ...held, ...cells })),
 	};
 }
 
@@ -85,9 +88,35 @@ export function withoutCells(
 		changes: withSeries(
 			part.changes,
 			at,
-			Object.fromEntries(
-				Object.entries(held).filter(([index]) => !gone.has(index)),
+			orNone(
+				Object.fromEntries(
+					Object.entries(held).filter(([index]) => !gone.has(index)),
+				),
 			),
 		),
+	};
+}
+
+/** The draft with `values` (timestep index -> value) set in the whole series it puts at `at`. */
+export function withValues(
+	part: SeriesDraft,
+	at: SeriesAddress,
+	values: Readonly<Record<string, ExtendedFloat>>,
+	axis: AxisFingerprint,
+): SeriesDraft {
+	const held = seriesAt(part.values, at);
+	if (
+		otherAxis(part, axis) ||
+		held === undefined ||
+		Object.keys(values).length === 0
+	)
+		return part;
+	const next = Float64Array.from(held);
+	for (const [index, value] of Object.entries(values)) {
+		next[Number(index)] = Number(value);
+	}
+	return {
+		...part,
+		values: withSeries<Float64Array>(part.values ?? {}, at, next),
 	};
 }

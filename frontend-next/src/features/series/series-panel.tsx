@@ -595,12 +595,15 @@ export function SeriesPanelValues({
 		if (writes === undefined) return undefined;
 		const write = (typed: Readonly<Record<string, string>>) => {
 			const changed: Record<string, string> = {};
+			const unless: Record<string, { text: string; typed?: string }> = {};
 			for (const [id, text] of Object.entries(typed)) {
 				const next = cellText(text);
 				const at = rows[Number(id)];
-				if (at !== undefined && at.text !== next) changed[id] = next;
+				if (at === undefined) continue;
+				if (at.text !== next) changed[id] = next;
+				else unless[id] = { text: next, typed: cells[id] };
 			}
-			writes.write(changed);
+			writes.write(changed, unless);
 			return changed;
 		};
 		const steps = (range: CellRange) =>
@@ -618,32 +621,37 @@ export function SeriesPanelValues({
 			reverted: (range: CellRange) =>
 				steps(range).filter((id) => revertOf(id) !== undefined),
 			revert: (ids: readonly string[]) => {
-				const back: Record<string, string> = {};
+				const values: Record<string, ExtendedFloat> = {};
 				const gone: string[] = [];
 				for (const id of ids) {
 					const step = revertOf(id);
-					if (step === "remove") gone.push(id);
-					else if (step !== undefined) back[id] = step.write;
+					if (step?.remove) gone.push(id);
+					if (step?.value !== undefined) values[id] = step.value;
 				}
-				writes.revert(gone, back);
+				writes.revert(gone, values);
 			},
 		};
-		// What Revert does at a step, to put back its saved value: take out the typed cell
-		// where that uncovers it, or else write the saved value; none where it already shows.
-		// A series only the draft holds has no saved value, so its typed cells just go.
-		function revertOf(id: string): "remove" | { write: string } | undefined {
+		// What Revert does at a step to put back its saved value: take out the typed cell,
+		// and where the draft's whole series covers the step with another value, set the
+		// saved value in it. A series only the draft holds has no saved value, so its typed
+		// cells just go.
+		function revertOf(
+			id: string,
+		): { remove: boolean; value?: ExtendedFloat } | undefined {
 			const index = Number(id);
 			const savedValue = saved?.[index];
 			const typed = Object.hasOwn(cells, id);
 			const under =
-				replacement === undefined
+				replacement === undefined || index >= replacement.length
 					? savedValue
 					: extendedFloat(replacement[index] ?? Number.NaN);
-			if (typed && (savedValue === undefined || under === savedValue))
-				return "remove";
-			if (savedValue !== undefined && rows[index]?.value !== savedValue)
-				return { write: String(savedValue) };
-			return undefined;
+			const value =
+				savedValue !== undefined && under !== savedValue
+					? savedValue
+					: undefined;
+			return typed || value !== undefined
+				? { remove: typed, ...(value !== undefined && { value }) }
+				: undefined;
 		}
 	}, [writes, field.name, rows, cells, replacement, saved]);
 	const columns = useMemo(
@@ -677,7 +685,11 @@ export function SeriesPanelValues({
 								: "",
 				cellRenderer: SeriesPanelValueCell,
 				exportValue: (row) =>
-					row.value === undefined ? null : Number(row.value),
+					row.state === "invalid"
+						? row.text
+						: row.value === undefined
+							? null
+							: Number(row.value),
 				cellClass: (row) =>
 					row?.state === "edited"
 						? "bg-warning/15"
