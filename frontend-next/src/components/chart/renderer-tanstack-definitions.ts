@@ -54,9 +54,6 @@ interface Row {
 }
 
 export const MARGIN = { left: 48, right: 12, top: 24, bottom: 30 };
-// A point scale centres its last label on the plot's edge, so the right margin is
-// measured to fit it.
-const POINT_MARGIN = { left: 48, top: 24, bottom: 30 };
 // shortcut: a bar's value label is taken as this many pixels per character at 11px,
 // to leave room for it on either side; measure the text if a label still overlaps.
 const LABEL_GLYPH_WIDTH = 6.6;
@@ -64,8 +61,7 @@ const LABEL_GAP = 6;
 /** A band scale's padding over time, as a fraction of a step, before, between and after the bands. */
 export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
-// About 140px at 11px: room for a component id's distinguishing ends once the axis
-// thins its labels.
+// ~140px at 11px
 const MAX_LABEL_CHARS = 24;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
@@ -249,13 +245,13 @@ function valueAxis(
 }
 
 /**
- * Cuts a label longer than `max` characters in the middle, keeping both ends of an id.
+ * Cuts a long label in the middle, keeping both ends of an id.
  * @example shortLabel("expandable_generation:wind_offshore:500_16") // "expandable_g…hore:500_16"
  */
-export function shortLabel(label: string, max = MAX_LABEL_CHARS) {
-	if (label.length <= max) return label;
-	const head = Math.ceil((max - 1) / 2);
-	return `${label.slice(0, head)}…${label.slice(label.length - (max - 1 - head))}`;
+function shortLabel(label: string) {
+	if (label.length <= MAX_LABEL_CHARS) return label;
+	const head = Math.ceil((MAX_LABEL_CHARS - 1) / 2);
+	return `${label.slice(0, head)}…${label.slice(label.length - (MAX_LABEL_CHARS - 1 - head))}`;
 }
 
 function positionAxis(input: PanelInput, padding = TICK_PADDING) {
@@ -269,10 +265,9 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 		},
 		tickLabels: {
 			opacity: 1,
-			// A point scale puts its first and last positions on the plot's edges, where a
-			// centred label hangs half outside the card. Undefined keeps the library's anchor.
+			// A point scale puts its end labels on the plot's edges.
 			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) =>
-				bandwidth || last < 1
+				bandwidth || !last
 					? undefined
 					: value === 0
 						? ("start" as const)
@@ -455,7 +450,7 @@ export function lineDefinition(input: PanelInput) {
 			},
 			y: valueAxis(input, extentOf(rows.map((row) => row.value))),
 		},
-		margin: POINT_MARGIN,
+		margin: MARGIN,
 		...interaction(input),
 	});
 }
@@ -487,7 +482,7 @@ export function areaDefinition(input: PanelInput) {
 			},
 			y: valueAxis(input),
 		},
-		margin: POINT_MARGIN,
+		margin: MARGIN,
 		...interaction(input),
 	});
 }
@@ -524,7 +519,7 @@ export function stackedAreaDefinition(input: PanelInput) {
 			},
 			y: valueAxis(input),
 		},
-		margin: POINT_MARGIN,
+		margin: MARGIN,
 		...interaction(input),
 	});
 }
@@ -563,7 +558,7 @@ export function stackedLineDefinition(input: PanelInput) {
 			},
 			y: valueAxis(input, extent),
 		},
-		margin: POINT_MARGIN,
+		margin: MARGIN,
 		...interaction(input),
 	});
 }
