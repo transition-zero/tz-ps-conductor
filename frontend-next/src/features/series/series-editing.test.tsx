@@ -1252,3 +1252,130 @@ test("Set selected cells writes a value the opening showed, once another tab cha
 	// Assert
 	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
 });
+
+function writeFromAnotherTab(record: object, announce = true) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		stamp: "another-tab",
+		...record,
+	});
+	if (!announce) return;
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	otherTab.postMessage(KEY);
+	otherTab.close();
+}
+
+async function openSetCells(
+	user: ReturnType<typeof userEvent.setup>,
+	values: HTMLElement,
+	step: number,
+) {
+	await user.click(valueCell(values, step));
+	const menu = await rangeMenu(user, values, step);
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Set selected cells…" }),
+	);
+	return screen.findByRole("dialog", { name: "Set selected cells" });
+}
+
+test("Set selected cells writes a value the opening showed, though this tab has not yet heard of another tab's change", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	const dialog = await openSetCells(user, values, 1);
+	writeFromAnotherTab({ series: cellsOf({ "1": "0.9" }) }, false);
+
+	// Act
+	await user.type(
+		within(dialog).getByRole("textbox", { name: "Value" }),
+		"0.4",
+	);
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
+});
+
+test("Set selected cells writes a value the opening showed, once another tab changed the draft's whole series there", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeReplaced([0.5, 0.4, 0.7]);
+	const { values } = await openPanel();
+	const dialog = await openSetCells(user, values, 1);
+	writeFromAnotherTab({
+		series: {},
+		values: {
+			generators: {
+				p_max_pu: { "Z2 wind": new Float64Array([0.5, 0.9, 0.7]) },
+			},
+		},
+	});
+	await waitFor(() => expect(valueCell(values, 1)).toHaveTextContent("0.9"));
+
+	// Act
+	await user.type(
+		within(dialog).getByRole("textbox", { name: "Value" }),
+		"0.4",
+	);
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
+});
+
+test("Revert opened before another tab changes the draft's whole series still puts back the saved value", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeReplaced([0.2, 0.6, 0.7], { "0": "0.9" });
+	const { values } = await openPanel();
+	await user.click(valueCell(values, 0));
+	const menu = await rangeMenu(user, values, 0);
+	writeFromAnotherTab({
+		series: cellsOf({ "0": "0.9" }),
+		values: {
+			generators: {
+				p_max_pu: { "Z2 wind": new Float64Array([0.5, 0.6, 0.7]) },
+			},
+		},
+	});
+	await act(() => draftsSettled());
+
+	// Act
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Revert 1 cell" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(valueCell(values, 0)).toHaveTextContent("0.2"));
+	const draft = (await stored()) as {
+		series?: unknown;
+		values?: { generators: { p_max_pu: Record<string, Float64Array> } };
+	};
+	expect(draft.series).toEqual({});
+	expect(
+		Array.from(draft.values?.generators.p_max_pu["Z2 wind"] ?? []),
+	).toEqual([0.2, 0.6, 0.7]);
+});
+
+test("a menu Paste that writes over another tab's change selects what it pasted", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await user.click(valueCell(values, 1));
+	const menu = await rangeMenu(user, values, 1);
+	writeFromAnotherTab({ series: cellsOf({ "1": "0.9" }) });
+	await waitFor(() => expect(valueCell(values, 1)).toHaveTextContent("0.9"));
+	await navigator.clipboard.writeText("0.4");
+
+	// Act
+	await user.click(within(menu).getByRole("menuitem", { name: /^Paste/ }));
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
+	await waitFor(() =>
+		expect(valueCell(values, 1).classList.contains("data-grid-range")).toBe(
+			true,
+		),
+	);
+});

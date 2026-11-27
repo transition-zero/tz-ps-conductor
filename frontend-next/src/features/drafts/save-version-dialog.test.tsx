@@ -2971,7 +2971,7 @@ test("a partial edit of a port-family member series falls back on the member's o
 	});
 });
 
-test("a series cell that is no number keeps the dialog's Save off", async () => {
+test("a series cell that is no number keeps the dialog's Save off, naming the cell's text and timestep", async () => {
 	// Arrange
 	const patches = seriesWrites();
 	storeDraft([], {
@@ -2992,6 +2992,11 @@ test("a series cell that is no number keeps the dialog's Save off", async () => 
 		await screen.findByRole("dialog", { name: "Save a new version" }),
 	);
 	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
+	expect(
+		await dialog.findByText(
+			'Z2 wind p_max_pu: "lots" is not a number at 2026-01-01T01:00:00Z.',
+		),
+	).toBeVisible();
 	expect(patches).toEqual([]);
 });
 
@@ -3056,7 +3061,7 @@ test("a refused removal stays marked on its cell", async () => {
 	).toBeInTheDocument();
 });
 
-test("a series cell left empty keeps the dialog's Save off", async () => {
+test("a series cell left empty keeps the dialog's Save off, naming its timestep", async () => {
 	// Arrange
 	const patches = seriesWrites();
 	storeDraft([], {
@@ -3077,6 +3082,11 @@ test("a series cell left empty keeps the dialog's Save off", async () => {
 		await screen.findByRole("dialog", { name: "Save a new version" }),
 	);
 	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
+	expect(
+		await dialog.findByText(
+			"Z2 wind p_max_pu has no value at 2026-01-01T02:00:00Z.",
+		),
+	).toBeVisible();
 	expect(patches).toEqual([]);
 });
 

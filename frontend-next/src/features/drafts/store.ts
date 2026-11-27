@@ -1195,7 +1195,9 @@ export const createIdOf = (
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
  * each draft the edit is replayed over. `baseVersion` is the version the edit was made
  * on. Its first run binds it to the series' axis, and to the create of the component,
- * by id, where the draft creates it, or to `createId`, the create the edit began on. A
+ * by id, where the draft creates it, or to `createId`, the create the edit began on.
+ * A `conditional` edit is queued though it changes nothing in the draft this tab
+ * holds, as it may change the stored one. A
  * run over series resting on another version or axis, over a draft that no longer
  * holds that create, or over one that deletes the component, applies nothing and
  * settles as "changed", since a timestep's index means nothing on another axis. Cells
@@ -1208,7 +1210,10 @@ export function updateSeries(
 	address: SeriesAddress,
 	edit: (series: SeriesDraft, at: SeriesAddress) => SeriesDraft,
 	settle?: (outcome: WriteOutcome) => void,
-	createId?: string,
+	{
+		createId,
+		conditional = false,
+	}: { createId?: string; conditional?: boolean } = {},
 ): number | undefined {
 	const key = draftKey(project, network);
 	const partOf = (record: DraftRecord | undefined): SeriesDraft =>
@@ -1223,7 +1228,7 @@ export function updateSeries(
 			settle?.("changed");
 			return undefined;
 		}
-		if (edit(prev, address) === prev) {
+		if (!conditional && edit(prev, address) === prev) {
 			if (logs.get(key)?.some((operation) => !operation.writing))
 				void write(key);
 			settle?.("stored");

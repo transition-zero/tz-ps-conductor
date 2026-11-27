@@ -595,16 +595,21 @@ export function SeriesPanelValues({
 		if (writes === undefined) return undefined;
 		const write = (typed: Readonly<Record<string, string>>) => {
 			const changed: Record<string, string> = {};
-			const unless: Record<string, { text: string; typed?: string }> = {};
+			const unless: Record<string, { text: string; under: string }> = {};
 			for (const [id, text] of Object.entries(typed)) {
 				const next = cellText(text);
 				const at = rows[Number(id)];
 				if (at === undefined) continue;
 				if (at.text !== next) changed[id] = next;
-				else unless[id] = { text: next, typed: cells[id] };
+				else {
+					const savedValue = saved?.[Number(id)] ?? fallback;
+					unless[id] = {
+						text: next,
+						under: savedValue === undefined ? "" : String(savedValue),
+					};
+				}
 			}
-			writes.write(changed, unless);
-			return changed;
+			return writes.write(changed, unless);
 		};
 		const steps = (range: CellRange) =>
 			range.colIds.includes(VALUE) ? range.rowIds : [];
@@ -618,42 +623,34 @@ export function SeriesPanelValues({
 			set: (range: CellRange, text: string) => fill(steps(range), text),
 			steps,
 			fill,
-			reverted: (range: CellRange) =>
-				steps(range).filter((id) => revertOf(id) !== undefined),
-			revert: (ids: readonly string[]) => {
-				const values: Record<string, ExtendedFloat> = {};
-				const gone: string[] = [];
-				for (const id of ids) {
-					const step = revertOf(id);
-					if (step?.remove) gone.push(id);
-					if (step?.value !== undefined) values[id] = step.value;
-				}
-				writes.revert(gone, values);
-			},
+			reverted: (range: CellRange) => steps(range).filter(reverts),
+			revert: (ids: readonly string[]) =>
+				writes.revert(
+					ids,
+					Object.fromEntries(
+						ids.flatMap((id) => {
+							const value = saved?.[Number(id)];
+							return value === undefined ? [] : [[id, value]];
+						}),
+					),
+				),
 		};
-		// What Revert does at a step to put back its saved value: take out the typed cell,
-		// and where the draft's whole series covers the step with another value, set the
-		// saved value in it. A series only the draft holds has no saved value, so its typed
-		// cells just go.
-		function revertOf(
-			id: string,
-		): { remove: boolean; value?: ExtendedFloat } | undefined {
+		// Revert takes out the typed cell, and sets the saved value in the draft's whole
+		// series where that covers the step with another value. A series only the draft
+		// holds has no saved value, so only its typed cells revert.
+		function reverts(id: string): boolean {
 			const index = Number(id);
 			const savedValue = saved?.[index];
-			const typed = Object.hasOwn(cells, id);
 			const under =
 				replacement === undefined || index >= replacement.length
 					? savedValue
 					: extendedFloat(replacement[index] ?? Number.NaN);
-			const value =
-				savedValue !== undefined && under !== savedValue
-					? savedValue
-					: undefined;
-			return typed || value !== undefined
-				? { remove: typed, ...(value !== undefined && { value }) }
-				: undefined;
+			return (
+				Object.hasOwn(cells, id) ||
+				(savedValue !== undefined && under !== savedValue)
+			);
 		}
-	}, [writes, field.name, rows, cells, replacement, saved]);
+	}, [writes, field.name, rows, cells, replacement, saved, fallback]);
 	const columns = useMemo(
 		(): DataGridColumn<SeriesValueRow>[] => [
 			{
@@ -782,7 +779,7 @@ export function SeriesPanelValues({
 						},
 						onPaste: (pasted: PastedCell[], dropped: number) => {
 							const taken = pasted.filter(({ colId }) => colId === VALUE);
-							const changed = editing.write(
+							const wrote = editing.write(
 								Object.fromEntries(
 									taken.map(({ rowId, text }) => [rowId, unguardFormula(text)]),
 								),
@@ -801,7 +798,7 @@ export function SeriesPanelValues({
 								});
 							return {
 								cells: taken.map(({ rowId, colId }) => ({ rowId, colId })),
-								wrote: Object.keys(changed).length > 0,
+								wrote,
 							};
 						},
 						menu,

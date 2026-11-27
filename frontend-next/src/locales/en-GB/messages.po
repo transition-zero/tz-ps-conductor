@@ -3428,6 +3428,10 @@ msgstr "First-order PDLP (pdlp)"
 msgid "Fit to network"
 msgstr "Fit to network"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Fix the series cells that are not numbers to save."
+msgstr "Fix the series cells that are not numbers to save."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "for"
 msgstr "for"

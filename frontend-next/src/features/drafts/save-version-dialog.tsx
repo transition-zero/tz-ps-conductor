@@ -86,7 +86,7 @@ import {
 	type BatchRefusal,
 	changeCount,
 	draftPatch,
-	invalidCells,
+	invalidCellProblems,
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
@@ -1054,6 +1054,7 @@ function SaveVersionDialogBody({
 		outcome.draft === draft &&
 		outcome.series === series &&
 		outcome.constraints === constraints;
+	const invalid = invalidCellProblems(record, network.data?.timesteps ?? []);
 	const blank = title.trim() === "";
 	const untitled = blank && record !== undefined && landed === undefined;
 	const cannotSave =
@@ -1070,7 +1071,7 @@ function SaveVersionDialogBody({
 				typeListUnread ||
 				empty.length > 0 ||
 				gone.length > 0 ||
-				invalidCells(record) > 0));
+				invalid.length > 0));
 	const next = current.data?.version_number;
 
 	const fields = (
@@ -1211,6 +1212,18 @@ function SaveVersionDialogBody({
 						busy={busy}
 						onGoTo={goTo}
 					/>
+				</div>
+			)}
+			{landed === undefined && invalid.length > 0 && (
+				<div className="flex flex-col gap-2">
+					<p className="text-destructive text-sm">
+						{t`Fix the series cells that are not numbers to save.`}
+					</p>
+					<ul className="flex flex-col gap-1 text-sm">
+						{invalid.map((problem) => (
+							<li key={problem}>{problem}</li>
+						))}
+					</ul>
 				</div>
 			)}
 			{outcome?.kind === "refused" && (

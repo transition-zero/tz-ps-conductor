@@ -97,7 +97,10 @@ export function withoutCells(
 	};
 }
 
-/** The draft with `values` (timestep index -> value) set in the whole series it puts at `at`. */
+/**
+ * The draft with `values` (timestep index -> value) set in the whole series it puts at
+ * `at`, where that series covers the step with another value.
+ */
 export function withValues(
 	part: SeriesDraft,
 	at: SeriesAddress,
@@ -111,8 +114,14 @@ export function withValues(
 		Object.keys(values).length === 0
 	)
 		return part;
+	const changed = Object.entries(values).filter(
+		([index, value]) =>
+			Number(index) < held.length &&
+			!Object.is(held[Number(index)], Number(value)),
+	);
+	if (changed.length === 0) return part;
 	const next = Float64Array.from(held);
-	for (const [index, value] of Object.entries(values)) {
+	for (const [index, value] of changed) {
 		next[Number(index)] = Number(value);
 	}
 	return {

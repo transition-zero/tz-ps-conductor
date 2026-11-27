@@ -282,13 +282,6 @@ export type DraftPatch =
 	| { problems: string[] }
 	| { stale: true };
 
-// Keyed by the draft's keys, as the draft is; only the edited components are read.
-// Each edited series in full, since a series write replaces a series whole: the values
-// held at the draft's base, or the component's fallback where it holds none, with the
-// draft's cells over them. A component the draft creates holds nothing yet, and takes
-// its fallback from the create; one it deletes is left out. A series the edits leave
-// as held is not sent, and one it removes is sent as `null`. The held values are read
-// afresh: a cached copy can predate the base, and the If-Match would not catch it.
 // Save sends no series of a component the draft deletes, itself or by a cascade.
 export const seriesKept = (
 	components: Draft | undefined,
@@ -312,6 +305,48 @@ export const invalidCells = (record: DraftRecord | undefined): number =>
 			0,
 		);
 
+const cellProblem = (
+	component: string,
+	attribute: string,
+	typed: string | undefined,
+	at: string,
+) =>
+	typed
+		? t`${component} ${attribute}: "${typed}" is not a number at ${at}.`
+		: t`${component} ${attribute} has no value at ${at}.`;
+
+/** Each series' first cell that is not a number, in the words a save refusing it uses. */
+export function invalidCellProblems(
+	record: DraftRecord | undefined,
+	timesteps: readonly string[],
+): string[] {
+	return changedSeries(seriesPart(record)).flatMap(
+		({ type, attribute, component, cells }) => {
+			if (!seriesKept(componentPart(record), type, component)) return [];
+			const first = Object.keys(cells)
+				.map(Number)
+				.sort((a, b) => a - b)
+				.find((index) => readValue(cells[String(index)] ?? "") === undefined);
+			if (first === undefined) return [];
+			return [
+				cellProblem(
+					component,
+					attribute,
+					cells[String(first)]?.trim(),
+					timesteps[first] ?? String(first + 1),
+				),
+			];
+		},
+	);
+}
+
+// Keyed by the draft's keys, as the draft is; only the edited components are read.
+// Each edited series in full, since a series write replaces a series whole: the values
+// held at the draft's base, or the component's fallback where it holds none, with the
+// draft's cells over them. A component the draft creates holds nothing yet, and takes
+// its fallback from the create; one it deletes is left out. A series the edits leave
+// as held is not sent, and one it removes is sent as `null`. The held values are read
+// afresh: a cached copy can predate the base, and the If-Match would not catch it.
 export async function draftPatch(
 	queryClient: QueryClient,
 	{
@@ -404,11 +439,8 @@ export async function draftPatch(
 				const first = values.indexOf(undefined);
 				if (first !== -1) {
 					const at = (held?.timesteps ?? timesteps)[first] ?? String(first + 1);
-					const typed = cells[String(first)]?.trim();
 					problems.push(
-						typed
-							? t`${component} ${attribute}: "${typed}" is not a number at ${at}.`
-							: t`${component} ${attribute} has no value at ${at}.`,
+						cellProblem(component, attribute, cells[String(first)]?.trim(), at),
 					);
 				} else if (
 					!(
