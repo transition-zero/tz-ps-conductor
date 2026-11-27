@@ -1680,7 +1680,12 @@ test("closing the dialog while the queue sends stops it, and the files not sent 
 	expect(sent).toEqual(["a"]);
 
 	// Act
-	act(() => useNewNetwork.getState().open("import"));
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to create a network" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import a file…" }),
+	);
 
 	// Assert
 	const reopened = within(
