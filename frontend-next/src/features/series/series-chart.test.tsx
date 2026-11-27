@@ -327,29 +327,32 @@ test("a zoom under the hover reports no hour from the old buckets", async () => 
 	expect(onHover.mock.calls).toEqual([[null]]);
 });
 
-test("a long last label leaves the plot at least as wide as its buckets", () => {
-	// Arrange
-	const labels = Array.from({ length: 900 }, (_, index) =>
-		index >= 898
-			? "a final label far longer than any other label on this axis at all"
-			: String(index),
-	);
+test.each([
+	["long", "a final label far longer than any other label on this axis at all"],
+	["wide", "W".repeat(40)],
+])(
+	"a %s last label leaves the plot at least as wide as its buckets",
+	(_, last) => {
+		// Arrange
+		const labels = Array.from({ length: 900 }, (_, index) =>
+			index >= 898 ? last : String(index),
+		);
 
-	// Act
-	renderSeries({
-		labels,
-		series: [
-			{ label: "Z1_1 wind", saved: labels.map((_, index) => index % 5) },
-		],
-	});
+		// Act
+		renderSeries({
+			labels,
+			series: [
+				{ label: "Z1_1 wind", saved: labels.map((_, index) => index % 5) },
+			],
+		});
 
-	// Assert
-	const xs = numbersIn(solidLinesOf(DRAFT)[0]).filter(
-		(_, index) => index % 2 === 0,
-	);
-	const points = xs.length;
-	expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThanOrEqual(points - 1);
-});
+		// Assert
+		const xs = numbersIn(solidLinesOf(DRAFT)[0]).filter(
+			(_, index) => index % 2 === 0,
+		);
+		expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThanOrEqual(xs.length);
+	},
+);
 
 test("a window over a leap day reduces each of its days, from its first to its last", async () => {
 	// Arrange

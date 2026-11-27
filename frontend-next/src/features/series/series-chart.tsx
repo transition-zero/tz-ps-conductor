@@ -10,6 +10,7 @@ import {
 	entryColours,
 	POSITION_LABEL_ROOM,
 	parseLabels,
+	VALUE_AXIS_ROOM,
 } from "@/components/chart";
 import {
 	editedBuckets,
@@ -48,11 +49,6 @@ const SINGLE = "var(--chart-1)";
 const EDITED = "var(--warning)";
 const SAVED = "var(--foreground-faint)";
 const WIDTH = 600;
-// The plot is the chart less the value axis on its left and, on its right, the room the
-// chart keeps for its last label. That label depends on the buckets, so the buckets are
-// made for that fixed room, not the plot measured: a measured plot could swap two
-// bucketings back and forth for ever.
-const VALUE_AXIS = 48;
 const SILHOUETTE = 240;
 
 /**
@@ -88,9 +84,12 @@ export function SeriesChart({
 		observer.observe(element);
 		return () => observer.disconnect();
 	}, [width]);
+	// The plot is the chart less the room the chart keeps either side of it. The last label
+	// depends on the buckets, so the buckets are made for that fixed room, not the plot
+	// measured: a measured plot could swap two bucketings back and forth for ever.
 	const budget = Math.max(
 		1,
-		(width ?? measured ?? WIDTH) - VALUE_AXIS - POSITION_LABEL_ROOM,
+		(width ?? measured ?? WIDTH) - VALUE_AXIS_ROOM - POSITION_LABEL_ROOM,
 	);
 	const lines = useMemo(
 		() =>
