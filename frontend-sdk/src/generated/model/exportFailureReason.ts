@@ -54,7 +54,7 @@
  */
 
 /**
- * Why an export failed. The not-found names and `unknown-file-format` match the problem slugs a refusal at submit uses, for a project, network, version or format that went away while the export waited. `network-file-unwritable` is a network the format's writer refused, `out-of-memory` a write over the solve memory limit, `dispatch-error` an export nothing would queue, and `unknown` anything else, which the server log explains.
+ * Why an export failed. The not-found names and `unknown-file-format` match the problem slugs a refusal at submit uses, for a project, network, version or format that went away while the export waited. `network-file-unwritable` is a network the format's writer refused, which `problems` then lists each refused place of, `out-of-memory` a write over the solve memory limit, `dispatch-error` an export nothing would queue, and `unknown` anything else, which the server log explains.
  */
 export type ExportFailureReason = typeof ExportFailureReason[keyof typeof ExportFailureReason];
 

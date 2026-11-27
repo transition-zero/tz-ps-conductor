@@ -22,8 +22,8 @@ from tz_ps_files_calliope.custom_constraints import (
     build_constraint_math,
 )
 from tz_ps_files_calliope.loader import load_calliope_model
-from tz_ps_models import CustomConstraint, FailureReason, NetworkFileWarning, NetworkModel
-from tz_ps_ports import SolveError
+from tz_ps_models import CustomConstraint, NetworkFileWarning, NetworkModel
+from tz_ps_ports import UnwritableNetworkError
 from tz_ps_testing.paths import BACKEND
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
@@ -344,12 +344,12 @@ def test_a_timestep_that_is_not_a_date_is_refused_as_invalid(tmp_path: Path) -> 
     path = tmp_path / "national.nc"
 
     # Act
-    with pytest.raises(SolveError) as raised:
+    with pytest.raises(UnwritableNetworkError) as raised:
         CalliopeNetCDF().write(model, path)
 
     # Assert
-    assert (raised.value.reason, path.exists()) == (FailureReason.INVALID, False)
-    assert "`h0` is not one" in str(raised.value.detail)
+    assert path.exists() is False
+    assert "`h0` is not one" in str(raised.value)
 
 
 def test_a_constraint_that_does_not_resolve_on_calliope_is_refused_as_invalid_naming_it(
@@ -360,26 +360,26 @@ def test_a_constraint_that_does_not_resolve_on_calliope_is_refused_as_invalid_na
     path = tmp_path / "national.nc"
 
     # Act
-    with pytest.raises(SolveError) as raised:
+    with pytest.raises(UnwritableNetworkError) as raised:
         CalliopeNetCDF().write(_load_national_scale(_CAP, ghost), path)
 
     # Assert
-    assert (raised.value.reason, path.exists()) == (FailureReason.INVALID, False)
-    assert "Custom constraint `ghost`" in str(raised.value.detail)
+    assert path.exists() is False
+    assert [problem.name for problem in raised.value.problems] == ["ghost"]
 
 
-def test_a_network_calliope_refuses_is_a_solve_error_that_gives_calliopes_reason(
+def test_a_network_calliope_refuses_is_unwritable_with_calliopes_own_reason(
     tmp_path: Path,
 ) -> None:
     # Arrange
     model = _build_without_series(_load_national_scale())
 
     # Act
-    with pytest.raises(SolveError) as raised:
+    with pytest.raises(UnwritableNetworkError) as raised:
         CalliopeNetCDF().write(model, tmp_path / "national.nc")
 
     # Assert
-    assert raised.value.reason is FailureReason.SOLVER_ERROR
+    assert raised.value.problems == ()
     assert raised.value.detail == (
         "calliope refused the model: Must define at least one timeseries data input in a "
         "Calliope model."

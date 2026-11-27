@@ -13,6 +13,7 @@ import { directory, drop, fakeFile } from "#/test/drop";
 import {
 	capabilitiesWithFormats,
 	fileFormat,
+	NO_NETWORK_WORDS,
 	network,
 	networkImport,
 	networkPage,
@@ -525,15 +526,14 @@ test("a file the format cannot read offers Choose format, which opens the dialog
 	const sent = arrangeUploads(() => ({
 		status: "failed",
 		failure_reason: "network-file-unreadable",
-		load_failure_reason: "unreadable_content",
+		load_failure_reason: "load_failed",
+		error: NO_NETWORK_WORDS,
 	}));
 	await openShell("/projects/Sandbox");
 	dropOnWindow(drop(fakeFile("calliope_model.nc")));
 	await waitFor(() => expect(sent).toHaveLength(1));
 	await tick();
-	expect(
-		await screen.findByText("The file is not a network PyPSA can read."),
-	).toBeInTheDocument();
+	expect(await screen.findByText(NO_NETWORK_WORDS)).toBeInTheDocument();
 
 	// Act
 	fireEvent.click(await screen.findByRole("button", { name: "Choose format" }));
