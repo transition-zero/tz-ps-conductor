@@ -192,15 +192,30 @@ export function ChartCard({
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	// A resolution steps down only once the server refuses it: the series an answer
-	// holds are known only to the server.
+	// holds are known only to the server, and differ by window.
 	const shape = JSON.stringify(valueQuery(settings, undefined, panels));
-	const [cap, setCap] = useState<{ shape: string; points: number }>();
-	const points = cap?.shape === shape ? cap.points : Number.POSITIVE_INFINITY;
+	const [caps, setCaps] = useState<{
+		shape: string;
+		points: Record<string, number>;
+	}>();
+	const capOf = (window: ChartWindow | null) =>
+		(caps?.shape === shape ? caps.points[JSON.stringify(window)] : undefined) ??
+		Number.POSITIVE_INFINITY;
+	const capAt = (window: ChartWindow | null, refused: number) => {
+		if (!Number.isFinite(refused) || refused > capOf(window)) return;
+		setCaps((held) => ({
+			shape,
+			points: {
+				...(held?.shape === shape ? held.points : {}),
+				[JSON.stringify(window)]: refused - 1,
+			},
+		}));
+	};
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			settings,
 			overTime
-				? timeQuery(period, settings.resolution, window, points)
+				? timeQuery(period, settings.resolution, window, capOf(window))
 				: undefined,
 			panels,
 		);
@@ -229,13 +244,9 @@ export function ChartCard({
 	const wholeBy = useRef<ValueQuery>(undefined);
 	if (whole.data !== undefined && !whole.isPlaceholderData)
 		wholeBy.current = wholeRequest;
-	const refused = Math.min(
-		refusedPositions(query.error, asking),
-		refusedPositions(whole.error, wholeRequest),
-	);
 	// Set while rendering, so the refusal never shows before the coarser request.
-	if (Number.isFinite(refused) && refused <= points)
-		setCap({ shape, points: refused - 1 });
+	capAt(asked, refusedPositions(query.error, asking));
+	capAt(null, refusedPositions(whole.error, wholeRequest));
 	const wholeDrawn =
 		wholeBy.current &&
 		chartOf(wholeBy.current, settings.resolution) ===

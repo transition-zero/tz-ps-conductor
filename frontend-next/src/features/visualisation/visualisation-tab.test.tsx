@@ -1225,6 +1225,50 @@ test("a window is checked against the answer it holds, not one shown while anoth
 	await act(async () => release());
 });
 
+test("a pan from a window the server refused to one that fits asks as modelled again", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	answerCap = 40;
+	respond = (body) => {
+		if (body.time?.offset === 2 && body.time.bucket_starts === undefined)
+			throw problem(
+				422,
+				"/problems/query-too-large",
+				"This formula reads too many values.",
+			);
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	await within(chart).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+	setDate("To", "2011-01-01T11:00");
+	setDate("From", "2011-01-01T02:00");
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
+	);
+
+	// Act
+	setDate("To", "2011-01-02T09:00");
+	setDate("From", "2011-01-02T00:00");
+
+	// Assert
+	await waitFor(() =>
+		expect(windowsSent("Bus.marginal_price").at(-1)?.body.time).toEqual({
+			offset: 24,
+			limit: 10,
+		}),
+	);
+});
+
 test("a window the held points already cover at one per snapshot sends no request", async () => {
 	// Arrange
 	current = {

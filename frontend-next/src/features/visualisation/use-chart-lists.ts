@@ -15,7 +15,6 @@ export const useChartLists = create<{ lists: Lists; unsaved: boolean }>()(
 		partialize: ({ lists }) => ({ lists }),
 		migrate: (saved, version) => {
 			const { lists } = saved as { lists: Lists };
-			// Version 1 held Automatic, which As modelled replaced.
 			if (version < 2)
 				for (const networks of Object.values(lists ?? {}))
 					for (const charts of Object.values(networks))

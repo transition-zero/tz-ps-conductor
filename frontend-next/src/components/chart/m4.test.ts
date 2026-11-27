@@ -48,3 +48,13 @@ test("groups rows into each series' values by position", () => {
 		["b", [3]],
 	]);
 });
+
+test("buckets each position by the column the plot draws it in", () => {
+	const hours = Array.from({ length: 8760 }, () => 0);
+	hours[14] = 100;
+	hours[16] = 50;
+
+	const kept = m4Positions([hours], 600);
+
+	expect(kept?.has(16)).toBe(true);
+});

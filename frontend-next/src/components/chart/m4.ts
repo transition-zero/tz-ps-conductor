@@ -12,8 +12,12 @@ export function m4Positions(
 	if (columns < 1 || count <= columns) return undefined;
 	const kept = new Set<number>();
 	for (let column = 0; column < columns; column++) {
-		const first = Math.floor((column * count) / columns);
-		const last = Math.floor(((column + 1) * count) / columns) - 1;
+		// The plot draws position p at p / (count - 1) of its width, the last in the last column.
+		const first = Math.ceil((column * (count - 1)) / columns);
+		const last =
+			column === columns - 1
+				? count - 1
+				: Math.ceil(((column + 1) * (count - 1)) / columns) - 1;
 		if (last < first) continue;
 		kept.add(first);
 		kept.add(last);
