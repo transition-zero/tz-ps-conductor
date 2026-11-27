@@ -164,8 +164,9 @@ type CascadeRows = Pick<
 	"components" | "references" | "typed" | "drafted"
 >;
 
-// "rename" takes the taken name's `suggestion`, for a rename or a create.
-export type Choice = "drop" | "keep-name" | "rename";
+// "rename" takes the taken name's `suggestion`, for a rename or a create; "keep" is a
+// flagged series'.
+export type Choice = "drop" | "keep-name" | "rename" | "keep";
 
 // By `entryId` of each item's entry.
 export type Choices = ReadonlyMap<string, Choice>;
@@ -1013,9 +1014,16 @@ export const leftOut = (item: RebaseItem, choice: Choice | undefined) =>
 	item.outcome === "dropped" || choice === "drop" || !resolved(item, choice);
 
 export function unresolved(rebase: Rebase, choices: Choices): number {
-	return rebase.items.filter(
-		(item) => !resolved(item, choices.get(entryId(item.entry))),
-	).length;
+	return (
+		rebase.items.filter(
+			(item) => !resolved(item, choices.get(entryId(item.entry))),
+		).length +
+		seriesAfter(rebase, choices).filter(
+			(item) =>
+				item.outcome === "flagged" &&
+				choices.get(seriesId(item.key)) === undefined,
+		).length
+	);
 }
 
 export type SeriesLeftOut =

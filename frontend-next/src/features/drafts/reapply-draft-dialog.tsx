@@ -363,9 +363,9 @@ function ReapplyDraftDialogBody({
 											size="xs"
 											className="border data-pressed:border-brand data-pressed:bg-brand/10 data-pressed:font-semibold"
 											aria-label={t`Keep ${attribute} of ${component}`}
-											pressed={!dropping}
+											pressed={choices.get(id) === "keep"}
 											disabled={applying}
-											onPressedChange={() => choose(id, "drop", false)}
+											onPressedChange={(pressed) => choose(id, "keep", pressed)}
 										>
 											{t`Keep`}
 										</Toggle>
