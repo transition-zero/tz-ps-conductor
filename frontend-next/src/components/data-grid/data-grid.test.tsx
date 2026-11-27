@@ -2644,3 +2644,19 @@ test("scrollTo is not acknowledged until its row is there", async () => {
 	// Assert
 	expect(onScrolledTo).not.toHaveBeenCalled();
 });
+
+test("a cell still measures once the test environment's DOMRect is gone, as when a grid timer fires after teardown", () => {
+	// Arrange
+	const cell = document.createElement("div");
+	cell.className = "ag-cell";
+	vi.stubGlobal("DOMRect", undefined);
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+	});
+
+	// Act
+	const measured = cell.getBoundingClientRect();
+
+	// Assert
+	expect(measured.width).toBe(120);
+});

@@ -87,7 +87,7 @@ test("blank and non-numeric cells are refused by row, the first five named and t
 
 	// Assert
 	expect(column).toEqual({
-		problem: "Rows 3, 4, 6, 7 and 8 hold no number, and 2 more.",
+		problem: "Rows 3, 4, 6, 7 and 8, and 2 more, hold no number.",
 	});
 });
 

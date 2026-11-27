@@ -1517,3 +1517,116 @@ describe("a second round of parser edge cases", () => {
 		expect(fitted?.map(({ values }) => values)).toEqual([[0, 1]]);
 	});
 });
+
+describe("review of part 1", () => {
+	test.each([
+		{
+			name: "the same infinity at both ends",
+			near: "inf",
+			far: "inf",
+			values: ["Infinity", "Infinity", "Infinity", 4],
+		},
+		{
+			name: "an infinity at the start",
+			near: "inf",
+			far: "0",
+			values: ["Infinity", "Infinity", 0, 4],
+		},
+		{
+			name: "an infinity at the end",
+			near: "0",
+			far: "-inf",
+			values: [0, "-Infinity", "-Infinity", 4],
+		},
+	])(
+		"a line beside an infinite reading holds it, with $name",
+		({ near, far, values }) => {
+			// Act
+			const { column } = fittedColumn(
+				csv([
+					["2030-01-01T00:00", near],
+					["2030-01-01T02:00", far],
+					["2030-01-01T03:00", "4"],
+				]),
+				hours("2030-01-01T00:00", 4),
+			);
+
+			// Assert
+			expect(column.values).toEqual(values);
+		},
+	);
+
+	test.each([
+		{ time: "2030-01-01T01:00", shown: "01:00" },
+		{ time: "2030-01-01T01:00:10", shown: "01:00:10" },
+		{ time: "2030-01-01T01:00:10.123", shown: "01:00:10.123" },
+	])(
+		"a one-row file's notes show its time as precisely as it is written, $shown",
+		({ time, shown }) => {
+			// Act
+			const { notes } = fittedColumn(
+				csv([[time, "5"]]),
+				hours("2030-01-01T00:00", 3),
+			);
+
+			// Assert
+			expect(notes).toContain(
+				`The file starts at 1 Jan 2030 ${shown}, so the first timestep holds its first value.`,
+			);
+		},
+	);
+
+	test("on a label axis a component named like a timestep label stays in the header", () => {
+		// Arrange
+		const axis = readAxis(["peak", "offpeak", "night"]);
+		const read = table("timestep,north,peak\npeak,1,4\noffpeak,2,5\nnight,3,6");
+
+		// Act
+		const headers = tableHeaders(read, axis);
+
+		// Assert
+		expect(headers).toEqual(["timestep", "north", "peak"]);
+		expect(exactFit(read, axis)?.map(({ values }) => values)).toEqual([
+			[1, 2, 3],
+			[4, 5, 6],
+		]);
+	});
+
+	test("a first row holding a timestep label and a text value is not joined into a header", () => {
+		// Arrange
+		const axis = readAxis(["peak", "offpeak", "night"]);
+		const read = readSeriesTable(
+			"peak,bad\nother,oops\noffpeak,2\nnight,3",
+			axis,
+		);
+		if ("problem" in read) throw new Error(read.problem);
+
+		// Act
+		const fit = fitTable(read, { time: 0, values: [1] }, axis, HOLD);
+
+		// Assert
+		expect(fit).toMatchObject({
+			columns: [{ problem: "Row 1 holds no number in column 2." }],
+		});
+	});
+
+	test("missing times outside the network's timesteps are not said to be filled", () => {
+		// Act
+		const { notes } = fittedColumn(
+			csv([
+				["2030-01-01T00:00", "0"],
+				["2030-01-01T01:00", ""],
+				["2030-01-01T02:00", "2"],
+				["2030-01-01T03:00", "3"],
+				["2030-01-01T04:00", "4"],
+				["2030-01-01T07:00", "7"],
+			]),
+			hours("2030-01-01T00:00", 4),
+		);
+
+		// Assert
+		expect(notes).toContain(
+			"1 Jan 2030 05:00 and 1 Jan 2030 06:00 are missing from the file.",
+		);
+	});
+});

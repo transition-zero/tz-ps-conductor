@@ -10,6 +10,7 @@ import {
 	readValue,
 } from "@/lib/csv";
 import { unguardFormula } from "@/lib/formula-guard";
+import { noNumberIn } from "./csv";
 import { andList } from "./list";
 
 export type YearMatch = "calendar" | "position";
@@ -47,6 +48,8 @@ interface DatedFile {
 	// The first `NAMED_TIMES` only; `missingCount` is how many.
 	missing: number[];
 	missingCount: number;
+	// How many of them fall on the network's timesteps.
+	missingInAxis: number;
 	yearsDiffer: boolean;
 	fileYear: number;
 	axisYear: number;
@@ -340,11 +343,27 @@ export function readAxis(labels: readonly string[]): TimeAxis {
 		: { kind: "dated", labels, times, step };
 }
 
-function holdsLabel(cells: readonly string[], axis: TimeAxis | undefined) {
-	return (
-		axis?.kind === "labels" &&
-		cells.some((_, index) => axis.labels.includes(cell(cells, index)))
-	);
+// On a label axis, a row holding one of its labels in the column where the first row
+// below with a label holds it is data; a component may be named like a label. With no
+// label below, a label in any column counts.
+function holdsLabel(
+	{ cells }: CsvRow,
+	below: readonly CsvRow[],
+	axis: TimeAxis | undefined,
+): boolean {
+	if (axis?.kind !== "labels") {
+		return false;
+	}
+	const labels = new Set(axis.labels);
+	const labelled = (row: readonly string[]) =>
+		row.findIndex((_, index) => labels.has(cell(row, index)));
+	for (const row of below) {
+		const column = labelled(row.cells);
+		if (column >= 0) {
+			return labels.has(cell(cells, column));
+		}
+	}
+	return labelled(cells) >= 0;
 }
 
 function cell(cells: readonly string[], column: number): string {
@@ -387,7 +406,10 @@ function headerRow(table: CsvTable, axis: TimeAxis | undefined): HeaderRow {
 	const at = table.rows.findIndex((row) => !isBlankRow(row));
 	const first = table.rows[at];
 	const second = table.rows.slice(at + 1).find((row) => !isBlankRow(row));
-	if (first === undefined || holdsLabel(first.cells, axis)) {
+	if (
+		first === undefined ||
+		holdsLabel(first, table.rows.slice(at + 1), axis)
+	) {
 		return undefined;
 	}
 	// A date under the second row's time column makes the first row data, wherever
@@ -464,7 +486,8 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 		// A date in the body's time column makes the second row data, even one no
 		// calendar has, so the fit refuses it rather than a header hiding it.
 		isDateShaped(cell(second.cells, secondColumn)) ||
-		holdsLabel(second.cells, axis)
+		holdsLabel(first, rows.slice(1), axis) ||
+		holdsLabel(second, rows.slice(2), axis)
 	) {
 		return table;
 	}
@@ -473,7 +496,7 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 	const indexName =
 		isHeader(third.cells, table.delimiter) &&
 		third.cells.filter((text) => text.trim() !== "").length === 1 &&
-		!holdsLabel(third.cells, axis) &&
+		!holdsLabel(third, rest, axis) &&
 		cell(third.cells, restTime) !== "" &&
 		readsAsTime(cell(rest[0]?.cells ?? [], restTime))
 			? third
@@ -661,19 +684,6 @@ export function holdsTimes(table: CsvTable, axis: TimeAxis): boolean {
 	);
 }
 
-function noNumberIn(rows: readonly number[], name: string): string {
-	const named = rows.slice(0, 5);
-	const row = i18n.number(rows[0] ?? 0);
-	const list = andList(named.map((number) => i18n.number(number)));
-	const more = i18n.number(rows.length - named.length);
-	if (rows.length === 1) {
-		return t(i18n)`Row ${row} holds no number in ${name}.`;
-	}
-	return rows.length > named.length
-		? t(i18n)`Rows ${list}, and ${more} more, hold no number in ${name}.`
-		: t(i18n)`Rows ${list} hold no number in ${name}.`;
-}
-
 interface Point {
 	row: number;
 	cells: readonly string[];
@@ -832,6 +842,23 @@ function datedLayout(
 			at: mapped,
 		};
 	});
+	const windowStart = slots[0]?.at ?? 0;
+	const windowEnd = (slots.at(-1)?.at ?? 0) + Math.max(axis.step, 1);
+	let missingInAxis = 0;
+	if (step > 0) {
+		for (let index = 1; index < times.length; index += 1) {
+			const before = times[index - 1] as number;
+			const gap = (times[index] as number) - before;
+			if (gap > step && gap % step === 0) {
+				const first = Math.max(1, Math.ceil((windowStart - before) / step));
+				const last = Math.min(
+					gap / step - 1,
+					Math.ceil((windowEnd - before) / step) - 1,
+				);
+				missingInAxis += Math.max(0, last - first + 1);
+			}
+		}
+	}
 	const slotTimes = new Set(slots.map((slot) => slot.at));
 	let offGrid = 0;
 	for (const at of pointTimes) {
@@ -849,6 +876,7 @@ function datedLayout(
 			repeated,
 			missing,
 			missingCount,
+			missingInAxis,
 			yearsDiffer,
 			fileYear,
 			axisYear,
@@ -1088,13 +1116,17 @@ function meanOf(
 }
 
 // The plain line can pass a double's range between finite readings, through `high - low`
-// or its product with `elapsed`; those are blended by weight instead.
+// or its product with `elapsed`; those are blended by weight instead. From an infinite
+// reading the line would hold `inf - inf`, NaN, so that reading is held.
 function lineAt(
 	low: number,
 	high: number,
 	elapsed: number,
 	span: number,
 ): number {
+	if (isInfinite(low)) {
+		return low;
+	}
 	const line = low + ((high - low) * elapsed) / span;
 	if (
 		Number.isFinite(line) ||
@@ -1105,6 +1137,10 @@ function lineAt(
 	}
 	const weight = elapsed / span;
 	return low * (1 - weight) + high * weight;
+}
+
+function isInfinite(value: number): boolean {
+	return !Number.isFinite(value) && !Number.isNaN(value);
 }
 
 /**
@@ -1239,8 +1275,16 @@ function day(at: number): string {
 const NAMED_TIMES = 3;
 
 // A step under a minute needs seconds to tell two listed times apart, and under a second
-// their fractions.
-function minute(at: number, step = 60_000): string {
+// their fractions. A file of one time has no step, so its time shows what it holds.
+function minute(at: number, fileStep = 60_000): string {
+	const step =
+		fileStep > 0
+			? fileStep
+			: at % 1000 !== 0
+				? 1
+				: at % 60_000 !== 0
+					? 1000
+					: 60_000;
 	const time = i18n.date(new Date(at), {
 		hour: "2-digit",
 		minute: "2-digit",
@@ -1465,9 +1509,10 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 		}
 		if (file.missingCount > 0) {
 			const times = listed(file.missing, stamp, file.missingCount);
+			const missingFilled = filled && file.missingInAxis > 0;
 			notes.push(
 				say(
-					filled
+					missingFilled
 						? plural(missing, {
 								1: `${times} is missing from the file, so it is filled the same way.`,
 								other: `${times} are missing from the file, so they are filled the same way.`,
@@ -1476,7 +1521,7 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 								1: `${times} is missing from the file.`,
 								other: `${times} are missing from the file.`,
 							}),
-					filled
+					missingFilled
 						? plural(missing, {
 								1: `${times} is missing from the source network, so it is filled the same way.`,
 								other: `${times} are missing from the source network, so they are filled the same way.`,

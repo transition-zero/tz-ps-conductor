@@ -5721,9 +5721,9 @@ msgstr "Row {number}: a quoted value has text after its closing quote."
 msgid "Row {number}: a quoted value is not closed."
 msgstr "Row {number}: a quoted value is not closed."
 
-#: src/features/series/fit.ts
-msgid "Row {row} holds no number in {name}."
-msgstr "Row {row} holds no number in {name}."
+#: src/features/series/csv.ts
+msgid "Row {row} holds no number in {column}."
+msgstr "Row {row} holds no number in {column}."
 
 #: src/features/series/csv.ts
 msgid "Row {row} holds no number."
@@ -5741,21 +5741,21 @@ msgstr "Row {shown} has a value but no time."
 msgid "Row actions"
 msgstr "Row actions"
 
-#: src/features/series/fit.ts
-msgid "Rows {list} hold no number in {name}."
-msgstr "Rows {list} hold no number in {name}."
-
 #: src/features/series/csv.ts
-msgid "Rows {list} hold no number, and {more} more."
-msgstr "Rows {list} hold no number, and {more} more."
+msgid "Rows {list} hold no number in {column}."
+msgstr "Rows {list} hold no number in {column}."
 
 #: src/features/series/csv.ts
 msgid "Rows {list} hold no number."
 msgstr "Rows {list} hold no number."
 
-#: src/features/series/fit.ts
-msgid "Rows {list}, and {more} more, hold no number in {name}."
-msgstr "Rows {list}, and {more} more, hold no number in {name}."
+#: src/features/series/csv.ts
+msgid "Rows {list}, and {more} more, hold no number in {column}."
+msgstr "Rows {list}, and {more} more, hold no number in {column}."
+
+#: src/features/series/csv.ts
+msgid "Rows {list}, and {more} more, hold no number."
+msgstr "Rows {list}, and {more} more, hold no number."
 
 #: src/features/components/import-dialog.tsx
 msgid "Rows to import"

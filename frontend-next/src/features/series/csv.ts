@@ -34,17 +34,25 @@ export function readSeriesHeader(cell: string): SeriesHeaderRead {
 		: { text, name, unit: unit.trim() };
 }
 
-function rowsProblem(rows: readonly number[]): string {
+export function noNumberIn(rows: readonly number[], column?: string): string {
 	const named = rows.slice(0, NAMED);
 	const row = i18n.number(rows[0] ?? 0);
 	const list = andList(named.map((number) => i18n.number(number)));
 	const more = i18n.number(rows.length - named.length);
+	if (column === undefined) {
+		if (rows.length === 1) {
+			return t(i18n)`Row ${row} holds no number.`;
+		}
+		return rows.length > named.length
+			? t(i18n)`Rows ${list}, and ${more} more, hold no number.`
+			: t(i18n)`Rows ${list} hold no number.`;
+	}
 	if (rows.length === 1) {
-		return t(i18n)`Row ${row} holds no number.`;
+		return t(i18n)`Row ${row} holds no number in ${column}.`;
 	}
 	return rows.length > named.length
-		? t(i18n)`Rows ${list} hold no number, and ${more} more.`
-		: t(i18n)`Rows ${list} hold no number.`;
+		? t(i18n)`Rows ${list}, and ${more} more, hold no number in ${column}.`
+		: t(i18n)`Rows ${list} hold no number in ${column}.`;
 }
 
 /**
@@ -82,7 +90,7 @@ export function readValueColumn(
 		}
 	}
 	if (refused.length > 0) {
-		return { problem: rowsProblem(refused) };
+		return { problem: noNumberIn(refused) };
 	}
 	return { values, rows: body.map(({ row }) => row), header };
 }
