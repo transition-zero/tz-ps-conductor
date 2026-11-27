@@ -57,6 +57,7 @@ import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
+	canStartSeries,
 	carrierColours,
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
@@ -100,8 +101,13 @@ import {
 	sameArray,
 	seriesPart,
 } from "@/features/drafts/record";
-import { seriesAt } from "@/features/drafts/series-draft";
-import { draftKey, readDraft } from "@/features/drafts/store";
+import { fallbackOf, seriesAt } from "@/features/drafts/series-draft";
+import {
+	createIdOf,
+	draftKey,
+	readDraft,
+	readDraftRecord,
+} from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -114,6 +120,8 @@ import {
 	typeNoun,
 	typeNounOne,
 } from "@/features/networks/utils";
+import { addSeries } from "@/features/series/add-series";
+import type { SeriesCardContext } from "@/features/series/series-hover-card";
 import { SeriesPanel } from "@/features/series/series-panel";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import {
@@ -191,6 +199,9 @@ interface SeriesSource {
 interface PanelRequest {
 	source?: PanelSource;
 	series?: SeriesSource;
+	// Starts the series in the draft, from the data as it stands once the switch is
+	// accepted, and opens the panel when that is stored.
+	add?: boolean;
 }
 
 export interface ComponentsPageProps {
@@ -522,6 +533,25 @@ export function ComponentsPageCard({
 		atRows.data !== undefined && atRows.data.version_id === current?.version
 			? atRows.data
 			: undefined;
+	const axis = statisticSource?.timesteps ?? undefined;
+	const axisError =
+		statisticSource === undefined && atRows.isError ? atRows.error : undefined;
+	const shownVersion = current?.version;
+	const hoverCard = useMemo(
+		(): SeriesCardContext | undefined =>
+			shownVersion === undefined
+				? undefined
+				: {
+						project,
+						network: name,
+						version: shownVersion,
+						earlier: version !== undefined,
+						type,
+						timesteps: axis,
+						axisError,
+					},
+		[shownVersion, project, name, version, type, axis, axisError],
+	);
 	const [resultsShown, showResults] = useResultsShown(solved);
 	const globalResults = useGlobalConstraintResults({
 		project,
@@ -896,6 +926,15 @@ export function ComponentsPageCard({
 	)
 		setPanel({ ...panel, series: { ...panel.series, row: liveSeriesRow } });
 	const seriesRow = liveSeriesRow ?? openedRow;
+	const openedKey = seriesRow?.key;
+	const openedField = panel?.series?.field.name;
+	const openedSeries = useMemo(
+		() =>
+			openedKey === undefined || openedField === undefined
+				? undefined
+				: { row: openedKey, field: openedField },
+		[openedKey, openedField],
+	);
 	const openings = useRef(0);
 	const addTrigger = useRef<HTMLButtonElement>(null);
 	const panelUnsaved = useRef(false);
@@ -939,7 +978,95 @@ export function ComponentsPageCard({
 		if (shownRows === 0) addTrigger.current?.focus();
 		else grid.current?.focus();
 	};
-	const showPanel = (next: PanelRequest | undefined) => {
+	const requested = useRef(0);
+	const startSeries = (next: PanelRequest, token: number) => {
+		// The form the switch replaces is gone at once, whatever follows, so nothing typed
+		// into it is lost when a write settles or the request ends early.
+		panelUnsaved.current = false;
+		setPanel(undefined);
+		focusPastPanel();
+		const target = next.series;
+		const latest =
+			target && draftRows.find((each) => tickId(each) === tickId(target.row));
+		if (
+			target === undefined ||
+			latest === undefined ||
+			latest.status === "deleted" ||
+			current === undefined
+		)
+			return;
+		const reveal = () => {
+			if (requested.current === token)
+				showPanel({ series: { row: latest, field: target.field } }, false);
+		};
+		const held = stepsOf(series, target.field.name, latest.key) !== undefined;
+		if (held) {
+			if (opensSeries(latest, target.field)) reveal();
+			return;
+		}
+		const value = fallbackOf(target.field, latest.body[target.field.name]);
+		if (
+			editing === undefined ||
+			value === undefined ||
+			!canStartSeries(target.field, latest) ||
+			axis === undefined ||
+			axis.length === 0
+		)
+			return;
+		addSeries(
+			project,
+			name,
+			current.version,
+			{ type, attribute: target.field.name, component: latest.key },
+			axis,
+			value,
+			(outcome, skipped) => {
+				const record = readDraftRecord(project, name);
+				const at = {
+					type,
+					attribute: target.field.name,
+					component: latest.key,
+				};
+				// What the draft holds, the refused edit left out.
+				const held =
+					seriesAt(record?.values, at) !== undefined ||
+					seriesAt(record?.series, at) !== undefined;
+				if (outcome === "stored" && held) {
+					reveal();
+					return;
+				}
+				if (outcome === "refused") {
+					toast.add({
+						title: t`The series was not added`,
+						description: t`This browser would not store the draft, so the series was left out.`,
+						type: "warning",
+					});
+					return;
+				}
+				// A taken-back edit settles "changed" too, so the toast follows the cause.
+				const resting = seriesPart(record)?.baseVersion ?? record?.baseVersion;
+				if (
+					skipped ||
+					(outcome === "changed" &&
+						resting !== undefined &&
+						resting !== current.version)
+				)
+					toast.add({
+						title: t`The series was not added`,
+						description: t`The draft rests on another version or time axis. Save or discard it first.`,
+						type: "warning",
+					});
+				if (held && opensSeries(latest, target.field)) reveal();
+			},
+			createIdOf(readDraftRecord(project, name), type, latest.key),
+		);
+	};
+	const showPanel = (next: PanelRequest | undefined, request = true) => {
+		const token = request ? ++requested.current : requested.current;
+		if (next?.add) {
+			startSeries(next, token);
+			return;
+		}
 		panelUnsaved.current = false;
 		if (next === undefined) {
 			if (askedToAdd) takeOff(["add"]);
@@ -952,6 +1079,7 @@ export function ComponentsPageCard({
 	};
 	const samePanel = (next: PanelRequest | undefined) =>
 		next !== undefined &&
+		!next.add &&
 		panel !== undefined &&
 		next.series?.field.name === panel.series?.field.name &&
 		(next.series === undefined ||
@@ -978,9 +1106,12 @@ export function ComponentsPageCard({
 			from !== undefined &&
 			visible.has(from.field.name) &&
 			columnFields.some((each) => each.name === from.field.name) &&
-			grid.current?.isShown(from.row.key) === true
+			grid.current?.isShown((liveSeriesRow ?? from.row).key) === true
 		)
-			setAddedFocus({ rowId: from.row.key, colId: from.field.name });
+			setAddedFocus({
+				rowId: (liveSeriesRow ?? from.row).key,
+				colId: from.field.name,
+			});
 	};
 	const retryRead = () => {
 		if (network.isError) void network.refetch();
@@ -1273,7 +1404,15 @@ export function ComponentsPageCard({
 						onOpenSeries={(row, field) =>
 							requestPanel({ series: { row, field } })
 						}
+						seriesCard={hoverCard}
+						onAddSeries={
+							editing === undefined || current === undefined || !axis?.length
+								? undefined
+								: (row, field) =>
+										requestPanel({ series: { row, field }, add: true })
+						}
 						opensSeries={opensSeries}
+						openedSeries={openedSeries}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
 						outputs={shownOutputs}

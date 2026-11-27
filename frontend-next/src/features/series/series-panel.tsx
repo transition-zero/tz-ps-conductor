@@ -1,6 +1,5 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
 import type {
 	ComponentTypeDescription,
 	ExtendedFloat,
@@ -21,23 +20,15 @@ import { PanelHeader } from "@/features/component-panel/panel-header";
 import { useTypeName } from "@/features/component-panel/use-type-name";
 import { SetCellsDialog } from "@/features/components/set-cells-dialog";
 import type { DraftRow } from "@/features/drafts/draft";
-import { componentPart, seriesPart } from "@/features/drafts/record";
 import {
-	axisFingerprint,
-	editedSeries,
 	extendedFloat,
-	fallbackOf,
-	matchAxis,
 	readValue,
-	type SeriesAddress,
 	type SeriesCells,
-	seriesAt,
 } from "@/features/drafts/series-draft";
 import { createIdOf } from "@/features/drafts/store";
-import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
-import { invalidCells, seriesKept } from "@/features/drafts/utils";
+import { invalidCells } from "@/features/drafts/utils";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { shortId } from "@/features/runs/utils";
 import { cellText } from "@/features/series/cell-edits";
@@ -46,16 +37,13 @@ import {
 	type BadCell,
 	SeriesProblems,
 } from "@/features/series/series-problems";
-import {
-	type SeriesStatistics,
-	seriesQueryOptions,
-	seriesStatistics,
-} from "@/features/series/series-read";
+import type { SeriesStatistics } from "@/features/series/series-read";
 import {
 	SeriesValueEditor,
 	type SeriesValueRow,
 } from "@/features/series/series-value-editor";
 import { SeriesValueEditingContext } from "@/features/series/use-series-value-editing";
+import { useSeriesValues } from "@/features/series/use-series-values";
 import {
 	type SeriesWrites,
 	useSeriesWrites,
@@ -119,9 +107,6 @@ function hourly(labels: readonly string[]) {
 	return step?.every === "1" && step.unit === "hours";
 }
 
-const asNumber = (value: ExtendedFloat | undefined) =>
-	value === undefined ? Number.NaN : Number(value);
-
 export function SeriesPanel({
 	project,
 	network,
@@ -149,97 +134,39 @@ export function SeriesPanel({
 		description.url_token,
 		description.component_type,
 	);
-	const read = useQuery({
-		...seriesQueryOptions({
-			project,
-			network,
-			type: description.url_token,
-			attribute: field.name,
-			component,
-			version,
-			steps: savedSteps ?? 0,
-			output,
-		}),
-		enabled: savedSteps !== undefined,
+	const {
+		axisChanged,
+		read,
+		record,
+		address,
+		draft,
+		saved,
+		fallback,
+		labels,
+		compatible,
+		applies,
+		kept,
+		shown,
+		statistics,
+		chartSeries,
+	} = useSeriesValues({
+		project,
+		network,
+		version,
+		type: description.url_token,
+		field,
+		row,
+		savedSteps,
+		timesteps,
+		readOnly,
 	});
-	const record = useDraftRecord(project, network, !readOnly);
-	const address = useMemo(
-		(): SeriesAddress => ({
-			type: description.url_token,
-			attribute: field.name,
-			component,
-		}),
-		[description.url_token, field.name, component],
-	);
-	const part = seriesPart(record);
-	const draft = useMemo(() => {
-		const cells = seriesAt(part?.changes, address);
-		const values = seriesAt(part?.values, address);
-		return part === undefined || (cells === undefined && values === undefined)
-			? undefined
-			: { cells, values, base: part.baseVersion, axis: part.baseAxis };
-	}, [part, address]);
 	const number = useVersionNumber(
 		project,
 		network,
 		readOnly ? version : undefined,
 	);
-	const saved = read.data?.values;
-	const fallback = fallbackOf(field, (row.saved ?? row.body)[field.name]);
-	const labels =
-		read.data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
-	// A draft's edits are by position: they hold only on the version they were made on,
-	// and never on an axis known to differ.
-	const base = part?.baseVersion ?? record?.baseVersion;
-	const axisChanged =
-		labels !== undefined &&
-		part?.baseAxis !== undefined &&
-		matchAxis(part.baseAxis, axisFingerprint(labels)) === "changed";
-	const compatible =
-		labels !== undefined &&
-		(base === undefined || base === version) &&
-		!axisChanged;
-	const applies = draft !== undefined && compatible;
-	const kept = seriesKept(
-		componentPart(record),
-		description.url_token,
-		component,
-	);
 	const writable = !readOnly && compatible && kept;
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
-	const shown = useMemo(() => {
-		if (labels === undefined) return undefined;
-		if (draft === undefined || !applies) return saved ?? [];
-		const under =
-			draft.values === undefined
-				? saved
-				: Array.from(draft.values, extendedFloat);
-		return editedSeries(
-			under,
-			under?.length ?? labels.length,
-			fallback,
-			draft.cells ?? {},
-		);
-	}, [labels, draft, applies, saved, fallback]);
-	const statistics = useMemo(
-		() => (shown === undefined ? undefined : seriesStatistics(shown)),
-		[shown],
-	);
-	const chartSeries = useMemo(
-		() => [
-			{
-				label: field.name,
-				...(saved !== undefined && {
-					saved: Float64Array.from(saved, asNumber),
-				}),
-				...(shown !== undefined &&
-					shown !== saved && {
-						draft: { values: Float64Array.from(shown, asNumber) },
-					}),
-			},
-		],
-		[field.name, saved, shown],
-	);
 
 	const writes = useSeriesWrites({
 		project,

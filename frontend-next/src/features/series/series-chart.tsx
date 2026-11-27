@@ -45,6 +45,8 @@ export interface SeriesChartProps {
 	/** The chart's width; left out, it fills its container and measures it. */
 	width?: number;
 	height?: number;
+	/** Leaves out the time window control and the overview strip. */
+	compact?: boolean;
 	onWindowChange?: (window: ChartWindow | null) => void;
 	/** The first timestep of the hovered bucket, as an index into `labels`. */
 	onHover?: (timestep: number | null) => void;
@@ -71,6 +73,7 @@ export function SeriesChart({
 	series,
 	width,
 	height,
+	compact = false,
 	onWindowChange,
 	onHover,
 }: SeriesChartProps) {
@@ -261,7 +264,8 @@ export function SeriesChart({
 						entries={entries}
 						positions={positions}
 						period={labels}
-						silhouette={silhouette}
+						silhouette={compact ? undefined : silhouette}
+						timeWindowControl={!compact}
 						unit={unit}
 						width={width}
 						height={height}
