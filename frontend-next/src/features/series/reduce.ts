@@ -183,7 +183,6 @@ export function reduceBuckets(
 	return result;
 }
 
-/** Whether any timestep in each bucket is edited. */
 export function editedBuckets(
 	edited: Uint8Array,
 	starts: readonly number[],

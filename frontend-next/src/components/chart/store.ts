@@ -49,6 +49,11 @@ export const createChartStore = () =>
 		setShareY: (shareY) => set({ shareY }),
 	}));
 
+/**
+ * A store shared by every `Chart` under it. The window and the hovered position are
+ * indices into positions, so those charts must share one set of positions: a chart with
+ * fewer clears a hover past its last one.
+ */
 export const ChartStoreContext = createContext<ChartStore | null>(null);
 
 export function useChartStore<T>(selector: (state: ChartState) => T): T {

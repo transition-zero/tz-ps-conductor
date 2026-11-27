@@ -19,6 +19,7 @@ export function ChartReadout({
 	total,
 	room,
 	announce = true,
+	zeroRows = false,
 	hovered,
 }: {
 	/** The position under the pointer or chosen by key, within `positions`. */
@@ -30,6 +31,7 @@ export function ChartReadout({
 	/** The height in pixels the card must keep within. */
 	room?: number;
 	announce?: boolean;
+	zeroRows?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const title =
@@ -51,7 +53,7 @@ export function ChartReadout({
 		}))
 		.filter((row) => Number.isFinite(row.value));
 	const rows = values
-		.filter((row) => row.value !== 0)
+		.filter((row) => zeroRows || row.value !== 0)
 		.sort((left, right) => right.value - left.value);
 	const atZero = values.length - rows.length;
 	const rowsFor = (lines: number) =>
