@@ -54,14 +54,14 @@ interface Row {
 	colour: string;
 }
 
-/**
- * The room a point scale keeps either side of its plot, in pixels: the value axis on the
- * left, and on the right the most its last label may reach past the plot. A longer label
- * is cut with an ellipsis, so the plot is the chart's width less both.
- */
+/** The room left of a plot for the value axis, in pixels. */
 export const VALUE_AXIS_ROOM = 48;
+/**
+ * The most a point scale's last label may reach past the plot, in pixels: a longer label
+ * is cut with an ellipsis, so the plot is the chart's width less this and the value axis.
+ */
 export const POSITION_LABEL_ROOM = 100;
-export const MARGIN = { left: 48, right: 12, top: 24, bottom: 30 };
+export const MARGIN = { left: VALUE_AXIS_ROOM, right: 12, top: 24, bottom: 30 };
 // A point scale centres its last label on the plot's edge, so the right margin is
 // measured to fit it.
 const POINT_MARGIN = { left: VALUE_AXIS_ROOM, top: 24, bottom: 30 };
@@ -286,13 +286,15 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 }
 
 const TICK_FONT_SIZE = 11;
-// A label centred on the plot's end reaches half its width past it, beyond the tick's
-// padding, so it may be this many ems wide.
+// The library's inset between the plot's edge and the chart's.
+const OUTER_INSET = 4;
+// A label centred on the plot's end reaches half its width past it, beyond the inset, so
+// it may be this many ems wide.
 const POINT_LABEL_EMS =
-	(2 * (POSITION_LABEL_ROOM - TICK_PADDING)) / TICK_FONT_SIZE;
+	(2 * (POSITION_LABEL_ROOM - OUTER_INSET)) / TICK_FONT_SIZE;
 
-// The charting library's own estimate where it cannot measure text, in ems; a browser
-// measures, and its glyphs are no wider.
+// Mirrors @tanstack/charts 1.5.0 guide-layout's estimateCharacterWidth, the library's
+// estimate where it cannot measure text, in ems.
 function emWidth(character: string): number {
 	if (/\s/u.test(character)) return 0.33;
 	if (/[\u0300-\u036f]/u.test(character)) return 0;
