@@ -581,6 +581,14 @@ function ImportSheet({
 		setSending(true);
 		setRefusal(undefined);
 		setNotice(undefined);
+		// The columns already matched again on a newer version answer a stale refusal of
+		// `at`; refused, they would stay blocked though nothing moved since.
+		const refuseStale = () => {
+			const answered = reviewed.current !== at;
+			if (!answered) setRefusal({ stale: true });
+			if (discarded) setNotice(discardedMoved);
+			else if (answered) setNotice(moved);
+		};
 		try {
 			const written = await updateNetworkSeries(
 				project,
@@ -592,8 +600,7 @@ function ImportSheet({
 			// A write that changes nothing skips the If-Match check, so it can answer a
 			// newer version, which the mapping was not reviewed on.
 			if (!written.created && written.version_id !== at) {
-				setRefusal({ stale: true });
-				if (discarded) setNotice(discardedMoved);
+				refuseStale();
 				void invalidatePath(
 					queryClient,
 					getGetNetworkQueryKey(project, network)[0],
@@ -622,13 +629,14 @@ function ImportSheet({
 			onDone();
 		} catch (error) {
 			const refused = refusalOf(error, t`Could not import the series.`);
-			setRefusal(refused);
-			if (discarded)
-				setNotice(
-					refused.stale
-						? discardedMoved
-						: t`The edits were discarded, but the import was not written.`,
-				);
+			if (refused.stale) refuseStale();
+			else {
+				setRefusal(refused);
+				if (discarded)
+					setNotice(
+						t`The edits were discarded, but the import was not written.`,
+					);
+			}
 		} finally {
 			setSending(false);
 		}

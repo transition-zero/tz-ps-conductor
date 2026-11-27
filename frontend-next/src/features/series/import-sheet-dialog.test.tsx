@@ -79,7 +79,9 @@ interface Patch {
 }
 
 // Each series PATCH; the first `answers` are given in turn, then a new version.
-function capturePatches(...answers: ((() => Response) | undefined)[]) {
+function capturePatches(
+	...answers: ((() => Response | Promise<Response>) | undefined)[]
+) {
 	const patches: Patch[] = [];
 	server.use(
 		getUpdateNetworkSeriesMockHandler(async ({ request }) => {
@@ -91,7 +93,7 @@ function capturePatches(...answers: ((() => Response) | undefined)[]) {
 				body: await request.json(),
 			});
 			const answer = answers[patches.length - 1];
-			if (answer !== undefined) throw answer();
+			if (answer !== undefined) throw await answer();
 			return {
 				version_id: `v${7 + patches.length}`,
 				version_number: 3 + patches.length,
@@ -790,6 +792,51 @@ test("Reload after a stale refusal matches the columns again on the new version,
 	expect(patches[1]?.body).toEqual({
 		generators: { p_max_pu: { G3: [0.4, 0.5, 0.6], G1: [0.7, 0.8, 0.9] } },
 	});
+});
+
+test("a stale refusal of an import sent on the version before leaves Import on for the columns matched on the new one", async () => {
+	// Arrange
+	let refuse = () => {};
+	const held = new Promise<void>((resolve) => {
+		refuse = resolve;
+	});
+	const patches = capturePatches(async () => {
+		await held;
+		return problem(
+			412,
+			"/problems/precondition-failed",
+			"The version moved on.",
+		);
+	});
+	const { user, dialog, queryClient } = await choose();
+	await user.click(dialog.getByRole("button", { name: "Import 3 series" }));
+	await waitFor(() => expect(patches).toHaveLength(1));
+	rowsAt("v8", ["G1", "G2x", "G3", "G4"]);
+	networkAt("v8", LABELS, "v8")();
+	await act(() => queryClient.invalidateQueries());
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("combobox", { name: "g2 goes to" }),
+		).toHaveTextContent("Not imported"),
+	);
+
+	// Act
+	refuse();
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The network moved to another version. Check the columns, then import again.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByText("zonal changed since you opened it.")).toBeNull();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Import 2 series" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(2));
+	expect(patches[1]?.ifMatch).toBe('"v8"');
 });
 
 async function guardSaveDraft(...answers: ((() => Response) | undefined)[]) {
