@@ -28,6 +28,14 @@ export function configureGridForTests(): void {
 			? new DOMRect(0, 0, 120, 32)
 			: measure.call(this);
 	};
+	// AG Grid takes a scrollbar probe 0 wide for a grid not laid out yet, and measures
+	// again on every refresh, resolving the probe's whole cascade each time.
+	Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+		configurable: true,
+		get(this: HTMLElement) {
+			return this.classList.contains("ag-scrollbar-probe") ? 15 : 0;
+		},
+	});
 }
 
 export function watchScroll() {
