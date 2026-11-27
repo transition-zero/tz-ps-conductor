@@ -43,6 +43,7 @@ import {
 } from "@/test/import-messages";
 import {
 	act,
+	cleanup,
 	fireEvent,
 	renderWithRouter,
 	screen,
@@ -186,7 +187,11 @@ beforeEach(() => {
 	);
 });
 
-afterEach(() => {
+// jsdom runs animation frames on one interval it starts only once; started under fake
+// timers, it dies with them and no later frame fires, so Base UI menus never open.
+afterEach(async () => {
+	cleanup();
+	if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(20);
 	vi.useRealTimers();
 });
 
@@ -1558,9 +1563,6 @@ test("Open in the tray shows the Imported tile when the import is no longer cach
 	// Assert
 	const tile = within(await importedTile());
 	expect(tile.getByText(`Carrier: ${SKIPPED_ROW.message}`)).toBeVisible();
-	// The tray's popover finishes closing on a timer, and a fake one left pending stops
-	// the next test's menus from opening.
-	await act(() => vi.runOnlyPendingTimersAsync());
 });
 
 test("Choose another file after a retry that reopened with a file starts from the drop zone", async () => {
@@ -1608,9 +1610,6 @@ test("Choose another file after a retry that reopened with a file starts from th
 	expect(
 		await screen.findByRole("dialog", { name: "New network" }),
 	).toHaveTextContent("Drop a network file here");
-	// The tray's popover finishes closing on a timer, and a fake one left pending stops
-	// the next test's menus from opening.
-	await act(() => vi.runOnlyPendingTimersAsync());
 });
 
 async function chooseFiles(dialog: ReturnType<typeof within>, files: File[]) {
