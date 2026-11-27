@@ -22,6 +22,7 @@ msgid ", per {facet}"
 msgstr ", per {facet}"
 
 #: src/features/components/components-page.tsx
+#: src/features/series/series-page.tsx
 #: src/features/series/series-panel.tsx
 msgid ".csv"
 msgstr ".csv"
@@ -627,6 +628,10 @@ msgstr "{cells, plural, one {Copied # cell} other {Copied # cells}}"
 #: src/features/components/set-cells-dialog.tsx
 msgid "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
 msgstr "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
+
+#: src/features/series/series-page-values.tsx
+msgid "{changed, plural, one {Pasted # changed value into the draft.} other {Pasted # changed values into the draft.}}"
+msgstr "{changed, plural, one {Pasted # changed value into the draft.} other {Pasted # changed values into the draft.}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{changed} changed"
@@ -1948,6 +1953,10 @@ msgstr "A straight line between the file's values."
 #: src/features/drafts/store.ts
 msgid "A tab opened before an update holds them."
 msgstr "A tab opened before an update holds them."
+
+#: src/features/series/series-page.tsx
+msgid "a timed table of several columns opens Import a sheet"
+msgstr "a timed table of several columns opens Import a sheet"
 
 #: src/features/expressions/reading.ts
 msgid "A variable."
@@ -3657,6 +3666,12 @@ msgstr "Drop a .csv file here"
 #: src/features/series/load-series-dialog.tsx
 msgid "Drop a .csv file of up to 50 MB here, or"
 msgstr "Drop a .csv file of up to 50 MB here, or"
+
+#. placeholder {0}: typeLabel(type)
+#. placeholder {1}: field.name
+#: src/features/series/series-page.tsx
+msgid "Drop a CSV to import series into {0} · {1}"
+msgstr "Drop a CSV to import series into {0} · {1}"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "Drop a network file here, or <0>browse</0>"
@@ -5712,6 +5727,10 @@ msgstr "On"
 msgid "On the map"
 msgstr "On the map"
 
+#: src/features/series/series-page.tsx
+msgid "one column that fits the axis loads into the filtered component"
+msgstr "one column that fits the axis loads into the filtered component"
+
 #: src/features/history/compare-versions.tsx
 msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
@@ -5763,6 +5782,10 @@ msgstr "Open History"
 #: src/features/map/map-table.tsx
 msgid "Open in Components"
 msgstr "Open in Components"
+
+#: src/features/series/series-panel.tsx
+msgid "Open in editor"
+msgstr "Open in editor"
 
 #: src/features/map/map-menu.tsx
 #: src/features/map/map-table.tsx
@@ -7700,6 +7723,10 @@ msgstr "The options set on the Solve page. Change them there."
 #: src/features/component-panel/names-field.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 msgstr "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
+
+#: src/features/series/series-page-values.tsx
+msgid "The pasted values match the series."
+msgstr "The pasted values match the series."
 
 #: src/features/runs/use-failure-words.ts
 msgid "The run could not be handed to a solver."

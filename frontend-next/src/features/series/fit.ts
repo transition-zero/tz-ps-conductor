@@ -583,11 +583,12 @@ export function byTimestep(
 /**
  * A paste or file's value columns when each fits `axis` as it stands: every timestep
  * takes the table's own value at it, so there is nothing to choose, match or fill.
+ * `time` is the column the fit read as the times.
  */
 export function exactFit(
 	table: CsvTable,
 	axis: TimeAxis,
-): FittedColumn[] | undefined {
+): { time: number; columns: FittedColumn[] } | undefined {
 	const positional = byTimestep(table, axis.labels);
 	const parsed = positional ?? table;
 	const time = positional === undefined ? timedColumn(parsed, axis) : 0;
@@ -619,7 +620,7 @@ export function exactFit(
 			: fit;
 	return columns.length === fit.columns.length &&
 		columns.every((column) => isExactFit(judged, column))
-		? columns
+		? { time, columns }
 		: undefined;
 }
 

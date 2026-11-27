@@ -1,4 +1,4 @@
-import { plural } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
 	ExtendedFloat,
@@ -58,9 +58,21 @@ import {
 	withWrite,
 } from "@/features/series/cell-edits";
 import {
+	byTimestep,
+	exactFit,
+	readAxis,
+	readSeriesTable,
+	type TimeAxis,
+	tableHeaders,
+} from "@/features/series/fit";
+import { splitHeading } from "@/features/series/import-sheet";
+import { isTimedPaste } from "@/features/series/pasted-file";
+import {
 	type BadCell,
 	SeriesProblems,
 } from "@/features/series/series-problems";
+import { i18n } from "@/i18n";
+import { type CsvTable, parseCsv } from "@/lib/csv";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
 import { Button } from "@/ui/button";
@@ -165,6 +177,53 @@ const SeriesPageValuesContext = createContext<Editing | undefined>(undefined);
 
 const TIMESTEP = "timestep";
 
+// A first row naming a time column marks a timed table, though a mistyped first time
+// would hide it from the axis.
+const TIME_HEADING =
+	/^(time ?steps?|timestamps?|times?|date ?times?|dates?|snapshots?)$/i;
+// A heading names the time column where it, or one of its words, is a time heading, as
+// a heading joined from two header rows (`name snapshot`) is.
+// The grid's own Copy heads the times with the translated word, which is taken too.
+const isTimeHeading = (heading: string) =>
+	TIME_HEADING.test(heading.trim()) ||
+	heading.trim().toLowerCase() === t(i18n)`timestep`.toLowerCase() ||
+	heading
+		.trim()
+		.split(/\s+/)
+		.some((word) => TIME_HEADING.test(word));
+// The one column a table's headings name as its times, if exactly one does; else the
+// one blank heading, as a frame's unnamed index or a sheet's empty A1 leaves it.
+const timeHeadingOf = (table: CsvTable, axis?: TimeAxis) => {
+	const headings = tableHeaders(table, axis) ?? [];
+	const named = headings.flatMap((heading, index) =>
+		isTimeHeading(heading) ? [index] : [],
+	);
+	if (named.length > 0) return named.length === 1 ? named[0] : undefined;
+	const blank = headings.flatMap((heading, index) =>
+		heading.trim() === "" ? [index] : [],
+	);
+	return blank.length === 1 ? blank[0] : undefined;
+};
+// A first row naming a time column, read before the stricter header test: a component
+// heading that reads as a number (`123`) must not turn a timed table into cell edits.
+// The first line is read on its own too, so a sheet the CSV reader refuses (an unclosed
+// quote below it) still goes whole to Import a sheet, which says what is wrong with it.
+const headedByTime = (text: string) => {
+	const [first = ""] = text.split(/\r?\n/, 1);
+	const head = parseCsv(first);
+	const cells =
+		"rows" in head
+			? (head.rows[0]?.cells ?? [])
+			: first.split(first.includes("\t") ? "\t" : ",");
+	if (cells.length > 1 && cells.some(isTimeHeading)) return true;
+	const table = readSeriesTable(text);
+	return (
+		"rows" in table &&
+		table.columns > 1 &&
+		(table.rows[0]?.cells ?? []).some(isTimeHeading)
+	);
+};
+
 // A component's column id, apart from the timestep column's whatever its name.
 const columnOf = (key: string) => `c:${key}`;
 const keyOf = (colId: string) =>
@@ -212,6 +271,14 @@ export interface SeriesPageValuesProps {
 	// checked against when it commits. The page's, not this grid's: a change of version
 	// can take the grid away, and its editor commits as it goes.
 	shown: { current: ShownPage };
+	// Every component name of the type, the draft's included: a pasted heading that
+	// could name two of them is left to Import a sheet.
+	names: ReadonlySet<string>;
+	// Set to what takes a pasted table as cell edits, answering whether it did, while
+	// the grid takes edits.
+	pastes?: { current: ((text: string) => boolean) | undefined };
+	// Takes a table with a time column pasted on a grid cell.
+	onTimedPaste?: (text: string) => void;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -231,6 +298,9 @@ export function SeriesPageValues({
 	onReveal,
 	onSetCells,
 	shown,
+	names,
+	pastes,
+	onTimedPaste,
 	ref,
 }: SeriesPageValuesProps) {
 	const { t, i18n } = useLingui();
@@ -759,6 +829,107 @@ export function SeriesPageValues({
 			];
 		});
 
+	// A pasted table with a time column that fits the axis exactly, every column naming
+	// a different component on the page that holds a series, lands as cell edits.
+	const axis = useMemo(() => readAxis(labels), [labels]);
+	const numbered =
+		axis.kind === "labels" &&
+		axis.labels.every(
+			(label) => label.trim() !== "" && Number.isFinite(Number(label)),
+		);
+	const pasteIntoDraft = (into: Editing, text: string): boolean => {
+		const table = readSeriesTable(text, axis);
+		const exact = "rows" in table ? exactFit(table, axis) : undefined;
+		if (exact === undefined || !("rows" in table)) return false;
+		// Rows joined as the headings under a first row that already heads the times are
+		// a heading and a bad data row; the sheet's own dialog shows how it read them.
+		const raw = parseCsv(text);
+		if ("rows" in raw) {
+			const rows = raw.rows.slice(
+				Math.max(
+					raw.rows.findIndex((row) => row.cells.some((cell) => cell.trim())),
+					0,
+				),
+			);
+			const [first, second] = rows;
+			if (
+				rows.length !== table.rows.length &&
+				isTimeHeading(first?.cells[exact.time] ?? "") &&
+				(second?.cells[exact.time] ?? "").trim() !== ""
+			)
+				return false;
+		}
+		// On a numbered axis another column of numbers can pass for the times, so there
+		// the times must be the one column headed as them; elsewhere they are read by
+		// their content.
+		if (
+			numbered &&
+			byTimestep(table, axis.labels) === undefined &&
+			exact.time !== timeHeadingOf(table, axis)
+		)
+			return false;
+		const byName = new Map(
+			columns.map((column) => [column.row.body.name, column]),
+		);
+		// A component may be named `gas [MW]` beside `gas`.
+		const sourceOf = (header: string | undefined) => {
+			if (header === undefined) return undefined;
+			const unitless = splitHeading(header).name;
+			if (names.has(header) && names.has(unitless) && header !== unitless)
+				return undefined;
+			return byName.get(names.has(header) ? header : unitless);
+		};
+		const named = exact.columns.map((column) => ({
+			source: sourceOf(column.header),
+			values: column.values,
+		}));
+		if (
+			named.some(({ source }) => source === undefined || !source.held) ||
+			new Set(named.map(({ source }) => source?.row.key)).size !== named.length
+		)
+			return false;
+		// Only the cells the paste changes in this tab's view are written, so another
+		// tab's edit to a cell this one shows as pasted stays.
+		const typed: Typed = Object.create(null);
+		let changed = 0;
+		for (const { source, values } of named) {
+			if (source === undefined) continue;
+			const cells: Record<string, string> = Object.create(null);
+			values.forEach((value, index) => {
+				const text = String(value);
+				// As the write tells a change: by the text, so 0.1 over a typed 0.10 is one.
+				if (into.textOf(source.row.key, String(index)) === cellText(text))
+					return;
+				cells[String(index)] = text;
+				changed += 1;
+			});
+			if (Object.keys(cells).length > 0) typed[source.row.key] = cells;
+		}
+		const told = () =>
+			toast.add({
+				title:
+					changed === 0
+						? t`The pasted values match the series.`
+						: plural(changed, {
+								one: "Pasted # changed value into the draft.",
+								other: "Pasted # changed values into the draft.",
+							}),
+			});
+		if (changed === 0) told();
+		else
+			void into.write(typed).landed.then((outcome) => {
+				if (outcome === "stored") told();
+			});
+		return true;
+	};
+	useLayoutEffect(() => {
+		if (pastes === undefined || editing === undefined) return;
+		pastes.current = (text) => pasteIntoDraft(editing, text);
+		return () => {
+			pastes.current = undefined;
+		};
+	});
+
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-2">
 			{editing && (firstBad !== undefined || elsewhere > 0) && (
@@ -791,6 +962,14 @@ export function SeriesPageValues({
 					onFocusCellUsed={() => setGoTo(undefined)}
 					{...(editing && {
 						cellRange: true,
+						...(onTimedPaste && {
+							takePaste: (text: string) => {
+								if (!isTimedPaste(text, axis) && !headedByTime(text))
+									return false;
+								onTimedPaste(text);
+								return true;
+							},
+						}),
 						// A column with no static value has nothing to clear to.
 						onCellRangeClear: (range: CellRange) =>
 							void editing.write(

@@ -850,7 +850,13 @@ export function ComponentGrid({
 								<Badge
 									variant="outline"
 									{...(seriesLink && {
-										render: <Link {...seriesLink(field.name)} />,
+										render: (
+											<Link
+												{...seriesLink(field.name)}
+												// A grid header sorts on a click that reaches it.
+												onClick={(event) => event.stopPropagation()}
+											/>
+										),
 									})}
 								>
 									<ChartLineIcon />

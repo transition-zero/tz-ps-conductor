@@ -36,8 +36,9 @@ export function SeriesPageFilters({
 }: SeriesPageFiltersProps) {
 	const { t } = useLingui();
 	const nameId = useId();
-	const [typed, setTyped] = useState(search.name ?? "");
-	const name = search.name ?? "";
+	// A one-component page shows its component here, so its filter is seen and cleared.
+	const name = search.name ?? search.component ?? "";
+	const [typed, setTyped] = useState(name);
 	const sent = useRef(name);
 	const latest = useRef(onChange);
 	latest.current = onChange;
@@ -52,7 +53,7 @@ export function SeriesPageFilters({
 		if (typed === name) return;
 		const timer = setTimeout(() => {
 			sent.current = typed;
-			latest.current({ name: typed || undefined }, true);
+			latest.current({ name: typed || undefined, component: undefined }, true);
 		}, TYPING_MS);
 		return () => clearTimeout(timer);
 	}, [typed, name]);
@@ -176,7 +177,12 @@ export function SeriesPageFilters({
 				onClick={() => {
 					setTyped("");
 					sent.current = "";
-					onChange({ name: undefined, series: undefined, filter: undefined });
+					onChange({
+						name: undefined,
+						component: undefined,
+						series: undefined,
+						filter: undefined,
+					});
 				}}
 			>
 				{t`Clear filters`}

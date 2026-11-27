@@ -54,19 +54,23 @@ import {
 	labelInstant,
 	timestepLabel,
 } from "@/features/networks/time-axis/timesteps";
+import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import {
 	networkOverviewQueryOptions,
 	typeLabel,
 	typeNoun,
 } from "@/features/networks/utils";
 import { shortId } from "@/features/runs/utils";
+import { readAxis } from "@/features/series/fit";
 import { ImportSheetDialog } from "@/features/series/import-sheet-dialog";
+import { isOneColumn, pastedFile } from "@/features/series/pasted-file";
 import {
 	SeriesChart,
 	type SeriesChartSeries,
 } from "@/features/series/series-chart";
 import { SeriesPageDownload } from "@/features/series/series-page-download";
 import { SeriesPageFilters } from "@/features/series/series-page-filters";
+import { SeriesPageLoad } from "@/features/series/series-page-load";
 import {
 	type SeriesPageColumn,
 	SeriesPageValues,
@@ -88,9 +92,16 @@ import {
 	seriesField,
 	takesSeries,
 } from "@/features/series/series-set";
+import { usePastedText } from "@/features/series/use-pasted-text";
 import { useShownSeriesPage } from "@/features/series/use-shown-series-page";
 import { seriesColours } from "@/features/series/utils";
 import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
+import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
+import {
+	WindowDropKind,
+	WindowDropLine,
+	WindowDropTitle,
+} from "@/features/shell/window-drop";
 import { own } from "@/lib/own";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -385,6 +396,12 @@ export function SeriesPage({
 	const [importSteps, setImportSteps] = useState(timesteps);
 	if (atRows.data !== undefined && timesteps !== importSteps)
 		setImportSteps(timesteps);
+	// A file dropped or pasted on the page, which Import a sheet opens with.
+	const [sheet, setSheet] = useState<File>();
+	const openSheet = (file: File) => {
+		setSheet(file);
+		setImporting(true);
+	};
 	const savedNames = useMemo(
 		() => (rows.data?.items ?? []).map((row) => row.name),
 		[rows.data],
@@ -409,9 +426,78 @@ export function SeriesPage({
 		rows.data !== undefined &&
 		index.data !== undefined &&
 		atRows.data !== undefined;
+	// A file on an editable page reaches Import a sheet, which says why one cannot fit.
+	const canImport = !readOnly && field !== undefined && loaded;
+	// What the board takes as cell edits; a table it cannot take, or one pasted while no
+	// board shows, opens Import a sheet.
+	const boardPaste = useRef<((text: string) => boolean) | undefined>(undefined);
+	const takeSeries = (text: string) => {
+		// An open Import keeps its file: a paste is the dialog's or nothing.
+		if (importing) return;
+		if (boardPaste.current?.(text) !== true) openSheet(pastedFile(text));
+	};
+	const root = useRef<HTMLDivElement>(null);
+	usePastedText(root, canImport ? takeSeries : undefined, true);
+	const everyName = useMemo(
+		() => new Set([...savedNames, ...draftRows.map((row) => row.body.name)]),
+		[savedNames, draftRows],
+	);
+	const networkFile = useNetworkFileDrop();
+	// The one component the filters leave, which a dropped column loads into.
+	const one = matched.length === 1 ? matched[0] : undefined;
+	const [loading, setLoading] = useState<File>();
+	const closeLoad = useCallback(() => setLoading(undefined), []);
+	const refuseLoad = useCallback((file: File) => {
+		setLoading(undefined);
+		setSheet(file);
+		setImporting(true);
+	}, []);
+	const axis = useMemo(() => readAxis(timesteps), [timesteps]);
+	useWindowDropHandler(
+		canImport
+			? {
+					label: (
+						<>
+							<WindowDropTitle>
+								{t`Drop a CSV to import series into ${typeLabel(type)} · ${field.name}`}
+							</WindowDropTitle>
+							<WindowDropLine>
+								<WindowDropKind>{t`.csv`}</WindowDropKind>
+								{t`a timed table of several columns opens Import a sheet`}
+							</WindowDropLine>
+							<WindowDropLine>
+								<WindowDropKind>{t`.csv`}</WindowDropKind>
+								{t`one column that fits the axis loads into the filtered component`}
+							</WindowDropLine>
+						</>
+					),
+					accept: [".csv"],
+					onDrop: (drop) => {
+						const [only] = drop.files;
+						if (
+							only === undefined ||
+							drop.files.length !== 1 ||
+							drop.entries.some((entry) => entry.isDirectory)
+						) {
+							networkFile.drop(drop);
+							return;
+						}
+						if (one === undefined) {
+							openSheet(only);
+							return;
+						}
+						void only.text().then((text) => {
+							if (isOneColumn(text, axis)) setLoading(only);
+							else openSheet(only);
+						});
+					},
+				}
+			: undefined,
+	);
 
 	return (
 		<div
+			ref={root}
 			style={
 				{
 					"--series-page-height": "calc(100svh - var(--shell-height))",
@@ -487,9 +573,29 @@ export function SeriesPage({
 								current={network.data?.version_id ?? undefined}
 								version={rows.data.version_id}
 								timesteps={importSteps}
+								file={sheet}
 								open={importing}
-								onOpenChange={setImporting}
+								onOpenChange={(next) => {
+									setImporting(next);
+									if (!next) setSheet(undefined);
+								}}
 							/>
+							{canImport && one !== undefined && loading !== undefined && (
+								<SeriesPageLoad
+									key={one.key}
+									project={project}
+									network={name}
+									version={rows.data.version_id}
+									type={type}
+									field={field}
+									row={one}
+									savedSteps={stepsOf(inputSeries, field.name, one.key)}
+									timesteps={timesteps}
+									file={loading}
+									onRefuse={refuseLoad}
+									onClose={closeLoad}
+								/>
+							)}
 						</>
 					)}
 				{field !== undefined && rows.data !== undefined && (
@@ -576,6 +682,9 @@ export function SeriesPage({
 					onSetCells={(cells, set) =>
 						setSetting({ cells, set, version: rows.data.version_id })
 					}
+					names={everyName}
+					pastes={boardPaste}
+					{...(canImport && { onTimedPaste: takeSeries })}
 				/>
 			)}
 			{/* Above the board, which a change of the page's rows remounts or takes away,
@@ -804,6 +913,9 @@ function SeriesPageBoard({
 	onTimeWindow,
 	onSetCells,
 	shown,
+	names,
+	pastes,
+	onTimedPaste,
 }: {
 	project: string;
 	name: string;
@@ -824,6 +936,9 @@ function SeriesPageBoard({
 	onTimeWindow: (window: ChartWindow | null) => void;
 	onSetCells: (cells: number, set: (text: string) => void) => void;
 	shown: { current: ShownPage };
+	names: ReadonlySet<string>;
+	pastes: { current: ((text: string) => boolean) | undefined };
+	onTimedPaste?: (text: string) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const output = field.is_output;
@@ -1084,6 +1199,9 @@ function SeriesPageBoard({
 						onReveal={() => store.getState().zoom(null)}
 						onSetCells={onSetCells}
 						shown={shown}
+						names={names}
+						pastes={pastes}
+						{...(onTimedPaste && { onTimedPaste })}
 					/>
 				</Card>
 			</div>
