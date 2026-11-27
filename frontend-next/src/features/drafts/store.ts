@@ -61,6 +61,11 @@ type Change = (
 
 export type WriteOutcome = "stored" | "refused" | "changed";
 
+// Why a write to series applied nothing: the draft's series rest on another version or
+// axis, a component it was bound to is gone, or the series it would write were changed
+// in a way its `refuse` turns down.
+export type SeriesRefusal = "version" | "axis" | "gone" | "series";
+
 // A record as stored under a draft's key. `present` tells a record with no stamp, which
 // `frontend/`'s migration writes, from no record at all.
 interface Stored {
@@ -1218,13 +1223,14 @@ export const createIdOf = (
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
  * each draft the edit is replayed over. `baseVersion` is the version the edit was made
  * on. Its first run binds it to the series' axis, and to the create of the component,
- * by id, where the draft creates it, or to `createId`, the create the edit began on.
+ * by id, where the draft creates it, or to `createId`, the create the edit began on;
+ * a `createId` of null binds it to a component the draft did not create.
  * A `conditional` edit is queued though it changes nothing in the draft this tab
  * holds, as it may change the stored one. A run over series resting on another
  * version or axis, over a draft that no longer holds that create, or over one that
  * deletes the component, applies nothing and settles as "changed", since a timestep's
  * index means nothing on another axis. Cells or values the edit writes take the place
- * of a removal there.
+ * of a removal there. A "changed" settles with its `SeriesRefusal` where a run refused.
  */
 export function updateSeries(
 	project: string,
@@ -1232,12 +1238,54 @@ export function updateSeries(
 	baseVersion: string,
 	address: SeriesAddress,
 	edit: (series: SeriesDraft, at: SeriesAddress) => SeriesDraft,
-	settle?: (outcome: WriteOutcome) => void,
+	settle?: (outcome: WriteOutcome, reason?: SeriesRefusal) => void,
 	{
 		createId,
 		conditional = false,
 		reports = false,
-	}: { createId?: string; conditional?: boolean; reports?: boolean } = {},
+	}: {
+		createId?: string | null;
+		conditional?: boolean;
+		reports?: boolean;
+	} = {},
+): number | undefined {
+	return updateSeriesAt(
+		project,
+		network,
+		baseVersion,
+		[address],
+		(series, [at = address]) => edit(series, at),
+		settle,
+		{ createIds: [createId], conditional, reports },
+	);
+}
+
+/**
+ * As `updateSeries`, for the series at every one of `addresses` in one change, which
+ * one Undo takes back. `edit` is given each address as it stands in the draft, in the
+ * order given: each is bound to its own create, or to its entry of `createIds`, and a
+ * run over a draft that no longer holds any one of them, or that deletes any one of
+ * their components, applies nothing at all. So does a run where `refuse` holds of the
+ * series as they stand, before the edit.
+ */
+export function updateSeriesAt(
+	project: string,
+	network: string,
+	baseVersion: string,
+	addresses: readonly SeriesAddress[],
+	edit: (series: SeriesDraft, ats: readonly SeriesAddress[]) => SeriesDraft,
+	settle?: (outcome: WriteOutcome, reason?: SeriesRefusal) => void,
+	{
+		createIds,
+		conditional = false,
+		reports = false,
+		refuse,
+	}: {
+		createIds?: readonly (string | null | undefined)[];
+		conditional?: boolean;
+		reports?: boolean;
+		refuse?: (series: SeriesDraft, ats: readonly SeriesAddress[]) => boolean;
+	} = {},
 ): number | undefined {
 	const key = draftKey(project, network);
 	const partOf = (record: DraftRecord | undefined): SeriesDraft =>
@@ -1245,62 +1293,114 @@ export function updateSeries(
 			baseVersion: record?.baseVersion ?? baseVersion,
 			changes: {},
 		};
-	const held = loaded.get(key);
-	if (held !== undefined) {
-		const prev = partOf(held.record);
-		if (prev.baseVersion !== baseVersion) {
-			settle?.("changed");
-			return undefined;
-		}
-		if (!conditional && edit(prev, address) === prev) {
-			if (logs.get(key)?.some((operation) => !operation.writing))
-				void write(key);
-			settle?.("stored");
-			return undefined;
-		}
-	}
-	let bound: { axis?: AxisFingerprint; createId?: string } | undefined;
-	let conflicted = false;
-	const targetIn = (record: DraftRecord | undefined) => {
-		if (bound?.createId === undefined) return address;
-		const id = bound.createId;
+	const targetIn = (
+		record: DraftRecord | undefined,
+		address: SeriesAddress,
+		id: string | null | undefined,
+	) => {
+		if (id === undefined) return address;
+		if (id === null)
+			return createAt(record, address.type, address.component) === undefined
+				? address
+				: undefined;
 		const entry = componentPart(record)?.entries.find(
 			(each) =>
 				each.op === "create" && each.type === address.type && each.id === id,
 		);
 		return entry && { ...address, component: entry.name };
 	};
+	const idsIn = (record: DraftRecord | undefined) =>
+		addresses.map((address, index) => {
+			const id = createIds?.[index];
+			return id !== undefined
+				? id
+				: createAt(record, address.type, address.component)?.id;
+		});
+	// Every address as it stands in `record`, or undefined when any one's create is gone
+	// or its component deleted.
+	const resolveIn = (
+		record: DraftRecord | undefined,
+		ids: readonly (string | null | undefined)[],
+	): SeriesAddress[] | undefined => {
+		const components = componentPart(record);
+		const ats = addresses.map((address, index) =>
+			targetIn(record, address, ids[index]),
+		);
+		return ats.every(
+			(at) =>
+				at !== undefined &&
+				(components === undefined ||
+					deletedBy(components, { type: at.type, name: at.component }) ===
+						undefined),
+		)
+			? (ats as SeriesAddress[])
+			: undefined;
+	};
+	const held = loaded.get(key);
+	const early = held === undefined ? undefined : idsIn(held.record);
+	if (held !== undefined && early !== undefined) {
+		const prev = partOf(held.record);
+		const ats = resolveIn(held.record, early);
+		const why =
+			prev.baseVersion !== baseVersion
+				? "version"
+				: ats === undefined
+					? "gone"
+					: refuse?.(prev, ats)
+						? "series"
+						: undefined;
+		if (why !== undefined || ats === undefined) {
+			settle?.("changed", why);
+			return undefined;
+		}
+		if (!conditional && edit(prev, ats) === prev) {
+			if (logs.get(key)?.some((operation) => !operation.writing))
+				void write(key);
+			settle?.("stored");
+			return undefined;
+		}
+	}
+	let bound:
+		| {
+				axis?: AxisFingerprint;
+				createIds: readonly (string | null | undefined)[];
+		  }
+		| undefined;
+	// Why the last run applied nothing, read as it settles.
+	let refusal: SeriesRefusal | undefined;
 	return change(
 		key,
 		(current) => {
 			const part = partOf(current);
-			bound ??= {
-				axis: part.baseAxis,
-				createId:
-					createId ?? createAt(current, address.type, address.component)?.id,
-			};
-			const target =
-				part.baseVersion === baseVersion && axesAgree(part.baseAxis, bound.axis)
-					? targetIn(current)
-					: undefined;
-			const components = componentPart(current);
-			const at =
-				target !== undefined &&
-				(components === undefined ||
-					deletedBy(components, {
-						type: target.type,
-						name: target.component,
-					}) === undefined)
-					? target
-					: undefined;
-			conflicted = at === undefined;
-			if (at === undefined) return current;
-			const edited = writtenOverRemoval(edit(part, at), at);
+			bound ??= { axis: part.baseAxis, createIds: early ?? idsIn(current) };
+			const resolved = resolveIn(current, bound.createIds);
+			refusal =
+				part.baseVersion !== baseVersion
+					? "version"
+					: !axesAgree(part.baseAxis, bound.axis)
+						? "axis"
+						: resolved === undefined
+							? "gone"
+							: refuse?.(part, resolved)
+								? "series"
+								: undefined;
+			if (refusal !== undefined || resolved === undefined) return current;
+			const edited = resolved.reduce(
+				(each, at) => writtenOverRemoval(each, at),
+				edit(part, resolved),
+			);
 			return edited === part
 				? current
 				: recordOf(componentPart(current), edited, constraintPart(current));
 		},
-		{ settle, reports, conflicted: () => conflicted },
+		{
+			settle:
+				settle &&
+				((outcome) =>
+					settle(outcome, outcome === "changed" ? refusal : undefined)),
+			reports,
+			conflicted: () => refusal !== undefined,
+		},
 	);
 }
 

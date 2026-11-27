@@ -20,11 +20,7 @@ import {
 	type ChartWindow,
 	createChartStore,
 } from "@/components/chart";
-import {
-	DataGrid,
-	type DataGridColumn,
-	type DataGridHandle,
-} from "@/components/data-grid";
+import type { DataGridHandle } from "@/components/data-grid";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	componentRowsQueryOptions,
@@ -72,6 +68,10 @@ import {
 } from "@/features/series/series-chart";
 import { SeriesPageDownload } from "@/features/series/series-page-download";
 import { SeriesPageFilters } from "@/features/series/series-page-filters";
+import {
+	type SeriesPageColumn,
+	SeriesPageValues,
+} from "@/features/series/series-page-values";
 import { SeriesPanelFailed } from "@/features/series/series-panel";
 import { seriesSetQueryOptions } from "@/features/series/series-read";
 import {
@@ -90,7 +90,6 @@ import {
 } from "@/features/series/series-set";
 import { useShownSeriesPage } from "@/features/series/use-shown-series-page";
 import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
-import { shownNumber } from "@/lib/format-number";
 import { own } from "@/lib/own";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -116,24 +115,9 @@ export interface SeriesPageProps {
 	onSearch: (search: SeriesSetSearch, replace?: boolean) => void;
 }
 
-interface ValueRow {
-	id: string;
-	index: number;
-	label: string;
-	values: Record<string, ExtendedFloat | undefined>;
-}
-
 // One component of the page: what it shows at every timestep, and whether a series is
 // behind it or its static value.
-interface Column {
-	row: DraftRow;
-	colour: string;
-	held: boolean;
-	saved: readonly ExtendedFloat[] | undefined;
-	shown: readonly (ExtendedFloat | undefined)[];
-	// The static value; undefined where the attribute is unset.
-	fallback: ExtendedFloat | undefined;
-}
+type Column = SeriesPageColumn;
 
 // The grid sits beside the chart while it is narrow enough: one component on board One,
 // four on board Output; eight stack under the chart on board Page.
@@ -147,8 +131,6 @@ const APP_LABEL = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/;
 
 const asNumber = (value: ExtendedFloat | undefined) =>
 	value === undefined ? Number.NaN : Number(value);
-
-const rowIdOf = (row: ValueRow) => row.id;
 
 /** Every series of one attribute across a type, 8 components a page. */
 export function SeriesPage({
@@ -485,6 +467,7 @@ export function SeriesPage({
 					timesteps={timesteps}
 					saved={output ? outputSeries : savedSeries}
 					part={readOnly ? undefined : part}
+					editable={!readOnly}
 					noun={noun}
 				/>
 			)}
@@ -690,6 +673,7 @@ function SeriesPageBoard({
 	timesteps,
 	saved: savedHeld,
 	part,
+	editable,
 	noun,
 }: {
 	project: string;
@@ -702,6 +686,7 @@ function SeriesPageBoard({
 	// The series the version holds: only these are read.
 	saved: TypeSeries;
 	part: SeriesDraft | undefined;
+	editable: boolean;
 	noun: string;
 }) {
 	const { t, i18n } = useLingui();
@@ -754,7 +739,12 @@ function SeriesPageBoard({
 				colour: colours[at] ?? "var(--brand)",
 				held: under !== undefined || cells !== undefined,
 				saved,
+				cells,
+				replacement: values,
 				fallback,
+				staticValue: output
+					? undefined
+					: fallbackOf(field, row.body[field.name]),
 				shown:
 					under === undefined && cells === undefined
 						? editedSeries(undefined, labels.length, fallback, {})
@@ -808,81 +798,12 @@ function SeriesPageBoard({
 	const end = timeWindow
 		? timeWindow.offset + timeWindow.length
 		: labels.length;
-	const valueRows = useMemo(
-		() =>
-			labels.slice(start, end).map((label, offset): ValueRow => {
-				const index = start + offset;
-				// A component may be named `__proto__`.
-				const values: Record<string, ExtendedFloat | undefined> =
-					Object.create(null);
-				for (const column of columns)
-					values[column.row.key] = column.shown[index];
-				return { id: String(index), index, label, values };
-			}),
-		[labels, start, end, columns],
-	);
 	useEffect(() => {
 		if (hovered === null || hovered.from < start || hovered.from >= end) return;
 		// The bucket's last hour first, so the bucket shows from its first hour down.
 		grid.current?.scrollToRow(String(Math.min(hovered.to, end) - 1));
 		grid.current?.scrollToRow(String(hovered.from));
 	}, [hovered, start, end]);
-	const rowClasses = useMemo(
-		() => ({
-			"bg-brand-soft!": (row: ValueRow) =>
-				hovered !== null && row.index >= hovered.from && row.index < hovered.to,
-		}),
-		[hovered],
-	);
-	const gridColumns = useMemo(
-		(): DataGridColumn<ValueRow>[] => [
-			{
-				colId: "timestep",
-				headerName: t`timestep`,
-				valueGetter: ({ data }) =>
-					data === undefined ? undefined : timestepLabel(data.label),
-				cellClass: "text-foreground-secondary",
-				pinned: "left",
-				width: 150,
-				sortable: false,
-				filter: false,
-			},
-			...columns.map(
-				({ row, colour, held: isHeld }): DataGridColumn<ValueRow> => ({
-					colId: row.key,
-					headerName: row.body.name,
-					...(isHeld && {
-						headerStart: (
-							<span
-								aria-hidden="true"
-								data-slot="series-key"
-								style={{ background: colour }}
-								className="size-2.25 shrink-0 rounded-xs"
-							/>
-						),
-					}),
-					valueGetter: ({ data }) => data?.values[row.key],
-					valueFormatter: ({ value }) =>
-						typeof value === "number"
-							? shownNumber(i18n, value)
-							: typeof value === "string"
-								? value
-								: "",
-					cellClass: isHeld
-						? output
-							? "text-foreground-secondary"
-							: undefined
-						: "text-foreground-faint",
-					numeric: true,
-					sortable: false,
-					filter: false,
-					flex: 1,
-					minWidth: 110,
-				}),
-			),
-		],
-		[columns, output, t, i18n],
-	);
 
 	const one = rows.length === 1 ? rows[0] : undefined;
 	const beside = rows.length <= BESIDE;
@@ -986,18 +907,23 @@ function SeriesPageBoard({
 							{extent}
 						</div>
 					)}
-					<div className="flex min-h-0 flex-1 flex-col">
-						<DataGrid<ValueRow>
-							ref={grid}
-							aria-label={t`Values`}
-							look="sheet"
-							compact={beside}
-							columns={gridColumns}
-							rows={valueRows}
-							rowId={rowIdOf}
-							rowClasses={rowClasses}
-						/>
-					</div>
+					<SeriesPageValues
+						ref={grid}
+						project={project}
+						network={name}
+						type={type}
+						field={field}
+						labels={labels}
+						start={start}
+						end={end}
+						columns={columns}
+						version={version}
+						part={part}
+						editable={editable}
+						hovered={hovered}
+						compact={beside}
+						onReveal={() => store.getState().zoom(null)}
+					/>
 				</Card>
 			</div>
 		</ChartStoreContext>

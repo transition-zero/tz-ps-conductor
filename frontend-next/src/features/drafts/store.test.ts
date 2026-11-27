@@ -32,6 +32,7 @@ import {
 	updateConstraints,
 	updateDraft,
 	updateSeries,
+	updateSeriesAt,
 	writeDraft,
 } from "@/features/drafts/store";
 import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
@@ -2349,4 +2350,234 @@ test("a move whose replay empties the draft settles a skipped series edit as a c
 	// Assert
 	expect(moved).toBe("none");
 	expect(outcomes).toEqual(["refused", "changed"]);
+});
+
+// Writes `cells` into each address, merging with what the series holds.
+const cellsAt =
+	(cells: Record<string, string>) =>
+	(part: SeriesDraft, ats: readonly SeriesAddress[]): SeriesDraft => {
+		const changes = structuredClone(part.changes);
+		for (const { type, attribute, component } of ats) {
+			const attributes = changes[type] ?? {};
+			changes[type] = attributes;
+			const components = attributes[attribute] ?? {};
+			attributes[attribute] = components;
+			components[component] = { ...components[component], ...cells };
+		}
+		return { ...part, changes };
+	};
+
+async function replayedOverAt(
+	theirs: object,
+	addresses: readonly SeriesAddress[],
+) {
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_SOLAR],
+		series: {},
+		stamp: "this tab",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		series: {},
+		...theirs,
+		stamp: "another tab",
+	});
+	const outcomes: string[] = [];
+	updateSeriesAt(
+		"p",
+		"n",
+		"v7",
+		addresses,
+		cellsAt({ "0": "0.5" }),
+		(outcome) => outcomes.push(outcome),
+	);
+	await draftsSettled();
+	return {
+		stored: storedInIndexedDb("conductor", DRAFT_STORE, "p/n"),
+		outcomes,
+	};
+}
+
+test("a write to two series replayed over a rename of one's created component lands each under its name, whichever comes first", async () => {
+	for (const addresses of [
+		[P_MAX_PU_OF_G1, P_MAX_PU_OF_NEW_SOLAR],
+		[P_MAX_PU_OF_NEW_SOLAR, P_MAX_PU_OF_G1],
+	]) {
+		// Act
+		const { stored, outcomes } = await replayedOverAt(
+			{ entries: [{ ...NEW_SOLAR, name: "Solar 2" }] },
+			addresses,
+		);
+
+		// Assert
+		expect(stored).toMatchObject({
+			series: {
+				generators: {
+					p_max_pu: { g1: { "0": "0.5" }, "Solar 2": { "0": "0.5" } },
+				},
+			},
+		});
+		expect(outcomes).toEqual(["stored"]);
+		forgetLoadedDrafts();
+	}
+});
+
+test("a write to two series replayed over the delete of one's created component writes neither", async () => {
+	// Act
+	const { stored, outcomes } = await replayedOverAt(
+		{ entries: edited.entries },
+		[P_MAX_PU_OF_G1, P_MAX_PU_OF_NEW_SOLAR],
+	);
+
+	// Assert
+	expect(stored).toMatchObject({ entries: edited.entries, series: {} });
+	expect(outcomes).toEqual(["changed"]);
+});
+
+const withoutCell =
+	(index: string) =>
+	(part: SeriesDraft, ats: readonly SeriesAddress[]): SeriesDraft => {
+		if (
+			ats.every(
+				({ type, attribute, component }) =>
+					part.changes[type]?.[attribute]?.[component]?.[index] === undefined,
+			)
+		)
+			return part;
+		const changes = structuredClone(part.changes);
+		for (const { type, attribute, component } of ats)
+			delete changes[type]?.[attribute]?.[component]?.[index];
+		return { ...part, changes };
+	};
+
+test("a write bound to a create finds its series under the create's new name, before deciding it changes nothing", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [{ ...NEW_SOLAR, name: "Solar 2" }],
+		series: {
+			generators: { p_max_pu: { "Solar 2": { "0": "0.5", "1": "0.6" } } },
+		},
+	});
+	await loadDraft("p", "n");
+	const outcomes: string[] = [];
+
+	// Act
+	updateSeriesAt(
+		"p",
+		"n",
+		"v7",
+		[P_MAX_PU_OF_NEW_SOLAR],
+		withoutCell("0"),
+		(outcome) => outcomes.push(outcome),
+		{ createIds: ["solar-1"] },
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(
+		(storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as { series: unknown })
+			.series,
+	).toEqual({ generators: { p_max_pu: { "Solar 2": { "1": "0.6" } } } });
+	expect(outcomes).toEqual(["stored"]);
+});
+
+test("a write bound to a create the draft no longer holds settles as changed", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_SOLAR],
+		series: {},
+	});
+	await loadDraft("p", "n");
+	const outcomes: string[] = [];
+
+	// Act
+	updateSeriesAt(
+		"p",
+		"n",
+		"v7",
+		[P_MAX_PU_OF_NEW_SOLAR],
+		withoutCell("0"),
+		(outcome) => outcomes.push(outcome),
+		{ createIds: ["gone"] },
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(outcomes).toEqual(["changed"]);
+});
+
+test.each([
+	["version", { baseVersion: "v6", entries: [NEW_SOLAR] }],
+	["gone", { entries: [] }],
+])("a refused write to series says why: %s", async (reason, theirs) => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_SOLAR],
+		series: {},
+		stamp: "this tab",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		series: {},
+		...theirs,
+		stamp: "another tab",
+	});
+	const reasons: unknown[] = [];
+
+	// Act
+	updateSeriesAt(
+		"p",
+		"n",
+		"v7",
+		[P_MAX_PU_OF_NEW_SOLAR],
+		cellsAt({ "0": "0.5" }),
+		(outcome, why) => reasons.push([outcome, why]),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(reasons).toEqual([["changed", reason]]);
+});
+
+test("a write bound to no create refuses a draft that has since made one under its name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		stamp: "this tab",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_SOLAR],
+		series: {},
+		stamp: "another tab",
+	});
+	const reasons: unknown[] = [];
+
+	// Act
+	updateSeriesAt(
+		"p",
+		"n",
+		"v7",
+		[P_MAX_PU_OF_NEW_SOLAR],
+		cellsAt({ "0": "0.5" }),
+		(outcome, why) => reasons.push([outcome, why]),
+		{ createIds: [null] },
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(reasons).toEqual([["changed", "gone"]]);
+	expect(
+		(storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as { series: unknown })
+			.series,
+	).toEqual({});
 });

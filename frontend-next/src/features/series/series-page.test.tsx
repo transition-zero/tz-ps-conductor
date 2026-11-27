@@ -151,11 +151,17 @@ const values = () => screen.getByRole("grid", { name: "Values" });
 
 const headers = () =>
 	[...values().querySelectorAll(".ag-header-cell")].map((cell) =>
-		cell.textContent?.trim(),
+		(
+			cell.querySelector(".column-header-name") ??
+			cell.querySelector(".ag-header-cell-text")
+		)?.textContent?.trim(),
 	);
 
+// A component's column; the pinned timestep column is `timestep`.
 const cell = (row: string, column: string) =>
-	within(values()).getByTestId(gridTestId.cell(row, column));
+	within(values()).getByTestId(
+		gridTestId.cell(row, column === "timestep" ? column : `c:${column}`),
+	);
 
 const searchOf = (router: { history: { location: { search: string } } }) =>
 	new URLSearchParams(router.history.location.search);
@@ -451,7 +457,7 @@ test("the time window sets the grid's rows to the window", async () => {
 	// Assert
 	await waitFor(() =>
 		expect(
-			within(values()).queryByTestId(gridTestId.cell("0", "G02")),
+			within(values()).queryByTestId(gridTestId.cell("0", "c:G02")),
 		).toBeNull(),
 	);
 	expect(cell("24", "timestep")).toHaveTextContent("2019-01-08 00:00");
@@ -955,7 +961,7 @@ test("over a year, moving the strip sets the grid's rows and the readout highlig
 	);
 	await waitFor(() =>
 		expect(
-			within(values()).queryByTestId(gridTestId.cell("335", "G02")),
+			within(values()).queryByTestId(gridTestId.cell("335", "c:G02")),
 		).toBeNull(),
 	);
 	expect(cell("336", "timestep")).toHaveTextContent("2019-01-15 00:00");
