@@ -1642,7 +1642,7 @@ export const keptAs = (field: string, value: unknown): KeptEdit<DraftRow> => ({
 	landed: (row) => sameValue(row.body[field] ?? null, value),
 });
 
-// An empty cell of a field that takes a series, with a static value to start it from.
+/** Whether the cell is an empty one of a field that takes a series, with a static value to start it from. */
 export function canStartSeries(field: FieldDescription, row: DraftRow) {
 	return (
 		field.series_support !== "none" &&

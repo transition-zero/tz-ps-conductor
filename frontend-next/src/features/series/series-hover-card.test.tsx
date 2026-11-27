@@ -21,6 +21,7 @@ import {
 } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import {
+	abortIndexedDbCommits,
 	holdIndexedDbWrites,
 	refuseIndexedDbWrites,
 	releaseIndexedDbWrites,
@@ -1335,4 +1336,102 @@ test("leaving the chip cancels a keyboard preview that was still pending", async
 
 	// Assert
 	await waitFor(() => expect(screen.queryByText("Click to open")).toBeNull());
+});
+
+async function typeInto(
+	user: ReturnType<typeof userEvent.setup>,
+	row: string,
+	text: string,
+) {
+	await user.click(cell(row, "p_nom"));
+	await user.keyboard("{Enter}");
+	const input = await screen.findByRole("textbox", { name: /^P nom of / });
+	await user.clear(input);
+	await user.type(input, `${text}{Enter}`);
+}
+
+test("an edit made while an Add series write was pending keeps its Undo step when that write is refused", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await typeInto(user, "Z1 gas", "5");
+	await act(() => draftsSettled());
+	const heal = abortIndexedDbCommits();
+	const release = holdIndexedDbWrites();
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+	await typeInto(user, "Z2 wind", "7");
+
+	// Act
+	release();
+	await act(() => draftsSettled());
+	heal();
+	act(() => {
+		updateSeries(
+			"gb",
+			"zonal",
+			"v7",
+			{ type: "generators", attribute: "p_max_pu", component: "Z2 wind" },
+			(part) => part,
+		);
+	});
+	await act(() => draftsSettled());
+	await pass(500);
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await act(() => draftsSettled());
+	expect(cell("Z2 wind", "p_nom")).toHaveTextContent("900");
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("5");
+	expect(
+		(storedInIndexedDb("conductor", DRAFT_STORE, KEY) as { values?: unknown })
+			.values,
+	).toBeUndefined();
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
+});
+
+test("an Add series on a draft made on another time axis takes nothing and says so", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+		seriesBaseVersion: "v7",
+		seriesBaseAxis: {
+			count: 3,
+			first: "2018-01-07 00:00",
+			last: "2018-01-07 02:00",
+			digest: "other",
+		},
+	});
+	await open();
+
+	// Act
+	await user.click(
+		within(cell("Z1 gas")).getByRole("button", {
+			name: "Add series for p_max_pu of Z1 gas",
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByText("The series was not added")).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
+	await act(() => draftsSettled());
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, KEY) as {
+		values?: unknown;
+	};
+	expect(stored.values).toBeUndefined();
 });

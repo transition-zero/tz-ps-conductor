@@ -997,36 +997,35 @@ export function ComponentsPageCard({
 			{ type, attribute: target.field.name, component: latest.key },
 			axis,
 			value,
-			(outcome) => {
-				if (outcome === "stored") {
-					reveal();
-					return;
-				}
-				// A taken-back edit settles "changed" too, so the toast follows the cause.
+			(outcome, skipped) => {
 				const record = readDraftRecord(project, name);
-				const resting = seriesPart(record)?.baseVersion ?? record?.baseVersion;
-				if (
-					outcome === "changed" &&
-					resting !== undefined &&
-					resting !== current.version
-				)
-					toast.add({
-						title: t`The series was not added`,
-						description: t`The draft rests on another version. Save or discard it first.`,
-						type: "warning",
-					});
-				// What the draft holds without the refused edit.
 				const at = {
 					type,
 					attribute: target.field.name,
 					component: latest.key,
 				};
-				if (
-					(seriesAt(record?.values, at) !== undefined ||
-						seriesAt(record?.series, at) !== undefined) &&
-					opensSeries(latest, target.field)
-				)
+				// What the draft holds, the refused edit left out.
+				const held =
+					seriesAt(record?.values, at) !== undefined ||
+					seriesAt(record?.series, at) !== undefined;
+				if (outcome === "stored" && held) {
 					reveal();
+					return;
+				}
+				// A taken-back edit settles "changed" too, so the toast follows the cause.
+				const resting = seriesPart(record)?.baseVersion ?? record?.baseVersion;
+				if (
+					skipped ||
+					(outcome === "changed" &&
+						resting !== undefined &&
+						resting !== current.version)
+				)
+					toast.add({
+						title: t`The series was not added`,
+						description: t`The draft rests on another version or time axis. Save or discard it first.`,
+						type: "warning",
+					});
+				if (held && opensSeries(latest, target.field)) reveal();
 			},
 		);
 	};

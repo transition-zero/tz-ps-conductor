@@ -9,6 +9,7 @@ import {
 import {
 	draftKey,
 	draftRevision,
+	draftsSettled,
 	dropPendingEdit,
 	readDraftRecord,
 	subscribeDrafts,
@@ -51,13 +52,20 @@ export const useDraftUndo = create<{
 		keepEmptied?: boolean,
 	) => number | undefined;
 	// Takes `operation`, an edit whose write was refused, out of the draft's queue and out
-	// of its Undo history together with the steps after it. The redraw that follows
-	// would drop every step, so the ones before it are recorded again under the new
-	// revision.
+	// of its Undo history. Steps made after it stay, each snapshot taken by `without`,
+	// which is given it and the draft before the refused edit and takes the refused
+	// edit out of it; with none the history is cleared rather than left to restore a
+	// draft that holds the refused edit. The redraws that follow would drop every step,
+	// so they are recorded again under the revision then current, unless the draft
+	// changed another way meanwhile.
 	dropStep: (
 		project: string,
 		network: string,
 		operation: number | undefined,
+		without?: (
+			later: DraftRecord | undefined,
+			before: DraftRecord | undefined,
+		) => DraftRecord | undefined,
 	) => void;
 	undo: (project: string, network: string) => void;
 	// Undoes `step` only while it is still the last one.
@@ -126,18 +134,35 @@ export const useDraftUndo = create<{
 			);
 			return kept.length > 0 ? step : undefined;
 		},
-		dropStep: (project, network, operation) => {
+		dropStep: (project, network, operation, without) => {
 			const held = get().histories[draftKey(project, network)];
 			const at = held?.past.findIndex((each) => each.edit === operation) ?? -1;
 			if (!dropPendingEdit(project, network, operation) || held === undefined)
 				return;
-			record(
-				project,
-				network,
-				at < 0 ? held.past : held.past.slice(0, at),
-				++steps,
-				true,
-			);
+			const before = held.past[at]?.record;
+			const after = held.past.slice(at + 1);
+			const past =
+				at < 0
+					? held.past
+					: after.length > 0 && without === undefined
+						? []
+						: [
+								...held.past.slice(0, at),
+								...after.map((each) => ({
+									...each,
+									record: without?.(each.record, before),
+								})),
+							];
+			const parts = () => {
+				const now = readDraftRecord(project, network);
+				return [componentPart(now), seriesPart(now), constraintPart(now)];
+			};
+			const settled = parts();
+			record(project, network, past, ++steps, true);
+			void draftsSettled().then(() => {
+				if (parts().every((part, index) => part === settled[index]))
+					record(project, network, past, ++steps, true);
+			});
 		},
 		undo: (project, network) => {
 			const past = pastAt(

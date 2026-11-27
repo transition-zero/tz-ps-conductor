@@ -6471,8 +6471,8 @@ msgid "The draft moved to another version while the delete was read. Delete agai
 msgstr "The draft moved to another version while the delete was read. Delete again."
 
 #: src/features/components/components-page.tsx
-msgid "The draft rests on another version. Save or discard it first."
-msgstr "The draft rests on another version. Save or discard it first."
+msgid "The draft rests on another version or time axis. Save or discard it first."
+msgstr "The draft rests on another version or time axis. Save or discard it first."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The draft was not cleared."
