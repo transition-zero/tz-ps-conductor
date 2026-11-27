@@ -68,6 +68,26 @@ async function networkWithSeries(request: APIRequestContext) {
 	return { base: `/projects/${project}/networks/zonal`, api };
 }
 
+async function addGenerators(
+	request: APIRequestContext,
+	api: string,
+	names: readonly string[],
+) {
+	await expect(
+		request.post(`${api}/components:batch`, {
+			data: {
+				title: "More generators",
+				operations: names.map((name) => ({
+					op: "create",
+					type: "generators",
+					name,
+					body: { bus: "Z1", p_nom: 100 },
+				})),
+			},
+		}),
+	).resolves.toBeOK();
+}
+
 const writeSeries = (
 	request: APIRequestContext,
 	api: string,
@@ -197,6 +217,9 @@ async function typeGridValue(
 const columnHeader = (page: Page, column: string) =>
 	page.locator(`.ag-header-cell[col-id="${column}"]`);
 
+const followSeriesCount = (page: Page, column: string, count: string) =>
+	columnHeader(page, column).getByRole("link", { name: count }).click();
+
 const hoverCard = (page: Page) => page.locator("[data-slot=series-card]");
 
 const cardStat = (card: Locator, name: string) =>
@@ -206,20 +229,48 @@ const cardStat = (card: Locator, name: string) =>
 		.last()
 		.getByRole("definition");
 
+const addSeriesButton = (page: Page, component: string) =>
+	cellOf(page, component, "p_max_pu").getByRole("button", {
+		name: `Add series for p_max_pu of ${component}`,
+	});
+
 // A cell with no series shows its static value, and on hover offers Add series where a
 // series would show its chip.
 async function expectStatic(page: Page, component: string, value: string) {
 	const cell = cellOf(page, component, "p_max_pu");
 	await expect(chipOf(page, component)).toHaveCount(0);
 	await cell.hover();
-	await expect(
-		cell.getByRole("button", {
-			name: `Add series for p_max_pu of ${component}`,
-		}),
-	).toBeAttached();
+	await expect(addSeriesButton(page, component)).toBeAttached();
 	await expect(cell).toHaveText(
 		new RegExp(`(?<![\\d.])${value.replace(".", "\\.")}$`),
 	);
+}
+
+async function addSeries(page: Page, component: string) {
+	await cellOf(page, component, "p_max_pu").hover();
+	await addSeriesButton(page, component).click();
+	const panel = panelOf(page, component);
+	await expectValuesShown(panel);
+	return panel;
+}
+
+// Opens Copy from… in `panel`, which offers `source` first.
+async function openCopyFrom(page: Page, panel: Locator, source: string) {
+	await panel.getByRole("button", { name: "Copy from…" }).click();
+	const dialog = page.getByRole("dialog", { name: "Copy from another series" });
+	await expect(
+		dialog.getByRole("combobox", { name: "Component", exact: true }),
+	).toHaveText(new RegExp(source));
+	await expect(copyButton(dialog)).toBeEnabled();
+	return dialog;
+}
+
+const copyButton = (dialog: Locator) =>
+	dialog.getByRole("button", { name: "Copy into the draft" });
+
+async function copyInto(dialog: Locator) {
+	await copyButton(dialog).click();
+	await expect(dialog).toBeHidden();
 }
 
 async function removeSeries(page: Page, panel: Locator, component: string) {
@@ -580,26 +631,13 @@ test("Add series starts a series from the static value, Copy from… replaces it
 	// Arrange
 	const { base, api } = await networkWithSeries(request);
 	await page.goto(`${base}/components/generators`);
-	const cell = cellOf(page, "Z1 gas", "p_max_pu");
-	await cell.hover();
-	await cell
-		.getByRole("button", { name: "Add series for p_max_pu of Z1 gas" })
-		.click();
-	const panel = panelOf(page, "Z1 gas");
-	await expectValuesShown(panel);
+	const panel = await addSeries(page, "Z1 gas");
 	await expect(valueAt(panel, 1)).toHaveText(String(GAS_STATIC));
 
 	// Act
-	await panel.getByRole("button", { name: "Copy from…" }).click();
-	const dialog = page.getByRole("dialog", { name: "Copy from another series" });
-	await expect(
-		dialog.getByRole("combobox", { name: "Component", exact: true }),
-	).toHaveText(/Z2 wind/);
-	const copy = dialog.getByRole("button", { name: "Copy into the draft" });
-	await expect(copy).toBeEnabled();
+	const dialog = await openCopyFrom(page, panel, "Z2 wind");
 	await expectAccessible(page, dialog);
-	await copy.click();
-	await expect(dialog).toBeHidden();
+	await copyInto(dialog);
 	await expect(valueAt(panel, 1)).toHaveText(String(WIND[1]));
 	await saveVersion(page, request, api);
 	await page.reload();
@@ -699,7 +737,7 @@ async function editInPanel(
 	await expect(panelOf(page, component)).toBeHidden();
 }
 
-async function newerVersion(
+async function patchSeries(
 	request: APIRequestContext,
 	api: string,
 	series: Record<string, readonly number[]>,
@@ -762,7 +800,7 @@ test("of two series a newer version changed, Re-apply waits for a choice on each
 	await editInPanel(page, "Z2 wind", 0, "0.5");
 	await editInPanel(page, "Z1 gas", 0, "0.3");
 	await expectStored(page, /^V\d+ · Draft · 2 changes, open versions$/);
-	await newerVersion(request, api, {
+	await patchSeries(request, api, {
 		"Z2 wind": NEWER_WIND,
 		"Z1 gas": NEWER_GAS,
 	});
@@ -803,7 +841,7 @@ test("of two series a newer version changed, Re-apply drops the edit to one so i
 	await editInPanel(page, "Z1 gas", 0, "0.3");
 	await typeGridValue(page, "Z1 gas", "p_nom", "1700");
 	await expectStored(page, /^V\d+ · Draft · 3 changes, open versions$/);
-	await newerVersion(request, api, {
+	await patchSeries(request, api, {
 		"Z2 wind": NEWER_WIND,
 		"Z1 gas": NEWER_GAS,
 	});
@@ -972,9 +1010,7 @@ test("the column header's series count opens the full page on that attribute", a
 	await page.goto(`${base}/components/generators`);
 
 	// Act
-	await columnHeader(page, "p_max_pu")
-		.getByRole("link", { name: "1 series" })
-		.click();
+	await followSeriesCount(page, "p_max_pu", "1 series");
 
 	// Assert
 	await expect(page).toHaveURL(
@@ -1062,28 +1098,12 @@ test("the full page shows 8 components at a time, pages to the rest, and its nam
 	// Arrange
 	const { base, api } = await networkWithSeries(request);
 	const names = Array.from({ length: 9 }, (_, at) => `Z3 wind ${at + 1}`);
-	await expect(
-		request.post(`${api}/components:batch`, {
-			data: {
-				title: "More wind",
-				operations: names.map((name) => ({
-					op: "create",
-					type: "generators",
-					name,
-					body: { bus: "Z1", p_nom: 100 },
-				})),
-			},
-		}),
-	).resolves.toBeOK();
-	await expect(
-		request.patch(`${api}/series`, {
-			data: {
-				generators: {
-					p_max_pu: Object.fromEntries(names.map((name) => [name, WIND])),
-				},
-			},
-		}),
-	).resolves.toBeOK();
+	await addGenerators(request, api, names);
+	await patchSeries(
+		request,
+		api,
+		Object.fromEntries(names.map((name) => [name, WIND])),
+	);
 	await openSeriesPage(page, base);
 
 	// Act
