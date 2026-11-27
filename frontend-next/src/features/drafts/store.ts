@@ -1197,11 +1197,11 @@ export const createIdOf = (
  * on. Its first run binds it to the series' axis, and to the create of the component,
  * by id, where the draft creates it, or to `createId`, the create the edit began on.
  * A `conditional` edit is queued though it changes nothing in the draft this tab
- * holds, as it may change the stored one. A
- * run over series resting on another version or axis, over a draft that no longer
- * holds that create, or over one that deletes the component, applies nothing and
- * settles as "changed", since a timestep's index means nothing on another axis. Cells
- * or values the edit writes take the place of a removal there.
+ * holds, as it may change the stored one. A run over series resting on another
+ * version or axis, over a draft that no longer holds that create, or over one that
+ * deletes the component, applies nothing and settles as "changed", since a timestep's
+ * index means nothing on another axis. Cells or values the edit writes take the place
+ * of a removal there.
  */
 export function updateSeries(
 	project: string,

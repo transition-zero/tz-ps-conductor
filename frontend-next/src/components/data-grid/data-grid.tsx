@@ -201,14 +201,15 @@ export interface DataGridProps<TRow> {
 	// The cells of a paste, by Ctrl/Cmd+V or the menu, laid out from the range's
 	// top-left or the focused cell, and how many fell past the grid's edge.
 	// Returns the cells it took, which the grid then selects, and whether any value
-	// changed, which is when a model update follows.
+	// changed, which is when a model update follows. A write still in flight answers
+	// with a promise; the grid selects once it settles, unless the range has moved on.
 	onPaste?: (
 		cells: PastedCell[],
 		dropped: number,
 	) =>
 		| {
 				cells: readonly { rowId: string; colId: string }[];
-				wrote: boolean;
+				wrote: boolean | Promise<boolean>;
 		  }
 		| undefined;
 	// The page's groups of items in the range's right-click menu, after the grid's own.
@@ -355,7 +356,17 @@ export function DataGrid<TRow>({
 				return;
 			}
 			const written = onPaste(cells, dropped);
-			if (written !== undefined) range.select(written.cells, written.wrote);
+			if (written === undefined) return;
+			const { wrote } = written;
+			if (typeof wrote === "boolean") {
+				range.select(written.cells, wrote);
+				return;
+			}
+			const before = JSON.stringify(range.current());
+			void wrote.then((landed) => {
+				if (JSON.stringify(range.current()) === before)
+					range.select(written.cells, landed);
+			});
 		});
 	const editorContext = useMemo(
 		() => ({ selected: range.selected }),

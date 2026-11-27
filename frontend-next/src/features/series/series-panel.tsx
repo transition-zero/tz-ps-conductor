@@ -635,9 +635,6 @@ export function SeriesPanelValues({
 					),
 				),
 		};
-		// Revert takes out the typed cell, and sets the saved value in the draft's whole
-		// series where that covers the step with another value. A series only the draft
-		// holds has no saved value, so only its typed cells revert.
 		function reverts(id: string): boolean {
 			const index = Number(id);
 			const savedValue = saved?.[index];
@@ -647,7 +644,8 @@ export function SeriesPanelValues({
 					: extendedFloat(replacement[index] ?? Number.NaN);
 			return (
 				Object.hasOwn(cells, id) ||
-				(savedValue !== undefined && under !== savedValue)
+				(savedValue !== undefined &&
+					!Object.is(Number(under), Number(savedValue)))
 			);
 		}
 	}, [writes, field.name, rows, cells, replacement, saved, fallback]);
@@ -779,7 +777,7 @@ export function SeriesPanelValues({
 						},
 						onPaste: (pasted: PastedCell[], dropped: number) => {
 							const taken = pasted.filter(({ colId }) => colId === VALUE);
-							const wrote = editing.write(
+							const { changed, landed } = editing.write(
 								Object.fromEntries(
 									taken.map(({ rowId, text }) => [rowId, unguardFormula(text)]),
 								),
@@ -798,7 +796,7 @@ export function SeriesPanelValues({
 								});
 							return {
 								cells: taken.map(({ rowId, colId }) => ({ rowId, colId })),
-								wrote,
+								wrote: changed || landed,
 							};
 						},
 						menu,

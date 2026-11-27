@@ -1379,3 +1379,22 @@ test("a menu Paste that writes over another tab's change selects what it pasted"
 		),
 	);
 });
+
+test("a Paste written over another tab's unannounced change selects what it pasted", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await user.click(valueCell(values, 1));
+	writeFromAnotherTab({ series: cellsOf({ "1": "0.9" }) }, false);
+
+	// Act
+	await user.paste("0.4");
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
+	await waitFor(() =>
+		expect(valueCell(values, 1).classList.contains("data-grid-range")).toBe(
+			true,
+		),
+	);
+});

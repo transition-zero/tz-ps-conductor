@@ -7,7 +7,7 @@ import {
 	type SeriesCells,
 	seriesAt,
 } from "@/features/drafts/series-draft";
-import { updateSeries } from "@/features/drafts/store";
+import { readDraftRecord, updateSeries } from "@/features/drafts/store";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import {
 	withCells,
@@ -16,14 +16,15 @@ import {
 } from "@/features/series/cell-edits";
 
 export interface SeriesWrites {
-	// One draft change, which one Undo takes back; answers whether the draft changed.
+	// One draft change, which one Undo takes back. Answers whether this tab's draft
+	// changed, and whether the write applied where it landed in the stored draft.
 	// `unless` holds writes that changed nothing as the edit began, written wherever
 	// the step shows another value by the time the write lands: its typed cell, else the
 	// draft's whole series, else `under` (the saved or static value, as text).
 	write: (
 		cells: Readonly<SeriesCells>,
 		unless?: Readonly<Record<string, { text: string; under: string }>>,
-	) => boolean;
+	) => { changed: boolean; landed: Promise<boolean> };
 	// Takes out the typed cells at `indices`, and sets `saved` (each step's saved
 	// value) wherever the draft's whole series covers the step with another value, as
 	// one draft change. Its Undo outlives a draft the change empties, until anything
@@ -60,50 +61,65 @@ export function useSeriesWrites({
 	const { type, attribute, component } = address;
 	return useMemo(() => {
 		const at = { type, attribute, component };
-		const undoable = (change: () => number | undefined, keepEmptied = false) =>
+		const undoable = (change: () => number | undefined, keepEmptied: boolean) =>
 			useDraftUndo.getState().undoable(project, network, change, keepEmptied);
 		const axis = axisFingerprint(labels);
 		return {
 			write: (cells, unless = {}) => {
 				if (Object.keys(cells).length + Object.keys(unless).length === 0)
-					return false;
+					return { changed: false, landed: Promise.resolve(false) };
 				const conditional = Object.keys(unless).length > 0;
-				const step = undoable(() =>
-					updateSeries(
-						project,
-						network,
-						baseVersion,
-						at,
-						(part, there) => {
-							const held = seriesAt(part.changes, there);
-							const whole = seriesAt(part.values, there);
-							const shows = (index: string, under: string) => {
-								const at = Number(index);
-								return (
-									held?.[index] ??
-									(whole !== undefined && at < whole.length
-										? String(extendedFloat(whole[at] ?? Number.NaN))
-										: under)
+				let applied = false;
+				let settle: (landed: boolean) => void = () => {};
+				const landed = new Promise<boolean>((resolve) => {
+					settle = resolve;
+				});
+				const before = readDraftRecord(project, network);
+				undoable(
+					() =>
+						updateSeries(
+							project,
+							network,
+							baseVersion,
+							at,
+							(part, there) => {
+								const held = seriesAt(part.changes, there);
+								const whole = seriesAt(part.values, there);
+								const shows = (index: string, under: string) => {
+									const step = Number(index);
+									return (
+										held?.[index] ??
+										(whole !== undefined && step < whole.length
+											? String(extendedFloat(whole[step] ?? Number.NaN))
+											: under)
+									);
+								};
+								const since = Object.entries(unless).flatMap(
+									([index, { text, under }]) =>
+										shows(index, under) === text
+											? []
+											: [[index, text] as const],
 								);
-							};
-							const since = Object.entries(unless).flatMap(
-								([index, { text, under }]) =>
-									shows(index, under) === text ? [] : [[index, text] as const],
-							);
-							return withCells(
-								part,
-								there,
-								{ ...cells, ...Object.fromEntries(since) },
-								axis,
-							);
-						},
-						undefined,
-						{ createId, conditional },
-					),
+								const next = withCells(
+									part,
+									there,
+									{ ...cells, ...Object.fromEntries(since) },
+									axis,
+								);
+								applied = next !== part;
+								return next;
+							},
+							(outcome) => settle(outcome === "stored" && applied),
+							{ createId, conditional },
+						),
+					false,
 				);
-				return step !== undefined;
+				return {
+					changed: readDraftRecord(project, network) !== before,
+					landed,
+				};
 			},
-			revert: (indices, saved = {}) =>
+			revert: (indices, saved = {}) => {
 				undoable(
 					() =>
 						updateSeries(
@@ -119,10 +135,11 @@ export function useSeriesWrites({
 									axis,
 								),
 							undefined,
-							{ createId },
+							{ createId, conditional: true },
 						),
 					true,
-				),
+				);
+			},
 			retry: () => {
 				updateSeries(project, network, baseVersion, at, (part) => part);
 			},
