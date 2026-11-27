@@ -211,7 +211,7 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 		return <NoMatch>{t`No projects match “${query.trim()}”`}</NoMatch>;
 	}
 	return (
-		<SwitcherGroup label={t`Projects`}>
+		<>
 			{listed.map(({ name }) => (
 				<DropdownMenuItem
 					key={name}
@@ -221,7 +221,7 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 					{name === project && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
-		</SwitcherGroup>
+		</>
 	);
 }
 
@@ -256,15 +256,6 @@ export function ProjectCrumb({
 				search={t`Search projects`}
 				query={{ value: query, onValueChange: setQuery }}
 				footer={[
-					...(inNetwork
-						? [
-								{
-									label: t`Open ${project}`,
-									Icon: FolderOpenIcon,
-									link: <Link to="/projects/$project" params={{ project }} />,
-								},
-							]
-						: []),
 					{
 						label: t`All projects`,
 						Icon: FoldersIcon,
@@ -297,7 +288,7 @@ function NetworkList({
 		return <NoMatch>{t`No networks match “${query.trim()}”`}</NoMatch>;
 	}
 	return (
-		<SwitcherGroup label={t`Networks in this project`}>
+		<>
 			{listed.map((network) => (
 				<DropdownMenuItem
 					key={network.name}
@@ -307,7 +298,7 @@ function NetworkList({
 					{network.name === name && <CheckIcon />}
 				</DropdownMenuItem>
 			))}
-		</SwitcherGroup>
+		</>
 	);
 }
 
