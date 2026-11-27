@@ -4704,4 +4704,7 @@ test("a Save whose drafts do not settle says nothing was saved, and Save can be 
 
 	// Assert
 	await waitFor(() => expect(batches).toHaveLength(1));
+	// The save reads the new version's number after it lands, and that read must not
+	// outlive the file.
+	expect(await screen.findByText("Saved v4")).toBeVisible();
 });
