@@ -4,6 +4,7 @@ and the filters, and DuckDB reads of only the series and measures an expression 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from copy import copy
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -93,9 +94,24 @@ class VersionValues:
         self.energy_weighting_name = energy_weighting_name
         self._read_series = read_series
         self._read_run_values = read_run_values
+        self._hides_results = False
+
+    @property
+    def lookup(self) -> ValueLookup:
+        return self._lookup
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
-        return self._lookup.find_attribute(component_type, attribute)
+        facts = self._lookup.find_attribute(component_type, attribute)
+        if self._hides_results and facts is not None and facts.kind is AttributeKind.RESULT:
+            return None
+        return facts
+
+    def build_without_results(self) -> VersionValues:
+        """These values with every result hidden, so a variable such as a capacity reads its
+        input rather than the solved value a version no solve wrote does not hold."""
+        hidden = copy(self)
+        hidden._hides_results = True
+        return hidden
 
     def has_network(self) -> bool:
         return self._lookup.has_network()
@@ -162,6 +178,9 @@ class VersionValues:
     ) -> list[str | None]:
         held = (self._lookup.read_value(component_type, name, attribute) for name in names)
         return [None if target is None else str(target) for target in held]
+
+    def read_run_values(self, query: RunValuesQuery) -> RunValueTable:
+        return self._read_run_values(query)
 
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
         filters: dict[str, frozenset[str]] = {}

@@ -9,7 +9,7 @@ function ScrollArea({
 	orientation = "vertical",
 	...props
 }: ScrollAreaPrimitive.Root.Props & {
-	orientation?: ScrollAreaPrimitive.Scrollbar.Props["orientation"];
+	orientation?: ScrollAreaPrimitive.Scrollbar.Props["orientation"] | "both";
 	viewportClassName?: string;
 	viewportRef?: React.Ref<HTMLDivElement>;
 }) {
@@ -24,7 +24,8 @@ function ScrollArea({
 				data-slot="scroll-area-viewport"
 				className={cn(
 					"size-full rounded-[inherit] [--scroll-fade-reveal:--spacing(6)] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
-					orientation === "horizontal" ? "scroll-fade-x" : "scroll-fade-y",
+					orientation === "horizontal" && "scroll-fade-x",
+					orientation === "vertical" && "scroll-fade-y",
 					viewportClassName,
 				)}
 			>
@@ -35,7 +36,8 @@ function ScrollArea({
 					{children}
 				</ScrollAreaPrimitive.Content>
 			</ScrollAreaPrimitive.Viewport>
-			<ScrollBar orientation={orientation} />
+			{orientation !== "horizontal" && <ScrollBar orientation="vertical" />}
+			{orientation !== "vertical" && <ScrollBar orientation="horizontal" />}
 			<ScrollAreaPrimitive.Corner />
 		</ScrollAreaPrimitive.Root>
 	);
@@ -52,7 +54,7 @@ function ScrollBar({
 			data-orientation={orientation}
 			orientation={orientation}
 			className={cn(
-				"flex touch-none p-px opacity-0 transition-opacity delay-300 select-none data-hovering:opacity-100 data-hovering:delay-0 data-scrolling:opacity-100 data-scrolling:delay-0 data-horizontal:h-2.5 data-horizontal:flex-col data-horizontal:border-t data-horizontal:border-t-transparent data-vertical:h-full data-vertical:w-2.5 data-vertical:border-s data-vertical:border-s-transparent",
+				"flex touch-none p-px opacity-0 transition-opacity delay-300 select-none data-hovering:opacity-100 data-hovering:delay-0 data-scrolling:opacity-100 data-scrolling:delay-0 data-horizontal:h-2.5 data-horizontal:flex-col data-horizontal:border-t data-horizontal:border-t-transparent data-vertical:w-2.5 data-vertical:border-s data-vertical:border-s-transparent",
 				className,
 			)}
 			{...props}

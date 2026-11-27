@@ -88,6 +88,18 @@ from tz_ps_models.expressions import (
 )
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
+from tz_ps_models.grouped_values import (
+    TIME_KEY,
+    Aggregate,
+    GroupedSeries,
+    GroupedValues,
+    GroupKey,
+    GroupLimit,
+    OverTime,
+    ReducedTime,
+    TimeWindow,
+    ValueQuery,
+)
 from tz_ps_models.job import (
     FailureReason,
     Job,
@@ -429,6 +441,16 @@ __all__ = [
     "RunValueName",
     "RunValueGroup",
     "RunValuesQuery",
+    "TIME_KEY",
+    "Aggregate",
+    "GroupedSeries",
+    "GroupedValues",
+    "GroupKey",
+    "GroupLimit",
+    "OverTime",
+    "ReducedTime",
+    "TimeWindow",
+    "ValueQuery",
     "RunValueTable",
     "COMPONENT_KEY",
     "COMPONENT_TYPE_KEY",

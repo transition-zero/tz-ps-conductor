@@ -352,7 +352,10 @@ export function VersionHistoryRow({
 				<>
 					<button
 						type="button"
-						aria-label={t`${number}, ${version.title}`}
+						// Every visible part, in order, so a voice command naming any of them reaches the row.
+						aria-label={[number, version.title, note, date]
+							.filter((part) => part !== undefined)
+							.join(", ")}
 						aria-describedby={described}
 						aria-pressed={pick !== undefined}
 						onClick={mode.onPick}

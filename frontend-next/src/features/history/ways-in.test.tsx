@@ -156,7 +156,7 @@ async function openSwitcher() {
 	await screen.findByText(/^V\d/);
 	await userEvent.click(
 		within(screen.getByRole("banner")).getByRole("button", {
-			name: /^Version \d+/,
+			name: /open versions$/,
 		}),
 	);
 	return within(await screen.findByRole("menu"));
@@ -589,7 +589,7 @@ test("a pick order from one comparison does not carry into the pair a way in ope
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "v3, Edit 3" }),
+		await screen.findByRole("button", { name: /^v3, Edit 3, / }),
 	);
 
 	// Assert

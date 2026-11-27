@@ -939,7 +939,7 @@ test("Full view takes focus, so Esc closes it when its trigger never took focus"
 test.each([
 	"Project gb, switch project",
 	"Network zonal, switch network",
-	"Version 1, open versions",
+	"V1, open versions",
 ])(
 	"the %s menu opens inside Full view, and Esc closes only the menu",
 	async (crumb) => {

@@ -1,9 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import {
-	useIsFetching,
-	useQueries,
-	useQueryClient,
-} from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
@@ -11,12 +7,12 @@ import type {
 	ComponentPage,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useEffect } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import {
 	calmColour,
+	cssColour,
 	type FieldDefaults,
 	fieldValue,
 	typeDefaults,
@@ -40,23 +36,8 @@ type Part = {
 	more?: boolean;
 };
 
-const NOT_A_COLOUR = new Set([
-	"transparent",
-	"currentcolor",
-	"inherit",
-	"initial",
-	"unset",
-	"revert",
-	"revert-layer",
-]);
-
 function colourOf(value: unknown) {
-	const shown = text(value)?.trim();
-	return shown !== undefined &&
-		!NOT_A_COLOUR.has(shown.toLowerCase()) &&
-		CSS.supports("color", shown)
-		? calmColour(shown)
-		: calmColour(NO_COLOUR);
+	return calmColour(cssColour(value) ?? NO_COLOUR);
 }
 
 function text(value: unknown) {
@@ -120,26 +101,12 @@ export function InstalledCapacity({
 			enabled: shown,
 		})),
 	});
-	const retired =
-		version === undefined &&
-		reads.some(
-			(read) =>
-				isApiNotFound(read.error) &&
-				problemOf(read.error)?.type === "/problems/version-not-found",
-		);
-	const queryClient = useQueryClient();
-	const refreshing =
-		useIsFetching({
-			queryKey: getGetNetworkQueryKey(project, name),
-			exact: true,
-		}) > 0;
-	useEffect(() => {
-		if (retired)
-			void queryClient.invalidateQueries({
-				queryKey: getGetNetworkQueryKey(project, name),
-				exact: true,
-			});
-	}, [retired, queryClient, project, name]);
+	const refreshing = useRefreshRetired(
+		project,
+		name,
+		version === undefined,
+		...reads.map((read) => read.error),
+	);
 	const gone = reads.find(
 		(read) =>
 			isApiNotFound(read.error) &&
@@ -149,8 +116,7 @@ export function InstalledCapacity({
 	if (!shown) return null;
 
 	const all = [...reads, ...descriptions];
-	const failed =
-		retired && refreshing ? [] : all.filter((query) => query.isError);
+	const failed = refreshing ? [] : all.filter((query) => query.isError);
 	const [generators, storageUnits, carriers] = reads.map((read) => read.data);
 	const [generatorType, storageType] = descriptions.map(
 		(description) => description.data,

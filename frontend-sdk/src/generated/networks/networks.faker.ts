@@ -69,6 +69,7 @@ import type {
   DerivedValueCheck,
   DerivedValueResults,
   ExpressionPreview,
+  GroupedValues,
   Network,
   NetworkPage,
   NetworkResults,
@@ -81,6 +82,7 @@ import type {
   NetworkVersion,
   NetworkVersionComparison,
   NetworkVersionPage,
+  ReducedTime,
   TimestepsSliceWrite
 } from '../model';
 
@@ -156,6 +158,10 @@ export const getPreviewNetworkExpressionResponseDerivedValueCellsMock = (overrid
 export const getPreviewNetworkExpressionResponseConstraintCheckProblemMock = (overrideResponse: Partial<ConstraintCheckProblem> = {}): ConstraintCheckProblem => ({...{severity: faker.helpers.arrayElement(Object.values(ProblemSeverity)), message: faker.string.alpha({length: {min: 10, max: 20}}), position: faker.helpers.arrayElement([faker.number.int(), null]), end: faker.helpers.arrayElement([faker.number.int(), null])}, ...overrideResponse});
 
 export const getPreviewNetworkExpressionResponseMock = (overrideResponse: Partial<Extract<ExpressionPreview, object>> = {}): ExpressionPreview => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), timesteps: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), matched: faker.number.int(), components: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.string.alpha({length: {min: 10, max: 20}}), component: faker.string.alpha({length: {min: 10, max: 20}})})), value: faker.helpers.arrayElement([{...getPreviewNetworkExpressionResponseDerivedValueCellsMock()},null,]), problem: faker.helpers.arrayElement([{...getPreviewNetworkExpressionResponseConstraintCheckProblemMock()},null,]), ...overrideResponse})
+
+export const getQueryNetworkValuesResponseReducedTimeMock = (overrideResponse: Partial<ReducedTime> = {}): ReducedTime => ({...{offset: faker.number.int(), limit: faker.number.int(), reduced_by: faker.helpers.arrayElement(['sum','mean'] as const), starts: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.int())), null])}, ...overrideResponse});
+
+export const getQueryNetworkValuesResponseMock = (overrideResponse: Partial<Extract<GroupedValues, object>> = {}): GroupedValues => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), results_run_id: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), expression: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), varies_over_time: faker.datatype.boolean(), component_types: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), aggregate: faker.helpers.arrayElement(['sum','mean','max','min'] as const), time: faker.helpers.arrayElement([{...getQueryNetworkValuesResponseReducedTimeMock()},null,]), keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({by: faker.string.alpha({length: {min: 10, max: 20}}), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]))), total: faker.number.int(), has_other: faker.datatype.boolean()})), series: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({groups: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.number.int())), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]))), negative: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.helpers.arrayElement(['Infinity','-Infinity','NaN'] as const),]),null,]))), null])})), ...overrideResponse})
 
 export const getSliceNetworkTimestepsResponseCopiedFromMock = (overrideResponse: Partial<CopiedFrom> = {}): CopiedFrom => ({...{project: faker.string.alpha({length: {min: 10, max: 20}}), network: faker.string.alpha({length: {min: 10, max: 20}}), version_id: faker.string.alpha({length: {min: 10, max: 20}})}, ...overrideResponse});
 

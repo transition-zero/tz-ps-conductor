@@ -3286,7 +3286,7 @@ describe("editing", () => {
 			],
 		});
 		expect(
-			screen.getByRole("button", { name: /draft with 1 change/ }),
+			screen.getByRole("button", { name: /Draft · 1 change/ }),
 		).toBeVisible();
 		expect(
 			screen.getByRole("button", { name: "Save and solve" }),

@@ -62,7 +62,7 @@ export function SearchPill() {
 				<span className="flex-1 truncate text-start @max-lg/bar:hidden">
 					{t`Search`}
 				</span>
-				<Kbd className="@max-3xl/bar:hidden">
+				<Kbd aria-hidden className="@max-3xl/bar:hidden">
 					{formatForDisplay("Mod+K", {
 						separatorToken: ON_MAC ? "" : null,
 					})}
