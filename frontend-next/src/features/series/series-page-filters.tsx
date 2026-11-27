@@ -52,7 +52,7 @@ export function SeriesPageFilters({
 		if (typed === name) return;
 		const timer = setTimeout(() => {
 			sent.current = typed;
-			latest.current({ name: typed || undefined }, true);
+			latest.current({ name: typed || undefined, component: undefined }, true);
 		}, TYPING_MS);
 		return () => clearTimeout(timer);
 	}, [typed, name]);
@@ -176,7 +176,12 @@ export function SeriesPageFilters({
 				onClick={() => {
 					setTyped("");
 					sent.current = "";
-					onChange({ name: undefined, series: undefined, filter: undefined });
+					onChange({
+						name: undefined,
+						component: undefined,
+						series: undefined,
+						filter: undefined,
+					});
 				}}
 			>
 				{t`Clear filters`}

@@ -19,6 +19,8 @@ export interface SeriesSetSearch {
 	attribute?: string;
 	page?: number;
 	name?: string;
+	// One component by its exact name, as Open in editor asks for it.
+	component?: string;
 	series?: "with" | "without";
 	filter?: Record<string, string[]>;
 }
@@ -34,6 +36,7 @@ export function readSeriesSetSearch(
 ): SeriesSetSearch {
 	const attribute = text(search.attribute);
 	const name = text(search.name);
+	const component = text(search.component);
 	const page = Number(text(search.page));
 	const filter = readFilter(search.filter);
 	// Every key named, a rejected one as undefined, so no raw value is merged back in.
@@ -41,6 +44,7 @@ export function readSeriesSetSearch(
 		attribute: attribute || undefined,
 		page: Number.isInteger(page) && page > 1 ? page : undefined,
 		name: name || undefined,
+		component: component || undefined,
 		series:
 			search.series === "with" || search.series === "without"
 				? search.series
@@ -206,7 +210,7 @@ export function filterFields(
 
 export function matchRows(
 	rows: readonly DraftRow[],
-	{ name, series, filter = {} }: SeriesSetSearch,
+	{ name, component, series, filter = {} }: SeriesSetSearch,
 	fields: readonly FilterField[],
 	holds: (row: DraftRow) => boolean,
 ): DraftRow[] {
@@ -218,6 +222,7 @@ export function matchRows(
 	return rows.filter(
 		(row) =>
 			(part === undefined || row.body.name.toLowerCase().includes(part)) &&
+			(component === undefined || row.body.name === component) &&
 			(series === undefined || (series === "with") === holds(row)) &&
 			chosen.every(([key, keys]) => keys.has(filterKey(row.body[key]))),
 	);

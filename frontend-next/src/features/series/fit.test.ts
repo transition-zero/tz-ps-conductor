@@ -852,7 +852,8 @@ test("an exact fit finds a label axis's time column wherever it sits", () => {
 	);
 
 	// Assert
-	expect(fitted?.map(({ values }) => values)).toEqual([[0.4, 0.5]]);
+	expect(fitted?.columns.map(({ values }) => values)).toEqual([[0.4, 0.5]]);
+	expect(fitted?.time).toBe(1);
 });
 
 test("a second row with a time no calendar has stays data, so the fit refuses it", () => {
@@ -910,7 +911,7 @@ test("Copy all of timesteps written with an offset is an exact fit when pasted b
 	);
 
 	// Assert
-	expect(back?.map(({ values }) => values)).toEqual([[0, 1, 2]]);
+	expect(back?.columns.map(({ values }) => values)).toEqual([[0, 1, 2]]);
 	expect(shifted).toBeUndefined();
 });
 
@@ -1277,7 +1278,9 @@ describe("a first row of names", () => {
 			headers: ["timestep", "2030-01-02"],
 			columns: [{ values: [1, 2] }],
 		});
-		expect(exactFit(read, axis)?.map(({ values }) => values)).toEqual([[1, 2]]);
+		expect(exactFit(read, axis)?.columns.map(({ values }) => values)).toEqual([
+			[1, 2],
+		]);
 	});
 
 	test("a dated file whose first row names a value column with a number loads with that row as its header", () => {
@@ -1493,7 +1496,7 @@ describe("a second round of parser edge cases", () => {
 		const fitted = exactFit(table("1\n2"), readAxis(["'-peak", "-peak"]));
 
 		// Assert
-		expect(fitted?.map(({ values }) => values)).toEqual([[1, 2]]);
+		expect(fitted?.columns.map(({ values }) => values)).toEqual([[1, 2]]);
 	});
 
 	test("two header rows after a blank row are joined", () => {
@@ -1542,7 +1545,7 @@ describe("a second round of parser edge cases", () => {
 		);
 
 		// Assert
-		expect(fitted?.map(({ values }) => values)).toEqual([[0, 1]]);
+		expect(fitted?.columns.map(({ values }) => values)).toEqual([[0, 1]]);
 	});
 });
 
@@ -1614,7 +1617,7 @@ describe("review of part 1", () => {
 
 		// Assert
 		expect(headers).toEqual(["timestep", "north", "peak"]);
-		expect(exactFit(read, axis)?.map(({ values }) => values)).toEqual([
+		expect(exactFit(read, axis)?.columns.map(({ values }) => values)).toEqual([
 			[1, 2, 3],
 			[4, 5, 6],
 		]);

@@ -75,23 +75,24 @@ export function componentTypeLink(
 			});
 }
 
+/** The full series page for one attribute of a type, at `version` or the current one. */
 export function seriesPageLink(
 	project: string,
 	name: string,
 	version: string | null,
 	type: string,
-	attribute: string,
+	search: { attribute: string; name?: string; component?: string },
 ) {
 	return version === null
 		? linkOptions({
 				to: "/projects/$project/networks/$name/components/$type/series",
 				params: { project, name, type },
-				search: { attribute },
+				search,
 			})
 		: linkOptions({
 				to: "/projects/$project/networks/$name/versions/$version/components/$type/series",
 				params: { project, name, version, type },
-				search: { attribute },
+				search,
 			});
 }
 

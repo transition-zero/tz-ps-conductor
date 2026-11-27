@@ -23,6 +23,7 @@ import {
 	useEffect,
 	useId,
 	useImperativeHandle,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -212,6 +213,9 @@ export interface DataGridProps<TRow> {
 				wrote: boolean | Promise<boolean>;
 		  }
 		| undefined;
+	// A paste on one cell, by key or menu, with no block selected, that the page takes
+	// whole; true where it took it, so the grid lays out no cells.
+	takePaste?: (text: string) => boolean;
 	// The page's groups of items in the range's right-click menu, after the grid's own.
 	menuItems?: (range: CellRange) => DataGridMenuItem[][];
 	// The range's whole right-click menu, in place of the grid's own items and
@@ -304,6 +308,7 @@ export function DataGrid<TRow>({
 	onCellRangeFillDown,
 	onCellRangeSpace,
 	onPaste,
+	takePaste,
 	menuItems,
 	menu,
 	onFocusCellUsed,
@@ -341,11 +346,21 @@ export function DataGrid<TRow>({
 		onFillDown: onCellRangeFillDown,
 		onSpace: onCellRangeSpace,
 	});
+	// Read when the clipboard answers, so a menu Paste offers the page as it then stands.
+	const latestTakePaste = useRef(takePaste);
+	useLayoutEffect(() => {
+		latestTakePaste.current = takePaste;
+	});
 	// A menu Paste takes its target when the menu opens and lays out its cells once
 	// the clipboard is read, by when a sort, filter or hidden column may have moved them.
 	const paste =
 		onPaste &&
 		((text: string, target: PasteTarget) => {
+			const block =
+				(target.range?.rowIds.length ?? 0) *
+					(target.range?.colIds.length ?? 0) >
+				1;
+			if (!block && latestTakePaste.current?.(text) === true) return;
 			const { cells, dropped } = pastedCells(text, target);
 			if (cells.length === 0) return;
 			if (!range.shows(target, cells)) {

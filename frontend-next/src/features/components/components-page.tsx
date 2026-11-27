@@ -773,7 +773,7 @@ export function ComponentsPageCard({
 	);
 	const seriesLink = useCallback(
 		(attribute: string) =>
-			seriesPageLink(project, name, version ?? null, type, attribute),
+			seriesPageLink(project, name, version ?? null, type, { attribute }),
 		[project, name, version, type],
 	);
 	const onFocusCellUsed = useCallback(() => {

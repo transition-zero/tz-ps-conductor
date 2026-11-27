@@ -1,0 +1,854 @@
+import type {
+	ComponentBody,
+	FieldDescription,
+	NetworkSeries,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkResponseMock,
+	getListFrameworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { beforeEach, expect, test, vi } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import { arrange, field, NETWORK } from "@/test/components";
+import {
+	refuseIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
+import {
+	act,
+	createEvent,
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const KEY = draftKey("gb", "zonal");
+
+const FIELDS: FieldDescription[] = [
+	field("bus", { value_type: "string", required: true, rank: 1 }),
+	field("p_max_pu", {
+		group: "operation",
+		unit: "p.u.",
+		default: 1,
+		series: "optional",
+		rank: 3,
+	}),
+];
+
+const generator = (name: string) =>
+	({ component_type: "Generator", name, bus: "Z1" }) as ComponentBody;
+
+const LABELS = ["2019-01-07 00:00", "2019-01-07 01:00", "2019-01-07 02:00"];
+
+beforeEach(() => {
+	localStorage.clear();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["G1", "G2", "G3"].map(generator) },
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }): NetworkSeries => {
+			const url = new URL(request.url);
+			return {
+				version_id: url.searchParams.get("version") ?? "v7",
+				timesteps: LABELS,
+				series: {
+					generators: {
+						p_max_pu: Object.fromEntries(
+							url.searchParams
+								.getAll("component")
+								.map((name) => [name, [0.5, 0.5, 0.5]]),
+						),
+					},
+				},
+			};
+		}),
+	);
+});
+
+const PAGE = `${NETWORK}/components/generators/series?attribute=p_max_pu`;
+
+async function open(location = PAGE) {
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: location });
+	const grid = await screen.findByRole("grid", { name: "Values" });
+	await waitFor(() =>
+		expect(
+			within(grid).getByTestId(gridTestId.cell("1", "c:G2")),
+		).toHaveTextContent("0.5"),
+	);
+	return { user, grid };
+}
+
+const csv = (lines: readonly string[], name = "sheet.csv") =>
+	new File([lines.join("\n")], name, { type: "text/csv" });
+
+const SHEET = csv(
+	[
+		"timestep,G2,G3",
+		"2019-01-07 00:00,0.1,0.4",
+		"2019-01-07 01:00,0.2,0.5",
+		"2019-01-07 02:00,0.3,0.6",
+	],
+	"winter.csv",
+);
+
+function dragOver(files: File[]) {
+	const dataTransfer = { files, types: ["Files"], dropEffect: "none" };
+	fireEvent(
+		document.body,
+		createEvent.dragEnter(document.body, { dataTransfer }),
+	);
+	fireEvent(
+		document.body,
+		createEvent.dragOver(document.body, { dataTransfer }),
+	);
+	return dataTransfer;
+}
+
+function dropOnWindow(files: File[]) {
+	const dataTransfer = dragOver(files);
+	const drop = createEvent.drop(document.body, { dataTransfer });
+	fireEvent(document.body, drop);
+	return drop;
+}
+
+async function storedSeries() {
+	await act(() => draftsSettled());
+	return (
+		storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
+			| { series?: unknown }
+			| undefined
+	)?.series;
+}
+
+const TIMED = [
+	"timestep\tG2\tG3",
+	"2019-01-07 00:00\t0.1\t0.4",
+	"2019-01-07 01:00\t0.2\t0.5",
+	"2019-01-07 02:00\t0.5\t0.6",
+].join("\n");
+
+test("a .csv dragged over the full page names where it goes", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	dragOver([SHEET]);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Drop a CSV to import series into Generators · p_max_pu",
+		),
+	).toBeVisible();
+	expect(screen.getByText("opens Import a sheet with the file")).toBeVisible();
+});
+
+test("a .csv dropped on the full page with no dialog open opens Import a sheet with the file", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const drop = dropOnWindow([SHEET]);
+
+	// Assert
+	expect(drop.defaultPrevented).toBe(true);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(await dialog.findByText("winter.csv")).toBeVisible();
+	expect(
+		await dialog.findByRole("combobox", { name: "G2 goes to" }),
+	).toHaveTextContent("G2");
+});
+
+test("a .nc dropped on the full page still reaches the network drop", async () => {
+	// Arrange
+	server.use(
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
+	);
+	await open();
+
+	// Act
+	dropOnWindow([new File(["x"], "network.nc")]);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "New network" }),
+	).toBeVisible();
+});
+
+test("an earlier version offers no .csv drop", async () => {
+	// Arrange
+	await open(
+		`${NETWORK}/versions/v6/components/generators/series?attribute=p_max_pu`,
+	);
+
+	// Act
+	dragOver([SHEET]);
+
+	// Assert
+	await act(async () => {});
+	expect(screen.queryByText(/^Drop a CSV to import series/)).toBeNull();
+});
+
+test("a timed table pasted on the page that fits the axis and names its components lands as cell edits", async () => {
+	// Arrange
+	const { user } = await open();
+	act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+	// Act
+	await user.paste(TIMED);
+
+	// Assert
+	expect(await storedSeries()).toEqual({
+		generators: {
+			p_max_pu: {
+				G2: { "0": "0.1", "1": "0.2" },
+				G3: { "0": "0.4", "2": "0.6" },
+			},
+		},
+	});
+	expect(
+		await screen.findByText("Pasted 4 changed values into the draft."),
+	).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
+
+test("a timed table pasted into a grid cell is taken whole, not laid out over the cells", async () => {
+	// Arrange
+	const { user, grid } = await open();
+	await user.click(within(grid).getByTestId(gridTestId.cell("1", "c:G2")));
+
+	// Act
+	await user.paste(TIMED);
+
+	// Assert
+	expect(await storedSeries()).toEqual({
+		generators: {
+			p_max_pu: {
+				G2: { "0": "0.1", "1": "0.2" },
+				G3: { "0": "0.4", "2": "0.6" },
+			},
+		},
+	});
+});
+
+test("a timed table naming a component that holds no series opens Import a sheet with the paste", async () => {
+	// Arrange
+	const { user } = await open();
+	act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+	// Act
+	await user.paste(
+		[
+			"timestep\tG1",
+			"2019-01-07 00:00\t1",
+			"2019-01-07 01:00\t2",
+			"2019-01-07 02:00\t3",
+		].join("\n"),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(await dialog.findByText("clipboard.csv")).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("a timed table that does not fit the axis opens Import a sheet with the paste", async () => {
+	// Arrange
+	const { user } = await open();
+	act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+	// Act
+	await user.paste(
+		["timestep\tG2", "2019-01-07 00:00\t1", "2019-01-07 02:00\t3"].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+function fromAnotherTab(record: object, broadcast = true) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		...record,
+		stamp: "another tab",
+	});
+	if (!broadcast) return;
+	const channel = new BroadcastChannel("conductor.drafts");
+	channel.postMessage(KEY);
+	channel.close();
+}
+
+const blur = () =>
+	act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+const timed = (...rows: string[]) => ["timestep\tG2\tG3", ...rows].join("\n");
+
+test("a pasted cell this tab shows as pasted is still written where another tab stored another value", async () => {
+	// Arrange
+	const { user } = await open();
+	fromAnotherTab(
+		{ series: { generators: { p_max_pu: { G2: { "2": "0.9" } } } } },
+		false,
+	);
+	await blur();
+
+	// Act
+	await user.paste(TIMED);
+
+	// Assert
+	expect(await storedSeries()).toEqual({
+		generators: {
+			p_max_pu: {
+				G2: { "0": "0.1", "1": "0.2", "2": "0.5" },
+				G3: { "0": "0.4", "2": "0.6" },
+			},
+		},
+	});
+});
+
+test("a paste that matches what this tab shows still writes them over another tab's edit", async () => {
+	// Arrange
+	const { user } = await open();
+	fromAnotherTab(
+		{ series: { generators: { p_max_pu: { G2: { "2": "0.9" } } } } },
+		false,
+	);
+	await blur();
+
+	// Act
+	await user.paste(
+		timed(
+			"2019-01-07 00:00\t0.5\t0.5",
+			"2019-01-07 01:00\t0.5\t0.5",
+			"2019-01-07 02:00\t0.5\t0.5",
+		),
+	);
+
+	// Assert
+	expect(await storedSeries()).toEqual({
+		generators: { p_max_pu: { G2: { "2": "0.5" } } },
+	});
+	expect(
+		await screen.findByText("The pasted values match the series."),
+	).toBeVisible();
+});
+
+test("a paste the draft refuses says so and claims nothing pasted", async () => {
+	// Arrange
+	const { user } = await open();
+	await blur();
+	const restore = refuseIndexedDbWrites();
+
+	// Act
+	await user.paste(TIMED);
+	await act(() => draftsSettled().catch(() => {}));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getAllByText(/./, { selector: "[data-slot=toast] *" }).length,
+		).toBeGreaterThan(0),
+	);
+	expect(screen.queryByText(/^Pasted \d/)).toBeNull();
+	restore();
+});
+
+test("a menu Paste whose column lost its series while the clipboard was read opens Import a sheet and writes nothing", async () => {
+	// Arrange
+	const { user, grid } = await open();
+	let answer = (_text: string) => {};
+	const read = new Promise<string>((resolve) => {
+		answer = resolve;
+	});
+	vi.spyOn(navigator.clipboard, "readText").mockReturnValue(read);
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: within(grid).getByTestId(gridTestId.cell("0", "c:G2")),
+	});
+	await user.click(await screen.findByRole("menuitem", { name: /^Paste/ }));
+
+	// Act
+	fromAnotherTab({ seriesRemoved: { generators: { p_max_pu: { G3: true } } } });
+	await waitFor(async () =>
+		expect(
+			storedInIndexedDb("conductor", DRAFT_STORE, KEY) as object | undefined,
+		).toBeDefined(),
+	);
+	await act(() => draftsSettled());
+	await act(async () => answer(TIMED));
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(await storedSeries()).toEqual({});
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+});
+
+test("a timed table pasted with focus on the page's toolbar lands as cell edits", async () => {
+	// Arrange
+	const { user } = await open();
+	act(() => screen.getByRole("button", { name: "Import a sheet" }).focus());
+
+	// Act
+	await user.paste(TIMED);
+
+	// Assert
+	expect(await storedSeries()).toEqual({
+		generators: {
+			p_max_pu: {
+				G2: { "0": "0.1", "1": "0.2" },
+				G3: { "0": "0.4", "2": "0.6" },
+			},
+		},
+	});
+});
+
+test("a timed table pasted while a filter matches nothing opens Import a sheet with it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: `${PAGE}&name=zzz` });
+	await screen.findAllByText(/^No generators match/);
+	await blur();
+
+	// Act
+	await user.paste(TIMED);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+});
+
+test("a heading that could name two components opens Import a sheet", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["gas", "gas [MW]"].map(generator) },
+		series: { generators: { p_max_pu: { gas: 3, "gas [MW]": 3 } } },
+		timesteps: LABELS,
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("grid", { name: "Values" });
+	await blur();
+
+	// Act
+	await user.paste(
+		[
+			"timestep\tgas [MW]",
+			"2019-01-07 00:00\t1",
+			"2019-01-07 01:00\t2",
+			"2019-01-07 02:00\t3",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("two columns that both resolve to one component open Import a sheet", async () => {
+	// Arrange
+	const { user } = await open();
+	await blur();
+
+	// Act
+	await user.paste(
+		[
+			"timestep\tG2\tG2 [p.u.]",
+			"2019-01-07 00:00\t1\t1",
+			"2019-01-07 01:00\t2\t2",
+			"2019-01-07 02:00\t3\t3",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("several files dropped on the full page go to the network drop, not Import a sheet", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	dropOnWindow([SHEET, csv(["timestep,G3"], "b.csv")]);
+
+	// Assert
+	await act(async () => {});
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
+
+test("a .csv dropped on a page with no timesteps opens Import a sheet, which says why it cannot fit", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["G1", "G2"].map(generator) },
+		series: { generators: { p_max_pu: {} } },
+		timesteps: [],
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("button", { name: "Import a sheet" });
+
+	// Act
+	dropOnWindow([SHEET]);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(await dialog.findByText("winter.csv")).toBeVisible();
+	expect(
+		dialog.getByText("No row of the file is on the network's timesteps."),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: /^Import/ })).toBeDisabled();
+});
+
+test("a pasted 0.1 over a typed 0.10 counts as a change, as the draft writes it", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { G2: { "0": "0.10" } } } },
+	});
+	const { user } = await open();
+	await blur();
+
+	// Act
+	await user.paste(
+		[
+			"timestep\tG2",
+			"2019-01-07 00:00\t0.1",
+			"2019-01-07 01:00\t0.5",
+			"2019-01-07 02:00\t0.5",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Pasted 1 changed value into the draft."),
+	).toBeVisible();
+	expect(await storedSeries()).toEqual({
+		generators: { p_max_pu: { G2: { "0": "0.1" } } },
+	});
+});
+
+test("a pasted heading guarded against formulas is read once, so it names no other component", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["G2", "=G2"].map(generator) },
+		series: { generators: { p_max_pu: { G2: 3, "=G2": 3 } } },
+		timesteps: LABELS,
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("grid", { name: "Values" });
+	await blur();
+
+	// Act
+	await user.paste(
+		[
+			"timestep\t''=G2",
+			"2019-01-07 00:00\t1",
+			"2019-01-07 01:00\t2",
+			"2019-01-07 02:00\t3",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("a timed table whose first label is mistyped, pasted on a cell, opens Import a sheet rather than filling cells", async () => {
+	// Arrange
+	const { user, grid } = await open();
+	await user.click(within(grid).getByTestId(gridTestId.cell("0", "c:G2")));
+
+	// Act
+	await user.paste(
+		[
+			"timestep\tG2",
+			"2019-01-07 0l:00\t1",
+			"2019-01-07 01:00\t2",
+			"2019-01-07 02:00\t3",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("a pasted column headed in another unit opens Import a sheet, which warns of it", async () => {
+	// Arrange
+	const { user } = await open();
+	await blur();
+
+	// Act
+	await user.paste(
+		[
+			"timestep\tG2 [MW]",
+			"2019-01-07 00:00\t1",
+			"2019-01-07 01:00\t2",
+			"2019-01-07 02:00\t3",
+		].join("\n"),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(
+		await dialog.findByText("Headed MW; p_max_pu is in p.u.."),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("on a numbered axis, a column that only looks like the times is not taken as them", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["timestep", "G2"].map(generator) },
+		series: { generators: { p_max_pu: { timestep: 3, G2: 3 } } },
+		timesteps: ["0", "1", "2"],
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }): NetworkSeries => {
+			const url = new URL(request.url);
+			return {
+				version_id: url.searchParams.get("version") ?? "v7",
+				timesteps: ["0", "1", "2"],
+				series: {
+					generators: {
+						p_max_pu: Object.fromEntries(
+							url.searchParams
+								.getAll("component")
+								.map((name) => [name, [0.5, 0.5, 0.5]]),
+						),
+					},
+				},
+			};
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("grid", { name: "Values" });
+	await blur();
+
+	// Act
+	await user.paste(["timestep\tG2", "5\t0", "6\t1", "7\t2"].join("\n"));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("a guarded heading pasted over two header rows is read once, so it names no other component", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["G2", "=G2 wind"].map(generator) },
+		series: { generators: { p_max_pu: { G2: 3, "=G2 wind": 3 } } },
+		timesteps: LABELS,
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("grid", { name: "Values" });
+	await blur();
+
+	// Act
+	await user.paste(
+		[
+			"\t''=G2",
+			"timestep\twind",
+			"2019-01-07 00:00\t1",
+			"2019-01-07 01:00\t2",
+			"2019-01-07 02:00\t3",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("a time heading over two header rows marks a timed table pasted on a cell, though its first time is mistyped", async () => {
+	// Arrange
+	const { user, grid } = await open();
+	await user.click(within(grid).getByTestId(gridTestId.cell("0", "c:G2")));
+
+	// Act
+	await user.paste(
+		[
+			"name\tZ1",
+			"snapshot\twind",
+			"2019-01-07 0l:00\t1",
+			"2019-01-07 01:00\t2",
+			"2019-01-07 02:00\t3",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+async function openNumbered(names = ["G2", "G3"]) {
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: names.map(generator) },
+		series: {
+			generators: {
+				p_max_pu: Object.fromEntries(names.map((name) => [name, 3])),
+			},
+		},
+		timesteps: ["0", "1", "2"],
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }): NetworkSeries => {
+			const url = new URL(request.url);
+			return {
+				version_id: url.searchParams.get("version") ?? "v7",
+				timesteps: ["0", "1", "2"],
+				series: {
+					generators: {
+						p_max_pu: Object.fromEntries(
+							url.searchParams
+								.getAll("component")
+								.map((name) => [name, [0.5, 0.5, 0.5]]),
+						),
+					},
+				},
+			};
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const grid = await screen.findByRole("grid", { name: "Values" });
+	return { user, grid };
+}
+
+test("on a numbered axis, a blank time column beside a component's column of numbers opens Import a sheet", async () => {
+	// Arrange
+	const { user } = await openNumbered();
+	await blur();
+
+	// Act
+	await user.paste(
+		["timestep\tG2\tG3", "\t0\t0.1", "\t1\t0.2", "\t2\t0.3"].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("a time heading beside a numeric heading, pasted on a cell, opens Import a sheet rather than filling cells", async () => {
+	// Arrange
+	const { user, grid } = await openNumbered();
+	await user.click(within(grid).getByTestId(gridTestId.cell("0", "c:G2")));
+
+	// Act
+	await user.paste(["timestep\t123", "0\t0.1", "1\t0.2", "2\t0.3"].join("\n"));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("on a numbered axis, a bad row read as a second header row sends the paste to Import a sheet", async () => {
+	// Arrange
+	const { user } = await openNumbered(["G2", "G2 wind"]);
+	await blur();
+
+	// Act
+	await user.paste(
+		["timestep\tG2", "BROKEN\twind", "0\t1", "1\t2", "2\t3"].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("a timed table with a broken quote, pasted on a cell, opens Import a sheet, which says what is wrong", async () => {
+	// Arrange
+	const { user, grid } = await open();
+	await user.click(within(grid).getByTestId(gridTestId.cell("0", "c:G2")));
+
+	// Act
+	await user.paste('timestep\tG2\tG3\n2019-01-07 00:00\t0.1\t"0.2');
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(await dialog.findByRole("alert")).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("a timed table whose time column has no heading lands as cell edits", async () => {
+	// Arrange
+	const { user } = await open();
+	await blur();
+
+	// Act
+	await user.paste(
+		[
+			"\tG2",
+			"2019-01-07 00:00\t0.1",
+			"2019-01-07 01:00\t0.2",
+			"2019-01-07 02:00\t0.5",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(await storedSeries()).toEqual({
+		generators: { p_max_pu: { G2: { "0": "0.1", "1": "0.2" } } },
+	});
+});

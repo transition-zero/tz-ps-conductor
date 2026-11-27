@@ -22,6 +22,7 @@ msgid ", per {facet}"
 msgstr ", per {facet}"
 
 #: src/features/components/components-page.tsx
+#: src/features/series/series-page.tsx
 #: src/features/series/series-panel.tsx
 msgid ".csv"
 msgstr ".csv"
@@ -627,6 +628,10 @@ msgstr "{cells, plural, one {Copied # cell} other {Copied # cells}}"
 #: src/features/components/set-cells-dialog.tsx
 msgid "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
 msgstr "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
+
+#: src/features/series/series-page-values.tsx
+msgid "{changed, plural, one {Pasted # changed value into the draft.} other {Pasted # changed values into the draft.}}"
+msgstr "{changed, plural, one {Pasted # changed value into the draft.} other {Pasted # changed values into the draft.}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{changed} changed"
@@ -3658,6 +3663,12 @@ msgstr "Drop a .csv file here"
 msgid "Drop a .csv file of up to 50 MB here, or"
 msgstr "Drop a .csv file of up to 50 MB here, or"
 
+#. placeholder {0}: typeLabel(type)
+#. placeholder {1}: field.name
+#: src/features/series/series-page.tsx
+msgid "Drop a CSV to import series into {0} · {1}"
+msgstr "Drop a CSV to import series into {0} · {1}"
+
 #: src/features/networks/import-network-panel.tsx
 msgid "Drop a network file here, or <0>browse</0>"
 msgstr "Drop a network file here, or <0>browse</0>"
@@ -5764,6 +5775,10 @@ msgstr "Open History"
 msgid "Open in Components"
 msgstr "Open in Components"
 
+#: src/features/series/series-panel.tsx
+msgid "Open in editor"
+msgstr "Open in editor"
+
 #: src/features/map/map-menu.tsx
 #: src/features/map/map-table.tsx
 msgid "Open in inspector"
@@ -5811,6 +5826,10 @@ msgstr "Open v{0}"
 #: src/features/components/results-banner.tsx
 msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
+
+#: src/features/series/series-page.tsx
+msgid "opens Import a sheet with the file"
+msgstr "opens Import a sheet with the file"
 
 #: src/features/series/series-panel.tsx
 msgid "opens Load CSV with the file"
@@ -7700,6 +7719,10 @@ msgstr "The options set on the Solve page. Change them there."
 #: src/features/component-panel/names-field.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 msgstr "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
+
+#: src/features/series/series-page-values.tsx
+msgid "The pasted values match the series."
+msgstr "The pasted values match the series."
 
 #: src/features/runs/use-failure-words.ts
 msgid "The run could not be handed to a solver."

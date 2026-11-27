@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Link, type LinkProps } from "@tanstack/react-router";
 import type {
 	ComponentTypeDescription,
 	ExtendedFloat,
@@ -61,6 +62,7 @@ import {
 	type SeriesWrites,
 	useSeriesWrites,
 } from "@/features/series/use-series-writes";
+import { seriesPageLink } from "@/features/shell/tab-links";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import {
 	WindowDropKind,
@@ -72,7 +74,7 @@ import { problemOf } from "@/lib/errors";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
 import { Badge } from "@/ui/badge";
-import { Button } from "@/ui/button";
+import { Button, buttonVariants } from "@/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -85,6 +87,7 @@ import {
 	CopyIcon,
 	Download,
 	FileUpIcon,
+	SquareArrowOutUpRightIcon,
 	Trash2Icon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -416,6 +419,17 @@ export function SeriesPanel({
 									: t`Changes are off: the draft deletes this component.`
 								: undefined
 						}
+						editor={seriesPageLink(
+							project,
+							network,
+							earlier ? version : null,
+							description.url_token,
+							{
+								attribute: field.name,
+								name: row.body.name,
+								component: row.body.name,
+							},
+						)}
 					/>
 				)}
 			</div>
@@ -516,6 +530,7 @@ function SeriesPanelBody({
 	onLoad,
 	onCopy,
 	onRemove,
+	editor,
 	unavailable,
 }: {
 	title: string;
@@ -539,6 +554,8 @@ function SeriesPanelBody({
 	onLoad: () => void;
 	onCopy: () => void;
 	onRemove: (() => void) | undefined;
+	// The full page for this attribute, filtered to the component.
+	editor: LinkProps;
 	// Why Load CSV and Remove are off, where they are.
 	unavailable: string | undefined;
 }) {
@@ -681,6 +698,10 @@ function SeriesPanelBody({
 						</DropdownMenuContent>
 					</DropdownMenu>
 				</span>
+				<Link {...editor} className={buttonVariants({ size: "sm" })}>
+					{t`Open in editor`}
+					<SquareArrowOutUpRightIcon />
+				</Link>
 			</div>
 		</>
 	);
