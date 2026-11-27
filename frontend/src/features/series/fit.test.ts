@@ -1,15 +1,21 @@
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { parseCsv } from "./csv";
+import { i18n } from "@/i18n";
+import { parseCsv } from "@/lib/csv";
 import {
+	axisSpan,
+	blankColumns,
+	byTimestep,
 	exactFit,
 	type FitChoices,
+	fileSpan,
 	fitSeries,
 	fitSummary,
 	fitTable,
 	holdsTimes,
 	readAxis,
 	readSeriesTable,
+	resolution,
 	tableHeaders,
 } from "./fit";
 
@@ -264,7 +270,9 @@ const ROWS: Row[] = [
 		axis: hours("2030-01-01T00:00", 3),
 		choices: LINE,
 		values: [0, 1, 2],
-		notes: ["1 value in the file is empty, so it is filled the same way."],
+		notes: [
+			"1 timestep has an empty value in the file, so it is filled the same way.",
+		],
 	},
 	{
 		name: "the same years at the same resolution fill nothing",
@@ -447,6 +455,7 @@ describe("dates a spreadsheet wrote in its locale's form", () => {
 	test.each([
 		{ language: "en-GB", values: [0, 1, 2], note: "day/month/year" },
 		{ language: "en-US", values: [0, 1, 1], note: "month/day/year" },
+		{ language: "sv-SE", values: [0, 1, 1], note: "month/day/year" },
 	])(
 		"dates the file cannot decide are read in the browser's order, $language",
 		({ language, values, note }) => {
@@ -843,7 +852,8 @@ test("an exact fit finds a label axis's time column wherever it sits", () => {
 	);
 
 	// Assert
-	expect(fitted?.map(({ values }) => values)).toEqual([[0.4, 0.5]]);
+	expect(fitted?.columns.map(({ values }) => values)).toEqual([[0.4, 0.5]]);
+	expect(fitted?.time).toBe(1);
 });
 
 test("a second row with a time no calendar has stays data, so the fit refuses it", () => {
@@ -901,6 +911,753 @@ test("Copy all of timesteps written with an offset is an exact fit when pasted b
 	);
 
 	// Assert
-	expect(back?.map(({ values }) => values)).toEqual([[0, 1, 2]]);
+	expect(back?.columns.map(({ values }) => values)).toEqual([[0, 1, 2]]);
 	expect(shifted).toBeUndefined();
+});
+
+function fitOf(text: string, axis: string[], choices = HOLD) {
+	const table = parseCsv(text);
+	if ("problem" in table) {
+		throw new Error(table.problem);
+	}
+	const fit = fitTable(
+		table,
+		{ time: 0, values: [1] },
+		readAxis(axis),
+		choices,
+	);
+	if ("problem" in fit) {
+		return fit;
+	}
+	const column = fit.columns[0];
+	if (column === undefined || "problem" in column) {
+		throw new Error("no column fitted");
+	}
+	return { fit, notes: fitSummary(fit, column) };
+}
+
+describe("a fit described in words", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const HOUR_MS = 3_600_000;
+	const DAY_MS = 24 * HOUR_MS;
+
+	test.each([
+		[0, "one time"],
+		[DAY_MS, "daily"],
+		[7 * DAY_MS, "weekly"],
+		[2 * DAY_MS, "every 2 days"],
+		[HOUR_MS, "hourly"],
+		[3 * HOUR_MS, "3-hourly"],
+		[30 * 60_000, "30-minute"],
+		[15_000, "every 15 seconds"],
+		[1000, "every 1 second"],
+		[1000 * DAY_MS, "every 1,000 days"],
+	])("a step of %i ms is %j", (step, words) => {
+		// Act
+		const shown = resolution(step);
+
+		// Assert
+		expect(shown).toBe(words);
+	});
+
+	test("a dated axis is described by its resolution, span and count", () => {
+		// Act
+		const shown = axisSpan(readAxis(hours("2030-09-03T00:00", 3)));
+
+		// Assert
+		expect(shown).toBe("hourly, 3 Sept 2030 to 3 Sept 2030 · 3 timesteps");
+	});
+
+	test("an axis of labels is described by its count alone", () => {
+		// Act
+		const shown = axisSpan(readAxis(["winter", "summer"]));
+
+		// Assert
+		expect(shown).toBe("2 timesteps, matched by label");
+	});
+
+	test("a dated file is described by its resolution and span, a labelled one by its rows", () => {
+		// Arrange
+		const dated = fitOf(
+			csv([
+				["2019-01-01T00:00", "0"],
+				["2019-01-01T03:00", "3"],
+			]),
+			hours("2030-01-01T00:00", 4),
+		);
+		const labelled = fitOf("label,pv\nwinter,1\nsummer,2", [
+			"winter",
+			"summer",
+		]);
+		if ("problem" in dated || "problem" in labelled) {
+			throw new Error("not fitted");
+		}
+
+		// Act
+		const spans = [fileSpan(dated.fit), fileSpan(labelled.fit)];
+
+		// Assert
+		expect(spans).toEqual(["3-hourly, 1 Jan 2019 to 1 Jan 2019", "2 rows"]);
+	});
+
+	test("a row number past a thousand is shown with its separator", () => {
+		// Arrange
+		const rows: [string, string][] = hours("2030-01-01T00:00", 1000).map(
+			(time) => [time, "1"],
+		);
+		rows.push(["", "5"]);
+
+		// Act
+		const read = fitOf(csv(rows), hours("2030-01-01T00:00", 3));
+
+		// Assert
+		expect(read).toEqual({ problem: "Row 1,002 has a value but no time." });
+	});
+
+	test("four repeated times name three and count the one more", () => {
+		// Arrange
+		const rows: [string, string][] = hours("2030-01-01T00:00", 8).flatMap(
+			(time, index) =>
+				index < 4
+					? ([
+							[time, "1"],
+							[time, "2"],
+						] as [string, string][])
+					: ([[time, "1"]] as [string, string][]),
+		);
+
+		// Act
+		const read = fitOf(csv(rows), hours("2030-01-01T00:00", 8));
+
+		// Assert
+		if ("problem" in read) throw new Error(read.problem);
+		expect(read.notes).toContain(
+			"1 more time appears twice, so its first value is kept.",
+		);
+	});
+
+	test("a file one timestep short at the start says one timestep holds its value", () => {
+		// Act
+		const read = fitOf(
+			csv([
+				["2030-01-01T01:00", "1"],
+				["2030-01-01T02:00", "2"],
+			]),
+			hours("2030-01-01T00:00", 3),
+		);
+
+		// Assert
+		if ("problem" in read) throw new Error(read.problem);
+		expect(read.notes).toContain(
+			"The file starts at 1 Jan 2030 01:00, so the first timestep holds its first value.",
+		);
+	});
+
+	test("a series from another network is blamed as the source network", () => {
+		// Act
+		const fit = fitSeries(
+			hours("2030-01-01T00:00", 4),
+			[1, 2, 3, 4],
+			readAxis(hours("2030-01-01T00:00", 3)),
+			HOLD,
+			"Iberia",
+		);
+
+		// Assert
+		if ("problem" in fit) throw new Error(fit.problem);
+		const column = fit.columns[0];
+		if (column === undefined || "problem" in column) {
+			throw new Error("no column fitted");
+		}
+		expect(fitSummary(fit, column)).toContain(
+			"1 time of the source network falls outside the network's timesteps.",
+		);
+	});
+
+	test("a gap of thousands of missing times formats only the few it names", () => {
+		// Arrange
+		const times = [
+			...hours("2030-01-01T00:00", 20),
+			...hours("2031-03-04T00:00", 20),
+		];
+		const read = fitOf(
+			csv(times.map((time) => [time, "1"])),
+			hours("2030-01-01T00:00", 20),
+		);
+		if ("problem" in read) throw new Error(read.problem);
+		const column = read.fit.columns[0];
+		if (column === undefined || "problem" in column) throw new Error("none");
+		const formatted = vi.spyOn(i18n, "date");
+
+		// Act
+		const notes = fitSummary(read.fit, column);
+
+		// Assert
+		expect(notes.join(" ")).toContain("more are missing");
+		expect(formatted.mock.calls.length).toBeLessThan(40);
+	});
+
+	test("a five-year gap between one-second readings is counted, not listed", () => {
+		// Arrange
+		const second = (at: number) =>
+			new Date(Date.parse("2030-01-01T00:00:00Z") + at * 1000)
+				.toISOString()
+				.slice(0, 19);
+		const years = 5 * 365 * 24 * 3600;
+		const seconds = [
+			...Array.from({ length: 10 }, (_, index) => index),
+			...Array.from({ length: 10 }, (_, index) => 9 + years + index + 1),
+		];
+		const read = fitOf(
+			csv(seconds.map((at) => [second(at), "1"])),
+			hours("2030-01-01T00:00", 20),
+		);
+		if ("problem" in read) throw new Error(read.problem);
+
+		// Act
+		const note = read.notes.find((text) => text.includes("missing"));
+
+		// Assert
+		expect(note).toBe(
+			"1 Jan 2030 00:00:10, 1 Jan 2030 00:00:11 and 1 Jan 2030 00:00:12 and 157,679,997 more are missing from the file, so they are filled the same way.",
+		);
+	});
+
+	test("a labelled row whose value is text is refused, not read as a second header", () => {
+		// Arrange
+		const axis = readAxis(["peak", "off-peak"]);
+		const table = readSeriesTable("timestep,power\npeak,bad\noff-peak,4", axis);
+		if ("problem" in table) throw new Error(table.problem);
+
+		// Act
+		const fit = fitTable(table, { time: 0, values: [1] }, axis, HOLD);
+
+		// Assert
+		expect(fit).toMatchObject({
+			columns: [{ problem: "Row 2 holds no number in power." }],
+		});
+	});
+
+	test("readings inside the last timestep do not make the years differ", () => {
+		// Act
+		const read = fitOf(
+			csv([
+				["2030-01-01T01:15", "1"],
+				["2030-01-01T01:30", "2"],
+			]),
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		if ("problem" in read) throw new Error(read.problem);
+		expect(read.fit.file).toMatchObject({ yearsDiffer: false });
+	});
+
+	test("a row labelled like a date alias is not the axis label it aliases", () => {
+		// Arrange
+		const axis = readAxis(["1970-01-01", "peak"]);
+		const table = parseCsv("label,v\n@0,7\npeak,2");
+		if ("problem" in table) throw new Error(table.problem);
+
+		// Act
+		const fit = fitTable(table, { time: 0, values: [1] }, axis, HOLD);
+
+		// Assert
+		if ("problem" in fit) throw new Error(fit.problem);
+		expect(fit.file).toMatchObject({ kind: "labels", offAxis: 1 });
+	});
+
+	test("a labelled row under a time column that is not first is refused, not joined into a header", () => {
+		// Arrange
+		const axis = readAxis(["peak", "off-peak"]);
+		const table = readSeriesTable("power,timestep\nbad,peak\n4,off-peak", axis);
+		if ("problem" in table) throw new Error(table.problem);
+
+		// Act
+		const fit = fitTable(table, { time: 1, values: [0] }, axis, HOLD);
+
+		// Assert
+		expect(fit).toMatchObject({
+			columns: [{ problem: "Row 2 holds no number in power." }],
+		});
+	});
+
+	test("a headerless file whose first row is a label is checked, not read as a header", () => {
+		// Arrange
+		const axis = readAxis(["peak", "off-peak"]);
+		const table = parseCsv("peak,bad\noff-peak,4");
+		if ("problem" in table) throw new Error(table.problem);
+
+		// Act
+		const fit = fitTable(table, { time: 0, values: [1] }, axis, HOLD);
+
+		// Assert
+		expect(fit).toMatchObject({
+			columns: [{ problem: "Row 1 holds no number in column 2." }],
+		});
+	});
+
+	test("a blank line inside a paste keyed by an axis's labels does not hide its times", () => {
+		// Arrange
+		const table = parseCsv("peak,1\n\noff-peak,2");
+		if ("problem" in table) throw new Error(table.problem);
+
+		// Act
+		const holds = holdsTimes(table, readAxis(["peak", "off-peak"]));
+
+		// Assert
+		expect(holds).toBe(true);
+	});
+
+	test("a file's missing times are not said to be filled when no timestep needed it", () => {
+		// Arrange
+		const times = [
+			...hours("2030-01-01T00:00", 20),
+			...hours("2030-01-02T06:00", 5),
+		];
+
+		// Act
+		const read = fitOf(
+			csv(times.map((time) => [time, "1"])),
+			hours("2030-01-01T00:00", 20),
+		);
+
+		// Assert
+		if ("problem" in read) throw new Error(read.problem);
+		expect(read.notes).toContain(
+			"1 Jan 2030 20:00, 1 Jan 2030 21:00 and 1 Jan 2030 22:00 and 7 more are missing from the file.",
+		);
+		expect(read.notes.join(" ")).not.toContain("filled the same way");
+	});
+
+	test("a time outside the network's timesteps is not called unused", () => {
+		// Act
+		const read = fitOf(
+			csv([
+				["2030-01-01T00:00", "0"],
+				["2030-01-01T03:00", "30"],
+			]),
+			hours("2030-01-01T00:00", 3),
+			LINE,
+		);
+
+		// Assert
+		if ("problem" in read) throw new Error(read.problem);
+		expect(read.notes).toContain(
+			"1 time of the file falls outside the network's timesteps.",
+		);
+	});
+});
+
+function fittedColumn(text: string, axis: string[], choices = LINE) {
+	const read = readSeriesTable(text);
+	if ("problem" in read) throw new Error(read.problem);
+	const fit = fitTable(read, { time: 0, values: [1] }, readAxis(axis), choices);
+	if ("problem" in fit) throw new Error(fit.problem);
+	const column = fit.columns[0];
+	if (column === undefined || "problem" in column) {
+		throw new Error(column?.problem ?? "no column");
+	}
+	return { fit, column, notes: fitSummary(fit, column) };
+}
+
+describe("a first row of names", () => {
+	test("a value column headed by an ISO date keeps its heading on a dated axis, and fits exactly", () => {
+		// Arrange
+		const read = table("timestep,2030-01-02\n2030-01-01,1\n2030-01-02,2");
+		const axis = readAxis(["2030-01-01T00:00", "2030-01-02T00:00"]);
+
+		// Act
+		const fit = fitTable(read, { time: 0, values: [1] }, axis, LINE);
+
+		// Assert
+		expect(fit).toMatchObject({
+			headers: ["timestep", "2030-01-02"],
+			columns: [{ values: [1, 2] }],
+		});
+		expect(exactFit(read, axis)?.columns.map(({ values }) => values)).toEqual([
+			[1, 2],
+		]);
+	});
+
+	test("a dated file whose first row names a value column with a number loads with that row as its header", () => {
+		// Act
+		const { fit, column } = fittedColumn(
+			"Timestep\t123\n2030-01-01T00:00\t0.5\n2030-01-01T01:00\t0.6",
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		expect(fit.headers).toEqual(["Timestep", "123"]);
+		expect(column.values).toEqual([0.5, 0.6]);
+	});
+
+	test("the header after leading blank rows is the header, and rows keep their numbers in the file", () => {
+		// Arrange
+		const read = table(
+			"\ntimestep,power\n2030-01-01T00:00,x\n2030-01-01T01:00,2",
+		);
+
+		// Act
+		const fit = fitTable(
+			read,
+			{ time: 0, values: [1] },
+			readAxis(hours("2030-01-01T00:00", 2)),
+			LINE,
+		);
+
+		// Assert
+		expect(fit).toMatchObject({
+			headers: ["timestep", "power"],
+			columns: [{ problem: "Row 3 holds no number in power." }],
+		});
+	});
+
+	test("a timestep of the axis under two header rows is data, not a pandas index name", () => {
+		// Arrange
+		const axis = readAxis(["peak", "2030-01-01"]);
+		const read = readSeriesTable(
+			"region,VIC\ntech,wind\npeak,\n2030-01-01,2",
+			axis,
+		);
+		if ("problem" in read) throw new Error(read.problem);
+
+		// Act
+		const fit = fitTable(read, { time: 0, values: [1] }, axis, HOLD);
+
+		// Assert
+		expect(fit).toMatchObject({
+			headers: ["region tech", "VIC wind"],
+			columns: [{ values: [2, 2] }],
+		});
+	});
+
+	test("a column is blank by the same header decision the fit makes on a label axis", () => {
+		// Arrange
+		const read = table("peak,bad\noff-peak,");
+
+		// Act
+		const blank = blankColumns(read, readAxis(["peak", "off-peak"]));
+
+		// Assert
+		expect([...blank]).toEqual([]);
+	});
+});
+
+describe("values near a double's limit", () => {
+	test("the mean of finite readings stays finite", () => {
+		// Act
+		const { column } = fittedColumn(
+			csv([
+				["2030-01-01T00:00", "1e308"],
+				["2030-01-01T00:30", "1e308"],
+				["2030-01-01T01:00", "1"],
+				["2030-01-01T01:30", "3"],
+			]),
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		expect(column.values).toEqual([1e308, 2]);
+	});
+
+	test("a straight line between finite readings stays finite", () => {
+		// Act
+		const { column } = fittedColumn(
+			csv([
+				["2030-01-01T00:00", "0"],
+				["2030-01-01T02:00", "1e308"],
+			]),
+			hours("2030-01-01T00:00", 3),
+		);
+
+		// Assert
+		expect(column.values).toEqual([0, 5e307, 1e308]);
+	});
+});
+
+describe("notes that say only what the fit did", () => {
+	test("a leap day taking 28 February's values does not stretch the held start or end", () => {
+		// Act
+		const { fit, column, notes } = fittedColumn(
+			csv([
+				["2030-02-28T12:00", "1"],
+				["2030-02-28T13:00", "2"],
+			]),
+			hours("2032-02-28T00:00", 48),
+		);
+
+		// Assert
+		expect(notes).toContain(
+			"The file starts at 28 Feb 2030 12:00, so the first 12 timesteps hold its first value.",
+		);
+		expect(notes).toContain(
+			"The file ends at 28 Feb 2030 13:00, so the last 10 timesteps hold its last value.",
+		);
+		expect(column.values.slice(24, 36)).toEqual(Array(12).fill(1));
+		expect(fit.offers.between).toBe(false);
+	});
+
+	test("an axis that ends inside a leap day holding the file's first value does not say it ends on the last", () => {
+		// Act
+		const { notes } = fittedColumn(
+			csv([
+				["2030-02-28T12:00", "1"],
+				["2030-02-28T13:00", "2"],
+			]),
+			hours("2032-02-28T00:00", 30),
+		);
+
+		// Assert
+		expect(notes.join(" ")).not.toContain("so the last");
+	});
+
+	test("an empty reading the mean leaves out is not said to be filled", () => {
+		// Act
+		const { notes } = fittedColumn(
+			csv([
+				["2030-01-01T00:00", "4"],
+				["2030-01-01T00:30", ""],
+				["2030-01-01T01:00", "6"],
+				["2030-01-01T01:30", "6"],
+			]),
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		expect(notes.join(" ")).not.toContain("filled");
+	});
+
+	test("a fit that fills nothing at another resolution does not call it the same", () => {
+		// Act
+		const { notes } = fittedColumn(
+			csv([
+				["2030-01-01T00:00", "0"],
+				["2030-01-01T01:00", "1"],
+				["2030-01-01T04:00", "4"],
+				["2030-01-01T07:00", "7"],
+			]),
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		expect(notes).toContain("No timestep needs filling.");
+		expect(notes.join(" ")).not.toContain("Same resolution");
+	});
+});
+
+test("a lone column whose first row is a label of the axis is not read as a one-value-per-timestep file under a header", () => {
+	// Arrange
+	const table = parseCsv("peak\n1");
+	if (!("rows" in table)) throw new Error("not read");
+
+	// Act
+	const positional = byTimestep(table, ["peak"]);
+
+	// Assert
+	expect(positional).toBeUndefined();
+});
+
+test("a first row naming one of the axis's labels is data, so it is not joined with a second header row", () => {
+	// Arrange
+	const axis = readAxis(["peak", "off-peak"]);
+
+	// Act
+	const read = readSeriesTable("peak,bad\nsub,head\noff-peak,4", axis);
+
+	// Assert
+	expect("rows" in read && read.rows.map(({ cells }) => cells)).toEqual([
+		["peak", "bad"],
+		["sub", "head"],
+		["off-peak", "4"],
+	]);
+});
+
+describe("a second round of parser edge cases", () => {
+	test("a network copy keeps a label that opens with a quote apart from the one without", () => {
+		// Act
+		const fit = fitSeries(
+			["'-peak", "-peak"],
+			[1, 2],
+			readAxis(["'-peak", "-peak"]),
+			HOLD,
+			"Iberia",
+		);
+
+		// Assert
+		expect(fit).toMatchObject({ columns: [{ values: [1, 2] }] });
+	});
+
+	test("a lone column keyed by the axis keeps a label that opens with a quote apart from the one without", () => {
+		// Act
+		const fitted = exactFit(table("1\n2"), readAxis(["'-peak", "-peak"]));
+
+		// Assert
+		expect(fitted?.columns.map(({ values }) => values)).toEqual([[1, 2]]);
+	});
+
+	test("two header rows after a blank row are joined", () => {
+		// Act
+		const { fit, column } = fittedColumn(
+			"\nregion,VIC\ntech,wind\n2030-01-01T00:00,1\n2030-01-01T01:00,2",
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		expect(fit.headers).toEqual(["region tech", "VIC wind"]);
+		expect(column.values).toEqual([1, 2]);
+	});
+
+	test("an ISO date heading a value column in the second header row is joined", () => {
+		// Act
+		const { fit, column } = fittedColumn(
+			"snapshot,VIC\n,2030-01-02\n2030-01-01T00:00,1\n2030-01-01T01:00,2",
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		expect(fit.headers).toEqual(["snapshot", "VIC 2030-01-02"]);
+		expect(column.values).toEqual([1, 2]);
+	});
+
+	test("a joined heading that opens with a quoted formula start is decoded once", () => {
+		// Act
+		const { fit } = fittedColumn(
+			"snapshot,''=north\n,wind\n2030-01-01T00:00,1\n2030-01-01T01:00,2",
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		expect(fit.headers).toEqual(["snapshot", "'=north wind"]);
+	});
+
+	test("a blank line between pasted timesteps written with an offset still fits exactly", () => {
+		// Arrange
+		const labels = ["2030-01-01 00:00:00+01:00", "2030-01-01 01:00:00+01:00"];
+
+		// Act
+		const fitted = exactFit(
+			table(`${labels[0]}\t0\n\n${labels[1]}\t1`),
+			readAxis(labels),
+		);
+
+		// Assert
+		expect(fitted?.columns.map(({ values }) => values)).toEqual([[0, 1]]);
+	});
+});
+
+describe("review of part 1", () => {
+	test.each([
+		{
+			name: "the same infinity at both ends",
+			near: "inf",
+			far: "inf",
+			values: ["Infinity", "Infinity", "Infinity", 4],
+		},
+		{
+			name: "an infinity at the start",
+			near: "inf",
+			far: "0",
+			values: ["Infinity", "Infinity", 0, 4],
+		},
+		{
+			name: "an infinity at the end",
+			near: "0",
+			far: "-inf",
+			values: [0, "-Infinity", "-Infinity", 4],
+		},
+	])(
+		"a line beside an infinite reading holds it, with $name",
+		({ near, far, values }) => {
+			// Act
+			const { column } = fittedColumn(
+				csv([
+					["2030-01-01T00:00", near],
+					["2030-01-01T02:00", far],
+					["2030-01-01T03:00", "4"],
+				]),
+				hours("2030-01-01T00:00", 4),
+			);
+
+			// Assert
+			expect(column.values).toEqual(values);
+		},
+	);
+
+	test.each([
+		{ time: "2030-01-01T01:00", shown: "01:00" },
+		{ time: "2030-01-01T01:00:10", shown: "01:00:10" },
+		{ time: "2030-01-01T01:00:10.123", shown: "01:00:10.123" },
+	])(
+		"a one-row file's notes show its time as precisely as it is written, $shown",
+		({ time, shown }) => {
+			// Act
+			const { notes } = fittedColumn(
+				csv([[time, "5"]]),
+				hours("2030-01-01T00:00", 3),
+			);
+
+			// Assert
+			expect(notes).toContain(
+				`The file starts at 1 Jan 2030 ${shown}, so the first timestep holds its first value.`,
+			);
+		},
+	);
+
+	test("on a label axis a component named like a timestep label stays in the header", () => {
+		// Arrange
+		const axis = readAxis(["peak", "offpeak", "night"]);
+		const read = table("timestep,north,peak\npeak,1,4\noffpeak,2,5\nnight,3,6");
+
+		// Act
+		const headers = tableHeaders(read, axis);
+
+		// Assert
+		expect(headers).toEqual(["timestep", "north", "peak"]);
+		expect(exactFit(read, axis)?.columns.map(({ values }) => values)).toEqual([
+			[1, 2, 3],
+			[4, 5, 6],
+		]);
+	});
+
+	test("a first row holding a timestep label and a text value is not joined into a header", () => {
+		// Arrange
+		const axis = readAxis(["peak", "offpeak", "night"]);
+		const read = readSeriesTable(
+			"peak,bad\nother,oops\noffpeak,2\nnight,3",
+			axis,
+		);
+		if ("problem" in read) throw new Error(read.problem);
+
+		// Act
+		const fit = fitTable(read, { time: 0, values: [1] }, axis, HOLD);
+
+		// Assert
+		expect(fit).toMatchObject({
+			columns: [{ problem: "Row 1 holds no number in column 2." }],
+		});
+	});
+
+	test("missing times outside the network's timesteps are not said to be filled", () => {
+		// Act
+		const { notes } = fittedColumn(
+			csv([
+				["2030-01-01T00:00", "0"],
+				["2030-01-01T01:00", ""],
+				["2030-01-01T02:00", "2"],
+				["2030-01-01T03:00", "3"],
+				["2030-01-01T04:00", "4"],
+				["2030-01-01T07:00", "7"],
+			]),
+			hours("2030-01-01T00:00", 4),
+		);
+
+		// Assert
+		expect(notes).toContain(
+			"1 Jan 2030 05:00 and 1 Jan 2030 06:00 are missing from the file.",
+		);
+	});
 });

@@ -1,22 +1,11 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
-import type { Ref } from "react";
-import { plural } from "#/lib/format-number";
-import { ScrollArea } from "#/ui/components/scroll-area";
+import { buildPlace } from "@/features/networks/utils";
+import { cn } from "@/lib/utils";
+import { ScrollArea } from "@/ui/scroll-area";
 
-// A component name can hold a dot, and a message may name no component, so the place
-// quotes the name rather than joining the three fields with dots.
-function buildPlace({
-	component_type,
-	name,
-	attribute,
-}: LocatedMessage): string {
-	const quoted = name === null ? null : `'${name}'`;
-	return [component_type, quoted, attribute]
-		.filter((part) => part !== null)
-		.join(" ");
-}
-
-function lineOf(message: LocatedMessage): string {
+function lineOf(message: LocatedMessage) {
 	const place = buildPlace(message);
 	return place === "" ? message.message : `${place}: ${message.message}`;
 }
@@ -32,41 +21,45 @@ function keyed(messages: readonly LocatedMessage[]) {
 	});
 }
 
-function droppedWords(dropped: number): string {
-	return `${plural(dropped, "more warning")} ${dropped === 1 ? "was" : "were"} not kept; the server log holds ${dropped === 1 ? "it" : "them all"}.`;
-}
-
-// One list for an import's problems and for its warnings: both hold the same five
-// fields, and the place is read from three of them.
+/**
+ * One list for an import's problems and for its warnings: both hold the same five
+ * fields, and the place is read from three of them.
+ */
 export function ImportMessageList({
 	messages,
 	dropped = 0,
-	labelledBy,
-	listRef,
+	className,
 }: {
 	messages: readonly LocatedMessage[];
 	dropped?: number;
-	labelledBy?: string;
-	listRef?: Ref<HTMLUListElement>;
+	className?: string;
 }) {
+	const { t } = useLingui();
 	return (
 		<>
-			{/* The cap belongs on a flex column: the viewport is `size-full`, which
-			    resolves to `auto` under a parent of no fixed height, so the root alone
-			    would grow with the list instead of scrolling it. */}
-			<ScrollArea className="flex max-h-40 min-h-0 flex-col">
-				<ul
-					ref={listRef}
-					tabIndex={-1}
-					aria-labelledby={labelledBy}
-					className="list-disc break-words ps-4"
-				>
+			{/* Base UI takes a drag on a toast as a swipe that closes it, so a drag
+			    inside this list would close the toast instead of scrolling it. */}
+			<ScrollArea
+				data-base-ui-swipe-ignore=""
+				className="flex max-h-40 min-h-0 flex-col"
+			>
+				<ul className={cn("flex flex-col gap-0.5", className)}>
 					{keyed(messages).map(({ key, line }) => (
-						<li key={key}>{line}</li>
+						<li key={key} className="wrap-anywhere whitespace-pre-wrap">
+							{line}
+						</li>
 					))}
 				</ul>
 			</ScrollArea>
-			{dropped > 0 && <div>{droppedWords(dropped)}</div>}
+			{dropped > 0 && (
+				<span className="text-foreground-secondary">
+					{t`${plural(dropped, {
+						one: "# more warning was not kept; the server log holds it.",
+						other:
+							"# more warnings were not kept; the server log holds them all.",
+					})}`}
+				</span>
+			)}
 		</>
 	);
 }

@@ -1,17 +1,38 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { getGetVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
-import { getListProjectsSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { FIRST_PROJECTS_PAGE } from "#/features/projects/project-pages";
-import { ShellError } from "#/features/shell/shell-error";
-import { ShellLayout } from "#/features/shell/shell-layout";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { DiscardDraftDialog } from "@/features/drafts/discard-draft-dialog";
+import { ReapplyDraftDialog } from "@/features/drafts/reapply-draft-dialog";
+import { SaveVersionDialog } from "@/features/drafts/save-version-dialog";
+import { ComponentInspector } from "@/features/inspector/component-inspector";
+import { MakeCopyDialog } from "@/features/networks/make-copy-dialog";
+import { NewNetworkDialog } from "@/features/networks/new-network-dialog";
+import { NewProjectDialog } from "@/features/projects/new-project-dialog";
+import { ProjectMenuDialogs } from "@/features/projects/project-menu";
+import { CancelSolve } from "@/features/runs/cancel-solve";
+import { ShellFrame } from "@/features/shell/shell-frame";
+import { ShellNotFound } from "@/features/shell/shell-not-found";
 
+// The router draws a not-found in place of this route's component, so it draws the
+// frame again around it.
 export const Route = createFileRoute("/_shell")({
-	loader: ({ context }) => {
-		void context.queryClient.prefetchQuery(
-			getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
-		);
-		void context.queryClient.prefetchQuery(getGetVersionQueryOptions());
-	},
-	component: ShellLayout,
-	errorComponent: ShellError,
+	component: () => (
+		<ShellFrame>
+			<Outlet />
+			<MakeCopyDialog />
+			<DiscardDraftDialog />
+			<SaveVersionDialog />
+			<ReapplyDraftDialog />
+			<NewNetworkDialog />
+			<NewProjectDialog />
+			<ProjectMenuDialogs />
+			<ComponentInspector />
+			<CancelSolve />
+		</ShellFrame>
+	),
+	notFoundComponent: () => (
+		<ShellFrame>
+			<ShellNotFound />
+			<NewNetworkDialog />
+			<NewProjectDialog />
+		</ShellFrame>
+	),
 });
