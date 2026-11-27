@@ -909,8 +909,9 @@ function rowsAt(version: string, names = ["G1", "G2", "G3", "G4"]) {
 	return reads;
 }
 
-// The network at `version` answers with `timesteps` once `release` is called.
-function networkAt(version: string, timesteps: string[]) {
+// The network at `version` answers with `timesteps` once `release` is called; read
+// without a version, it is at `current`.
+function networkAt(version: string, timesteps: string[], current = "v7") {
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -923,7 +924,7 @@ function networkAt(version: string, timesteps: string[]) {
 				project: "gb",
 				name: "zonal",
 				framework: "pypsa",
-				version_id: asked ?? "v7",
+				version_id: asked ?? current,
 				status: "not_run",
 				timesteps: asked === version ? timesteps : LABELS,
 				component_counts: COUNTS,
@@ -1330,18 +1331,18 @@ test("once the version shown has no timesteps, Import a sheet is off", async () 
 	const { user, element, queryClient } = await openDialog();
 	await user.click(within(element).getByRole("button", { name: "Cancel" }));
 	rowsAt("v8");
-	const release = networkAt("v8", []);
-	release();
+	const release = networkAt("v8", [], "v8");
 
 	// Act
 	await act(() => queryClient.invalidateQueries());
+	await waitFor(() =>
+		expect(screen.queryByRole("grid", { name: "Values" })).toBeNull(),
+	);
+	release();
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.getByRole("button", { name: "Import a sheet" }),
-		).toBeDisabled(),
-	);
+	expect(await screen.findByRole("grid", { name: "Values" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Import a sheet" })).toBeDisabled();
 });
 
 test("a heading guarded against formulas is read once, so it names no other component", async () => {
