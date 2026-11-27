@@ -323,11 +323,6 @@ msgstr "{0} GW"
 msgid "{0} GWh"
 msgstr "{0} GWh"
 
-#. placeholder {0}: i18n.number(steps)
-#: src/features/series/series-panel.tsx
-msgid "{0} hourly steps"
-msgstr "{0} hourly steps"
-
 #. placeholder {0}: file.name
 #: src/features/networks/import-network-panel.tsx
 msgid "{0} is not a .nc file."
@@ -402,11 +397,6 @@ msgstr "{0} of {1}"
 #: src/features/history/compare-table.tsx
 msgid "{0} removed"
 msgstr "{0} removed"
-
-#. placeholder {0}: i18n.number(steps)
-#: src/features/series/series-panel.tsx
-msgid "{0} steps"
-msgstr "{0} steps"
 
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
@@ -1239,6 +1229,14 @@ msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {o
 #: src/features/visualisation/run-summary.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
+
+#: src/features/series/series-panel.tsx
+msgid "{steps, plural, one {# hourly step} other {# hourly steps}}"
+msgstr "{steps, plural, one {# hourly step} other {# hourly steps}}"
+
+#: src/features/series/series-panel.tsx
+msgid "{steps, plural, one {# step} other {# steps}}"
+msgstr "{steps, plural, one {# step} other {# steps}}"
 
 #: src/features/components/utils.ts
 msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"

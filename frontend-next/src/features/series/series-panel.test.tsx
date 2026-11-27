@@ -114,7 +114,7 @@ async function open(location = `${NETWORK}/components/generators`) {
 
 const chip = (row: string, column = "p_max_pu") =>
 	within(screen.getByTestId(gridTestId.cell(row, column))).getByRole("button", {
-		name: /^Series · [\d,]+ steps$/,
+		name: /^Series · [\d,]+ steps?$/,
 	});
 
 const panel = () => screen.findByRole("region", { name: "Z2 wind" });
@@ -1623,3 +1623,80 @@ test("a save whose new version cannot be read ends the panel's wait", async () =
 		expect(screen.queryByText("Reading the series…")).toBeNull(),
 	);
 }, 15_000);
+
+test("a save the page sees settle at the version its rows already show ends the panel's wait", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	act(() => {
+		useSaveVersion.getState().setSaving(draftKey("gb", "zonal"));
+	});
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+
+	// Act
+	act(() => {
+		useSaveVersion.getState().settleSave(draftKey("gb", "zonal"), "v7");
+	});
+
+	// Assert
+	expect(
+		await within(shown).findByRole("button", { name: "Download" }),
+	).toBeVisible();
+});
+
+test("an output's panel closes when the draft edits its row, as its chip goes", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	countReads(getGetNetworkOutputSeriesMockHandler, [100, 200, 300]);
+	await open();
+	await user.click(chip("Z2 wind", "p"));
+	await within(await panel()).findByRole("grid");
+
+	// Act
+	await user.dblClick(screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")));
+	await user.keyboard("{Control>}a{/Control}1000{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull(),
+	);
+});
+
+test("a series of one step reads as one step", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: { "Z2 wind": 1 } } },
+		timesteps: ["2019-01-07 00:00"],
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(() => ({
+			version_id: "v7",
+			timesteps: ["2019-01-07 00:00"],
+			series: { generators: { p_max_pu: { "Z2 wind": [0.4] } } },
+		})),
+	);
+	await open();
+
+	// Act
+	await user.click(chip("Z2 wind"));
+
+	// Assert
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+	expect(
+		within(shown).getByText("p_max_pu · p.u. · 1 hourly step"),
+	).toBeVisible();
+});

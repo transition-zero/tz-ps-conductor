@@ -984,7 +984,8 @@ export function ComponentsPageCard({
 			network.isError ||
 			seriesIndex.isError ||
 			(current !== undefined &&
-				current.version !== landing.from &&
+				(current.version !== landing.from ||
+					current.version === wrote.version) &&
 				current.version === networkVersion))
 	)
 		setLanding(undefined);
@@ -994,6 +995,8 @@ export function ComponentsPageCard({
 		seriesRow !== undefined &&
 		current !== undefined &&
 		(seriesRemoved(seriesRow, seriesField) ||
+			// A row the draft changes has no results of its own, so the grid drops its chip.
+			(seriesField.is_output && seriesRow.status !== undefined) ||
 			(!settling &&
 				stepsOf(
 					seriesField.is_output ? outputSeries : series,

@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type {
@@ -208,8 +209,8 @@ export function SeriesPanel({
 		[axisLabels],
 	);
 	const lengthText = isHourly
-		? t`${i18n.number(steps)} hourly steps`
-		: t`${i18n.number(steps)} steps`;
+		? plural(steps, { one: "# hourly step", other: "# hourly steps" })
+		: plural(steps, { one: "# step", other: "# steps" });
 	const versionText =
 		number === undefined ? undefined : t`Version ${i18n.number(number)}`;
 	const outputText =
