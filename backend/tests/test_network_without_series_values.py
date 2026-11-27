@@ -656,14 +656,14 @@ def test_a_warning_read_after_a_save_asks_storage_nothing(
     the version just written, which an unversioned backend may already have replaced."""
     # Arrange
     network = project.get_components_to_edit("baseline", "Generator", ["gas"])
-    network.get_component_handle("Generator", "gas").set(bus="nowhere else")
-    network.list_unresolved_references()
-    _save = Project.list_held_component_keys
+    network.get_component_handle("Generator", "gas").set(p_nom=140.0)
+    _save(network)
+    held = Project.list_held_component_keys
     asked: list[str] = []
 
     def count_the_read(self: Project, name: str, keys: Any, **kwargs: Any) -> Any:
         asked.append(name)
-        return _save(self, name, keys, **kwargs)
+        return held(self, name, keys, **kwargs)
 
     monkeypatch.setattr(Project, "list_held_component_keys", count_the_read)
 
