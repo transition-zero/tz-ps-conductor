@@ -1731,3 +1731,37 @@ test("an import the server finds already written at a newer version keeps the di
 	).toBeVisible();
 	expect(screen.queryByText(/^Nothing changed/)).toBeNull();
 });
+
+test("an import after Discard that the server finds already written at a newer version says the edits were discarded", async () => {
+	// Arrange
+	server.use(
+		getUpdateNetworkSeriesMockHandler({
+			version_id: "v9",
+			version_number: 5,
+			title: "A version",
+			created_at: "2026-11-27T09:30:00Z",
+			created: false,
+			changed: [],
+			unchanged: [],
+		}),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { G2: { "0": "0.9" } } } },
+	});
+	const { user, dialog } = await choose();
+	await user.click(dialog.getByRole("button", { name: "Import 3 series" }));
+	const guard = within(await screen.findByRole("alertdialog"));
+
+	// Act
+	await user.click(guard.getByRole("button", { name: "Discard edits" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"The edits were discarded, but the network moved to another version. Check the columns, then import again.",
+		),
+	).toBeVisible();
+	expect(dialog.getByText("zonal changed since you opened it.")).toBeVisible();
+});

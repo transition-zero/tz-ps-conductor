@@ -593,6 +593,7 @@ function ImportSheet({
 			// newer version, which the mapping was not reviewed on.
 			if (!written.created && written.version_id !== at) {
 				setRefusal({ stale: true });
+				if (discarded) setNotice(discardedMoved);
 				void invalidatePath(
 					queryClient,
 					getGetNetworkQueryKey(project, network)[0],
@@ -625,7 +626,7 @@ function ImportSheet({
 			if (discarded)
 				setNotice(
 					refused.stale
-						? t`The edits were discarded, but the network moved to another version. Check the columns, then import again.`
+						? discardedMoved
 						: t`The edits were discarded, but the import was not written.`,
 				);
 		} finally {
