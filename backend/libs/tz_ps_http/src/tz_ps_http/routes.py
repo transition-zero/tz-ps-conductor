@@ -17,7 +17,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import partial
 from operator import attrgetter
 from threading import Lock
@@ -36,6 +36,7 @@ from starlette.datastructures import Headers
 from starlette.routing import Match
 from starlette.types import Receive, Scope, Send
 from tz_ps_datawarehouse import (
+    ComponentsChange,
     ComponentsChangeRefusedError,
     ImportStore,
     NetworkNotFoundError,
@@ -2424,7 +2425,9 @@ def _write_batch_form(
             staging_id=get_correlation_id(request),
             expected_version_id=expected,
             base_version_id=read,
-            components_change=network.build_components_change(),
+            components_change=edits.build_components_change_replacing_series(
+                network.build_components_change()
+            ),
             validate_change=lambda change: edits.validate_held_series_removed(
                 change.removed_series
             ),
@@ -2719,6 +2722,30 @@ class _ComponentEdits:
                 self._network, declared.name, component_name, body.attributes
             )
 
+    def build_components_change_replacing_series(
+        self, change: ComponentsChange
+    ) -> ComponentsChange:
+        """``change`` with each put naming the attributes whose held series the batch set a
+        value in place of. ``validate_held_series_removed`` refuses a write whose series
+        change does not remove each of them."""
+        replaced: dict[tuple[str, str], set[str]] = {}
+        for named in self._held_series_named:
+            if (identity := named.identity) is not None:
+                key = (identity.component_type, identity.component_name)
+                replaced.setdefault(key, set()).add(identity.attribute)
+        return replace(
+            change,
+            put_components=tuple(
+                replace(
+                    put,
+                    replaced_series=frozenset(
+                        replaced.get((put.component.component_type, put.component.name), ())
+                    ),
+                )
+                for put in change.put_components
+            ),
+        )
+
     def validate_held_series_removed(self, removed: Collection[SeriesIdentity]) -> None:
         kept: dict[int, list[_HeldSeriesNamed]] = {}
         for named in self._held_series_named:
@@ -2776,6 +2803,10 @@ class _ComponentEdits:
             removed = [self._network.remove_component(held.component_type, held.name)]
         self._removed.extend(removed)
         for component in removed:
+            for pending in self._list_held_series_named_of(
+                component.component_type, component.name
+            ):
+                pending.component_name = None
             self.written_by.pop((component.component_type, component.name), None)
             self._deleted.append((index, component.component_type, component.name))
             self.removed.append(
@@ -2786,17 +2817,20 @@ class _ComponentEdits:
 @dataclass
 class _HeldSeriesNamed:
     """A value an update set for an attribute holding a series. ``component_name`` follows
-    the component through every later rename in the batch, so a component given its old
-    name cannot answer for it; ``named_as`` is the name the update addressed."""
+    the component through every later rename in the batch, and is None once the batch
+    deletes it, so a component given its old name cannot answer for it; ``named_as`` is
+    the name the update addressed."""
 
     index: int
     component_type: str
     named_as: str
-    component_name: str
+    component_name: str | None
     attribute: str
 
     @property
-    def identity(self) -> SeriesIdentity:
+    def identity(self) -> SeriesIdentity | None:
+        if self.component_name is None:
+            return None
         return SeriesIdentity(self.component_type, self.component_name, self.attribute)
 
 

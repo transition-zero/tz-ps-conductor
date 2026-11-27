@@ -36,6 +36,7 @@ from tz_ps_ports import NetworkHandover
 
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     ParentHoldings,
+    build_replaced_series,
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
@@ -566,12 +567,9 @@ async def build_series_change(
     written = build_value_keys(
         sorted(identity for identity in staged.lengths if identity in changed)
     )
-    # A value the components change adds stays, so its key is not replaced.
-    removed = [
-        key
-        for key in build_value_keys(sorted(removed_series & changed))
-        if key not in applied.change.added_values
-    ]
+    removed = build_value_keys(
+        sorted((removed_series & changed) - build_replaced_series(request.components_change))
+    )
     copied = _build_staged_series(staged, written, parent.row.framework_name)
     change = applied.build_change({*written, *removed}, copied)
     return SeriesChangeAgainstParent(change, applied.fields, changed, frozenset(unchanged))

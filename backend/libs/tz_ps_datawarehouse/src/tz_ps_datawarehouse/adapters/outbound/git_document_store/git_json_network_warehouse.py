@@ -77,6 +77,7 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
+    build_replaced_series,
     holds_changes,
     is_kept_in_place,
     list_renamed_series,
@@ -108,11 +109,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_without_removed_series,
     parse_partition_pairs,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_comparison import (
-    SeriesComparison,
-    build_removals_dropping_values,
-    read_series_comparison,
-)
+from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
@@ -1112,28 +1109,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 current=guard,
                 reader=reader.build_narrowed(comparison.changed),
                 carried_from=carried,
-                removed_series=self._build_removals_dropping_values(
-                    write_request, name, guard.expected, document, comparison
-                ),
+                removed_series=(change.removed_series & comparison.changed)
+                - build_replaced_series(write_request.components),
                 series_sources=write_request.series_sources,
             )
             written = self._write_version(key, save)
         _log_the_person_write(key, written)
         return SeriesWriteResult(written.info, True, comparison.changed, comparison.unchanged)
-
-    def _build_removals_dropping_values(
-        self,
-        write_request: _WriteRequest,
-        name_segment: str,
-        parent_sha: str,
-        document: dict[str, Any],
-        comparison: SeriesComparison,
-    ) -> frozenset[SeriesIdentity]:
-        removed = write_request.removed_series & comparison.changed
-        if write_request.components is None or not removed:
-            return removed
-        parent = self._read_document_at_commit(name_segment, parent_sha)
-        return build_removals_dropping_values(parent, document, removed)
 
     def _write_version_appended_by_a_person(
         self,

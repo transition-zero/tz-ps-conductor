@@ -365,7 +365,9 @@ class TestARemovalAndAValueTheChangeSetsForTheSameAttribute:
         self, warehouse: NetworkWarehouse, count: int, tmp_path: Path
     ) -> None:
         # Arrange
-        put = PutComponent(_build_gas_holding("p_max_pu", 0.5))
+        put = PutComponent(
+            _build_gas_holding("p_max_pu", 0.5), replaced_series=frozenset({"p_max_pu"})
+        )
 
         # Act
         written = _write(
@@ -404,6 +406,49 @@ class TestARemovalAndAValueTheChangeSetsForTheSameAttribute:
         assert gas is not None
         assert gas.find_value("p_min_pu") is None
         assert gas.find_value("p_nom") == 60.0
+
+    def test_a_value_a_renamed_component_carries_goes_with_a_removal_under_its_new_name(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Arrange
+        holding = PutComponent(_build_gas_holding("p_min_pu", 0.2), frozenset({_identity(GAS)}))
+        warehouse.update(KEY, ComponentsChange(put_components=(holding,)), "set p_min_pu")
+        renamed = _build_generator(GAS2)
+        renamed.p_min_pu = 0.2
+        rename = ComponentsChange(
+            removed_components=frozenset({GAS}),
+            put_components=(PutComponent(renamed, frozenset({_identity(GAS)})),),
+        )
+
+        # Act
+        written = _write(
+            warehouse, _series_change({}, frozenset({_identity(GAS2, "p_min_pu")})), rename
+        )
+
+        # Assert
+        gas2 = _read(warehouse, written).find_component(GAS2)
+        assert gas2 is not None
+        assert gas2.find_value("p_min_pu") is None
+
+    def test_a_value_the_change_respells_goes_with_the_removal(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Arrange
+        holding = PutComponent(_build_gas_holding("p_min_pu", 1), frozenset({_identity(GAS)}))
+        warehouse.update(KEY, ComponentsChange(put_components=(holding,)), "set p_min_pu")
+        respelt = PutComponent(_build_gas_holding("p_min_pu", 1.0), frozenset({_identity(GAS)}))
+
+        # Act
+        written = _write(
+            warehouse,
+            _series_change({}, frozenset({_identity(GAS, "p_min_pu")})),
+            ComponentsChange(put_components=(respelt,)),
+        )
+
+        # Assert
+        gas = _read(warehouse, written).find_component(GAS)
+        assert gas is not None
+        assert gas.find_value("p_min_pu") is None
 
 
 class TestTheSeriesAreComparedWithTheDocumentTheChangeMakes:

@@ -131,12 +131,30 @@ Feature: Components and their series in one request
     And the refusal locates "operations[0].p_set"
     And the network is still at the version that was remembered
 
+  Scenario: A removal under the name of a component the batch deleted does not answer for it
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the network's current version is remembered
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "delete", "type": "loads", "name": "demand"}, {"op": "create", "type": "loads", "name": "demand", "body": {"bus": "zone_1", "p_set": 7.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates "operations[0].p_set"
+    And the network is still at the version that was remembered
+
   Scenario: A removal in a request that sets no value for its attribute drops the value too
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"q_set": 1.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
     Then the API answers 200
     And the load body for "demand" carries no p_set
+
+  Scenario: A removal under a renamed component's new name drops the value it carries
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"city": null}}}
+    Then the API answers 200
+    And the load body for "city" carries no p_set
 
   Scenario: A stale If-Match refuses the whole request
     Given a running API against an empty versioned warehouse

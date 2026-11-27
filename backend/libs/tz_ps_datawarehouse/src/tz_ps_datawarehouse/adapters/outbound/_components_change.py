@@ -159,6 +159,16 @@ def holds_changes(change: ComponentsChange | None) -> bool:
     )
 
 
+def build_replaced_series(change: ComponentsChange | None) -> frozenset[SeriesIdentity]:
+    if change is None:
+        return frozenset()
+    return frozenset(
+        SeriesIdentity(put.component.component_type, put.component.name, attribute)
+        for put in change.put_components
+        for attribute in put.replaced_series
+    )
+
+
 def list_renamed_series(change: ComponentsChange) -> dict[SeriesIdentity, SeriesIdentity]:
     """Each kept series that takes another component's rows, by the identity it takes."""
     renamed: dict[SeriesIdentity, SeriesIdentity] = {}

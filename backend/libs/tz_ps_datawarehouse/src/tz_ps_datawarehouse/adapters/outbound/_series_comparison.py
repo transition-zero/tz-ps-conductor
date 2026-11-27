@@ -77,47 +77,6 @@ def read_series_comparison(
     return SeriesComparison(frozenset(named - unchanged), frozenset(unchanged))
 
 
-def build_removals_dropping_values(
-    parent: Mapping[str, Any],
-    document: Mapping[str, Any],
-    removed_series: frozenset[SeriesIdentity],
-) -> frozenset[SeriesIdentity]:
-    """The removals that also drop their attribute's value: all of them, except where
-    ``document`` holds a value for it that ``parent`` does not."""
-    before = _OwnValues.build(parent)
-    after = _OwnValues.build(document)
-    return frozenset(
-        identity
-        for identity in removed_series
-        if (value := after.find(identity)) is None or value == before.find(identity)
-    )
-
-
-@dataclass(frozen=True)
-class _OwnValues:
-    fields: dict[tuple[str, str], dict[str, Any]]
-    parameters: dict[SeriesIdentity, dict[str, Any]]
-
-    @classmethod
-    def build(cls, document: Mapping[str, Any]) -> _OwnValues:
-        return cls(
-            _build_component_fields(document),
-            {
-                build_parameter_identity(parameter): parameter
-                for parameter in document.get(_PARAMETERS) or []
-                if not is_a_series(parameter)
-            },
-        )
-
-    def find(self, identity: SeriesIdentity) -> object:
-        """A constant or a curve is a parameter, and any other value a field."""
-        parameter = self.parameters.get(identity)
-        if parameter is not None:
-            return parameter
-        component = self.fields.get((identity.component_type, identity.component_name), {})
-        return component.get(identity.attribute)
-
-
 def _build_component_fields(document: Mapping[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
     return {
         (str(component.get("component_type", "")), str(component.get("name", ""))): component
