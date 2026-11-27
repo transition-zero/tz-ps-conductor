@@ -867,11 +867,14 @@ export function SeriesPageValues({
 				return undefined;
 			return byName.get(names.has(header) ? header : unitless);
 		};
-		// A heading in another unit is left to Import a sheet, which warns of it.
+		// A heading in another unit is left to Import a sheet, which warns of it. A
+		// component's whole name, such as `wind [north]`, carries no unit.
 		if (
 			exact.columns.some(({ header }) => {
 				const unit =
-					header === undefined ? undefined : splitHeading(header).unit;
+					header === undefined || names.has(header)
+						? undefined
+						: splitHeading(header).unit;
 				return unit !== undefined && unit !== (field.unit ?? undefined);
 			})
 		)

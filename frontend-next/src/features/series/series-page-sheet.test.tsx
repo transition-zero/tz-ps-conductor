@@ -899,3 +899,32 @@ test("a timed table over two header rows that fits the axis lands as cell edits"
 	});
 	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
 });
+
+test("a pasted heading that is a component's whole name, brackets and all, lands as cell edits", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["wind [north]", "G2"].map(generator) },
+		series: { generators: { p_max_pu: { "wind [north]": 3, G2: 3 } } },
+		timesteps: LABELS,
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("grid", { name: "Values" });
+	await blur();
+
+	// Act
+	await user.paste(
+		[
+			"timestep\twind [north]",
+			"2019-01-07 00:00\t0.1",
+			"2019-01-07 01:00\t0.2",
+			"2019-01-07 02:00\t0.5",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(await storedSeries()).toEqual({
+		generators: { p_max_pu: { "wind [north]": { "0": "0.1", "1": "0.2" } } },
+	});
+});
