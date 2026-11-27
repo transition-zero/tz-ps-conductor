@@ -1,7 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { ProjectCard } from "@/features/projects/project-card";
 import { buttonVariants } from "@/ui/button";
 import { ArrowRightIcon } from "@/ui/icons";
@@ -24,7 +26,11 @@ export const recentProjectsQueryOptions = () =>
 
 export function RecentProjects() {
 	const { t } = useLingui();
-	const { data, error } = useQuery(recentProjectsQueryOptions());
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const { data, error } = useQuery({
+		...recentProjectsQueryOptions(),
+		refetchInterval: pollListsWhileMcpServed(capabilities),
+	});
 	const shown = data?.items;
 	if (shown?.length === 0) return null;
 	return (

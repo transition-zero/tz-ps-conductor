@@ -5,6 +5,7 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { getRouteApi, Navigate } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import {
 	getDeleteProjectMutationKey,
 	getListProjectsQueryOptions,
@@ -20,6 +21,7 @@ import {
 import { SearchBox } from "@/components/search-box";
 import { PROJECTS_PAGE_SIZE } from "@/features/projects/constants";
 import { EmptyState } from "@/features/projects/empty-state";
+import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { ProjectCard } from "@/features/projects/project-card";
 import { ProjectsTable } from "@/features/projects/projects-table";
 import { useNewProject } from "@/features/projects/use-new-project";
@@ -64,9 +66,11 @@ export function ProjectsPage() {
 	const view = useProjectsView((state) =>
 		state.view === "table" ? "table" : "cards",
 	);
-	const { data, error, fetchStatus, isPlaceholderData, refetch } = useQuery(
-		projectsQueryOptions(params),
-	);
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const { data, error, fetchStatus, isPlaceholderData, refetch } = useQuery({
+		...projectsQueryOptions(params),
+		refetchInterval: pollListsWhileMcpServed(capabilities),
+	});
 	const searchBox = useRef<HTMLInputElement>(null);
 	const grid = useRef<DataGridHandle>(null);
 	const deleting = useIsMutating({

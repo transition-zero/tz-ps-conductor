@@ -663,14 +663,15 @@ test("with no format the server imports, the dialog says the server cannot impor
 
 test("a failed read of the formats says so, and Try again reads them again", async () => {
 	// Arrange
-	await openShell();
+	let failing = true;
 	server.use(
-		http.get(
-			"*/capabilities",
-			() => problemResponse(503, "unavailable", "The server is busy."),
-			{ once: true },
+		http.get("*/capabilities", () =>
+			failing
+				? problemResponse(503, "unavailable", "The server is busy.")
+				: undefined,
 		),
 	);
+	await openShell();
 	act(() =>
 		openImportNetworks("Sandbox", {
 			kind: "dropped",
@@ -685,6 +686,7 @@ test("a failed read of the formats says so, and Try again reads them again", asy
 	expect(dialog().queryByText(/^Reading/)).not.toBeInTheDocument();
 
 	// Act
+	failing = false;
 	await userEvent.click(dialog().getByRole("button", { name: "Try again" }));
 
 	// Assert
