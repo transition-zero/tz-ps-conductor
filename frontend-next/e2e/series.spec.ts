@@ -92,7 +92,6 @@ async function versionIdOf(
 	return found.version_id;
 }
 
-// The p_max_pu series of `component` that version `number` holds, the latest by default.
 async function savedSeries(
 	request: APIRequestContext,
 	api: string,
@@ -287,6 +286,44 @@ async function loadInto(dialog: Locator, name = "Load into draft") {
 	await expect(load).toBeEnabled();
 	await load.click();
 	await expect(dialog).toBeHidden();
+}
+
+// Opens Load CSV from `button` in `scope` and chooses the file, which it charts.
+async function loadCsv(
+	page: Page,
+	scope: Locator,
+	file: string,
+	text: string,
+	button = "Load CSV",
+) {
+	await scope.getByRole("button", { name: button, exact: true }).click();
+	const dialog = page.getByRole("dialog", { name: /^Load p_max_pu for / });
+	await chooseFile(page, dialog, file, text);
+	await expect(dialog.getByText(file)).toBeVisible();
+	await expect(
+		dialog.getByRole("img", { name: "The loaded series" }),
+	).toBeVisible();
+	return dialog;
+}
+
+async function addInPanel(page: Page, name: string, bus: string) {
+	await page
+		.getByRole("button", { name: "More ways to add generators" })
+		.click();
+	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
+	const form = page.getByRole("form", { name: "Add generators" });
+	await form.getByRole("textbox", { name: "Name" }).fill(name);
+	await form.getByRole("combobox", { name: /^Bus/ }).fill(bus);
+	await page.getByRole("option", { name: bus, exact: true }).click();
+	return form;
+}
+
+async function duplicate(page: Page, component: string) {
+	await cellOf(page, component, "p_nom").click({ button: "right" });
+	await page.getByRole("menuitem", { name: "Duplicate…" }).click();
+	const form = page.getByRole("form", { name: `Duplicate ${component}` });
+	await expect(form).toBeVisible();
+	return form;
 }
 
 // Each event is dispatched on `over` and bubbles to the window's handlers; each answers
@@ -486,18 +523,8 @@ test("Load CSV by its button fits a file into the draft, which is saved and read
 	const panel = await openPanel(page, "Z2 wind");
 
 	// Act
-	await panel.getByRole("button", { name: "Load CSV" }).click();
-	const dialog = page.getByRole("dialog", {
-		name: "Load p_max_pu for Z2 wind",
-	});
-	await chooseFile(page, dialog, "wind.csv", csvOf(loaded));
-	await expect(dialog.getByText("wind.csv")).toBeVisible();
-	await expect(
-		dialog.getByRole("img", { name: "The loaded series" }),
-	).toBeVisible();
-	await expect(
-		dialog.getByRole("button", { name: "Load into draft" }),
-	).toBeEnabled();
+	const dialog = await loadCsv(page, panel, "wind.csv", csvOf(loaded));
+	await expect(dialog).toHaveAccessibleName("Load p_max_pu for Z2 wind");
 	await expectAccessible(page, dialog);
 	await loadInto(dialog);
 	await expect(valueAt(panel, 1)).toHaveText(String(loaded[1]));
@@ -580,20 +607,16 @@ test("a component added in the panel with a loaded series is saved in one versio
 	const { base, api } = await networkWithSeries(request);
 	const loaded = HOURS.map((_, hour) => (hour % 2) / 2);
 	await page.goto(`${base}/components/generators`);
-	await page
-		.getByRole("button", { name: "More ways to add generators" })
-		.click();
-	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
-	const add = page.getByRole("form", { name: "Add generators" });
-	await add.getByRole("textbox", { name: "Name" }).fill("Z3 wind");
-	const bus = add.getByRole("combobox", { name: /^Bus/ });
-	await bus.fill("Z1");
-	await page.getByRole("option", { name: "Z1", exact: true }).click();
+	const add = await addInPanel(page, "Z3 wind", "Z1");
 
 	// Act
-	await add.getByRole("button", { name: "Load CSV for Availability" }).click();
-	const dialog = page.getByRole("dialog", { name: /^Load p_max_pu for / });
-	await chooseFile(page, dialog, "z3.csv", csvOf(loaded));
+	const dialog = await loadCsv(
+		page,
+		add,
+		"z3.csv",
+		csvOf(loaded),
+		"Load CSV for Availability",
+	);
 	await loadInto(dialog, "Load into the form");
 	await expect(add.getByText("Time series · 24 steps")).toBeVisible();
 	await expectAccessible(page, add);
@@ -614,14 +637,12 @@ test("Duplicate carries the source's series into the draft, and the copy reads b
 	// Arrange
 	const { base, api } = await networkWithSeries(request);
 	await page.goto(`${base}/components/generators`);
-	await cellOf(page, "Z2 wind", "p_nom").click({ button: "right" });
 
 	// Act
-	await page.getByRole("menuitem", { name: "Duplicate…" }).click();
-	const duplicate = page.getByRole("form", { name: "Duplicate Z2 wind" });
-	await expect(duplicate.getByText("Time series · 24 steps")).toBeVisible();
-	await expect(duplicate.getByText("Copied from Z2 wind")).toBeVisible();
-	await duplicate.getByRole("button", { name: "Add to draft" }).click();
+	const copy = await duplicate(page, "Z2 wind");
+	await expect(copy.getByText("Time series · 24 steps")).toBeVisible();
+	await expect(copy.getByText("Copied from Z2 wind")).toBeVisible();
+	await copy.getByRole("button", { name: "Add to draft" }).click();
 	await expect(chipOf(page, "Z2 wind 2")).toBeVisible();
 	await saveVersion(page, request, api);
 	await page.reload();
@@ -815,6 +836,32 @@ const pageCell = (page: Page, step: number, component: string) =>
 const highlightedHours = (page: Page) =>
 	pageValues(page).locator('[aria-current="time"]');
 
+// From the keyboard, from a stop after the Time window button, to the hours of 1 Jan 2030
+// from `from` to `to`. Typing into a date-time input fills its fields in the browser's
+// locale order, here US: month, day, year, hour, minute, AM or PM.
+async function setTimeWindow(page: Page, from: number, to: number) {
+	const typed = (hour: number) =>
+		`01012030${String(hour % 12 || 12).padStart(2, "0")}00${hour < 12 ? "A" : "P"}`;
+	await pressUntilFocused(
+		page,
+		"Shift+Tab",
+		page.getByRole("button", { name: /^Time window/ }),
+	);
+	await page.keyboard.press("Enter");
+	const fromInput = page.getByLabel("From", { exact: true });
+	await expect(fromInput).toBeFocused();
+	await page.keyboard.type(typed(from));
+	await page.keyboard.press("Enter");
+	await pressUntilFocused(page, "Tab", page.getByLabel("To", { exact: true }));
+	await page.keyboard.type(typed(to));
+	await page.keyboard.press("Enter");
+	await pressUntilFocused(page, "Shift+Tab", fromInput);
+	await expect(fromInput).toHaveValue(
+		`2030-01-01T${String(from).padStart(2, "0")}:00`,
+	);
+	await page.keyboard.press("Escape");
+}
+
 async function openSeriesPage(page: Page, base: string, search = "") {
 	await page.goto(seriesPage(base, search));
 	await expect(pageCell(page, 0, "Z2 wind")).toHaveText(String(WIND[0]));
@@ -973,20 +1020,7 @@ test("from the keyboard, the full page's readout highlights the hour, its time w
 			timeout: 1_000,
 		});
 	}).toPass({ timeout: 15_000 });
-	const timeWindow = page.getByRole("button", { name: /^Time window/ });
-	await pressUntilFocused(page, "Shift+Tab", timeWindow);
-	await page.keyboard.press("Enter");
-	const from = page.getByLabel("From", { exact: true });
-	const to = page.getByLabel("To", { exact: true });
-	await expect(from).toBeFocused();
-	await page.keyboard.type("010120300600A");
-	await page.keyboard.press("Enter");
-	await pressUntilFocused(page, "Tab", to);
-	await page.keyboard.type("010120301100A");
-	await page.keyboard.press("Enter");
-	await pressUntilFocused(page, "Shift+Tab", from);
-	await expect(from).toHaveValue("2030-01-01T06:00");
-	await page.keyboard.press("Escape");
+	await setTimeWindow(page, 6, 11);
 	await expect(
 		page.getByText("6 of 24 timesteps · 1 Jan 06:00 to 1 Jan 11:00"),
 	).toBeVisible();
