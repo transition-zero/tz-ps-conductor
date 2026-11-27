@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expression } from "@maplibre/maplibre-gl-style-spec";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
@@ -15,6 +16,10 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetRunResponseMock,
+	getListRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
@@ -26,6 +31,7 @@ import {
 } from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
+import { i18n } from "@/i18n";
 import { PYPSA } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -1696,6 +1702,172 @@ describe("the draft", () => {
 
 		// Assert
 		await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+	});
+
+	const openFull = async () => {
+		await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+		const dialog = screen.getByRole("dialog", { name: "Map, full view" });
+		// jsdom applies no Tailwind, and AG Grid places a popup against a positioned parent.
+		dialog.style.position = "fixed";
+		return dialog;
+	};
+
+	const editPower = async (value: string) => {
+		await userEvent.click(tab(/^Lines/));
+		await userEvent.dblClick(await cell("n-c", "s_nom"));
+		const input = await screen.findByRole("textbox", { name: /of n-c$/ });
+		await userEvent.clear(input);
+		await userEvent.type(input, `${value}{Enter}`);
+		await act(() => draftsSettled());
+	};
+
+	test("⌘S in Full view opens Save a new version", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { s_nom: 700 },
+				before: { s_nom: 1490.4 },
+			},
+		]);
+		await openSplit();
+		const dialog = await openFull();
+		await within(dialog).findByRole("button", { name: "Save version" });
+
+		// Act
+		await userEvent.keyboard("{Control>}s{/Control}");
+
+		// Assert
+		expect(
+			await screen.findByRole("dialog", { name: "Save a new version" }),
+		).toBeVisible();
+	});
+
+	test("⌘Z in Full view undoes an edit", async () => {
+		// Arrange
+		await openSplit();
+		await openFull();
+		await editPower("900");
+
+		// Act
+		await userEvent.keyboard("{Control>}z{/Control}");
+
+		// Assert
+		await waitFor(async () =>
+			expect(
+				(await cell("n-c", "s_nom")).querySelector("[data-drafted]"),
+			).toBeNull(),
+		);
+	});
+
+	test("Undo in Full view's bar hands focus to Full view's version chip", async () => {
+		// Arrange
+		await openSplit();
+		const dialog = await openFull();
+		await editPower("900");
+		(
+			await within(dialog).findByRole("button", { name: "Undo last edit" })
+		).focus();
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				within(dialog).queryByRole("button", { name: "Undo last edit" }),
+			).toBeNull(),
+		);
+		expect(document.activeElement).toBe(dialog.querySelector("#version-chip"));
+	});
+
+	test("a stale draft in Full view shows the stale band with Discard and Re-apply", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v1",
+			entries: [
+				{
+					op: "update",
+					type: "lines",
+					name: "l00",
+					patch: { s_nom: 5 },
+					before: {},
+				},
+			],
+			series: {},
+		});
+		await openSplit();
+
+		// Act
+		const dialog = await openFull();
+
+		// Assert
+		const band = await within(dialog).findByRole("region", {
+			name: "Stale draft",
+		});
+		expect(within(band).getByRole("button", { name: "Discard" })).toBeVisible();
+		expect(
+			within(band).getByRole("button", { name: /^Re-apply/ }),
+		).toBeVisible();
+	});
+
+	test("Escape in Full view with the solver log open closes only the log", async () => {
+		// Arrange
+		const run = getGetRunResponseMock({
+			id: "r1",
+			status: "succeeded",
+			method: "optimize",
+			started_at: new Date().toISOString(),
+			network: { project: "gb", name: "zonal", version_id: "v2" },
+		});
+		server.use(
+			getListRunsMockHandler({ items: [run], total: 1, limit: 1, offset: 0 }),
+		);
+		await openSplit();
+		const dialog = await openFull();
+		await userEvent.click(
+			await within(dialog).findByTitle("Show the solver log"),
+		);
+		await screen.findByRole("region", { name: "Solver logs" });
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull(),
+		);
+		expect(screen.getByRole("dialog", { name: "Map, full view" })).toBe(dialog);
+	});
+
+	test("the cell menu's type noun follows the locale", async () => {
+		// Arrange
+		await openSplit();
+		await userEvent.click(tab(/^Lines/));
+		const power = await cell("n-c", "s_nom");
+		onTestFinished(() => {
+			i18n.activate("en-GB");
+		});
+		// Lingui's message id; a macro here would put this test in the catalogue.
+		const id = createHash("sha256")
+			.update("line\u001Fa single component of a type, inside a sentence")
+			.digest("base64")
+			.slice(0, 6);
+
+		// Act
+		act(() => {
+			i18n.loadAndActivate({ locale: "fr-FR", messages: { [id]: "ligne" } });
+		});
+		await userEvent.pointer({ keys: "[MouseRight]", target: power });
+
+		// Assert
+		expect(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: /ligne$/,
+			}),
+		).toBeVisible();
 	});
 
 	test("an unfiltered table shows a row added in the draft, whose name does not fly and whose ⋯ opens it view only", async () => {

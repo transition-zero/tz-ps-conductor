@@ -371,9 +371,10 @@ export function MapTable({
 	useEffect(() => {
 		if (editing === undefined) useMapTable.getState().grid?.cancelEdit();
 	}, [editing]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the nouns read the global locale, which `t` follows
 	const noun = useMemo(
 		() => ({ one: typeNounOne(type) ?? typeNoun(type), other: typeNoun(type) }),
-		[type],
+		[type, t],
 	);
 	const actions = { type, inspected, container, onFly, onInspect };
 	// The bus filter is on the saved network, so it keeps the saved rows at its bus

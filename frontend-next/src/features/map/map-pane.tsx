@@ -5,6 +5,9 @@ import type { PanelImperativeHandle } from "react-resizable-panels";
 import { inGridPopup } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { TooltipButton } from "@/components/tooltip-button";
+import { DraftHeaderControls } from "@/features/drafts/draft-header-controls";
+import { StaleDraftBand } from "@/features/drafts/stale-draft-band";
+import { inPlaceDialogClass } from "@/features/drafts/use-save-shortcut";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { MAP_MIN_PX, TABLE_MAX, TABLE_PX } from "@/features/map/constants";
 import { useMapLayout } from "@/features/map/use-map-layout";
@@ -60,7 +63,14 @@ export function MapPane({
 			{...(full && { role: "dialog", "aria-modal": true })}
 			aria-label={full ? t`Map, full view` : t`Network map`}
 			onKeyDown={(event) => {
-				if (event.key === "Escape" && !menuOpen && !inGridPopup(event.target)) {
+				// The solver log closes on Escape from its own document listener, which runs
+				// after this one.
+				if (
+					event.key === "Escape" &&
+					!menuOpen &&
+					!inGridPopup(event.target) &&
+					event.currentTarget.querySelector("[data-solver-log]") === null
+				) {
 					const open = useInspector.getState().target;
 					if (open) open.onClose();
 					else if (full) onExitFull();
@@ -69,7 +79,7 @@ export function MapPane({
 			}}
 			className={cn(
 				"flex flex-1 flex-col bg-background outline-none",
-				full && "fixed inset-0 z-50",
+				full && ["fixed inset-0 z-50", inPlaceDialogClass],
 			)}
 		>
 			{full && (
@@ -161,46 +171,54 @@ export function MapPaneBar({
 	const { t } = useLingui();
 	const readOnly = useReadOnlyVersion();
 	return (
-		<div className="flex h-12 shrink-0 items-center gap-2 px-3">
-			<div className="flex min-w-0 flex-1 items-center gap-2">
-				<Link
-					to="/"
-					aria-label={t`Conductor`}
-					className="flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"
-				>
-					<img
-						src={tzIcon}
-						alt=""
-						className="size-5.5 dark:brightness-0 dark:invert"
-					/>
-				</Link>
-				<ProjectCrumb project={project} inNetwork container={container} />
-				<NetworkCrumb project={project} name={name} container={container} />
-				<VersionBadge project={project} name={name} container={container} />
-				<span
-					aria-hidden
-					className="shrink-0 text-xl font-extralight text-border-strong"
-				>
-					/
-				</span>
-				<span className="shrink-0 px-2.5 text-sm font-medium">{t`Map`}</span>
-			</div>
-			{!readOnly && (
-				<div className="flex shrink-0 items-center gap-2">
-					<RunControls project={project} name={name} />
+		<>
+			<div className="flex h-12 shrink-0 items-center gap-2 px-3">
+				<div className="flex min-w-0 flex-1 items-center gap-2">
+					<Link
+						to="/"
+						aria-label={t`Conductor`}
+						className="flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"
+					>
+						<img
+							src={tzIcon}
+							alt=""
+							className="size-5.5 dark:brightness-0 dark:invert"
+						/>
+					</Link>
+					<ProjectCrumb project={project} inNetwork container={container} />
+					<NetworkCrumb project={project} name={name} container={container} />
+					<VersionBadge project={project} name={name} container={container} />
+					<span
+						aria-hidden
+						className="shrink-0 text-xl font-extralight text-border-strong"
+					>
+						/
+					</span>
+					<span className="shrink-0 px-2.5 text-sm font-medium">{t`Map`}</span>
 				</div>
-			)}
-			<TooltipButton
-				variant="ghost"
-				label={t`Exit full view (Esc)`}
-				aria-label={undefined}
-				side="bottom"
-				container={container}
-				onClick={onExit}
-			>
-				<Minimize2Icon />
-				{t`Exit full view`}
-			</TooltipButton>
-		</div>
+				{!readOnly && (
+					<div className="flex shrink-0 items-center gap-2">
+						<DraftHeaderControls
+							project={project}
+							name={name}
+							shortcut={false}
+						/>
+						<RunControls project={project} name={name} />
+					</div>
+				)}
+				<TooltipButton
+					variant="ghost"
+					label={t`Exit full view (Esc)`}
+					aria-label={undefined}
+					side="bottom"
+					container={container}
+					onClick={onExit}
+				>
+					<Minimize2Icon />
+					{t`Exit full view`}
+				</TooltipButton>
+			</div>
+			{!readOnly && <StaleDraftBand project={project} name={name} />}
+		</>
 	);
 }
