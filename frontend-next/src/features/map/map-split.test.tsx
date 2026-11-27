@@ -1554,6 +1554,87 @@ describe("the draft", () => {
 		expect(power.querySelector("[data-drafted]")).not.toBeNull();
 	});
 
+	test("a cell's menu names the type in its disabled Delete", async () => {
+		// Arrange
+		await openSplit();
+		await userEvent.click(tab(/^Lines/));
+		const power = await cell("n-c", "s_nom");
+
+		// Act
+		await userEvent.pointer({ keys: "[MouseRight]", target: power });
+
+		// Assert
+		const item = within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Delete 1 line",
+		});
+		expect(item).toHaveAttribute("aria-disabled", "true");
+	});
+
+	test("a draft on a version the network has moved past is not edited in the table", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v1",
+			entries: [
+				{
+					op: "update",
+					type: "lines",
+					name: "l00",
+					patch: { s_nom: 5 },
+					before: {},
+				},
+			],
+			series: {},
+		});
+		await openSplit();
+		await userEvent.click(tab(/^Lines/));
+		const power = await cell("n-c", "s_nom");
+
+		// Act
+		await userEvent.dblClick(power);
+
+		// Assert
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	test("an editor open when the network moves to a newer version is closed", async () => {
+		// Arrange
+		let current = "v2";
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		onTestFinished(() => release());
+		server.use(
+			getGetNetworkMockHandler(({ params }) =>
+				getGetNetworkResponseMock({
+					name: String(params.name),
+					version_id: current,
+					framework: "pypsa",
+				}),
+			),
+			getGetNetworkMapMockHandler(async ({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				if (version === "v3") await held;
+				return { ...MAP, version_id: version ?? "v2" };
+			}),
+		);
+		const { queryClient } = await openSplit();
+		await userEvent.click(tab(/^Lines/));
+		await userEvent.dblClick(await cell("n-c", "s_nom"));
+		await screen.findByRole("textbox", { name: /of n-c$/ });
+
+		// Act
+		current = "v3";
+		await act(() =>
+			queryClient.invalidateQueries({
+				queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			}),
+		);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+	});
+
 	test("an unfiltered table shows a row added in the draft, whose name does not fly and whose ⋯ opens it view only", async () => {
 		// Arrange
 		seed([
