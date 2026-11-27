@@ -53,10 +53,13 @@ function DialogContent({
 				data-slot="dialog-viewport"
 				className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto px-4 pt-[12vh] pb-10"
 			>
+				{/* grid-cols-1 is minmax(0, 1fr): an implicit column grows to its widest
+				    child's min-content, so a long name in a truncated row widened the dialog
+				    past its edge. */}
 				<DialogPrimitive.Popup
 					data-slot="dialog-content"
 					className={cn(
-						"relative grid w-full gap-4 rounded-[20px] border border-border-strong bg-card p-5 text-sm text-card-foreground shadow-float duration-100 outline-none sm:max-w-[440px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+						"relative grid w-full grid-cols-1 gap-4 rounded-[20px] border border-border-strong bg-card p-5 text-sm text-card-foreground shadow-float duration-100 outline-none sm:max-w-[440px] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
 						className,
 					)}
 					{...props}
