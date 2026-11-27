@@ -1597,6 +1597,68 @@ describe("the draft", () => {
 		expect(screen.queryByRole("textbox")).toBeNull();
 	});
 
+	test("a value edited in Full view is saved from its bar", async () => {
+		// Arrange
+		await openSplit();
+		await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+		const dialog = screen.getByRole("dialog", { name: "Map, full view" });
+		// jsdom applies no Tailwind, and AG Grid places a popup against a positioned parent.
+		dialog.style.position = "fixed";
+		await userEvent.click(tab(/^Lines/));
+		await userEvent.dblClick(await cell("n-c", "s_nom"));
+		const input = await screen.findByRole("textbox", { name: /of n-c$/ });
+		await userEvent.clear(input);
+		await userEvent.type(input, "900{Enter}");
+		await act(() => draftsSettled());
+
+		// Act
+		await userEvent.click(
+			await within(dialog).findByRole("button", { name: "Save version" }),
+		);
+
+		// Assert
+		expect(
+			await screen.findByRole("dialog", { name: "Save a new version" }),
+		).toBeVisible();
+	});
+
+	test("a reference cell's names open inside Full view", async () => {
+		// Arrange
+		serveNetwork({
+			fields: {
+				...FIELDS,
+				generators: [
+					{
+						...field("bus", { value_type: "string" }),
+						references: {
+							kind: "component",
+							component_types: ["Bus"],
+							type_from_field: null,
+							component_type: null,
+							strength: null,
+							also_catalogue: false,
+						},
+					},
+					...(FIELDS.generators ?? []),
+				],
+			},
+			rows: ROWS,
+			ports: PORTS,
+		});
+		await openSplit();
+		await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+		const dialog = screen.getByRole("dialog", { name: "Map, full view" });
+		// jsdom applies no Tailwind, and AG Grid places a popup against a positioned parent.
+		dialog.style.position = "fixed";
+		await userEvent.click(tab(/^Generators/));
+
+		// Act
+		await userEvent.dblClick(await cell("wind", "bus"));
+
+		// Assert
+		expect(dialog).toContainElement(await screen.findByRole("listbox"));
+	});
+
 	test("an editor open when the network moves to a newer version is closed", async () => {
 		// Arrange
 		let current = "v2";
@@ -1881,7 +1943,18 @@ describe("the draft", () => {
 		const power = await cell("n-c", "s_nom");
 		expect(power).toHaveTextContent("1,490.4");
 		expect(power.querySelector("[data-drafted]")).toBeNull();
+	});
+
+	test("an earlier version's table edits nothing", async () => {
+		// Arrange
+		await openSplit(`${NETWORK}/versions/v1/map`);
+		await userEvent.click(tab(/^Lines/));
+		const power = await cell("n-c", "s_nom");
+
+		// Act
 		await userEvent.dblClick(power);
+
+		// Assert
 		expect(screen.queryByRole("textbox")).toBeNull();
 	});
 

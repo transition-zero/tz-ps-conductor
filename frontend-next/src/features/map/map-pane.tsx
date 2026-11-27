@@ -9,12 +9,14 @@ import { useInspector } from "@/features/inspector/use-inspector";
 import { MAP_MIN_PX, TABLE_MAX, TABLE_PX } from "@/features/map/constants";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { settleTable } from "@/features/map/utils";
+import { RunControls } from "@/features/runs/run-controls";
 import {
 	NetworkCrumb,
 	ProjectCrumb,
 	VersionBadge,
 } from "@/features/shell/crumbs";
 import tzIcon from "@/features/shell/tz-icon.svg";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
 import { Minimize2Icon } from "@/ui/icons";
@@ -157,6 +159,7 @@ export function MapPaneBar({
 	onExit: () => void;
 }) {
 	const { t } = useLingui();
+	const readOnly = useReadOnlyVersion();
 	return (
 		<div className="flex h-12 shrink-0 items-center gap-2 px-3">
 			<div className="flex min-w-0 flex-1 items-center gap-2">
@@ -182,6 +185,11 @@ export function MapPaneBar({
 				</span>
 				<span className="shrink-0 px-2.5 text-sm font-medium">{t`Map`}</span>
 			</div>
+			{!readOnly && (
+				<div className="flex shrink-0 items-center gap-2">
+					<RunControls project={project} name={name} />
+				</div>
+			)}
 			<TooltipButton
 				variant="ghost"
 				label={t`Exit full view (Esc)`}
