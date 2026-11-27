@@ -202,6 +202,16 @@ async function expectValues(panel: Locator, values: readonly number[]) {
 		await expect(valueAt(panel, step)).toHaveText(String(values[step]));
 }
 
+// The grid draws only the rows near its view, so the last hour is checked from there.
+async function expectEveryHour(panel: Locator, text: string) {
+	for (const step of [0, 1, 12])
+		await expect(valueAt(panel, step)).toHaveText(text);
+	await valueAt(panel, 0).click();
+	await panel.page().keyboard.press("ControlOrMeta+ArrowDown");
+	await expect(valueAt(panel, HOURS.length - 1)).toHaveText(text);
+	await panel.page().keyboard.press("ControlOrMeta+ArrowUp");
+}
+
 async function typeGridValue(
 	page: Page,
 	component: string,
@@ -632,7 +642,7 @@ test("Add series starts a series from the static value, Copy from… replaces it
 	const { base, api } = await networkWithSeries(request);
 	await page.goto(`${base}/components/generators`);
 	const panel = await addSeries(page, "Z1 gas");
-	await expect(valueAt(panel, 1)).toHaveText(String(GAS_STATIC));
+	await expectEveryHour(panel, String(GAS_STATIC));
 
 	// Act
 	const dialog = await openCopyFrom(page, panel, "Z2 wind");
