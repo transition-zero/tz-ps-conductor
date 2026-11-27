@@ -852,3 +852,19 @@ test("a timed table whose time column has no heading lands as cell edits", async
 		generators: { p_max_pu: { G2: { "0": "0.1", "1": "0.2" } } },
 	});
 });
+
+test("a quoted time heading over a broken quote, pasted on a cell, opens Import a sheet, which says what is wrong", async () => {
+	// Arrange
+	const { user, grid } = await open();
+	await user.click(within(grid).getByTestId(gridTestId.cell("0", "c:G2")));
+
+	// Act
+	await user.paste('"timestep"\tG2\tG3\n2019-01-07 00:00\t0.1\t"0.2');
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(await dialog.findByRole("alert")).toBeVisible();
+	expect(await storedSeries()).toBeUndefined();
+});

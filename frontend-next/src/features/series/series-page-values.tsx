@@ -205,11 +205,15 @@ const timeHeadingOf = (table: CsvTable, axis?: TimeAxis) => {
 };
 // A first row naming a time column, read before the stricter header test: a component
 // heading that reads as a number (`123`) must not turn a timed table into cell edits.
-// The raw first line is read too, so a sheet the CSV reader refuses (an unclosed quote)
-// still goes whole to Import a sheet, which says what is wrong with it.
+// The first line is read on its own too, so a sheet the CSV reader refuses (an unclosed
+// quote below it) still goes whole to Import a sheet, which says what is wrong with it.
 const headedByTime = (text: string) => {
 	const [first = ""] = text.split(/\r?\n/, 1);
-	const cells = first.split(first.includes("\t") ? "\t" : ",");
+	const head = parseCsv(first);
+	const cells =
+		"rows" in head
+			? (head.rows[0]?.cells ?? [])
+			: first.split(first.includes("\t") ? "\t" : ",");
 	if (cells.length > 1 && cells.some(isTimeHeading)) return true;
 	const table = readSeriesTable(text);
 	return (
