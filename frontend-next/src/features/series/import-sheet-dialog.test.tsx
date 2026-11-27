@@ -1754,6 +1754,50 @@ test("a retry after Save draft… writes on the version the save wrote, though t
 	expect(patches[2]?.ifMatch).toBe('"v8"');
 });
 
+test("a column remapped after Save draft…'s import was refused waits for the saved version, then is matched again on it", async () => {
+	// Arrange
+	const { user, save, dialog, patches, queryClient } = await guardSaveDraft(
+		undefined,
+		() => problem(422, "/problems/validation-error", "p_max_pu of G2 is bad."),
+	);
+	await user.click(save.getByRole("button", { name: /^Save v/ }));
+	await dialog.findByText("p_max_pu of G2 is bad.");
+
+	// Act
+	await user.click(dialog.getByRole("combobox", { name: "Hydro goes to" }));
+	await user.click(await screen.findByRole("option", { name: "G4" }));
+
+	// Assert
+	expect(
+		dialog.getByRole("button", { name: "Import 4 series" }),
+	).toBeDisabled();
+
+	// Act
+	rowsAt("v8", ["G1", "G2x", "G3", "G4"]);
+	networkAt("v8", LABELS, "v8")();
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("combobox", { name: "Hydro goes to" }),
+		).toHaveTextContent("Not imported"),
+	);
+	expect(
+		dialog.getByRole("combobox", { name: "g2 goes to" }),
+	).toHaveTextContent("Not imported");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Import 2 series" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(3));
+	expect(patches[2]?.ifMatch).toBe('"v8"');
+	expect(patches[2]?.body).toEqual({
+		generators: { p_max_pu: { G3: [0.4, 0.5, 0.6], G1: [0.7, 0.8, 0.9] } },
+	});
+});
+
 test("an import the server finds already written at a newer version keeps the dialog open as stale", async () => {
 	// Arrange
 	server.use(

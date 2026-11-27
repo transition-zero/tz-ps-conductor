@@ -153,6 +153,20 @@ const defaultValues: SheetValues = {
 	finer: "mean",
 };
 
+function sameSheet(a: SheetValues, b: SheetValues) {
+	const columns = Object.keys(a.targets).map(Number);
+	return (
+		a.file === b.file &&
+		a.table === b.table &&
+		a.time === b.time &&
+		a.years === b.years &&
+		a.between === b.between &&
+		a.finer === b.finer &&
+		columns.length === Object.keys(b.targets).length &&
+		columns.every((column) => a.targets[column] === b.targets[column])
+	);
+}
+
 interface Plan {
 	// The version the mapping and the fit were reviewed on.
 	base: string;
@@ -361,10 +375,8 @@ function ImportSheet({
 	});
 	usePastedText(scope, (text) => latestLoad.current(pastedFile(text)));
 
-	const { file, table, time, targets, years, between, finer } = useStore(
-		form.store,
-		(state) => state.values,
-	);
+	const sheet = useStore(form.store, (state) => state.values);
+	const { file, table, time, targets, years, between, finer } = sheet;
 	const parsed = table !== undefined && "rows" in table ? table : undefined;
 	const headers = useMemo(
 		() => (parsed === undefined ? undefined : tableHeaders(parsed, axis)),
@@ -643,6 +655,11 @@ function ImportSheet({
 	};
 
 	const importSheet = () => {
+		if (retry !== undefined && lagging) {
+			if (unchanged && !blocked.current && !refusal?.stale)
+				void send(retry.plan, retry.plan.base);
+			return;
+		}
 		const sent = plan();
 		if (sent === undefined || blocked.current || refusal?.stale) return;
 		setNotice(undefined);
@@ -782,6 +799,16 @@ function ImportSheet({
 	// nothing to write. Closing it unsaved imports nothing.
 	const key = draftKey(project, network);
 	const [awaiting, setAwaiting] = useState<{ before: unknown; plan: Plan }>();
+	// The import a save was followed by, on the version it wrote, while the page may
+	// still show the version the save was made from (`from`): only that plan, unchanged,
+	// can be sent before the page reads the saved one.
+	const [retry, setRetry] = useState<{
+		plan: Plan;
+		from: string;
+		sheet: SheetValues;
+	}>();
+	const lagging = retry !== undefined && version !== retry.plan.base;
+	const unchanged = retry !== undefined && sameSheet(sheet, retry.sheet);
 	const wrote = useSaveVersion((state) => state.wrote[key]);
 	const saveOpen = useSaveVersion((state) => state.network !== null);
 	const latest = useRef(send);
@@ -814,13 +841,15 @@ function ImportSheet({
 			// Reviewed on the version the save wrote, so the page reading it again keeps
 			// the import's own outcome.
 			reviewed.current = at;
-			void latest.current(sent, at);
+			const paired = { ...sent, base: at };
+			setRetry({ plan: paired, from: sent.base, sheet: form.state.values });
+			void latest.current(paired, at);
 			return;
 		}
 		if (saveOpen) return;
 		setAwaiting(undefined);
 		setNotice(t`The draft was not saved, so nothing was imported.`);
-	}, [wrote, saveOpen, awaiting, moved, t]);
+	}, [wrote, saveOpen, awaiting, moved, form, t]);
 	const saveDraft = () => {
 		const sent = guarded;
 		if (sent === undefined) return;
@@ -857,23 +886,35 @@ function ImportSheet({
 		setGuarding(false);
 	}, [known]);
 
-	// The mapping and the fit were reviewed on `version`: on another, they are matched
-	// again, and Import is asked again.
-	useEffect(() => {
-		if (!settled || reviewed.current === version) return;
-		reviewed.current = version;
+	const matchAgain = useCallback(() => {
 		setRefusal(undefined);
-		if (!sendingNow.current) {
-			asked.current += 1;
-			setGuarding(false);
-		}
 		const table = form.getFieldValue("table");
 		if (table !== undefined && "rows" in table)
 			form.setFieldValue(
 				"targets",
 				matchColumns(table, form.getFieldValue("time")),
 			);
-	}, [settled, version, form, matchColumns]);
+	}, [form, matchColumns]);
+	// The mapping and the fit were reviewed on `version`: on another, they are matched
+	// again, and Import is asked again.
+	useEffect(() => {
+		if (!settled || reviewed.current === version) return;
+		if (retry !== undefined && version === retry.from) return;
+		reviewed.current = version;
+		setRetry(undefined);
+		if (!sendingNow.current) {
+			asked.current += 1;
+			setGuarding(false);
+		}
+		matchAgain();
+	}, [settled, version, retry, matchAgain]);
+	// A sheet changed while the page still showed the version the save was made from was
+	// matched against that version's components and axis.
+	useEffect(() => {
+		if (retry === undefined || !settled || version !== retry.plan.base) return;
+		setRetry(undefined);
+		if (!sameSheet(form.state.values, retry.sheet)) matchAgain();
+	}, [retry, settled, version, form, matchAgain]);
 	const detail =
 		parsed === undefined
 			? undefined
@@ -1115,7 +1156,13 @@ function ImportSheet({
 				<Button
 					type="button"
 					size="lg"
-					disabled={busy || !settled || !canWrite || refusal?.stale === true}
+					disabled={
+						busy ||
+						!settled ||
+						!canWrite ||
+						refusal?.stale === true ||
+						(lagging && !unchanged)
+					}
 					onClick={importSheet}
 				>
 					{plural(overCap ? mapped.length : ready.length, {
