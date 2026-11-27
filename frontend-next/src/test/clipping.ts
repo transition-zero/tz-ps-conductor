@@ -41,9 +41,9 @@ export function captureResizeObservers() {
 	onTestFinished(() => {
 		globalThis.ResizeObserver = made;
 	});
-	return () => {
+	return (entries: ResizeObserverEntry[] = []) => {
 		for (const callback of callbacks) {
-			callback([], {} as ResizeObserver);
+			callback(entries, {} as ResizeObserver);
 		}
 	};
 }

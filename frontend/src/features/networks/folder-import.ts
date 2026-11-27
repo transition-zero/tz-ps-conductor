@@ -17,8 +17,14 @@ export type FolderImportStatus =
 	| { state: "uploading" }
 	| { state: "importing" }
 	| { state: "imported"; imported: NetworkImport }
-	// `retryAs` is the next free name, offered when the name was taken.
-	| { state: "failed"; reason: string; retryAs?: string }
+	| {
+			state: "failed";
+			reason: string;
+			// The next free name, offered when the name was taken.
+			retryAs?: string;
+			// Absent when the upload or the poll failed rather than the import itself.
+			imported?: NetworkImport;
+	  }
 	| { state: "stopped" };
 
 export interface FolderImportJob {
@@ -91,6 +97,7 @@ async function land(
 					imported.failure_reason === "network-exists"
 						? await freeName(job)
 						: undefined,
+				imported,
 			};
 		}
 		await invalidateNetworkLists(job.queryClient, job.project);

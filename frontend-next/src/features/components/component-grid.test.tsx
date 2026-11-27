@@ -670,7 +670,10 @@ test("a component named for an Object property reads its own value, not a series
 
 	// Assert
 	await screen.findByTestId(gridTestId.cell("constructor", "name"));
-	expect(cell("constructor", "p_max_pu")).toHaveTextContent(/^1$/);
+	expect(
+		within(cell("constructor", "p_max_pu")).getByText("1", { exact: true }),
+	).toBeVisible();
+	expect(cell("constructor", "p_max_pu")).not.toHaveTextContent("Series");
 	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
 });
 
@@ -735,7 +738,7 @@ test("groups follow the design's order whatever their fields' ranks", async () =
 	expect(leafColumns()).toEqual(["name", "bus", "efficiency"]);
 });
 
-test("a cell that holds a series reads its steps and does nothing when opened", async () => {
+test("a cell that holds a series reads its steps on a chip and opens no editor", async () => {
 	// Arrange
 	await open();
 	const held = cell("Z3 wind", "p_max_pu");
@@ -744,9 +747,10 @@ test("a cell that holds a series reads its steps and does nothing when opened", 
 	await userEvent.dblClick(held);
 
 	// Assert
-	expect(held).toHaveTextContent("Series · 24 steps");
+	expect(
+		within(held).getByRole("button", { name: "Series · 24 steps" }),
+	).toBeVisible();
 	expect(within(held).queryByRole("link")).toBeNull();
-	expect(within(held).queryByRole("button")).toBeNull();
 	expect(screen.queryByRole("textbox", { name: /p_max_pu/ })).toBeNull();
 });
 

@@ -61,7 +61,7 @@ export function RunControls({
 		document.addEventListener("keydown", onKey);
 		return () => document.removeEventListener("keydown", onKey);
 	});
-	const { drafted, stale, openSave } = useSolveGate(project, name);
+	const { drafted, stale, unsavable, openSave } = useSolveGate(project, name);
 	useSaveShortcut(
 		() => openSave(false),
 		() => readDraftRecord(project, name) !== undefined,
@@ -114,7 +114,11 @@ export function RunControls({
 			{stale ? null : drafted ? (
 				<>
 					<Tooltip>
-						<TooltipTrigger render={<Button onClick={() => openSave(false)} />}>
+						<TooltipTrigger
+							render={
+								<Button disabled={unsavable} onClick={() => openSave(false)} />
+							}
+						>
 							<SaveIcon />
 							{t`Save version`}
 						</TooltipTrigger>
@@ -123,7 +127,11 @@ export function RunControls({
 							<Kbd>{ON_MAC ? t`⌘S` : t`Ctrl+S`}</Kbd>
 						</TooltipContent>
 					</Tooltip>
-					<Button variant="outline" onClick={() => openSave(true)}>
+					<Button
+						variant="outline"
+						disabled={unsavable}
+						onClick={() => openSave(true)}
+					>
 						<CustomSavePlay />
 						{t`Save and solve`}
 					</Button>

@@ -74,7 +74,9 @@ from tz_ps_models import (
     Job,
     JobAttempt,
     JobStatus,
+    LocatedMessage,
     NetworkExport,
+    NetworkFileWarning,
     NetworkImport,
     NetworkKey,
     NetworkNoSeries,
@@ -4007,6 +4009,7 @@ def _build_export_resource(
         finished_at=exported.finished_at,
         error=outcome.detail if outcome else None,
         failure_reason=outcome.failure_reason if outcome else None,
+        problems=[_build_problem(problem) for problem in (outcome.problems if outcome else ())],
     )
 
 
@@ -4035,17 +4038,31 @@ def _build_import_resource(
         failure_reason=outcome.failure_reason if outcome else None,
         load_failure_reason=_parse_load_failure_reason(outcome),
         network=_find_imported_network(imported, projects),
+        problems=[_build_problem(problem) for problem in (outcome.problems if outcome else ())],
         warnings=[
-            schemas.WriteWarning(
-                type=_NETWORK_FILE_VALUE_LEFT_OUT
-                if warning.value_left_out
-                else _NETWORK_FILE_WARNING,
-                location=warning.location,
-                message=warning.message,
-            )
-            for warning in (outcome.warnings if outcome else ())
+            _build_import_warning(warning) for warning in (outcome.warnings if outcome else ())
         ],
         dropped_warnings=outcome.dropped_warnings if outcome else 0,
+    )
+
+
+def _build_problem(problem: LocatedMessage) -> schemas.LocatedMessage:
+    return schemas.LocatedMessage(
+        type=problem.type,
+        component_type=problem.component_type,
+        name=problem.name,
+        attribute=problem.attribute,
+        message=problem.message,
+    )
+
+
+def _build_import_warning(warning: NetworkFileWarning) -> schemas.LocatedMessage:
+    return schemas.LocatedMessage(
+        type=_NETWORK_FILE_VALUE_LEFT_OUT if warning.value_left_out else _NETWORK_FILE_WARNING,
+        component_type=warning.component_type,
+        name=warning.name,
+        attribute=warning.attribute,
+        message=warning.message,
     )
 
 

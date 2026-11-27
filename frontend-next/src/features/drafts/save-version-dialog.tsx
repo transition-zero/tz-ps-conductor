@@ -65,7 +65,10 @@ import {
 	restsOn,
 	seriesPart,
 } from "@/features/drafts/record";
-import type { SeriesDraft } from "@/features/drafts/series-draft";
+import {
+	changedSeries,
+	type SeriesDraft,
+} from "@/features/drafts/series-draft";
 import {
 	clearSaved,
 	draftKey,
@@ -83,6 +86,7 @@ import {
 	type BatchRefusal,
 	changeCount,
 	draftPatch,
+	invalidCellProblems,
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
@@ -251,13 +255,26 @@ export function SaveVersionDialog() {
 	);
 }
 
+// A field the draft holds as a series is filled, as the grid shows it.
 function emptyRequired(
 	creates: readonly CreateEntry[],
 	described: (type: string) => ComponentTypeDescription | undefined,
+	series: SeriesDraft | undefined,
 ): BatchRefusal[] {
+	const held = new Set(
+		changedSeries(series).flatMap((each) =>
+			each.removed
+				? []
+				: [JSON.stringify([each.type, each.component, each.attribute])],
+		),
+	);
 	return creates.flatMap((entry) =>
 		(described(entry.type)?.fields ?? [])
-			.filter((field) => requiredEmpty(field, entry.body))
+			.filter(
+				(field) =>
+					requiredEmpty(field, entry.body) &&
+					!held.has(JSON.stringify([entry.type, entry.name, field.name])),
+			)
 			.map((field) => ({
 				entry: { type: entry.type, name: entry.name },
 				field: field.name,
@@ -461,7 +478,11 @@ function SaveVersionDialogBody({
 	const addedUndescribed = undescribed.filter((type) => createdTypes.has(type));
 	const networkUnread =
 		creates.length > 0 && network.data === undefined && network.isError;
-	const empty = emptyRequired(creates, (type) => descriptionOf.get(type));
+	const empty = emptyRequired(
+		creates,
+		(type) => descriptionOf.get(type),
+		series,
+	);
 	const tokens = useMemo(
 		() =>
 			new Map(
@@ -665,8 +686,14 @@ function SaveVersionDialogBody({
 	};
 
 	const settle = () => {
+		if (!sending.current) return undefined;
 		sending.current = false;
-		useSaveVersion.getState().setSaving(null);
+		useSaveVersion
+			.getState()
+			.settleSave(
+				draftKey(project, name),
+				saved.current?.saved === true ? saved.current.version : null,
+			);
 		onBusyChange(false);
 		return undefined;
 	};
@@ -759,7 +786,7 @@ function SaveVersionDialogBody({
 			);
 		if (
 			settledCreates.some((entry) => described(entry.type) === undefined) ||
-			emptyRequired(settledCreates, described).length > 0
+			emptyRequired(settledCreates, described, parts.series).length > 0
 		)
 			return settle();
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
@@ -1027,6 +1054,7 @@ function SaveVersionDialogBody({
 		outcome.draft === draft &&
 		outcome.series === series &&
 		outcome.constraints === constraints;
+	const invalid = invalidCellProblems(record, network.data?.timesteps ?? []);
 	const blank = title.trim() === "";
 	const untitled = blank && record !== undefined && landed === undefined;
 	const cannotSave =
@@ -1042,7 +1070,8 @@ function SaveVersionDialogBody({
 				unread.length > 0 ||
 				typeListUnread ||
 				empty.length > 0 ||
-				gone.length > 0));
+				gone.length > 0 ||
+				invalid.length > 0));
 	const next = current.data?.version_number;
 
 	const fields = (
@@ -1183,6 +1212,18 @@ function SaveVersionDialogBody({
 						busy={busy}
 						onGoTo={goTo}
 					/>
+				</div>
+			)}
+			{landed === undefined && invalid.length > 0 && (
+				<div className="flex flex-col gap-2">
+					<p className="text-destructive text-sm">
+						{t`Fix the series cells that are not numbers to save.`}
+					</p>
+					<ul className="flex flex-col gap-1 text-sm">
+						{invalid.map(({ key, message }) => (
+							<li key={key}>{message}</li>
+						))}
+					</ul>
 				</div>
 			)}
 			{outcome?.kind === "refused" && (

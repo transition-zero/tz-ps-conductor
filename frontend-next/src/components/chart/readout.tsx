@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { formatValue } from "@/components/chart/format";
-import { useChartStore } from "@/components/chart/store";
+import { entryId } from "@/components/chart/store";
 import { timeLabel } from "@/components/chart/time";
 import type { ChartEntry, ChartPositions } from "@/components/chart/types";
 
@@ -19,7 +19,11 @@ export function ChartReadout({
 	total,
 	room,
 	announce = true,
+	zeroRows = false,
+	hovered,
 }: {
+	/** The position under the pointer or chosen by key, within `positions`. */
+	hovered: number | null;
 	entries: readonly ChartEntry[];
 	positions: ChartPositions;
 	unit: string | null;
@@ -27,9 +31,9 @@ export function ChartReadout({
 	/** The height in pixels the card must keep within. */
 	room?: number;
 	announce?: boolean;
+	zeroRows?: boolean;
 }) {
 	const { t, i18n } = useLingui();
-	const hovered = useChartStore((state) => state.hovered);
 	const title =
 		hovered === null
 			? undefined
@@ -37,17 +41,21 @@ export function ChartReadout({
 				? timeLabel(i18n, positions.snapshots, hovered)
 				: positions.names[hovered];
 
-	const rows = entries
+	const values = entries
 		.map((entry) => ({
 			entry,
 			value:
 				hovered === null
 					? 0
-					: (entry.values[hovered] ?? 0) + (entry.negative[hovered] ?? 0),
+					: entry.readoutValues
+						? (entry.readoutValues[hovered] ?? 0)
+						: (entry.values[hovered] ?? 0) + (entry.negative[hovered] ?? 0),
 		}))
-		.filter((row) => row.value !== 0)
+		.filter((row) => Number.isFinite(row.value));
+	const rows = values
+		.filter((row) => zeroRows || row.value !== 0)
 		.sort((left, right) => right.value - left.value);
-	const atZero = entries.length - rows.length;
+	const atZero = values.length - rows.length;
 	const rowsFor = (lines: number) =>
 		room === undefined
 			? MAX_ROWS
@@ -74,7 +82,7 @@ export function ChartReadout({
 					<span className="font-medium text-sm">{title}</span>
 					<ul className="flex flex-col gap-1">
 						{rows.slice(0, maxRows).map(({ entry, value }) => (
-							<li key={entry.label} className="flex items-center gap-2">
+							<li key={entryId(entry)} className="flex items-center gap-2">
 								<span
 									className="size-2 shrink-0 rounded-full"
 									style={{
@@ -108,6 +116,42 @@ export function ChartReadout({
 					)}
 				</div>
 			)}
+		</div>
+	);
+}
+
+export function ChartPieReadout({
+	entry,
+	value,
+	share,
+	unit,
+}: {
+	entry: ChartEntry;
+	value: number;
+	share: number;
+	unit: string | null;
+}) {
+	const { i18n } = useLingui();
+	return (
+		<div
+			role="status"
+			aria-live="polite"
+			className="flex w-max max-w-full flex-col gap-1.5 rounded-lg border border-border-strong bg-popover p-3 text-popover-foreground text-xs shadow-float"
+		>
+			<span className="flex items-center gap-2 font-medium text-sm">
+				<span
+					className="size-2 shrink-0 rounded-full"
+					style={{ backgroundColor: entry.colour }}
+				/>
+				<span className="truncate">{entry.label}</span>
+			</span>
+			<span className="flex items-center gap-2">
+				<span className="tabular-nums">{formatValue(i18n, value)}</span>
+				{unit && <span className="text-muted-foreground">{unit}</span>}
+				<span className="ms-auto ps-2 text-muted-foreground tabular-nums">
+					{i18n.number(share, { style: "percent", maximumFractionDigits: 1 })}
+				</span>
+			</span>
 		</div>
 	);
 }

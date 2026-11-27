@@ -14,6 +14,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
+import { showFailureDetail } from "./failure-opener";
 import type { FolderImportStatus } from "./folder-import";
 import {
 	countRows,
@@ -24,6 +25,7 @@ import {
 	useFolderImport,
 } from "./folder-imports";
 import { closeImportNetworks } from "./import-networks-opener";
+import { buildImportFailureView } from "./network-import";
 
 const STATUS_WORDS: Record<FolderImportStatus["state"], string> = {
 	waiting: "Waiting",
@@ -163,6 +165,7 @@ function ProgressRow({
 	onOpen: (name: string) => () => void;
 }) {
 	const { status } = row;
+	const failedImport = status.state === "failed" ? status.imported : undefined;
 	return (
 		<li
 			aria-label={row.name}
@@ -209,6 +212,19 @@ function ProgressRow({
 			{status.state === "failed" && (
 				<p className="col-start-2 col-end-6 flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
 					<span>{status.reason}</span>
+					{failedImport !== undefined && (
+						<Button
+							type="button"
+							variant="outline"
+							size="xs"
+							aria-label={`Details of ${row.name}`}
+							onClick={() =>
+								showFailureDetail(buildImportFailureView(failedImport))
+							}
+						>
+							Details
+						</Button>
+					)}
 					{status.retryAs !== undefined && (
 						<Button
 							type="button"

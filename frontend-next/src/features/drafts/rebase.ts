@@ -1,5 +1,8 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
-import { nextFreeName as nextFreeBigName } from "@/features/components/utils";
+import {
+	isSet,
+	nextFreeName as nextFreeBigName,
+} from "@/features/components/utils";
 import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import { sameDescription } from "@/features/constraints/constraint-draft";
 import {
@@ -34,9 +37,9 @@ import {
 import {
 	type AxisFingerprint,
 	type AxisMatch,
+	addressed,
 	byComponent,
 	changedSeries,
-	type SeriesAddress,
 	type SeriesDraft,
 } from "@/features/drafts/series-draft";
 import { nextFreeName } from "@/features/forms/names";
@@ -132,7 +135,9 @@ export interface SeriesItem {
 		| "axis-unverified"
 		| "already-deleted"
 		| "component-gone"
-		| "create-taken";
+		| "create-taken"
+		// A removal over a static value the target holds, which it would unset.
+		| "scalar-at-target";
 	changed?: "same" | "differs" | "unknown";
 	// The create it rides on; dropping the create drops the series.
 	create?: EntryKey;
@@ -776,22 +781,31 @@ function planSeries(
 	);
 	const undeleted = (
 		item: Pick<SeriesItem, "key" | "cells" | "whole">,
+		removed = false,
 	): SeriesItem => {
 		const { type, component: name } = item.key;
 		const entryKey = { type, name };
-		if (atVersion.series?.axis === "changed") {
+		// A removal holds no timestep, so another axis leaves it as it was.
+		if (!removed && atVersion.series?.axis === "changed") {
 			return { ...item, outcome: "dropped", dropped: "axis-changed" };
 		}
-		if (atVersion.series?.axis === "unverified") {
+		if (!removed && atVersion.series?.axis === "unverified") {
 			return { ...item, outcome: "dropped", dropped: "axis-unverified" };
 		}
 		if (created.has(entryId(entryKey))) {
 			return { ...item, outcome: "carried", create: entryKey };
 		}
-		if (!savedOf(type).has(name)) {
+		const body = savedOf(type).get(name);
+		if (body === undefined) {
 			return { ...item, outcome: "dropped", dropped: "component-gone" };
 		}
-		const changed = atVersion.series?.changed.get(seriesId(item.key));
+		if (removed && isSet(body, item.key.attribute)) {
+			return { ...item, outcome: "dropped", dropped: "scalar-at-target" };
+		}
+		const changed =
+			atVersion.series?.axis === "same"
+				? atVersion.series.changed.get(seriesId(item.key))
+				: undefined;
 		return changed === false
 			? { ...item, outcome: "carried", changed: "same" }
 			: {
@@ -801,7 +815,14 @@ function planSeries(
 				};
 	};
 	return changedSeries(seriesPart(record)).map(
-		({ type, attribute, component: name, cells, values }): SeriesItem => {
+		({
+			type,
+			attribute,
+			component: name,
+			cells,
+			values,
+			removed,
+		}): SeriesItem => {
 			const item = {
 				key: { type, attribute, component: name },
 				cells: Object.keys(cells).length,
@@ -815,10 +836,10 @@ function planSeries(
 						...item,
 						outcome: "dropped",
 						dropped: "already-deleted",
-						otherwise: undeleted(item),
+						otherwise: undeleted(item, removed),
 					};
 				default:
-					return undeleted(item);
+					return undeleted(item, removed);
 			}
 		},
 	);
@@ -999,7 +1020,8 @@ export type SeriesLeftOut =
 	| "axis-changed"
 	| "axis-unverified"
 	| "component-gone"
-	| "create-dropped";
+	| "create-dropped"
+	| "scalar-at-target";
 
 export function seriesLeftOut(
 	item: SeriesItem,
@@ -1008,8 +1030,11 @@ export function seriesLeftOut(
 	if (item.dropped === "axis-changed" || item.dropped === "axis-unverified") {
 		return item.dropped;
 	}
-	if (item.dropped === "component-gone") {
-		return "component-gone";
+	if (
+		item.dropped === "component-gone" ||
+		item.dropped === "scalar-at-target"
+	) {
+		return item.dropped;
 	}
 	if (item.dropped === "create-taken") {
 		return "create-dropped";
@@ -1370,6 +1395,14 @@ export function applyRebase(
 			: {
 					values: dropped.size === 0 ? record.values : kept(record.values),
 				}),
+		...(record.seriesRemoved === undefined
+			? {}
+			: {
+					removed:
+						dropped.size === 0
+							? record.seriesRemoved
+							: kept(record.seriesRemoved),
+				}),
 	};
 	const constraints = {
 		baseVersion: rebase.target,
@@ -1381,16 +1414,4 @@ export function applyRebase(
 		renamesOf(record, { entries }),
 	);
 	return recordOf(componentPart(next), seriesPart(next), constraintPart(next));
-}
-
-function* addressed<T>(
-	byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
-): Generator<[SeriesAddress, T]> {
-	for (const [type, attributes] of Object.entries(byType)) {
-		for (const [attribute, components] of Object.entries(attributes)) {
-			for (const [component, value] of Object.entries(components)) {
-				yield [{ type, attribute, component }, value];
-			}
-		}
-	}
 }

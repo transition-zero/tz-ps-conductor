@@ -23,11 +23,25 @@ export function configureGridForTests(): void {
 	});
 	enableDevValidations({ throwOn: ["error"], showOverlayOn: [] });
 	const measure = Element.prototype.getBoundingClientRect;
+	// Held now: an AG Grid timer can call this after the environment has removed its
+	// globals.
+	const Rect = DOMRect;
 	Element.prototype.getBoundingClientRect = function (this: Element) {
 		return this.matches(".ag-cell, .ag-header-cell-filter-button")
-			? new DOMRect(0, 0, 120, 32)
+			? new Rect(0, 0, 120, 32)
 			: measure.call(this);
 	};
+	// AG Grid takes a scrollbar probe 0 wide for a grid not laid out yet and measures
+	// again on every read of the width, and adding and removing the probe empties
+	// jsdom's style cache for the whole document. 15px is a classic scrollbar.
+	Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+		configurable: true,
+		get(this: HTMLElement) {
+			return this.classList.contains("ag-scrollbar-probe")
+				? this.clientWidth + 15
+				: 0;
+		},
+	});
 }
 
 export function watchScroll() {

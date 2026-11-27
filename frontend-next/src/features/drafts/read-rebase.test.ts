@@ -580,6 +580,54 @@ test("a zero and a negative zero are the same value", async () => {
 	expect(marks(rebase)).toEqual({ Z1: "same" });
 });
 
+test("a type the draft only removes series of is read at the target, so its removals are carried", async () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { Z1: true } } },
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect(rebase.series).toEqual([
+		expect.objectContaining({ outcome: "carried" }),
+	]);
+	expect(applyRebase(record, rebase, new Map())?.seriesRemoved).toEqual({
+		generators: { p_max_pu: { Z1: true } },
+	});
+});
+
+test("a series removal is compared at its base and the target, so one another save replaced is flagged, not carried as the same", async () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { Z1: true, Z2: true } } },
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect(marks(rebase)).toEqual({ Z1: "same", Z2: "differs" });
+	expect(
+		rebase.series.find((item) => item.key.component === "Z2"),
+	).toMatchObject({ outcome: "flagged" });
+});
+
 test("series whose base is the target are all the same, read from nowhere", async () => {
 	// Arrange
 	let reads = 0;
@@ -836,6 +884,34 @@ test("a 500 that is not the stored-network problem fails the plan, as a base rea
 
 	// Assert
 	await expect(reading).rejects.toMatchObject({ status: 500 });
+});
+
+test("a draft of series removals alone over a base the server no longer holds keeps them, flagged as uncompared", async () => {
+	// Arrange
+	networkAtBase(() => {
+		throw notFound();
+	});
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { Z1: true } } },
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect(rebase.series).toEqual([
+		expect.objectContaining({ outcome: "flagged", changed: "unknown" }),
+	]);
+	expect(applyRebase(record, rebase, new Map())?.seriesRemoved).toEqual({
+		generators: { p_max_pu: { Z1: true } },
+	});
 });
 
 test("a 500 that is not the stored-network problem fails the plan, as a series read at the base", async () => {

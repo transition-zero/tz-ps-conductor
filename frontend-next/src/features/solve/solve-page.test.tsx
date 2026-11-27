@@ -505,6 +505,21 @@ test("with a draft open, the page's button reads Save and solve, and says the dr
 	expect(panel.queryByRole("button", { name: "Solve" })).toBeNull();
 });
 
+test("with a series cell in the draft that is not a number, the page's Save and solve is off", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [edit("Z1 gas")],
+		series: { generators: { p_max_pu: { "Z1 gas": { "0": "x" } } } },
+	});
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	expect(await saveAndSolveOn(panel)).toBeDisabled();
+});
+
 test("the page's Save and solve shows the page's options as a summary, saves the draft, then solves the saved version with them", async () => {
 	// Arrange
 	storeDraft();

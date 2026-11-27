@@ -190,6 +190,7 @@ export * from './listSavedStepOutputsParams.ts';
 export * from './listWorkflowRunsParams.ts';
 export * from './listWorkflowRunStepsParams.ts';
 export * from './loadFailureReason.ts';
+export * from './locatedMessage.ts';
 export * from './mapBuses.ts';
 export * from './mapCarriers.ts';
 export * from './mapLines.ts';

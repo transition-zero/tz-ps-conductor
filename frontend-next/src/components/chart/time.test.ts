@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
+	automaticResolutionOf,
 	bucketStarts,
+	bucketStartsOf,
 	dayAway,
 	fittingResolution,
 	parseLabel,
+	parseLabels,
 	resolutionsFor,
 	timeQuery,
 } from "@/components/chart/time";
@@ -150,6 +153,24 @@ test("As modelled steps down only as far as one answer needs", () => {
 		"weekly",
 		"monthly",
 	]);
+});
+
+test("times parsed once give the buckets and the Automatic pick their labels give", () => {
+	// Arrange
+	const labels = hourly("2011-01-01T00:00", 8760);
+	const times = parseLabels(labels);
+
+	// Act
+	const picks = [9000, 400, 60, 10].map((width) =>
+		automaticResolutionOf(times, labels.length, null, width),
+	);
+	const starts = bucketStartsOf(times, { offset: 30, length: 40 }, "daily");
+
+	// Assert
+	expect(picks).toEqual(["as-modelled", "daily", "weekly", "monthly"]);
+	expect(starts).toEqual([30, 48]);
+	expect(automaticResolutionOf(undefined, 9000, null, 100)).toBe("as-modelled");
+	expect(bucketStartsOf(undefined, null, "daily")).toBeUndefined();
 });
 
 test("a set resolution never steps finer", () => {
