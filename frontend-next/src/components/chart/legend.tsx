@@ -78,7 +78,9 @@ export const ChartLegend = memo(function ChartLegend({
 									pie && "w-full min-w-0 justify-start",
 								)}
 								onClick={(event) =>
-									event.altKey ? only(entryId(entry), ids) : toggle(entryId(entry))
+									event.altKey
+										? only(entryId(entry), ids)
+										: toggle(entryId(entry))
 								}
 								// A double click's two clicks have toggled the entry and back already.
 								onDoubleClick={(event) => {
