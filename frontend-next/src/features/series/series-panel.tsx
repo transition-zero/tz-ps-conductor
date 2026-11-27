@@ -29,7 +29,6 @@ import { SetCellsDialog } from "@/features/components/set-cells-dialog";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	axisFingerprint,
-	extendedFloat,
 	readValue,
 	type SeriesCells,
 } from "@/features/drafts/series-draft";
@@ -40,7 +39,7 @@ import { invalidCells } from "@/features/drafts/utils";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import { shortId } from "@/features/runs/utils";
-import { cellText } from "@/features/series/cell-edits";
+import { cellText, reverts as revertsStep } from "@/features/series/cell-edits";
 import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
 import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
 import { removeSeriesFromDraft } from "@/features/series/remove-series";
@@ -793,17 +792,7 @@ export function SeriesPanelValues({
 				),
 		};
 		function reverts(id: string): boolean {
-			const index = Number(id);
-			const savedValue = saved?.[index];
-			const under =
-				replacement === undefined || index >= replacement.length
-					? savedValue
-					: extendedFloat(replacement[index] ?? Number.NaN);
-			return (
-				Object.hasOwn(cells, id) ||
-				(savedValue !== undefined &&
-					!Object.is(Number(under), Number(savedValue)))
-			);
+			return revertsStep(Number(id), cells, saved, replacement);
 		}
 	}, [writes, field.name, rows, cells, replacement, saved, fallback]);
 	const columns = useMemo(
@@ -1012,7 +1001,7 @@ function SeriesPanelLoading() {
 	);
 }
 
-function SeriesPanelFailed({
+export function SeriesPanelFailed({
 	error,
 	onRetry,
 }: {

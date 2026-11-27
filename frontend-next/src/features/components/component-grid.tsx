@@ -1,5 +1,6 @@
 import type { I18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
+import { Link } from "@tanstack/react-router";
 import type {
 	ComponentBody,
 	FieldDescription,
@@ -66,6 +67,7 @@ import {
 	type SeriesCardContext,
 	SeriesHoverCard,
 } from "@/features/series/series-hover-card";
+import type { seriesPageLink } from "@/features/shell/tab-links";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -131,6 +133,8 @@ export interface ComponentGridProps
 	opensSeries?: (row: DraftRow, field: FieldDescription) => boolean;
 	// The series open in the side panel, whose chip is drawn open.
 	openedSeries?: { row: string; field: string };
+	// Where a header's series badge leads: the attribute's series page.
+	seriesLink?: (attribute: string) => ReturnType<typeof seriesPageLink>;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -591,6 +595,7 @@ export function ComponentGrid({
 	onAddSeries,
 	opensSeries: chipOpens,
 	openedSeries,
+	seriesLink,
 	rowClasses,
 	ref,
 	...grid
@@ -842,7 +847,12 @@ export function ComponentGrid({
 					headerEnd: (
 						<span className="flex items-center gap-1.5">
 							{counted > 0 && (
-								<Badge variant="outline">
+								<Badge
+									variant="outline"
+									{...(seriesLink && {
+										render: <Link {...seriesLink(field.name)} />,
+									})}
+								>
 									<ChartLineIcon />
 									{t`${i18n.number(counted)} series`}
 								</Badge>
@@ -1112,6 +1122,7 @@ export function ComponentGrid({
 		seriesCounts,
 		opensSeries,
 		addsSeries,
+		seriesLink,
 	]);
 
 	return (

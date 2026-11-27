@@ -3,7 +3,10 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSeriesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -1486,3 +1489,35 @@ describe("an earlier version", () => {
 		await waitFor(() => expect(downloads).toHaveLength(1));
 	});
 });
+
+test.each([
+	[
+		`${NETWORK}/components/generators`,
+		`${NETWORK}/components/generators/series`,
+	],
+	[
+		`${NETWORK}/versions/v3/components/generators`,
+		`${NETWORK}/versions/v3/components/generators/series`,
+	],
+])(
+	"a header's series badge on %s opens that attribute's series page",
+	async (path, page) => {
+		// Arrange
+		const user = userEvent.setup();
+		server.use(
+			getGetNetworkSeriesMockHandler(({ request }) => ({
+				version_id: new URL(request.url).searchParams.get("version") ?? "v7",
+				timesteps: [],
+				series: {},
+			})),
+		);
+		const { router } = await open(path);
+
+		// Act
+		await user.click(await screen.findByRole("link", { name: "1 series" }));
+
+		// Assert
+		await waitFor(() => expect(router.state.location.pathname).toBe(page));
+		expect(router.state.location.search).toEqual({ attribute: "p_max_pu" });
+	},
+);
