@@ -1,7 +1,13 @@
 import { plural, t } from "@lingui/core/macro";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { i18n } from "@/i18n";
-import { type CsvRead, type CsvTable, parseCsv, readValue } from "@/lib/csv";
+import {
+	type CsvRead,
+	type CsvRow,
+	type CsvTable,
+	parseCsv,
+	readValue,
+} from "@/lib/csv";
 import { unguardFormula } from "@/lib/formula-guard";
 import { andList } from "./list";
 
@@ -68,8 +74,13 @@ export interface FittedColumn {
 	values: ExtendedFloat[];
 	// The file's value at each of `Fit.pointXs`; NaN where the cell is empty or not finite.
 	pointValues: Float64Array;
+	// Counts of timesteps. `empty`: filled though the file has a row there, its values
+	// all empty. `betweenReadings`: filled between two readings, as `Between` decides.
+	// `heldStart` and `heldEnd`: the leading and trailing runs that hold the file's
+	// first or last value; a leap day copying 28 February can hold more, mid-axis.
 	empty: number;
 	filled: number;
+	betweenReadings: number;
 	heldStart: number;
 	heldEnd: number;
 }
@@ -352,29 +363,66 @@ function isHeader(cells: readonly string[], delimiter: string): boolean {
 	);
 }
 
-/**
- * The first row's names, when it holds no value and no time. With a label `axis`, a
- * first row holding one of its labels is data.
- */
-export function tableHeaders(
-	table: CsvTable,
-	axis?: TimeAxis,
-): string[] | undefined {
-	const [first, second] = table.rows;
+function isBlankRow({ cells }: CsvRow): boolean {
+	return cells.every((text) => text.trim() === "");
+}
+
+type HeaderRow = { at: number; certain: boolean } | undefined;
+
+// The first row that is not blank, when it holds names. `certain` is false for a row
+// that is names only because its time cell is a word over a column of dates, as
+// `Timestep,123`: the values under a numeric name make it unsure, though as data it
+// could never fit.
+function headerRow(table: CsvTable, axis: TimeAxis | undefined): HeaderRow {
+	const at = table.rows.findIndex((row) => !isBlankRow(row));
+	const first = table.rows[at];
+	const second = table.rows.slice(at + 1).find((row) => !isBlankRow(row));
+	if (first === undefined || holdsLabel(first.cells, axis)) {
+		return undefined;
+	}
 	// A date under the second row's time column makes the first row data, wherever
 	// that column sits; a component named like a date heads a value column instead.
 	const time =
 		second?.cells.findIndex((_, index) =>
 			readsAsTime(cell(second.cells, index)),
 		) ?? -1;
-	return first !== undefined &&
-		isHeader(first.cells, table.delimiter) &&
-		!holdsLabel(first.cells, axis) &&
-		!(time >= 0 && isDateShaped(cell(first.cells, time)))
-		? Array.from({ length: table.columns }, (_, index) =>
-				cell(first.cells, index),
-			)
-		: undefined;
+	if (time < 0) {
+		return isHeader(first.cells, table.delimiter)
+			? { at, certain: true }
+			: undefined;
+	}
+	const named = cell(first.cells, time);
+	if (isDateShaped(named) || readValue(named, table.delimiter) !== undefined) {
+		return undefined;
+	}
+	const noValue = first.cells.every(
+		(text) => readValue(text, table.delimiter) === undefined,
+	);
+	if (named === "") {
+		return noValue ? { at, certain: true } : undefined;
+	}
+	return { at, certain: noValue };
+}
+
+function bodyRows(table: CsvTable, axis?: TimeAxis): CsvRow[] {
+	return table.rows.slice((headerRow(table, axis)?.at ?? -1) + 1);
+}
+
+/**
+ * The first row's names, blank rows above it skipped, when it holds no value and no
+ * time, or when its time cell is a word over a column of dates. With a label `axis`, a
+ * first row holding one of its labels is data.
+ */
+export function tableHeaders(
+	table: CsvTable,
+	axis?: TimeAxis,
+): string[] | undefined {
+	const header = table.rows[headerRow(table, axis)?.at ?? -1];
+	return header === undefined
+		? undefined
+		: Array.from({ length: table.columns }, (_, index) =>
+				cell(header.cells, index),
+			);
 }
 
 /**
@@ -413,6 +461,7 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 	const indexName =
 		isHeader(third.cells, table.delimiter) &&
 		third.cells.filter((text) => text.trim() !== "").length === 1 &&
+		!holdsLabel(third.cells, axis) &&
 		cell(third.cells, restTime) !== "" &&
 		readsAsTime(cell(rest[0]?.cells ?? [], restTime))
 			? third
@@ -436,9 +485,9 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 	return { ...table, rows: [{ ...first, cells: joined }, ...body] };
 }
 
-export function blankColumns(table: CsvTable): Set<number> {
-	const body =
-		tableHeaders(table) === undefined ? table.rows : table.rows.slice(1);
+/** With a label `axis`, a first row holding one of its labels is data, as in the fit. */
+export function blankColumns(table: CsvTable, axis?: TimeAxis): Set<number> {
+	const body = bodyRows(table, axis);
 	return new Set(
 		Array.from({ length: table.columns }, (_, index) => index).filter((index) =>
 			body.every(({ cells }) => cell(cells, index) === ""),
@@ -450,7 +499,7 @@ export function blankColumns(table: CsvTable): Set<number> {
  * The first column whose first value row reads as a date and time, else the first.
  */
 export function timeColumnOf(table: CsvTable): number {
-	const row = table.rows[tableHeaders(table) === undefined ? 0 : 1];
+	const row = bodyRows(table).find((candidate) => !isBlankRow(candidate));
 	const found = Array.from({ length: table.columns }, (_, index) =>
 		readsAsTime(cell(row?.cells ?? [], index)),
 	).findIndex(Boolean);
@@ -468,9 +517,8 @@ export function byTimestep(
 	if (table.columns !== 1) {
 		return undefined;
 	}
-	const head = table.rows[0];
-	const headed = tableHeaders(table) !== undefined;
-	const body = headed ? table.rows.slice(1) : table.rows;
+	const head = table.rows[headerRow(table, undefined)?.at ?? -1];
+	const body = bodyRows(table);
 	if (
 		body.length !== labels.length ||
 		body.some(
@@ -487,7 +535,7 @@ export function byTimestep(
 		...table,
 		columns: 2,
 		rows:
-			headed && head !== undefined
+			head !== undefined
 				? [{ row: head.row, cells: ["", head.cells[0] ?? ""] }, ...rows]
 				: rows,
 	};
@@ -504,10 +552,10 @@ export function exactFit(
 	const positional = byTimestep(table, axis.labels);
 	const parsed = positional ?? table;
 	const time = positional === undefined ? timedColumn(parsed, axis) : 0;
-	if (time === undefined) {
+	if (time === undefined || headerRow(parsed, axis)?.certain === false) {
 		return undefined;
 	}
-	const blank = blankColumns(parsed);
+	const blank = blankColumns(parsed, axis);
 	const values = Array.from(
 		{ length: parsed.columns },
 		(_, index) => index,
@@ -543,8 +591,7 @@ function onAxis(table: CsvTable, time: number, axis: TimeAxis): boolean {
 	if (axis.kind !== "dated") {
 		return false;
 	}
-	const body =
-		tableHeaders(table) === undefined ? table.rows : table.rows.slice(1);
+	const body = bodyRows(table);
 	return (
 		body.length === axis.times.length &&
 		body.every(
@@ -559,9 +606,7 @@ function onAxis(table: CsvTable, time: number, axis: TimeAxis): boolean {
 // would otherwise take pasted whole numbers for times; else the first column of dates.
 function timeColumns(table: CsvTable, axis: TimeAxis): number[] {
 	const headed = tableHeaders(table) !== undefined;
-	const body = (headed ? table.rows.slice(1) : table.rows).filter(({ cells }) =>
-		cells.some((text) => text.trim() !== ""),
-	);
+	const body = bodyRows(table).filter((row) => !isBlankRow(row));
 	if (body.length === 0) {
 		return [];
 	}
@@ -905,11 +950,11 @@ function fitColumn(
 	const name = header ?? t(i18n)`column ${number}`;
 	const values: (number | undefined)[] = [];
 	const refused: number[] = [];
-	let empty = 0;
+	let blanks = 0;
 	for (const { row, cells } of points) {
 		const text = (cells[column] ?? "").trim();
 		if (text === "") {
-			empty += 1;
+			blanks += 1;
 			values.push(undefined);
 			continue;
 		}
@@ -926,7 +971,7 @@ function fitColumn(
 			problem: noNumberIn(refused, name),
 		};
 	}
-	if (empty === points.length) {
+	if (blanks === points.length) {
 		return { column, header, problem: t(i18n)`${name} holds no values.` };
 	}
 	const previous = new Int32Array(points.length);
@@ -944,49 +989,49 @@ function fitColumn(
 		next[index] = last;
 	}
 	const fitted: ExtendedFloat[] = [];
-	let filled = 0;
-	let heldStart = 0;
-	let heldEnd = 0;
+	const counts = {
+		empty: 0,
+		filled: 0,
+		betweenReadings: 0,
+		heldStart: 0,
+		heldEnd: 0,
+	};
+	let leading = true;
 	for (const { lo, hi, at } of slots) {
-		if (finer === "timestep") {
-			const own = pointTimes[lo] === at ? values[lo] : undefined;
-			if (own !== undefined) {
-				fitted.push(asValue(own));
-				continue;
-			}
-		} else {
-			let sum = 0;
-			let count = 0;
-			for (let index = lo; index < hi; index += 1) {
-				const value = values[index];
-				if (value !== undefined) {
-					sum += value;
-					count += 1;
-				}
-			}
-			if (count > 0) {
-				fitted.push(asValue(sum / count));
-				continue;
-			}
-		}
-		filled += 1;
+		const inFile = finer === "timestep" ? pointTimes[lo] === at : hi > lo;
+		const own =
+			finer === "timestep"
+				? inFile
+					? values[lo]
+					: undefined
+				: meanOf(values, lo, hi);
 		const before = lo > 0 ? (previous[lo - 1] as number) : -1;
 		const after = lo < points.length ? (next[lo] as number) : -1;
 		const low = values[before];
 		const high = values[after];
-		if (low === undefined) {
-			heldStart += 1;
-			fitted.push(asValue(high as number));
-		} else if (high === undefined) {
-			heldEnd += 1;
-			fitted.push(asValue(low));
-		} else if (between === "hold") {
-			fitted.push(asValue(low));
+		const kind =
+			own !== undefined
+				? "own"
+				: low === undefined
+					? "start"
+					: high === undefined
+						? "end"
+						: "between";
+		if (own !== undefined) {
+			fitted.push(asValue(own));
+		} else if (low === undefined || high === undefined || between === "hold") {
+			fitted.push(asValue((low ?? high) as number));
 		} else {
 			const from = pointTimes[before] as number;
 			const to = pointTimes[after] as number;
-			fitted.push(asValue(low + ((high - low) * (at - from)) / (to - from)));
+			fitted.push(asValue(lineAt(low, high, at - from, to - from)));
 		}
+		leading &&= kind === "start";
+		counts.heldStart += leading ? 1 : 0;
+		counts.heldEnd = kind === "end" ? counts.heldEnd + 1 : 0;
+		counts.betweenReadings += kind === "between" ? 1 : 0;
+		counts.filled += kind === "own" ? 0 : 1;
+		counts.empty += kind !== "own" && inFile ? 1 : 0;
 	}
 	return {
 		column,
@@ -995,17 +1040,62 @@ function fitColumn(
 		pointValues: Float64Array.from(values, (value) =>
 			value === undefined || !Number.isFinite(value) ? Number.NaN : value,
 		),
-		empty,
-		filled,
-		heldStart,
-		heldEnd,
+		...counts,
 	};
 }
 
+// A sum of finite readings can pass a double's range where their mean does not.
+function meanOf(
+	values: readonly (number | undefined)[],
+	lo: number,
+	hi: number,
+): number | undefined {
+	let sum = 0;
+	let count = 0;
+	for (let index = lo; index < hi; index += 1) {
+		const value = values[index];
+		if (value !== undefined) {
+			sum += value;
+			count += 1;
+		}
+	}
+	if (count === 0 || Number.isFinite(sum)) {
+		return count === 0 ? undefined : sum / count;
+	}
+	let scaled = 0;
+	for (let index = lo; index < hi; index += 1) {
+		const value = values[index];
+		if (value !== undefined) {
+			scaled += value / count;
+		}
+	}
+	return scaled;
+}
+
+// The plain line can pass a double's range between finite readings, through `high - low`
+// or its product with `elapsed`; those are blended by weight instead.
+function lineAt(
+	low: number,
+	high: number,
+	elapsed: number,
+	span: number,
+): number {
+	const line = low + ((high - low) * elapsed) / span;
+	if (
+		Number.isFinite(line) ||
+		!Number.isFinite(low) ||
+		!Number.isFinite(high)
+	) {
+		return line;
+	}
+	const weight = elapsed / span;
+	return low * (1 - weight) + high * weight;
+}
+
 /**
- * Reads the time column once and fits each value column to `axis`. A first row with no
- * value and no time in it is the header. A file problem refuses the whole fit; a column
- * problem refuses that column only.
+ * Reads the time column once and fits each value column to `axis`, under the header
+ * `tableHeaders` finds. A file problem refuses the whole fit; a column problem refuses
+ * that column only.
  */
 export function fitTable(
 	table: CsvTable,
@@ -1016,9 +1106,7 @@ export function fitTable(
 ): FitRead {
 	const headers = tableHeaders(table, axis);
 	const body: Point[] = [];
-	for (const { row, cells } of headers === undefined
-		? table.rows
-		: table.rows.slice(1)) {
+	for (const { row, cells } of bodyRows(table, axis)) {
 		const blank = values.every((column) => (cells[column] ?? "").trim() === "");
 		if (cell(cells, time) === "") {
 			if (!blank) {
@@ -1095,9 +1183,7 @@ export function fitTable(
 			years: layout.file.kind === "dated" && layout.file.yearsDiffer,
 			finer: layout.file.kind === "dated" && layout.file.finer,
 			between: columns.some(
-				(column) =>
-					"filled" in column &&
-					column.filled - column.heldStart - column.heldEnd > 0,
+				(column) => "filled" in column && column.betweenReadings > 0,
 			),
 		},
 		columns,
@@ -1499,20 +1585,26 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 		notes.push(
 			say(
 				plural(empty, {
-					one: "# value in the file is empty, so it is filled the same way.",
+					one: "# timestep has an empty value in the file, so it is filled the same way.",
 					other:
-						"# values in the file are empty, so they are filled the same way.",
+						"# timesteps have empty values in the file, so they are filled the same way.",
 				}),
 				plural(empty, {
-					one: "# value in the source network is empty, so it is filled the same way.",
+					one: "# timestep has an empty value in the source network, so it is filled the same way.",
 					other:
-						"# values in the source network are empty, so they are filled the same way.",
+						"# timesteps have empty values in the source network, so they are filled the same way.",
 				}),
 			),
 		);
 	}
 	if (!filled && !(file.kind === "dated" && file.finer)) {
-		notes.push(t(i18n)`Same resolution, so nothing is filled.`);
+		notes.push(
+			file.kind === "dated" &&
+				fit.axis.kind === "dated" &&
+				file.step === fit.axis.step
+				? t(i18n)`Same resolution, so nothing is filled.`
+				: t(i18n)`No timestep needs filling.`,
+		);
 	}
 	return notes;
 }

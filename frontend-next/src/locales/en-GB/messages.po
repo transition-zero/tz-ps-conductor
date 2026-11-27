@@ -842,12 +842,12 @@ msgid "{elsewhere, plural, one {# cell in other series of the draft.} other {# c
 msgstr "{elsewhere, plural, one {# cell in other series of the draft.} other {# cells in other series of the draft.}}"
 
 #: src/features/series/fit.ts
-msgid "{empty, plural, one {# value in the file is empty, so it is filled the same way.} other {# values in the file are empty, so they are filled the same way.}}"
-msgstr "{empty, plural, one {# value in the file is empty, so it is filled the same way.} other {# values in the file are empty, so they are filled the same way.}}"
+msgid "{empty, plural, one {# timestep has an empty value in the file, so it is filled the same way.} other {# timesteps have empty values in the file, so they are filled the same way.}}"
+msgstr "{empty, plural, one {# timestep has an empty value in the file, so it is filled the same way.} other {# timesteps have empty values in the file, so they are filled the same way.}}"
 
 #: src/features/series/fit.ts
-msgid "{empty, plural, one {# value in the source network is empty, so it is filled the same way.} other {# values in the source network are empty, so they are filled the same way.}}"
-msgstr "{empty, plural, one {# value in the source network is empty, so it is filled the same way.} other {# values in the source network are empty, so they are filled the same way.}}"
+msgid "{empty, plural, one {# timestep has an empty value in the source network, so it is filled the same way.} other {# timesteps have empty values in the source network, so they are filled the same way.}}"
+msgstr "{empty, plural, one {# timestep has an empty value in the source network, so it is filled the same way.} other {# timesteps have empty values in the source network, so they are filled the same way.}}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{entryName}.{field} names {dangling}, which is not in {on}."
@@ -4835,6 +4835,10 @@ msgstr "No stores yet."
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."
+
+#: src/features/series/fit.ts
+msgid "No timestep needs filling."
+msgstr "No timestep needs filling."
 
 #: src/features/map/map-table.tsx
 msgid "No transformers at {filter} bus."
