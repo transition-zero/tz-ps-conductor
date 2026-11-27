@@ -22,6 +22,7 @@ msgid ", per {facet}"
 msgstr ", per {facet}"
 
 #: src/features/components/components-page.tsx
+#: src/features/series/series-panel.tsx
 msgid ".csv"
 msgstr ".csv"
 
@@ -2329,6 +2330,10 @@ msgstr "Close inspector"
 msgid "Close table"
 msgstr "Close table"
 
+#: src/features/series/series-panel.tsx
+msgid "Close the panel to add rows to the table instead."
+msgstr "Close the panel to add rows to the table instead."
+
 #: src/features/solve/logs-sheet.tsx
 msgid "Close the solver logs"
 msgstr "Close the solver logs"
@@ -3247,6 +3252,7 @@ msgid "Drop anywhere on this dialog."
 msgstr "Drop anywhere on this dialog."
 
 #: src/features/series/load-series-dialog.tsx
+#: src/features/series/series-panel.tsx
 msgid "Drop one .csv file at a time."
 msgstr "Drop one .csv file at a time."
 
@@ -3265,6 +3271,11 @@ msgstr "Drop to import"
 #: src/features/networks/network-file-drop.tsx
 msgid "Drop to import a network"
 msgstr "Drop to import a network"
+
+#. placeholder {0}: field.name
+#: src/features/series/series-panel.tsx
+msgid "Drop to load into {name} · {0}"
+msgstr "Drop to load into {name} · {0}"
 
 #: src/features/constraints/custom-constraints.tsx
 msgid "Dual"
@@ -3855,6 +3866,14 @@ msgstr "Go to previous page"
 msgid "Goes into your draft"
 msgstr "Goes into your draft"
 
+#: src/features/series/remove-series-dialog.tsx
+msgid "Goes into your draft. {attribute} goes back to {backTo}; Undo brings the series back."
+msgstr "Goes into your draft. {attribute} goes back to {backTo}; Undo brings the series back."
+
+#: src/features/series/remove-series-dialog.tsx
+msgid "Goes into your draft. {attribute} is left unset; Undo brings the series back."
+msgstr "Goes into your draft. {attribute} is left unset; Undo brings the series back."
+
 #: src/components/data-grid/locale-text.ts
 msgid "Greater than"
 msgstr "Greater than"
@@ -4138,6 +4157,10 @@ msgstr "just now"
 msgid "Keep editing"
 msgstr "Keep editing"
 
+#: src/features/series/remove-series-dialog.tsx
+msgid "Keep it"
+msgstr "Keep it"
+
 #: src/features/runs/cancel-solve.tsx
 msgid "Keep solving"
 msgstr "Keep solving"
@@ -4360,6 +4383,14 @@ msgstr "Load {attribute} for {component}"
 #: src/features/series/series-panel.tsx
 msgid "Load CSV"
 msgstr "Load CSV"
+
+#: src/features/series/series-panel.tsx
+msgid "Load CSV and Remove are off: the draft deletes this component."
+msgstr "Load CSV and Remove are off: the draft deletes this component."
+
+#: src/features/series/series-panel.tsx
+msgid "Load CSV and Remove are off: the draft rests on another version or time axis. Save or discard the draft first."
+msgstr "Load CSV and Remove are off: the draft rests on another version or time axis. Save or discard the draft first."
 
 #: src/features/series/load-series-dialog.tsx
 msgid "Load into draft"
@@ -5269,6 +5300,10 @@ msgstr "Open v{0}"
 msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
 
+#: src/features/series/series-panel.tsx
+msgid "opens Load CSV with the file"
+msgstr "opens Load CSV with the file"
+
 #: src/features/visualisation/constants.ts
 msgid "Operating cost by carrier"
 msgstr "Operating cost by carrier"
@@ -5634,6 +5669,7 @@ msgstr "Refused: {message}"
 msgid "Reload"
 msgstr "Reload"
 
+#: src/features/series/series-panel.tsx
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Remove"
 msgstr "Remove"
@@ -5645,6 +5681,14 @@ msgstr "Remove name {number}"
 #: src/features/runs/option-rows.tsx
 msgid "Remove option {number}"
 msgstr "Remove option {number}"
+
+#: src/features/series/remove-series-dialog.tsx
+msgid "Remove series"
+msgstr "Remove series"
+
+#: src/features/series/remove-series-dialog.tsx
+msgid "Remove the {attribute} series of {component}?"
+msgstr "Remove the {attribute} series of {component}?"
 
 #: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
@@ -6802,6 +6846,14 @@ msgstr "The deletes go to your draft. Undo or Discard brings them back."
 msgid "The draft changed before this was added, so nothing was added."
 msgstr "The draft changed before this was added, so nothing was added."
 
+#: src/features/components/components-page.tsx
+msgid "The draft changed while it was added."
+msgstr "The draft changed while it was added."
+
+#: src/features/series/series-panel.tsx
+msgid "The draft changed while the confirmation was open, so it was closed."
+msgstr "The draft changed while the confirmation was open, so it was closed."
+
 #: src/features/series/load-series-dialog.tsx
 msgid "The draft changed while the load waited, so it was not saved. Choose the file again."
 msgstr "The draft changed while the load waited, so it was not saved. Choose the file again."
@@ -6991,6 +7043,14 @@ msgstr "The saved version stays as it is."
 #: src/features/components/components-page.tsx
 msgid "The series was not added"
 msgstr "The series was not added"
+
+#: src/features/series/series-panel.tsx
+msgid "The series was not removed: it was not saved to your draft."
+msgstr "The series was not removed: it was not saved to your draft."
+
+#: src/features/series/series-panel.tsx
+msgid "The series was not removed: the draft changed while it waited."
+msgstr "The series was not removed: the draft changed while it waited."
 
 #: src/features/runs/use-failure-words.ts
 msgid "The server could not say why the run failed."

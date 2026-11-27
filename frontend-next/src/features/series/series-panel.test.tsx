@@ -1,4 +1,5 @@
 import {
+	getEditComponentsWithFormDataMockHandler,
 	getEditComponentsWithJsonMockHandler,
 	getListComponentsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/components/components.msw";
@@ -960,7 +961,7 @@ test("the panel closes when the draft removes its series", async () => {
 	).toBe(true);
 });
 
-test("a series the draft removes keeps its chip as text, which opens nothing", async () => {
+test("a series the draft removes shows the static value in its cell, not a chip", async () => {
 	// Arrange
 	countReads();
 	storeDraft({
@@ -972,8 +973,8 @@ test("a series the draft removes keeps its chip as text, which opens nothing", a
 
 	// Assert
 	const held = screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"));
-	expect(held).toHaveTextContent("Series · 3 steps");
-	expect(within(held).queryByRole("button")).toBeNull();
+	expect(held).not.toHaveTextContent("Series ·");
+	expect(within(held).queryByRole("button", { name: /^Series ·/ })).toBeNull();
 });
 
 test("Close leaves focus in the grid, and filters as they are, when the chip's row is filtered out", async () => {
@@ -1596,6 +1597,313 @@ test("a series whose component the save renames stays open under its new name", 
 	expect(
 		await within(
 			screen.getByRole("region", { name: "Z2 big wind" }),
+		).findByRole("button", { name: "Download" }),
+	).toBeVisible();
+}, 15_000);
+test("a series whose component is renamed after its panel opened stays open under the new name once saved", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	let latest = "v7";
+	const renamed = GENERATORS.map((each) =>
+		each.name === "Z2 wind" ? { ...each, name: "Z2 big wind" } : each,
+	);
+	server.use(
+		getGetNetworkMockHandler(({ request }) =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: new URL(request.url).searchParams.get("version") ?? latest,
+				status: "not_run",
+				timesteps: LABELS,
+				component_counts: COUNTS,
+				derived_values: [],
+				results_run_id: null,
+				constraints: [],
+			}),
+		),
+		getListComponentsMockHandler(() => ({
+			version_id: latest,
+			items: latest === "v7" ? GENERATORS : renamed,
+			total: GENERATORS.length,
+			limit: null,
+			offset: 0,
+			outputs: { status: "not_run", values: {}, series: {} },
+		})),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			const at = new URL(request.url).searchParams.get("version") ?? latest;
+			return {
+				version_id: at,
+				series: {
+					generators: {
+						p_max_pu: { [at === "v7" ? "Z2 wind" : "Z2 big wind"]: 3 },
+					},
+				},
+			};
+		}),
+		getGetNetworkSeriesMockHandler(({ request }): NetworkSeries => {
+			const at = new URL(request.url).searchParams.get("version") ?? latest;
+			return {
+				version_id: at,
+				timesteps: LABELS,
+				series: {
+					generators: {
+						p_max_pu: {
+							[at === "v7" ? "Z2 wind" : "Z2 big wind"]: [0.2, 0.4, 0.6],
+						},
+					},
+				},
+			};
+		}),
+		getEditComponentsWithJsonMockHandler(() => {
+			latest = "v8";
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
+		}),
+	);
+	await open();
+	await user.click(chip("Z2 wind"));
+	const first = await screen.findByRole("region", { name: "Z2 wind" });
+	await within(first).findByRole("grid");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "Z2 wind",
+					patch: { name: "Z2 big wind" },
+					before: { name: "Z2 wind" },
+				},
+			],
+		}));
+	});
+
+	// Act
+	await saveVersion(user);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	await screen.findByTestId(gridTestId.cell("Z2 big wind", "name"));
+	expect(
+		await within(
+			screen.getByRole("region", { name: "Z2 big wind" }),
+		).findByRole("button", { name: "Download" }),
+	).toBeVisible();
+}, 15_000);
+
+test("saving the component whose series panel is open keeps the panel on the saved row", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	let latest = "v7";
+	const created = generator("Z9 new", { bus: "Z9", p_nom: 10 });
+	server.use(
+		getGetNetworkMockHandler(({ request }) =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: new URL(request.url).searchParams.get("version") ?? latest,
+				status: "not_run",
+				timesteps: LABELS,
+				component_counts: COUNTS,
+				derived_values: [],
+				results_run_id: null,
+				constraints: [],
+			}),
+		),
+		getListComponentsMockHandler(() => ({
+			version_id: latest,
+			items: latest === "v7" ? GENERATORS : [...GENERATORS, created],
+			total: GENERATORS.length,
+			limit: null,
+			offset: 0,
+			outputs: { status: "not_run", values: {}, series: {} },
+		})),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			const at = new URL(request.url).searchParams.get("version") ?? latest;
+			return {
+				version_id: at,
+				series: {
+					generators: {
+						p_max_pu: { "Z2 wind": 3, ...(at === "v7" ? {} : { "Z9 new": 3 }) },
+					},
+				},
+			};
+		}),
+		getGetNetworkSeriesMockHandler(({ request }): NetworkSeries => {
+			const at = new URL(request.url).searchParams.get("version") ?? latest;
+			return {
+				version_id: at,
+				timesteps: LABELS,
+				series: {
+					generators: {
+						p_max_pu: {
+							"Z2 wind": [0.2, 0.4, 0.6],
+							...(at === "v7" ? {} : { "Z9 new": [0.5, 0.5, 0.5] }),
+						},
+					},
+				},
+			};
+		}),
+		getEditComponentsWithJsonMockHandler(() => {
+			latest = "v8";
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
+		}),
+		getEditComponentsWithFormDataMockHandler(() => {
+			latest = "v8";
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
+		}),
+	);
+	storeDraft({
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 new",
+				id: "c1",
+				body: { bus: "Z9", p_nom: 10 },
+			},
+		],
+		values: {
+			generators: { p_max_pu: { "Z9 new": new Float64Array([0.5, 0.5, 0.5]) } },
+		},
+	});
+	await open();
+	await user.click(chip("Z9 new"));
+	const shown = await screen.findByRole("region", { name: "Z9 new" });
+	await within(shown).findByRole("grid");
+
+	// Act
+	await saveVersion(user);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	await waitFor(() => expect(latest).toBe("v8"));
+	expect(
+		await within(
+			await screen.findByRole("region", { name: "Z9 new" }),
+		).findByRole("button", { name: "Download" }),
+	).toBeVisible();
+}, 15_000);
+
+test("saving a component renamed since its series panel opened keeps the panel on the saved row", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	let latest = "v7";
+	const created = generator("Z9 renamed", { bus: "Z9", p_nom: 10 });
+	server.use(
+		getGetNetworkMockHandler(({ request }) =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: new URL(request.url).searchParams.get("version") ?? latest,
+				status: "not_run",
+				timesteps: LABELS,
+				component_counts: COUNTS,
+				derived_values: [],
+				results_run_id: null,
+				constraints: [],
+			}),
+		),
+		getListComponentsMockHandler(() => ({
+			version_id: latest,
+			items: latest === "v7" ? GENERATORS : [...GENERATORS, created],
+			total: GENERATORS.length,
+			limit: null,
+			offset: 0,
+			outputs: { status: "not_run", values: {}, series: {} },
+		})),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			const at = new URL(request.url).searchParams.get("version") ?? latest;
+			return {
+				version_id: at,
+				series: {
+					generators: {
+						p_max_pu: {
+							"Z2 wind": 3,
+							...(at === "v7" ? {} : { "Z9 renamed": 3 }),
+						},
+					},
+				},
+			};
+		}),
+		getGetNetworkSeriesMockHandler(({ request }): NetworkSeries => {
+			const at = new URL(request.url).searchParams.get("version") ?? latest;
+			return {
+				version_id: at,
+				timesteps: LABELS,
+				series: {
+					generators: {
+						p_max_pu: {
+							"Z2 wind": [0.2, 0.4, 0.6],
+							...(at === "v7" ? {} : { "Z9 renamed": [0.5, 0.5, 0.5] }),
+						},
+					},
+				},
+			};
+		}),
+		getEditComponentsWithJsonMockHandler(() => {
+			latest = "v8";
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
+		}),
+		getEditComponentsWithFormDataMockHandler(() => {
+			latest = "v8";
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
+		}),
+	);
+	storeDraft({
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 new",
+				id: "c1",
+				body: { bus: "Z9", p_nom: 10 },
+			},
+		],
+		values: {
+			generators: { p_max_pu: { "Z9 new": new Float64Array([0.5, 0.5, 0.5]) } },
+		},
+	});
+	await open();
+	await user.click(chip("Z9 new"));
+	const shown = await screen.findByRole("region", { name: "Z9 new" });
+	await within(shown).findByRole("grid");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: draft.entries.map((entry) =>
+				entry.op === "create" ? { ...entry, name: "Z9 renamed" } : entry,
+			),
+		}));
+	});
+	await within(
+		await screen.findByRole("region", { name: "Z9 renamed" }),
+	).findByRole("grid");
+
+	// Act
+	await saveVersion(user);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	await waitFor(() => expect(latest).toBe("v8"));
+	expect(
+		await within(
+			await screen.findByRole("region", { name: "Z9 renamed" }),
 		).findByRole("button", { name: "Download" }),
 	).toBeVisible();
 }, 15_000);

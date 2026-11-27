@@ -841,33 +841,6 @@ test("a draft on this version but another axis shows the saved values, with no e
 	expect(screen.queryByRole("textbox", { name: /^p_max_pu at / })).toBeNull();
 });
 
-test("a component the draft deletes takes no edit, and its cells that are not numbers are not listed", async () => {
-	// Arrange
-	const user = userEvent.setup();
-	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
-		baseVersion: "v7",
-		entries: [
-			{
-				op: "delete",
-				type: "generators",
-				name: "Z2 wind",
-				cascade: false,
-				referrers: [],
-			},
-		],
-		series: cellsOf({ "0": "x" }),
-	});
-
-	// Act
-	const { panel, values } = await openPanel();
-	await user.dblClick(valueCell(values, 1));
-
-	// Assert
-	expect(within(panel).queryByRole("status", { name: PROBLEMS })).toBeNull();
-	expect(screen.queryByRole("textbox", { name: /^p_max_pu at / })).toBeNull();
-	expect(screen.getByRole("button", { name: "Save version" })).toBeEnabled();
-});
-
 test("after Revert over a whole series the draft replaces, no Revert is left", async () => {
 	// Arrange
 	const user = userEvent.setup();

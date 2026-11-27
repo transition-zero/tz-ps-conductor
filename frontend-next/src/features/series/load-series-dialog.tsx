@@ -13,7 +13,6 @@ import { changeCount } from "@/features/drafts/utils";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import type { CsvRead } from "@/lib/csv";
 import { shownNumber } from "@/lib/format-number";
-import { saveFile } from "@/lib/save-file";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -34,7 +33,6 @@ import {
 	SelectValue,
 } from "@/ui/select";
 import { MAX_BYTES } from "./constants";
-import { seriesHeader, writeSeriesCsv } from "./csv";
 import {
 	type Between,
 	byTimestep,
@@ -55,6 +53,7 @@ import { FitSection } from "./fit-section";
 import { loadSeries } from "./load-series";
 import { pastedFile } from "./pasted-file";
 import { SeriesChart } from "./series-chart";
+import { saveSeriesTemplate } from "./series-template";
 import { useFileOverWindow } from "./use-file-over-window";
 import { usePastedText } from "./use-pasted-text";
 
@@ -71,6 +70,8 @@ export interface LoadSeriesDialogProps {
 	held: number | undefined;
 	// What the field holds at every timestep while it has no series.
 	fallback: ExtendedFloat | undefined;
+	// A file already in hand, from a drop on the panel.
+	file?: File;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -136,6 +137,7 @@ function LoadSeriesContent({
 	timesteps,
 	held,
 	fallback,
+	file: initial,
 	open,
 	onWide,
 	onBusyChange,
@@ -257,6 +259,17 @@ function LoadSeriesContent({
 			},
 		);
 	};
+	const latestLoad = useRef(load);
+	useEffect(() => {
+		latestLoad.current = load;
+	});
+	const started = useRef<File>(undefined);
+	useEffect(() => {
+		if (initial === undefined || started.current === initial) return;
+		started.current = initial;
+		latestLoad.current(initial);
+	}, [initial]);
+
 	useWindowDropHandler(
 		open
 			? {
@@ -342,12 +355,7 @@ function LoadSeriesContent({
 				: t`No series yet · ${shownNumber(i18n, Number(fallback))} at every timestep`;
 
 	const template = () =>
-		saveFile(
-			`${component}-${attribute}-template.csv`,
-			new Blob([writeSeriesCsv(seriesHeader(attribute, unit), timesteps)], {
-				type: "text/csv",
-			}),
-		);
+		saveSeriesTemplate(component, attribute, unit, timesteps);
 
 	const columnSelect = (
 		label: string,

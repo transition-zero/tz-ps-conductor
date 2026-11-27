@@ -5,7 +5,14 @@ import type {
 	ExtendedFloat,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type Ref, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type Ref,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	type CellRange,
 	DataGrid,
@@ -21,6 +28,7 @@ import { useTypeName } from "@/features/component-panel/use-type-name";
 import { SetCellsDialog } from "@/features/components/set-cells-dialog";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
+	axisFingerprint,
 	extendedFloat,
 	readValue,
 	type SeriesCells,
@@ -30,9 +38,12 @@ import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { invalidCells } from "@/features/drafts/utils";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
+import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import { shortId } from "@/features/runs/utils";
 import { cellText } from "@/features/series/cell-edits";
 import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
+import { removeSeriesFromDraft } from "@/features/series/remove-series";
+import { RemoveSeriesDialog } from "@/features/series/remove-series-dialog";
 import { SeriesChart } from "@/features/series/series-chart";
 import {
 	type BadCell,
@@ -49,6 +60,13 @@ import {
 	type SeriesWrites,
 	useSeriesWrites,
 } from "@/features/series/use-series-writes";
+import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
+import {
+	WindowDropKind,
+	WindowDropLine,
+	WindowDropNote,
+	WindowDropTitle,
+} from "@/features/shell/window-drop";
 import { problemOf } from "@/lib/errors";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
@@ -60,7 +78,13 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { ChevronDown, CircleAlertIcon, Download, FileUpIcon } from "@/ui/icons";
+import {
+	ChevronDown,
+	CircleAlertIcon,
+	Download,
+	FileUpIcon,
+	Trash2Icon,
+} from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
@@ -176,6 +200,77 @@ export function SeriesPanel({
 	}>();
 	if (loadBound !== undefined && (!writable || loadBound.createId !== createId))
 		setLoadBound(undefined);
+	// What the Remove confirmation was opened on: it goes, with a note, when the draft stops
+	// being what it showed.
+	const [removeBound, setRemoveBound] = useState<{
+		createId: string | undefined;
+	}>();
+	const [dropped, setDropped] = useState<File>();
+	const name = row.body.name;
+	const networkFile = useNetworkFileDrop();
+	useWindowDropHandler(
+		readOnly || !writable
+			? undefined
+			: {
+					label: (
+						<>
+							<WindowDropTitle>
+								{t`Drop to load into ${name} · ${field.name}`}
+							</WindowDropTitle>
+							<WindowDropLine>
+								<WindowDropKind>{t`.csv`}</WindowDropKind>
+								{t`opens Load CSV with the file`}
+							</WindowDropLine>
+							<WindowDropNote>
+								{t`Close the panel to add rows to the table instead.`}
+							</WindowDropNote>
+						</>
+					),
+					accept: [".csv"],
+					onDrop: (drop) => {
+						const [only] = drop.files;
+						if (
+							drop.files.length > 1 &&
+							drop.entries.every((entry) => !entry.isDirectory) &&
+							drop.files.every((file) =>
+								file.name.toLowerCase().endsWith(".csv"),
+							)
+						) {
+							toast.add({
+								title: t`Drop one .csv file at a time.`,
+								type: "error",
+							});
+							return;
+						}
+						if (
+							only === undefined ||
+							drop.files.length !== 1 ||
+							drop.entries.some((entry) => entry.isDirectory)
+						) {
+							networkFile.drop(drop);
+							return;
+						}
+						setDropped(only);
+						setLoadBound({ createId });
+					},
+				},
+	);
+	const openLoad = () => {
+		setDropped(undefined);
+		setLoadBound({ createId });
+	};
+	useEffect(() => {
+		if (
+			removeBound !== undefined &&
+			(!writable || removeBound.createId !== createId)
+		) {
+			setRemoveBound(undefined);
+			toast.add({
+				title: t`The draft changed while the confirmation was open, so it was closed.`,
+				type: "warning",
+			});
+		}
+	}, [removeBound, writable, createId, t]);
 	const writes = useSeriesWrites({
 		project,
 		network,
@@ -301,7 +396,15 @@ export function SeriesPanel({
 						fileName={`${component}-${field.name}`}
 						readOnly={readOnly}
 						earlier={earlier}
-						onLoad={() => setLoadBound({ createId })}
+						onLoad={openLoad}
+						onRemove={readOnly ? undefined : () => setRemoveBound({ createId })}
+						unavailable={
+							!readOnly && !writable
+								? kept
+									? t`Load CSV and Remove are off: the draft rests on another version or time axis. Save or discard the draft first.`
+									: t`Load CSV and Remove are off: the draft deletes this component.`
+								: undefined
+						}
 					/>
 				)}
 			</div>
@@ -316,12 +419,47 @@ export function SeriesPanel({
 					createId={loadBound?.createId ?? null}
 					unit={field.unit}
 					timesteps={labels}
-					held={
-						savedSteps === undefined && draft === undefined
-							? undefined
-							: shown?.length
-					}
+					held={shown?.length}
 					fallback={fallback}
+					file={dropped}
+				/>
+			)}
+			{!readOnly && (
+				<RemoveSeriesDialog
+					open={removeBound !== undefined}
+					onOpenChange={(open) =>
+						setRemoveBound(open ? { createId } : undefined)
+					}
+					attribute={field.name}
+					component={name}
+					leavesUnset={savedSteps !== undefined}
+					backTo={
+						fallback === undefined
+							? undefined
+							: shownNumber(i18n, Number(fallback))
+					}
+					onRemove={async () => {
+						const outcome = await removeSeriesFromDraft(
+							project,
+							network,
+							version,
+							address,
+							savedSteps !== undefined,
+							removeBound?.createId ?? null,
+							labels === undefined ? undefined : axisFingerprint(labels),
+						);
+						if (outcome === "changed")
+							toast.add({
+								title: t`The series was not removed: the draft changed while it waited.`,
+								type: "error",
+							});
+						else if (outcome === "refused")
+							toast.add({
+								title: t`The series was not removed: it was not saved to your draft.`,
+								type: "error",
+							});
+						return outcome;
+					}}
 				/>
 			)}
 		</>
@@ -347,6 +485,8 @@ function SeriesPanelBody({
 	readOnly,
 	earlier,
 	onLoad,
+	onRemove,
+	unavailable,
 }: {
 	title: string;
 	component: string;
@@ -367,6 +507,9 @@ function SeriesPanelBody({
 	readOnly: boolean;
 	earlier: boolean;
 	onLoad: () => void;
+	onRemove: (() => void) | undefined;
+	// Why Load CSV and Remove are off, where they are.
+	unavailable: string | undefined;
 }) {
 	const { t } = useLingui();
 	const grid = useRef<DataGridHandle>(null);
@@ -446,6 +589,14 @@ function SeriesPanelBody({
 							: t`An output is read-only.`}
 					</span>
 				)}
+				{unavailable !== undefined && (
+					<span
+						role="status"
+						className="basis-full text-foreground-secondary text-sm"
+					>
+						{unavailable}
+					</span>
+				)}
 				{!readOnly && (
 					<Button
 						variant="outline"
@@ -455,6 +606,17 @@ function SeriesPanelBody({
 					>
 						<FileUpIcon />
 						{t`Load CSV`}
+					</Button>
+				)}
+				{onRemove !== undefined && (
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={writes === undefined}
+						onClick={onRemove}
+					>
+						<Trash2Icon />
+						{t`Remove`}
 					</Button>
 				)}
 				<span className="ms-auto">

@@ -788,6 +788,27 @@ export function withSeries(held: TypeSeries, added: TypeSeries): TypeSeries {
 	return merged;
 }
 
+/** `series` less each series of `type` the draft removes, so the cell shows its value. */
+export function withoutRemoved(
+	series: TypeSeries,
+	draft: SeriesDraft | undefined,
+	type: string,
+): TypeSeries {
+	const gone = changedSeries(draft).filter(
+		(each) => each.type === type && each.removed,
+	);
+	if (gone.length === 0) return series;
+	const kept: Record<string, Record<string, number>> = Object.create(null);
+	for (const attribute of Object.keys(series)) {
+		kept[attribute] = Object.assign(
+			Object.create(null) as Record<string, number>,
+			series[attribute],
+		);
+	}
+	for (const each of gone) delete kept[each.attribute]?.[each.component];
+	return kept;
+}
+
 // `fields` as the contract lists the type's attributes, a family member after its base.
 export function inDeclaredOrder(
 	description: ComponentTypeDescription,

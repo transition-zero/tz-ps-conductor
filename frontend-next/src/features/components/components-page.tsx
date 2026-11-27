@@ -81,6 +81,7 @@ import {
 	type TypeSeries,
 	tickId,
 	withOutputs,
+	withoutRemoved,
 	withSeries,
 	withStatistics,
 } from "@/features/components/utils";
@@ -91,6 +92,7 @@ import {
 import { CustomConstraints } from "@/features/constraints/custom-constraints";
 import { useGlobalConstraintResults } from "@/features/constraints/use-global-constraint-results";
 import {
+	currentName,
 	type DraftRow,
 	findEntry,
 	overlayRows,
@@ -487,8 +489,9 @@ export function ComponentsPageCard({
 		[savedSeries, recordSeries, type, timesteps],
 	);
 	const series = useMemo(
-		() => withSeries(savedSeries, draftSeries),
-		[savedSeries, draftSeries],
+		() =>
+			withoutRemoved(withSeries(savedSeries, draftSeries), recordSeries, type),
+		[savedSeries, draftSeries, recordSeries, type],
 	);
 	const fields = useMemo(
 		() =>
@@ -900,10 +903,29 @@ export function ComponentsPageCard({
 		[record, type],
 	);
 	const opensSeries = useCallback(
-		(row: DraftRow, field: FieldDescription) => !seriesRemoved(row, field),
+		(row: DraftRow, field: FieldDescription) =>
+			row.status !== "deleted" && !seriesRemoved(row, field),
 		[seriesRemoved],
 	);
 	const openedRow = panel?.series?.row;
+	// The name the draft renames the opened component to since the panel opened.
+	const draftRename = draft?.entries
+		.filter(
+			(entry) =>
+				entry.op === "update" &&
+				entry.type === type &&
+				entry.name === openedRow?.key,
+		)
+		.map(currentName)
+		.find((each) => each !== openedRow?.key);
+	// Kept through a save, which clears the draft that held the rename.
+	const renamedWas = useRef<{ opened: number; name: string }>(undefined);
+	if (panel !== undefined && draftRename !== undefined)
+		renamedWas.current = { opened: panel.opened, name: draftRename };
+	const renamedTo =
+		panel !== undefined && renamedWas.current?.opened === panel.opened
+			? renamedWas.current.name
+			: undefined;
 	// A saved rename re-keys the row under its new name.
 	const liveSeriesRow =
 		openedRow === undefined
@@ -913,7 +935,15 @@ export function ComponentsPageCard({
 					(each) =>
 						each.status !== "deleted" &&
 						each.key !== openedRow.key &&
-						each.key === openedRow.body.name,
+						(each.key === openedRow.body.name || each.key === renamedTo),
+				) ??
+				// A saved create loses its draft id and keeps its name.
+				draftRows.find(
+					(each) =>
+						openedRow.id !== undefined &&
+						each.id === undefined &&
+						each.status !== "deleted" &&
+						each.key === openedRow.key,
 				));
 	if (
 		panel?.series !== undefined &&
@@ -922,7 +952,8 @@ export function ComponentsPageCard({
 			// A rename typed after opening, which a save then re-keys. A save clears the
 			// draft before its version lands, so a row no longer drafted keeps the name.
 			(liveSeriesRow.status === "updated" &&
-				liveSeriesRow.body.name !== panel.series.row.body.name))
+				liveSeriesRow.body.name !== panel.series.row.body.name) ||
+			liveSeriesRow.key !== panel.series.row.key)
 	)
 		setPanel({ ...panel, series: { ...panel.series, row: liveSeriesRow } });
 	const seriesRow = liveSeriesRow ?? openedRow;
@@ -1020,7 +1051,7 @@ export function ComponentsPageCard({
 			{ type, attribute: target.field.name, component: latest.key },
 			axis,
 			value,
-			(outcome, skipped) => {
+			(outcome, skipped, reason, lost) => {
 				const record = readDraftRecord(project, name);
 				const at = {
 					type,
@@ -1047,6 +1078,8 @@ export function ComponentsPageCard({
 				const resting = seriesPart(record)?.baseVersion ?? record?.baseVersion;
 				if (
 					skipped ||
+					reason === "version" ||
+					reason === "axis" ||
 					(outcome === "changed" &&
 						resting !== undefined &&
 						resting !== current.version)
@@ -1054,6 +1087,12 @@ export function ComponentsPageCard({
 					toast.add({
 						title: t`The series was not added`,
 						description: t`The draft rests on another version or time axis. Save or discard it first.`,
+						type: "warning",
+					});
+				else if (lost)
+					toast.add({
+						title: t`The series was not added`,
+						description: t`The draft changed while it was added.`,
 						type: "warning",
 					});
 				if (held && opensSeries(latest, target.field)) reveal();
@@ -1147,6 +1186,8 @@ export function ComponentsPageCard({
 		seriesRow !== undefined &&
 		current !== undefined &&
 		(seriesRemoved(seriesRow, seriesField) ||
+			// An input's panel goes with a component the draft deletes.
+			(!seriesField.is_output && seriesRow.status === "deleted") ||
 			// A row the draft changes has no results of its own, so the grid drops its chip.
 			(seriesField.is_output && seriesRow.status !== undefined) ||
 			(!settling &&
@@ -1170,7 +1211,11 @@ export function ComponentsPageCard({
 	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const carriers = useQuery({
 		...referenceRowsQueryOptions(project, name, "carriers", panelScope?.base),
-		enabled: panelScope !== undefined && fields.some(namesCarrier),
+		// Only a component's own panel colours its carrier.
+		enabled:
+			panelScope !== undefined &&
+			panel?.series === undefined &&
+			fields.some(namesCarrier),
 	});
 	const colours = useMemo(
 		() => carrierColours(draft, carriers.data?.items ?? []),
