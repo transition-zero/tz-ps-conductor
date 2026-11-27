@@ -22,7 +22,13 @@ import { beforeEach, expect, test } from "vitest";
 import { setDate, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { axisFingerprint, removeSeries } from "@/features/drafts/series-draft";
-import { DRAFT_STORE, draftKey, updateSeries } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	updateDraft,
+	updateSeries,
+} from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { seriesQueryOptions } from "@/features/series/series-read";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
@@ -408,6 +414,26 @@ test("Enter on a chip's cell opens the panel with focus in it, and Escape hands 
 		expect(
 			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
 		).toContainElement(document.activeElement as HTMLElement),
+	);
+});
+
+test("Enter on the chip of the panel already open, from the grid, takes focus back into the panel", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+	await user.click(screen.getByTestId(gridTestId.cell("Z2 wind", "p_nom")));
+	expect(shown).not.toContainElement(document.activeElement as HTMLElement);
+
+	// Act
+	await user.keyboard("{ArrowRight}{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(shown).toContainElement(document.activeElement as HTMLElement),
 	);
 });
 
@@ -1432,9 +1458,8 @@ test("an earlier version's panel shows its values while a save of the draft land
 	expect(within(shown).queryByText("Reading the series…")).toBeNull();
 });
 
-test("a series whose component the save renames stays open under its new name", async () => {
-	// Arrange
-	const user = userEvent.setup();
+// The save renames Z2 wind to Z2 big wind, as v8.
+function serveRename() {
 	let latest = "v7";
 	const renamed = GENERATORS.map((each) =>
 		each.name === "Z2 wind" ? { ...each, name: "Z2 big wind" } : each,
@@ -1492,6 +1517,12 @@ test("a series whose component the save renames stays open under its new name", 
 			return { version_id: "v8", components: [], warnings: [], removed: [] };
 		}),
 	);
+}
+
+test("a series whose component the save renames stays open under its new name", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	serveRename();
 	storeDraft({
 		entries: [
 			{
@@ -1507,6 +1538,46 @@ test("a series whose component the save renames stays open under its new name", 
 	await user.click(chip("Z2 wind"));
 	const shown = await screen.findByRole("region", { name: "Z2 big wind" });
 	await within(shown).findByRole("grid");
+
+	// Act
+	await saveVersion(user);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	await screen.findByTestId(gridTestId.cell("Z2 big wind", "name"));
+	expect(
+		await within(
+			screen.getByRole("region", { name: "Z2 big wind" }),
+		).findByRole("button", { name: "Download" }),
+	).toBeVisible();
+}, 15_000);
+
+test("a series whose component is renamed in the grid after its panel opened stays open once the save lands", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	serveRename();
+	await open();
+	await user.click(chip("Z2 wind"));
+	await within(await panel()).findByRole("grid");
+	await act(async () => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				{
+					op: "update",
+					type: "generators",
+					name: "Z2 wind",
+					patch: { name: "Z2 big wind" },
+					before: { name: "Z2 wind" },
+				},
+			],
+		}));
+		await draftsSettled();
+	});
 
 	// Act
 	await saveVersion(user);
@@ -1622,6 +1693,80 @@ test("a save whose new version cannot be read ends the panel's wait", async () =
 	await waitFor(() =>
 		expect(screen.queryByText("Reading the series…")).toBeNull(),
 	);
+}, 15_000);
+
+test("a save whose new version cannot be read leaves the panel showing that failure, not the earlier version's values", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrangeSave("writes");
+	const failing = () =>
+		HttpResponse.json(
+			{
+				type: "/problems/bad-request",
+				title: "Bad request",
+				status: 400,
+				detail: "The rows could not be read.",
+			},
+			{ status: 400, headers: { "content-type": "application/problem+json" } },
+		);
+	let saved = false;
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => {
+			saved = true;
+			return {
+				version_id: "v8",
+				version_number: 4,
+				title: "A version",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	storeDraft(EDITED);
+	countReads();
+	await open();
+	await user.click(chip("Z2 wind"));
+	await within(await panel()).findByRole("grid");
+	server.use(
+		getGetNetworkMockHandler(() =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: saved ? "v8" : "v7",
+				status: "not_run",
+				timesteps: LABELS,
+				component_counts: COUNTS,
+				derived_values: [],
+				results_run_id: null,
+				constraints: [],
+			}),
+		),
+		getListComponentsMockHandler(() => {
+			if (saved) throw failing();
+			return {
+				version_id: "v7",
+				items: GENERATORS,
+				total: GENERATORS.length,
+				limit: null,
+				offset: 0,
+				outputs: { status: "not_run", values: {}, series: {} },
+			};
+		}),
+	);
+
+	// Act
+	await saveVersion(user);
+
+	// Assert
+	await screen.findByText("Generators could not be read");
+	const shown = await panel();
+	expect(
+		await within(shown).findByRole("button", { name: "Retry" }),
+	).toBeVisible();
+	expect(within(shown).queryByRole("button", { name: "Download" })).toBeNull();
 }, 15_000);
 
 test("a save the page sees settle at the version its rows already show ends the panel's wait", async () => {
