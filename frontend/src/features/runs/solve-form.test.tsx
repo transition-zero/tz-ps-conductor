@@ -1521,11 +1521,11 @@ test("a solve the server refuses sends no run_started", async () => {
 	expect(track).not.toHaveBeenCalled();
 });
 
-test("a solve whose answer was lost sends run_started once, when the run it started is claimed", async () => {
+test("a solve whose answer was lost sends run_started once, then run_ended as the run it started was already finished, when it is claimed", async () => {
 	// Arrange
 	const track = startUserpilot();
 	runsAnswer(() => {
-		listed = [solved("r1", "id5")];
+		listed = [solved("r1", "id5", { failure_reason: null })];
 		return HttpResponse.error();
 	});
 	const dialog = await openSolve();
@@ -1542,6 +1542,7 @@ test("a solve whose answer was lost sends run_started once, when the run it star
 	await settle();
 	expect(track.mock.calls).toEqual([
 		["run_started", { framework: "pypsa", saved_first: "no" }],
+		["run_ended", { outcome: "succeeded" }],
 	]);
 });
 
@@ -1572,5 +1573,33 @@ test("a run a lost solve started, seen live by the runs read anyway, is claimed 
 	await settle();
 	expect(track.mock.calls).toEqual([
 		["run_started", { framework: "pypsa", saved_first: "no" }],
+	]);
+});
+
+test("a solve answered with a run that already failed sends run_started, then run_ended once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	runsAnswer(() => {
+		const run = getGetRunResponseMock({
+			id: "r1",
+			status: "failed",
+			failure_reason: "no_solver_found",
+			network: { project: "gb", name: "zonal", version_id: versionId },
+		}) as Run;
+		listed = [run];
+		return HttpResponse.json(run, { status: 202 });
+	});
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await act(() => opened.refetchQueries());
+	await settle();
+	expect(track.mock.calls).toEqual([
+		["run_started", { framework: "pypsa", saved_first: "no" }],
+		["run_ended", { outcome: "failed", reason: "no_solver_found" }],
 	]);
 });

@@ -67,13 +67,13 @@ export function trackVersionSaved({
 	});
 }
 
-export function trackSheetImportSaved(series: number) {
+export function trackSheetImportSaved(changed: readonly { type: string }[]) {
 	track("version_saved", {
 		components_added: 0,
 		components_edited: 0,
 		components_deleted: 0,
-		component_types: 0,
-		series_changed: series,
+		component_types: new Set(changed.map(({ type }) => type)).size,
+		series_changed: changed.length,
 		constraints: 0,
 	});
 }

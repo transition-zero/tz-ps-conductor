@@ -1968,7 +1968,7 @@ test("an import that wrote a version sends version_saved with the series written
 				components_added: 0,
 				components_edited: 0,
 				components_deleted: 0,
-				component_types: 0,
+				component_types: 1,
 				series_changed: 3,
 				constraints: 0,
 			},
@@ -2034,7 +2034,10 @@ test("an import that changed only some of the series sent counts the ones change
 			title: "A version",
 			created_at: "2026-11-27T09:30:00Z",
 			created: true,
-			changed: [{ type: "generators", attribute: "p_max_pu", component: "G1" }],
+			changed: [
+				{ type: "generators", attribute: "p_max_pu", component: "G1" },
+				{ type: "loads", attribute: "p_set", component: "L1" },
+			],
 			unchanged: [
 				{ type: "generators", attribute: "p_max_pu", component: "G2" },
 				{ type: "generators", attribute: "p_max_pu", component: "G3" },
@@ -2056,6 +2059,6 @@ test("an import that changed only some of the series sent counts the ones change
 	expect(track).toHaveBeenCalledTimes(1);
 	expect(track).toHaveBeenCalledWith(
 		"version_saved",
-		expect.objectContaining({ series_changed: 1 }),
+		expect.objectContaining({ series_changed: 2, component_types: 2 }),
 	);
 });

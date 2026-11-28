@@ -39,13 +39,13 @@ Every value is a number, a lower-case token or a value from a closed list. No na
 | `draft_discarded` | — | |
 | `run_started` | `framework`, `saved_first`: `yes` \| `no` | once per run |
 | `run_cancelled` | — | |
-| `run_ended` | `outcome`, `reason?` | once per run id |
+| `run_ended` | `outcome`, `reason?` | once per run id; also sent, after `run_started`, for a run the submit answers already finished (such as `failed` with `no_solver_found`) |
 | `results_exported` | `what`: `grid` \| `grid_selection` \| `constraints` \| `constraint_results` \| `series`, `table?` (the component type lower-cased, or `type.attribute` for `series`; on `grid`, `grid_selection` and `series` only) | any of the six exports (Decision 9) |
 | `run_log_downloaded` | — | |
 | `versions_compared` | — | the compare query succeeds |
 | `version_restored` | — | |
 
-`component_types` is the distinct types changed, series included.
+`component_types` is the distinct types changed, series included; on a sheet import it is the distinct types of the series changed, and the other counts are 0.
 
 `series_changed` is the server's changed list on the series route and the sheet import, and the series sent on the multipart batch route, which returns no changed list.
 
