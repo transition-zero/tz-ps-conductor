@@ -48,6 +48,12 @@ test.each([
 		{ outcome: "failed", reason: "out_of_memory" },
 	],
 	[
+		"failed, with a reason the API does not list",
+		"failed",
+		{ failure_reason: "iberia" as Run["failure_reason"] },
+		{ outcome: "failed" },
+	],
+	[
 		"infeasible",
 		"failed",
 		{ failure_reason: "infeasible" },

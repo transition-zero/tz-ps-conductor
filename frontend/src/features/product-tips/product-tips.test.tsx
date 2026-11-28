@@ -325,6 +325,34 @@ test("going back to a page with a name is undone while turning Userpilot off fai
 
 	// Assert
 	expect(desktop.stop).toHaveBeenCalledTimes(2);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/Iberia 2035"),
+	);
+	expect(window.location.pathname).toBe("/projects/Iberia%202035");
+});
+
+test("a move held while Userpilot starts is dropped once a newer move has gone ahead", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({
+		initialLocation: "/",
+		browser: true,
+	});
+	const userpilot = await loadSdk();
+	void router.navigate(IBERIA);
+	await act(async () => {});
+	await act(() => router.navigate({ to: "/projects" }));
+
+	// Act
+	userpilot.initialized = 1;
+	await waitFor(() =>
+		expect(userpilot.reload).toHaveBeenCalledWith({ url: "/projects" }),
+	);
+	await act(async () => {});
+
+	// Assert
+	expect(window.location.pathname).toBe("/projects");
+	expect(router.state.location.pathname).toBe("/projects");
 });
 
 test("a Userpilot that does not start is blocked for the session before the move goes ahead", async () => {

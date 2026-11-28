@@ -25,6 +25,7 @@ export function ProductTips() {
 	const safe = useRef<Promise<unknown>>(undefined);
 	// A ref, not state, so the blocker holds a move made before React renders again.
 	const starting = useRef(false);
+	const moves = useRef(0);
 	const page = useMatches({
 		select: (matches) => matches.at(-1)?.fullPath.replace(/(.)\/$/, "$1"),
 	});
@@ -74,6 +75,8 @@ export function ProductTips() {
 		disabled: bridge === undefined,
 		enableBeforeUnload: false,
 		shouldBlockFn: async ({ action, next }) => {
+			moves.current += 1;
+			const move = moves.current;
 			if (!starting.current || (isEmpty(next.params) && isEmpty(next.search))) {
 				return false;
 			}
@@ -89,7 +92,8 @@ export function ProductTips() {
 			}
 			try {
 				await safe.current;
-				return false;
+				// A move made while this one waited has gone ahead; this one must not undo it.
+				return move !== moves.current;
 			} catch {
 				void stopUserpilot();
 				return true;
