@@ -107,31 +107,30 @@ test.each([
 );
 
 test.each([
-	["a name in its address", IBERIA, "/projects/Iberia 2035", ""],
-	[
-		"search text",
-		{ to: "/projects", search: { search: "Iberia" } },
-		"/projects",
-		"Iberia",
-	],
+	["a name in its address", "/projects/Iberia%202035"],
+	["search text", "/projects?search=Iberia"],
+	["search text the page does not read", "/projects?foo=Iberia"],
 ])(
-	"a move to a page with %s waits until Userpilot has started",
-	async (_, to, pathname, search) => {
+	"a move to a page with %s waits, with the window's address unchanged, until Userpilot has started",
+	async (_, href) => {
 		// Arrange
 		inDesktopApp("NX-test");
-		const { router } = await renderWithRouter({ initialLocation: "/" });
+		const { router } = await renderWithRouter({
+			initialLocation: "/",
+			browser: true,
+		});
 		const userpilot = await loadSdk();
-		const moved = router.navigate(to);
+		const moved = router.navigate({ href });
 		await act(async () => {});
-		expect(router.state.location.href).toBe("/");
+		expect(window.location.pathname).toBe("/");
+		expect(window.location.search).toBe("");
 
 		// Act
 		userpilot.initialized = 1;
 		await act(() => moved);
 
 		// Assert
-		expect(router.state.location.pathname).toBe(pathname);
-		expect(router.state.location.searchStr).toContain(search);
+		expect(window.location.pathname + window.location.search).toBe(href);
 		expect(userpilot.reload).toHaveBeenNthCalledWith(1, { url: "/" });
 	},
 );
@@ -282,6 +281,50 @@ test("tells Userpilot only of the page it is on when it starts, not of pages lef
 	// Assert
 	await waitFor(() => expect(userpilot.reload).toHaveBeenCalled());
 	expect(userpilot.reload.mock.calls).toEqual([[{ url: "/projects" }]]);
+});
+
+test("tells Userpilot once of a page left and come back to while it started", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const userpilot = await loadSdk();
+	await act(() => router.navigate({ to: "/projects" }));
+	await act(() => router.navigate({ to: "/" }));
+
+	// Act
+	userpilot.initialized = 1;
+
+	// Assert
+	await waitFor(() => expect(userpilot.reload).toHaveBeenCalled());
+	await act(async () => {});
+	expect(userpilot.reload.mock.calls).toEqual([[{ url: "/" }]]);
+});
+
+test("going back to a page with a name is undone while turning Userpilot off fails, and the next move tries again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const desktop = inDesktopApp("NX-test");
+	desktop.stop.mockImplementationOnce(() =>
+		Promise.reject(new Error("refused")),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+		browser: true,
+	});
+	await act(() => router.navigate({ to: "/" }));
+	await loadSdk();
+	act(() => window.history.back());
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	expect(desktop.stop).toHaveBeenCalledOnce();
+	expect(router.state.location.href).toBe("/");
+	expect(window.location.pathname).toBe("/");
+
+	// Act
+	act(() => window.history.back());
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+	// Assert
+	expect(desktop.stop).toHaveBeenCalledTimes(2);
 });
 
 test("a Userpilot that does not start is blocked for the session before the move goes ahead", async () => {

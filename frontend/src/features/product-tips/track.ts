@@ -66,11 +66,7 @@ function validated(
 }
 
 /** Sends nothing until Userpilot has started, and drops an event rather than queue
- * it. An event not in `PROPERTIES`, a key its entry does not declare, a required key
- * left out, or a value not of its key's kind, drops it. Userpilot gets a fresh object
- * of the checked values.
- * A token key's shape check does not keep names out: the caller must never pass one
- * in it. */
+ * it. A token key's shape check does not keep names out: never pass one in it. */
 export function track<E extends UsageEventName>(
 	event: E,
 	...[properties]: Rest<E>

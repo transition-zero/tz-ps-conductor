@@ -59,12 +59,18 @@ export type UsageEventName = keyof UsageEvents;
 export type Kind = "number" | "token" | readonly string[];
 export type PropertyKind = Kind | { readonly optional: Kind };
 
-const optional = (kind: Kind) => ({ optional: kind });
+const optional = <K extends Kind>(kind: K) => ({ optional: kind });
+
+type KindOf<T> = [T] extends [number]
+	? "number"
+	: string extends T
+		? "token"
+		: readonly T[];
 
 type Kinds<P> = {
 	readonly [K in keyof P]-?: undefined extends P[K]
-		? { readonly optional: Kind }
-		: Kind;
+		? { readonly optional: KindOf<NonNullable<P[K]>> }
+		: KindOf<P[K]>;
 };
 
 export const PROPERTIES: {

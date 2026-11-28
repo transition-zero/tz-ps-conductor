@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { startUserpilot } from "@/test/usage-events";
+import type { PROPERTIES } from "./events";
 import { track } from "./track";
 
 afterEach(() => {
@@ -164,6 +165,15 @@ test("an event missing a key it requires is never sent", () => {
 
 	// Assert
 	expect(send).not.toHaveBeenCalled();
+});
+
+test("a key with a closed list cannot be declared to take any token", () => {
+	// Arrange
+	// @ts-expect-error source takes its closed list
+	const kinds: (typeof PROPERTIES)["project_created"] = { source: "token" };
+
+	// Act and Assert
+	expect(kinds.source).toBe("token");
 });
 
 test("a Userpilot that throws does not break the caller", () => {

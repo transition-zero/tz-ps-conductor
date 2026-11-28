@@ -4,7 +4,7 @@ import {
 	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { loadUserpilot, type Userpilot } from "./userpilot";
 
 const noop = () => {};
@@ -25,7 +25,6 @@ export function ProductTips() {
 	const safe = useRef<Promise<unknown>>(undefined);
 	// A ref, not state, so the blocker holds a move made before React renders again.
 	const starting = useRef(false);
-	const current = useRef<string>(undefined);
 	const page = useMatches({
 		select: (matches) => matches.at(-1)?.fullPath.replace(/(.)\/$/, "$1"),
 	});
@@ -72,6 +71,7 @@ export function ProductTips() {
 	};
 
 	useBlocker({
+		disabled: bridge === undefined,
 		enableBeforeUnload: false,
 		shouldBlockFn: async ({ action, next }) => {
 			if (!starting.current || (isEmpty(next.params) && isEmpty(next.search))) {
@@ -97,7 +97,8 @@ export function ProductTips() {
 		},
 	});
 
-	useEffect(() => {
+	// Before paint, so no click lands between the token's render and the blocker arming.
+	useLayoutEffect(() => {
 		if (token === undefined || userpilot !== undefined || named) {
 			return;
 		}
@@ -116,15 +117,18 @@ export function ProductTips() {
 	}, [token, userpilot, named, bridge]);
 
 	useEffect(() => {
-		current.current = visit;
 		if (token === undefined || page === undefined || visit === undefined) {
 			return;
 		}
+		let current = true;
 		userpilot?.then((started) => {
-			if (current.current === visit) {
+			if (current) {
 				started.reload({ url: page });
 			}
 		}, noop);
+		return () => {
+			current = false;
+		};
 	}, [token, userpilot, page, visit]);
 
 	return null;
