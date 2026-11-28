@@ -550,7 +550,7 @@ test("when the framework fails to load and there are no custom constraints, the 
 	// Assert
 	expect(await body.findByText("The registry is down.")).toBeVisible();
 	expect(body.getByRole("heading", { name: "Custom" })).toBeVisible();
-	expect(body.getByRole("list", { name: "Global" })).toBeVisible();
+	expect(await body.findByRole("list", { name: "Global" })).toBeVisible();
 	expect(body.queryByText("No constraints.")).toBeNull();
 
 	// Act
