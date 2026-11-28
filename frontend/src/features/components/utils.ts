@@ -1678,3 +1678,6 @@ export function canStartSeries(field: FieldDescription, row: DraftRow) {
 		fallbackOf(field, row.body[field.name]) !== undefined
 	);
 }
+
+export const tableOf = (componentType: string) =>
+	componentType === "" ? undefined : componentType.toLowerCase();

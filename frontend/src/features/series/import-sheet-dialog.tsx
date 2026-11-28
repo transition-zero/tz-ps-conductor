@@ -622,8 +622,7 @@ function ImportSheet({
 				);
 				return;
 			}
-			if (written.created)
-				trackSheetImportSaved(Object.keys(sent.patch).length);
+			if (written.created) trackSheetImportSaved(written.changed.length);
 			// New or replaced as the version written over held them.
 			const heldAt =
 				at === version

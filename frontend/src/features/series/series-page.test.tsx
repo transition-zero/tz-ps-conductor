@@ -686,7 +686,7 @@ test("Download sends results_exported once the file is saved, and nothing when t
 	);
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect(track.mock.calls).toEqual([
-		["results_exported", { what: "series", table: "generators.p_max_pu" }],
+		["results_exported", { what: "series", table: "generator.p_max_pu" }],
 	]);
 });
 
@@ -740,7 +740,7 @@ test("an output named with dimensions is tabled under its base name", async () =
 	// Assert
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect(track.mock.calls).toEqual([
-		["results_exported", { what: "series", table: "generators.flow_out" }],
+		["results_exported", { what: "series", table: "generator.flow_out" }],
 	]);
 });
 

@@ -90,6 +90,7 @@ import type { BatchRefusal } from "@/features/drafts/utils";
 import { ExpressionText } from "@/features/expressions/expression-text";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
 import { saveFile } from "@/lib/save-file";
@@ -687,6 +688,7 @@ export function CustomConstraints({
 					`${name}-${key}.csv`,
 					new Blob([cellsCsv(result)], { type: "text/csv" }),
 				);
+				track("results_exported", { what: "constraint_results" });
 			},
 		}),
 		[name],

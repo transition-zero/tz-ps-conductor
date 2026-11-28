@@ -652,14 +652,17 @@ function SaveVersionDialogBody({
 		const listed = getListFrameworkComponentTypesQueryOptions(framework);
 		const typeList =
 			framework === "" ? undefined : queryClient.getQueryData(listed.queryKey);
-		show(typeList, true);
-		if (framework === "" || typeList !== undefined) return;
+		const warm = framework === "" || typeList !== undefined;
+		show(typeList, warm);
+		if (warm) return;
 		const sentBy = attempt.current;
 		void queryClient.ensureQueryData(listed).then(
 			(answered) => {
-				if (attempt.current === sentBy) show(answered, false);
+				if (attempt.current === sentBy) show(answered, true);
 			},
-			() => {},
+			() => {
+				if (attempt.current === sentBy) show(undefined, true);
+			},
 		);
 	};
 

@@ -79,6 +79,7 @@ import {
 	statisticKind,
 	stepsOf,
 	type TypeSeries,
+	tableOf,
 	tickId,
 	withOutputs,
 	withoutRemoved,
@@ -885,7 +886,10 @@ export function ComponentsPageCard({
 			allColumns: false,
 			onlySelected: true,
 		});
-		track("results_exported", { what: "grid_selection", table: type });
+		track("results_exported", {
+			what: "grid_selection",
+			table: tableOf(componentType),
+		});
 		toast.add({
 			title: plural(liveTicked.length, {
 				one: "Exported # selected row as CSV",
@@ -1351,7 +1355,7 @@ export function ComponentsPageCard({
 			narrowed,
 			lower,
 			i18n,
-			sent: { what: "grid", table: type },
+			sent: { what: "grid", table: tableOf(componentType) },
 		});
 
 	return (

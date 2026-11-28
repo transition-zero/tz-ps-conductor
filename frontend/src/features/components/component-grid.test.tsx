@@ -1307,7 +1307,7 @@ describe("Export", () => {
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 		expect(track.mock.calls).toEqual([
-			["results_exported", { what: "grid", table: "generators" }],
+			["results_exported", { what: "grid", table: "generator" }],
 		]);
 	});
 

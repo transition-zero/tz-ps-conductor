@@ -410,7 +410,7 @@ export function SeriesPanel({
 						statistics={statistics}
 						chartSeries={chartSeries}
 						fileName={`${component}-${field.name}`}
-						table={seriesTable(description.url_token, field.name)}
+						table={seriesTable(description.component_type, field.name)}
 						readOnly={readOnly}
 						earlier={earlier}
 						onLoad={openLoad}

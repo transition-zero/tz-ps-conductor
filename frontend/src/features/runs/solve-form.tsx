@@ -81,7 +81,6 @@ export interface Post {
 	};
 	// Whether the save before the POST that first sent `key` made a version.
 	savedFirst?: boolean;
-	reported?: Set<string>;
 }
 
 // What the Solve page would post, with the definition of the method it read; the dialog
@@ -359,9 +358,7 @@ function OptionsForm({
 		void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
 		if (!isInFlight(run))
 			void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
-		post.reported ??= new Set();
-		if (framework !== undefined && !post.reported.has(run.id)) {
-			post.reported.add(run.id);
+		if (framework !== undefined) {
 			track("run_started", {
 				framework: framework.toLowerCase(),
 				saved_first: post.savedFirst === true ? "yes" : "no",

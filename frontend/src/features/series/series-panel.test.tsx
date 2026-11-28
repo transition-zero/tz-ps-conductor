@@ -627,7 +627,7 @@ test("Download sends results_exported for the series, tabled by its type and att
 
 	// Assert
 	expect(track.mock.calls).toEqual([
-		["results_exported", { what: "series", table: "generators.p_max_pu" }],
+		["results_exported", { what: "series", table: "generator.p_max_pu" }],
 	]);
 });
 

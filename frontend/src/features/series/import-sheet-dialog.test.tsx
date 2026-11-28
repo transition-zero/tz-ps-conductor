@@ -2023,3 +2023,39 @@ test("an import the server finds unchanged sends nothing", async () => {
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track).not.toHaveBeenCalled();
 });
+
+test("an import that changed only some of the series sent counts the ones changed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => ({
+			version_id: "v8",
+			version_number: 4,
+			title: "A version",
+			created_at: "2026-11-27T09:30:00Z",
+			created: true,
+			changed: [{ type: "generators", attribute: "p_max_pu", component: "G1" }],
+			unchanged: [
+				{ type: "generators", attribute: "p_max_pu", component: "G2" },
+				{ type: "generators", attribute: "p_max_pu", component: "G3" },
+			],
+		})),
+	);
+	const { user, dialog } = await choose();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Import 3 series" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Import p_max_pu" }),
+		).toBeNull(),
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith(
+		"version_saved",
+		expect.objectContaining({ series_changed: 1 }),
+	);
+});

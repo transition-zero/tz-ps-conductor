@@ -40,7 +40,7 @@ Every value is a number, a lower-case token or a value from a closed list. No na
 | `run_started` | `framework`, `saved_first`: `yes` \| `no` | once per run |
 | `run_cancelled` | — | |
 | `run_ended` | `outcome`, `reason?` | once per run id |
-| `results_exported` | `what`: `grid` \| `grid_selection` \| `constraints` \| `series`, `table?` | any of the five exports (Decision 9) |
+| `results_exported` | `what`: `grid` \| `grid_selection` \| `constraints` \| `constraint_results` \| `series`, `table?` (the component type lower-cased, or `type.attribute` for `series`; on `grid`, `grid_selection` and `series` only) | any of the six exports (Decision 9) |
 | `run_log_downloaded` | — | |
 | `versions_compared` | — | the compare query succeeds |
 | `version_restored` | — | |

@@ -2230,6 +2230,7 @@ test("a refusal with two messages that name no cell shows both beside the cells 
 
 test("a draft whose component edits settle away is not sent as an empty batch", async () => {
 	// Arrange
+	const track = startUserpilot();
 	storeDraft([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
 		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
 		held: { "Z2 wind": [0.5, 0.9, 0.8] },
@@ -2243,6 +2244,8 @@ test("a draft whose component edits settle away is not sent as an empty batch", 
 	// Assert
 	expect(await screen.findByText("Nothing changed.")).toBeVisible();
 	expect(batches).toHaveLength(0);
+	await settle();
+	expect(track).not.toHaveBeenCalled();
 });
 
 test("a refusal of a draft another tab discards while Components is not shown marks nothing on a fresh draft", async () => {
@@ -4636,6 +4639,7 @@ test("a solve that fails after the draft settled away can be tried again, on the
 
 test("Save version of a draft that settles away entirely closes without a batch", async () => {
 	// Arrange
+	const track = startUserpilot();
 	saves();
 	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -4655,6 +4659,8 @@ test("Save version of a draft that settles away entirely closes without a batch"
 	);
 	expect(batches).toHaveLength(0);
 	expect(solves).toHaveLength(0);
+	await settle();
+	expect(track).not.toHaveBeenCalled();
 });
 
 test("the solve after a save is posted although the new version's number cannot be read yet", async () => {
@@ -5334,4 +5340,80 @@ test("a refusal shown again once the type list answers is sent once", async () =
 	expect(
 		track.mock.calls.filter(([event]) => event === "version_save_refused"),
 	).toHaveLength(1);
+});
+
+test("a series cell refused while the type list is cold sends version_save_refused for series alone, once the list answers", async () => {
+	// Arrange
+	const track = startUserpilot();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await answered;
+			return { items: PYPSA };
+		}),
+	);
+	storeDraft([EDIT]);
+	multipartBatches(
+		refusal("Generator.Z2 wind.p_max_pu", "p_max_pu must be at most 1."),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save version" });
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByText("p_max_pu must be at most 1.");
+	await settle();
+	expect(track).not.toHaveBeenCalled();
+
+	// Act
+	answer();
+
+	// Assert
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await settle();
+	expect(track.mock.calls).toEqual([
+		[
+			"version_save_refused",
+			{ what: "series", reason: "invalid-component-attributes" },
+		],
+	]);
+});
+
+test("a refusal whose type list cannot be read sends the kinds the save held", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	storeDraft([EDIT]);
+	multipartBatches(
+		refusal("Generator.Z2 wind.p_max_pu", "p_max_pu must be at most 1."),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save version" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await dialog.findByText("p_max_pu must be at most 1.");
+	await settle();
+	expect(track.mock.calls).toEqual([
+		[
+			"version_save_refused",
+			{ what: "components", reason: "invalid-component-attributes" },
+		],
+		[
+			"version_save_refused",
+			{ what: "series", reason: "invalid-component-attributes" },
+		],
+	]);
 });
