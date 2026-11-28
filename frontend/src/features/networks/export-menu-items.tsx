@@ -7,7 +7,10 @@ import { cn } from "@/lib/utils";
 import { DropdownMenuItem, DropdownMenuShortcut } from "@/ui/dropdown-menu";
 import { DownloadIcon, Loader2Icon } from "@/ui/icons";
 
-/** `drafted` says the draft has changes the file will not hold. */
+/**
+ * `framework` is undefined while it is read and null when it could not be. `drafted`
+ * says the draft has changes the file will not hold.
+ */
 export function ExportMenuItems({
 	project,
 	name,
@@ -17,7 +20,7 @@ export function ExportMenuItems({
 }: {
 	project: string;
 	name: string;
-	framework: string | undefined;
+	framework: string | null | undefined;
 	version?: string;
 	drafted: boolean;
 }) {
@@ -25,7 +28,10 @@ export function ExportMenuItems({
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const start = useExportNetwork();
 
-	if (capabilities.data === undefined && capabilities.isError)
+	if (
+		framework === null ||
+		(capabilities.data === undefined && capabilities.isError)
+	)
 		return (
 			<DropdownMenuItem disabled>
 				<DownloadIcon />

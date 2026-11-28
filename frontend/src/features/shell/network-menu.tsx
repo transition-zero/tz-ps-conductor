@@ -200,7 +200,9 @@ export function NetworkMenu() {
 					<ExportMenuItems
 						project={project}
 						name={name}
-						framework={network.data?.framework}
+						framework={
+							network.data?.framework ?? (network.isError ? null : undefined)
+						}
 						version={readOnly?.version_id}
 						drafted={drafted}
 					/>

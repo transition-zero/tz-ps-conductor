@@ -141,6 +141,26 @@ test("Cancel ends the export as Cancelled", async () => {
 	expect(cancelled).toEqual(["exp-1"]);
 });
 
+test("a poll that answers late, still running, does not take back a cancel", async () => {
+	// Arrange
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	server.use(getCancelExportMockHandler(finished({ status: "cancelled" })));
+	await showTray(anExport(), { startedHere: true });
+	const tray = await openTray("Activity: 1 running");
+	await waitFor(() => expect(reads).toBe(1));
+	await userEvent.click(tray.getByRole("button", { name: "Cancel" }));
+	await tray.findByText("Cancelled");
+	current = anExport({ started_at: new Date(0).toISOString() });
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+	// Assert
+	expect(reads).toBe(2);
+	expect(tray.getByText("Cancelled")).toBeVisible();
+	expect(tray.queryByRole("button", { name: "Cancel" })).toBeNull();
+});
+
 test("a cancel refused as export-finished reads the export again and shows how it ended", async () => {
 	// Arrange
 	// Holds the poll, so only the cancel's own read can show the end.
@@ -163,7 +183,7 @@ test("a cancel refused as export-finished reads the export again and shows how i
 	expect(await tray.findByText("The export ran out of memory.")).toBeVisible();
 	expect(reads).toBeGreaterThan(readsBefore);
 	expect(
-		tray.queryByText("Could not cancel the export. Try again."),
+		screen.queryByText("Could not cancel the export. Try again."),
 	).toBeNull();
 });
 

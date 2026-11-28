@@ -126,7 +126,7 @@ export const useExportTray = create<ExportTray>((set) => ({
 		set(({ entries }) => ({
 			entries: latest(entries).map((entry) =>
 				entry.id !== exported.id ||
-				// A late poll does not take back an end another tab stored.
+				// A late poll does not take back an end already stored, by a cancel or another tab.
 				(isFinished(entry.status) && !isFinished(exported.status))
 					? entry
 					: entryOf(exported, entry, entry.saved),
