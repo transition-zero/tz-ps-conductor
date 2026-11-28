@@ -344,17 +344,3 @@ test("a stored entry from a session before the problem reads back with none", ()
 		expect.objectContaining({ id: "earlier", problem: null }),
 	]);
 });
-
-test("an import's end is claimed once, and not at all for an entry the tray does not hold", () => {
-	// Arrange
-	const tray = useImportTray.getState();
-	tray.track(anImport());
-
-	// Act
-	const first = tray.markReported("imp-1");
-	const second = tray.markReported("imp-1");
-	const missing = tray.markReported("gone");
-
-	// Assert
-	expect([first, second, missing]).toEqual([true, false, false]);
-});

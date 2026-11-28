@@ -15,7 +15,7 @@ function reasonOf(error: unknown): string {
 	return error instanceof ApiError ? "refused" : "connection-dropped";
 }
 
-/** A taken name sends nothing: the caller asks for another name instead. */
+/** A taken name sends nothing: the user is offered another. */
 export function trackRefusedUpload(framework: string, error: unknown) {
 	const reason = reasonOf(error);
 	if (reason === "network-exists") return;

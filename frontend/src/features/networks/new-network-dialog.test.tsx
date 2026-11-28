@@ -446,6 +446,7 @@ test("with no project, Project 1 is created and holds the network", async () => 
 
 test("a retry after the network failed reuses the project it created", async () => {
 	// Arrange
+	const track = startUserpilot();
 	const created: string[] = [];
 	const networkPosts: string[] = [];
 	let fail = true;
@@ -471,6 +472,9 @@ test("a retry after the network failed reuses the project it created", async () 
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"The warehouse is down.",
 	);
+	expect(track.mock.calls).toEqual([
+		["project_created", { source: "new_network" }],
+	]);
 	fail = false;
 
 	// Act
@@ -482,6 +486,9 @@ test("a retry after the network failed reuses the project it created", async () 
 	);
 	expect(created).toEqual(["Project 1"]);
 	expect(networkPosts).toEqual(["Project 1", "Project 1"]);
+	expect(
+		track.mock.calls.filter(([event]) => event === "project_created"),
+	).toHaveLength(1);
 });
 
 test("a name already in the project shows under Name as it is typed, and Create stays disabled", async () => {

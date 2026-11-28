@@ -3103,11 +3103,38 @@ test("an import still running at a reload is sent once when it ends", async () =
 	await trayPoll();
 
 	// Assert
-	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	await waitFor(() => expect(track).toHaveBeenCalled());
+	await trayPoll();
+	expect(track).toHaveBeenCalledTimes(1);
 	expect(track).toHaveBeenCalledWith("network_imported", {
 		framework: "pypsa",
 		outcome: "succeeded",
 	});
+});
+
+test("an import forgotten before its end arrives sends nothing", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	server.use(
+		http.get("*/imports/:id", () =>
+			problem(404, "import-not-found", "No such import."),
+		),
+	);
+	await trayPoll();
+	await waitFor(() => expect(useImportTray.getState().entries).toEqual([]));
+
+	// Act
+	server.use(http.get("*/imports/:id", () => HttpResponse.json(succeeded())));
+	await trayPoll();
+	await trayPoll();
+
+	// Assert
+	expect(track).not.toHaveBeenCalled();
 });
 
 test("a refusal whose slug is longer than a token is sent as refused", async () => {
@@ -3133,7 +3160,7 @@ test("a refusal whose slug is longer than a token is sent as refused", async () 
 	});
 });
 
-test("several imports that end send network_imported once each, and none when they are accepted", async () => {
+test("several imports that end each send their own network_imported, and none when they are accepted", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const track = startUserpilot();
@@ -3143,9 +3170,23 @@ test("several imports that end send network_imported once each, and none when th
 		http.get("*/imports/:id", ({ params }) => {
 			const id = String(params.id);
 			const name = id.replace("imp-", "");
-			return HttpResponse.json(
-				ended ? succeeded(undefined, { id, name }) : anImport({ id, name }),
-			);
+			if (!ended) return HttpResponse.json(anImport({ id, name }));
+			const finished = new Date().toISOString();
+			if (name === "b")
+				return HttpResponse.json(
+					anImport({
+						id,
+						name,
+						status: "failed",
+						finished_at: finished,
+						failure_reason: "network-file-unreadable",
+					}),
+				);
+			if (name === "c")
+				return HttpResponse.json(
+					anImport({ id, name, status: "cancelled", finished_at: finished }),
+				);
+			return HttpResponse.json(succeeded(undefined, { id, name }));
 		}),
 	);
 	const { dialog } = await openDialog();
@@ -3167,5 +3208,20 @@ test("several imports that end send network_imported once each, and none when th
 
 	// Assert
 	await waitFor(() => expect(track).toHaveBeenCalledTimes(3));
-	expect(track.mock.calls.every(([e]) => e === "network_imported")).toBe(true);
+	await trayPoll();
+	expect(track.mock.calls).toHaveLength(3);
+	expect(track.mock.calls).toEqual(
+		expect.arrayContaining([
+			["network_imported", { framework: "pypsa", outcome: "succeeded" }],
+			[
+				"network_imported",
+				{
+					framework: "pypsa",
+					outcome: "failed",
+					reason: "network-file-unreadable",
+				},
+			],
+			["network_imported", { framework: "pypsa", outcome: "cancelled" }],
+		]),
+	);
 });

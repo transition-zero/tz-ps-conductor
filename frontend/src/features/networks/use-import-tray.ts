@@ -103,13 +103,26 @@ export const rememberUpload = (id: string, upload: Upload) =>
 	uploads.set(id, upload);
 export const uploadOf = (id: string) => uploads.get(id);
 
-/** Sends how an import ended, once per tray entry. A taken name sends nothing, as the
- * dialog asks for another. */
+// True when this call took an unreported entry; only that call sends its end.
+function claimEnd(id: string) {
+	const entries = latest(useImportTray.getState().entries);
+	if (!entries.some((entry) => entry.id === id && !entry.reported))
+		return false;
+	useImportTray.setState({
+		entries: entries.map((entry) =>
+			entry.id === id ? { ...entry, reported: true } : entry,
+		),
+	});
+	return true;
+}
+
+/** Sends how an import ended, once per tray entry. A taken name sends nothing: the user
+ * is offered another. */
 export function reportImportEnd(imported: NetworkImport) {
 	const { status, failure_reason: reason } = imported;
 	if (status === "queued" || status === "running") return;
 	if (reason === "network-exists") return;
-	if (!useImportTray.getState().markReported(imported.id)) return;
+	if (!claimEnd(imported.id)) return;
 	track("network_imported", {
 		framework: imported.framework.toLowerCase(),
 		outcome: status,
@@ -130,8 +143,6 @@ type ImportTray = {
 	track: (imported: NetworkImport) => void;
 	update: (imported: NetworkImport) => void;
 	pollFailed: (id: string) => void;
-	// True when this call took an unreported entry; the one that does sends its end.
-	markReported: (id: string) => boolean;
 	forget: (id: string) => void;
 	clearFinished: () => void;
 };
@@ -141,7 +152,7 @@ type ImportTray = {
 const latest = (entries: TrayEntry[]) =>
 	(storedIsStale ? undefined : readStored()) ?? entries;
 
-export const useImportTray = create<ImportTray>((set, get) => ({
+export const useImportTray = create<ImportTray>((set) => ({
 	entries: readStoredImports(),
 	open: false,
 	retrying: [],
@@ -182,17 +193,6 @@ export const useImportTray = create<ImportTray>((set, get) => ({
 					: entry,
 			),
 		})),
-	markReported: (id) => {
-		const entries = latest(get().entries);
-		if (!entries.some((entry) => entry.id === id && !entry.reported))
-			return false;
-		set({
-			entries: entries.map((entry) =>
-				entry.id === id ? { ...entry, reported: true } : entry,
-			),
-		});
-		return true;
-	},
 	forget: (id) =>
 		set(({ entries }) => ({
 			entries: latest(entries).filter((entry) => entry.id !== id),
