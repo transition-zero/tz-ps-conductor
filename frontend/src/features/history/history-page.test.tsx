@@ -35,6 +35,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const HISTORY = `${NETWORK}/versions`;
@@ -1560,4 +1561,51 @@ test("History loaded directly with an explicit from and to has no Back or Close"
 	// Assert
 	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+});
+
+const compared = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "versions_compared");
+
+test("a pair shown sends versions_compared once, and each pair picked again sends it again", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
+	await expectPair("v5", "v6");
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(compared(track)).toHaveLength(1);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
+
+	await expectPair("v6", "v5");
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(compared(track)).toHaveLength(2);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	);
+
+	// Assert
+	await expectPair("v5", "v6");
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(compared(track)).toHaveLength(3);
+});
+
+test("a comparison that cannot be read sends no versions_compared", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCompareNetworkVersionsMockHandler(() => {
+			throw problem(503, "/problems/unavailable", "Compare is down.");
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
+
+	// Assert
+	expect(await screen.findByText("Compare is down.")).toBeVisible();
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(compared(track)).toEqual([]);
 });

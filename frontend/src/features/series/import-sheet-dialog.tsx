@@ -36,6 +36,7 @@ import {
 	readDraftRecord,
 	updateSeriesAt,
 } from "@/features/drafts/store";
+import { trackSheetImportSaved } from "@/features/drafts/track-save";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { singular } from "@/features/drafts/utils";
@@ -621,6 +622,8 @@ function ImportSheet({
 				);
 				return;
 			}
+			if (written.created)
+				trackSheetImportSaved(Object.keys(sent.patch).length);
 			// New or replaced as the version written over held them.
 			const heldAt =
 				at === version

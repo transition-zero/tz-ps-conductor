@@ -25,6 +25,7 @@ import {
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
+import { track } from "@/features/product-tips/track";
 import { RECENT_RUNS } from "@/features/runs/constants";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
@@ -78,6 +79,9 @@ export interface Post {
 		method: string;
 		params: RunCreateSolveParams | undefined;
 	};
+	// Whether the save before the POST that first sent `key` made a version.
+	savedFirst?: boolean;
+	reported?: Set<string>;
 }
 
 // What the Solve page would post, with the definition of the method it read; the dialog
@@ -248,6 +252,7 @@ export function SolveForm({
 							: undefined
 					}
 					post={post}
+					framework={framework}
 					onMoved={setPinned}
 					onDone={onDone}
 					onStarted={onStarted ?? onDone}
@@ -270,6 +275,7 @@ function OptionsForm({
 	last,
 	resultsRunId,
 	post,
+	framework,
 	onMoved,
 	onDone,
 	onStarted,
@@ -286,6 +292,7 @@ function OptionsForm({
 	last: Run | undefined;
 	resultsRunId: string | null | undefined;
 	post: Post;
+	framework: string | undefined;
 	onMoved: (versionId: string | undefined) => void;
 	onDone: () => void;
 	onStarted: () => void;
@@ -352,6 +359,14 @@ function OptionsForm({
 		void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
 		if (!isInFlight(run))
 			void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
+		post.reported ??= new Set();
+		if (framework !== undefined && !post.reported.has(run.id)) {
+			post.reported.add(run.id);
+			track("run_started", {
+				framework: framework.toLowerCase(),
+				saved_first: post.savedFirst === true ? "yes" : "no",
+			});
+		}
 		(saveFirst?.onSolved ?? onStarted)();
 	};
 
@@ -586,6 +601,7 @@ function OptionsForm({
 							.map((run) => run.id)
 					: await runIdsOn(solving);
 			post.sent = { method: value.method, params: solve_params };
+			post.savedFirst = !nothingSaved;
 		}
 		try {
 			const run = await createRun(project, name, data, {

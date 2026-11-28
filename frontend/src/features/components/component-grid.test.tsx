@@ -23,6 +23,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const GENERATOR_FIELDS: FieldDescription[] = [
 	field("efficiency", { group: "operation", default: 1 }),
@@ -1291,6 +1292,22 @@ describe("Export", () => {
 			'"Z1 gas","Z1","gas","1600","","","0.5",""',
 			'"Z2 gas","Z2","gas","1600","","60","",""',
 			'"Z3 wind","Z3","wind","900","","","","series · 24"',
+		]);
+	});
+
+	test("CSV sends results_exported for the grid, tabled by the type, once", async () => {
+		// Arrange
+		const track = startUserpilot();
+		await open();
+
+		// Act
+		await exportAs(/^CSV \(shown columns\)\s*8$/);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		expect(track.mock.calls).toEqual([
+			["results_exported", { what: "grid", table: "generators" }],
 		]);
 	});
 

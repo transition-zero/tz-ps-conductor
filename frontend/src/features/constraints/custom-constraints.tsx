@@ -1413,6 +1413,7 @@ export function CustomConstraints({
 			narrowed: view?.filtered ?? false,
 			lower,
 			i18n,
+			sent: { what: "constraints" },
 		});
 	const close = () => {
 		const back = opened?.key ?? (opened?.source && tickId(opened.source));

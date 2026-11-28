@@ -32,6 +32,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -1483,4 +1484,93 @@ test("a retry refused as stale after a lost answer, whose runs cannot then be re
 	// Assert
 	await waitFor(() => expect(sent).toHaveLength(3));
 	expect(sent[2]?.ifMatch).toBe('"id6"');
+});
+
+const settle = () =>
+	act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+test("a solve sends run_started with the framework lower-cased and saved_first no", async () => {
+	// Arrange
+	const track = startUserpilot();
+	runsAnswer(queued);
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await settle();
+	expect(track.mock.calls).toEqual([
+		["run_started", { framework: "pypsa", saved_first: "no" }],
+	]);
+});
+
+test("a solve the server refuses sends no run_started", async () => {
+	// Arrange
+	const track = startUserpilot();
+	runsAnswer(refused("/problems/invalid-solve-params", 422));
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await dialog.findByText("Refused.");
+	await settle();
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("a solve whose answer was lost sends run_started once, when the run it started is claimed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	runsAnswer(() => {
+		listed = [solved("r1", "id5")];
+		return HttpResponse.error();
+	});
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await dialog.findByRole("alert");
+	await settle();
+	expect(track).not.toHaveBeenCalled();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await settle();
+	expect(track.mock.calls).toEqual([
+		["run_started", { framework: "pypsa", saved_first: "no" }],
+	]);
+});
+
+test("a run a lost solve started, seen live by the runs read anyway, is claimed once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	runsAnswer(() => {
+		listed = [
+			getGetRunResponseMock({
+				id: "r1",
+				status: "running",
+				method: "optimize",
+				solve_params: {},
+				network: { project: "gb", name: "zonal", version_id: "id5" },
+			}) as Run,
+		];
+		return HttpResponse.error();
+	});
+	const dialog = await openSolve();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await act(() => opened.refetchQueries());
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await act(() => opened.refetchQueries());
+	await settle();
+	expect(track.mock.calls).toEqual([
+		["run_started", { framework: "pypsa", saved_first: "no" }],
+	]);
 });

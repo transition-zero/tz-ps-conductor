@@ -128,6 +128,7 @@ import {
 	typeNoun,
 	typeNounOne,
 } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { addSeries } from "@/features/series/add-series";
 import type { SeriesCardContext } from "@/features/series/series-hover-card";
 import { SeriesPanel } from "@/features/series/series-panel";
@@ -884,6 +885,7 @@ export function ComponentsPageCard({
 			allColumns: false,
 			onlySelected: true,
 		});
+		track("results_exported", { what: "grid_selection", table: type });
 		toast.add({
 			title: plural(liveTicked.length, {
 				one: "Exported # selected row as CSV",
@@ -1349,6 +1351,7 @@ export function ComponentsPageCard({
 			narrowed,
 			lower,
 			i18n,
+			sent: { what: "grid", table: type },
 		});
 
 	return (

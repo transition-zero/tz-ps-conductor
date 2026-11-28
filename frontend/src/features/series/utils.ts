@@ -99,3 +99,7 @@ export function prefetchSeriesPage(
 /** Each series' colour on the chart, in order; one series takes the first palette colour. */
 export const seriesColours = (count: number): readonly string[] =>
 	count === 1 ? [SINGLE_SERIES_COLOUR] : entryColours(count);
+
+/** The `table` of a series export: the type's URL token and the attribute without its `[…]` suffix, lower-cased. */
+export const seriesTable = (type: string, attribute: string): string =>
+	`${type}.${attribute.split("[", 1)[0]}`.toLowerCase();

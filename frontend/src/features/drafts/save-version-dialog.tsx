@@ -76,6 +76,14 @@ import {
 	draftsSettled,
 	readDraftRecord,
 } from "@/features/drafts/store";
+import {
+	refusalReason,
+	refusedKinds,
+	sentKinds,
+	seriesWritten,
+	trackSaveRefused,
+	trackVersionSaved,
+} from "@/features/drafts/track-save";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import {
@@ -625,7 +633,10 @@ function SaveVersionDialogBody({
 			setOutcome({ kind: "failed", messages: [failed] });
 			return;
 		}
-		const show = (typeList: ComponentTypeSummaryPage | undefined) =>
+		const show = (
+			typeList: ComponentTypeSummaryPage | undefined,
+			reported: boolean,
+		) =>
 			showRefusal(
 				problem,
 				typeList,
@@ -634,18 +645,19 @@ function SaveVersionDialogBody({
 				sentSeries,
 				parts,
 				sentConstraints,
+				reported,
 			);
 		// A location by type and name is read through the type list. Until it answers,
 		// the server's messages are shown, so the dialog is not held on it.
 		const listed = getListFrameworkComponentTypesQueryOptions(framework);
 		const typeList =
 			framework === "" ? undefined : queryClient.getQueryData(listed.queryKey);
-		show(typeList);
+		show(typeList, true);
 		if (framework === "" || typeList !== undefined) return;
 		const sentBy = attempt.current;
 		void queryClient.ensureQueryData(listed).then(
 			(answered) => {
-				if (attempt.current === sentBy) show(answered);
+				if (attempt.current === sentBy) show(answered, false);
 			},
 			() => {},
 		);
@@ -659,6 +671,7 @@ function SaveVersionDialogBody({
 		sentSeries: SeriesPatch | undefined,
 		parts: Parts,
 		sentConstraints: readonly { key: string; name: string }[],
+		reported: boolean,
 	) => {
 		const tokens = new Map(
 			(typeList?.items ?? []).map((each) => [
@@ -675,6 +688,11 @@ function SaveVersionDialogBody({
 			parts.series,
 			sentConstraints,
 		);
+		if (reported)
+			trackSaveRefused(
+				refusedKinds(mapped.refusals, parts),
+				refusalReason(problem.type),
+			);
 		// Go to cell opens the Components route, which cannot load without the type list.
 		if (typeList === undefined) {
 			const messages = problem.errors?.length
@@ -734,7 +752,8 @@ function SaveVersionDialogBody({
 		return undefined;
 	};
 
-	const refusedStale = () => {
+	const refusedStale = (parts: Parts) => {
+		trackSaveRefused(sentKinds(parts), "stale");
 		void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		onDone();
 		useReapplyDraft.getState().open({ project, name });
@@ -826,11 +845,12 @@ function SaveVersionDialogBody({
 			queryClient.getQueryData(
 				componentTypeQueryOptions(framework, type).queryKey,
 			);
-		if (
-			settledCreates.some((entry) => described(entry.type) === undefined) ||
-			emptyRequired(settledCreates, described, parts.series).length > 0
-		)
+		if (settledCreates.some((entry) => described(entry.type) === undefined))
 			return settle();
+		if (emptyRequired(settledCreates, described, parts.series).length > 0) {
+			trackSaveRefused(["components"], "required");
+			return settle();
+		}
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
 		const { batch, sources } = toBatch(
 			sent,
@@ -860,7 +880,7 @@ function SaveVersionDialogBody({
 		};
 		const unchecked = () =>
 			fail([t`Could not check the latest version. Your draft is kept.`]);
-		if (!restsOn(settled, settled.baseVersion)) return refusedStale();
+		if (!restsOn(settled, settled.baseVersion)) return refusedStale(parts);
 		// The list the draft leaves is built on the constraints the base holds, read afresh.
 		// A refusal at a constraint the batch leaves as saved is mapped by the base's list.
 		let sentConstraints: { key: string; name: string }[] = (
@@ -874,7 +894,7 @@ function SaveVersionDialogBody({
 				})
 				.catch(() => undefined);
 			if (latest === undefined) return unchecked();
-			if (latest.version_id !== settled.baseVersion) return refusedStale();
+			if (latest.version_id !== settled.baseVersion) return refusedStale(parts);
 			const held = latest.constraints ?? [];
 			batch.constraints = constraintsAfter(parts.constraints, held);
 			sentConstraints = constraintRows(parts.constraints, held)
@@ -896,13 +916,17 @@ function SaveVersionDialogBody({
 				);
 			} catch (error) {
 				// A read at a base version that is gone fails as not found.
-				if (isApiNotFound(error) && (await movedOn())) return refusedStale();
+				if (isApiNotFound(error) && (await movedOn()))
+					return refusedStale(parts);
 				return fail([
 					problemOf(error)?.detail || t`Could not read the series to save.`,
 				]);
 			}
-			if ("stale" in built) return refusedStale();
-			if ("problems" in built) return fail(built.problems);
+			if ("stale" in built) return refusedStale(parts);
+			if ("problems" in built) {
+				trackSaveRefused(["series"], "series_invalid");
+				return fail(built.problems);
+			}
 			if (Object.keys(built.patch).length > 0) {
 				sentSeries = built.patch;
 				patch =
@@ -935,7 +959,7 @@ function SaveVersionDialogBody({
 			if (write === undefined) {
 				const moved = await movedOn();
 				if (moved === undefined) return unchecked();
-				if (moved) return refusedStale();
+				if (moved) return refusedStale(parts);
 				return await nothingChanged();
 			}
 			const written = await send(write, settled.baseVersion);
@@ -943,8 +967,14 @@ function SaveVersionDialogBody({
 			// a new version means another writer already made this change.
 			if (written.version_id === settled.baseVersion)
 				return await nothingChanged();
-			if (!written.created) return refusedStale();
+			if (!written.created) return refusedStale(parts);
 			saved.current = { version: written.version_id, saved: true };
+			trackVersionSaved({
+				batch,
+				sources,
+				series: seriesWritten(sentSeries),
+				constraints: parts.constraints?.entries.length ?? 0,
+			});
 			setLanded({
 				title: batch.title ?? title,
 				count: changeCount(settled),
@@ -1027,7 +1057,7 @@ function SaveVersionDialogBody({
 			);
 			return saved.current;
 		} catch (error) {
-			if (isStale(error)) return refusedStale();
+			if (isStale(error)) return refusedStale(parts);
 			// The series route can refuse a series for a component that a newer version no
 			// longer holds, rather than answer the If-Match as stale.
 			if (
@@ -1036,7 +1066,7 @@ function SaveVersionDialogBody({
 			) {
 				const moved = await movedOn();
 				if (moved === undefined) return unchecked();
-				if (moved) return refusedStale();
+				if (moved) return refusedStale(parts);
 			}
 			refuse(error, sources, sent, sentSeries, parts, sentConstraints);
 			return undefined;

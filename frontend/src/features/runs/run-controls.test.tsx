@@ -40,6 +40,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -1089,4 +1090,42 @@ test("Cancel solve follows the run read by its id once the recent runs can no lo
 		),
 	).toBeNull();
 	expect(cancelled).toEqual([]);
+});
+
+test("an accepted cancel sends run_cancelled once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCancelRunMockHandler(() => {
+			const cancelledRun = run("cancelled");
+			runs = [cancelledRun];
+			return cancelledRun;
+		}),
+	);
+	const dialog = await openCancel();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	await screen.findByRole("button", { name: "Cancelled" });
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(
+		track.mock.calls.filter(([event]) => event === "run_cancelled"),
+	).toEqual([["run_cancelled"]]);
+});
+
+test("a cancel the server refuses sends no run_cancelled", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(refuse("/problems/run-finished", 409));
+	const dialog = await openCancel();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	await screen.findByText("The solve had finished, so it was not cancelled.");
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(track).not.toHaveBeenCalled();
 });
