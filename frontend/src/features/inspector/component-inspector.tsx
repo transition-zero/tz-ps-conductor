@@ -212,9 +212,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const [editRow, setEditRow] = useState<DraftRow>();
 	// Remounts the form, so it seeds again from the row an Apply or a Discard left.
 	const [opened, setOpened] = useState(0);
+	// The form seeds once, so it waits for the framework's types its references need.
 	const editable =
 		target.pinned === undefined &&
 		upToDate &&
+		typeItems !== undefined &&
+		types.error === null &&
 		row !== undefined &&
 		row.status !== "created" &&
 		row.status !== "deleted";
