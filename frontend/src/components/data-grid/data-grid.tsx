@@ -7,6 +7,7 @@ import type {
 	GetRowIdParams,
 	GridApi,
 	IRowNode,
+	OverlayType,
 	ProcessCellForExportParams,
 	RowClassParams,
 	RowClickedEvent,
@@ -233,6 +234,10 @@ export interface DataGridProps<TRow> {
 }
 
 const COMPACT = { row: 34, header: 36 };
+
+// Stable, so the grid does not see a new list each render.
+const NO_ROWS_OVERLAY: OverlayType[] = ["noRows"];
+const NO_OVERLAYS: OverlayType[] = [];
 
 // The body a grid with a foot keeps for its no-rows overlay, as `noRowsGridTheme` does.
 const EMPTY_BODY = 240;
@@ -810,8 +815,10 @@ export function DataGrid<TRow>({
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				localeText={localeText}
 				noRowsOverlayComponent={noRows == null ? undefined : NoRows}
-				suppressNoRowsOverlay={
+				suppressOverlays={
 					noRows === null || (noRows === undefined && sizesToRows)
+						? NO_ROWS_OVERLAY
+						: NO_OVERLAYS
 				}
 				noRowsOverlayComponentParams={{ children: noRows }}
 				popupParent={popupParent()}
