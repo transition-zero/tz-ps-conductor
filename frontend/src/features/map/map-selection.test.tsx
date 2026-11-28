@@ -4030,7 +4030,7 @@ describe("editing", () => {
 		await settle();
 	};
 	let current = "v2";
-	const serveMovingNetwork = () => {
+	const serveMovingNetwork = ({ seriesFail = true } = {}) => {
 		current = "v2";
 		server.use(
 			getGetNetworkMockHandler(({ params }) =>
@@ -4047,15 +4047,54 @@ describe("editing", () => {
 			http.get(
 				"*/projects/:project/networks/:name/series\\:index",
 				({ request }) =>
+					seriesFail &&
 					new URL(request.url).searchParams.get("version") === "v3"
 						? HttpResponse.json(
 								{ type: "/problems/internal", title: "Failed", status: 500 },
 								{ status: 500 },
 							)
-						: HttpResponse.json({ version_id: "v2", series: {} }),
+						: HttpResponse.json({
+								version_id:
+									new URL(request.url).searchParams.get("version") ?? "v2",
+								series: {},
+							}),
 			),
 		);
 	};
+
+	test("with nothing typed, a draft that goes stale while the form is open leaves it read-only", async () => {
+		// Arrange
+		serveMovingNetwork({ seriesFail: false });
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries: [
+				{
+					op: "update",
+					type: "buses",
+					name: "North",
+					patch: { v_nom: 400 },
+					before: { v_nom: 380 },
+				},
+			],
+			series: {},
+		});
+		const { queryClient } = await openMap();
+		const aside = await editLine();
+		await within(aside).findByRole("textbox", { name: /^s_nom$/ });
+
+		// Act
+		await moveOnWithoutSeries(queryClient);
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("complementary", { name: "Edit n-c" }),
+			).toBeNull(),
+		);
+		expect(
+			within(aside).queryByRole("button", { name: "Apply to draft" }),
+		).toBeNull();
+	});
 
 	test("with nothing typed, a refresh that fails shows Try again in place of the form", async () => {
 		// Arrange
