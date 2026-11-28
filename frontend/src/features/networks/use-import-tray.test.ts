@@ -245,9 +245,17 @@ test("another tab's list does not replace this tab's while this tab could not st
 test("Clear finished releases the files of the imports it removes", () => {
 	// Arrange
 	const tray = useImportTray.getState();
-	rememberUpload("done", { file: new File(["x"], "a.nc"), format: "f" });
+	rememberUpload("done", {
+		file: new File(["x"], "a.nc"),
+		format: "f",
+		framework: "pypsa",
+	});
 	tray.track(anImport({ id: "done", status: "succeeded" }));
-	rememberUpload("failed", { file: new File(["x"], "b.nc"), format: "f" });
+	rememberUpload("failed", {
+		file: new File(["x"], "b.nc"),
+		format: "f",
+		framework: "pypsa",
+	});
 	tray.track(anImport({ id: "failed", status: "failed" }));
 
 	// Act
@@ -335,4 +343,36 @@ test("a stored entry from a session before the problem reads back with none", ()
 	expect(entries).toEqual([
 		expect.objectContaining({ id: "earlier", problem: null }),
 	]);
+});
+
+test("an import's end is claimed once, and not at all for an entry the tray does not hold", () => {
+	// Arrange
+	const tray = useImportTray.getState();
+	tray.track(anImport());
+
+	// Act
+	const first = tray.markReported("imp-1");
+	const second = tray.markReported("imp-1");
+	const missing = tray.markReported("gone");
+
+	// Assert
+	expect([first, second, missing]).toEqual([true, false, false]);
+});
+
+test("an end another tab already claimed is not claimed again", () => {
+	// Arrange
+	const tray = useImportTray.getState();
+	tray.track(anImport());
+	localStorage.setItem(
+		"conductor.imports",
+		JSON.stringify(
+			stored().map((entry: object) => ({ ...entry, reported: true })),
+		),
+	);
+
+	// Act
+	const claimed = tray.markReported("imp-1");
+
+	// Assert
+	expect(claimed).toBe(false);
 });

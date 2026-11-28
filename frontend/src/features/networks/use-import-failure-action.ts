@@ -6,6 +6,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/imports/imports";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { nextNewName } from "@/features/forms/names";
+import { trackRefusedUpload } from "@/features/networks/track-refused-upload";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	rememberUpload,
@@ -55,7 +56,10 @@ export function useImportFailureAction() {
 				entry.project,
 				{ file: upload.file },
 				{ name, format: upload.format },
-			);
+			).catch((error: unknown) => {
+				trackRefusedUpload(upload.framework, error);
+				throw error;
+			});
 			queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
 			rememberUpload(accepted.id, upload);
 			const { track, forget } = useImportTray.getState();

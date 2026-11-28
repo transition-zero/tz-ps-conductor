@@ -37,10 +37,12 @@ import {
 	NewNetworkFieldsInfo,
 	NewNetworkFieldsProblem,
 } from "@/features/networks/new-network-fields";
+import { trackRefusedUpload } from "@/features/networks/track-refused-upload";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	rememberUpload,
+	reportImportEnd,
 	type TrayEntry,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
@@ -56,7 +58,6 @@ import {
 	refusesOtherFiles,
 	stemOf,
 } from "@/features/networks/utils";
-import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { problemOf } from "@/lib/errors";
@@ -200,22 +201,8 @@ function TrackedImport({
 	useEffect(() => {
 		if (!imported || !isSettled(imported) || told.current) return;
 		told.current = true;
-		const { entries, forget, markReported, update } = useImportTray.getState();
-		const held = entries.find((each) => each.id === imported.id);
-		const { status } = imported;
-		if (
-			!held?.reported &&
-			imported.failure_reason !== "network-exists" &&
-			status !== "queued" &&
-			status !== "running"
-		) {
-			markReported(imported.id);
-			track("network_imported", {
-				framework: imported.framework.toLowerCase(),
-				outcome: status,
-				reason: imported.failure_reason ?? undefined,
-			});
-		}
+		const { forget, update } = useImportTray.getState();
+		reportImportEnd(imported);
 		// The dialog reports what it shows, but a failure also stays listed and toasts its
 		// next action. A taken name does neither: the dialog goes back to the form to
 		// rename it.
@@ -363,17 +350,27 @@ export function ImportNetworkPanel({
 					setProblem(t`This server does not import ${framework} files.`);
 					return;
 				}
-				const accepted = await importNetwork.mutateAsync({
-					project,
-					data: { file: value.file },
-					params: {
-						name,
-						format,
-						...(description !== "" && { description }),
-					},
-				});
+				const accepted = await importNetwork
+					.mutateAsync({
+						project,
+						data: { file: value.file },
+						params: {
+							name,
+							format,
+							...(description !== "" && { description }),
+						},
+					})
+					.catch((error: unknown) => {
+						if (!(error instanceof ApiError && error.status === 409))
+							trackRefusedUpload(framework.toLowerCase(), error);
+						throw error;
+					});
 				queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
-				rememberUpload(accepted.id, { file: value.file, format });
+				rememberUpload(accepted.id, {
+					file: value.file,
+					format,
+					framework: framework.toLowerCase(),
+				});
 				const tray = useImportTray.getState();
 				tray.track(accepted);
 				if (retry) {

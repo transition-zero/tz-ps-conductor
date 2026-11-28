@@ -41,6 +41,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
 const available = {
@@ -389,6 +390,7 @@ test("Import as sends the file again under a free name and follows the new impor
 	rememberUpload(failed.id, {
 		file: new File(["netcdf"], "scigrid_de.nc"),
 		format: "pypsa-netcdf",
+		framework: "pypsa",
 	});
 	await showTray(failed);
 	const tray = await openTray("Activity: 1 failed");
@@ -416,6 +418,7 @@ test("Choose format reopens the Import dialog with the same file", async () => {
 	rememberUpload(failed.id, {
 		file: new File(["netcdf"], "scigrid_de.nc"),
 		format: "pypsa-netcdf",
+		framework: "pypsa",
 	});
 	server.use(
 		getListFrameworksMockHandler({
@@ -466,6 +469,7 @@ test("Import as stays disabled while it uploads the file again", async () => {
 	rememberUpload(failed.id, {
 		file: new NodeFile(["netcdf"], "scigrid_de.nc") as File,
 		format: "pypsa-netcdf",
+		framework: "pypsa",
 	});
 	await showTray(failed);
 	const tray = await openTray("Activity: 1 failed");
@@ -624,4 +628,46 @@ test("Try another file reopens the dialog with the name and project, and keeps t
 			"imp-2",
 		]),
 	);
+});
+
+test("Import as refused by the server sends network_imported as failed with the problem's slug", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getListNetworksMockHandler({
+			...empty,
+			items: [
+				getGetNetworkResponseMock({ project: "vn", name: "SciGRID 2035" }),
+			],
+		}),
+		http.post("*/projects/:project/networks\\:import", () =>
+			problem(503, "storage-unavailable", "Storage is down."),
+		),
+	);
+	const failed = anImport({
+		status: "failed",
+		failure_reason: "network-exists",
+		error: "A network called SciGRID 2035 already exists.",
+	});
+	rememberUpload(failed.id, {
+		file: new File(["netcdf"], "scigrid_de.nc"),
+		format: "pypsa-netcdf",
+		framework: "pypsa",
+	});
+	await showTray(failed);
+	const tray = await openTray("Activity: 1 failed");
+
+	// Act
+	await userEvent.click(
+		await tray.findByRole("button", { name: "Import as SciGRID 2035 2" }),
+	);
+
+	// Assert
+	await screen.findByText("Storage is down.");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "storage-unavailable",
+	});
 });

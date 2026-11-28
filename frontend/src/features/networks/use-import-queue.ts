@@ -8,13 +8,13 @@ import {
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { create } from "zustand";
 import { nextNewName } from "@/features/forms/names";
+import { trackRefusedUpload } from "@/features/networks/track-refused-upload";
 import {
 	rememberUpload,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { stemOf } from "@/features/networks/utils";
-import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -75,10 +75,6 @@ const refusalOf = (error: unknown) =>
 		? (problemOf(error)?.detail ??
 			t`The server did not take the file. Try again.`)
 		: t`The connection dropped while uploading.`;
-
-const reasonOf = (error: unknown) =>
-	problemOf(error)?.type?.split("/").pop() ||
-	(error instanceof ApiError ? "refused" : "connection-dropped");
 
 export const useImportQueue = create<ImportQueue>((set, get) => {
 	const patch = (file: File, change: Partial<QueuedFile>) =>
@@ -182,16 +178,16 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 						getGetImportQueryKey(accepted.id),
 						accepted,
 					);
-					rememberUpload(accepted.id, { file: row.file, format: job.format });
+					rememberUpload(accepted.id, {
+						file: row.file,
+						format: job.format,
+						framework: job.framework,
+					});
 					useImportTray.getState().track(accepted);
 					sentNames.push(accepted.name);
 					patch(row.file, { status: "sent", name: accepted.name });
 				} catch (error) {
-					track("network_imported", {
-						framework: job.framework,
-						outcome: "failed",
-						reason: reasonOf(error),
-					});
+					trackRefusedUpload(job.framework, error);
 					patch(row.file, { status: "refused", reason: refusalOf(error) });
 				}
 			}
