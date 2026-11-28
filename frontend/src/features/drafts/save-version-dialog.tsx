@@ -163,6 +163,14 @@ const withConstraints = (
 				entries: [...(draft?.entries ?? []), ...constraints.entries],
 			};
 
+const tokensOf = (typeList: ComponentTypeSummaryPage | undefined) =>
+	new Map(
+		(typeList?.items ?? []).map((each) => [
+			each.component_type,
+			each.url_token,
+		]),
+	);
+
 const unique = <T,>(items: readonly T[], key: (item: T) => string): T[] => [
 	...new Map(items.map((item) => [key(item), item])).values(),
 ];
@@ -633,10 +641,7 @@ function SaveVersionDialogBody({
 			setOutcome({ kind: "failed", messages: [failed] });
 			return;
 		}
-		const show = (
-			typeList: ComponentTypeSummaryPage | undefined,
-			reported: boolean,
-		) =>
+		const show = (typeList: ComponentTypeSummaryPage | undefined) =>
 			showRefusal(
 				problem,
 				typeList,
@@ -645,7 +650,23 @@ function SaveVersionDialogBody({
 				sentSeries,
 				parts,
 				sentConstraints,
-				reported,
+			);
+		const reason = refusalReason(problem.type);
+		const report = (typeList: ComponentTypeSummaryPage | undefined) =>
+			trackSaveRefused(
+				refusedKinds(
+					mapBatchProblem(
+						problem,
+						sources,
+						sent,
+						tokensOf(typeList),
+						sentSeries,
+						parts.series,
+						sentConstraints,
+					).refusals,
+					parts,
+				),
+				reason,
 			);
 		// A location by type and name is read through the type list. Until it answers,
 		// the server's messages are shown, so the dialog is not held on it.
@@ -653,15 +674,21 @@ function SaveVersionDialogBody({
 		const typeList =
 			framework === "" ? undefined : queryClient.getQueryData(listed.queryKey);
 		const warm = framework === "" || typeList !== undefined;
-		show(typeList, warm);
-		if (warm) return;
+		show(typeList);
+		if (warm) {
+			report(typeList);
+			return;
+		}
 		const sentBy = attempt.current;
+		// Reported though the dialog has gone on: the server refused the save either way.
 		void queryClient.ensureQueryData(listed).then(
 			(answered) => {
-				if (attempt.current === sentBy) show(answered, true);
+				report(answered);
+				if (attempt.current === sentBy) show(answered);
 			},
 			() => {
-				if (attempt.current === sentBy) show(undefined, true);
+				trackSaveRefused(sentKinds(parts), reason);
+				if (attempt.current === sentBy) show(undefined);
 			},
 		);
 	};
@@ -674,28 +701,16 @@ function SaveVersionDialogBody({
 		sentSeries: SeriesPatch | undefined,
 		parts: Parts,
 		sentConstraints: readonly { key: string; name: string }[],
-		reported: boolean,
 	) => {
-		const tokens = new Map(
-			(typeList?.items ?? []).map((each) => [
-				each.component_type,
-				each.url_token,
-			]),
-		);
 		const mapped = mapBatchProblem(
 			problem,
 			sources,
 			sent,
-			tokens,
+			tokensOf(typeList),
 			sentSeries,
 			parts.series,
 			sentConstraints,
 		);
-		if (reported)
-			trackSaveRefused(
-				refusedKinds(mapped.refusals, parts),
-				refusalReason(problem.type),
-			);
 		// Go to cell opens the Components route, which cannot load without the type list.
 		if (typeList === undefined) {
 			const messages = problem.errors?.length
@@ -975,7 +990,7 @@ function SaveVersionDialogBody({
 			trackVersionSaved({
 				batch,
 				sources,
-				series: seriesWritten(sentSeries),
+				series: written.changed?.length ?? seriesWritten(sentSeries),
 				constraints: parts.constraints?.entries.length ?? 0,
 			});
 			setLanded({
@@ -1085,6 +1100,7 @@ function SaveVersionDialogBody({
 		version_id: string;
 		created: boolean;
 		warnings: readonly WriteWarning[];
+		changed?: readonly unknown[];
 	}> => {
 		const headers = { "If-Match": `"${base}"` };
 		const { batch, series } = write;

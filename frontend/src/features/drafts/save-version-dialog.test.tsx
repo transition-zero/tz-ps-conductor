@@ -5417,3 +5417,87 @@ test("a refusal whose type list cannot be read sends the kinds the save held", a
 		],
 	]);
 });
+
+test("a refusal whose dialog is closed before the cold type list answers is still sent, by the kind the list places", async () => {
+	// Arrange
+	const track = startUserpilot();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await answered;
+			return { items: PYPSA };
+		}),
+	);
+	storeDraft([EDIT]);
+	multipartBatches(
+		refusal("Generator.Z2 wind.p_max_pu", "p_max_pu must be at most 1."),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save version" });
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByText("p_max_pu must be at most 1.");
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+
+	// Act
+	answer();
+
+	// Assert
+	await settle();
+	expect(track.mock.calls).toEqual([
+		[
+			"version_save_refused",
+			{ what: "series", reason: "invalid-component-attributes" },
+		],
+	]);
+});
+
+test("a series-only save counts the series the server reports changed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([], {
+		series: {
+			generators: {
+				p_max_pu: { "Z2 wind": { "0": "0.5" }, "Z1 gas": { "0": "0.7" } },
+			},
+		},
+		held: { "Z2 wind": [1, 0.9, 0.8], "Z1 gas": [1, 1, 1] },
+	});
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => {
+			current = "v8";
+			return {
+				version_id: "v8",
+				version_number: 4,
+				title: "A version",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [
+					{ type: "generators", attribute: "p_max_pu", component: "Z2 wind" },
+				],
+				unchanged: [
+					{ type: "generators", attribute: "p_max_pu", component: "Z1 gas" },
+				],
+			};
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalled());
+	expect(track).toHaveBeenCalledWith(
+		"version_saved",
+		expect.objectContaining({ series_changed: 1 }),
+	);
+});

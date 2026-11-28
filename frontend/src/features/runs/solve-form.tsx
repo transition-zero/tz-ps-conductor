@@ -1,7 +1,11 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type {
 	Network,
 	Run,
@@ -64,6 +68,9 @@ import { CustomSavePlay, Loader2Icon, PlayIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 const METHOD_KEY = "method";
+
+// A run is reported once across every form: a page can claim a run the header started.
+const reportedRuns = new WeakMap<QueryClient, Set<string>>();
 
 export interface Post {
 	key: string;
@@ -358,7 +365,10 @@ function OptionsForm({
 		void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
 		if (!isInFlight(run))
 			void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
-		if (framework !== undefined) {
+		const reported = reportedRuns.get(queryClient) ?? new Set<string>();
+		reportedRuns.set(queryClient, reported);
+		if (framework !== undefined && !reported.has(run.id)) {
+			reported.add(run.id);
 			track("run_started", {
 				framework: framework.toLowerCase(),
 				saved_first: post.savedFirst === true ? "yes" : "no",
