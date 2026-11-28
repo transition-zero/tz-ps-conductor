@@ -67,8 +67,10 @@ Userpilot is told each page's route pattern, such as `/projects/$project`, never
 address, which holds project and network names; guides target those patterns. It starts
 only on a page whose address has no path parameters and no search text, either of which
 can hold a name, and a move to a page with either waits until it has started. If it has
-not started within five seconds, the move goes ahead and the app blocks Userpilot until
-it restarts.
+not started within five seconds, the app first blocks Userpilot until it restarts, and
+the move goes ahead once that has succeeded. Back or Forward to such a page while it is
+starting blocks it at once, since the window already shows the address, and the move then
+goes ahead.
 
 ### Git
 

@@ -1,7 +1,7 @@
 /** A lower-case token: a framework, a component type, a table or a problem slug. */
-export type Token = string;
+type Token = string;
 
-export const RUN_OUTCOMES = [
+const RUN_OUTCOMES = [
 	"succeeded",
 	"failed",
 	"infeasible",
@@ -56,16 +56,41 @@ export interface UsageEvents {
 
 export type UsageEventName = keyof UsageEvents;
 
-/** The properties of each event whose values come from a closed list, not just a token. */
-export const CLOSED_VALUES: {
-	readonly [E in UsageEventName]?: Readonly<Record<string, readonly string[]>>;
+/** A finite number, a lower-case token, or a value from the list. */
+export type PropertyKind = "number" | "token" | readonly string[];
+
+/** Every key each event may send, and what its value must be. */
+export const PROPERTIES: {
+	readonly [E in UsageEventName]: UsageEvents[E] extends undefined
+		? Readonly<Record<string, never>>
+		: { readonly [K in keyof Required<UsageEvents[E]>]: PropertyKind };
 } = {
 	project_created: { source: PROJECT_SOURCES },
-	network_created: { source: NETWORK_SOURCES },
-	network_imported: { outcome: IMPORT_OUTCOMES },
-	network_edited: { what: NETWORK_EDITS },
-	version_save_refused: { what: SAVE_KINDS },
-	run_started: { saved_first: YES_NO },
-	run_ended: { outcome: RUN_OUTCOMES },
-	results_exported: { what: EXPORTS },
+	project_renamed: {},
+	projects_deleted: { count: "number" },
+	network_created: { framework: "token", source: NETWORK_SOURCES },
+	network_imported: {
+		framework: "token",
+		outcome: IMPORT_OUTCOMES,
+		reason: "token",
+	},
+	networks_deleted: { count: "number" },
+	network_edited: { what: NETWORK_EDITS, timesteps: "number" },
+	version_saved: {
+		components_added: "number",
+		components_edited: "number",
+		components_deleted: "number",
+		component_types: "number",
+		series_changed: "number",
+		constraints: "number",
+	},
+	version_save_refused: { what: SAVE_KINDS, reason: "token" },
+	draft_discarded: {},
+	run_started: { framework: "token", saved_first: YES_NO },
+	run_cancelled: {},
+	run_ended: { outcome: RUN_OUTCOMES, reason: "token" },
+	results_exported: { what: EXPORTS, table: "token" },
+	run_log_downloaded: {},
+	versions_compared: {},
+	version_restored: {},
 };

@@ -1,5 +1,7 @@
 # Userpilot in the frontend
 
+The settled decisions this design numbers ("Decision 1" and so on) are in the `## Decisions` section of [epic #2713](https://github.com/transition-zero/tz-ps-conductor/issues/2713).
+
 Paths are on `main` unless marked **[tag]**, which means `v0.0.1-nightly.20261126`, the last nightly with the old frontend.
 
 ## Goal and scope

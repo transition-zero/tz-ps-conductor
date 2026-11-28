@@ -98,6 +98,32 @@ test("a property that is a name or text, not a token or a number, is never sent"
 	expect(send).not.toHaveBeenCalled();
 });
 
+test("a key the event does not declare is never sent", () => {
+	// Arrange
+	const send = startUserpilot();
+	const properties = { count: 1, project: "iberia" };
+
+	// Act
+	track("projects_deleted", properties);
+
+	// Assert
+	expect(send).not.toHaveBeenCalled();
+});
+
+test("a number where the event takes a closed value or a token is never sent", () => {
+	// Arrange
+	const send = startUserpilot();
+
+	// Act
+	// @ts-expect-error a closed value only
+	track("results_exported", { what: 1 });
+	// @ts-expect-error a token only
+	track("network_created", { framework: 2035, source: "blank" });
+
+	// Assert
+	expect(send).not.toHaveBeenCalled();
+});
+
 test("a Userpilot that throws does not break the caller", () => {
 	// Arrange
 	const send = startUserpilot();

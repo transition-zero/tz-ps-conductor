@@ -6,14 +6,23 @@ import { track } from "./track";
 
 const IN_FLIGHT = new Set(["queued", "running"]);
 
+const isRun = (value: unknown): value is Run =>
+	typeof value === "object" &&
+	value !== null &&
+	"status" in value &&
+	"id" in value;
+
 function runsIn(data: unknown): Run[] {
+	if (Array.isArray(data)) {
+		return data.filter(isRun);
+	}
 	if (typeof data !== "object" || data === null) {
 		return [];
 	}
 	if ("items" in data && Array.isArray(data.items)) {
-		return data.items as Run[];
+		return data.items.filter(isRun);
 	}
-	return "status" in data && "id" in data ? [data as Run] : [];
+	return isRun(data) ? [data] : [];
 }
 
 /** Sends `run_ended` for any run this session sees go from queued or running to a
@@ -23,6 +32,7 @@ export function RunEndTracking() {
 	const queryClient = useQueryClient();
 	useEffect(() => {
 		const flying = new Set<string>();
+		const ended = new Set<string>();
 		return queryClient.getQueryCache().subscribe((event) => {
 			const key = event.query.queryKey[0];
 			if (
@@ -34,9 +44,13 @@ export function RunEndTracking() {
 				return;
 			}
 			for (const run of runsIn(event.query.state.data)) {
+				if (ended.has(run.id)) {
+					continue;
+				}
 				if (IN_FLIGHT.has(run.status)) {
 					flying.add(run.id);
 				} else if (flying.delete(run.id)) {
+					ended.add(run.id);
 					track("run_ended", {
 						outcome:
 							run.failure_reason === "infeasible"

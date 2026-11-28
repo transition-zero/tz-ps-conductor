@@ -27,6 +27,8 @@ export function ProductTips() {
 	const page = useMatches({
 		select: (matches) => matches.at(-1)?.fullPath.replace(/(.)\/$/, "$1"),
 	});
+	// Differs between two pages of one pattern, so each move is a page view.
+	const visit = useMatches({ select: (matches) => matches.at(-1)?.id });
 	const router = useRouter();
 	// The location the router is going to, not the page it last drew, which can lag it.
 	const named = useRouterState({
@@ -52,19 +54,34 @@ export function ProductTips() {
 		};
 	}, [bridge]);
 
+	const stopUserpilot = () => {
+		safe.current = bridge?.stop();
+		void safe.current?.then(() => setStarting(false), noop);
+		return safe.current;
+	};
+
 	useBlocker({
 		disabled: !starting,
 		enableBeforeUnload: false,
-		shouldBlockFn: async ({ next }) => {
+		shouldBlockFn: async ({ action, next }) => {
 			if (isEmpty(next.params) && isEmpty(next.search)) {
 				return false;
+			}
+			// Back, Forward and Go have already put the address in the window, where a
+			// start in progress can record it.
+			if (action !== "PUSH" && action !== "REPLACE") {
+				try {
+					await stopUserpilot();
+					return false;
+				} catch {
+					return true;
+				}
 			}
 			try {
 				await safe.current;
 				return false;
 			} catch {
-				safe.current = bridge?.stop();
-				void safe.current?.then(() => setStarting(false), noop);
+				void stopUserpilot();
 				return true;
 			}
 		},
@@ -82,11 +99,11 @@ export function ProductTips() {
 	}, [token, userpilot, named, bridge]);
 
 	useEffect(() => {
-		if (token === undefined || page === undefined) {
+		if (token === undefined || page === undefined || visit === undefined) {
 			return;
 		}
 		userpilot?.then((started) => started.reload({ url: page }), noop);
-	}, [token, userpilot, page]);
+	}, [token, userpilot, page, visit]);
 
 	return null;
 }

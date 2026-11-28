@@ -1,4 +1,9 @@
-import { CLOSED_VALUES, type UsageEventName, type UsageEvents } from "./events";
+import {
+	PROPERTIES,
+	type PropertyKind,
+	type UsageEventName,
+	type UsageEvents,
+} from "./events";
 
 const TOKEN = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 
@@ -6,36 +11,36 @@ type Rest<E extends UsageEventName> = UsageEvents[E] extends undefined
 	? []
 	: [properties: UsageEvents[E]];
 
-function isSendable(
-	value: unknown,
-	closed: readonly string[] | undefined,
-): boolean {
+function isSendable(value: unknown, kind: PropertyKind | undefined): boolean {
+	if (kind === undefined) {
+		return false;
+	}
 	if (value === undefined) {
 		return true;
 	}
-	if (typeof value === "number") {
-		return Number.isFinite(value);
+	if (kind === "number") {
+		return typeof value === "number" && Number.isFinite(value);
 	}
 	if (typeof value !== "string") {
 		return false;
 	}
-	return closed === undefined ? TOKEN.test(value) : closed.includes(value);
+	return kind === "token" ? TOKEN.test(value) : kind.includes(value);
 }
 
 function refusedKey(
 	event: UsageEventName,
 	properties: Record<string, unknown>,
 ): string | undefined {
-	const closed = CLOSED_VALUES[event];
+	const kinds: Partial<Record<string, PropertyKind>> = PROPERTIES[event];
 	return Object.keys(properties).find(
-		(key) => !isSendable(properties[key], closed?.[key]),
+		(key) => !isSendable(properties[key], kinds[key]),
 	);
 }
 
 /** Sends nothing until Userpilot has started, and drops an event rather than queue
- * it. A number passes; a string of a key with a closed list must be on that event's
- * list, and a string of any other key need only look like a lower-case token. That
- * shape check does not keep names out: the caller must never pass one in an open key. */
+ * it. An event with a key its `PROPERTIES` entry does not declare, or a value not of
+ * that key's kind, is dropped. A token key's shape check does not keep names out: the
+ * caller must never pass one in it. */
 export function track<E extends UsageEventName>(
 	event: E,
 	...[properties]: Rest<E>

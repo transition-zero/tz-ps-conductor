@@ -9,6 +9,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { expect, test } from "vitest";
+import { networkRunsQueryOptions } from "@/features/runs/utils";
 import { act, renderWithRouter } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
@@ -108,6 +109,49 @@ test("a run seen to end by a listing and by its own query sends run_ended once",
 		queryClient.refetchQueries(getListRunsQueryOptions(LIMIT_ONE)),
 	);
 	await act(() => queryClient.refetchQueries(getGetRunQueryOptions("r-1")));
+
+	// Assert
+	expect(runEnds(track)).toEqual([["run_ended", { outcome: "succeeded" }]]);
+});
+
+test("a run seen running in a network's runs and finished in its own query sends run_ended", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
+	const current = { run: run("running") };
+	answerRunsWith(current);
+	await act(() =>
+		queryClient.fetchQuery(networkRunsQueryOptions("gb", "zonal")),
+	);
+
+	// Act
+	current.run = run("succeeded");
+	await act(() => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+
+	// Assert
+	expect(runEnds(track)).toEqual([["run_ended", { outcome: "succeeded" }]]);
+});
+
+test("a stale listing that shows an ended run running again does not send run_ended twice", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
+	const single = { run: run("running") };
+	const listed = { run: run("running") };
+	server.use(
+		getGetRunMockHandler(() => single.run),
+		getListRunsMockHandler(() => page(listed.run)),
+	);
+	await act(() => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+	single.run = run("succeeded");
+	await act(() => queryClient.refetchQueries(getGetRunQueryOptions("r-1")));
+
+	// Act
+	await act(() => queryClient.fetchQuery(getListRunsQueryOptions(LIMIT_ONE)));
+	listed.run = run("succeeded");
+	await act(() =>
+		queryClient.refetchQueries(getListRunsQueryOptions(LIMIT_ONE)),
+	);
 
 	// Assert
 	expect(runEnds(track)).toEqual([["run_ended", { outcome: "succeeded" }]]);

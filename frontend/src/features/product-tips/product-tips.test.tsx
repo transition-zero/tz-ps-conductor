@@ -134,6 +134,75 @@ test.each([
 	},
 );
 
+test("tells Userpilot of each move, even between two pages of one pattern", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const userpilot = await startSdk();
+	await waitFor(() => expect(userpilot.reload).toHaveBeenCalledOnce());
+
+	// Act
+	await act(() => router.navigate(IBERIA));
+	await act(() =>
+		router.navigate({ ...IBERIA, params: { project: "Baltic 2040" } }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(userpilot.reload.mock.calls).toEqual([
+			[{ url: "/" }],
+			[{ url: "/projects/$project" }],
+			[{ url: "/projects/$project" }],
+		]),
+	);
+});
+
+test("a move to a page with neither a name nor search text goes ahead while Userpilot is starting", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const desktop = inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	await loadSdk();
+
+	// Act
+	void router.navigate({ to: "/projects" });
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+	// Assert
+	expect(router.state.location.href).toBe("/projects");
+	expect(desktop.stop).not.toHaveBeenCalled();
+});
+
+test("going back to a page with a name while Userpilot is starting blocks it for the session before the move goes ahead", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const desktop = inDesktopApp("NX-test");
+	let stopped = () => {};
+	desktop.stop.mockReturnValueOnce(
+		new Promise((resolve) => {
+			stopped = resolve;
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/Iberia%202035",
+		browser: true,
+	});
+	await act(() => router.navigate({ to: "/" }));
+	await loadSdk();
+	act(() => window.history.back());
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+	expect(desktop.stop).toHaveBeenCalledOnce();
+	expect(router.state.location.pathname).toBe("/");
+
+	// Act
+	stopped();
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/Iberia 2035"),
+	);
+});
+
 test("a Userpilot that does not start is blocked for the session before the move goes ahead", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
