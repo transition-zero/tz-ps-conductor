@@ -107,20 +107,22 @@ def _build_aggregates_of(
     spellings: ComponentTypeSpellings,
     aggregates: Mapping[SeriesIdentity, dict[SeriesAggregate, float | None]],
 ) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
-    """Only a series of a component this read answers, read from the stored component its
+    """Only a series a column of this read answers, read from the stored component its
     column was read from: two stored spellings of one type can hold one name, and the page
-    keeps one of them. The selection narrows by type and by attribute as two separate sets,
-    so it also keeps an attribute that another type named."""
+    keeps one of them. A member of a requested port family is such a column, so its series
+    is kept by the same test the column is."""
     wanted = {
-        (spellings.get_declared_type(columns.component_type).url_token, attribute)
+        spellings.get_declared_type(columns.component_type).url_token: columns
         for columns in request.types
-        for attribute in columns.attributes
     }
     on_page = {key for page in pages for key in page.stored_keys}
     kept: dict[SeriesIdentity, dict[SeriesAggregate, float | None]] = {}
     for identity, found in aggregates.items():
         declared = spellings.find_declared_type(identity.component_type)
-        if declared is None or (declared.url_token, identity.attribute) not in wanted:
+        columns = None if declared is None else wanted.get(declared.url_token)
+        if declared is None or columns is None:
+            continue
+        if not columns.is_attribute_selected(identity.attribute):
             continue
         if ComponentKey(identity.component_name, identity.component_type) not in on_page:
             continue
@@ -194,7 +196,7 @@ def _build_columns(
     components: Sequence[Mapping[str, Any]],
     held: Mapping[SeriesIdentity, Any],
 ) -> dict[str, list[ColumnValue]]:
-    attributes = columns.attributes | _build_used_ports(columns, components)
+    attributes = columns.attributes | _build_used_ports(columns, components, held)
     return {
         attribute: _build_column(attribute, declared, components, held)
         for attribute in sorted(attributes)
@@ -212,16 +214,31 @@ def _build_column(
     return [_build_value(component, attribute, held, value_type) for component in components]
 
 
-def _build_used_ports(columns: TypeColumns, components: Sequence[Mapping[str, Any]]) -> set[str]:
-    """Each port a component on the page connects. The warehouse read kept no field but
-    the request's attributes and the members of its port families."""
+def _build_used_ports(
+    columns: TypeColumns,
+    components: Sequence[Mapping[str, Any]],
+    held: Mapping[SeriesIdentity, Any],
+) -> set[str]:
+    """Each member of a requested port family that a component on the page holds. A member
+    holding ``False`` or ``0`` is one, and so is one the document keeps as a series, which
+    sits in the parameters block and not in the component."""
     if not columns.port_patterns:
         return set()
+    on_page = {
+        ComponentKey(component["name"], component["component_type"]) for component in components
+    }
+    fields = {field for component in components for field in component}
+    fields |= {
+        identity.attribute
+        for identity in held
+        if ComponentKey(identity.component_name, identity.component_type) in on_page
+    }
     return {
         field
-        for component in components
-        for field, value in component.items()
-        if value and field not in ComponentKey._fields and field not in columns.attributes
+        for field in fields
+        if field not in ComponentKey._fields
+        and field not in columns.attributes
+        and columns.is_attribute_selected(field)
     }
 
 

@@ -71,7 +71,11 @@ def test_a_sound_partition_answers_its_mean(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "rows",
-    [[(0, "1.0"), (0, "3.0")], [(0, "1.0"), (2, "3.0")], [(-1, "1.0"), (1, "3.0")]],
+    [
+        [(0, "1.0"), (0, "3.0")],
+        [(0, "1.0"), (2, "3.0")],
+        [(-1, "1.0"), (1, "3.0")],
+    ],
     ids=["a repeated index", "a gap", "an index below zero"],
 )
 def test_a_misindexed_partition_is_refused(tmp_path: Path, rows: list[tuple[int, str]]) -> None:
@@ -87,3 +91,12 @@ def test_a_partition_shorter_than_the_document_says_is_refused(tmp_path: Path) -
 def test_a_partition_whose_values_are_all_null_is_refused(tmp_path: Path) -> None:
     with pytest.raises(IncompleteSeriesError, match="north"):
         _read(tmp_path, [(0, "NULL"), (1, "NULL")], 2)
+
+
+def test_a_series_whose_partitions_are_gone_is_refused(tmp_path: Path) -> None:
+    # The document still holds the series, so its aggregate must be refused rather than
+    # left out of the answer.
+    stored = StoredSeries(tmp_path / "series", DuckdbLimits.build_default(tmp_path))
+
+    with pytest.raises(IncompleteSeriesError, match="north"):
+        read_selected_aggregates(_build_selected(2), stored, [SeriesAggregate.MEAN], stored.limits)

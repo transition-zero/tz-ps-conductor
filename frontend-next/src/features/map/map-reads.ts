@@ -73,8 +73,6 @@ export type MapData = {
 	carriers: { name: string[]; color: Texts; nice_name: Texts };
 };
 
-const EXTRA_PORT = /^bus(?:[2-9]|[1-9]\d+)$/;
-
 const PORT_FAMILIES: string[] = (MAP_LAYERS as readonly MapLayer[]).flatMap(
 	(layer) =>
 		layer.portFamily === undefined ? [] : [`${layer.type}.${layer.portFamily}`],
@@ -153,10 +151,13 @@ function buildReader(read: ComponentColumns): Reader {
 		},
 		texts: (token, attribute) =>
 			section(token).name.map((_, index) => text(token, attribute, index)),
+		// The read answers a port family's members as its framework declares them, so
+		// every column the layer did not name is one: a second copy of the pattern here
+		// would drop a member a framework change adds.
 		ports: (token, drawn) =>
 			Object.fromEntries(
 				Object.keys(section(token).columns)
-					.filter((key) => !drawn.includes(key) && EXTRA_PORT.test(key))
+					.filter((key) => !drawn.includes(key))
 					.map((key) => [
 						key,
 						section(token).name.map((_, index) => text(token, key, index)),

@@ -3,12 +3,14 @@ versions of a segment added, less the rows they removed."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence, Set
 from typing import Any, NamedTuple
 
 from sqlalchemy import (
     BigInteger,
     ColumnElement,
+    Float,
     Integer,
     Row,
     Select,
@@ -22,6 +24,7 @@ from sqlalchemy import (
     func,
     literal,
     literal_column,
+    null,
     or_,
     select,
     true,
@@ -365,16 +368,19 @@ def build_series_aggregates_query(
     row_ids: Sequence[int], aggregates: Sequence[SeriesAggregate]
 ) -> Select[Any]:
     """Each aggregate of ``aggregates`` over the stored array of each value row, worked out
-    in the database, so none of a stored number crosses into Python."""
-    numbers = (
-        func.unnest(VALUE.c["values"]).table_valued("number").render_derived(name="series_number")
-    )
+    in the database, so none of a stored number crosses into Python. A repeated member of
+    ``aggregates`` answers one column, because two columns would share a label."""
+    # A NULL element means NaN here, as the read of the same row's values has it: a
+    # parquet from another writer can store one. Left as NULL, every aggregate would skip
+    # it and answer a finite number for a series the values read answers as NaN.
+    without_nulls = func.array_replace(VALUE.c["values"], null(), literal(math.nan, Float(53)))
+    numbers = func.unnest(without_nulls).table_valued("number").render_derived(name="series_number")
     worked_out = (
         select(
             *(
                 _build_aggregate(aggregate, numbers.c.number).label(AGGREGATE_LABELS[aggregate])
-                for aggregate in aggregates
-            )
+                for aggregate in dict.fromkeys(aggregates)
+            ),
         )
         .select_from(numbers)
         .lateral("series_aggregate")

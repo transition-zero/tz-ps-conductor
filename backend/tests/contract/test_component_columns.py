@@ -246,6 +246,71 @@ class TestAPortFamily:
             "bus2": ["heat", None],
         }
 
+    def test_a_member_whose_value_is_false_or_zero_still_answers_a_column(
+        self, client: TestClient
+    ) -> None:
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        for bus in ("elec", "h2", "heat"):
+            network.add_component("Bus", bus)
+        network.add_component(
+            "Link",
+            "electrolyser",
+            bus0="elec",
+            bus1="h2",
+            bus2="heat",
+            efficiency2=0.0,
+            cyclic_delay2=False,
+        )
+        _save(network)
+
+        # Act
+        response = get(
+            client,
+            _columns_url(
+                type="links",
+                port_family=["links.bus", "links.efficiency", "links.cyclic_delay"],
+            ),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        assert response.json()["types"]["links"]["columns"] == {
+            "bus2": ["heat"],
+            "efficiency2": [0.0],
+            "cyclic_delay2": [False],
+        }
+
+    def test_a_member_held_as_a_series_answers_a_column_and_its_aggregate(
+        self, client: TestClient
+    ) -> None:
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        network.timesteps = ["t0", "t1"]
+        for bus in ("elec", "h2", "heat"):
+            network.add_component("Bus", bus)
+        network.add_component(
+            "Link", "electrolyser", bus0="elec", bus1="h2", bus2="heat", efficiency2=[1.0, 3.0]
+        )
+        _save(network)
+
+        # Act
+        response = get(
+            client,
+            _columns_url(
+                type="links", port_family=["links.bus", "links.efficiency"], aggregate="mean"
+            ),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["types"]["links"]["columns"] == {
+            "bus2": ["heat"],
+            "efficiency2": [None],
+        }
+        assert body["aggregates"] == {"mean": {"links": {"efficiency2": {"electrolyser": 2.0}}}}
+
     def test_without_the_family_a_port_is_no_column(self, client: TestClient) -> None:
         # Arrange
         network = Network(name="baseline", framework="pypsa")

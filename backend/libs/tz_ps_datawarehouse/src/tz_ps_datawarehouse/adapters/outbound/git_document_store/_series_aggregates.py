@@ -13,6 +13,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
     _IS_HELD,
     MisindexedSeries,
     MisindexedSeriesError,
+    find_misindexed_series,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     IncompleteSeriesError,
@@ -126,11 +127,15 @@ def _read_parquet_aggregates(
     limits: DuckdbLimits,
 ) -> AggregatesBySeries:
     lengths = _build_parquet_lengths(selected)
-    if not lengths or not stored.list_files():
+    if not lengths:
         return {}
-    with _open_connection(limits) as connection:
-        _create_wanted_table(connection, list(lengths), _WANTED)
-        found = connection.execute(_build_aggregate_query(stored, aggregates)).fetchall()
+    # A version whose partitions are gone still holds the series in its document, so the
+    # validator sees no row for it and refuses, rather than leaving its aggregate out.
+    found: Sequence[Sequence[Any]] = []
+    if stored.list_files():
+        with _open_connection(limits) as connection:
+            _create_wanted_table(connection, list(lengths), _WANTED)
+            found = connection.execute(_build_aggregate_query(stored, aggregates)).fetchall()
     _validate_rows(found, lengths, aggregates)
     return _parse_aggregate_rows(found, aggregates)
 
@@ -175,15 +180,9 @@ def _validate_rows(
         identity = SeriesIdentity(str(row[0]), str(row[1]), str(row[2]))
         length, lowest, highest = (int(number) for number in row[-len(_CHECKS) :])
         answered[identity] = length
-        if lowest != 0 or highest != length - 1:
-            misindexed.append(
-                MisindexedSeries(
-                    identity,
-                    f"series {identity.attribute!r} of {identity.component_type} "
-                    f"{identity.component_name!r} holds {length} row(s) whose timestep "
-                    f"indexes run {lowest} to {highest}",
-                )
-            )
+        found_fault = find_misindexed_series(identity, length, lowest, highest)
+        if found_fault is not None:
+            misindexed.append(found_fault)
     if misindexed:
         raise MisindexedSeriesError(misindexed)
     for identity, expected in lengths.items():

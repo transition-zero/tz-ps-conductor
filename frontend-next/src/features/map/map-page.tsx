@@ -27,7 +27,15 @@ export function MapPage({
 	onSelect: (selected: string | undefined) => void;
 }) {
 	const { t, i18n } = useLingui();
-	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	// Asked at the version the tab draws, because an earlier version can name another
+	// framework, and the framework decides which empty state to draw.
+	const network = useQuery(
+		getGetNetworkQueryOptions(
+			project,
+			name,
+			version === undefined ? undefined : { version },
+		),
+	);
 	// A framework declaring no buses has nothing for a map to draw, which the read itself
 	// can only report as an unknown component type.
 	const types = useQuery({

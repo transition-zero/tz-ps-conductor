@@ -229,6 +229,30 @@ test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the marke
 	).toEqual([13, 13, 14.2, 19]);
 });
 
+test("an earlier version's framework is read at that version", async () => {
+	// Arrange: the network read answers the version it is asked for, so the Map tab must
+	// ask for the one it draws. The current version's framework draws no map.
+	const requested: (string | null)[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			requested.push(version);
+			return HttpResponse.json({
+				...getGetNetworkResponseMock(),
+				name: "aurelia",
+				framework: version === null ? "calliope" : "pypsa",
+				version_id: version ?? "v9",
+			});
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1/map` });
+
+	// Assert
+	await waitFor(() => expect(requested).toContain("v1"));
+});
+
 test("an earlier version's map is read at that version", async () => {
 	// Arrange
 	const requested = serveMap(AURELIA);
