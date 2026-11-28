@@ -653,6 +653,10 @@ function SaveVersionDialogBody({
 			);
 		const reason = refusalReason(problem.type);
 		const report = (typeList: ComponentTypeSummaryPage | undefined) => {
+			if (problem.type === "/problems/invalid-uploaded-series") {
+				trackSaveRefused(["series"], reason);
+				return;
+			}
 			const mapped = mapBatchProblem(
 				problem,
 				sources,
@@ -994,6 +998,7 @@ function SaveVersionDialogBody({
 				batch,
 				sources,
 				series: written.changed?.length ?? seriesWritten(sentSeries),
+				seriesTypes: Object.keys(sentSeries ?? {}),
 				constraints: parts.constraints?.entries.length ?? 0,
 			});
 			setLanded({
@@ -1086,7 +1091,10 @@ function SaveVersionDialogBody({
 				problemOf(error)?.type === "/problems/invalid-uploaded-series"
 			) {
 				const moved = await movedOn();
-				if (moved === undefined) return unchecked();
+				if (moved === undefined) {
+					trackSaveRefused(["series"], refusalReason(problemOf(error)?.type));
+					return unchecked();
+				}
 				if (moved) return refusedStale(parts);
 			}
 			refuse(error, sources, sent, sentSeries, parts, sentConstraints);

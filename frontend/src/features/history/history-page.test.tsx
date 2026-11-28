@@ -1566,29 +1566,37 @@ test("History loaded directly with an explicit from and to has no Back or Close"
 const compared = (track: ReturnType<typeof startUserpilot>) =>
 	track.mock.calls.filter(([event]) => event === "versions_compared");
 
-test("a pair shown sends versions_compared once, and each pair picked again sends it again", async () => {
+test("a pair shown sends versions_compared once", async () => {
+	// Arrange
+	const track = startUserpilot();
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
+	await expectPair("v5", "v6");
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+
+	// Assert
+	expect(compared(track)).toHaveLength(1);
+});
+
+test("picking a pair again sends versions_compared again", async () => {
 	// Arrange
 	const track = startUserpilot();
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
 	await expectPair("v5", "v6");
-	await act(() => vi.advanceTimersByTimeAsync(1000));
-	expect(compared(track)).toHaveLength(1);
+	const swap = () =>
+		userEvent.click(
+			screen.getByRole("button", { name: "Swap Base and Compare" }),
+		);
 
 	// Act
-	await userEvent.click(
-		screen.getByRole("button", { name: "Swap Base and Compare" }),
-	);
-
+	await swap();
 	await expectPair("v6", "v5");
-	await act(() => vi.advanceTimersByTimeAsync(1000));
-	expect(compared(track)).toHaveLength(2);
-	await userEvent.click(
-		screen.getByRole("button", { name: "Swap Base and Compare" }),
-	);
-
-	// Assert
+	await swap();
 	await expectPair("v5", "v6");
 	await act(() => vi.advanceTimersByTimeAsync(1000));
+
+	// Assert
 	expect(compared(track)).toHaveLength(3);
 });
 

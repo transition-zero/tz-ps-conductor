@@ -36,11 +36,13 @@ export function trackVersionSaved({
 	batch,
 	sources,
 	series,
+	seriesTypes,
 	constraints,
 }: {
 	batch: ComponentBatch;
 	sources: readonly EntryKey[];
 	series: number;
+	seriesTypes: readonly string[];
 	constraints: number;
 }) {
 	const counted = {
@@ -56,7 +58,10 @@ export function trackVersionSaved({
 		components_added: counted.create.size,
 		components_edited: counted.update.size,
 		components_deleted: counted.delete.size,
-		component_types: new Set(batch.operations.map(({ type }) => type)).size,
+		component_types: new Set([
+			...batch.operations.map(({ type }) => type),
+			...seriesTypes,
+		]).size,
 		series_changed: series,
 		constraints,
 	});

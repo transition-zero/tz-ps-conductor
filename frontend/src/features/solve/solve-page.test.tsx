@@ -1492,6 +1492,8 @@ test("a run the header started, then claimed by a page whose own solve was lost,
 
 	// Assert
 	await waitFor(() => expect(sent).toHaveLength(2));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
 	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
 	expect(
 		track.mock.calls.filter(([event]) => event === "run_started"),

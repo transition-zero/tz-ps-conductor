@@ -4924,22 +4924,32 @@ test("a save that wrote a version sends version_saved with the counts of what it
 test("a save of components and a series counts the series written", async () => {
 	// Arrange
 	const track = startUserpilot();
-	storeDraft([
-		EDIT,
+	storeDraft(
+		[
+			EDIT,
+			{
+				op: "delete",
+				type: "loads",
+				name: "L1",
+				cascade: false,
+				referrers: [],
+			},
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				body: { component_type: "Generator", name: "G9", carrier: "gas" },
+			},
+		],
 		{
-			op: "delete",
-			type: "loads",
-			name: "L1",
-			cascade: false,
-			referrers: [],
+			series: {
+				generators: {
+					p_max_pu: { "Z2 wind": { "0": "0.5" }, "Z1 gas": { "0": "0.7" } },
+				},
+			},
+			held: { "Z2 wind": [1, 0.9, 0.8], "Z1 gas": [1, 1, 1] },
 		},
-		{
-			op: "create",
-			type: "generators",
-			name: "G9",
-			body: { component_type: "Generator", name: "G9", carrier: "gas" },
-		},
-	]);
+	);
 	multipartBatches();
 	const dialog = await openSeriesSave();
 
@@ -4955,7 +4965,7 @@ test("a save of components and a series counts the series written", async () => 
 		components_edited: 1,
 		components_deleted: 1,
 		component_types: 2,
-		series_changed: 1,
+		series_changed: 2,
 		constraints: 0,
 	});
 });
@@ -5503,10 +5513,20 @@ test("a series-only save counts the series the server reports changed", async ()
 
 	// Assert
 	await waitFor(() => expect(track).toHaveBeenCalled());
-	expect(track).toHaveBeenCalledWith(
-		"version_saved",
-		expect.objectContaining({ series_changed: 1 }),
-	);
+	await settle();
+	expect(track.mock.calls).toEqual([
+		[
+			"version_saved",
+			{
+				components_added: 0,
+				components_edited: 0,
+				components_deleted: 0,
+				component_types: 1,
+				series_changed: 1,
+				constraints: 0,
+			},
+		],
+	]);
 });
 
 test("a title-only refusal of a save with components and a series sends no version_save_refused", async () => {
@@ -5523,4 +5543,103 @@ test("a title-only refusal of a save with components and a series sends no versi
 	await dialog.findByText("The title is too long.");
 	await settle();
 	expect(track).not.toHaveBeenCalled();
+});
+
+test("a type edit and a series of another type count both types", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([update("loads", "L1", "p_set", 1, 2)]);
+	multipartBatches();
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalled());
+	expect(track).toHaveBeenCalledWith(
+		"version_saved",
+		expect.objectContaining({ component_types: 2 }),
+	);
+});
+
+test("a series refusal whose version check then fails is still sent as series", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([]);
+	let refused = false;
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => {
+			refused = true;
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-uploaded-series",
+					title: "Invalid series",
+					status: 422,
+					detail: "One series is invalid.",
+				},
+				{ status: 422 },
+			);
+		}),
+		http.get("*/projects/:project/networks/:name", () => {
+			if (refused) throw HttpResponse.json({}, { status: 503 });
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await dialog.findByText(
+		"Could not check the latest version. Your draft is kept.",
+	);
+	await settle();
+	expect(track.mock.calls).toEqual([
+		[
+			"version_save_refused",
+			{ what: "series", reason: "invalid-uploaded-series" },
+		],
+	]);
+});
+
+test("an invalid-uploaded-series refusal names series though the type list cannot be read", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	storeDraft([EDIT]);
+	multipartBatches(() =>
+		HttpResponse.json(
+			{
+				type: "/problems/invalid-uploaded-series",
+				title: "Invalid series",
+				status: 422,
+				detail: "One series is invalid.",
+			},
+			{ status: 422 },
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save version" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await dialog.findByText("One series is invalid.");
+	await settle();
+	expect(track.mock.calls).toEqual([
+		[
+			"version_save_refused",
+			{ what: "series", reason: "invalid-uploaded-series" },
+		],
+	]);
 });

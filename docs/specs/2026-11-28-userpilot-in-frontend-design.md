@@ -45,6 +45,8 @@ Every value is a number, a lower-case token or a value from a closed list. No na
 | `versions_compared` | — | the compare query succeeds |
 | `version_restored` | — | |
 
+`component_types` is the distinct types changed, series included.
+
 `series_changed` is the server's changed list on the series route and the sheet import, and the series sent on the multipart batch route, which returns no changed list.
 
 ## Why this is not trivial
