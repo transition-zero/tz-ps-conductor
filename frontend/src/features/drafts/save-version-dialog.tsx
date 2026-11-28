@@ -652,22 +652,25 @@ function SaveVersionDialogBody({
 				sentConstraints,
 			);
 		const reason = refusalReason(problem.type);
-		const report = (typeList: ComponentTypeSummaryPage | undefined) =>
-			trackSaveRefused(
-				refusedKinds(
-					mapBatchProblem(
-						problem,
-						sources,
-						sent,
-						tokensOf(typeList),
-						sentSeries,
-						parts.series,
-						sentConstraints,
-					).refusals,
-					parts,
-				),
-				reason,
+		const report = (typeList: ComponentTypeSummaryPage | undefined) => {
+			const mapped = mapBatchProblem(
+				problem,
+				sources,
+				sent,
+				tokensOf(typeList),
+				sentSeries,
+				parts.series,
+				sentConstraints,
 			);
+			// A refusal of the title alone is shown on the title, not as a refused kind.
+			if (
+				mapped.refusals.length === 0 &&
+				mapped.title !== undefined &&
+				mapped.form === undefined
+			)
+				return;
+			trackSaveRefused(refusedKinds(mapped.refusals, parts), reason);
+		};
 		// A location by type and name is read through the type list. Until it answers,
 		// the server's messages are shown, so the dialog is not held on it.
 		const listed = getListFrameworkComponentTypesQueryOptions(framework);
@@ -687,7 +690,7 @@ function SaveVersionDialogBody({
 				if (attempt.current === sentBy) show(answered);
 			},
 			() => {
-				trackSaveRefused(sentKinds(parts), reason);
+				report(undefined);
 				if (attempt.current === sentBy) show(undefined);
 			},
 		);

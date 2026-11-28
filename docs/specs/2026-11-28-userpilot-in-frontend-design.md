@@ -45,6 +45,8 @@ Every value is a number, a lower-case token or a value from a closed list. No na
 | `versions_compared` | — | the compare query succeeds |
 | `version_restored` | — | |
 
+`series_changed` is the server's changed list on the series route and the sheet import, and the series sent on the multipart batch route, which returns no changed list.
+
 ## Why this is not trivial
 
 - **Search text can now carry names, so the start rule must change.** The SDK records the address it starts on. The old rule therefore started it only on a route with no path params, and held a move to a named route until it had started (`frontend/src/features/product-tips/product-tips.tsx` **[tag]**). At the tag, no unnamed route took search text. Now:

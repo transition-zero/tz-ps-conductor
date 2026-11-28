@@ -14,7 +14,11 @@ import {
 	getPreviewNetworkExpressionMockHandler,
 	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import {
+	getGetFrameworkConstraintVocabularyMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -1170,6 +1174,61 @@ test("a multipart save refused at a constraint sends version_save_refused for co
 
 	// Assert
 	await dialog.findByRole("list", { name: "Refused changes" });
+	await settle();
+	expect(track.mock.calls).toEqual([
+		[
+			"version_save_refused",
+			{ what: "constraints", reason: "invalid-constraints" },
+		],
+	]);
+});
+
+test("a constraint refusal whose type list cannot be read sends version_save_refused for constraints alone", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([RAISE_Z1], [ADD_COAL]);
+	let typesDown = false;
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			if (typesDown) {
+				throw HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				);
+			}
+			return { items: [] };
+		}),
+		getEditComponentsWithJsonMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-constraints",
+					title: "Invalid constraints",
+					status: 422,
+					detail: "A constraint does not parse.",
+					errors: [
+						{
+							location: "constraints.2.expression",
+							message: "Expected an expression.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByTestId(gridTestId.cell("gas_cap", "name"));
+	const dialog = await openSave();
+	typesDown = true;
+	queryClient.removeQueries({
+		queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
+	});
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	await dialog.findByText("Expected an expression.");
 	await settle();
 	expect(track.mock.calls).toEqual([
 		[

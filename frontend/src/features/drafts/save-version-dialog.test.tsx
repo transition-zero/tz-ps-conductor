@@ -4927,6 +4927,13 @@ test("a save of components and a series counts the series written", async () => 
 	storeDraft([
 		EDIT,
 		{
+			op: "delete",
+			type: "loads",
+			name: "L1",
+			cascade: false,
+			referrers: [],
+		},
+		{
 			op: "create",
 			type: "generators",
 			name: "G9",
@@ -4946,8 +4953,8 @@ test("a save of components and a series counts the series written", async () => 
 	expect(track).toHaveBeenCalledWith("version_saved", {
 		components_added: 1,
 		components_edited: 1,
-		components_deleted: 0,
-		component_types: 1,
+		components_deleted: 1,
+		component_types: 2,
 		series_changed: 1,
 		constraints: 0,
 	});
@@ -5500,4 +5507,20 @@ test("a series-only save counts the series the server reports changed", async ()
 		"version_saved",
 		expect.objectContaining({ series_changed: 1 }),
 	);
+});
+
+test("a title-only refusal of a save with components and a series sends no version_save_refused", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([EDIT]);
+	multipartBatches(() => TITLE_REFUSAL("body.batch.title"));
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await dialog.findByText("The title is too long.");
+	await settle();
+	expect(track).not.toHaveBeenCalled();
 });
