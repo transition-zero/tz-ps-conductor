@@ -221,21 +221,17 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		row !== undefined &&
 		row.status !== "created" &&
 		row.status !== "deleted";
-	const [seededAt, setSeededAt] = useState<string>();
-	if (editable && editRow === undefined) {
-		setEditRow(row);
-		setSeededAt(versionId);
-	}
+	if (editable && editRow === undefined) setEditRow(row);
 	const unsaved = useInspector((state) => state.unsaved);
 	// With nothing typed, the form follows its component: it goes when the component
-	// does, and seeds again from a new version.
+	// does, and seeds again when the draft or a new version changes it, as Undo does.
 	if (
 		editRow !== undefined &&
 		!unsaved &&
 		(row === undefined ||
 			row.status === "created" ||
 			row.status === "deleted" ||
-			(upToDate && versionId !== seededAt))
+			(upToDate && row !== editRow))
 	) {
 		setEditRow(undefined);
 		setOpened((count) => count + 1);

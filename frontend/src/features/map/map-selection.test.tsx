@@ -3323,7 +3323,7 @@ describe("editing", () => {
 		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
 	});
 
-	test("Apply to draft writes the draft and keeps the form open on it, and Undo takes it back", async () => {
+	test("Apply to draft writes the draft and keeps the form open on it, and Undo takes it and the form back", async () => {
 		// Arrange
 		await openMap();
 		const aside = await editLine();
@@ -3362,6 +3362,11 @@ describe("editing", () => {
 		expect(
 			((await stored()) as { entries?: unknown[] } | undefined)?.entries ?? [],
 		).toEqual([]);
+		await waitFor(() =>
+			expect(
+				within(aside).getByRole("textbox", { name: /^s_nom$/ }),
+			).toHaveValue("1490.4"),
+		);
 	});
 
 	test("a rename keeps the selection on the saved name, and the form shows the new name", async () => {
@@ -3387,7 +3392,7 @@ describe("editing", () => {
 		expect(named("branches", "n-c")?.properties.selected).toBe(true);
 	});
 
-	test("a rename and a field change applied together are one Undo step", async () => {
+	test("a rename and a field change applied together are one Undo step, which the form follows", async () => {
 		// Arrange
 		await openMap();
 		const aside = await editLine();
@@ -3416,9 +3421,17 @@ describe("editing", () => {
 		expect(
 			((await stored()) as { entries?: unknown[] } | undefined)?.entries ?? [],
 		).toEqual([]);
+		expect(
+			await panel.findByRole("heading", { name: "Edit n-c" }),
+		).toBeVisible();
+		await waitFor(() =>
+			expect(
+				within(aside).getByRole("textbox", { name: /^s_nom$/ }),
+			).toHaveValue("1490.4"),
+		);
 	});
 
-	test("an Apply that empties the draft is one Undo step, which puts the drafted value back", async () => {
+	test("an Apply that empties the draft is one Undo step, which puts the drafted value back in the draft and the form", async () => {
 		// Arrange
 		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 			baseVersion: "v2",
@@ -3455,6 +3468,11 @@ describe("editing", () => {
 		expect(await stored()).toMatchObject({
 			entries: [{ name: "n-c", patch: { s_nom: 700 } }],
 		});
+		await waitFor(() =>
+			expect(
+				within(aside).getByRole("textbox", { name: /^s_nom$/ }),
+			).toHaveValue("700"),
+		);
 	});
 
 	test("Escape with input asks Discard your input? and Keep editing keeps it", async () => {
