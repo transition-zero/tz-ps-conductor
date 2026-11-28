@@ -32,6 +32,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const FIELDS: FieldDescription[] = [
 	field("carrier", { value_type: "string", rank: 1 }),
@@ -450,6 +451,26 @@ describe("Export selected", () => {
 		expect(
 			await screen.findByText("Exported 2 selected rows as CSV"),
 		).toBeVisible();
+	});
+
+	test("sends results_exported for the ticked rows, once", async () => {
+		// Arrange
+		const track = startUserpilot();
+		await open();
+		await tick("Z1 gas");
+		await tick("Z3 solar");
+
+		// Act
+		await userEvent.click(
+			bar().getByRole("button", { name: "Export selected" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		expect(track.mock.calls).toEqual([
+			["results_exported", { what: "grid_selection", table: "generator" }],
+		]);
 	});
 
 	test("puts its toast above the selection bar", async () => {

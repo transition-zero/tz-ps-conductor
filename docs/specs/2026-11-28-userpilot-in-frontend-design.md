@@ -39,11 +39,15 @@ Every value is a number, a lower-case token or a value from a closed list. No na
 | `draft_discarded` | — | |
 | `run_started` | `framework`, `saved_first`: `yes` \| `no` | once per run |
 | `run_cancelled` | — | |
-| `run_ended` | `outcome`, `reason?` | once per run id |
-| `results_exported` | `what`: `grid` \| `grid_selection` \| `constraints` \| `series`, `table?` | any of the five exports (Decision 9) |
+| `run_ended` | `outcome`, `reason?` | once per run id; also sent, after `run_started`, for a run the submit answers already finished (such as `failed` with `no_solver_found`) |
+| `results_exported` | `what`: `grid` \| `grid_selection` \| `constraints` \| `constraint_results` \| `series`, `table?` (the component type lower-cased, or `type.attribute` for `series`; on `grid`, `grid_selection` and `series` only) | any of the six exports (Decision 9) |
 | `run_log_downloaded` | — | |
 | `versions_compared` | — | the compare query succeeds |
 | `version_restored` | — | |
+
+`component_types` is the distinct types changed, series included; on a sheet import it is the distinct types of the series changed, and the other counts are 0.
+
+`series_changed` is the server's changed list on the series route and the sheet import, and the series sent on the multipart batch route, which returns no changed list.
 
 ## Why this is not trivial
 
@@ -66,7 +70,7 @@ Every value is a number, a lower-case token or a value from a closed list. No na
   - project create: `projects/new-project-dialog.tsx:78`, `networks/use-network-destination.ts:110`;
   - copy: `networks/copy-network-panel.tsx:95`, `networks/make-copy-dialog.tsx:147`;
   - network delete: `networks/delete-networks-bar.tsx:86-91`, `networks/network-menu.tsx:64`, `shell/network-menu.tsx:136`;
-  - export: `components/components-page.tsx:879`, `:1343`; `constraints/custom-constraints.tsx:1407`; `series/series-panel.tsx:696`; `series/series-page-download.tsx:49`.
+  - export: `components/components-page.tsx:879`, `:1343`; `constraints/custom-constraints.tsx:1407` and its Export cells (`exportCells`); `series/series-panel.tsx:696`; `series/series-page-download.tsx:49`.
 - **The consent text describes the old events.** The notice says Userpilot receives "which kind of page you are on, and what you do in its tips and surveys" (`desktop/src/main.ts:303`). It does not mention the app's own actions, which the old frontend already sent.
 - **No `window.desktop` type exists in the frontend.** The only use is `"desktop" in window` (`features/shell/feedback-form.tsx:37`).
 

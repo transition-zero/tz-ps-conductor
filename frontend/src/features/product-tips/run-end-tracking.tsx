@@ -1,12 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { FailureReason } from "@tz-ps-conductor/sdk/generated/model/failureReason";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import { useEffect } from "react";
-import type { RunOutcome } from "./events";
+import { runEndProperties } from "./run-outcome";
 import { track } from "./track";
 
 const IN_FLIGHT = new Set(["queued", "running"]);
-const FAILURE_REASONS = new Set<unknown>(Object.values(FailureReason));
 
 const isRun = (value: unknown): value is Run =>
 	typeof value === "object" &&
@@ -50,15 +48,7 @@ export function RunEndTracking() {
 				}
 				ended.add(run.id);
 				if (flying.delete(run.id)) {
-					track("run_ended", {
-						outcome:
-							run.failure_reason === "infeasible"
-								? "infeasible"
-								: (run.status as RunOutcome),
-						...(FAILURE_REASONS.has(run.failure_reason) && {
-							reason: run.failure_reason as FailureReason,
-						}),
-					});
+					track("run_ended", runEndProperties(run));
 				}
 			}
 		};

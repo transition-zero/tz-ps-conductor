@@ -1,18 +1,13 @@
 import { ApiError } from "@tz-ps-conductor/sdk/client";
+import { problemSlug } from "@/features/product-tips/problem-slug";
 import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 
-const PROBLEMS = "/problems/";
-const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
-
 function reasonOf(error: unknown): string {
-	const type = problemOf(error)?.type;
-	const slug =
-		typeof type === "string" && type.startsWith(PROBLEMS)
-			? type.slice(PROBLEMS.length)
-			: "";
-	if (SLUG.test(slug)) return slug;
-	return error instanceof ApiError ? "refused" : "connection-dropped";
+	return (
+		problemSlug(problemOf(error)?.type) ??
+		(error instanceof ApiError ? "refused" : "connection-dropped")
+	);
 }
 
 /** A taken name sends nothing: the user is offered another. */
