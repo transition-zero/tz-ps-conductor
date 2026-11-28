@@ -77,6 +77,7 @@ from tz_ps_models.values import find_unmatched_timestep
 from tz_ps_conductor.component_columns import (
     ColumnsRequest,
     ComponentColumns,
+    build_aggregate_attributes,
     build_component_columns,
     validate_request,
 )
@@ -424,7 +425,7 @@ class Project:
         document = self._warehouse.networks.get_document(
             key, version_id=at, components=ColumnSelection(request.types)
         )
-        aggregates = self._read_column_aggregates(key, request, spellings, at)
+        aggregates = self._read_column_aggregates(key, request, spellings, at, document)
         return build_component_columns(request, spellings, document, aggregates)
 
     def _read_column_aggregates(
@@ -433,10 +434,12 @@ class Project:
         request: ColumnsRequest,
         spellings: ComponentTypeSpellings,
         version_id: VersionId,
+        document: NetworkDocument,
     ) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
-        """Narrowed to the types and the attributes the columns read. The two narrow as
-        separate sets, so the scan still covers each named attribute on each named type, and
-        ``build_component_columns`` drops what no column answers."""
+        """Narrowed to the types and the attributes the columns read, which ``document``
+        answers, so a port family's members narrow it as the named attributes do. The two
+        narrow as separate sets, so the scan still covers each named attribute on each named
+        type, and ``build_component_columns`` drops what no column answers."""
         if not request.aggregates:
             return {}
         read = self._warehouse.networks.read_series_aggregates(
@@ -449,9 +452,7 @@ class Project:
                     spellings.get_declared_type(columns.component_type).url_token
                     for columns in request.types
                 ],
-                sorted(
-                    {attribute for columns in request.types for attribute in columns.attributes}
-                ),
+                build_aggregate_attributes(request, document),
                 (),
             ),
         )

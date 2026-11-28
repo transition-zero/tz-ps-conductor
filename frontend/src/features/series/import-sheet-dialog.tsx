@@ -1,12 +1,18 @@
-import { useStore } from "@tanstack/react-form";
-import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
-import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
-import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
-import type { NetworkSeriesWrite } from "@tz-ps-conductor/sdk/generated/model/networkSeriesWrite";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useForm, useStore } from "@tanstack/react-form";
+import { useQueryClient } from "@tanstack/react-query";
+import type {
+	ExtendedFloat,
+	FieldDescription,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
-	memo,
-	type RefObject,
+	getGetNetworkQueryKey,
+	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
+	updateNetworkSeries,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -14,37 +20,57 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { toast } from "sonner";
-import { singular, typeLabel } from "#/features/components/type-label";
-import { useAppForm } from "#/features/forms/app-form";
-import { FieldControl } from "#/features/forms/field-message";
-import { LineChart } from "#/lib/chart/line-chart";
-import { formatCount, plural } from "#/lib/format-number";
-import { Alert, AlertDescription } from "#/ui/components/alert";
-import { Button } from "#/ui/components/button";
 import {
+	componentSeriesQueryOptions,
+	type TypeSeries,
+} from "@/features/components/utils";
+import { seriesPart } from "@/features/drafts/record";
+import {
+	axisFingerprint,
+	type SeriesAddress,
+	type SeriesDraft,
+} from "@/features/drafts/series-draft";
+import {
+	draftKey,
+	dropPendingEdit,
+	readDraftRecord,
+	updateSeriesAt,
+} from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { useVersionNumber } from "@/features/drafts/use-version-number";
+import { singular } from "@/features/drafts/utils";
+import { RefusalNotice } from "@/features/networks/refusal-notice";
+import {
+	type DialogRefusal,
+	refusalOf,
+	typeNoun,
+	typeNounOne,
+} from "@/features/networks/utils";
+import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
+import type { CsvRead, CsvTable } from "@/lib/csv";
+import { own } from "@/lib/own";
+import { invalidatePath } from "@/lib/query-client";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import {
+	Dialog,
+	DialogContent,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-} from "#/ui/components/dialog";
-import { Field, FieldLabel } from "#/ui/components/field";
-import { FileDropZone } from "#/ui/components/file-drop-zone";
+} from "@/ui/dialog";
 import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "#/ui/components/select";
-import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
-import { type CsvRead, readSeriesHeader } from "./csv";
+	CircleAlertIcon,
+	FileIcon,
+	FileUpIcon,
+	TriangleAlertIcon,
+} from "@/ui/icons";
+import { toast } from "@/ui/toast";
+import { MAX_BYTES } from "./constants";
 import {
 	type Between,
 	blankColumns,
 	type Finer,
-	type Fit,
-	type FittedColumn,
-	fileSpan,
 	fitSummary,
 	fitTable,
 	readAxis,
@@ -54,57 +80,59 @@ import {
 	type YearMatch,
 } from "./fit";
 import { FitSection } from "./fit-section";
-import { IMPORT_CAP, listed, matchByName, NOT_IMPORTED } from "./import-sheet";
-import { fileProblem } from "./load-series-dialog";
-import { SaveProblems, SeriesWriteDialog, useSeriesPatch } from "./series-save";
-import { trackSeriesWritten } from "./track-series";
+import {
+	editedCells,
+	editsOf,
+	holdsEdits,
+	IMPORT_CAP,
+	importedToast,
+	listed,
+	matchByName,
+	movesAny,
+	NOT_IMPORTED,
+	splitHeading,
+	versionText,
+	withoutSeries,
+} from "./import-sheet";
+import {
+	ImportSheetColumns,
+	ImportSheetColumnsTime,
+	type ImportSheetRow,
+} from "./import-sheet-columns";
+import { ImportSheetGuard } from "./import-sheet-guard";
+import { pastedFile } from "./pasted-file";
+import { useFileOverWindow } from "./use-file-over-window";
+import { usePastedText } from "./use-pasted-text";
 
-const NO_NAMES: readonly string[] = [];
-
-interface ImportSheetDialogProps {
-	network: Network;
+export interface ImportSheetDialogProps {
+	project: string;
+	network: string;
 	type: string;
 	componentType: string;
 	field: FieldDescription;
-	components: readonly ComponentBody[];
-	// Components the draft creates: a column naming one is not imported, since it
-	// holds nothing saved to write to.
-	unsaved?: readonly string[];
-	// Each component holding a series, with its length, from the series index.
-	held: Readonly<Record<string, number>>;
-	// The version the index was read at, which the write must still find current.
+	// The saved components, by the names the version holds.
+	components: readonly string[];
+	// Components the draft creates: a column naming one is not imported, as nothing
+	// saved holds it to write to.
+	created: readonly string[];
+	// By attribute, each component holding a series at `version`, with its length.
+	heldBy: TypeSeries;
+	// The draft's series part, where it holds on `version`'s axis.
+	part: SeriesDraft | undefined;
+	// Whether the components, the series index and the axis are all read at `version`.
+	ready: boolean;
+	// The network's current version, as the page knows it; undefined until read.
+	current: string | undefined;
+	// The version the components were read at, which the write must still find current.
 	version: string;
-	// A paste read as the file, as a drop is.
-	pasted?: File;
+	timesteps: readonly string[];
+	// A file already in hand, from a drop or a paste on the page.
+	file?: File;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
 
-export function ImportSheetDialog({
-	open,
-	onOpenChange,
-	...props
-}: ImportSheetDialogProps) {
-	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
-	const drop = useFileDrop((dropped) => receive.current?.(dropped));
-	return (
-		<SeriesWriteDialog
-			open={open}
-			onOpenChange={(next) => {
-				if (!next) {
-					drop.reset();
-				}
-				onOpenChange(next);
-			}}
-			className="sm:max-w-4xl"
-			contentProps={drop.targetProps}
-		>
-			{(body) => (
-				<ImportSheet {...props} {...body} over={drop.over} receive={receive} />
-			)}
-		</SeriesWriteDialog>
-	);
-}
+const NO_HELD: Readonly<Record<string, number>> = {};
 
 interface SheetValues {
 	file: File | undefined;
@@ -117,111 +145,156 @@ interface SheetValues {
 	finer: Finer;
 }
 
-type Row =
-	| { kind: "skipped"; unmatched: boolean; blank: boolean; unsaved?: string }
-	| { kind: "refused"; problem: string }
-	| {
-			kind: "ready";
-			replaces: boolean;
-			column: FittedColumn;
-			warning: string | undefined;
-	  };
+const defaultValues: SheetValues = {
+	file: undefined,
+	table: undefined,
+	time: 0,
+	targets: {},
+	years: "calendar",
+	between: "line",
+	finer: "mean",
+};
+
+function sameSheet(a: SheetValues, b: SheetValues) {
+	const columns = Object.keys(a.targets).map(Number);
+	return (
+		a.file === b.file &&
+		a.table === b.table &&
+		a.time === b.time &&
+		a.years === b.years &&
+		a.between === b.between &&
+		a.finer === b.finer &&
+		columns.length === Object.keys(b.targets).length &&
+		columns.every((column) => a.targets[column] === b.targets[column])
+	);
+}
+
+interface Plan {
+	// The version the mapping and the fit were reviewed on.
+	base: string;
+	type: string;
+	attribute: string;
+	patch: Record<string, ExtendedFloat[]>;
+	title: string;
+	description: string;
+	replaced: readonly SeriesAddress[];
+	// Every series the import writes, with the draft's edits to each as the plan saw them.
+	targets: readonly SeriesAddress[];
+	confirmed: readonly string[];
+	// The draft's cells over the replaced series, as the guard shows them.
+	cells: number;
+}
+
+export function ImportSheetDialog({
+	open,
+	onOpenChange,
+	...props
+}: ImportSheetDialogProps) {
+	const [busy, setBusy] = useState(false);
+	// The attribute the dialog opened on: the page may move to another while it is open.
+	const [pinned, setPinned] = useState<FieldDescription>();
+	if (open && pinned === undefined) setPinned(props.field);
+	if (!open && pinned !== undefined) setPinned(undefined);
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next || !busy) onOpenChange(next);
+			}}
+		>
+			<DialogContent className="sm:max-w-195" showCloseButton={!busy}>
+				{open && (
+					<ImportSheet
+						{...props}
+						field={pinned ?? props.field}
+						onBusyChange={setBusy}
+						onDone={() => onOpenChange(false)}
+					/>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
 
 function ImportSheet({
+	project,
 	network,
 	type,
 	componentType,
 	field: { name: attribute, unit },
 	components,
-	unsaved = NO_NAMES,
-	held,
+	created,
+	heldBy,
+	part,
+	ready: settled,
+	current,
 	version,
-	pasted,
-	over,
-	receive,
-	onSubmittingChange,
+	timesteps,
+	file: initial,
+	onBusyChange,
 	onDone,
 }: Omit<ImportSheetDialogProps, "open" | "onOpenChange"> & {
-	over: boolean;
-	receive: RefObject<((drop: FileDrop) => void) | undefined>;
-	onSubmittingChange: (submitting: boolean) => void;
+	onBusyChange: (busy: boolean) => void;
 	onDone: () => void;
 }) {
-	const noun = useMemo(
-		() => ({ one: singular(componentType), many: typeLabel(type) }),
-		[componentType, type],
+	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
+	const held = useMemo(
+		() => own(heldBy, attribute) ?? NO_HELD,
+		[heldBy, attribute],
 	);
-	const names = useMemo(() => components.map(({ name }) => name), [components]);
-	const axis = useMemo(
-		() => readAxis(network.timesteps ?? []),
-		[network.timesteps],
-	);
-	const { begin, save, reload, stale, problems, refusal } = useSeriesPatch(
-		network,
-		version,
-	);
-	const readyRef = useRef<
-		{ patch: Record<string, ExtendedFloat[]>; description: string } | undefined
-	>(undefined);
+	const input = useRef<HTMLInputElement>(null);
+	const scope = useRef<HTMLDivElement>(null);
+	const over = useFileOverWindow();
+	const axis = useMemo(() => readAxis(timesteps), [timesteps]);
+	const number = useVersionNumber(project, network, version);
+	const one = typeNounOne(type) ?? singular(componentType);
+	const many = typeNoun(type);
+	const [sending, setSending] = useState(false);
+	const [refusal, setRefusal] = useState<DialogRefusal>();
+	const [guarding, setGuarding] = useState(false);
+	// The plan the guard asked about, with the edits it showed.
+	const [guarded, setGuarded] = useState<Plan>();
+	const [discardRefused, setDiscardRefused] = useState<string>();
+	// Why the last Import ended without writing, where nothing else says so.
+	const [notice, setNotice] = useState<string>();
+	// A file arriving while the import is under way or awaits an answer would change
+	// what Import was asked to write.
+	const blocked = useRef(false);
+	// The version the mapping and the fit were reviewed on.
+	const reviewed = useRef(version);
+	const sendingNow = useRef(false);
 
-	const defaultValues: SheetValues = {
-		file: undefined,
-		table: undefined,
-		time: 0,
-		targets: {},
-		years: "calendar",
-		between: "line",
-		finer: "mean",
+	const form = useForm({ defaultValues });
+
+	const fileProblem = (file: File | undefined) => {
+		if (file === undefined) return undefined;
+		if (!file.name.toLowerCase().endsWith(".csv"))
+			return t`Choose a .csv file.`;
+		return file.size > MAX_BYTES
+			? t`The file is over 50 MB, the most an import takes.`
+			: undefined;
 	};
-	const form = useAppForm({
-		defaultValues,
-		onSubmit: async () => {
-			const ready = readyRef.current;
-			if (ready === undefined) {
-				return;
-			}
-			const written = Object.keys(ready.patch).length;
-			begin();
-			onSubmittingChange(true);
-			try {
-				const { outcome, written: answer } = await save(
-					{ [type]: { [attribute]: ready.patch } },
-					{
-						title: `Import ${attribute} for ${plural(written, noun.one, noun.many)}`,
-						description: ready.description,
-					},
-				);
-				if (outcome === "saved") {
-					trackSeriesWritten("series_uploaded", [type]);
-				}
-				if (answer !== undefined) {
-					toastImported(attribute, answer, held);
-				}
-				if (outcome !== "refused") {
-					onDone();
-				}
-			} finally {
-				onSubmittingChange(false);
-			}
-		},
-	});
 
 	const matchColumns = useCallback(
-		(table: CsvRead, time: number): Record<number, string> => {
-			if (!("rows" in table)) {
-				return {};
-			}
-			const headers = tableHeaders(table);
-			const blank = blankColumns(table);
+		(table: CsvTable, time: number): Record<number, string> => {
+			const headers = tableHeaders(table, axis);
+			const blank = blankColumns(table, axis);
 			const indexes = Array.from(
 				{ length: table.columns },
 				(_, index) => index,
 			).filter((index) => index !== time);
+			// A heading that exactly names a component the draft creates is left out
+			// before any saved name is tried loosely against it.
+			const creates = new Set(created);
 			const found = matchByName(
-				indexes.map((index) =>
-					headers?.[index] ? readSeriesHeader(headers[index]).name : undefined,
-				),
-				names,
+				indexes.map((index) => {
+					const name = headers?.[index]
+						? splitHeading(headers[index]).name
+						: undefined;
+					return name === undefined || creates.has(name) ? undefined : name;
+				}),
+				components,
 			);
 			return Object.fromEntries(
 				indexes.map((index, at) => [
@@ -230,64 +303,96 @@ function ImportSheet({
 				]),
 			);
 		},
-		[names],
+		[axis, components, created],
+	);
+
+	// Stable, so a column row redraws only when its own props change.
+	const setTarget = useCallback(
+		(column: number, target: string) =>
+			form.setFieldValue("targets", (current) => ({
+				...current,
+				[column]: target,
+			})),
+		[form],
 	);
 
 	const load = (file: File | undefined) => {
-		if (file === undefined || form.state.isSubmitting) {
-			return;
-		}
-		form.setFieldValue("file", file);
+		if (file === undefined || blocked.current) return;
+		// Only a refresh to the current version clears a stale refusal.
+		setRefusal((shown) => (shown?.stale ? shown : undefined));
+		setNotice(undefined);
 		form.setFieldValue("table", undefined);
-		if (fileProblem(file) !== undefined) {
-			return;
-		}
+		form.setFieldValue("file", file);
+		if (fileProblem(file) !== undefined) return;
 		void file.text().then(
 			(text) => {
-				if (form.getFieldValue("file") !== file) {
-					return;
-				}
-				const table = readSeriesTable(text);
-				const time = "rows" in table ? timeColumnOf(table) : 0;
+				if (form.getFieldValue("file") !== file) return;
+				// Read against the axis and components of the version shown when it lands.
+				const { axis: now, matchColumns: match } = parsing.current;
+				const table = readSeriesTable(text, now);
+				const time = "rows" in table ? timeColumnOf(table, now) : 0;
 				form.setFieldValue("time", time);
-				form.setFieldValue("targets", matchColumns(table, time));
+				form.setFieldValue(
+					"targets",
+					"rows" in table ? match(table, time) : {},
+				);
 				form.setFieldValue("table", table);
 			},
 			() => {
-				if (form.getFieldValue("file") === file) {
+				if (form.getFieldValue("file") === file)
 					form.setFieldValue("table", {
-						problem: "The file could not be read.",
+						problem: t`The file could not be read.`,
 					});
-				}
 			},
 		);
 	};
-	receive.current = (dropped) => load(dropped.files[0]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a pasted file is read once, when it arrives.
+	const parsing = useRef({ axis, matchColumns });
+	useLayoutEffect(() => {
+		parsing.current = { axis, matchColumns };
+	});
+	const latestLoad = useRef(load);
 	useEffect(() => {
-		if (pasted !== undefined) {
-			load(pasted);
-		}
-	}, [pasted]);
+		latestLoad.current = load;
+	});
+	const started = useRef<File>(undefined);
+	useEffect(() => {
+		if (initial === undefined || started.current === initial) return;
+		started.current = initial;
+		latestLoad.current(initial);
+	}, [initial]);
 
-	const { file, table, time, targets, years, between, finer } = useStore(
-		form.store,
-		(state) => state.values,
-	);
+	const [dropRefused, setDropRefused] = useState(false);
+	useWindowDropHandler({
+		label: undefined,
+		accept: [".csv"],
+		modal: true,
+		onDrop: (drop) => {
+			const [only] = drop.files;
+			const several =
+				drop.files.length !== 1 ||
+				drop.entries.some((entry) => entry.isDirectory);
+			setDropRefused(several);
+			if (!several) latestLoad.current(only);
+		},
+	});
+	usePastedText(scope, (text) => latestLoad.current(pastedFile(text)));
+
+	const sheet = useStore(form.store, (state) => state.values);
+	const { file, table, time, targets, years, between, finer } = sheet;
 	const parsed = table !== undefined && "rows" in table ? table : undefined;
 	const headers = useMemo(
-		() => (parsed === undefined ? undefined : tableHeaders(parsed)),
-		[parsed],
+		() => (parsed === undefined ? undefined : tableHeaders(parsed, axis)),
+		[parsed, axis],
 	);
 	const columnNames = useMemo(
 		() =>
 			parsed === undefined
 				? []
-				: Array.from(
-						{ length: parsed.columns },
-						(_, index) => headers?.[index] || `Column ${index + 1}`,
-					),
-		[parsed, headers],
+				: Array.from({ length: parsed.columns }, (_, index) => {
+						const shown = i18n.number(index + 1);
+						return headers?.[index] || t`Column ${shown}`;
+					}),
+		[parsed, headers, i18n, t],
 	);
 	const columns = useMemo(
 		() => columnNames.flatMap((_, index) => (index === time ? [] : [index])),
@@ -298,12 +403,12 @@ function ImportSheet({
 		[parsed, time, matchColumns],
 	);
 	const blank = useMemo(
-		() => (parsed === undefined ? new Set<number>() : blankColumns(parsed)),
-		[parsed],
+		() =>
+			parsed === undefined ? new Set<number>() : blankColumns(parsed, axis),
+		[parsed, axis],
 	);
-
 	const mappedKey = columns
-		.filter((index) => targets[index] !== NOT_IMPORTED)
+		.filter((index) => (targets[index] ?? NOT_IMPORTED) !== NOT_IMPORTED)
 		.join(",");
 	const mapped = useMemo(
 		() => (mappedKey === "" ? [] : mappedKey.split(",").map(Number)),
@@ -323,52 +428,64 @@ function ImportSheet({
 		[parsed, time, mapped, axis, years, between, finer, overCap],
 	);
 	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
+	// By file column: the fit's columns are in the order of `mapped`.
+	const fittedAt = useMemo(
+		() =>
+			new Map(
+				fitted === undefined
+					? []
+					: mapped.map((index, at) => [index, fitted.columns[at]]),
+			),
+		[fitted, mapped],
+	);
 
 	const rows = useMemo(() => {
-		const result = new Map<number, Row>();
+		const result = new Map<number, ImportSheetRow>();
 		const taken = new Map<string, number>();
 		for (const index of columns) {
-			const target = targets[index];
-			if (target === undefined || target === NOT_IMPORTED) {
+			const target = targets[index] ?? NOT_IMPORTED;
+			if (target === NOT_IMPORTED) {
 				const header = headers?.[index];
 				result.set(index, {
 					kind: "skipped",
 					unmatched: auto[index] === NOT_IMPORTED,
 					blank: blank.has(index),
-					unsaved:
+					created:
 						auto[index] === NOT_IMPORTED && header
-							? matchByName([readSeriesHeader(header).name], unsaved)[0]
+							? matchByName([splitHeading(header).name], created)[0]
 							: undefined,
 				});
 				continue;
 			}
 			const earlier = taken.get(target);
 			if (earlier !== undefined) {
+				const first = columnNames[earlier] ?? "";
 				result.set(index, {
 					kind: "refused",
-					problem: `${columnNames[earlier]} goes to ${target} too. Each ${noun.one} takes one column.`,
+					problem: t`${first} goes to ${target} too. Each ${one} takes one column.`,
 				});
 				continue;
 			}
 			taken.set(target, index);
-			const read = fitted?.columns[mapped.indexOf(index)];
-			if (read === undefined) {
-				continue;
-			}
+			const read = fittedAt.get(index);
+			if (read === undefined) continue;
 			if ("problem" in read) {
 				result.set(index, { kind: "refused", problem: read.problem });
 				continue;
 			}
 			const header = headers?.[index]
-				? readSeriesHeader(headers[index])
+				? splitHeading(headers[index])
 				: undefined;
+			const headed = header?.unit;
 			result.set(index, {
 				kind: "ready",
-				replaces: held[target] !== undefined,
+				replaces: Object.hasOwn(held, target),
 				column: read,
 				warning:
-					header?.unit !== undefined && header.unit !== unit
-						? `Headed ${header.unit}; ${attribute} is ${unit === null ? "unitless" : `in ${unit}`}.`
+					headed !== undefined && headed !== unit
+						? unit === null
+							? t`Headed ${headed}; ${attribute} is unitless.`
+							: t`Headed ${headed}; ${attribute} is in ${unit}.`
 						: undefined,
 			});
 		}
@@ -379,21 +496,21 @@ function ImportSheet({
 		auto,
 		blank,
 		columnNames,
-		noun.one,
-		fitted,
-		mapped,
+		one,
+		fittedAt,
 		headers,
-		unsaved,
+		created,
 		held,
 		unit,
 		attribute,
+		t,
 	]);
 
-	const ready = [...rows.values()].flatMap((row) =>
-		row.kind === "ready" ? [row] : [],
+	const ready = [...rows.entries()].flatMap(([index, row]) =>
+		row.kind === "ready" ? [{ index, row }] : [],
 	);
 	const refused = [...rows.values()].some(({ kind }) => kind === "refused");
-	const replaced = ready.filter(({ replaces }) => replaces).length;
+	const replaced = ready.filter(({ row }) => row.replaces).length;
 	const added = ready.length - replaced;
 	const skipped = columns.length - mapped.length;
 	const matched = new Set(
@@ -407,36 +524,27 @@ function ImportSheet({
 	const emptied = new Set(
 		matchByName(
 			[...blank].map((index) =>
-				headers?.[index] ? readSeriesHeader(headers[index]).name : undefined,
+				headers?.[index] ? splitHeading(headers[index]).name : undefined,
 			),
-			names,
+			components,
 		),
 	);
-	const unreached = names.filter(
+	const unreached = components.filter(
 		(name) => !reached.has(name) && !emptied.has(name),
 	);
 
-	const patch = useMemo(() => {
-		const written: Record<string, ExtendedFloat[]> = {};
-		for (const index of columns) {
-			const row = rows.get(index);
-			const target = targets[index];
-			if (row?.kind === "ready" && target !== undefined) {
-				written[target] = row.column.values;
-			}
-		}
-		return written;
-	}, [columns, rows, targets]);
+	const writes = ready.map(({ index }) => targets[index] ?? NOT_IMPORTED);
+	const edited = writes.filter((component) =>
+		holdsEdits(part, { type, attribute, component }),
+	);
 
 	const fileText =
-		file === undefined
-			? undefined
-			: (fileProblem(file, "an import") ??
-				(table !== undefined && "problem" in table
-					? table.problem
-					: parsed !== undefined && parsed.columns < 2
-						? "The file needs a time column and a value column."
-						: undefined));
+		fileProblem(file) ??
+		(table !== undefined && "problem" in table
+			? table.problem
+			: parsed !== undefined && parsed.columns < 2
+				? t`The file needs a time column and a value column.`
+				: undefined);
 	const timeText =
 		fit !== undefined && "problem" in fit ? fit.problem : undefined;
 	const canWrite =
@@ -444,143 +552,548 @@ function ImportSheet({
 		timeText === undefined &&
 		!refused &&
 		ready.length > 0;
-	const plan = useMemo(
-		() =>
-			canWrite && file !== undefined
-				? { patch, description: versionText(file, fitted) }
-				: undefined,
-		[canWrite, file, patch, fitted],
-	);
+
+	const plan = (): Plan | undefined => {
+		if (!canWrite || file === undefined) return undefined;
+		// Built whole: an assignment to a component named `__proto__` sets the prototype.
+		const patch: Record<string, ExtendedFloat[]> = Object.fromEntries(
+			ready.flatMap(({ index, row }) => {
+				const target = targets[index];
+				return target === undefined ? [] : [[target, row.column.values]];
+			}),
+		);
+		const count = Object.keys(patch).length;
+		const replaced = edited.map((component) => ({
+			type,
+			attribute,
+			component,
+		}));
+		const targetsOf = Object.keys(patch).map((component) => ({
+			type,
+			attribute,
+			component,
+		}));
+		return {
+			base: reviewed.current,
+			type,
+			attribute,
+			patch,
+			title: plural(count, {
+				one: `Import ${attribute} for # ${one}`,
+				other: `Import ${attribute} for # ${many}`,
+			}),
+			description: versionText(file, fitted),
+			replaced,
+			targets: targetsOf,
+			confirmed: targetsOf.map((at) => editsOf(part, at)),
+			cells: replaced.reduce((sum, at) => sum + editedCells(part, at), 0),
+		};
+	};
+
+	// `discarded`: the guard's Discard took the draft's edits out before this send.
+	const send = async (sent: Plan, at: string, discarded = false) => {
+		setSending(true);
+		setRefusal(undefined);
+		setNotice(undefined);
+		// The columns already matched again on a newer version answer a stale refusal of
+		// `at`; refused, they would stay blocked though nothing moved since.
+		const refuseStale = () => {
+			const answered = reviewed.current !== at;
+			if (!answered) setRefusal({ stale: true });
+			if (discarded) setNotice(discardedMoved);
+			else if (answered) setNotice(moved);
+		};
+		try {
+			const written = await updateNetworkSeries(
+				project,
+				network,
+				{ [sent.type]: { [sent.attribute]: sent.patch } },
+				{ title: sent.title, description: sent.description },
+				{ headers: { "If-Match": `"${at}"` } },
+			);
+			// A write that changes nothing skips the If-Match check, so it can answer a
+			// newer version, which the mapping was not reviewed on.
+			if (!written.created && written.version_id !== at) {
+				refuseStale();
+				void invalidatePath(
+					queryClient,
+					getGetNetworkQueryKey(project, network)[0],
+				);
+				return;
+			}
+			// New or replaced as the version written over held them.
+			const heldAt =
+				at === version
+					? held
+					: await queryClient
+							.fetchQuery(componentSeriesQueryOptions(project, network, at))
+							.then(
+								(index) => index.series[sent.type]?.[sent.attribute] ?? {},
+								() => held,
+							);
+			toast.add(importedToast(sent.attribute, written, heldAt));
+			void invalidatePath(
+				queryClient,
+				getGetNetworkQueryKey(project, network)[0],
+			);
+			void invalidatePath(queryClient, getListAllNetworksQueryKey()[0]);
+			void queryClient.invalidateQueries({
+				queryKey: getListNetworksQueryKey(project),
+			});
+			onDone();
+		} catch (error) {
+			const refused = refusalOf(error, t`Could not import the series.`);
+			if (refused.stale) refuseStale();
+			else {
+				setRefusal(refused);
+				if (discarded)
+					setNotice(
+						t`The edits were discarded, but the import was not written.`,
+					);
+			}
+		} finally {
+			setSending(false);
+		}
+	};
+
+	const importSheet = () => {
+		if (retry !== undefined && lagging) {
+			if (!unchanged || blocked.current || refusal?.stale) return;
+			const { plan: sent } = retry;
+			// `part` is of the version the page shows, not of the one the save wrote.
+			const now = seriesPart(readDraftRecord(project, network));
+			if (
+				now?.baseVersion === sent.base &&
+				sent.targets.some((at) => holdsEdits(now, at))
+			)
+				setAsking({ base: sent.base, sheet });
+			else void send(sent, sent.base);
+			return;
+		}
+		const sent = plan();
+		if (sent === undefined || blocked.current || refusal?.stale) return;
+		setNotice(undefined);
+		if (sent.replaced.length > 0) {
+			setDiscardRefused(undefined);
+			asked.current += 1;
+			setGuarded(sent);
+			setGuarding(true);
+			return;
+		}
+		void send(sent, sent.base);
+	};
+
+	const moved = t`The network moved to another version. Check the columns, then import again.`;
+	const changedEdits = t`Another tab changed these edits, so they were not discarded. Check them and try again.`;
+	const latestPlan = useRef(plan);
 	useLayoutEffect(() => {
-		readyRef.current = plan;
-	}, [plan]);
-
-	const setTarget = useCallback(
-		(index: number, target: string) =>
-			form.setFieldValue("targets", (current) => ({
-				...current,
-				[index]: target,
-			})),
-		[form],
+		latestPlan.current = plan;
+	});
+	// Whether the page's version, and the network's as far as the page knows it, are
+	// still the one the mapping was reviewed on.
+	const live = useRef({ version, current });
+	useLayoutEffect(() => {
+		live.current = { version, current };
+	});
+	const agrees = (base = reviewed.current) =>
+		live.current.version === base &&
+		(live.current.current === undefined || live.current.current === base);
+	const discardedMoved = t`The edits were discarded, but the network moved to another version. Check the columns, then import again.`;
+	// After a refusal, the guard asks again about the draft as it now stands; with nothing
+	// left to replace, it closes and says why nothing was written.
+	const askAgain = () => {
+		const next = latestPlan.current();
+		if (next === undefined) {
+			closeGuard();
+			setNotice(changedEdits);
+			return;
+		}
+		if (next.replaced.length > 0) {
+			setGuarded(next);
+			return;
+		}
+		// The draft may still be settling: Import asks again with what it then holds.
+		closeGuard();
+		setNotice(changedEdits);
+	};
+	// Only the guard that asked sends: a Discard the draft settles after the guard closed,
+	// or after another was asked, writes nothing.
+	const asked = useRef(0);
+	const closeGuard = () => {
+		asked.current += 1;
+		setGuarding(false);
+	};
+	useEffect(
+		() => () => {
+			asked.current += 1;
+		},
+		[],
 	);
+	const discardEdits = () => {
+		const sent = guarded;
+		if (sent === undefined) return;
+		// A draft another tab saved or cleared leaves nothing the guard showed.
+		if (part === undefined) {
+			askAgain();
+			return;
+		}
+		if (!agrees(sent.base)) {
+			closeGuard();
+			setNotice(moved);
+			return;
+		}
+		// Edits that changed since the guard asked are shown again, not discarded unseen.
+		if (
+			sent.targets.some(
+				(at, index) => editsOf(part, at) !== sent.confirmed[index],
+			)
+		) {
+			setDiscardRefused(changedEdits);
+			askAgain();
+			return;
+		}
+		asked.current += 1;
+		const ticket = asked.current;
+		setSending(true);
+		let operation: number | undefined;
+		operation = updateSeriesAt(
+			project,
+			network,
+			part.baseVersion,
+			// Only the replaced series: a target the draft deletes would refuse the write.
+			sent.replaced,
+			(series, ats) => withoutSeries(series, ats),
+			(outcome, reason) => {
+				if (outcome !== "stored") {
+					// A refused write stays queued for the next one; this one must not land.
+					dropPendingEdit(project, network, operation);
+					if (ticket !== asked.current) return;
+					setSending(false);
+					setDiscardRefused(
+						reason === "version"
+							? t`The draft moved to another version, so the change was not made.`
+							: reason === "axis"
+								? t`The draft's timesteps changed, so the change was not made.`
+								: reason === "gone"
+									? t`A component the change wrote to has gone from the draft, so it was not made.`
+									: reason === "series"
+										? changedEdits
+										: t`The edits were not discarded. Try again once the draft is up to date.`,
+					);
+					if (reason === "series") askAgain();
+					return;
+				}
+				if (ticket !== asked.current) return;
+				setGuarding(false);
+				if (!agrees(sent.base)) {
+					setSending(false);
+					setNotice(discardedMoved);
+					return;
+				}
+				void send(sent, sent.base, true);
+			},
+			{
+				axis: axisFingerprint(timesteps),
+				reports: true,
+				// Discards only the edits the guard showed, and refuses if any target changed.
+				refuse: (series) =>
+					sent.targets.some(
+						(at, index) => editsOf(series, at) !== sent.confirmed[index],
+					),
+			},
+		);
+	};
 
+	// Save draft… opens the one Save version, which may take several tries; the import
+	// follows on the version a save wrote, or on the current one where the save found
+	// nothing to write. Closing it unsaved imports nothing.
+	const key = draftKey(project, network);
+	const [awaiting, setAwaiting] = useState<{ before: unknown; plan: Plan }>();
+	// The import a save was followed by, on the version it wrote, while the page may
+	// still show the version the save was made from (`from`): only that plan, unchanged,
+	// can be sent before the page reads the saved one.
+	const [retry, setRetry] = useState<{
+		plan: Plan;
+		from: string;
+		sheet: SheetValues;
+	}>();
+	const lagging = retry !== undefined && version !== retry.plan.base;
+	const unchanged = retry !== undefined && sameSheet(sheet, retry.sheet);
+	// A retry over edits the draft holds on the saved version, asked again through the
+	// guard once the page reads that version.
+	const [asking, setAsking] = useState<{ base: string; sheet: SheetValues }>();
+	const latestImport = useRef(importSheet);
+	useLayoutEffect(() => {
+		latestImport.current = importSheet;
+	});
+	useEffect(() => {
+		if (asking === undefined || retry !== undefined || !settled) return;
+		setAsking(undefined);
+		if (version === asking.base && sameSheet(form.state.values, asking.sheet))
+			latestImport.current();
+	}, [asking, retry, settled, version, form]);
+	const wrote = useSaveVersion((state) => state.wrote[key]);
+	const saveOpen = useSaveVersion((state) => state.network !== null);
+	const latest = useRef(send);
+	useEffect(() => {
+		latest.current = send;
+	});
+	useEffect(() => {
+		if (awaiting === undefined) return;
+		if (wrote !== awaiting.before) {
+			const at = wrote?.version ?? wrote?.kept;
+			// A failed save may be tried again while Save version stays open.
+			if (at === undefined || at === null) {
+				setAwaiting({ ...awaiting, before: wrote });
+				return;
+			}
+			setAwaiting(undefined);
+			const { plan: sent } = awaiting;
+			// The values are by position on the version the fit was reviewed on.
+			const savedOn = wrote?.sent?.baseVersion ?? wrote?.kept;
+			if (savedOn !== sent.base) {
+				setNotice(moved);
+				return;
+			}
+			if (movesAny(wrote?.sent, sent.type, Object.keys(sent.patch))) {
+				setNotice(
+					t`The save renamed or removed components this import writes to. Check the columns, then import again.`,
+				);
+				return;
+			}
+			// Reviewed on the version the save wrote, so the page reading it again keeps
+			// the import's own outcome.
+			reviewed.current = at;
+			const paired = { ...sent, base: at };
+			setRetry({ plan: paired, from: sent.base, sheet: form.state.values });
+			void latest.current(paired, at);
+			return;
+		}
+		if (saveOpen) return;
+		setAwaiting(undefined);
+		setNotice(t`The draft was not saved, so nothing was imported.`);
+	}, [wrote, saveOpen, awaiting, moved, form, t]);
+	const saveDraft = () => {
+		const sent = guarded;
+		if (sent === undefined) return;
+		if (!agrees(sent.base)) {
+			closeGuard();
+			setNotice(moved);
+			return;
+		}
+		closeGuard();
+		setAwaiting({ before: useSaveVersion.getState().wrote[key], plan: sent });
+		useSaveVersion.getState().open({ project, name: network }, false);
+	};
+
+	const busy = sending || awaiting !== undefined;
+	useLayoutEffect(() => {
+		blocked.current = busy || guarding;
+		sendingNow.current = sending;
+	});
+	useEffect(() => {
+		onBusyChange(busy);
+		return () => onBusyChange(false);
+	}, [busy, onBusyChange]);
+
+	// A guard asked on one version cannot act once another is known.
+	const known =
+		guarding &&
+		!sending &&
+		guarded !== undefined &&
+		(version !== guarded.base ||
+			(current !== undefined && current !== guarded.base));
+	useEffect(() => {
+		if (!known || sendingNow.current) return;
+		asked.current += 1;
+		setGuarding(false);
+	}, [known]);
+
+	const matchAgain = useCallback(() => {
+		setRefusal(undefined);
+		const table = form.getFieldValue("table");
+		if (table !== undefined && "rows" in table)
+			form.setFieldValue(
+				"targets",
+				matchColumns(table, form.getFieldValue("time")),
+			);
+	}, [form, matchColumns]);
+	// The mapping and the fit were reviewed on `version`: on another, they are matched
+	// again, and Import is asked again.
+	useEffect(() => {
+		if (!settled || reviewed.current === version) return;
+		if (retry !== undefined && version === retry.from) return;
+		reviewed.current = version;
+		setRetry(undefined);
+		if (!sendingNow.current) {
+			asked.current += 1;
+			setGuarding(false);
+		}
+		matchAgain();
+	}, [settled, version, retry, matchAgain]);
+	// A sheet changed while the page still showed the version the save was made from was
+	// matched against that version's components and axis.
+	useEffect(() => {
+		if (retry === undefined || !settled || version !== retry.plan.base) return;
+		setRetry(undefined);
+		if (!sameSheet(form.state.values, retry.sheet)) matchAgain();
+	}, [retry, settled, version, form, matchAgain]);
+	const detail =
+		parsed === undefined
+			? undefined
+			: t`${plural(parsed.rows.length - (headers === undefined ? 0 : 1), { one: "# row", other: "# rows" })} · ${plural(parsed.columns, { one: "# column", other: "# columns" })}`;
 	const summary = [
-		added > 0 ? `${plural(added, "new series", "new series")}` : undefined,
-		replaced > 0 ? `${formatCount(replaced)} replaced` : undefined,
-		skipped > 0
-			? plural(skipped, "column not imported", "columns not imported")
+		replaced > 0 ? t`${i18n.number(replaced)} replaced` : undefined,
+		added > 0
+			? plural(added, { one: "# new series", other: "# new series" })
 			: undefined,
-	].filter((part) => part !== undefined);
+		skipped > 0
+			? plural(skipped, {
+					one: "# column not imported",
+					other: "# columns not imported",
+				})
+			: undefined,
+	].filter((each) => each !== undefined);
+	const editedList = listed(edited);
 
 	return (
-		<form
-			noValidate
-			onSubmit={(event) => {
-				event.preventDefault();
-				void form.handleSubmit();
-			}}
-			className="grid min-w-0 gap-4"
-		>
+		<div ref={scope} className="grid min-w-0 gap-4">
 			<DialogHeader>
-				<DialogTitle>Import {attribute}</DialogTitle>
+				<DialogTitle>{t`Import ${attribute}`}</DialogTitle>
 			</DialogHeader>
-			<SaveProblems
-				name={network.name}
-				stale={stale}
-				onReload={() => void reload()}
-				refusal={refusal.form}
-				problems={problems}
+			<input
+				ref={input}
+				type="file"
+				accept=".csv"
+				hidden
+				onChange={(event) => {
+					load(event.target.files?.[0]);
+					event.target.value = "";
+				}}
 			/>
-			<Field data-invalid={fileText !== undefined}>
-				<FieldLabel htmlFor="import-sheet-file">File</FieldLabel>
-				<FieldControl error={fileText} place="top-end">
-					<FileDropZone
-						id="import-sheet-file"
-						accept={[".csv"]}
-						file={file}
-						detail={
-							parsed === undefined
-								? undefined
-								: `${plural(parsed.rows.length - (headers === undefined ? 0 : 1), "row")} · ${plural(parsed.columns, "column")}`
-						}
-						over={over}
-						labels={{
-							prompt: "Drop a .csv file of up to 50 MB here, or",
-							overHint: "Drop anywhere on this dialog.",
-						}}
-						onFiles={(files) => load(files[0])}
-					/>
-				</FieldControl>
-			</Field>
+			<div className="grid gap-1.5">
+				<span className="text-sm font-medium text-foreground-secondary">
+					{t`File`}
+				</span>
+				{file !== undefined && fileText === undefined ? (
+					<div
+						className={cn(
+							"flex items-center gap-3 rounded-lg border bg-card px-3.5 py-3",
+							over && "border-2 border-brand border-dashed bg-brand/7",
+						)}
+					>
+						<FileIcon className="size-5 shrink-0 text-muted-foreground" />
+						<span className="grid min-w-0">
+							<span className="truncate font-medium">{file.name}</span>
+							{detail !== undefined && (
+								<span className="text-xs text-foreground-secondary">
+									{detail}
+								</span>
+							)}
+						</span>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="ms-auto"
+							disabled={busy}
+							onClick={() => input.current?.click()}
+						>
+							{t`Change`}
+						</Button>
+					</div>
+				) : (
+					<div
+						className={cn(
+							"flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-5 py-6 text-center text-foreground-secondary",
+							over
+								? "border-brand bg-brand/7 text-foreground"
+								: "border-border-strong",
+							fileText !== undefined && "border-destructive",
+						)}
+					>
+						<FileUpIcon className="size-6" />
+						{over ? (
+							<span className="font-medium">
+								{t`Drop anywhere on this dialog.`}
+							</span>
+						) : (
+							<>
+								<span>{t`Drop a .csv file of up to 50 MB here, or`}</span>
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => input.current?.click()}
+								>
+									{t`Choose a file`}
+								</Button>
+								<span className="text-xs text-foreground-faint">
+									{t`A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too.`}
+								</span>
+							</>
+						)}
+					</div>
+				)}
+				{dropRefused && (
+					<p role="alert" className="m-0 text-sm text-destructive">
+						{t`Drop one .csv file at a time.`}
+					</p>
+				)}
+				{fileText !== undefined && (
+					<p role="alert" className="m-0 text-sm text-destructive">
+						{fileText}
+					</p>
+				)}
+			</div>
 			{parsed !== undefined && parsed.columns >= 2 && (
 				<>
 					<div className="flex flex-wrap items-end justify-between gap-3">
-						<Field className="w-56" data-invalid={timeText !== undefined}>
-							<FieldLabel htmlFor="import-sheet-time">Time column</FieldLabel>
-							<FieldControl error={timeText}>
-								<Select
-									value={String(time)}
-									onValueChange={(next) => {
-										if (next !== null) {
-											const chosen = Number(next);
-											form.setFieldValue("time", chosen);
-											form.setFieldValue(
-												"targets",
-												matchColumns(parsed, chosen),
-											);
-										}
-									}}
-								>
-									<SelectTrigger id="import-sheet-time" className="w-full">
-										<SelectValue>
-											{(value) => columnNames[Number(value)]}
-										</SelectValue>
-									</SelectTrigger>
-									<SelectContent>
-										{columnNames.map((name, index) => (
-											// biome-ignore lint/suspicious/noArrayIndexKey: headers can repeat; a column is its place
-											<SelectItem key={index} value={String(index)}>
-												{name}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</FieldControl>
-						</Field>
-						<p className="text-muted-foreground text-sm">
-							{formatCount(matched)} of {plural(columns.length, "column")}{" "}
-							matched
-						</p>
+						<ImportSheetColumnsTime
+							value={time}
+							names={columnNames}
+							problem={timeText}
+							disabled={busy}
+							onChange={(next) => {
+								form.setFieldValue("time", next);
+								form.setFieldValue("targets", matchColumns(parsed, next));
+							}}
+						/>
+						<span className="text-sm text-foreground-secondary">
+							{plural(columns.length, {
+								one: `${i18n.number(matched)} of # column matched`,
+								other: `${i18n.number(matched)} of # columns matched`,
+							})}
+						</span>
 					</div>
 					{overCap && (
-						<Alert variant="destructive">
-							<AlertDescription>
-								This would write {formatCount(values)} values, over the limit of{" "}
-								{formatCount(IMPORT_CAP)}. Leave some columns out.
-							</AlertDescription>
-						</Alert>
+						<div
+							role="alert"
+							className="flex items-start gap-2.5 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2.5 text-sm"
+						>
+							<CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+							<div className="flex min-w-0 flex-col gap-0.5">
+								<span className="font-semibold text-destructive">
+									{t`Too many values`}
+								</span>
+								<span className="text-foreground-secondary">
+									{t`This would write ${i18n.number(values)} values, over the limit of ${i18n.number(IMPORT_CAP)}. Leave some columns out.`}
+								</span>
+							</div>
+						</div>
 					)}
-					<ul
-						aria-label="Columns"
-						className="max-h-80 divide-y overflow-auto rounded-lg border"
-					>
-						{columns.map((index) => (
-							<ColumnRow
-								key={index}
-								index={index}
-								name={columnNames[index] ?? ""}
-								target={targets[index] ?? NOT_IMPORTED}
-								names={names}
-								noun={noun.one}
-								labels={axis.labels}
-								row={rows.get(index)}
-								onTarget={setTarget}
-							/>
-						))}
-					</ul>
+					<ImportSheetColumns
+						columns={columns}
+						names={columnNames}
+						targets={targets}
+						components={components}
+						noun={one}
+						rows={rows}
+						disabled={busy}
+						onTarget={setTarget}
+					/>
 					{fitted !== undefined && (
 						<FitSection
-							idPrefix="import-sheet"
+							disabled={busy}
 							fit={fitted}
 							notes={fitSummary(fitted)}
 							onYearsChange={(next) => form.setFieldValue("years", next)}
@@ -588,219 +1101,110 @@ function ImportSheet({
 							onFinerChange={(next) => form.setFieldValue("finer", next)}
 						/>
 					)}
+					{edited.length > 0 && (
+						<div
+							role="status"
+							className="flex items-start gap-2.5 rounded-lg border border-warning/40 bg-warning/7 px-3 py-2.5 text-sm"
+						>
+							<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
+							<div className="flex min-w-0 flex-col gap-0.5">
+								<span className="font-semibold">
+									{edited.length === 1
+										? t`${editedList} has unsaved edits`
+										: t`${editedList} have unsaved edits`}
+								</span>
+								<span className="text-foreground-secondary">
+									{t`Importing asks first: discard them, or save the draft.`}
+								</span>
+							</div>
+						</div>
+					)}
 					{unreached.length > 0 && (
-						<p className="text-muted-foreground text-sm">
-							{listed(unreached)}{" "}
+						<p className="m-0 text-sm text-foreground-secondary">
 							{unreached.length === 1
-								? "gets no column and keeps what it holds."
-								: "get no column and keep what they hold."}
+								? t`${listed(unreached)} gets no column and keeps what it holds.`
+								: t`${listed(unreached)} get no column and keep what they hold.`}
+						</p>
+					)}
+					{!overCap && values > 0 && (
+						<p className="m-0 text-sm text-foreground-secondary">
+							{plural(values, {
+								one: `# value, of the ${i18n.number(IMPORT_CAP)} one import can write.`,
+								other: `# values, of the ${i18n.number(IMPORT_CAP)} one import can write.`,
+							})}
 						</p>
 					)}
 				</>
 			)}
-			<form.Subscribe selector={(state) => state.isSubmitting}>
-				{(submitting) => (
-					<DialogFooter className="items-center sm:justify-between">
-						<p className="text-muted-foreground text-sm">
-							{summary.length > 0 && <span>{summary.join(" · ")}</span>}
-						</p>
-						<div className="flex gap-2">
-							<Button
-								type="button"
-								variant="outline"
-								disabled={submitting}
-								onClick={onDone}
-							>
-								Cancel
-							</Button>
-							<Button type="submit" disabled={submitting || !canWrite}>
-								{submitting
-									? "Importing…"
-									: `Import ${plural(ready.length, "series", "series")}`}
-							</Button>
-						</div>
-					</DialogFooter>
-				)}
-			</form.Subscribe>
-		</form>
-	);
-}
-
-function versionText(file: File, fit: Fit): string {
-	const between = !fit.offers.between
-		? []
-		: fit.choices.between === "line"
-			? ["A straight line between the file's values."]
-			: ["The last value held between the file's values."];
-	return [
-		`Imported from ${file.name}: ${fileSpan(fit)}.`,
-		...between,
-		...fitSummary(fit),
-	].join(" ");
-}
-
-const NONE = "\u0000none";
-
-const ColumnRow = memo(function ColumnRow({
-	index,
-	name,
-	target,
-	names,
-	noun,
-	labels,
-	row,
-	onTarget,
-}: {
-	index: number;
-	name: string;
-	target: string;
-	names: readonly string[];
-	noun: string;
-	labels: readonly string[];
-	row: Row | undefined;
-	onTarget: (index: number, target: string) => void;
-}) {
-	const [picking, setPicking] = useState(false);
-	return (
-		<li
-			aria-label={name}
-			className="grid grid-cols-[minmax(0,1fr)_9rem_14rem] items-center gap-3 px-3 py-2 [content-visibility:auto] md:grid-cols-[minmax(0,1fr)_12rem_16rem_14rem]"
-		>
-			<span className="truncate font-mono text-xs" title={name}>
-				{name}
-			</span>
-			<div className="hidden md:block">
-				{row?.kind === "ready" && (
-					<LazyChart labels={labels} values={row.column.values} label={name} />
-				)}
-			</div>
-			<Select
-				open={picking}
-				onOpenChange={setPicking}
-				value={target === NOT_IMPORTED ? NONE : target}
-				onValueChange={(next) => {
-					if (next !== null) {
-						onTarget(index, next === NONE ? NOT_IMPORTED : next);
-					}
-				}}
-			>
-				<SelectTrigger
-					aria-label={`${name} goes to`}
-					size="sm"
-					className="w-full"
-				>
-					<SelectValue>
-						{(value) => (value === NONE ? "Not imported" : value)}
-					</SelectValue>
-				</SelectTrigger>
-				<SelectContent>
-					{picking && (
-						<>
-							<SelectItem value={NONE}>Not imported</SelectItem>
-							{names.map((option) => (
-								<SelectItem key={option} value={option}>
-									{option}
-								</SelectItem>
-							))}
-						</>
-					)}
-				</SelectContent>
-			</Select>
-			<ColumnResult row={row} noun={noun} />
-		</li>
-	);
-});
-
-function ColumnResult({ row, noun }: { row: Row | undefined; noun: string }) {
-	if (row === undefined) {
-		return <span />;
-	}
-	if (row.kind === "skipped") {
-		return (
-			<span className="text-muted-foreground text-sm">
-				{row.blank
-					? "Empty"
-					: row.unsaved !== undefined
-						? `${row.unsaved} is not saved yet`
-						: row.unmatched
-							? `No ${noun} by this name`
-							: "Not imported"}
-			</span>
-		);
-	}
-	if (row.kind === "refused") {
-		return <span className="text-destructive text-sm">{row.problem}</span>;
-	}
-	return (
-		<span className="grid text-sm">
-			<span>{row.replaces ? "Replaces its series" : "New series"}</span>
-			{row.warning !== undefined && (
-				<span className="text-warning text-xs">{row.warning}</span>
-			)}
-		</span>
-	);
-}
-
-function LazyChart({
-	labels,
-	values,
-	label,
-}: {
-	labels: readonly string[];
-	values: readonly ExtendedFloat[];
-	label: string;
-}) {
-	const host = useRef<HTMLDivElement>(null);
-	const [visible, setVisible] = useState(
-		typeof IntersectionObserver === "undefined",
-	);
-	useEffect(() => {
-		const element = host.current;
-		if (element === null || typeof IntersectionObserver === "undefined") {
-			return;
-		}
-		const observer = new IntersectionObserver(([entry]) =>
-			setVisible(entry?.isIntersecting ?? false),
-		);
-		observer.observe(element);
-		return () => observer.disconnect();
-	}, []);
-	return (
-		<div ref={host} className="h-10 w-full">
-			{visible && (
-				<LineChart
-					compact
-					labels={labels}
-					values={values}
-					label={label}
-					height={40}
+			{refusal !== undefined && (
+				<RefusalNotice
+					name={network}
+					refusal={refusal}
+					busy={busy}
+					onReload={() => {
+						void invalidatePath(
+							queryClient,
+							getGetNetworkQueryKey(project, network)[0],
+						);
+					}}
 				/>
 			)}
+			{notice !== undefined && (
+				<p role="alert" className="m-0 text-sm text-destructive">
+					{notice}
+				</p>
+			)}
+			<DialogFooter className="items-center">
+				<span className="me-auto flex flex-wrap items-center gap-2 text-sm text-foreground-secondary">
+					{summary.length > 0 && <span>{summary.join(" · ")}</span>}
+					{number !== undefined && (
+						<>
+							{summary.length > 0 && <span aria-hidden="true">·</span>}
+							{t`writes`}
+							<span className="rounded-md bg-accent px-2 py-0.5 text-xs font-semibold text-foreground">
+								{t`v${i18n.number(number + 1)}`}
+							</span>
+						</>
+					)}
+				</span>
+				<Button
+					type="button"
+					variant="ghost"
+					size="lg"
+					disabled={busy}
+					onClick={onDone}
+				>
+					{t`Cancel`}
+				</Button>
+				<Button
+					type="button"
+					size="lg"
+					disabled={
+						busy ||
+						!settled ||
+						!canWrite ||
+						refusal?.stale === true ||
+						(lagging && !unchanged)
+					}
+					onClick={importSheet}
+				>
+					{plural(overCap ? mapped.length : ready.length, {
+						one: "Import # series",
+						other: "Import # series",
+					})}
+				</Button>
+			</DialogFooter>
+			<ImportSheetGuard
+				open={guarding}
+				onOpenChange={(next) => (next ? setGuarding(true) : closeGuard())}
+				attribute={guarded?.attribute ?? attribute}
+				components={guarded?.replaced.map((at) => at.component) ?? []}
+				cells={guarded?.cells ?? 0}
+				busy={sending}
+				refused={discardRefused}
+				onDiscard={discardEdits}
+				onSave={saveDraft}
+			/>
 		</div>
 	);
-}
-
-// What the server found changed, as the columns the person mapped: new where the
-// component held no series.
-function toastImported(
-	attribute: string,
-	{ created, changed, unchanged }: NetworkSeriesWrite,
-	held: Readonly<Record<string, number>>,
-) {
-	const replaced = changed.filter(
-		({ component }) => held[component] !== undefined,
-	).length;
-	const added = changed.length - replaced;
-	const parts = [
-		added > 0 ? `${formatCount(added)} new` : undefined,
-		replaced > 0 ? `${formatCount(replaced)} replaced` : undefined,
-		unchanged.length > 0
-			? `${formatCount(unchanged.length)} unchanged`
-			: undefined,
-	].filter((part) => part !== undefined);
-	if (created) {
-		toast.success(`Imported ${attribute}: ${parts.join(", ")}.`);
-	} else {
-		toast(`Nothing changed: ${parts.join(", ")}.`);
-	}
 }

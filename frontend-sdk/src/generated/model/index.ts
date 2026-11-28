@@ -195,6 +195,7 @@ export * from './listSavedStepOutputsParams.ts';
 export * from './listWorkflowRunsParams.ts';
 export * from './listWorkflowRunStepsParams.ts';
 export * from './loadFailureReason.ts';
+export * from './locatedMessage.ts';
 export * from './measureDescription.ts';
 export * from './measureDescriptionDimensionsItem.ts';
 export * from './measureQuery.ts';

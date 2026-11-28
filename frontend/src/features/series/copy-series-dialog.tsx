@@ -1,97 +1,79 @@
-import { WarningIcon } from "@phosphor-icons/react";
-import { useStore } from "@tanstack/react-form";
-import { skipToken, useQuery } from "@tanstack/react-query";
-import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "@tz-ps-conductor/sdk/generated/model/networkSeriesItem";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { useForm, useStore } from "@tanstack/react-form";
+import { useQuery } from "@tanstack/react-query";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getGetNetworkQueryOptions,
 	getGetNetworkSeriesIndexQueryOptions,
 	getListNetworksQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { useEffect, useId, useMemo, useState } from "react";
+import { familyMember } from "@/features/components/utils";
+import { seriesPart } from "@/features/drafts/record";
 import {
-	getGetFrameworkComponentTypeQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useMemo, useState } from "react";
-import { toast } from "sonner";
-import { typeMaps, typeNameOf } from "#/features/components/type-label";
-import { useAppForm } from "#/features/forms/app-form";
-import { readProblem } from "#/features/forms/problem";
-import { Mono } from "#/features/networks/time-axis-fields";
-import { shortId } from "#/lib/short-id";
-import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
-import { Checkbox } from "#/ui/components/checkbox";
+	changedSeries,
+	type SeriesAddress,
+	seriesAt,
+} from "@/features/drafts/series-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
+import { typeLabel } from "@/features/networks/utils";
+import { problemOf } from "@/lib/errors";
+import { own } from "@/lib/own";
+import { Button } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
 import {
+	Dialog,
+	DialogContent,
 	DialogDescription,
+	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-} from "#/ui/components/dialog";
-import { Field, FieldLabel } from "#/ui/components/field";
-import { Label } from "#/ui/components/label";
-import { SectionLabel } from "#/ui/components/page-header";
+} from "@/ui/dialog";
+import { Label } from "@/ui/label";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "#/ui/components/select";
-import { Skeleton } from "#/ui/components/skeleton";
+} from "@/ui/select";
+import { Skeleton } from "@/ui/skeleton";
 import { axisDifference, copySources, pick } from "./copy-source";
+import { appliedPart, indexWithDraft, seriesWithDraft } from "./draft-sources";
 import {
 	type Between,
 	type Finer,
 	fitSeries,
 	fitSummary,
 	readAxis,
+	resolution,
 	type YearMatch,
 } from "./fit";
 import { FitSection } from "./fit-section";
-import {
-	readSeries,
-	type SeriesAddress,
-	seriesQueryOptions,
-} from "./series-read";
-import {
-	SaveFooter,
-	SaveProblems,
-	SeriesWriteDialog,
-	useSeriesSave,
-	type VersionText,
-	VersionTextFields,
-} from "./series-save";
-import { Statistics } from "./series-statistics";
-import { trackSeriesWritten } from "./track-series";
+import { loadSeries } from "./load-series";
+import { SeriesChart } from "./series-chart";
+import { SeriesPanelStatistics } from "./series-panel-statistics";
+import { seriesQueryOptions, seriesStatistics } from "./series-read";
 
-interface CopySeriesDialogProps {
-	network: Network;
+export interface CopySeriesDialogProps {
+	project: string;
+	network: string;
+	// The version the draft's series edits are bound to.
+	version: string;
 	address: SeriesAddress;
+	// The component as the draft names it, which a rename changes.
+	componentName: string;
 	unit: string | null;
-	// The series as held, or undefined where the field has none.
-	held: NetworkSeriesItem | undefined;
-	// Where given, the copy goes into the draft instead of a new version.
-	intoDraft?: (values: ExtendedFloat[]) => void;
-	// Where given, the copy goes back to the form that opened the dialog, which shows
-	// it, so nothing is written or announced.
-	intoForm?: (values: ExtendedFloat[]) => void;
+	timesteps: readonly string[];
+	// The draft's create of the component, where it creates it.
+	createId?: string | null;
+	// Hands the values and the source component's name over instead of writing them to the draft.
+	onTake?: (values: readonly ExtendedFloat[], from: string) => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-}
-
-export function CopySeriesDialog({
-	open,
-	onOpenChange,
-	...props
-}: CopySeriesDialogProps) {
-	return (
-		<SeriesWriteDialog
-			open={open}
-			onOpenChange={onOpenChange}
-			className="sm:max-w-xl"
-		>
-			{(body) => <CopySeries {...props} {...body} />}
-		</SeriesWriteDialog>
-	);
 }
 
 interface CopyValues {
@@ -99,135 +81,124 @@ interface CopyValues {
 	type: string;
 	component: string;
 	attribute: string;
-	anyAttribute: boolean;
-	version: VersionText;
+	any: boolean;
+	years: YearMatch;
+	between: Between;
+	finer: Finer;
 }
 
-interface NetworkOption {
-	value: string;
-	label: string;
-	// How its axis differs, so that its series are fitted; undefined where it is the same.
-	difference: string | undefined;
+export function CopySeriesDialog({
+	open,
+	onOpenChange,
+	...props
+}: CopySeriesDialogProps) {
+	const [busy, setBusy] = useState(false);
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next || !busy) onOpenChange(next);
+			}}
+		>
+			<DialogContent className="sm:max-w-180" showCloseButton={!busy}>
+				<CopySeriesContent
+					{...props}
+					onBusyChange={setBusy}
+					onDone={() => onOpenChange(false)}
+				/>
+			</DialogContent>
+		</Dialog>
+	);
 }
 
-function networkOptions(
-	current: Network,
-	listed: readonly Network[] | undefined,
-): NetworkOption[] {
-	const axis = current.timesteps ?? [];
-	const others = (listed ?? []).filter(({ name }) => name !== current.name);
-	return [
-		{
-			value: current.name,
-			label: `${current.name} (this network)`,
-			difference: undefined,
-		},
-		...others.map(({ name, timesteps }) => ({
-			value: name,
-			label: name,
-			difference: axisDifference(axis, timesteps ?? []),
-		})),
-	];
-}
-
-function unitWords(unit: string | null): string {
-	return unit === null ? "has no unit" : `is in ${unit}`;
-}
-
-function CopySeries({
+function CopySeriesContent({
+	project,
 	network,
+	version,
 	address,
+	componentName,
 	unit,
-	held,
-	intoDraft,
-	intoForm,
-	onSubmittingChange,
+	timesteps,
+	createId,
+	onTake,
+	onBusyChange,
 	onDone,
 }: Omit<CopySeriesDialogProps, "open" | "onOpenChange"> & {
-	onSubmittingChange: (submitting: boolean) => void;
+	onBusyChange: (busy: boolean) => void;
 	onDone: () => void;
 }) {
-	const { project, network: name, type, attribute, component } = address;
-	const labels = network.timesteps ?? [];
-	const { save, reload, stale, refusal, clear } = useSeriesSave({
-		network,
-		address,
-		held,
-	});
-	const listed = useQuery(getListNetworksQueryOptions(project));
-	const options = networkOptions(network, listed.data?.items);
+	const { t } = useLingui();
+	const { attribute, component } = address;
+	const axis = useMemo(() => readAxis(timesteps), [timesteps]);
+	const record = useDraftRecord(project, network);
+	const [refusedAt, setRefusedAt] = useState<CopyValues>();
 
-	const defaultValues: CopyValues = {
-		network: name,
-		type,
-		component: "",
-		attribute,
-		anyAttribute: false,
-		version: { title: "", description: "" },
-	};
-	const form = useAppForm({
-		defaultValues,
+	const form = useForm({
+		defaultValues: {
+			network,
+			type: address.type,
+			component: "",
+			attribute,
+			any: false,
+			years: "calendar",
+			between: "line",
+			finer: "mean",
+		} satisfies CopyValues as CopyValues,
 		onSubmit: async ({ value }) => {
-			if (source === undefined || values === undefined) {
-				return;
-			}
-			if (intoForm !== undefined) {
-				intoForm(values);
+			if (values === undefined || sourceField === undefined) return;
+			if (onTake !== undefined) {
+				onTake(values, sourceComponent ?? "");
 				onDone();
 				return;
 			}
-			if (intoDraft !== undefined) {
-				intoDraft(values);
-				toast.success(
-					`Copied ${source.attribute} of ${source.component} into ${attribute} of ${component} in the draft.`,
-				);
+			const outcome = await loadSeries(
+				project,
+				network,
+				version,
+				address,
+				values,
+				timesteps,
+				createId,
+			);
+			if (outcome === "stored") {
 				onDone();
-				return;
-			}
-			onSubmittingChange(true);
-			try {
-				const outcome = await save(values, value.version);
-				if (outcome === "unchanged") {
-					toast("Nothing changed.");
-				} else if (outcome === "saved") {
-					trackSeriesWritten("series_edited", [type]);
-					toast.success(
-						`Copied ${source.attribute} of ${source.component} into ${attribute} of ${component}.`,
-					);
-				}
-				if (outcome !== "refused") {
-					onDone();
-				}
-			} finally {
-				onSubmittingChange(false);
-			}
+			} else setRefusedAt(value);
 		},
 	});
-
 	const chosen = useStore(form.store, (state) => state.values);
-	const sourceNetwork =
-		chosen.network === name
-			? network
-			: listed.data?.items.find((item) => item.name === chosen.network);
-	const index = useQuery(
-		getGetNetworkSeriesIndexQueryOptions(project, chosen.network),
+	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	useEffect(() => {
+		onBusyChange(submitting);
+		return () => onBusyChange(false);
+	}, [submitting, onBusyChange]);
+
+	const same = chosen.network === network;
+	const listed = useQuery(getListNetworksQueryOptions(project));
+	const sourceNetwork = useQuery(
+		getGetNetworkQueryOptions(project, chosen.network),
 	);
+	const index = useQuery(
+		getGetNetworkSeriesIndexQueryOptions(
+			project,
+			chosen.network,
+			same ? { version } : undefined,
+		),
+	);
+	const indexData = index.isSuccess ? index.data : undefined;
+	const framework = sourceNetwork.isSuccess ? sourceNetwork.data.framework : "";
+
+	const drafted = same ? appliedPart(record, version, timesteps) : undefined;
 	const sources =
-		index.data === undefined
+		indexData === undefined
 			? undefined
 			: copySources(
-					index.data.series,
-					chosen.network === name ? { type, attribute, component } : undefined,
-					chosen.anyAttribute ? undefined : attribute,
+					same
+						? indexWithDraft(indexData.series, record, drafted)
+						: indexData.series,
+					same ? address : undefined,
+					attribute,
+					chosen.any,
 				);
-	const types = useQuery({
-		...getListFrameworkComponentTypesQueryOptions(
-			sourceNetwork?.framework ?? "",
-		),
-		enabled: sourceNetwork !== undefined,
-	});
-	const typeNames = typeMaps(types.data?.items ?? []).names;
-
 	const typeOptions = [...(sources?.keys() ?? [])];
 	const sourceType = pick(typeOptions, chosen.type);
 	const byComponent =
@@ -239,317 +210,457 @@ function CopySeries({
 			? []
 			: (byComponent?.get(sourceComponent) ?? []);
 	const sourceAttribute = pick(attributeOptions, chosen.attribute);
+	const steps =
+		indexData === undefined ||
+		sourceType === undefined ||
+		sourceComponent === undefined ||
+		sourceAttribute === undefined
+			? undefined
+			: own(
+					own(own(indexData.series, sourceType), sourceAttribute),
+					sourceComponent,
+				);
+
 	const source: SeriesAddress | undefined =
 		sourceType === undefined ||
 		sourceComponent === undefined ||
 		sourceAttribute === undefined
 			? undefined
 			: {
-					project,
-					network: chosen.network,
 					type: sourceType,
-					component: sourceComponent,
 					attribute: sourceAttribute,
+					component: sourceComponent,
 				};
-
-	const series = useQuery({
-		queryKey:
-			source === undefined
-				? ["series-copy-source"]
-				: seriesQueryOptions(source).queryKey,
-		queryFn: source === undefined ? skipToken : () => readSeries(source),
+	const draftedWhole =
+		drafted === undefined || source === undefined
+			? undefined
+			: seriesAt(drafted.values, source);
+	const read = useQuery({
+		...seriesQueryOptions({
+			project,
+			network: chosen.network,
+			type: sourceType ?? "",
+			attribute: sourceAttribute ?? "",
+			component: sourceComponent ?? "",
+			version: indexData?.version_id ?? "",
+			steps: steps ?? 0,
+		}),
+		enabled: steps !== undefined && draftedWhole === undefined,
 	});
+	const readData = read.isSuccess ? read.data : undefined;
 	const description = useQuery({
-		...getGetFrameworkComponentTypeQueryOptions(
-			sourceNetwork?.framework ?? "",
-			sourceType ?? "",
-		),
-		enabled: sourceNetwork !== undefined && sourceType !== undefined,
+		...getGetFrameworkComponentTypeQueryOptions(framework, sourceType ?? ""),
+		enabled: framework !== "" && sourceType !== undefined,
 	});
-	const sourceField = description.data?.fields.find(
-		(field) => field.name === sourceAttribute,
-	);
-	const [years, setYears] = useState<YearMatch>("calendar");
-	const [between, setBetween] = useState<Between>("line");
-	const [finer, setFiner] = useState<Finer>("mean");
-	const sourceLabels = series.data?.timesteps;
+	const descriptionData = description.isSuccess ? description.data : undefined;
+	const sourceField =
+		descriptionData === undefined || sourceAttribute === undefined
+			? undefined
+			: (descriptionData.fields.find((each) => each.name === sourceAttribute) ??
+				familyMember(descriptionData, sourceAttribute)?.field);
+	const sourceUnit = sourceField?.unit;
+	const fieldUnreadable = description.isSuccess && sourceField === undefined;
+
+	const sourceData = useMemo(() => {
+		if (drafted === undefined || source === undefined) return readData;
+		const held =
+			seriesAt(drafted.values, source) !== undefined ||
+			seriesAt(drafted.changes, source) !== undefined;
+		if (!held) return readData;
+		const shown = seriesWithDraft(drafted, source, readData?.values);
+		return shown === undefined
+			? undefined
+			: { timesteps: readData?.timesteps ?? timesteps, values: shown };
+	}, [drafted, source, readData, timesteps]);
+
+	const sourceLabels = sourceData?.timesteps;
 	const differs =
 		sourceLabels !== undefined &&
-		axisDifference(labels, sourceLabels) !== undefined;
+		axisDifference(timesteps, sourceLabels) !== undefined;
 	const fit = useMemo(
 		() =>
-			series.data === undefined || !differs
+			sourceData === undefined || !differs
 				? undefined
 				: fitSeries(
-						series.data.timesteps,
-						series.data.values,
-						readAxis(labels),
-						{ years, between, finer },
+						sourceData.timesteps,
+						sourceData.values,
+						axis,
+						{
+							years: chosen.years,
+							between: chosen.between,
+							finer: chosen.finer,
+						},
 						chosen.network,
 					),
-		[series.data, differs, labels, years, between, finer, chosen.network],
+		[
+			sourceData,
+			differs,
+			axis,
+			chosen.years,
+			chosen.between,
+			chosen.finer,
+			chosen.network,
+		],
 	);
 	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
-	const fittedColumn = fitted?.columns[0];
+	const column = fitted?.columns[0];
+	const good = column !== undefined && "values" in column ? column : undefined;
 	const fitProblem =
 		fit === undefined
 			? undefined
 			: "problem" in fit
 				? fit.problem
-				: fittedColumn !== undefined && "problem" in fittedColumn
-					? fittedColumn.problem
+				: column !== undefined && "problem" in column
+					? column.problem
 					: undefined;
-	const values = differs
-		? fittedColumn !== undefined && "values" in fittedColumn
-			? fittedColumn.values
-			: undefined
-		: series.data !== undefined && series.data.values.length === labels.length
-			? series.data.values
+	const values: readonly ExtendedFloat[] | undefined = differs
+		? good?.values
+		: sourceData?.values.length === timesteps.length
+			? sourceData.values
 			: undefined;
 
-	const auto =
-		source === undefined
-			? { title: "", description: "" }
-			: {
-					title: `Copy ${source.attribute} of ${source.component} into ${attribute} of ${component}`,
-					description:
-						series.data === undefined
-							? ""
-							: [
-									`Copied from ${source.attribute} of ${source.component} in ${source.network}, version ${shortId(series.data.version_id)}.`,
-									...(fitted !== undefined &&
-									fittedColumn !== undefined &&
-									"values" in fittedColumn
-										? fitSummary(fitted, fittedColumn)
-										: []),
-								].join(" "),
-				};
-
-	const select = (
-		field: "type" | "component" | "attribute",
-		label: string,
-		value: string | undefined,
-		items: { value: string; label: string }[],
-	) => (
-		<Field>
-			<FieldLabel htmlFor={`copy-series-${field}`}>{label}</FieldLabel>
-			<Select
-				value={value ?? null}
-				onValueChange={(next) => {
-					if (next !== null) {
-						form.setFieldValue(field, next);
-					}
-				}}
-				items={items}
-				disabled={items.length === 0}
-			>
-				<SelectTrigger id={`copy-series-${field}`} className="w-full">
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent>
-					{items.map((item) => (
-						<SelectItem key={item.value} value={item.value}>
-							{item.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</Field>
+	const options = [
+		{ value: network, label: t`${network} (this network)`, difference: "" },
+		...(listed.data?.items ?? [])
+			.filter((each) => each.name !== network)
+			.map((each) => ({
+				value: each.name,
+				label: each.name,
+				difference: axisDifference(timesteps, each.timesteps ?? []) ?? "",
+			})),
+	];
+	const touched = changedSeries(seriesPart(record)).some(
+		(each) =>
+			each.type === address.type &&
+			each.attribute === attribute &&
+			each.component === component,
+	);
+	const changes = changeCount(record) + (touched ? 0 : 1);
+	const none =
+		sources !== undefined && sources.size === 0
+			? chosen.any
+				? same
+					? t`${network} holds no other series to copy.`
+					: t`${chosen.network} holds no series to copy.`
+				: same
+					? t`${network} holds no other ${attribute} series.`
+					: t`${chosen.network} holds no ${attribute} series.`
+			: undefined;
+	const refused = refusedAt === chosen;
+	const chartSeries = useMemo(
+		() =>
+			values === undefined
+				? []
+				: [
+						{
+							label:
+								axis.kind === "dated"
+									? t`Copied, ${resolution(axis.step)}`
+									: t`Copied`,
+							saved: Float64Array.from(values, Number),
+						},
+					],
+		[values, axis, t],
 	);
 
 	return (
 		<form
 			noValidate
+			className="grid min-w-0 gap-4"
 			onSubmit={(event) => {
 				event.preventDefault();
 				void form.handleSubmit();
 			}}
-			className="grid gap-4"
 		>
 			<DialogHeader>
-				<DialogTitle>Copy from another series</DialogTitle>
+				<DialogTitle>{t`Copy from another series`}</DialogTitle>
 				<DialogDescription>
-					Into <Mono>{attribute}</Mono> of <Mono>{component}</Mono>,{" "}
-					{intoForm !== undefined
-						? "for the component you are adding."
-						: intoDraft === undefined
-							? `as a new version of ${name}.`
-							: "in the draft."}
+					{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+					{onTake === undefined ? (
+						<Trans>
+							Into <span className="font-mono">{attribute}</span> of{" "}
+							<span className="font-mono">{componentName}</span>, in the draft.
+						</Trans>
+					) : (
+						<Trans>
+							Into <span className="font-mono">{attribute}</span> of{" "}
+							<span className="font-mono">{componentName}</span>, in the form.
+						</Trans>
+					)}
+					{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
 				</DialogDescription>
 			</DialogHeader>
-			<SaveProblems
-				name={name}
-				stale={stale}
-				onReload={() => void reload()}
-				refusal={refusal.form}
-			/>
-			<Field>
-				<FieldLabel htmlFor="copy-series-network">Network</FieldLabel>
-				<Select
-					value={chosen.network}
-					onValueChange={(next) => {
-						if (next !== null) {
-							form.setFieldValue("network", next);
-						}
-					}}
-					items={options}
-				>
-					<SelectTrigger id="copy-series-network" className="w-full">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						{options.map((option) => (
-							<SelectItem key={option.value} value={option.value}>
-								{option.label}
-								{option.difference !== undefined && (
-									<span className="ms-auto ps-4 text-muted-foreground text-xs">
-										{option.difference}
-									</span>
-								)}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-			</Field>
-			<div className="flex items-center gap-2">
-				<Checkbox
-					id="copy-series-any"
-					checked={chosen.anyAttribute}
-					onCheckedChange={(next) =>
-						form.setFieldValue("anyAttribute", next === true)
-					}
+			{listed.isError && (
+				<QueryAlert
+					error={listed.error}
+					fallback={t`Could not read the project's networks.`}
+					onRetry={() => void listed.refetch()}
 				/>
-				<Label htmlFor="copy-series-any" className="font-normal">
-					Any attribute
+			)}
+			<SourceSelect
+				label={t`Network`}
+				value={chosen.network}
+				disabled={submitting}
+				options={options}
+				onChange={(next) => form.setFieldValue("network", next)}
+			/>
+			<div className="flex items-center gap-2">
+				<Label className="gap-2 font-normal">
+					<Checkbox
+						checked={chosen.any}
+						disabled={submitting}
+						onCheckedChange={(next) => form.setFieldValue("any", next)}
+					/>
+					{t`Any attribute`}
 				</Label>
 			</div>
-			{sources !== undefined && sources.size === 0 ? (
-				<p className="text-muted-foreground text-sm">
-					{chosen.anyAttribute
-						? chosen.network === name
-							? `${name} holds no other series to copy.`
-							: `${chosen.network} holds no series to copy.`
-						: chosen.network === name
-							? `${name} holds no other ${attribute} series.`
-							: `${chosen.network} holds no ${attribute} series.`}
-				</p>
+			{index.isError ? (
+				<QueryAlert
+					error={index.error}
+					fallback={t`Could not read the network's series.`}
+					onRetry={() => void index.refetch()}
+				/>
+			) : index.isPending ? (
+				<Skeleton className="h-14 w-full" />
+			) : none !== undefined ? (
+				<p className="m-0 text-sm text-foreground-secondary">{none}</p>
 			) : (
-				<div className="grid gap-2">
-					<div className="grid gap-3 sm:grid-cols-2 sm:[&:has(>:nth-child(3))]:grid-cols-3">
-						{select(
-							"type",
-							"Component type",
-							sourceType,
-							typeOptions.map((token) => ({
-								value: token,
-								label: typeNameOf(typeNames, token),
-							})),
-						)}
-						{select(
-							"component",
-							"Component",
-							sourceComponent,
-							componentOptions.map((option) => ({
-								value: option,
-								label: option,
-							})),
-						)}
-						{chosen.anyAttribute &&
-							select(
-								"attribute",
-								"Attribute",
-								sourceAttribute,
-								attributeOptions.map((option) => ({
-									value: option,
-									label: option,
-								})),
-							)}
-					</div>
-					{chosen.anyAttribute && (
-						<p className="text-muted-foreground text-xs">
-							Only attributes that hold a series on the chosen component are
-							listed.
-						</p>
+				<div className="grid gap-3 sm:grid-cols-2 sm:[&:has(>:nth-child(3))]:grid-cols-3">
+					<SourceSelect
+						label={t`Component type`}
+						value={sourceType}
+						disabled={submitting}
+						options={typeOptions.map((each) => ({
+							value: each,
+							label: typeLabel(each),
+						}))}
+						onChange={(next) => form.setFieldValue("type", next)}
+					/>
+					<SourceSelect
+						label={t`Component`}
+						value={sourceComponent}
+						disabled={submitting}
+						options={componentOptions.map((each) => ({
+							value: each,
+							label: each,
+						}))}
+						onChange={(next) => form.setFieldValue("component", next)}
+					/>
+					{chosen.any && (
+						<SourceSelect
+							label={t`Attribute`}
+							value={sourceAttribute}
+							disabled={submitting}
+							options={attributeOptions.map((each) => ({
+								value: each,
+								label: each,
+							}))}
+							onChange={(next) => form.setFieldValue("attribute", next)}
+						/>
 					)}
 				</div>
 			)}
-			{source !== undefined &&
-				sourceField !== undefined &&
-				sourceField.unit !== unit && (
-					<Alert>
-						<WarningIcon />
-						<AlertTitle>
-							{sourceField.unit ?? "No unit"} into {unit ?? "no unit"}
-						</AlertTitle>
-						<AlertDescription>
-							{source.attribute} of {source.component}{" "}
-							{unitWords(sourceField.unit)}; {attribute} {unitWords(unit)}. The
-							values are copied as they are, with no conversion.
-						</AlertDescription>
-					</Alert>
+			{sourceAttribute !== undefined &&
+				sourceUnit !== undefined &&
+				sourceUnit !== unit && (
+					<div
+						role="status"
+						className="flex flex-col gap-0.5 rounded-lg border border-warning-accent/35 bg-warning-accent/10 px-3 py-2.5 text-sm"
+					>
+						<span className="font-semibold">
+							{sourceUnit === null
+								? t`No unit into ${unit}`
+								: unit === null
+									? t`${sourceUnit} into no unit`
+									: t`${sourceUnit} into ${unit}`}
+						</span>
+						<span className="text-foreground-secondary">
+							{t`Copied as they are, with no conversion.`}
+						</span>
+					</div>
 				)}
-			{source !== undefined && (
+			{sourceNetwork.isError && (
+				<QueryAlert
+					error={sourceNetwork.error}
+					fallback={t`Could not read the source network.`}
+					onRetry={() => void sourceNetwork.refetch()}
+				/>
+			)}
+			{description.isError && (
+				<QueryAlert
+					error={description.error}
+					fallback={t`Could not read the source's field.`}
+					onRetry={() => void description.refetch()}
+				/>
+			)}
+			{fieldUnreadable && (
+				<p role="alert" className="m-0 text-sm text-destructive">
+					{t`Could not read the unit of ${sourceAttribute}.`}
+				</p>
+			)}
+			{sourceComponent !== undefined && sourceAttribute !== undefined && (
 				<div className="grid gap-2">
-					<SectionLabel>
-						Source · {source.component} · {source.attribute}
-						{sourceField?.unit ? ` (${sourceField.unit})` : ""}
-					</SectionLabel>
-					{series.isError ? (
-						<Alert variant="destructive">
-							<AlertTitle>Could not read the series.</AlertTitle>
-							<AlertDescription>
-								{readProblem(series.error)?.detail ?? "Try again later."}
-							</AlertDescription>
-						</Alert>
-					) : series.data === undefined ? (
+					<p className="m-0 text-sm font-medium text-foreground-secondary">
+						{sourceUnit
+							? t`Source · ${sourceComponent} · ${sourceAttribute} (${sourceUnit})`
+							: t`Source · ${sourceComponent} · ${sourceAttribute}`}
+					</p>
+					{read.isError ? (
+						<QueryAlert
+							error={read.error}
+							fallback={t`Could not read the series.`}
+							onRetry={() => void read.refetch()}
+						/>
+					) : sourceData === undefined ? (
 						<Skeleton className="h-14 w-full" />
 					) : (
-						<Statistics values={values ?? series.data.values} />
+						<SeriesPanelStatistics
+							className="sm:grid-cols-6"
+							statistics={seriesStatistics(sourceData.values)}
+						/>
 					)}
 				</div>
 			)}
 			{fitProblem !== undefined && (
-				<Alert variant="destructive">
-					<AlertTitle>Could not fit the series.</AlertTitle>
-					<AlertDescription>{fitProblem}</AlertDescription>
-				</Alert>
+				<p role="alert" className="m-0 text-sm text-destructive">
+					{fitProblem}
+				</p>
 			)}
+			{sourceData !== undefined &&
+				values === undefined &&
+				fitProblem === undefined &&
+				!differs && (
+					<p role="alert" className="m-0 text-sm text-destructive">
+						{t`The series does not run along this network's time axis.`}
+					</p>
+				)}
 			{fitted !== undefined && (
 				<FitSection
-					idPrefix="copy-series"
+					disabled={submitting}
 					fit={fitted}
-					notes={fitSummary(
-						fitted,
-						fittedColumn !== undefined && "values" in fittedColumn
-							? fittedColumn
-							: undefined,
+					notes={fitSummary(fitted, good)}
+					onYearsChange={(next) => form.setFieldValue("years", next)}
+					onBetweenChange={(next) => form.setFieldValue("between", next)}
+					onFinerChange={(next) => form.setFieldValue("finer", next)}
+				/>
+			)}
+			{values !== undefined && (
+				<SeriesChart
+					title={t`The copied series`}
+					unit={unit}
+					labels={timesteps}
+					series={chartSeries}
+					compact
+					height={110}
+				/>
+			)}
+			{refused && (
+				<p role="alert" className="m-0 text-sm text-destructive">
+					{t`The copy was not saved to your draft. Try again once the draft is up to date.`}
+				</p>
+			)}
+			<DialogFooter className="items-center">
+				<span className="me-auto flex items-center gap-2 text-sm text-foreground-secondary">
+					{onTake === undefined && t`Goes into your draft`}
+					{onTake === undefined && (
+						<span className="rounded-md bg-warning/18 px-2 py-0.5 text-xs font-semibold text-foreground">
+							{plural(changes, { one: "# change", other: "# changes" })}
+						</span>
 					)}
-					onYearsChange={setYears}
-					onBetweenChange={setBetween}
-					onFinerChange={setFiner}
-				/>
-			)}
-			{intoDraft === undefined && intoForm === undefined && (
-				<VersionTextFields
-					form={form}
-					fields="version"
-					idPrefix="copy-series"
-					auto={auto}
-					refusal={refusal}
-					onEdit={clear}
-				/>
-			)}
-			<form.Subscribe selector={(state) => state.isSubmitting}>
-				{(submitting) => (
-					<SaveFooter
-						submitting={submitting}
-						ready={values !== undefined}
-						onCancel={onDone}
-						{...(intoDraft !== undefined && { label: "Copy into the draft" })}
-						{...(intoForm !== undefined && { label: "Copy" })}
-					/>
-				)}
-			</form.Subscribe>
+				</span>
+				<Button
+					type="button"
+					variant="ghost"
+					size="lg"
+					disabled={submitting}
+					onClick={onDone}
+				>
+					{t`Cancel`}
+				</Button>
+				<Button
+					type="submit"
+					size="lg"
+					disabled={
+						values === undefined || sourceField === undefined || submitting
+					}
+				>
+					{onTake === undefined
+						? t`Copy into the draft`
+						: t`Copy into the form`}
+				</Button>
+			</DialogFooter>
 		</form>
+	);
+}
+
+function QueryAlert({
+	error,
+	fallback,
+	onRetry,
+}: {
+	error: unknown;
+	fallback: string;
+	onRetry: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<div
+			role="alert"
+			className="flex items-center gap-2.5 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2.5 text-sm"
+		>
+			<span className="min-w-0 flex-1 text-destructive">
+				{problemOf(error)?.detail ?? fallback}
+			</span>
+			<Button type="button" variant="outline" size="sm" onClick={onRetry}>
+				{t`Retry`}
+			</Button>
+		</div>
+	);
+}
+
+function SourceSelect({
+	label,
+	value,
+	options,
+	disabled,
+	onChange,
+}: {
+	label: string;
+	value: string | undefined;
+	options: { value: string; label: string; difference?: string }[];
+	disabled: boolean;
+	onChange: (next: string) => void;
+}) {
+	const id = useId();
+	return (
+		<div className="grid gap-1">
+			<Label htmlFor={id} className="text-xs text-foreground-secondary">
+				{label}
+			</Label>
+			<Select
+				value={value ?? null}
+				disabled={disabled || options.length === 0}
+				onValueChange={(next) => {
+					if (next !== null) onChange(next);
+				}}
+				items={options}
+			>
+				<SelectTrigger id={id} className="w-full">
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{options.map((each) => (
+						<SelectItem key={each.value} value={each.value}>
+							{each.label}
+							{each.difference && (
+								<span className="ms-auto ps-4 text-muted-foreground text-xs">
+									{each.difference}
+								</span>
+							)}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+		</div>
 	);
 }

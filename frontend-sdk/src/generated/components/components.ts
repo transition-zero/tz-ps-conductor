@@ -99,7 +99,7 @@ import { customEditComponentsFormData } from '../../client.ts';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
-const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
   const seen = new Set<string>();
   const layers: [string, string | readonly string[]][][] = [];
   for (const source of sources.reverse()) {
@@ -108,10 +108,10 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
       ? source.entries()
       : Symbol.iterator in source
         ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
-        : Object.entries<string | readonly string[] | undefined>(source);
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
     const layer: [string, string | readonly string[]][] = [];
     for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
     }
     for (const [name] of layer) seen.add(name.toLowerCase());
     layers.push(layer);
@@ -896,7 +896,8 @@ export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type: a number that is not finite
  * answers null, and so does a text that is not a string. A `port_family` adds each
- * port a component of the page connects as a column of its own, named as the port is.
+ * member a component of the page holds as a column of its own, named as the member
+ * is.
  *
  * An attribute held as a series answers null, because a column reads no series value.
  * `aggregate` answers a number worked out from every value of each such series
@@ -970,7 +971,8 @@ export type GetComponentColumnsQueryError = ErrorType<void | Error>
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type: a number that is not finite
  * answers null, and so does a text that is not a string. A `port_family` adds each
- * port a component of the page connects as a column of its own, named as the port is.
+ * member a component of the page holds as a column of its own, named as the member
+ * is.
  *
  * An attribute held as a series answers null, because a column reads no series value.
  * `aggregate` answers a number worked out from every value of each such series
@@ -1006,7 +1008,8 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type: a number that is not finite
  * answers null, and so does a text that is not a string. A `port_family` adds each
- * port a component of the page connects as a column of its own, named as the port is.
+ * member a component of the page holds as a column of its own, named as the member
+ * is.
  *
  * An attribute held as a series answers null, because a column reads no series value.
  * `aggregate` answers a number worked out from every value of each such series
@@ -1042,7 +1045,8 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type: a number that is not finite
  * answers null, and so does a text that is not a string. A `port_family` adds each
- * port a component of the page connects as a column of its own, named as the port is.
+ * member a component of the page holds as a column of its own, named as the member
+ * is.
  *
  * An attribute held as a series answers null, because a column reads no series value.
  * `aggregate` answers a number worked out from every value of each such series
@@ -1072,7 +1076,8 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type: a number that is not finite
  * answers null, and so does a text that is not a string. A `port_family` adds each
- * port a component of the page connects as a column of its own, named as the port is.
+ * member a component of the page holds as a column of its own, named as the member
+ * is.
  *
  * An attribute held as a series answers null, because a column reads no series value.
  * `aggregate` answers a number worked out from every value of each such series
@@ -1139,7 +1144,8 @@ export type GetComponentColumnsSuspenseQueryError = ErrorType<void | Error>
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type: a number that is not finite
  * answers null, and so does a text that is not a string. A `port_family` adds each
- * port a component of the page connects as a column of its own, named as the port is.
+ * member a component of the page holds as a column of its own, named as the member
+ * is.
  *
  * An attribute held as a series answers null, because a column reads no series value.
  * `aggregate` answers a number worked out from every value of each such series
@@ -1169,7 +1175,8 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type: a number that is not finite
  * answers null, and so does a text that is not a string. A `port_family` adds each
- * port a component of the page connects as a column of its own, named as the port is.
+ * member a component of the page holds as a column of its own, named as the member
+ * is.
  *
  * An attribute held as a series answers null, because a column reads no series value.
  * `aggregate` answers a number worked out from every value of each such series
@@ -1199,7 +1206,8 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type: a number that is not finite
  * answers null, and so does a text that is not a string. A `port_family` adds each
- * port a component of the page connects as a column of its own, named as the port is.
+ * member a component of the page holds as a column of its own, named as the member
+ * is.
  *
  * An attribute held as a series answers null, because a column reads no series value.
  * `aggregate` answers a number worked out from every value of each such series
@@ -1229,7 +1237,8 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
  * values are read as that attribute's own value type: a number that is not finite
  * answers null, and so does a text that is not a string. A `port_family` adds each
- * port a component of the page connects as a column of its own, named as the port is.
+ * member a component of the page holds as a column of its own, named as the member
+ * is.
  *
  * An attribute held as a series answers null, because a column reads no series value.
  * `aggregate` answers a number worked out from every value of each such series

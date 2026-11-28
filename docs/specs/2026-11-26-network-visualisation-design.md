@@ -100,10 +100,11 @@ So time is acceptable and memory is the cost. A formula over every generator for
 - **Caption** under the chart: the method in words ("Sum of p across components, daily"). A formula that is not one plain reference prints after an ƒ, on one line and whole on hover.
 - **⋯ menu:** Half width or Full width, Move up, Move down, Duplicate, Reset to preset (on a changed default), Remove.
 - **Show data** opens a table under the chart in the same card. **Full view** fills the window with one card.
+- **The header folds by the card's own width,** a container query on the card, never the viewport or the card's grid span. From 672px (`@2xl`) Customise and Show data carry their labels. From 448px (`@md`) to 671px they are icons with a tooltip, and the changed-from-preset dot sits on the Customise icon's corner ("Customise · changed from preset"). Below 448px the component's name and count leave the header, its glyph's tooltip gives them, and Show data and Full view move to the top of the ⋯ menu. The title truncates last, whole on hover.
 
 ### Customise
 
-One popover anchored to the Customise button. Every change applies at once.
+A drawer on the right, 426px wide and not modal, so the chart stays in view and redraws as an option changes. Every change applies at once; there is no Done. The footer holds Reset to preset on a default chart. The drawer closes on ✕, Escape, the card's Customise or a click outside it.
 
 | Option | Choices |
 | --- | --- |
@@ -113,15 +114,14 @@ One popover anchored to the Customise button. Every change applies at once.
 | Colour by | None, or a grouping not on the X axis |
 | Facet by | None, or a grouping not used by X or Colour |
 | Aggregation | Sum, Average, Maximum, Minimum |
-| Time resolution | Automatic, As modelled, Daily, Weekly, Monthly where the window allows |
+| Time resolution | As modelled (the default), Daily, Weekly, Monthly where the window allows |
 | Chart type | Bar, Column, Stacked column, Pie, Line, Area, Stacked area, Stacked line |
 
-Every entry in the Value list is a formula underneath: picking Capacity on Generators sends `Generator.p_nom`. **Write a formula…** and **Edit formula** open a side panel with Name, Expression, Unit and Over time, checked as it is typed.
+Every entry in the Value list is a formula underneath: picking Capacity on Generators sends `Generator.p_nom`. **Write a formula…** at the foot of the Value list, and **Edit formula** under the Value once a formula is the value, swap the drawer's body to a formula view in the same drawer: a back button, "Write a formula" or "Edit formula", and ✕; an optional Name; the expression editor, focused, checked by the server as it is typed, with its problems, At the cursor and Matches below it; and a pinned footer with Cancel and Apply. Apply is enabled only when the check is current and holds no error, a results refusal on an unsolved version included. It returns to the form, focuses the Value and tints its row for about a second. Back, Cancel and Escape return without changes. On an earlier version the view is "View formula", read-only, with no footer. A written formula takes the Name given, else its expression, and the unit the server answers (an owner decision in #2643 review, replacing item 12's "No Name"); a reduction over time is written in the expression, as `mean(Generator.p, over=time)`. Applying keeps the options the formula still offers and resets the rest.
 
-| | |
-| --- | --- |
-| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/phase-1/value-list.png?raw=true" alt="Mock-up: the Value list and the request" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/phase-1/formula-panel.png?raw=true" alt="Mock-up: the formula panel" width="420"> |
-| The Value list, and the request the card sends. | The formula panel. "At the cursor", "Matches" and completions arrive with the expression editor of #2549 (decision 4). |
+<img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/phase-1/value-list.png?raw=true" alt="Mock-up: the Value list and the request" width="420">
+
+The Value list, and the request the card sends.
 
 ### The chart system
 
@@ -130,7 +130,6 @@ The charts themselves are #2577: the eight chart types, values below zero, the l
 ### Out of scope
 
 - **Grouping pushed down into storage** for every value, run values partitioned by measure on git, a cache of extracted tables, and a time window inside the engine. They come back behind the same route if the limit of decision 3 bites.
-- **M4 reduction.** A line zoomed far out shows bucket averages, not each pixel's high and low.
 - **PostgreSQL tuning.** Charts work there through the engine and are a slow path; a measure answers 501.
 - **Renewable share** in the run summary, until which carriers count is defined.
 - **A second value on one chart,** a ratio of group totals, saving a formula as a custom statistic from a chart.
@@ -184,9 +183,8 @@ Mock-ups of what this epic adds, with invented data. Where their look differs fr
 - **The route that works unsaved formulas out is scoped to a run** (`POST /runs/{id}/derived-values:calculate`), so it cannot answer a formula of inputs before a solve. The library can (`Network.calculate_derived_value`).
 - **One zero divisor refuses a whole formula** (`DivisionByZeroError`) unless `where` leaves the cell out, so preset formulas that divide carry a `where` guard.
 - **Both routes render `Placeholder`,** and nothing in `frontend-next/` yet reads a version's `results_run_id` to decide what a page shows.
-- **Unreduced data does not draw,** so every request is sized to its plot: buckets no finer than the plot is wide, 12 entries and 12 panels.
+- **One answer holds at most 200,000 numbers,** and only the server knows how many series an answer holds, so a time request steps down to a coarser resolution only once the server refuses it, and asks for at most 12 entries and 12 panels. A line wider than its plot draws what M4 keeps.
 - **The SDK generates a POST as a mutation,** so the tab writes its own query options around the route, with cancellation and a key that changes with the version.
-- **The expression editor (#2549) has no PR yet,** so the formula panel cannot wait for it (decision 4).
 
 ## Changes by package
 
@@ -198,7 +196,7 @@ Mock-ups of what this epic adds, with invented data. Where their look differs fr
 - `backend/CLAUDE.md`: the naming rule of decision 2.
 - `frontend-sdk`: regenerated.
 - `frontend-next/package.json`: `@dnd-kit/react`.
-- `frontend-next/src/features/visualisation/`: the tab, the card, Customise, the formula panel, the card list store, the default charts, the run summary and the query options.
+- `frontend-next/src/features/visualisation/`: the tab, the card, the Customise drawer with its formula view, the card list store, the default charts, the run summary and the query options.
 - `frontend-next/src/routes/…/visualisation.tsx` and the `versions/$version/` twin: wiring only.
 - `docs/specs/2026-11-26-network-visualisation-design.md`.
 
@@ -215,7 +213,7 @@ Mock-ups of what this epic adds, with invented data. Where their look differs fr
 | The tab shows the right cards for a solved and an unsolved version | Component tests with MSW |
 | A card sends the request its settings describe | Component test on the handler's received body |
 | The card list survives a reload and is per network | Component test on the store |
-| A formula is written, checked and applied | Component tests on the panel |
+| A formula is written, checked and applied | Component tests on the Customise drawer's formula view |
 | No accessibility violations | `axe-core` in every component test file |
 | The tab works against a real backend | A Playwright spec on git storage |
 | 12 panels × 12 entries stays under 150 ms on a large network | A recorded measurement in sub-issue 7's PR |

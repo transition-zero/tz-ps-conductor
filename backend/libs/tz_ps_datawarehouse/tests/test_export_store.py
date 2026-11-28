@@ -14,10 +14,23 @@ from tz_ps_models import (
     RecordResult,
     VersionId,
 )
+from tz_ps_models.network_export import build_unresolved_constraint_problem
 
 _SUCCEEDED = ExportOutcome.build_success(ObjectKey("exports/e1/file"))
 _UNWRITABLE = ExportOutcome.build_failure(
     ExportFailureReason.NETWORK_FILE_UNWRITABLE, "the writer refused the network"
+)
+
+# The problems one Calliope write really answers: the builders the writer calls, and two
+# constraints, because the writer reports every constraint it refused.
+_PROBLEMS = (
+    build_unresolved_constraint_problem("ghost", "the constraint does not resolve on Calliope"),
+    build_unresolved_constraint_problem("over zero", "the constraint divides by zero"),
+)
+_UNWRITABLE_WITH_PROBLEMS = ExportOutcome.build_failure(
+    ExportFailureReason.NETWORK_FILE_UNWRITABLE,
+    "this format cannot write 2 parts of this network: …",
+    problems=_PROBLEMS,
 )
 
 _REQUEST = ExportRequest(
@@ -29,9 +42,20 @@ _REQUEST = ExportRequest(
     file_name="iberia.nc",
 )
 
+# Only a Calliope write locates a problem, so the outcome that holds one is a Calliope
+# export's.
+_CALLIOPE_REQUEST = ExportRequest(
+    project="acme",
+    name="baseline",
+    version_id=VersionId("v3"),
+    framework="Calliope",
+    format="calliope-netcdf",
+    file_name="baseline.nc",
+)
 
-def _submit(export_store: ExportStore) -> str:
-    return export_store.submit(_REQUEST).export_id
+
+def _submit(export_store: ExportStore, request: ExportRequest = _REQUEST) -> str:
+    return export_store.submit(request).export_id
 
 
 def test_a_submitted_export_reads_back_its_request_as_queued(export_store: ExportStore) -> None:
@@ -70,12 +94,20 @@ def test_a_started_export_reads_running_from_when_it_first_started(
     assert exported.finished_at is None and exported.outcome is None
 
 
-@pytest.mark.parametrize("outcome", [_SUCCEEDED, _UNWRITABLE], ids=["succeeded", "failed"])
+@pytest.mark.parametrize(
+    ("request_", "outcome"),
+    [
+        (_REQUEST, _SUCCEEDED),
+        (_REQUEST, _UNWRITABLE),
+        (_CALLIOPE_REQUEST, _UNWRITABLE_WITH_PROBLEMS),
+    ],
+    ids=["succeeded", "failed", "failed-with-problems"],
+)
 def test_an_outcome_reads_back_as_recorded(
-    export_store: ExportStore, outcome: ExportOutcome
+    export_store: ExportStore, request_: ExportRequest, outcome: ExportOutcome
 ) -> None:
     # Arrange
-    export_id = _submit(export_store)
+    export_id = _submit(export_store, request_)
     export_store.mark_running(export_id)
 
     # Act

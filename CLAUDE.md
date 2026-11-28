@@ -13,10 +13,9 @@ as Layout does below.
 tz-ps-composer/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md: its rules.
   frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md: its rules.
-  frontend-sdk/  # the API SDK and expression language both frontends depend on (pnpm +
+  frontend-sdk/  # the API SDK and expression language the frontend depends on (pnpm +
                  # Orval + antlr-ng). See frontend-sdk/CLAUDE.md: how it is generated
                  # and refreshed.
-  frontend-next/  # the redesign (React SPA, pnpm + Vite). See frontend-next/CLAUDE.md: its rules.
   desktop/       # Electron shell that runs the backend (pnpm). See desktop/CLAUDE.md:
                  # its traps and dependency rule.
   contracts/     # the published OpenAPI contract; backend CI checks itself against it,
@@ -49,7 +48,7 @@ instead, and removing that worktree can then block commits in every checkout. Ru
 filtering its output for `Failed` alone; check that the commit exists.
 
 **In a worktree, install with `uv sync --all-packages --all-extras` in `backend/`, then
-`make -C <dir> install` for `frontend-sdk`, `frontend`, `frontend-next` and `desktop`.**
+`make -C <dir> install` for `frontend-sdk`, `frontend` and `desktop`.**
 
 ## Secrets
 

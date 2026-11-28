@@ -58,6 +58,18 @@ class ComponentColumns:
     aggregates: dict[SeriesIdentity, dict[SeriesAggregate, float | None]]
 
 
+def build_aggregate_attributes(request: ColumnsRequest, document: NetworkDocument) -> list[str]:
+    """Every attribute a column of this read answers that the version holds as a series,
+    beside the ones the request names.
+
+    ``document`` is the read of ``ColumnSelection(request.types)``, so each series in it is
+    one a column answers, a port family's member included. Narrowing by the named
+    attributes alone would leave a member's series out of the scan.
+    """
+    named = {attribute for columns in request.types for attribute in columns.attributes}
+    return sorted(named | {series.identity.attribute for series in document.series})
+
+
 def validate_request(request: ColumnsRequest, spellings: ComponentTypeSpellings) -> None:
     """Raises UnknownAttributeError for the first attribute, in code-point order, that its
     own type neither declares nor grows as a port. A transport calls this before it answers

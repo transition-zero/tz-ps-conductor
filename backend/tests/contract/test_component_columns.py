@@ -311,6 +311,44 @@ class TestAPortFamily:
         }
         assert body["aggregates"] == {"mean": {"links": {"efficiency2": {"electrolyser": 2.0}}}}
 
+    def test_a_members_series_is_aggregated_beside_a_named_attribute(
+        self, client: TestClient
+    ) -> None:
+        """The selection the warehouse reads must hold the family's members too, or naming
+        one attribute narrows the scan past them."""
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        network.timesteps = ["t0", "t1"]
+        for bus in ("elec", "h2", "heat"):
+            network.add_component("Bus", bus)
+        network.add_component(
+            "Link",
+            "electrolyser",
+            bus0="elec",
+            bus1="h2",
+            bus2="heat",
+            p_nom=5.0,
+            efficiency2=[1.0, 3.0],
+        )
+        _save(network)
+
+        # Act
+        response = get(
+            client,
+            _columns_url(
+                type="links",
+                attribute="links.p_nom",
+                port_family=["links.bus", "links.efficiency"],
+                aggregate="mean",
+            ),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["types"]["links"]["columns"]["efficiency2"] == [None]
+        assert body["aggregates"] == {"mean": {"links": {"efficiency2": {"electrolyser": 2.0}}}}
+
     def test_without_the_family_a_port_is_no_column(self, client: TestClient) -> None:
         # Arrange
         network = Network(name="baseline", framework="pypsa")

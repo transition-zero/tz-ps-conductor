@@ -63,7 +63,7 @@ export type GetComponentColumnsParams = {
   type: string[];
   /** An attribute to answer as a column, named `<url token>.<attribute>`. Repeatable. A name that names no type this read answers is refused with 422 `unknown-component-type`, and an attribute the type neither declares nor grows as a port with 422 `unknown-attribute`. */
   attribute?: string[];
-  /** A port family whose used ports each become a column, named `<url token>.<family>`. Repeatable. */
+  /** A port family whose members each become a column, named as the member is. A member is an attribute the family's `pattern` matches, as `GET /frameworks/{framework}/component-types/{type}` publishes that pattern, so a member carries a port number or a dimension as its framework declares. Repeatable. A name that names no type this read answers is refused with 422 `unknown-component-type`, and a family the type does not declare with 422 `unknown-attribute`. */
   port_family?: string[];
   /** Which aggregate to answer over each series among the attributes read. Repeatable. Without it the body carries no `aggregates`. */
   aggregate?: SeriesAggregate[];
