@@ -439,6 +439,26 @@ test("a group's header toggles between its set fields and all of them", async ()
 	expect(panel.queryByRole("textbox", { name: "ramp_limit_up" })).toBeNull();
 });
 
+test("a field given a value stays in its group's Set view while it is cleared to be retyped", async () => {
+	// Arrange
+	const panel = show({ kind: "add" }, { fields: SEARCHED });
+	const capacity = panel.getByRole("button", { name: /^Capacity/ });
+	await userEvent.click(capacity);
+	await userEvent.type(
+		panel.getByRole("textbox", { name: "ramp_limit_up" }),
+		"0.5",
+	);
+	await userEvent.click(capacity);
+	const ramp = panel.getByRole("textbox", { name: "ramp_limit_up" });
+
+	// Act
+	await userEvent.clear(ramp);
+
+	// Assert
+	expect(ramp).toBeVisible();
+	expect(ramp).toHaveFocus();
+});
+
 test("a group's header counts its set fields", async () => {
 	// Arrange
 	const view = show({ kind: "view", row: ROW });

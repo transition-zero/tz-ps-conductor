@@ -22,6 +22,7 @@ import {
 	draftOnlySeries,
 	gridFields,
 	referenceFields,
+	stepsOf,
 	type TypeSeries,
 	withSeries,
 } from "@/features/components/utils";
@@ -221,7 +222,27 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		row !== undefined &&
 		row.status !== "created" &&
 		row.status !== "deleted";
-	if (editable && editRow === undefined) setEditRow(row);
+	// What the form seeds from, its series included: by content, as the draft rebuilds
+	// every row on any change.
+	const seedOf = (each: DraftRow) =>
+		JSON.stringify([
+			each.status,
+			each.changed,
+			each.body,
+			fields.map((field) => [
+				stepsOf(held, field.name, each.key) ?? null,
+				seriesAt(part?.removed, {
+					type: target.type,
+					attribute: field.name,
+					component: each.key,
+				}) !== undefined,
+			]),
+		]);
+	const [seededFrom, setSeededFrom] = useState<string>();
+	if (editable && editRow === undefined) {
+		setEditRow(row);
+		setSeededFrom(seedOf(row));
+	}
 	const unsaved = useInspector((state) => state.unsaved);
 	// With nothing typed, the form follows its component: it goes when the component
 	// does, and seeds again when the draft or a new version changes it, as Undo does.
@@ -231,12 +252,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		(row === undefined ||
 			row.status === "created" ||
 			row.status === "deleted" ||
-			(upToDate && row !== editRow))
+			(upToDate && seedOf(row) !== seededFrom))
 	) {
 		setEditRow(undefined);
 		setOpened((count) => count + 1);
 	}
-	// The scope Edit last had, kept while a refresh takes `scope` away, so the form
+	// The scope the form last had, kept while a refresh takes `scope` away, so the form
 	// stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
 	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
@@ -294,9 +315,13 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 
 	let mode: PanelMode;
 	let state: string;
-	// The form outlasts a refresh that fails or finds the component gone, so its input
-	// is kept and Apply says what became of the component.
-	if (editRow !== undefined && panelScope !== undefined) {
+	// A form holding input outlasts a refresh that fails or finds the component gone, so
+	// its input is kept and Apply says what became of the component.
+	if (
+		editRow !== undefined &&
+		panelScope !== undefined &&
+		(unsaved || !error)
+	) {
 		state = "edit";
 		mode = { kind: "edit", row: editRow };
 	} else if (error) {

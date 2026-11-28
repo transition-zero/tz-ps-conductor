@@ -169,6 +169,7 @@ export interface DataGridProps<TRow> {
 	sort?: DataGridSort | null;
 	sortOnClient?: boolean;
 	onSortChange?: (sort: DataGridSort | null) => void;
+	// Null says nothing when there are no rows, in place of the grid's own message.
 	noRows?: ReactNode;
 	// Drawn under the last row: the grid shrinks to its rows, up to the space it has,
 	// so the foot follows them rather than the bottom of the space, and with no rows and
@@ -808,9 +809,11 @@ export function DataGrid<TRow>({
 				rowClassRules={rowClassRules}
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				localeText={localeText}
-				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
+				noRowsOverlayComponent={noRows == null ? undefined : NoRows}
 				// With no rows and nothing to say, the foot sits under the header.
-				suppressNoRowsOverlay={noRows === undefined && sizesToRows}
+				suppressNoRowsOverlay={
+					noRows === null || (noRows === undefined && sizesToRows)
+				}
 				noRowsOverlayComponentParams={{ children: noRows }}
 				popupParent={popupParent()}
 				onGridReady={({ api }) => {

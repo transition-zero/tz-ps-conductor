@@ -214,7 +214,6 @@ function ViewBody({
 				id={id}
 				label={field.display_name}
 				attribute={field.name}
-				nameFirst
 				description={field.description}
 				unit={field.unit}
 				plain={held.has(field.name)}

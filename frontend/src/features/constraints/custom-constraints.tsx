@@ -1632,6 +1632,7 @@ export function CustomConstraints({
 										onPaste,
 										menuItems,
 									})}
+									noRows={editable ? undefined : null}
 									foot={
 										editable ? (
 											<AddRow

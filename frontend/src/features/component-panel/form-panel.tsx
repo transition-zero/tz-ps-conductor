@@ -759,7 +759,6 @@ export function FormPanel({
 				id={`add-panel-${field.name}`}
 				label={field.display_name}
 				attribute={field.name}
-				nameFirst
 				description={field.description}
 				unit={field.unit}
 				plain
@@ -845,7 +844,6 @@ export function FormPanel({
 								id={id}
 								label={display}
 								attribute={field.name}
-								nameFirst
 								description={field.description}
 								unit={field.unit}
 								required={field.required === true}
@@ -889,7 +887,6 @@ export function FormPanel({
 								id={id}
 								label={display}
 								attribute={field.name}
-								nameFirst
 								description={field.description}
 								unit={field.unit}
 								required={field.required === true}
@@ -915,7 +912,6 @@ export function FormPanel({
 								id={id}
 								label={display}
 								attribute={field.name}
-								nameFirst
 								description={field.description}
 								unit={field.unit}
 								required={field.required === true}
@@ -944,7 +940,6 @@ export function FormPanel({
 							id={id}
 							label={display}
 							attribute={field.name}
-							nameFirst
 							description={field.description}
 							unit={field.unit}
 							required={field.required === true}

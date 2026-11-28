@@ -10,7 +10,7 @@ const NOTCH = "pointer-events-auto flex items-center bg-card px-1.5";
 /**
  * A control with its label in the top-left of its outline and `end` in the top-right.
  * The two share the edge, `end` giving way first. `plain` draws the label as text, for
- * a control a label cannot point at. `labelTip` shows in a tooltip on the label.
+ * a control a label cannot point at.
  */
 export function FloatingField({
 	label,

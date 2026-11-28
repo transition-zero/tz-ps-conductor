@@ -3279,6 +3279,43 @@ describe("editing", () => {
 		).toBeNull();
 	});
 
+	test("with nothing typed, a draft change to another component leaves the form and its groups as they are", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		await within(aside).findByRole("textbox", { name: /^s_nom$/ });
+		const [group] = within(aside).getAllByRole("button", { expanded: false });
+		if (group === undefined) throw new Error("the form drew no group");
+		await userEvent.click(group);
+		expect(group).toHaveAttribute("aria-expanded", "true");
+
+		// Act
+		act(() => {
+			updateDraft("gb", "zonal", "v2", (draft) => ({
+				...draft,
+				entries: [
+					...draft.entries,
+					{
+						op: "update",
+						type: "buses",
+						name: "North",
+						patch: { v_nom: 400 },
+						before: { v_nom: 380 },
+					},
+				],
+			}));
+		});
+
+		// Assert
+		await waitFor(async () =>
+			expect(
+				((await stored()) as { entries?: unknown[] })?.entries,
+			).toHaveLength(1),
+		);
+		expect(group).toBeInTheDocument();
+		expect(group).toHaveAttribute("aria-expanded", "true");
+	});
+
 	test("an earlier version's panel has no Edit", async () => {
 		// Arrange
 		serveMap({ ...SMALL, version_id: "v1" });
@@ -3822,7 +3859,7 @@ describe("editing", () => {
 		return aside;
 	};
 
-	test("Discard on Show in table for the component being edited ends the edit", async () => {
+	test("Discard on Show in table for the component being edited puts its saved value back", async () => {
 		// Arrange
 		await openMap();
 		const aside = await editNorth();
@@ -3844,7 +3881,7 @@ describe("editing", () => {
 		);
 	});
 
-	test("Discard on a Split map click on the component being edited ends the edit", async () => {
+	test("Discard on a Split map click on the component being edited puts its saved value back", async () => {
 		// Arrange
 		await openMap();
 		const aside = await editNorth();

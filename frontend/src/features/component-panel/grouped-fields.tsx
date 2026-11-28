@@ -263,8 +263,21 @@ function FieldGroup({
 	const { t, i18n } = useLingui();
 	const heading = useId();
 	const [all, setAll] = useState(false);
+	const setNames = () =>
+		new Set(fields.filter(isSet).map((each) => each.field.name));
+	// A field stays in Set once it is shown there, so one cleared to be retyped does not
+	// unmount under the cursor; toggling the header settles the list again.
+	const [shown, setShown] = useState<ReadonlySet<string>>(setNames);
+	const unshown = fields.filter(
+		(each) => isSet(each) && !shown.has(each.field.name),
+	);
+	if (unshown.length > 0)
+		setShown(new Set([...shown, ...unshown.map((each) => each.field.name)]));
 	const inSet = (each: PanelField) =>
-		each.usual || kept.has(each.field.name) || isSet(each);
+		each.usual ||
+		kept.has(each.field.name) ||
+		shown.has(each.field.name) ||
+		isSet(each);
 	const visible = (each: PanelField) =>
 		matches === undefined ? all || inSet(each) : matches(each);
 	const round = reveal?.round ?? 0;
@@ -290,7 +303,10 @@ function FieldGroup({
 							className="flex h-9 w-full items-center gap-2 text-start text-sm"
 						/>
 					}
-					onClick={() => setAll(!all)}
+					onClick={() => {
+						if (all) setShown(setNames());
+						setAll(!all);
+					}}
 				>
 					<span id={heading} className="font-medium">
 						{title}

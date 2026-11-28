@@ -20,7 +20,6 @@ export function PanelRow({
 	retry,
 	action,
 	group = false,
-	nameFirst = false,
 	children,
 }: {
 	id: string;
@@ -39,29 +38,21 @@ export function PanelRow({
 	action?: ReactNode;
 	// The children are several controls, so the label names their group, not an input.
 	group?: boolean;
-	// Labels the row by `attribute`, with `label` in the label's tooltip.
-	nameFirst?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
 	const keyed = attribute !== undefined && attribute !== label;
 	return (
 		<FloatingField
-			label={keyed && nameFirst ? attribute : label}
+			label={keyed ? attribute : label}
 			htmlFor={group ? undefined : id}
 			labelId={`${id}-label`}
-			labelTip={
-				!keyed ? undefined : nameFirst ? (
-					label
-				) : (
-					<span className="font-mono">{attribute}</span>
-				)
-			}
+			labelTip={keyed ? label : undefined}
 			plain={plain}
 			required={required}
 			invalid={error !== undefined}
 			end={
-				keyed || hasFieldHelp({ description, unit }) ? (
+				hasFieldHelp({ description, unit }) ? (
 					<>
 						{unit && (
 							<span className="truncate text-foreground-faint text-xs">

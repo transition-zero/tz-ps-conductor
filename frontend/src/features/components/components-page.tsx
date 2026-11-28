@@ -140,6 +140,7 @@ import {
 	WindowDropTag,
 	WindowDropTitle,
 } from "@/features/shell/window-drop";
+import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
 import { Card } from "@/ui/card";
 import {
@@ -314,24 +315,28 @@ export function ComponentsPageCard({
 	const confirmed = useRef(false);
 	const [quickFilter, setQuickFilter] = useState("");
 	const [full, setFull] = useState(false);
+	const fullView = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		if (!full) return;
-		// An Escape the grid, a form or a popup takes is theirs, not the full view's.
-		const exit = (event: KeyboardEvent) => {
+		// Tab stays in the full view, which covers the page. An Escape a cell's editor, a
+		// form or a popup takes is theirs.
+		const keys = (event: KeyboardEvent) => {
+			const region = fullView.current;
+			if (event.key === "Tab" && region !== null) trapTab(region, event);
 			if (
 				event.key === "Escape" &&
 				!event.defaultPrevented &&
 				!(
 					event.target instanceof Element &&
 					event.target.closest(
-						'[role="grid"], form, [role="menu"], [role="dialog"], input, textarea',
+						'form, [role="menu"], [role="dialog"], input, textarea',
 					)
 				)
 			)
 				setFull(false);
 		};
-		document.addEventListener("keydown", exit);
-		return () => document.removeEventListener("keydown", exit);
+		document.addEventListener("keydown", keys);
+		return () => document.removeEventListener("keydown", keys);
 	}, [full]);
 	const [ticked, setTicked] = useState(NO_TICKS);
 	const [shownTicked, setShownTicked] = useState(NO_TICKS);
@@ -1378,6 +1383,7 @@ export function ComponentsPageCard({
 
 	return (
 		<div
+			ref={fullView}
 			{...(full && { role: "region", "aria-label": t`${label}, full view` })}
 			className={cn(
 				"flex min-h-0 flex-1 flex-col gap-3 md:flex-row",
@@ -1551,7 +1557,7 @@ export function ComponentsPageCard({
 						rowFilter={only.size > 0 ? rowFilter : undefined}
 						onShownChange={onShownChange}
 						noRows={
-							addsRows || !summary?.description ? undefined : (
+							addsRows ? undefined : !summary?.description ? null : (
 								<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
 									{summary.description}
 								</p>

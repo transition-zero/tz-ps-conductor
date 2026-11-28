@@ -10,7 +10,7 @@ import {
 import { delay, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, field, NETWORK, PYPSA } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import {
 	act,
@@ -1461,6 +1461,29 @@ test("an empty type on an earlier version gives only its description", async () 
 	expect(screen.queryByText("No stores in this network")).toBeNull();
 });
 
+test("an empty type on an earlier version with no description says nothing", async () => {
+	// Arrange
+	arrange({
+		types: PYPSA.map((each) =>
+			each.url_token === "stores" ? { ...each, description: "" } : each,
+		),
+		fields: { stores: [field("e_nom", { group: "capacity", rank: 1 })] },
+		rows: {},
+		versionRows: {},
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v3/components/stores`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("grid", { name: /Stores/ }),
+	).toBeInTheDocument();
+	expect(screen.queryByText("No rows to show")).toBeNull();
+});
+
 test("Full view takes the page over, and Escape leaves it", async () => {
 	// Arrange
 	await open();
@@ -1484,6 +1507,23 @@ test("Full view takes the page over, and Escape leaves it", async () => {
 		screen.queryByRole("region", { name: "Generators, full view" }),
 	).toBeNull();
 	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
+});
+
+test("Escape leaves Full view from a cell of the grid", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const [cell] = screen.getAllByRole("gridcell");
+	if (cell === undefined) throw new Error("the grid drew no cells");
+	await userEvent.click(cell);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		screen.queryByRole("region", { name: "Generators, full view" }),
+	).toBeNull();
 });
 
 test("while the rows load, Columns and Export wait", async () => {
