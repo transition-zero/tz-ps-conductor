@@ -255,7 +255,7 @@ function FieldGroup({
 	count: { set: number; total: number };
 	isSet: (each: PanelField) => boolean;
 	kept: ReadonlySet<string>;
-	// Set while a search runs; its matches show in either state.
+	// Set while a search runs, when only its matches show.
 	matches?: (each: PanelField) => boolean;
 	reveal?: Reveal;
 	renderField: (each: PanelField) => ReactNode;
@@ -266,7 +266,7 @@ function FieldGroup({
 	const inSet = (each: PanelField) =>
 		each.usual || kept.has(each.field.name) || isSet(each);
 	const visible = (each: PanelField) =>
-		all || inSet(each) || (matches?.(each) ?? false);
+		matches === undefined ? all || inSet(each) : matches(each);
 	const round = reveal?.round ?? 0;
 	const [seen, setSeen] = useState(round);
 	if (round !== seen) {
@@ -276,7 +276,8 @@ function FieldGroup({
 		);
 		if (invalid.some((each) => !visible(each))) setAll(true);
 	}
-	const shown = fields.filter(visible);
+	// A search hides, not unmounts, so a form keeps each field's input and its check.
+	const mounted = fields.filter((each) => all || inSet(each) || visible(each));
 	const ViewIcon = all ? ChevronUpIcon : ChevronDownIcon;
 	return (
 		<section aria-labelledby={heading} className="border-b px-4">
@@ -305,11 +306,20 @@ function FieldGroup({
 						: t`Showing set fields. Click to show all.`}
 				</TooltipContent>
 			</Tooltip>
-			{shown.length > 0 && (
-				<div className="flex flex-col gap-3 pt-1 pb-3">
-					{shown.map(renderField)}
-				</div>
-			)}
+			<div
+				hidden={!mounted.some(visible)}
+				className="flex flex-col gap-3 pt-1 pb-3"
+			>
+				{mounted.map((each) => (
+					<div
+						key={each.field.name}
+						hidden={!visible(each)}
+						className="contents"
+					>
+						{renderField(each)}
+					</div>
+				))}
+			</div>
 		</section>
 	);
 }

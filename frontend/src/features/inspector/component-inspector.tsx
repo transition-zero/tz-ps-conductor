@@ -218,13 +218,30 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		row !== undefined &&
 		row.status !== "created" &&
 		row.status !== "deleted";
-	if (editable && editRow === undefined) setEditRow(row);
+	const [seededAt, setSeededAt] = useState<string>();
+	if (editable && editRow === undefined) {
+		setEditRow(row);
+		setSeededAt(versionId);
+	}
+	const unsaved = useInspector((state) => state.unsaved);
+	// With nothing typed, the form follows its component: it goes when the component
+	// does, and seeds again from a new version.
+	if (
+		editRow !== undefined &&
+		!unsaved &&
+		(row === undefined ||
+			row.status === "created" ||
+			row.status === "deleted" ||
+			(upToDate && versionId !== seededAt))
+	) {
+		setEditRow(undefined);
+		setOpened((count) => count + 1);
+	}
 	// The scope Edit last had, kept while a refresh takes `scope` away, so the form
 	// stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
 	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
-	const unsaved = useInspector((state) => state.unsaved);
 	const asking = useInspector((state) => state.asking !== null);
 	useBeforeUnload(unsaved);
 	const blocker = useBlocker({

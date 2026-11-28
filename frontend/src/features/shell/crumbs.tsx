@@ -595,7 +595,7 @@ export function VersionBadge({
 	const title =
 		(locked
 			? readOnly.title
-			: !stale && count === 0
+			: readOnly === null && !stale && count === 0
 				? current.data?.title
 				: undefined) || undefined;
 	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
