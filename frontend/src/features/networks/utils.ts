@@ -9,6 +9,7 @@ import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model/capabili
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -656,3 +657,38 @@ export const queuePosition = (rows: QueuedFile[]) =>
 			.length + 1,
 		rows.length,
 	);
+
+/** The formats the server can export a network of this framework to. */
+export const exportableFormats = (
+	capabilities: Capabilities,
+	framework: string,
+) =>
+	capabilities.network_files.formats.filter(
+		(format) =>
+			format.can_export &&
+			format.framework.toLowerCase() === framework.toLowerCase(),
+	);
+
+export function exportFailureWords({
+	failure_reason,
+	framework,
+}: Pick<NetworkExport, "failure_reason" | "framework">) {
+	switch (failure_reason) {
+		case "network-file-unwritable":
+			return t`${framework} could not write this network to a file.`;
+		case "out-of-memory":
+			return t`The export ran out of memory.`;
+		case "project-not-found":
+			return t`The project was deleted while the export waited.`;
+		case "network-not-found":
+			return t`The network was deleted or renamed while the export waited.`;
+		case "version-not-found":
+			return t`The version was deleted while the export waited.`;
+		case "unknown-file-format":
+			return t`The server can no longer write this format.`;
+		case "dispatch-error":
+			return t`The server could not start the export. Try again.`;
+		default:
+			return t`The export failed. The server log says why.`;
+	}
+}

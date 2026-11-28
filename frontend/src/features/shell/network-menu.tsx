@@ -18,6 +18,7 @@ import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { changesLink, changesPair } from "@/features/history/utils";
+import { ExportMenuItems } from "@/features/networks/export-menu-items";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
@@ -43,7 +44,6 @@ import {
 import {
 	CircleStopIcon,
 	CopyIcon,
-	DownloadIcon,
 	EllipsisIcon,
 	FolderInputIcon,
 	GitCompareIcon,
@@ -100,6 +100,7 @@ export function NetworkMenu() {
 			enabled: !readOnly,
 		}).data?.items,
 	);
+	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const drafted = changeCount(useDraftRecord(project, name, !readOnly)) > 0;
 	const renaming =
 		useIsMutating({
@@ -196,10 +197,13 @@ export function NetworkMenu() {
 						</DropdownMenuItem>
 					)}
 					<DropdownMenuSeparator />
-					<DropdownMenuItem disabled>
-						<DownloadIcon />
-						{t`Export netCDF`}
-					</DropdownMenuItem>
+					<ExportMenuItems
+						project={project}
+						name={name}
+						framework={network.data?.framework}
+						version={readOnly?.version_id}
+						drafted={drafted}
+					/>
 					{keepsHistory && (
 						<CompareVersionsItem project={project} name={name} />
 					)}

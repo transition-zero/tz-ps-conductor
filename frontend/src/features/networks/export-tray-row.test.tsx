@@ -1,0 +1,371 @@
+import {
+	getCancelExportMockHandler,
+	getExportNetworkMockHandler,
+	getGetExportMockHandler,
+} from "@tz-ps-conductor/sdk/generated/exports/exports.msw";
+import type {
+	ExportFailureReason,
+	NetworkExport,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { HttpResponse, http } from "msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	readStoredExports,
+	rememberStarted,
+	useExportTray,
+} from "@/features/networks/use-export-tray";
+import { captureDownloads } from "@/test/download";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const downloads = captureDownloads();
+
+function anExport(overrides: Partial<NetworkExport> = {}): NetworkExport {
+	return {
+		id: "exp-1",
+		status: "running",
+		project: "gb",
+		name: "zonal",
+		version_id: "v2",
+		framework: "PyPSA",
+		format: "pypsa-netcdf",
+		file_name: "zonal.nc",
+		has_file: false,
+		submitted_at: new Date().toISOString(),
+		started_at: new Date().toISOString(),
+		finished_at: null,
+		error: null,
+		failure_reason: null,
+		problems: [],
+		...overrides,
+	};
+}
+
+const finished = (overrides: Partial<NetworkExport>) =>
+	anExport({ finished_at: new Date().toISOString(), ...overrides });
+
+function problem(status: number, slug: string, detail: string) {
+	return HttpResponse.json(
+		{ type: `/problems/${slug}`, status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+}
+
+let current: NetworkExport;
+let reads: number;
+
+beforeEach(() => {
+	current = anExport();
+	reads = 0;
+	server.use(
+		getGetExportMockHandler(() => {
+			reads += 1;
+			return current;
+		}),
+	);
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+async function showTray(
+	exported: NetworkExport,
+	{
+		startedHere = false,
+		versionNumber = 2 as number | null,
+	}: { startedHere?: boolean; versionNumber?: number | null } = {},
+) {
+	if (startedHere) rememberStarted(exported.id);
+	useExportTray
+		.getState()
+		.track(exported, { title: "PyPSA NetCDF", version_number: versionNumber });
+	await renderWithRouter({ initialLocation: "/" });
+}
+
+async function openTray(name: RegExp | string) {
+	await userEvent.click(await screen.findByRole("button", { name }));
+	return within(await screen.findByRole("dialog", { name: "Activity" }));
+}
+
+test("a running export shows in the tray with the format it writes, and Cancel", async () => {
+	// Arrange
+	await showTray(anExport());
+
+	// Act
+	const tray = await openTray("Activity: 1 running");
+
+	// Assert
+	expect(tray.getByText("zonal")).toBeVisible();
+	expect(tray.getByText("Exporting PyPSA NetCDF")).toBeVisible();
+	expect(tray.getByText(/^Exporting ·/)).toBeVisible();
+	expect(tray.getByRole("button", { name: "Cancel" })).toBeVisible();
+});
+
+test("a queued export shows as waiting", async () => {
+	// Arrange
+	current = anExport({ status: "queued", started_at: null });
+	await showTray(current);
+
+	// Act
+	const tray = await openTray("Activity: 1 running");
+
+	// Assert
+	expect(tray.getByText(/^Waiting ·/)).toBeVisible();
+});
+
+test("Cancel ends the export as Cancelled", async () => {
+	// Arrange
+	const cancelled: string[] = [];
+	server.use(
+		getCancelExportMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return finished({ status: "cancelled" });
+		}),
+	);
+	await showTray(anExport());
+	const tray = await openTray("Activity: 1 running");
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(await tray.findByText("Cancelled")).toBeVisible();
+	expect(tray.queryByRole("button", { name: "Cancel" })).toBeNull();
+	expect(cancelled).toEqual(["exp-1"]);
+});
+
+test("a cancel refused as export-finished reads the export again and shows how it ended", async () => {
+	// Arrange
+	// Holds the poll, so only the cancel's own read can show the end.
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	server.use(
+		http.post("*/exports/:id\\:cancel", () =>
+			problem(409, "export-finished", "The export has finished."),
+		),
+	);
+	await showTray(anExport());
+	const tray = await openTray("Activity: 1 running");
+	await waitFor(() => expect(reads).toBeGreaterThan(0));
+	const readsBefore = reads;
+	current = finished({ status: "failed", failure_reason: "out-of-memory" });
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(await tray.findByText("The export ran out of memory.")).toBeVisible();
+	expect(reads).toBeGreaterThan(readsBefore);
+	expect(
+		tray.queryByText("Could not cancel the export. Try again."),
+	).toBeNull();
+});
+
+test("a cancel that fails for another reason says so and keeps the row running", async () => {
+	// Arrange
+	server.use(
+		http.post("*/exports/:id\\:cancel", () =>
+			problem(503, "storage-unavailable", "Storage is down."),
+		),
+	);
+	await showTray(anExport());
+	const tray = await openTray("Activity: 1 running");
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Could not cancel the export. Try again."),
+	).toBeVisible();
+	expect(tray.getByText("Exporting PyPSA NetCDF")).toBeVisible();
+});
+
+test("an export that succeeds in the tab that started it saves the file and toasts", async () => {
+	// Arrange
+	current = finished({ status: "succeeded", has_file: true });
+
+	// Act
+	await showTray(anExport(), { startedHere: true });
+
+	// Assert
+	expect(await screen.findByText("Exported zonal.nc")).toBeVisible();
+	expect(downloads.map(({ url, fileName }) => ({ url, fileName }))).toEqual([
+		{ url: "/api/exports/exp-1/file", fileName: "zonal.nc" },
+	]);
+	const tray = await openTray("Activity");
+	expect(tray.getByText("zonal.nc")).toBeVisible();
+	expect(tray.getByText(/^Exported · version 2 ·/)).toBeVisible();
+	expect(tray.queryByRole("button", { name: "Download" })).toBeNull();
+});
+
+test("an export with no version number reads as exported, without one", async () => {
+	// Arrange
+	current = finished({ status: "succeeded", has_file: true });
+	await showTray(anExport(), { startedHere: true, versionNumber: null });
+	await screen.findByText("Exported zonal.nc");
+
+	// Act
+	const tray = await openTray("Activity");
+
+	// Assert
+	expect(tray.getByText(/^Exported · /)).not.toHaveTextContent("version");
+});
+
+test("an export that succeeds while no tab that started it watches offers Download while the file is there", async () => {
+	// Arrange
+	current = finished({ status: "succeeded", has_file: true });
+	await showTray(current);
+	const tray = await openTray("Activity");
+	expect(
+		await tray.findByText("Ready · finished while this tab was closed"),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(await tray.findByRole("button", { name: "Download" }));
+
+	// Assert
+	expect(downloads.map(({ url, fileName }) => ({ url, fileName }))).toEqual([
+		{ url: "/api/exports/exp-1/file", fileName: "zonal.nc" },
+	]);
+	expect(await tray.findByText(/^Exported · version 2 ·/)).toBeVisible();
+	expect(tray.queryByRole("button", { name: "Download" })).toBeNull();
+});
+
+test("a restored row says the file has gone when the server no longer holds it, and Export again exports the same version", async () => {
+	// Arrange
+	const sent: { url: string; name: string }[] = [];
+	server.use(
+		getExportNetworkMockHandler(({ request, params }) => {
+			sent.push({ url: request.url, name: String(params.name) });
+			return anExport({ id: "exp-2", status: "queued", started_at: null });
+		}),
+	);
+	await showTray(finished({ status: "succeeded", has_file: true }));
+	current = finished({ status: "succeeded", has_file: false });
+	const tray = await openTray("Activity");
+	expect(
+		await tray.findByText("The file is no longer on the server."),
+	).toBeVisible();
+	expect(tray.queryByRole("button", { name: "Download" })).toBeNull();
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Export again" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent.map(({ url, name }) => ({
+				name,
+				params: Object.fromEntries(new URL(url).searchParams),
+			})),
+		).toEqual([
+			{ name: "zonal", params: { format: "pypsa-netcdf", version: "v2" } },
+		]),
+	);
+	expect(await tray.findByText(/^Waiting ·/)).toBeVisible();
+	expect(tray.queryByText("The file is no longer on the server.")).toBeNull();
+});
+
+test("a restored row whose export the server no longer knows says the file has gone", async () => {
+	// Arrange
+	server.use(
+		http.get("*/exports/:id", () =>
+			problem(404, "export-not-found", "No such export."),
+		),
+	);
+	await showTray(finished({ status: "succeeded", has_file: true }));
+
+	// Act
+	const tray = await openTray("Activity");
+
+	// Assert
+	expect(
+		await tray.findByText("The file is no longer on the server."),
+	).toBeVisible();
+});
+
+test.each<[ExportFailureReason, string]>([
+	["network-file-unwritable", "PyPSA could not write this network to a file."],
+	["out-of-memory", "The export ran out of memory."],
+	["project-not-found", "The project was deleted while the export waited."],
+	[
+		"network-not-found",
+		"The network was deleted or renamed while the export waited.",
+	],
+	["version-not-found", "The version was deleted while the export waited."],
+	["unknown-file-format", "The server can no longer write this format."],
+	["dispatch-error", "The server could not start the export. Try again."],
+	["unknown", "The export failed. The server log says why."],
+])(
+	"a failed export for %s says why, and offers Export again",
+	async (reason, words) => {
+		// Arrange
+		current = finished({
+			status: "failed",
+			failure_reason: reason,
+			error: "Traceback the person never sees.",
+		});
+		await showTray(current);
+
+		// Act
+		const tray = await openTray("Activity: 1 failed");
+
+		// Assert
+		expect(tray.getByText(words)).toBeVisible();
+		expect(tray.getByText("Exporting PyPSA NetCDF")).toBeVisible();
+		expect(tray.queryByText("Traceback the person never sees.")).toBeNull();
+		expect(tray.getByRole("button", { name: "Export again" })).toBeVisible();
+	},
+);
+
+test("Clear finished drops finished exports and keeps a failed one", async () => {
+	// Arrange
+	useExportTray
+		.getState()
+		.track(finished({ id: "exp-ok", status: "cancelled" }), {
+			title: "PyPSA NetCDF",
+			version_number: 2,
+		});
+	current = finished({
+		id: "exp-bad",
+		name: "solved",
+		status: "failed",
+		failure_reason: "out-of-memory",
+	});
+	await showTray(current);
+	const tray = await openTray("Activity: 1 failed");
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Clear finished" }));
+
+	// Assert
+	expect(tray.queryByText("Cancelled")).toBeNull();
+	expect(tray.getByText("The export ran out of memory.")).toBeVisible();
+});
+
+test("a tracked export is kept in the browser's storage, so it outlives a reload", () => {
+	// Arrange
+	const exported = anExport();
+
+	// Act
+	useExportTray
+		.getState()
+		.track(exported, { title: "PyPSA NetCDF", version_number: 2 });
+
+	// Assert
+	expect(readStoredExports()).toEqual([
+		expect.objectContaining({
+			id: "exp-1",
+			title: "PyPSA NetCDF",
+			version_id: "v2",
+			saved: false,
+		}),
+	]);
+});

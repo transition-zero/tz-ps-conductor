@@ -1,0 +1,241 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiUrl } from "@tz-ps-conductor/sdk/client";
+import {
+	getGetExportFileUrl,
+	getGetExportQueryKey,
+	getGetExportQueryOptions,
+	useCancelExport,
+} from "@tz-ps-conductor/sdk/generated/exports/exports";
+import { useState } from "react";
+import { Elapsed } from "@/components/elapsed";
+import { TrayRow } from "@/components/tray-row";
+import { useExportNetwork } from "@/features/networks/use-export-network";
+import {
+	type ExportEntry,
+	useExportTray,
+} from "@/features/networks/use-export-tray";
+import { exportFailureWords } from "@/features/networks/utils";
+import { problemOf } from "@/lib/errors";
+import { useRelativeTime } from "@/lib/relative-time";
+import { downloadFile } from "@/lib/save-file";
+import { Button } from "@/ui/button";
+import {
+	CircleCheckIcon,
+	CircleDashedIcon,
+	CircleXIcon,
+	Loader2Icon,
+	TriangleAlertIcon,
+} from "@/ui/icons";
+import { toast } from "@/ui/toast";
+
+export function ExportTrayRow({ entry }: { entry: ExportEntry }) {
+	switch (entry.status) {
+		case "queued":
+		case "running":
+			return <RunningRow entry={entry} />;
+		case "failed":
+			return <FailedRow entry={entry} />;
+		case "cancelled":
+			return <CancelledRow entry={entry} />;
+		default:
+			return entry.saved ? (
+				<SavedRow entry={entry} />
+			) : (
+				<UnsavedRow entry={entry} />
+			);
+	}
+}
+
+function useExportingNote() {
+	const { t } = useLingui();
+	return ({ title }: ExportEntry) => t`Exporting ${title}`;
+}
+
+function RunningRow({ entry }: { entry: ExportEntry }) {
+	const { t } = useLingui();
+	const note = useExportingNote();
+	const queryClient = useQueryClient();
+	const cancel = useCancelExport();
+
+	const cancelExport = async () => {
+		try {
+			useExportTray
+				.getState()
+				.update(await cancel.mutateAsync({ id: entry.id }));
+		} catch (error) {
+			if (problemOf(error)?.type === "/problems/export-finished")
+				void queryClient.invalidateQueries({
+					queryKey: getGetExportQueryKey(entry.id),
+				});
+			else
+				toast.add({
+					title: t`Could not cancel the export. Try again.`,
+					type: "error",
+				});
+		}
+	};
+
+	const queued = entry.status === "queued";
+	return (
+		<TrayRow
+			icon={
+				queued ? (
+					<CircleDashedIcon className="text-muted-foreground" />
+				) : (
+					<Loader2Icon className="animate-spin text-brand" />
+				)
+			}
+			title={entry.name}
+			note={note(entry)}
+			action={
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={cancel.isPending}
+					onClick={() => void cancelExport()}
+				>
+					{t`Cancel`}
+				</Button>
+			}
+		>
+			<span className="text-foreground-secondary tabular-nums">
+				{queued ? t`Waiting` : t`Exporting`} ·{" "}
+				<Elapsed since={entry.started_at ?? entry.submitted_at} />
+			</span>
+		</TrayRow>
+	);
+}
+
+function SavedRow({ entry }: { entry: ExportEntry }) {
+	const { t, i18n } = useLingui();
+	const ago = useRelativeTime();
+	const number =
+		entry.version_number === null
+			? undefined
+			: i18n.number(entry.version_number);
+	return (
+		<TrayRow
+			icon={<CircleCheckIcon className="text-success" />}
+			title={entry.name}
+			note={entry.file_name}
+		>
+			<span className="text-foreground-secondary">
+				{[
+					t`Exported`,
+					number === undefined ? undefined : t`version ${number}`,
+					entry.finished_at ? ago(entry.finished_at) : undefined,
+				]
+					.filter(Boolean)
+					.join(" · ")}
+			</span>
+		</TrayRow>
+	);
+}
+
+// The server deletes the file after a full download and at a restart, so the row reads
+// the export again before it offers the file.
+function UnsavedRow({ entry }: { entry: ExportEntry }) {
+	const { t } = useLingui();
+	const read = useQuery(getGetExportQueryOptions(entry.id));
+	const hasFile = read.isError
+		? false
+		: (read.data?.has_file ?? entry.has_file);
+	if (!hasFile) return <GoneRow entry={entry} />;
+
+	const download = () => {
+		downloadFile(apiUrl(getGetExportFileUrl(entry.id)), entry.file_name);
+		useExportTray.getState().markSaved(entry.id);
+	};
+
+	return (
+		<TrayRow
+			icon={<CircleCheckIcon className="text-success" />}
+			title={entry.name}
+			note={entry.file_name}
+			action={
+				<Button variant="outline" size="sm" onClick={download}>
+					{t`Download`}
+				</Button>
+			}
+		>
+			<span className="text-foreground-secondary">
+				{t`Ready · finished while this tab was closed`}
+			</span>
+		</TrayRow>
+	);
+}
+
+function ExportAgain({ entry }: { entry: ExportEntry }) {
+	const { t } = useLingui();
+	const start = useExportNetwork();
+	const [starting, setStarting] = useState(false);
+
+	const exportAgain = async () => {
+		setStarting(true);
+		const started = await start({
+			project: entry.project,
+			name: entry.name,
+			format: entry.format,
+			title: entry.title,
+			version: entry.version_id,
+		});
+		if (started) useExportTray.getState().forget(entry.id);
+		else setStarting(false);
+	};
+
+	return (
+		<Button
+			variant="outline"
+			size="sm"
+			disabled={starting}
+			onClick={() => void exportAgain()}
+		>
+			{t`Export again`}
+		</Button>
+	);
+}
+
+function GoneRow({ entry }: { entry: ExportEntry }) {
+	const { t } = useLingui();
+	return (
+		<TrayRow
+			icon={<TriangleAlertIcon className="text-destructive" />}
+			title={entry.name}
+			note={entry.file_name}
+			action={<ExportAgain entry={entry} />}
+		>
+			<span className="text-destructive">
+				{t`The file is no longer on the server.`}
+			</span>
+		</TrayRow>
+	);
+}
+
+function FailedRow({ entry }: { entry: ExportEntry }) {
+	const note = useExportingNote();
+	return (
+		<TrayRow
+			icon={<TriangleAlertIcon className="text-destructive" />}
+			title={entry.name}
+			note={note(entry)}
+			action={<ExportAgain entry={entry} />}
+		>
+			<span className="text-destructive">{exportFailureWords(entry)}</span>
+		</TrayRow>
+	);
+}
+
+function CancelledRow({ entry }: { entry: ExportEntry }) {
+	const { t } = useLingui();
+	const note = useExportingNote();
+	return (
+		<TrayRow
+			icon={<CircleXIcon className="text-muted-foreground" />}
+			title={entry.name}
+			note={note(entry)}
+		>
+			<span className="text-foreground-secondary">{t`Cancelled`}</span>
+		</TrayRow>
+	);
+}

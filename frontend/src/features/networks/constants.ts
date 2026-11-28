@@ -94,3 +94,6 @@ export const CANT_CHECK_AFTER = 3;
 
 // How long a finished import or solve stays in the activity tray.
 export const KEEP_FINISHED_MS = 24 * 60 * 60 * 1000;
+
+// An export is short and its tab waits to save the file, so it is polled more often than a solve.
+export const EXPORT_POLL_MS = 1_000;
