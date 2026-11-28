@@ -100,6 +100,7 @@ type ExportTray = {
 	track: (exported: NetworkExport, labels: ExportLabels) => void;
 	update: (exported: NetworkExport) => void;
 	markSaved: (id: string) => void;
+	markGone: (id: string) => void;
 	forget: (id: string) => void;
 	clearFinished: () => void;
 };
@@ -132,6 +133,12 @@ export const useExportTray = create<ExportTray>((set) => ({
 		set(({ entries }) => ({
 			entries: latest(entries).map((entry) =>
 				entry.id === id ? { ...entry, saved: true } : entry,
+			),
+		})),
+	markGone: (id) =>
+		set(({ entries }) => ({
+			entries: latest(entries).map((entry) =>
+				entry.id === id ? { ...entry, has_file: false } : entry,
 			),
 		})),
 	forget: (id) =>

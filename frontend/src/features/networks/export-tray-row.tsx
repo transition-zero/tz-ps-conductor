@@ -7,7 +7,7 @@ import {
 	getGetExportQueryOptions,
 	useCancelExport,
 } from "@tz-ps-conductor/sdk/generated/exports/exports";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
 import { TrayRow } from "@/components/tray-row";
 import { useExportNetwork } from "@/features/networks/use-export-network";
@@ -135,11 +135,15 @@ function UnsavedRow({ entry }: { entry: ExportEntry }) {
 	const read = useQuery(
 		getGetExportQueryOptions(entry.id, { query: { staleTime: 0 } }),
 	);
-	const gone =
-		!entry.has_file ||
+	const confirmedGone =
 		(read.isFetchedAfterMount && read.data?.has_file === false) ||
 		problemOf(read.error)?.type === "/problems/export-not-found";
-	if (gone) return <GoneRow entry={entry} />;
+	// Stored, so Clear finished no longer keeps a row whose file is known to be gone.
+	useEffect(() => {
+		if (confirmedGone && entry.has_file)
+			useExportTray.getState().markGone(entry.id);
+	}, [confirmedGone, entry.has_file, entry.id]);
+	if (confirmedGone || !entry.has_file) return <GoneRow entry={entry} />;
 	// Any other failed read leaves the stored answer standing.
 	const checked = read.isFetchedAfterMount || read.isError;
 

@@ -1665,7 +1665,12 @@ test("with formats to export, the export starts its own group after Move to proj
 
 test("the ⋯ menu's export is disabled with a spinner while the formats are read", async () => {
 	// Arrange
-	server.use(http.get("*/capabilities", () => delay("infinite")));
+	server.use(
+		getGetCapabilitiesMockHandler(async () => {
+			await delay("infinite");
+			return capabilities();
+		}),
+	);
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Act

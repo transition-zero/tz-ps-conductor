@@ -179,7 +179,7 @@ export function NetworkMenu() {
 				>
 					<EllipsisIcon strokeWidth={1.75} />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-76">
+				<DropdownMenuContent align="end" className="w-84">
 					{!readOnly && (
 						<DropdownMenuItem onClick={() => void rename()}>
 							<PencilIcon />

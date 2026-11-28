@@ -336,6 +336,21 @@ test("a restored row says the file has gone when the server no longer holds it, 
 	expect(tray.queryByText("The file is no longer on the server.")).toBeNull();
 });
 
+test("Clear finished removes a restored row the server no longer holds a file for", async () => {
+	// Arrange
+	await showTray(finished({ status: "succeeded", has_file: true }));
+	current = finished({ status: "succeeded", has_file: false });
+	const tray = await openTray("Activity");
+	await tray.findByText("The file is no longer on the server.");
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Clear finished" }));
+
+	// Assert
+	expect(tray.queryByText("The file is no longer on the server.")).toBeNull();
+	expect(useExportTray.getState().entries).toEqual([]);
+});
+
 test("a restored row whose export the server no longer knows says the file has gone", async () => {
 	// Arrange
 	server.use(
