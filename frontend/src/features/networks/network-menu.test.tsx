@@ -466,12 +466,29 @@ test("the row menu's export starts the current version's export and lists it in 
 		}),
 		getGetExportMockHandler(accepted),
 	);
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), {
+		baseVersion: "v0",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "g1",
+				patch: { p_nom: 20 },
+				before: { p_nom: 10 },
+			},
+		],
+		series: {},
+	});
 	const menu = await openRowMenu();
+	const item = await menu.findByRole("menuitem", {
+		name: /^Export as PyPSA NetCDF/,
+	});
+	await waitFor(() =>
+		expect(within(item).getByText("Saved version")).toBeVisible(),
+	);
 
 	// Act
-	await userEvent.click(
-		await menu.findByRole("menuitem", { name: /^Export as PyPSA NetCDF/ }),
-	);
+	await userEvent.click(item);
 
 	// Assert
 	await userEvent.click(
@@ -508,7 +525,6 @@ test("the row menu's export says Saved version when that network has a draft wit
 		series: {},
 	});
 	await renderWithRouter({ initialLocation: "/" });
-	await act(() => draftsSettled());
 	const section = within(
 		await screen.findByRole("region", { name: "Networks" }),
 	);
