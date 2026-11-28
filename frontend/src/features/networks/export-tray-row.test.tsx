@@ -7,15 +7,15 @@ import type {
 	ExportFailureReason,
 	NetworkExport,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
-	readStoredExports,
 	rememberStarted,
 	useExportTray,
 } from "@/features/networks/use-export-tray";
 import { captureDownloads } from "@/test/download";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -205,6 +205,45 @@ test("an export that succeeds in the tab that started it saves the file and toas
 	expect(tray.queryByRole("button", { name: "Download" })).toBeNull();
 });
 
+test("an export this tab started is saved here even when another tab stored its success first", async () => {
+	// Arrange
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	await showTray(anExport(), { startedHere: true });
+	await waitFor(() => expect(reads).toBe(1));
+	current = finished({ status: "succeeded", has_file: true });
+	act(() =>
+		useExportTray.setState(({ entries }) => ({
+			entries: entries.map((entry) => ({
+				...entry,
+				status: "succeeded",
+				has_file: true,
+				finished_at: new Date().toISOString(),
+			})),
+		})),
+	);
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+	// Assert
+	expect(await screen.findByText("Exported zonal.nc")).toBeVisible();
+	expect(downloads.map(({ url }) => url)).toEqual(["/api/exports/exp-1/file"]);
+});
+
+test("an export another tab started is not saved here when it succeeds, and offers Download", async () => {
+	// Arrange
+	current = finished({ status: "succeeded", has_file: true });
+
+	// Act
+	await showTray(anExport());
+
+	// Assert
+	const tray = await openTray("Activity");
+	expect(await tray.findByRole("button", { name: "Download" })).toBeEnabled();
+	expect(downloads).toEqual([]);
+	expect(screen.queryByText("Exported zonal.nc")).toBeNull();
+});
+
 test("an export with no version number reads as exported, without one", async () => {
 	// Arrange
 	current = finished({ status: "succeeded", has_file: true });
@@ -291,6 +330,36 @@ test("a restored row whose export the server no longer knows says the file has g
 	).toBeVisible();
 });
 
+test("a restored row keeps Download disabled until the server says the file is still there", async () => {
+	// Arrange
+	server.use(http.get("*/exports/:id", () => delay("infinite")));
+	await showTray(finished({ status: "succeeded", has_file: true }));
+
+	// Act
+	const tray = await openTray("Activity");
+
+	// Assert
+	expect(await tray.findByRole("button", { name: "Download" })).toBeDisabled();
+	expect(tray.queryByText("The file is no longer on the server.")).toBeNull();
+});
+
+test("a restored row whose read fails for another reason still offers Download", async () => {
+	// Arrange
+	server.use(
+		http.get("*/exports/:id", () => problem(500, "internal", "Broken.")),
+	);
+	await showTray(finished({ status: "succeeded", has_file: true }));
+
+	// Act
+	const tray = await openTray("Activity");
+
+	// Assert
+	await waitFor(() =>
+		expect(tray.getByRole("button", { name: "Download" })).toBeEnabled(),
+	);
+	expect(tray.queryByText("The file is no longer on the server.")).toBeNull();
+});
+
 test.each<[ExportFailureReason, string]>([
 	["network-file-unwritable", "PyPSA could not write this network to a file."],
 	["out-of-memory", "The export ran out of memory."],
@@ -350,22 +419,23 @@ test("Clear finished drops finished exports and keeps a failed one", async () =>
 	expect(tray.getByText("The export ran out of memory.")).toBeVisible();
 });
 
-test("a tracked export is kept in the browser's storage, so it outlives a reload", () => {
+test("a tracked export is read back from the browser's storage after a reload", async () => {
 	// Arrange
-	const exported = anExport();
-
-	// Act
 	useExportTray
 		.getState()
-		.track(exported, { title: "PyPSA NetCDF", version_number: 2 });
+		.track(finished({ status: "succeeded", has_file: true }), {
+			title: "PyPSA NetCDF",
+			version_number: 2,
+		});
+	const stored = useExportTray.getState().entries;
+
+	// Act
+	vi.resetModules();
+	const reloaded = await import("@/features/networks/use-export-tray");
 
 	// Assert
-	expect(readStoredExports()).toEqual([
-		expect.objectContaining({
-			id: "exp-1",
-			title: "PyPSA NetCDF",
-			version_id: "v2",
-			saved: false,
-		}),
+	expect(reloaded.useExportTray.getState().entries).toEqual(stored);
+	expect(stored).toEqual([
+		expect.objectContaining({ id: "exp-1", title: "PyPSA NetCDF" }),
 	]);
 });

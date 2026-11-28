@@ -7,10 +7,7 @@ import { cn } from "@/lib/utils";
 import { DropdownMenuItem, DropdownMenuShortcut } from "@/ui/dropdown-menu";
 import { DownloadIcon, Loader2Icon } from "@/ui/icons";
 
-/**
- * One menu item per format the server exports this network's framework to. `drafted`
- * says the draft has changes the file will not hold.
- */
+/** `drafted` says the draft has changes the file will not hold. */
 export function ExportMenuItems({
 	project,
 	name,

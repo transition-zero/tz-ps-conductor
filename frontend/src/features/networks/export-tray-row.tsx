@@ -47,14 +47,9 @@ export function ExportTrayRow({ entry }: { entry: ExportEntry }) {
 	}
 }
 
-function useExportingNote() {
-	const { t } = useLingui();
-	return ({ title }: ExportEntry) => t`Exporting ${title}`;
-}
-
 function RunningRow({ entry }: { entry: ExportEntry }) {
 	const { t } = useLingui();
-	const note = useExportingNote();
+	const title = entry.title;
 	const queryClient = useQueryClient();
 	const cancel = useCancelExport();
 
@@ -87,7 +82,7 @@ function RunningRow({ entry }: { entry: ExportEntry }) {
 				)
 			}
 			title={entry.name}
-			note={note(entry)}
+			note={t`Exporting ${title}`}
 			action={
 				<Button
 					variant="outline"
@@ -137,11 +132,16 @@ function SavedRow({ entry }: { entry: ExportEntry }) {
 // the export again before it offers the file.
 function UnsavedRow({ entry }: { entry: ExportEntry }) {
 	const { t } = useLingui();
-	const read = useQuery(getGetExportQueryOptions(entry.id));
-	const hasFile = read.isError
-		? false
-		: (read.data?.has_file ?? entry.has_file);
-	if (!hasFile) return <GoneRow entry={entry} />;
+	const read = useQuery(
+		getGetExportQueryOptions(entry.id, { query: { staleTime: 0 } }),
+	);
+	const gone =
+		!entry.has_file ||
+		(read.isFetchedAfterMount && read.data?.has_file === false) ||
+		problemOf(read.error)?.type === "/problems/export-not-found";
+	if (gone) return <GoneRow entry={entry} />;
+	// Any other failed read leaves the stored answer standing.
+	const checked = read.isFetchedAfterMount || read.isError;
 
 	const download = () => {
 		downloadFile(apiUrl(getGetExportFileUrl(entry.id)), entry.file_name);
@@ -154,7 +154,12 @@ function UnsavedRow({ entry }: { entry: ExportEntry }) {
 			title={entry.name}
 			note={entry.file_name}
 			action={
-				<Button variant="outline" size="sm" onClick={download}>
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={!checked}
+					onClick={download}
+				>
 					{t`Download`}
 				</Button>
 			}
@@ -213,12 +218,13 @@ function GoneRow({ entry }: { entry: ExportEntry }) {
 }
 
 function FailedRow({ entry }: { entry: ExportEntry }) {
-	const note = useExportingNote();
+	const { t } = useLingui();
+	const title = entry.title;
 	return (
 		<TrayRow
 			icon={<TriangleAlertIcon className="text-destructive" />}
 			title={entry.name}
-			note={note(entry)}
+			note={t`Exporting ${title}`}
 			action={<ExportAgain entry={entry} />}
 		>
 			<span className="text-destructive">{exportFailureWords(entry)}</span>
@@ -228,12 +234,12 @@ function FailedRow({ entry }: { entry: ExportEntry }) {
 
 function CancelledRow({ entry }: { entry: ExportEntry }) {
 	const { t } = useLingui();
-	const note = useExportingNote();
+	const title = entry.title;
 	return (
 		<TrayRow
 			icon={<CircleXIcon className="text-muted-foreground" />}
 			title={entry.name}
-			note={note(entry)}
+			note={t`Exporting ${title}`}
 		>
 			<span className="text-foreground-secondary">{t`Cancelled`}</span>
 		</TrayRow>

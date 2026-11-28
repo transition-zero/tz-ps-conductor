@@ -7939,13 +7939,10 @@ msgstr "The server can no longer write this format."
 msgid "The server could not say why the run failed."
 msgstr "The server could not say why the run failed."
 
+#: src/features/networks/use-export-network.ts
 #: src/features/networks/utils.ts
 msgid "The server could not start the export. Try again."
 msgstr "The server could not start the export. Try again."
-
-#: src/features/networks/use-export-network.ts
-msgid "The server did not start the export. Try again."
-msgstr "The server did not start the export. Try again."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/use-import-failure-action.ts

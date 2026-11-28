@@ -9,6 +9,7 @@ import { useEffect } from "react";
 import { EXPORT_POLL_MS } from "@/features/networks/constants";
 import {
 	type ExportEntry,
+	startedHere,
 	takeStarted,
 	useExportTray,
 } from "@/features/networks/use-export-tray";
@@ -19,9 +20,12 @@ import { toast } from "@/ui/toast";
 
 export function ExportTrackers() {
 	const entries = useExportTray((state) => state.entries);
-	return entries
-		.filter((entry) => !isFinished(entry.status))
-		.map((entry) => <TrackedExport key={entry.id} id={entry.id} />);
+	return (
+		entries
+			// Another tab can store the end first; the tab that started it still saves the file.
+			.filter((entry) => !isFinished(entry.status) || startedHere(entry.id))
+			.map((entry) => <TrackedExport key={entry.id} id={entry.id} />)
+	);
 }
 
 // Polls an export the tray lists, and saves its file in the tab that started it.
@@ -39,27 +43,21 @@ function TrackedExport({ id }: { id: ExportEntry["id"] }) {
 	);
 
 	useEffect(() => {
-		if (problemOf(error)?.type === "/problems/export-not-found")
-			useExportTray.getState().forget(id);
+		if (problemOf(error)?.type !== "/problems/export-not-found") return;
+		takeStarted(id);
+		useExportTray.getState().forget(id);
 	}, [id, error]);
 
 	useEffect(() => {
 		if (!exported) return;
 		const { update, markSaved } = useExportTray.getState();
 		update(exported);
-		if (
-			exported.status === "succeeded" &&
-			exported.has_file &&
-			takeStarted(exported.id)
-		) {
-			downloadFile(
-				apiUrl(getGetExportFileUrl(exported.id)),
-				exported.file_name,
-			);
-			markSaved(exported.id);
-			const file = exported.file_name;
-			toast.add({ title: t`Exported ${file}`, type: "success" });
-		}
+		if (!isFinished(exported.status) || !takeStarted(exported.id)) return;
+		if (exported.status !== "succeeded" || !exported.has_file) return;
+		downloadFile(apiUrl(getGetExportFileUrl(exported.id)), exported.file_name);
+		markSaved(exported.id);
+		const file = exported.file_name;
+		toast.add({ title: t`Exported ${file}`, type: "success" });
 	}, [exported, t]);
 
 	return null;

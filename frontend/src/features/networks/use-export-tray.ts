@@ -95,7 +95,8 @@ function writeStored(entries: ExportEntry[]) {
 // offers Download rather than saving the file unasked.
 const started = new Set<string>();
 export const rememberStarted = (id: string) => started.add(id);
-/** True once for an export this tab started: the caller then saves its file. */
+export const startedHere = (id: string) => started.has(id);
+/** True once for an export this tab started: the caller then handles how it ended. */
 export const takeStarted = (id: string) => started.delete(id);
 
 type ExportTray = {

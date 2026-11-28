@@ -658,7 +658,6 @@ export const queuePosition = (rows: QueuedFile[]) =>
 		rows.length,
 	);
 
-/** The formats the server can export a network of this framework to. */
 export const exportableFormats = (
 	capabilities: Capabilities,
 	framework: string,

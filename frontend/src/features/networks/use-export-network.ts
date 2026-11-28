@@ -47,7 +47,7 @@ export function useExportNetwork() {
 				title: t`Could not export ${name}`,
 				description:
 					problemOf(error)?.detail ??
-					t`The server did not start the export. Try again.`,
+					t`The server could not start the export. Try again.`,
 				type: "error",
 			});
 			return false;

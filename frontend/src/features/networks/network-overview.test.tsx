@@ -37,13 +37,14 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
 	DRAFT_STORE,
 	draftKey,
 	draftLife,
 	draftsSettled,
 } from "@/features/drafts/store";
+import { captureDownloads } from "@/test/download";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
@@ -1670,6 +1671,48 @@ test("Export as… exports the current version in that format and follows it in 
 	expect(sent.map((params) => Object.fromEntries(params))).toEqual([
 		{ format: "pypsa-netcdf" },
 	]);
+});
+
+describe("with downloads captured", () => {
+	const downloads = captureDownloads();
+
+	test("an export started from the ⋯ menu saves its file once it succeeds, and toasts", async () => {
+		// Arrange
+		exportsFiles();
+		exportSucceeds();
+		server.use(
+			getGetExportMockHandler({
+				id: "exp-1",
+				status: "succeeded",
+				project: "gb",
+				name: "zonal",
+				version_id: "v2",
+				framework: "PyPSA",
+				format: "pypsa-netcdf",
+				file_name: "zonal.nc",
+				has_file: true,
+				submitted_at: new Date().toISOString(),
+				started_at: new Date().toISOString(),
+				finished_at: new Date().toISOString(),
+				error: null,
+				failure_reason: null,
+				problems: [],
+			}),
+		);
+		await renderWithRouter({ initialLocation: NETWORK });
+		const menu = await openNetworkMenu();
+
+		// Act
+		await userEvent.click(
+			await menu.findByRole("menuitem", { name: /^Export as PyPSA NetCDF/ }),
+		);
+
+		// Assert
+		expect(await screen.findByText("Exported zonal.nc")).toBeVisible();
+		expect(downloads.map(({ url, fileName }) => ({ url, fileName }))).toEqual([
+			{ url: "/api/exports/exp-1/file", fileName: "zonal.nc" },
+		]);
+	});
 });
 
 test("Export as… on an earlier version exports that version", async () => {
