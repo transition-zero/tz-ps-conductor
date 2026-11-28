@@ -43,7 +43,8 @@ export function NetworkMenu({
 	const refresh = useRefreshLists();
 	const { project, name } = network;
 
-	const rename = (to: string) => holdHandover(project, name, renameNow(to));
+	const rename = (to: string) =>
+		holdHandover(project, name, () => renameNow(to));
 
 	const renameNow = async (to: string) => {
 		let renamed: string;

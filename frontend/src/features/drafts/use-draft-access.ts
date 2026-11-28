@@ -4,14 +4,14 @@ import { draftAccess, subscribeDrafts } from "@/features/drafts/store";
 
 /**
  * Whether the page may edit the network's draft: "earlier" on an earlier version,
- * "reader" while another tab holds the draft's lock, else "writer", the lock still
- * being asked for included.
+ * "pending" while the draft's lock is asked for, "reader" while another tab holds it,
+ * else "writer".
  */
-export function useDraftAccess(): "writer" | "reader" | "earlier" {
+export function useDraftAccess(): "writer" | "reader" | "pending" | "earlier" {
 	const { project = "", name = "", version } = useParams({ strict: false });
 	const access = useSyncExternalStore(subscribeDrafts, () =>
 		draftAccess(project, name),
 	);
 	if (version !== undefined) return "earlier";
-	return access === "reader" ? "reader" : "writer";
+	return access ?? "writer";
 }

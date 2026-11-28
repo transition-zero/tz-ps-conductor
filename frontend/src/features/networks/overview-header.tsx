@@ -90,7 +90,8 @@ export function OverviewHeader({
 		return { message: problem?.detail ?? fallback };
 	};
 
-	const rename = (to: string) => holdHandover(project, name, renameNow(to));
+	const rename = (to: string) =>
+		holdHandover(project, name, () => renameNow(to));
 
 	const renameNow = async (to: string) => {
 		const refused = nameRefusal(to, otherNames, taken(to));

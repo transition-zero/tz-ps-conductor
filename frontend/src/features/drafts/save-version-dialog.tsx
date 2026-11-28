@@ -768,7 +768,7 @@ function SaveVersionDialogBody({
 	// With `toSolve`, a draft with no component edits left resolves to its base version
 	// to solve instead of closing the dialog. `saved` is whether a batch landed.
 	const save = (toSolve = false): Promise<SavedVersion | undefined> =>
-		holdHandover(project, name, saveNow(toSolve));
+		holdHandover(project, name, () => saveNow(toSolve));
 
 	const saveNow = async (
 		toSolve: boolean,

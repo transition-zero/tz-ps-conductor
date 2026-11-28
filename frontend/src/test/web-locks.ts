@@ -16,6 +16,8 @@ const held = new Map<string, Request>();
 const queues = new Map<string, Request[]>();
 // While set, a stolen holder hears of the steal only once it is released.
 let notices: (() => void)[] | undefined;
+// While set, a request is taken up only once it is released.
+let requests: (() => void)[] | undefined;
 let tabs = 0;
 let thisTab = makeTab();
 
@@ -70,6 +72,41 @@ function steal(request: Request) {
 	grant(request);
 }
 
+function take(
+	asked: Request,
+	options: LockOptions,
+	callback: LockGrantedCallback<unknown>,
+	resolve: (value: unknown) => void,
+	reject: (reason: unknown) => void,
+) {
+	const { name } = asked;
+	if (options.steal) {
+		steal(asked);
+		return;
+	}
+	const free = !held.has(name) && queueOf(name).length === 0;
+	if (free) {
+		grant(asked);
+		return;
+	}
+	if (options.ifAvailable) {
+		queueMicrotask(() => {
+			Promise.resolve()
+				.then(() => callback(null))
+				.then(resolve, reject);
+		});
+		return;
+	}
+	queueOf(name).push(asked);
+	options.signal?.addEventListener("abort", () => {
+		const queue = queueOf(name);
+		const at = queue.indexOf(asked);
+		if (at < 0) return;
+		queue.splice(at, 1);
+		reject(options.signal?.reason);
+	});
+}
+
 function makeTab(): { id: string; locks: LockManager } {
 	tabs += 1;
 	const id = `tab-${tabs}`;
@@ -94,6 +131,7 @@ function makeTab(): { id: string; locks: LockManager } {
 				reject(options.signal.reason);
 				return;
 			}
+			const submit = () => take(asked, options, callback, resolve, reject);
 			const asked: Request = {
 				tab: id,
 				name,
@@ -102,31 +140,8 @@ function makeTab(): { id: string; locks: LockManager } {
 				reject,
 				signal: options.signal,
 			};
-			if (options.steal) {
-				steal(asked);
-				return;
-			}
-			const free = !held.has(name) && queueOf(name).length === 0;
-			if (free) {
-				grant(asked);
-				return;
-			}
-			if (options.ifAvailable) {
-				queueMicrotask(() => {
-					Promise.resolve()
-						.then(() => callback(null))
-						.then(resolve, reject);
-				});
-				return;
-			}
-			queueOf(name).push(asked);
-			options.signal?.addEventListener("abort", () => {
-				const queue = queueOf(name);
-				const at = queue.indexOf(asked);
-				if (at < 0) return;
-				queue.splice(at, 1);
-				reject(options.signal?.reason);
-			});
+			if (requests === undefined) submit();
+			else requests.push(submit);
 		});
 	};
 	const locks = {
@@ -192,6 +207,19 @@ export function holdStolenNotices(): () => void {
 	};
 }
 
+/**
+ * Holds back every request made from now, in every tab, as a browser slow to answer
+ * one does, until the returned release.
+ */
+export function holdLockRequests(): () => void {
+	const waiting: (() => void)[] = [];
+	requests = waiting;
+	return () => {
+		if (requests === waiting) requests = undefined;
+		for (const submit of waiting.splice(0)) submit();
+	};
+}
+
 /** As an insecure context, which has no `navigator.locks`. Returns the restore. */
 export function withoutWebLocks(): () => void {
 	delete (navigator as { locks?: LockManager }).locks;
@@ -203,6 +231,7 @@ export function resetWebLocks(): void {
 	held.clear();
 	queues.clear();
 	notices = undefined;
+	requests = undefined;
 	thisTab = makeTab();
 	installWebLocks();
 }

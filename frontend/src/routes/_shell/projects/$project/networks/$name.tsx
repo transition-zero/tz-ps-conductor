@@ -44,10 +44,10 @@ function isEarlierVersion(pathname: string) {
 function NetworkLayout() {
 	const { project, name } = Route.useParams();
 	useRememberNetwork(project, name);
-	useDraftLock(project, name);
 	const earlier = useLocation({
 		select: ({ pathname }) => isEarlierVersion(pathname),
 	});
+	useDraftLock(project, name, !earlier);
 	return (
 		<>
 			<NetworkTabs />

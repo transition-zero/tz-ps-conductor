@@ -460,7 +460,7 @@ function ReapplyDraftDialogBody({
 		),
 	];
 
-	const apply = () => holdHandover(project, name, applyNow());
+	const apply = () => holdHandover(project, name, applyNow);
 
 	const applyNow = async () => {
 		if (!ready || rebase === undefined || read === undefined) return;

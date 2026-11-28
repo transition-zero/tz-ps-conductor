@@ -3,6 +3,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { editField } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
+	draftAccess,
 	draftKey,
 	draftsSettled,
 	forgetLoadedDrafts,
@@ -34,7 +35,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { anotherTab } from "@/test/web-locks";
+import { anotherTab, holdLockRequests } from "@/test/web-locks";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -740,6 +741,7 @@ test("Undo pressed from the keyboard with nothing left to take back and no versi
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await screen.findByRole("button", { name: "Network menu" });
+	await waitFor(() => expect(draftAccess("gb", "zonal")).toBe("writer"));
 	edit("g1", "p_nom", 30);
 	act(() => screen.getByRole("button", { name: "Discard" }).focus());
 	await userEvent.tab();
@@ -1693,8 +1695,8 @@ function writerElsewhere() {
 	const channel = new BroadcastChannel("conductor.drafts");
 	channel.onmessage = ({ data }) => {
 		if (data?.kind !== "release" || data.key !== KEY) return;
-		channel.postMessage({ kind: "releasing", key: KEY, to: data.from });
-		channel.postMessage({ kind: "released", key: KEY, to: data.from });
+		channel.postMessage({ kind: "releasing", key: KEY, id: data.id });
+		channel.postMessage({ kind: "released", key: KEY, id: data.id });
 	};
 	onTestFinished(() => channel.close());
 	return { held, channel };
@@ -1811,4 +1813,65 @@ test("a reader reads the network again when the writer saves a version", async (
 
 	// Assert
 	await waitFor(() => expect(reads).toBeGreaterThan(0));
+});
+
+test("a reader follows a rename made in the writer's tab, and asks no more for the old name's lock", async () => {
+	// Arrange
+	const { channel } = writerElsewhere();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	channel.postMessage({ kind: "renamed", key: KEY, to: "regional" });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe(
+			"/projects/gb/networks/regional/components/generators",
+		),
+	);
+	const { pending = [] } = await navigator.locks.query();
+	expect(pending.map((each) => each.name)).not.toContain(LOCK);
+});
+
+test("a tab opened on an earlier version leaves the draft's lock to the next tab", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v3/components/generators`,
+	});
+	await screen.findByRole("button", { name: /^V3 · Edit 3, read-only/ });
+
+	// Act
+	const free = await anotherTab().locks.request(
+		LOCK,
+		{ ifAvailable: true },
+		(lock) => lock !== null,
+	);
+
+	// Assert
+	expect(free).toBe(true);
+});
+
+test("the draft bar shows neither the writer's controls nor the banner until the lock answers", async () => {
+	// Arrange
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	const release = holdLockRequests();
+	onTestFinished(release);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await expectChip("V3 · Draft · 1 change");
+	const before = {
+		discard: screen.queryByRole("button", { name: "Discard" }),
+		banner: screen.queryByText("Editing in another tab"),
+	};
+
+	// Act
+	release();
+
+	// Assert
+	expect(before).toEqual({ discard: null, banner: null });
+	expect(await screen.findByRole("button", { name: "Discard" })).toBeVisible();
 });

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
 	anotherTab,
+	holdLockRequests,
 	holdStolenNotices,
 	withoutWebLocks,
 } from "@/test/web-locks";
@@ -155,4 +156,23 @@ test("without Web Locks the navigator has no lock manager", () => {
 	// Assert
 	expect(missing).toBe(false);
 	expect(navigator.locks).toBeDefined();
+});
+
+test("a held request is taken up only once released", async () => {
+	// Arrange
+	const release = holdLockRequests();
+	let granted = false;
+	const asked = navigator.locks.request(NAME, () => {
+		granted = true;
+	});
+	await new Promise((resolve) => setTimeout(resolve));
+	const before = granted;
+
+	// Act
+	release();
+	await asked;
+
+	// Assert
+	expect(before).toBe(false);
+	expect(granted).toBe(true);
 });

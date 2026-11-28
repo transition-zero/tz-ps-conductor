@@ -2093,7 +2093,7 @@ test("a rename that waits on a read still applies after a Revert empties the dra
 	expect(await stored()).toMatchObject({ entries: [renamed("Z3", "Z9")] });
 });
 
-test("a rename whose first write fails reads the referrer another tab adds before writes recover", async () => {
+test("a rename whose first write failed is not stored once another tab's write supersedes its draft, and a later edit is", async () => {
 	// Arrange
 	await open();
 	const stop = abortIndexedDbCommits();
@@ -2117,14 +2117,17 @@ test("a rename whose first write fails reads the referrer another tab adds befor
 	await userEvent.type(input, "132{Enter}");
 
 	// Assert
-	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
-	expect(await stored()).toMatchObject({
-		entries: expect.arrayContaining([
-			expect.objectContaining({ name: "S-bus", patch: { idx: "Z9" } }),
-			expect.objectContaining(renamed("Z3", "Z9")),
-			expect.objectContaining({ name: "Z1", patch: { v_nom: 132 } }),
-		]),
-	});
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [SHAPE_NAMING_Z3, { name: "Z1", patch: { v_nom: 132 } }],
+		}),
+	);
+	expect(cell("Z3", "name")).toHaveTextContent("Z3");
 });
 
 test("a rename over another tab's draft it has not heard of, after a write the browser refused, stores neither", async () => {
@@ -2169,9 +2172,9 @@ test("a rename over another tab's draft it has not heard of, after a write the b
 	]);
 });
 
-test("leaving the page asks first while a rename whose first write failed reads again for the referrer another tab adds", async () => {
+test("leaving the page asks nothing once a rename whose first write failed is refused over another tab's draft", async () => {
 	// Arrange
-	const { queryClient } = await open();
+	await open();
 	const stop = abortIndexedDbCommits();
 	await rename("Z3", "Z9");
 	expect(
@@ -2185,7 +2188,6 @@ test("leaving the page asks first while a rename whose first write failed reads 
 		stamp: "another-tab",
 	});
 	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z3"));
-	const answer = holdShapeRows();
 	await userEvent.dblClick(cell("Z1", "v_nom"));
 	const input = await screen.findByRole("textbox", { name: "V nom of Z1" });
 	await userEvent.clear(input);
@@ -2201,9 +2203,8 @@ test("leaving the page asks first while a rename whose first write failed reads 
 	window.dispatchEvent(leaving);
 
 	// Assert
-	expect(leaving.defaultPrevented).toBe(true);
-	await answer(queryClient);
-	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
+	expect(leaving.defaultPrevented).toBe(false);
+	expect(cell("Z3", "name")).toHaveTextContent("Z3");
 });
 
 test("a rename that waits on a read still applies after Undo empties the draft", async () => {

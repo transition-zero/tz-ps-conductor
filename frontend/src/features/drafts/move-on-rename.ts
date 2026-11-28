@@ -1,5 +1,10 @@
 import { t } from "@lingui/core/macro";
-import { moveDraft, moveProjectDrafts } from "@/features/drafts/store";
+import { announceRenamed, reserveDraft } from "@/features/drafts/draft-lock";
+import {
+	holdUnload,
+	moveDraft,
+	moveProjectDrafts,
+} from "@/features/drafts/store";
 import {
 	moveChartList,
 	moveProjectChartLists,
@@ -14,7 +19,10 @@ export async function moveDraftOnRename(
 	to: string,
 ): Promise<void> {
 	moveChartList(project, from, to);
-	const moved = await moveDraft(project, from, to);
+	const moved = await holdUnload(
+		reserveDraft(project, to).then(() => moveDraft(project, from, to)),
+	);
+	announceRenamed(project, from, to);
 	if (moved === "kept") {
 		toast.add({
 			title: t`${to} already had a draft in this browser, so the draft made on ${from} was not moved.`,

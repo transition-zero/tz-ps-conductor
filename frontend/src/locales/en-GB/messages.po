@@ -3211,6 +3211,10 @@ msgstr "Could not slice the time axis. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
+#: src/features/drafts/draft-lock.ts
+msgid "Could not take over editing. Try again."
+msgstr "Could not take over editing. Try again."
+
 #: src/features/expressions/expression-problems.tsx
 msgid "Couldn't check: {detail}"
 msgstr "Couldn't check: {detail}"
@@ -3895,6 +3899,10 @@ msgstr "Editing in another tab"
 #: src/features/drafts/draft-lock.ts
 msgid "Editing moved to another tab."
 msgstr "Editing moved to another tab."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Edits this browser had not stored were not handed over."
+msgstr "Edits this browser had not stored were not handed over."
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts

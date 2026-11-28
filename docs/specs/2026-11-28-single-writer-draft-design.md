@@ -20,7 +20,7 @@ One tab edits a network's draft; any number of other tabs read it. A modeller ca
   - Readers still need the notice and the re-read (`load`, `onMessage`, `confirm`, `refresh`).
   - Re-apply after a server version change (`rebase.ts`, `read-rebase.ts`).
   - `warnUnstored` for a write the browser refuses (`store.ts:228-238`).
-  - The stamp compare-and-set (`store.ts:522-536`). A steal does not cancel the old writer's IndexedDB transactions that are already queued, so the stamp is the fence that refuses its late writes.
+  - The stamp compare-and-set (`store.ts:522-536`), which refuses a write over a record another tab wrote since this tab read it. A steal does not cancel the old writer's IndexedDB transactions that are already queued, so the tab that steals stores a fresh writer token in the `meta` store before it writes, and every write checks that token in its own transaction.
 - **There is no single read-only switch.** Component edits go through one choke point: `useTypeEditScope` returns `undefined` on an earlier version (`use-type-edit-scope.ts:65-71`, `:111`). That one return disables the grid, the form panels, the map inspector and the map table. Every other surface checks `version !== undefined` by hand, in about 30 places:
   - the Add menu, import and drop (`components-page.tsx:1266`, `:1272`, `:1281`, `:1422`, `:1525`);
   - the series panel's `earlier` prop (`series-panel.tsx:103`);
@@ -41,10 +41,10 @@ One tab edits a network's draft; any number of other tabs read it. A modeller ca
 ## Changes by package
 
 - `frontend/src/features/drafts/`:
-  - a new `use-draft-lock.ts` for the lock, Take over and handover;
-  - a new `use-draft-access.ts`, if decision 13A is chosen;
+  - a new `draft-lock.ts` for the lock, Take over and handover, and `use-draft-lock.ts`, which takes and frees it with the network layout;
+  - a new `use-draft-access.ts`, the one source of the reader state (decision 13);
   - the "Editing in another tab" banner;
-  - `store.ts` refuses writes without the lock and fences by stamp, and in sub-issue 4 loses the replay code;
+  - `store.ts` refuses writes without the lock, fences by writer token and by stamp, and in sub-issue 4 loses the replay code;
   - `use-draft-undo.ts` and `draft-header-controls.tsx`;
   - `stale-draft-band.tsx`, `save-version-dialog.tsx`, `move-on-rename.ts`.
 - `frontend/src/routes/_shell/projects/$project/networks/$name.tsx`: takes and frees the lock with the layout.

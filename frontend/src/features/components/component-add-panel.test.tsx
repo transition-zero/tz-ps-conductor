@@ -2487,7 +2487,7 @@ test.each([
 	},
 );
 
-test("an Edit's rename whose write failed says it was not kept when a later write finds a reference it did not read", async () => {
+test("an Edit's rename whose write failed is not stored once another tab's write supersedes its draft, and says so", async () => {
 	// Arrange
 	arrange({
 		fields: FIELDS_BY_TYPE,
@@ -2541,10 +2541,9 @@ test("an Edit's rename whose write failed says it was not kept when a later writ
 	await userEvent.type(input, "950{Enter}");
 
 	// Assert
-	expect(await screen.findByText("Couldn't rename Z1 gas.")).toBeVisible();
 	expect(
-		screen.getByText(
-			"The draft kept changing while the components that name it were read.",
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	expect(await stored()).toMatchObject({
