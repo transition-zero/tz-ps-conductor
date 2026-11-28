@@ -4427,6 +4427,31 @@ test("a slow quiet delete leaves focus on the filter the user moved to while it 
 	expect(filter).toHaveFocus();
 });
 
+test("a slow quiet delete in Full view leaves focus on the filter the user moved to while it was read", async () => {
+	// Arrange
+	storeDraft([
+		{ op: "create", type: "buses", name: "Z9", id: "z9", body: {} },
+		{ op: "create", type: "buses", name: "Z8", id: "z8", body: {} },
+	]);
+	const release = holdDescription("generators");
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await deleteTicked("Z9");
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.click(filter);
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z9", "name"))).toBeNull(),
+	);
+	await act(() => draftsSettled());
+	expect(filter).toHaveFocus();
+});
+
 test("a listed generator an edit renames while the confirm reads run is listed again under its new name, and the delete waits for another confirm", async () => {
 	// Arrange
 	const release = holdDescription("stores");

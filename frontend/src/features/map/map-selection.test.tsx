@@ -3279,6 +3279,29 @@ describe("editing", () => {
 		).toBeNull();
 	});
 
+	test("with nothing typed, the form gives way to the read-only view when the same component opens at an earlier version", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		await within(aside).findByRole("textbox", { name: /^s_nom$/ });
+		const open = useInspector.getState().target;
+		if (open === null) throw new Error("the inspector is closed");
+
+		// Act
+		act(() =>
+			useInspector.getState().open({ ...open, version: "v1", pinned: "v1" }),
+		);
+
+		// Assert
+		const panel = within(await inspector("n-c"));
+		expect(
+			await panel.findByRole("textbox", { name: /^s_nom$/ }),
+		).toHaveAttribute("readonly");
+		expect(
+			screen.queryByRole("complementary", { name: "Edit n-c" }),
+		).toBeNull();
+	});
+
 	test("with nothing typed, a draft change to another component leaves the form and its groups as they are", async () => {
 		// Arrange
 		await openMap();

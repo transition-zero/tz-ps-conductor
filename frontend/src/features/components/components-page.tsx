@@ -230,7 +230,8 @@ export interface ComponentsPageProps {
 }
 
 // Whether, while a delete was read, the user took focus to a control away from the
-// grid, the delete's dialog or menu and the control that started it.
+// grid, the delete's dialog or menu and the control that started it. Full view's own
+// wrapper is a dialog that owns no focus: its header controls count as moved on.
 function focusMovedOn(opener: HTMLElement | undefined): boolean {
 	const active = document.activeElement;
 	return (
@@ -238,7 +239,7 @@ function focusMovedOn(opener: HTMLElement | undefined): boolean {
 		active !== document.body &&
 		active !== opener &&
 		active.closest(
-			'[role="grid"], [role="dialog"], [role="alertdialog"], [role="menu"]',
+			'[role="grid"], [role="dialog"]:not([data-full-view]), [role="alertdialog"], [role="menu"]',
 		) === null
 	);
 }
@@ -1390,6 +1391,7 @@ export function ComponentsPageCard({
 			ref={fullView}
 			{...(full && {
 				role: "dialog",
+				"data-full-view": "",
 				"aria-modal": true,
 				"aria-label": t`${label}, full view`,
 			})}

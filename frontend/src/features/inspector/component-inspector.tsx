@@ -256,12 +256,13 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	}
 	const unsaved = useInspector((state) => state.unsaved);
 	// With nothing typed, the form follows its component: it goes when the component
-	// does or the draft goes stale, and seeds again when the draft or a new version
-	// changes it, as Undo does.
+	// does, opens at an earlier version or the draft goes stale, and seeds again when
+	// the draft or a new version changes it, as Undo does.
 	if (
 		editRow !== undefined &&
 		!unsaved &&
 		(row === undefined ||
+			target.pinned !== undefined ||
 			stale !== undefined ||
 			row.status === "created" ||
 			row.status === "deleted" ||

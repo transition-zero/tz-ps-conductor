@@ -544,6 +544,44 @@ test("a row's right-click menu opens its inspector form, and reads Close inspect
 	);
 });
 
+test("Close inspector from the row's menu asks Discard your input? while the form holds input", async () => {
+	// Arrange
+	await openSplit();
+	const menuOf = async () => rightClickName(await row("Buses", "North"));
+	await userEvent.click(
+		(await menuOf()).getByRole("menuitem", { name: "Edit…" }),
+	);
+	const aside = within(
+		await screen.findByRole("complementary", { name: "Edit North" }),
+	);
+	const voltage = await aside.findByRole("textbox", { name: /^v_nom$/ });
+	await userEvent.clear(voltage);
+	await userEvent.type(voltage, "400");
+
+	// Act
+	await userEvent.click(
+		(await menuOf()).getByRole("menuitem", { name: "Close inspector" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Discard your input?" }),
+	).toBeVisible();
+	expect(
+		screen.getByRole("complementary", { name: "Edit North", hidden: true }),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		within(
+			screen.getByRole("dialog", { name: "Discard your input?" }),
+		).getByRole("button", { name: "Discard" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+});
+
 test("Open in Components links to the shown type's tab", async () => {
 	// Arrange
 	await openSplit();
