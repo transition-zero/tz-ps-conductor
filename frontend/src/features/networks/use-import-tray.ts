@@ -7,7 +7,6 @@ import {
 	type ImportedCounts,
 	isFinished,
 } from "@/features/networks/utils";
-import { frameworkToken } from "@/features/product-tips/framework-token";
 import { track } from "@/features/product-tips/track";
 
 const STORAGE_KEY = "conductor.imports";
@@ -112,7 +111,7 @@ export function reportImportEnd(imported: NetworkImport) {
 	if (reason === "network-exists") return;
 	if (!useImportTray.getState().markReported(imported.id)) return;
 	track("network_imported", {
-		framework: frameworkToken(imported.framework),
+		framework: imported.framework.toLowerCase(),
 		outcome: status,
 		reason: reason ?? undefined,
 	});

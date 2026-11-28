@@ -1281,29 +1281,3 @@ test("a network made into a new project sends project_created from new_network o
 		["project_created", { source: "new_network" }],
 	]);
 });
-
-test("a network of a framework Conductor does not support is sent as other", async () => {
-	// Arrange
-	const track = startUserpilot();
-	server.use(
-		frameworks("my private model"),
-		getCreateNetworkMockHandler(async ({ params, request }) =>
-			getGetNetworkResponseMock({
-				project: String(params.project),
-				name: (await request.json()).name,
-				framework: "My Private Model",
-			}),
-		),
-	);
-	const { dialog } = await openDialog();
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
-
-	// Assert
-	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
-	expect(track).toHaveBeenCalledWith("network_created", {
-		framework: "other",
-		source: "blank",
-	});
-});

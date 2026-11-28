@@ -14,7 +14,6 @@ import {
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
-import { frameworkToken } from "@/features/product-tips/framework-token";
 import { track } from "@/features/product-tips/track";
 import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
@@ -156,7 +155,7 @@ function MakeCopyForm({
 					},
 				});
 				track("network_created", {
-					framework: frameworkToken(copy.framework),
+					framework: copy.framework.toLowerCase(),
 					source: "copy",
 				});
 				toast.add({

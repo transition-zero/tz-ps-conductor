@@ -58,7 +58,6 @@ import {
 	refusesOtherFiles,
 	stemOf,
 } from "@/features/networks/utils";
-import { frameworkToken } from "@/features/product-tips/framework-token";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { problemOf } from "@/lib/errors";
@@ -362,14 +361,14 @@ export function ImportNetworkPanel({
 						},
 					})
 					.catch((error: unknown) => {
-						trackRefusedUpload(frameworkToken(framework), error);
+						trackRefusedUpload(framework.toLowerCase(), error);
 						throw error;
 					});
 				queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
 				rememberUpload(accepted.id, {
 					file: value.file,
 					format,
-					framework: frameworkToken(framework),
+					framework: framework.toLowerCase(),
 				});
 				const tray = useImportTray.getState();
 				tray.track(accepted);

@@ -23,7 +23,6 @@ import {
 	NewNetworkFieldsProblem,
 } from "@/features/networks/new-network-fields";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
-import { frameworkToken } from "@/features/product-tips/framework-token";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
@@ -105,7 +104,7 @@ export function CopyNetworkPanel({
 					},
 				});
 				track("network_created", {
-					framework: frameworkToken(copy.framework),
+					framework: copy.framework.toLowerCase(),
 					source: "copy",
 				});
 				toast.add({
