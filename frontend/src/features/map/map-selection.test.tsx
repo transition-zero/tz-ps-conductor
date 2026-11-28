@@ -4091,9 +4091,7 @@ describe("editing", () => {
 				screen.queryByRole("complementary", { name: "Edit n-c" }),
 			).toBeNull(),
 		);
-		expect(
-			within(aside).queryByRole("button", { name: "Apply to draft" }),
-		).toBeNull();
+		expect(screen.queryByRole("button", { name: "Apply to draft" })).toBeNull();
 	});
 
 	test("with nothing typed, a refresh that fails shows Try again in place of the form", async () => {

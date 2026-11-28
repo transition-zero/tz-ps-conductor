@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { useRef } from "react";
+import { useContext, useRef } from "react";
+import { PopupContainer } from "@/components/popup-container";
 import { BOXED } from "@/features/component-panel/constants";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
@@ -224,6 +225,7 @@ function ReferenceControl({
 	compact = false,
 }: EditableProps & { listed: ReferenceNames; colour?: string | null }) {
 	const { t, i18n } = useLingui();
+	const container = useContext(PopupContainer);
 	const { kinds, sorted } = listed;
 	const defaultText = shownDefault(i18n, field);
 	return (
@@ -260,7 +262,7 @@ function ReferenceControl({
 			>
 				{colour !== undefined && <ColourDot colour={colour} />}
 			</ComboboxInput>
-			<ComboboxContent>
+			<ComboboxContent container={container}>
 				<ComboboxEmpty>{t`No name matches.`}</ComboboxEmpty>
 				<ComboboxList>
 					{(each: string) => (

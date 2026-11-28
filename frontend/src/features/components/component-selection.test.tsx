@@ -186,6 +186,28 @@ test("in Full view, the first Escape clears the ticks and the second leaves Full
 	expect(full()).toBeNull();
 });
 
+test("in Full view, the right-click menu and the Columns list open inside it", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const full = screen.getByRole("dialog", { name: "Generators, full view" });
+
+	// Act
+	const menu = await rightClick("Z2 wind", "p_nom");
+
+	// Assert
+	expect(full).toContainElement(menu.getByRole("menuitem", { name: "Edit…" }));
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+
+	// Assert
+	expect(full).toContainElement(
+		await screen.findByRole("searchbox", { name: "Search columns" }),
+	);
+});
+
 test("the tick box is a pinned column of its own, apart from the name cell", async () => {
 	// Arrange
 	await open();

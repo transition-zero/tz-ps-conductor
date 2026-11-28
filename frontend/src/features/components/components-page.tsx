@@ -1451,6 +1451,7 @@ export function ComponentsPageCard({
 							/>
 						)}
 						<ColumnChooser
+							container={full ? fullView : undefined}
 							fields={listed}
 							visible={visible}
 							disabled={!showsGrid}
