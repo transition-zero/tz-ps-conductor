@@ -143,7 +143,14 @@ function UnsavedRow({ entry }: { entry: ExportEntry }) {
 	// Any other failed read leaves the stored answer standing.
 	const checked = read.isFetchedAfterMount || read.isError;
 
-	const download = () => {
+	// A full download elsewhere may have taken the file since the row was drawn.
+	const download = async () => {
+		const { data, error } = await read.refetch();
+		if (
+			data?.has_file === false ||
+			problemOf(error)?.type === "/problems/export-not-found"
+		)
+			return;
 		downloadFile(apiUrl(getGetExportFileUrl(entry.id)), entry.file_name);
 		useExportTray.getState().markSaved(entry.id);
 	};
@@ -157,8 +164,8 @@ function UnsavedRow({ entry }: { entry: ExportEntry }) {
 				<Button
 					variant="outline"
 					size="sm"
-					disabled={!checked}
-					onClick={download}
+					disabled={!checked || read.isFetching}
+					onClick={() => void download()}
 				>
 					{t`Download`}
 				</Button>

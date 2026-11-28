@@ -51,12 +51,8 @@ const entryOf = (
 	saved,
 });
 
-/** Reads the stored list, dropping what is unreadable and any finished entry older than a day. */
-export function readStoredExports(now = Date.now()): ExportEntry[] {
-	return readStored(now) ?? [];
-}
-
-// Undefined where storage cannot be read, so memory stands in.
+// Drops what is unreadable and any finished entry older than a day; undefined where
+// storage cannot be read, so memory stands in.
 function readStored(now = Date.now()): ExportEntry[] | undefined {
 	try {
 		const raw = localStorage.getItem(STORAGE_KEY);
@@ -114,7 +110,7 @@ const latest = (entries: ExportEntry[]) =>
 	(storedIsStale ? undefined : readStored()) ?? entries;
 
 export const useExportTray = create<ExportTray>((set) => ({
-	entries: readStoredExports(),
+	entries: readStored() ?? [],
 	track: (exported, labels) =>
 		set(({ entries }) => ({
 			entries: [
@@ -145,7 +141,11 @@ export const useExportTray = create<ExportTray>((set) => ({
 	clearFinished: () =>
 		set(({ entries }) => ({
 			entries: latest(entries).filter(
-				(entry) => !isFinished(entry.status) || entry.status === "failed",
+				(entry) =>
+					!isFinished(entry.status) ||
+					entry.status === "failed" ||
+					// Its Download is the only way left to the file.
+					(entry.status === "succeeded" && !entry.saved && entry.has_file),
 			),
 		})),
 }));

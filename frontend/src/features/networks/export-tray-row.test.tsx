@@ -11,6 +11,7 @@ import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	rememberStarted,
+	takeStarted,
 	useExportTray,
 } from "@/features/networks/use-export-tray";
 import { captureDownloads } from "@/test/download";
@@ -73,6 +74,9 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.useRealTimers();
+	vi.restoreAllMocks();
+	// The set of exports this tab started lives in the module, past the store's reset.
+	for (const id of ["exp-1", "exp-2"]) takeStarted(id);
 });
 
 async function showTray(
@@ -437,6 +441,69 @@ test("Clear finished drops finished exports and keeps a failed one", async () =>
 	// Assert
 	expect(tray.queryByText("Cancelled")).toBeNull();
 	expect(tray.getByText("The export ran out of memory.")).toBeVisible();
+});
+
+test("Clear finished keeps a finished export whose file is still to download", async () => {
+	// Arrange
+	useExportTray
+		.getState()
+		.track(finished({ id: "exp-ok", status: "cancelled" }), {
+			title: "PyPSA NetCDF",
+			version_number: 2,
+		});
+	current = finished({ status: "succeeded", has_file: true });
+	await showTray(current);
+	const tray = await openTray("Activity");
+	await waitFor(() =>
+		expect(tray.getByRole("button", { name: "Download" })).toBeEnabled(),
+	);
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Clear finished" }));
+
+	// Assert
+	expect(tray.queryByText("Cancelled")).toBeNull();
+	expect(tray.getByRole("button", { name: "Download" })).toBeVisible();
+});
+
+test("Download checks the file again, and shows it gone when it went after the row was drawn", async () => {
+	// Arrange
+	current = finished({ status: "succeeded", has_file: true });
+	await showTray(current);
+	const tray = await openTray("Activity");
+	await waitFor(() =>
+		expect(tray.getByRole("button", { name: "Download" })).toBeEnabled(),
+	);
+	current = finished({ status: "succeeded", has_file: false });
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Download" }));
+
+	// Assert
+	expect(
+		await tray.findByText("The file is no longer on the server."),
+	).toBeVisible();
+	expect(downloads).toEqual([]);
+	expect(useExportTray.getState().entries[0]?.saved).toBe(false);
+});
+
+test("an export this tab started is saved straight away while the window is hidden", async () => {
+	// Arrange
+	vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+	vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+	await showTray(anExport(), { startedHere: true });
+	await waitFor(() => expect(reads).toBe(1));
+	current = finished({ status: "succeeded", has_file: true });
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+	// Assert
+	await waitFor(() =>
+		expect(downloads.map(({ url }) => url)).toEqual([
+			"/api/exports/exp-1/file",
+		]),
+	);
 });
 
 test("a tracked export is read back from the browser's storage after a reload", async () => {

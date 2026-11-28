@@ -30,6 +30,7 @@ export function ExportTrackers() {
 
 // Polls an export the tray lists, and saves its file in the tab that started it.
 function TrackedExport({ id }: { id: ExportEntry["id"] }) {
+	const saves = startedHere(id);
 	const { t } = useLingui();
 	const { data: exported, error } = useQuery(
 		getGetExportQueryOptions(id, {
@@ -38,6 +39,8 @@ function TrackedExport({ id }: { id: ExportEntry["id"] }) {
 					query.state.data && isFinished(query.state.data.status)
 						? false
 						: EXPORT_POLL_MS,
+				// A hidden tab or a minimised window still saves the file it started.
+				refetchIntervalInBackground: saves,
 			},
 		}),
 	);

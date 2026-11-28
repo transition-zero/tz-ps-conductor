@@ -44,6 +44,7 @@ import {
 	draftLife,
 	draftsSettled,
 } from "@/features/drafts/store";
+import { takeStarted } from "@/features/networks/use-export-tray";
 import { captureDownloads } from "@/test/download";
 import {
 	abortIndexedDbCommits,
@@ -106,6 +107,8 @@ function problem(status: number, type: string, detail: string) {
 }
 
 beforeEach(() => {
+	// The set of exports this tab started lives in the module, past the store's reset.
+	takeStarted("exp-1");
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -1620,6 +1623,46 @@ test("the ⋯ menu offers no export when the framework has no format to export t
 	expect(menu.queryByRole("menuitem", { name: /Export/ })).toBeNull();
 });
 
+function menuLayout(menu: HTMLElement) {
+	return [
+		...menu.querySelectorAll('[role="menuitem"], [role="separator"]'),
+	].map((node) =>
+		node.getAttribute("role") === "separator" ? "—" : node.textContent,
+	);
+}
+
+test("with nothing to export, the ⋯ menu draws no empty group", async () => {
+	// Arrange
+	exportsFiles([]);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+
+	// Act
+	await openNetworkMenu();
+
+	// Assert
+	const menu = await screen.findByRole("menu");
+	await waitFor(() => expect(menuLayout(menu)).toEqual(["Make a copy…"]));
+});
+
+test("with formats to export, the export starts its own group after Move to project…", async () => {
+	// Arrange
+	exportsFiles();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const items = await openNetworkMenu();
+	await items.findByRole("menuitem", { name: /^Export as/ });
+
+	// Assert
+	expect(menuLayout(screen.getByRole("menu")).slice(0, 5)).toEqual([
+		"Rename…",
+		"Make a copy…",
+		"Move to project…Coming soon",
+		"—",
+		"Export as PyPSA NetCDF.nc",
+	]);
+});
+
 test("the ⋯ menu's export is disabled with a spinner while the formats are read", async () => {
 	// Arrange
 	server.use(http.get("*/capabilities", () => delay("infinite")));
@@ -1793,10 +1836,10 @@ test("with draft changes, the export says Saved version and exports the saved ve
 	await waitFor(() =>
 		expect(within(item).getByText("Saved version")).toBeVisible(),
 	);
+	expect(within(item).queryByText(".nc")).toBeNull();
 	await userEvent.click(item);
 
 	// Assert
-	expect(within(item).queryByText(".nc")).toBeNull();
 	await waitFor(() =>
 		expect(sent.map((params) => Object.fromEntries(params))).toEqual([
 			{ format: "pypsa-netcdf" },
