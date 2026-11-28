@@ -1,3 +1,4 @@
+import type { ExportFailureReason } from "@tz-ps-conductor/sdk/generated/model/exportFailureReason";
 import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
 import { create } from "zustand";
 import { KEEP_FINISHED_MS } from "@/features/networks/constants";
@@ -19,11 +20,14 @@ export type ExportEntry = Pick<
 	| "submitted_at"
 	| "started_at"
 	| "finished_at"
-	| "failure_reason"
 > & {
+	// "export-not-found" is stored by this client when the server stops knowing a running export.
+	failure_reason: ExportFailureReason | "export-not-found" | null;
 	title: string;
 	version_number: number | null;
 	saved: boolean;
+	seenAt: string;
+	failedPolls: number;
 };
 
 export type ExportLabels = Pick<ExportEntry, "title" | "version_number">;
@@ -49,6 +53,8 @@ const entryOf = (
 	title: labels.title,
 	version_number: labels.version_number,
 	saved,
+	seenAt: new Date().toISOString(),
+	failedPolls: 0,
 });
 
 // Drops what is unreadable and any finished entry older than a day; undefined where
@@ -99,6 +105,8 @@ type ExportTray = {
 	entries: ExportEntry[];
 	track: (exported: NetworkExport, labels: ExportLabels) => void;
 	update: (exported: NetworkExport) => void;
+	pollFailed: (id: string) => void;
+	markUnknown: (id: string) => void;
 	markSaved: (id: string) => void;
 	markGone: (id: string) => void;
 	forget: (id: string) => void;
@@ -127,6 +135,27 @@ export const useExportTray = create<ExportTray>((set) => ({
 				(isFinished(entry.status) && !isFinished(exported.status))
 					? entry
 					: entryOf(exported, entry, entry.saved),
+			),
+		})),
+	pollFailed: (id) =>
+		set(({ entries }) => ({
+			entries: latest(entries).map((entry) =>
+				entry.id === id
+					? { ...entry, failedPolls: entry.failedPolls + 1 }
+					: entry,
+			),
+		})),
+	markUnknown: (id) =>
+		set(({ entries }) => ({
+			entries: latest(entries).map((entry) =>
+				entry.id === id && !isFinished(entry.status)
+					? {
+							...entry,
+							status: "failed",
+							failure_reason: "export-not-found",
+							finished_at: new Date().toISOString(),
+						}
+					: entry,
 			),
 		})),
 	markSaved: (id) =>

@@ -5,7 +5,7 @@ import {
 	getGetExportFileUrl,
 	getGetExportQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/exports/exports";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { EXPORT_POLL_MS } from "@/features/networks/constants";
 import {
 	type ExportEntry,
@@ -32,9 +32,15 @@ export function ExportTrackers() {
 function TrackedExport({ id }: { id: ExportEntry["id"] }) {
 	const saves = startedHere(id);
 	const { t } = useLingui();
-	const { data: exported, error } = useQuery(
+	const {
+		data: exported,
+		error,
+		errorUpdateCount,
+	} = useQuery(
 		getGetExportQueryOptions(id, {
 			query: {
+				retry: false,
+				networkMode: "always",
 				refetchInterval: (query) =>
 					query.state.data && isFinished(query.state.data.status)
 						? false
@@ -45,11 +51,17 @@ function TrackedExport({ id }: { id: ExportEntry["id"] }) {
 		}),
 	);
 
+	const countedErrors = useRef(errorUpdateCount);
 	useEffect(() => {
-		if (problemOf(error)?.type !== "/problems/export-not-found") return;
-		takeStarted(id);
-		useExportTray.getState().forget(id);
-	}, [id, error]);
+		const failures = errorUpdateCount - countedErrors.current;
+		if (failures <= 0) return;
+		countedErrors.current = errorUpdateCount;
+		const { markUnknown, pollFailed } = useExportTray.getState();
+		if (problemOf(error)?.type === "/problems/export-not-found") {
+			takeStarted(id);
+			markUnknown(id);
+		} else for (let i = 0; i < failures; i++) pollFailed(id);
+	}, [id, error, errorUpdateCount]);
 
 	useEffect(() => {
 		if (!exported) return;

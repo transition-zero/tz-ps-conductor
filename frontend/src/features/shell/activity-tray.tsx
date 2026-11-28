@@ -208,7 +208,7 @@ export function ActivityTray() {
 						<CircleCheckIcon className="mb-2 size-6 text-foreground-faint" />
 						<span className="font-medium">{t`Nothing running`}</span>
 						<span className="max-w-65 text-xs text-muted-foreground">
-							{t`Imports and solves show here while they run, whichever network you are in.`}
+							{t`Imports, exports and solves show here while they run, whichever network you are in.`}
 						</span>
 					</div>
 				) : (

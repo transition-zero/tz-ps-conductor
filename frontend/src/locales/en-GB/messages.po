@@ -2437,6 +2437,10 @@ msgstr "Calculated"
 msgid "Can't check on solves. Trying again."
 msgstr "Can't check on solves. Trying again."
 
+#: src/features/networks/export-tray-row.tsx
+msgid "Can't check on this export. Trying again."
+msgstr "Can't check on this export. Trying again."
+
 #: src/features/networks/import-tray-row.tsx
 msgid "Can't check on this import. Trying again."
 msgstr "Can't check on this import. Trying again."
@@ -4580,8 +4584,8 @@ msgid "Imports and solves carry on if you close this window. Finished ones clear
 msgstr "Imports and solves carry on if you close this window. Finished ones clear after 24 hours."
 
 #: src/features/shell/activity-tray.tsx
-msgid "Imports and solves show here while they run, whichever network you are in."
-msgstr "Imports and solves show here while they run, whichever network you are in."
+msgid "Imports, exports and solves show here while they run, whichever network you are in."
+msgstr "Imports, exports and solves show here while they run, whichever network you are in."
 
 #: src/features/runs/run-tray-row.tsx
 msgid "in {project}"
@@ -4779,6 +4783,10 @@ msgstr "Largest {shown} of {total} by {by}"
 msgid "Largest error where converged: {error} MW"
 msgstr "Largest error where converged: {error} MW"
 
+#: src/features/networks/export-tray-row.tsx
+msgid "Last seen exporting, {ago}"
+msgstr "Last seen exporting, {ago}"
+
 #: src/features/networks/import-tray-row.tsx
 msgid "Last seen reading the file, {ago}"
 msgstr "Last seen reading the file, {ago}"
@@ -4787,6 +4795,7 @@ msgstr "Last seen reading the file, {ago}"
 msgid "Last seen saving components, {ago}"
 msgstr "Last seen saving components, {ago}"
 
+#: src/features/networks/export-tray-row.tsx
 #: src/features/networks/import-tray-row.tsx
 msgid "Last seen waiting, {ago}"
 msgstr "Last seen waiting, {ago}"
@@ -7355,6 +7364,7 @@ msgstr "Step"
 msgid "Stop"
 msgstr "Stop"
 
+#: src/features/networks/export-tray-row.tsx
 #: src/features/networks/import-tray-row.tsx
 msgid "Stop following"
 msgstr "Stop following"
@@ -7726,6 +7736,10 @@ msgstr "The end is before the start."
 #: src/features/networks/utils.ts
 msgid "The export failed. The server log says why."
 msgstr "The export failed. The server log says why."
+
+#: src/features/networks/utils.ts
+msgid "The export is no longer on the server."
+msgstr "The export is no longer on the server."
 
 #: src/features/networks/utils.ts
 msgid "The export ran out of memory."

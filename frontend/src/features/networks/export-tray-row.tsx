@@ -10,6 +10,7 @@ import {
 import { useEffect, useState } from "react";
 import { Elapsed } from "@/components/elapsed";
 import { TrayRow } from "@/components/tray-row";
+import { CANT_CHECK_AFTER } from "@/features/networks/constants";
 import { useExportNetwork } from "@/features/networks/use-export-network";
 import {
 	type ExportEntry,
@@ -33,7 +34,11 @@ export function ExportTrayRow({ entry }: { entry: ExportEntry }) {
 	switch (entry.status) {
 		case "queued":
 		case "running":
-			return <RunningRow entry={entry} />;
+			return entry.failedPolls >= CANT_CHECK_AFTER ? (
+				<LostRow entry={entry} />
+			) : (
+				<RunningRow entry={entry} />
+			);
 		case "failed":
 			return <FailedRow entry={entry} />;
 		case "cancelled":
@@ -102,6 +107,36 @@ function RunningRow({ entry }: { entry: ExportEntry }) {
 	);
 }
 
+function LostRow({ entry }: { entry: ExportEntry }) {
+	const { t } = useLingui();
+	const ago = useRelativeTime()(entry.seenAt);
+	const title = entry.title;
+	return (
+		<TrayRow
+			className="bg-warning/10"
+			icon={<TriangleAlertIcon className="text-warning-text" />}
+			title={entry.name}
+			note={t`Exporting ${title}`}
+			action={
+				<Button
+					variant="outline"
+					size="sm"
+					onClick={() => useExportTray.getState().forget(entry.id)}
+				>
+					{t`Stop following`}
+				</Button>
+			}
+		>
+			<span className="text-warning-text">{t`Can't check on this export. Trying again.`}</span>
+			<span className="text-muted-foreground">
+				{entry.status === "queued"
+					? t`Last seen waiting, ${ago}`
+					: t`Last seen exporting, ${ago}`}
+			</span>
+		</TrayRow>
+	);
+}
+
 function SavedRow({ entry }: { entry: ExportEntry }) {
 	const { t, i18n } = useLingui();
 	const ago = useRelativeTime();
@@ -114,6 +149,7 @@ function SavedRow({ entry }: { entry: ExportEntry }) {
 			icon={<CircleCheckIcon className="text-success" />}
 			title={entry.name}
 			note={entry.file_name}
+			action={<ExportAgain entry={entry} />}
 		>
 			<span className="text-foreground-secondary">
 				{[

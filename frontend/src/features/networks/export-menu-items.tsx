@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useExportNetwork } from "@/features/networks/use-export-network";
 import { useExportableFormats } from "@/features/networks/use-exportable-formats";
-import { cn } from "@/lib/utils";
 import {
 	DropdownMenuItem,
 	DropdownMenuSeparator,
@@ -70,11 +69,8 @@ export function ExportMenuItems({
 					<DownloadIcon />
 					{t`Export as ${title}`}
 					<DropdownMenuShortcut
-						className={cn(
-							"tracking-normal whitespace-nowrap",
-							// The item's focus style recolours every descendant; the note keeps the draft colour.
-							drafted && "text-warning-text!",
-						)}
+						className="tracking-normal whitespace-nowrap"
+						tone={drafted ? "warning" : undefined}
 					>
 						{drafted ? t`Saved version` : file_extension}
 					</DropdownMenuShortcut>

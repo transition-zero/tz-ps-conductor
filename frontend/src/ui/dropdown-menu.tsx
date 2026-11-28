@@ -280,13 +280,15 @@ function DropdownMenuSeparator({
 
 function DropdownMenuShortcut({
 	className,
+	tone,
 	...props
-}: React.ComponentProps<"span">) {
+}: React.ComponentProps<"span"> & { tone?: "warning" }) {
 	return (
 		<span
 			data-slot="dropdown-menu-shortcut"
+			data-tone={tone}
 			className={cn(
-				"ms-auto text-xs tracking-widest text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground",
+				"ms-auto text-xs tracking-widest text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground data-[tone=warning]:text-warning-text group-focus/dropdown-menu-item:data-[tone=warning]:text-warning-text group-data-highlighted/dropdown-menu-item:data-[tone=warning]:text-warning-text",
 				className,
 			)}
 			{...props}

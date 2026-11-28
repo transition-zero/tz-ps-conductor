@@ -11,6 +11,7 @@ import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	rememberStarted,
+	startedHere,
 	takeStarted,
 	useExportTray,
 } from "@/features/networks/use-export-tray";
@@ -299,6 +300,119 @@ test("an export that succeeds while no tab that started it watches offers Downlo
 	]);
 	expect(await tray.findByText(/^Exported · version 2 ·/)).toBeVisible();
 	expect(tray.queryByRole("button", { name: "Download" })).toBeNull();
+});
+
+test("a saved export offers Export again, which exports the same version and format", async () => {
+	// Arrange
+	const sent: { url: string; name: string }[] = [];
+	server.use(
+		getExportNetworkMockHandler(({ request, params }) => {
+			sent.push({ url: request.url, name: String(params.name) });
+			return anExport({ id: "exp-2", status: "queued", started_at: null });
+		}),
+	);
+	current = finished({ status: "succeeded", has_file: true });
+	await showTray(anExport(), { startedHere: true });
+	await screen.findByText("Exported zonal.nc");
+	const tray = await openTray("Activity");
+	expect(tray.queryByRole("button", { name: "Download" })).toBeNull();
+
+	// Act
+	await userEvent.click(
+		await tray.findByRole("button", { name: "Export again" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent.map(({ url, name }) => ({
+				name,
+				params: Object.fromEntries(new URL(url).searchParams),
+			})),
+		).toEqual([
+			{ name: "zonal", params: { format: "pypsa-netcdf", version: "v2" } },
+		]),
+	);
+	expect(await tray.findByText(/^Waiting ·/)).toBeVisible();
+	takeStarted("exp-2");
+});
+
+test("a running export the server no longer knows becomes a failed row with Export again, and this tab stops saving it", async () => {
+	// Arrange
+	server.use(
+		http.get("*/exports/:id", () =>
+			problem(404, "export-not-found", "No such export."),
+		),
+	);
+
+	// Act
+	await showTray(anExport(), { startedHere: true });
+
+	// Assert
+	const tray = await openTray("Activity: 1 failed");
+	expect(
+		tray.getByText("The export is no longer on the server."),
+	).toBeVisible();
+	expect(tray.getByRole("button", { name: "Export again" })).toBeVisible();
+	expect(startedHere("exp-1")).toBe(false);
+});
+
+test("an export whose poll keeps failing says it cannot check, and Stop following drops it", async () => {
+	// Arrange
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	server.use(
+		http.get("*/exports/:id", () => new HttpResponse(null, { status: 503 })),
+	);
+	await showTray(anExport());
+
+	// Act
+	for (let i = 0; i < 3; i++)
+		await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+	// Assert
+	const tray = await openTray("Activity: 1 running");
+	expect(
+		await tray.findByText("Can't check on this export. Trying again."),
+	).toBeVisible();
+	expect(tray.getByText(/^Last seen exporting, /)).toBeVisible();
+	await userEvent.click(tray.getByRole("button", { name: "Stop following" }));
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Activity" })).toBeVisible(),
+	);
+});
+
+test("a poll that answers again after failures clears Can't check on an export", async () => {
+	// Arrange
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	let failing = true;
+	server.use(
+		http.get("*/exports/:id", () =>
+			failing
+				? new HttpResponse(null, { status: 503 })
+				: HttpResponse.json(current),
+		),
+	);
+	await showTray(anExport());
+	for (let i = 0; i < 3; i++)
+		await act(() => vi.advanceTimersByTimeAsync(1_000));
+	const tray = await openTray("Activity: 1 running");
+	await tray.findByText("Can't check on this export. Trying again.");
+
+	// Act
+	failing = false;
+	await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+	// Assert
+	expect(await tray.findByText(/^Exporting ·/)).toBeVisible();
+	expect(
+		tray.queryByText("Can't check on this export. Trying again."),
+	).toBeNull();
 });
 
 test("a restored row says the file has gone when the server no longer holds it, and Export again exports the same version", async () => {

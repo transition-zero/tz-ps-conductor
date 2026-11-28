@@ -671,8 +671,13 @@ export const exportableFormats = (
 export function exportFailureWords({
 	failure_reason,
 	framework,
-}: Pick<NetworkExport, "failure_reason" | "framework">) {
+}: {
+	failure_reason: NetworkExport["failure_reason"] | "export-not-found";
+	framework: string;
+}) {
 	switch (failure_reason) {
+		case "export-not-found":
+			return t`The export is no longer on the server.`;
 		case "network-file-unwritable":
 			return t`${framework} could not write this network to a file.`;
 		case "out-of-memory":
