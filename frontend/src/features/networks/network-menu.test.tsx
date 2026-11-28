@@ -474,9 +474,12 @@ test("the row menu's export starts the current version's export and lists it in 
 	);
 
 	// Assert
-	expect(
+	await userEvent.click(
 		await screen.findByRole("button", { name: "Activity: 1 running" }),
-	).toBeVisible();
+	);
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
+	expect(tray.getByText("base")).toBeVisible();
+	expect(tray.getByText("Exporting PyPSA NetCDF")).toBeVisible();
 	expect(
 		sent.map(({ project, name, query }) => ({
 			project,
