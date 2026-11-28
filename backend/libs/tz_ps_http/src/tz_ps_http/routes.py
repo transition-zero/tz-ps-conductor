@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import itertools
 import json
-import math
 import mimetypes
 from collections.abc import (
     AsyncIterator,
@@ -187,7 +186,6 @@ from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_map import get_map_description
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
-from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.project import run_in_project
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv import WideSeriesCsv
@@ -206,8 +204,13 @@ from tz_ps_conductor.version_comparison import (
 )
 from tz_ps_http import schemas
 from tz_ps_http.comparisons import RunReading, build_run_comparison
+from tz_ps_http.component_checks import (
+    validate_component_name,
+    validate_component_numbers,
+    validate_no_series,
+)
 from tz_ps_http.config import HttpServerConfig
-from tz_ps_http.correlation import get_correlation_id
+from tz_ps_http.correlation import build_request_note, get_correlation_id
 from tz_ps_http.derived_value_results import (
     LiveEvaluationLimits,
     build_derived_value_results,
@@ -578,9 +581,7 @@ def create_network(
         network.description = body.description
         network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
         validate_constraints(network.model)
-        owner.save_network(
-            network, title="create network", description=_build_request_note(request)
-        )
+        owner.save_network(network, title="create network", description=build_request_note(request))
         return owner
 
     owner = run_in_project(projects, project, save)
@@ -731,7 +732,7 @@ def _update_network_description(
     with _validate_if_match(if_match):
         network.save(
             title="change description",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
 
@@ -765,7 +766,7 @@ def write_network_timesteps(
             name,
             body.timesteps,
             title=body.title or "replace timesteps",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
             snapshot_weightings=(
                 None
@@ -803,7 +804,7 @@ def write_network_constraints(
             name,
             [_build_custom_constraint(sent) for sent in body.constraints],
             title=body.title or "replace constraints",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
@@ -866,7 +867,7 @@ def write_network_snapshot_weightings(
             name,
             _build_weighting_values(body.weightings),
             title=body.title or "replace snapshot weightings",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
@@ -907,7 +908,7 @@ def write_network_derived_values(
             name,
             [DerivedValue.model_validate(sent.model_dump()) for sent in body.derived_values],
             title=body.title or "replace derived values",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
@@ -1131,7 +1132,7 @@ def slice_network_timesteps(
             name,
             body.keep,
             title="slice timesteps",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, sliced.version.version_id)
@@ -1198,7 +1199,7 @@ def copy_network(
         to_name=body.name,
         version_id=None if body.version_id is None else VersionId(body.version_id),
         title=body.title,
-        description=given or _build_request_note(request),
+        description=given or build_request_note(request),
         network_description=given,
     )
     response.headers["Location"] = _build_path(
@@ -2089,18 +2090,18 @@ def create_component(
     projects: ProjectsDep,
     if_match: IfMatch = None,
 ) -> schemas.ComponentWrite:
-    _validate_component_name(body.name)
-    _validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
+    validate_component_name(body.name)
+    validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
     network = _get_network_without_series_values(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = _get_path_component_type(spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
-    with _validate_numeric_attributes(network, declared, body.name, body.attributes):
+    with validate_component_numbers(network, declared, body.name, body.attributes):
         component = _add_component_from_body(network, declared.name, body.name, body.attributes)
     with _validate_if_match(if_match):
         info = network.save(
             title=f"add {component_type} {body.name}",
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
@@ -2176,7 +2177,7 @@ def delete_component(
     with _validate_if_match(if_match):
         info = network.save(
             title=_build_delete_title(component_type, held.name, len(removed) - 1),
-            description=_build_request_note(request),
+            description=build_request_note(request),
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
@@ -2650,7 +2651,7 @@ def _build_batch_title(batch: schemas.ComponentBatch, changes_constraints: bool)
 def _build_version_description(description: str | None, request: Request) -> str:
     if description and description.strip():
         return description
-    return _build_request_note(request)
+    return build_request_note(request)
 
 
 class _ComponentEdits:
@@ -2732,7 +2733,7 @@ class _ComponentEdits:
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
             )
-        with _validate_numeric_attributes(self._network, declared, component_name, body.attributes):
+        with validate_component_numbers(self._network, declared, component_name, body.attributes):
             created = _add_component_from_body(
                 self._network, declared.name, component_name, body.attributes
             )
@@ -2825,7 +2826,7 @@ class _ComponentEdits:
         if not self._defers_held_series:
             _validate_no_held_series_named(component_type, held_name, named)
         changed, cleared = _split_merge_patch(body, held)
-        with _validate_numeric_attributes(self._network, declared, held_name, body.attributes):
+        with validate_component_numbers(self._network, declared, held_name, body.attributes):
             updated = self._network.update_component(
                 component_type, held_name, set=changed, clear=cleared
             )
@@ -2912,13 +2913,13 @@ def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]
 def _validate_operation_body(operation: schemas.ComponentOperation) -> None:
     """The checks an item route makes before it reads the network."""
     if operation.op is schemas.ComponentOperationKind.CREATE:
-        _validate_component_name(operation.name)
+        validate_component_name(operation.name)
     body = operation.body
     if body is None:
         return
     if body.name is not None:
-        _validate_component_name(body.name)
-    _validate_no_series(body.attributes, f"{operation.type} {operation.name!r}")
+        validate_component_name(body.name)
+    validate_no_series(body.attributes, f"{operation.type} {operation.name!r}")
 
 
 _FIELD_BY_ERROR: tuple[tuple[type[Exception], str], ...] = (
@@ -3852,62 +3853,6 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
         )
 
 
-_RESERVED_COMPONENT_NAMES = frozenset({".", ".."})
-
-
-def _validate_component_name(component_name: str) -> None:
-    if component_name in _RESERVED_COMPONENT_NAMES:
-        raise ComponentNameReservedError(component_name)
-
-
-def _validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
-    failures = tuple(
-        AttributeFailure(
-            attribute, "a series is not sent in a component body; PATCH the network's series"
-        )
-        for attribute, value in attributes.items()
-        if isinstance(value, list)
-    )
-    if failures:
-        raise InvalidComponentAttributesError(
-            f"invalid attributes for {described}: "
-            + ", ".join(failure.attribute for failure in failures)
-            + " hold a series",
-            failures,
-        )
-
-
-def _validate_numeric_attributes(
-    network: Network, declared: ComponentType, name: str, attributes: Mapping[str, Any]
-) -> AbstractContextManager[None]:
-    """Wraps the model's build of the same attributes, so one error carries every refusal:
-    the model's first, in its order, then these, in the body's order. An attribute the
-    model refuses keeps the model's entry alone."""
-    # The conductor refuses a boolean too, but a refused build of the values never reaches
-    # a curve's breakpoints, so the whole body is checked here.
-    booleans = {
-        failure.attribute: failure
-        for failure in list_boolean_failures(network.model, declared.name, attributes)
-    }
-    refused = [
-        failure
-        for attribute, value in attributes.items()
-        if (failure := booleans.get(attribute) or _find_non_finite_failure(attribute, value))
-    ]
-    return validate_numeric_attributes(declared.name, name, refused)
-
-
-def _find_non_finite_failure(attribute: str, value: object) -> AttributeFailure | None:
-    """A JSON body can carry a raw ``NaN`` or ``Infinity`` token, which the models read as
-    unset or unbounded; a client sends those as the strings ``"NaN"``, ``"Infinity"`` and
-    ``"-Infinity"``. A non-finite value in a curve is left to the model, which refuses it."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return AttributeFailure(
-            attribute, "a number is finite; NaN and the infinities are sent as strings"
-        )
-    return None
-
-
 def _list_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> list[str]:
     return [
         attribute
@@ -4058,7 +4003,7 @@ async def import_network(
             file_name=part.file_name,
             max_bytes=max_bytes,
             title=title,
-            description=given or _build_request_note(request),
+            description=given or build_request_note(request),
             network_description=given,
         )
 
@@ -5154,11 +5099,6 @@ def _validate_if_match(if_match: VersionId | None) -> Iterator[None]:
 
 def _set_etag(response: Response, version_id: str) -> None:
     response.headers["ETag"] = f'"{version_id}"'
-
-
-def _build_request_note(request: Request) -> str:
-    """Ties a saved version back to the log line for the request that wrote it."""
-    return f"request urn:uuid:{get_correlation_id(request)}"
 
 
 def _build_path(*segments: str) -> str:

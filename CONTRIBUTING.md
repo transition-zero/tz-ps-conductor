@@ -39,9 +39,8 @@ Conductor is a monorepo of five subprojects, each with its own toolchain, its ow
 | Subproject | Holds | Toolchain |
 | --- | --- | --- |
 | `backend/` | The Python service: the API, the warehouse, the solver runners and the CLI. | uv, hatchling |
-| `frontend/` | The React app the server serves today. | pnpm, Vite, Biome |
-| `frontend-sdk/` | The typed API client both apps use, generated from the contract. | pnpm, Orval, Biome |
-| `frontend-next/` | The redesigned React app. | pnpm, Vite, Biome |
+| `frontend/` | The React app the server and the desktop app serve. | pnpm, Vite, Biome |
+| `frontend-sdk/` | The typed API client the frontend uses, generated from the contract. | pnpm, Orval, Biome |
 | `desktop/` | The Electron shell that carries its own Python and runs the backend. | pnpm, electron-builder |
 
 Install the prerequisites that [Prerequisites](README.md#prerequisites) in the README
@@ -53,7 +52,7 @@ git clone https://github.com/transition-zero/tz-ps-conductor.git
 cd tz-ps-conductor
 
 make install    # every subproject, and the git hooks
-make dev        # the API on :8080, the apps on :3000 and :5173
+make dev        # the API on :8080, the app on :5173
 ```
 
 **Run `make install` from the repository root, even to work on one subproject.** It is the
@@ -68,14 +67,14 @@ belongs to a subproject, and `make -C <subproject> <target>` runs it:
 | Command | What it does |
 | --- | --- |
 | `make install` | Set every subproject up, and install the git hooks. |
-| `make dev` | Start the backend and both frontends. |
+| `make dev` | Start the backend and the frontend. |
 | `make lint` | Run every lint and format check, over the whole repository. |
 | `make test` | Run every test suite. |
 | `make check` | `lint`, `test`, and each app's typecheck and build. |
-| `make e2e` | Build, bundle, and run the end-to-end suite in a browser. |
+| `make e2e` | Build the frontend and run the end-to-end suite in a browser. |
 
-[`backend/README.md`](backend/README.md), [`frontend/README.md`](frontend/README.md) and
-[`desktop/README.md`](desktop/README.md) say more about each side.
+[`backend/README.md`](backend/README.md) and [`desktop/README.md`](desktop/README.md)
+say more about each side.
 
 ## Reporting a bug
 
@@ -254,7 +253,7 @@ Across every subproject:
   split it. Prefer two functions to a boolean flag argument.
 - **Name a constant.** No magic number and no magic string.
 - The backend is Python 3.13 or newer, formatted and linted with ruff, and typed to mypy's
-  strict mode. Each frontend is TypeScript, formatted and linted with Biome, and typed
+  strict mode. The frontend is TypeScript, formatted and linted with Biome, and typed
   with `tsc`.
 
 ### The files an agent reads
@@ -329,7 +328,7 @@ Star-import each new steps
 module in `backend/tests/test_features.py`; every step module shares one namespace, so
 give a state fixture a feature-specific name.
 
-Each frontend runs Vitest, and the end-to-end suites run Playwright: the frontends'
+The frontend runs Vitest, and the end-to-end suites run Playwright: the frontend's
 against the built app, and the desktop's against the packaged shell.
 
 ## Before you open the pull request
@@ -355,8 +354,7 @@ A subproject's own gates, when you want to run one of them alone:
 | `make -C backend grammar-check` | That the committed expression parser matches the grammar. |
 | `make -C backend release-manifest-check` | That the committed release manifest matches the workspace. |
 | `make -C frontend-sdk check` | Drift against the contract, the lockfile, Biome, `tsc` and Vitest. |
-| `make -C frontend check` | Biome, `tsc`, Vitest, the production build and the mock check. |
-| `make -C frontend-next check` | Biome, the message catalogues, `tsc`, Vitest and the build. |
+| `make -C frontend check` | Biome, the message catalogues, `tsc`, Vitest, the production build and the mock check. |
 | `make -C desktop check` | Biome, `tsc`, the Playwright node suite and the build. |
 | `scripts/check_dco.sh` | That every commit on the branch carries a sign-off. |
 
@@ -365,7 +363,7 @@ A subproject's own gates, when you want to run one of them alone:
 
 ## Review and merge
 
-CI runs lint, the action-pin check, the backend's tests, each frontend's and the desktop's
+CI runs lint, the action-pin check, the backend's tests, the frontend's and the desktop's
 tests and build, the end-to-end suites, a secret scan and the DCO check. Every one must
 pass. Mutation testing and an accessibility audit run on a schedule, not on a pull
 request.
