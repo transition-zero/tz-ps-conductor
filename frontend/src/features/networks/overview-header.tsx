@@ -18,6 +18,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { holdHandover } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { nameRefusal } from "@/features/forms/names";
 import {
@@ -89,7 +90,9 @@ export function OverviewHeader({
 		return { message: problem?.detail ?? fallback };
 	};
 
-	const rename = async (to: string) => {
+	const rename = (to: string) => holdHandover(project, name, renameNow(to));
+
+	const renameNow = async (to: string) => {
 		const refused = nameRefusal(to, otherNames, taken(to));
 		if (refused !== undefined) {
 			setTyped(to);

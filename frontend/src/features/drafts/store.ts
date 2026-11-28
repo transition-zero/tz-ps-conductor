@@ -47,6 +47,7 @@ const STORES = [DRAFT_STORE, "series-drafts", "meta"];
 const CHANNEL = "conductor.drafts";
 const BLOCKED = "conductor.drafts.blocked";
 const UNDO_DROPPED = "conductor.drafts.undo-dropped";
+const ELSEWHERE = "conductor.drafts.elsewhere";
 
 // About 50 MB of a tab's memory as text cells, 16 MB as whole series.
 export const DRAFT_VALUE_CAP = 2_000_000;
@@ -61,6 +62,10 @@ type Change = (
 ) => DraftRecord | undefined;
 
 export type WriteOutcome = "stored" | "refused" | "changed";
+
+// Whether this tab may write a draft, as its lock decides: "pending" while the lock is
+// asked for. A draft no lock governs has none, and every write goes ahead.
+export type DraftAccess = "pending" | "writer" | "reader";
 
 // Why a write to series applied nothing: the draft's series rest on another version or
 // axis, a component it was bound to is gone, or the series it would write were changed
@@ -124,6 +129,7 @@ const loading = new Map<string, Promise<void>>();
 // Drafts another tab announced that this tab could not read; the next load reads them.
 const unread = new Set<string>();
 const revisions = new Map<string, number>();
+const access = new Map<string, DraftAccess>();
 let operations = 0;
 let stamped = 0;
 const listeners = new Set<() => void>();
@@ -248,6 +254,22 @@ function warnIfLarge(record: DraftRecord | undefined) {
 		description: t`A larger draft can slow this tab. Save it soon.`,
 		type: "warning",
 	});
+}
+
+// A governed draft takes writes only from its writer. Settles a refused one.
+function refusedHere(
+	key: string,
+	settle?: (outcome: WriteOutcome) => void,
+): boolean {
+	const held = access.get(key);
+	if (held === undefined || held === "writer") return false;
+	settle?.("refused");
+	toast.add({
+		id: ELSEWHERE,
+		title: t`Another tab is editing this draft.`,
+		type: "warning",
+	});
+	return true;
 }
 
 function stampOf(value: unknown): string | undefined {
@@ -466,6 +488,15 @@ function flush(key: string): Promise<void> {
 	// The life the replay gave the draft, which a draft it leaves empty keeps unwritten.
 	let replayedLife: string | undefined;
 	let diverged = false;
+	// A governed draft is written only by its writer, and only over the record this tab
+	// last read or wrote: a steal does not cancel the old writer's queued writes.
+	let fenced = false;
+	const fence = (stored: Stored | undefined) => {
+		fenced = true;
+		found = stored;
+		captured = (logs.get(key) ?? []).filter((operation) => !operation.writing);
+		for (const operation of captured) operation.writing = true;
+	};
 	const outcomes = new Map<Operation, WriteOutcome>();
 	const proceed = (store: IDBObjectStore, stored: Stored) => {
 		const base = bases.get(key);
@@ -512,10 +543,18 @@ function flush(key: string): Promise<void> {
 		if (!logs.get(key)?.some((operation) => !operation.writing)) {
 			return undefined;
 		}
+		if (refusedHere(key)) {
+			fence(undefined);
+			return undefined;
+		}
 		const read = () => {
 			const request = store.get(key);
 			request.onsuccess = () => {
-				proceed(store, storedOf(request.result));
+				const stored = storedOf(request.result);
+				// A record this tab never managed to read is not another tab's write since.
+				if (access.has(key) && bases.has(key) && !rests(bases.get(key), stored))
+					fence(stored);
+				else proceed(store, stored);
 			};
 			return request;
 		};
@@ -537,7 +576,12 @@ function flush(key: string): Promise<void> {
 	});
 	return saved.then(
 		() => {
-			if (begun !== generation || found === undefined) return;
+			if (begun !== generation) return;
+			if (fenced) {
+				fenceOff(key, captured, found);
+				return;
+			}
+			if (found === undefined) return;
 			const before = bases.get(key);
 			const known = rests(before, found);
 			const quiet =
@@ -661,6 +705,36 @@ function flush(key: string): Promise<void> {
 	);
 }
 
+// Writes none of `captured`, nor any Undo of one of them. `found` is the record another
+// tab wrote, which this tab then shows, and they settle "changed"; it is undefined where
+// this tab may not write at all, and they settle "refused".
+function fenceOff(
+	key: string,
+	captured: Operation[],
+	found: Stored | undefined,
+) {
+	for (const operation of captured) operation.writing = false;
+	const ids = new Set(captured.map(({ id }) => id));
+	settle(
+		key,
+		(operation) => captured.includes(operation),
+		found === undefined ? "refused" : "changed",
+	);
+	settle(
+		key,
+		(operation) => operation.target !== undefined && ids.has(operation.target),
+		"changed",
+	);
+	if (found !== undefined && !rests(bases.get(key), found)) rebase(key, found);
+	refresh(key);
+	if (found !== undefined)
+		toast.add({
+			id: ELSEWHERE,
+			title: t`Another tab changed this draft, so your change was not stored.`,
+			type: "warning",
+		});
+}
+
 function write(key: string): Promise<void> {
 	return holdUnload(flush(key));
 }
@@ -718,8 +792,10 @@ function change(
 		life?: string;
 	} = {},
 ): number | undefined {
+	if (refusedHere(key, settle)) return undefined;
 	let id: number | undefined;
 	whenLoaded(key, () => {
+		if (refusedHere(key, settle)) return;
 		const operation = append(
 			key,
 			{ kind: "edit", apply, settle, reports, conflicted },
@@ -1514,7 +1590,9 @@ export function discardDraft(
 	const key = draftKey(project, network);
 	return holdUnload(
 		new Promise<WriteOutcome>((resolve) => {
+			if (refusedHere(key, resolve)) return;
 			whenLoaded(key, () => {
+				if (refusedHere(key, resolve)) return;
 				append(key, {
 					kind: "discard",
 					apply: () => undefined,
@@ -1538,6 +1616,7 @@ export function undoEdit(
 	record: DraftRecord | undefined,
 ): void {
 	const key = draftKey(project, network);
+	if (refusedHere(key)) return;
 	const log = logs.get(key) ?? [];
 	const pending = log.find((each) => each.id === operation && !each.writing);
 	if (pending !== undefined) {
@@ -1646,7 +1725,9 @@ export async function replaceDraft(
 	to: DraftRecord | undefined,
 ): Promise<WriteOutcome> {
 	const key = draftKey(project, network);
+	if (refusedHere(key)) return "refused";
 	await load(key);
+	if (refusedHere(key)) return "refused";
 	const begun = generation;
 	stamped += 1;
 	const stamp = `${freshToken()}.${stamped}`;
@@ -1713,6 +1794,7 @@ async function moveDraftBetween(
 ): Promise<"moved" | "kept" | "none" | "refused"> {
 	const source = draftKey(fromProject, from);
 	const target = draftKey(toProject, to);
+	if (refusedHere(source)) return "refused";
 	await Promise.all([load(source), load(target)]);
 	if (
 		loaded.get(source)?.record !== undefined &&
@@ -1827,8 +1909,59 @@ export async function moveProjectDrafts(
 	);
 }
 
-// Changes on every write, and on a draft another tab wrote, even one that leaves the
-// draft as it was, so a caller can tell its own write from a later one.
+export const draftAccess = (
+	project: string,
+	network: string,
+): DraftAccess | undefined => access.get(draftKey(project, network));
+
+// Undefined ends the lock's say over the draft.
+export function setDraftAccess(
+	project: string,
+	network: string,
+	to: DraftAccess | undefined,
+): void {
+	const key = draftKey(project, network);
+	if (access.get(key) === to) return;
+	if (to === undefined) access.delete(key);
+	else access.set(key, to);
+	bump(key);
+	notify();
+}
+
+// Stamps the stored draft afresh, for a tab that has just stolen its lock: the old
+// writer's queued writes then find another stamp, and store nothing.
+export async function fenceDraft(
+	project: string,
+	network: string,
+): Promise<void> {
+	const key = draftKey(project, network);
+	await loading.get(key);
+	const begun = generation;
+	stamped += 1;
+	const stamp = `${freshToken()}.${stamped}`;
+	let written: Stored | undefined;
+	const fenced = run<unknown>("readwrite", (store) => {
+		const read = store.get(key);
+		read.onsuccess = () => {
+			const stored = storedOf(read.result);
+			if (stored.record === undefined) return;
+			written = { ...stored, stamp };
+			store.put({ ...(read.result as object), stamp }, key);
+		};
+		return read;
+	}).then(
+		() => true,
+		() => false,
+	);
+	if (!(await holdUnload(fenced)) || begun !== generation) return;
+	if (written === undefined) return;
+	if (loaded.has(key)) confirm(key, written);
+	listen().postMessage(key);
+}
+
+// Changes on every write, on a draft another tab wrote, even one that leaves the draft
+// as it was, and when this tab gains or loses the right to write it, so a caller can
+// tell its own write from a later one.
 export const draftRevision = (project: string, network: string): number =>
 	revisions.get(draftKey(project, network)) ?? 0;
 
@@ -1863,6 +1996,7 @@ export function forgetLoadedDrafts(): void {
 	loaded.clear();
 	loading.clear();
 	unread.clear();
+	access.clear();
 	warnedUnstored = false;
 	warnedLarge = false;
 }

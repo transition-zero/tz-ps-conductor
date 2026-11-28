@@ -7,6 +7,7 @@ import {
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { StaleDraftBand } from "@/features/drafts/stale-draft-band";
 import { loadDraft } from "@/features/drafts/store";
+import { useDraftLock } from "@/features/drafts/use-draft-lock";
 import { useRememberNetwork } from "@/features/palette/use-remember-network";
 import { NetworkTabs } from "@/features/shell/network-tabs";
 import { isApiNotFound } from "@/lib/errors";
@@ -43,6 +44,7 @@ function isEarlierVersion(pathname: string) {
 function NetworkLayout() {
 	const { project, name } = Route.useParams();
 	useRememberNetwork(project, name);
+	useDraftLock(project, name);
 	const earlier = useLocation({
 		select: ({ pathname }) => isEarlierVersion(pathname),
 	});

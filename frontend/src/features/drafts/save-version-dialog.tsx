@@ -57,6 +57,7 @@ import {
 	toBatch,
 	type UpdateEntry,
 } from "@/features/drafts/draft";
+import { announceSaved, holdHandover } from "@/features/drafts/draft-lock";
 import {
 	afterBatch,
 	componentPart,
@@ -766,7 +767,12 @@ function SaveVersionDialogBody({
 
 	// With `toSolve`, a draft with no component edits left resolves to its base version
 	// to solve instead of closing the dialog. `saved` is whether a batch landed.
-	const save = async (toSolve = false): Promise<SavedVersion | undefined> => {
+	const save = (toSolve = false): Promise<SavedVersion | undefined> =>
+		holdHandover(project, name, saveNow(toSolve));
+
+	const saveNow = async (
+		toSolve: boolean,
+	): Promise<SavedVersion | undefined> => {
 		if (saved.current !== undefined) return saved.current;
 		if (record === undefined || sending.current) return undefined;
 		if (stale) return undefined;
@@ -962,6 +968,7 @@ function SaveVersionDialogBody({
 			void queryClient.invalidateQueries({
 				queryKey: getListNetworksQueryKey(project),
 			});
+			announceSaved(project, name);
 			const all = unique(
 				written.warnings,
 				(warning) => `${warning.location}/${warning.message}`,

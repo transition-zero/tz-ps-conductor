@@ -6,7 +6,9 @@ import { inGridPopup } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { TooltipButton } from "@/components/tooltip-button";
 import { DraftHeaderControls } from "@/features/drafts/draft-header-controls";
+import { ReaderBanner } from "@/features/drafts/reader-banner";
 import { StaleDraftBand } from "@/features/drafts/stale-draft-band";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { inPlaceDialogClass } from "@/features/drafts/use-save-shortcut";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { MAP_MIN_PX, TABLE_MAX, TABLE_PX } from "@/features/map/constants";
@@ -170,6 +172,7 @@ export function MapPaneBar({
 }) {
 	const { t } = useLingui();
 	const readOnly = useReadOnlyVersion();
+	const access = useDraftAccess();
 	return (
 		<>
 			<div className="flex h-12 shrink-0 items-center gap-2 px-3">
@@ -198,11 +201,17 @@ export function MapPaneBar({
 				</div>
 				{!readOnly && (
 					<div className="flex shrink-0 items-center gap-2">
-						<DraftHeaderControls
-							project={project}
-							name={name}
-							shortcut={false}
-						/>
+						{access === "writer" ? (
+							<DraftHeaderControls
+								project={project}
+								name={name}
+								shortcut={false}
+							/>
+						) : (
+							access === "reader" && (
+								<ReaderBanner project={project} name={name} />
+							)
+						)}
 						<RunControls project={project} name={name} />
 					</div>
 				)}

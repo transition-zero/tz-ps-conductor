@@ -4,6 +4,8 @@ import { useParams } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { TabLink } from "@/components/tab-link";
 import { DraftHeaderControls } from "@/features/drafts/draft-header-controls";
+import { ReaderBanner } from "@/features/drafts/reader-banner";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { RunControls } from "@/features/runs/run-controls";
 import { useLandingToast } from "@/features/runs/use-landing-toast";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
@@ -23,6 +25,7 @@ export function NetworkTabs() {
 	const { t } = useLingui();
 	const { project = "", name = "" } = useParams({ strict: false });
 	const readOnly = useReadOnlyVersion();
+	const access = useDraftAccess();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const keepsHistory = keepsNetworkHistory(capabilities.data);
 	const links = tabLinks(project, name, readOnly?.version_id ?? null);
@@ -54,7 +57,10 @@ export function NetworkTabs() {
 				))}
 			</nav>
 			<div className="flex shrink-0 items-center gap-2">
-				{!readOnly && <DraftHeaderControls project={project} name={name} />}
+				{access === "writer" && (
+					<DraftHeaderControls project={project} name={name} />
+				)}
+				{access === "reader" && <ReaderBanner project={project} name={name} />}
 				<NetworkMenu />
 				{(!readOnly || keepsHistory) && (
 					<span aria-hidden className="mx-1 h-5 w-px bg-border" />

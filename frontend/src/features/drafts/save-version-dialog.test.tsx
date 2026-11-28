@@ -408,6 +408,29 @@ test("Save version sends one batch and clears the draft", async () => {
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
 }, 15_000);
 
+test("a save tells the network's other tabs, once the draft is cleared", async () => {
+	// Arrange
+	saves();
+	await open();
+	const dialog = await openSave();
+	const heard: unknown[] = [];
+	const other = new BroadcastChannel("conductor.drafts");
+	other.onmessage = ({ data }) => heard.push(data);
+	onTestFinished(() => other.close());
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: KEY }),
+	);
+	expect(heard.indexOf(KEY)).toBeLessThan(
+		heard.findIndex((message) => typeof message === "object"),
+	);
+	expect(heard.indexOf(KEY)).toBeGreaterThanOrEqual(0);
+}, 15_000);
+
 test("a save that deleted a component leaves none of that component's series in the draft", async () => {
 	// Arrange
 	storeEntries(

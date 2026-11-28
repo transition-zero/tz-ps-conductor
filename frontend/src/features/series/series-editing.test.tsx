@@ -1255,7 +1255,7 @@ async function openSetCells(
 	return screen.findByRole("dialog", { name: "Set selected cells" });
 }
 
-test("Set selected cells writes a value the opening showed, though this tab has not yet heard of another tab's change", async () => {
+test("Set selected cells over another tab's change this tab has not yet heard of writes nothing, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const { values } = await openPanel();
@@ -1270,7 +1270,12 @@ test("Set selected cells writes a value the opening showed, though this tab has 
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
 
 	// Assert
-	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.9" }));
 });
 
 test("Set selected cells writes a value the opening showed, once another tab changed the draft's whole series there", async () => {
@@ -1356,7 +1361,7 @@ test("a menu Paste that writes over another tab's change selects what it pasted"
 	);
 });
 
-test("a Paste written over another tab's unannounced change selects what it pasted", async () => {
+test("a Paste over another tab's unannounced change writes nothing, and says so", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	const { values } = await openPanel();
@@ -1367,10 +1372,10 @@ test("a Paste written over another tab's unannounced change selects what it past
 	await user.paste("0.4");
 
 	// Assert
-	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
-	await waitFor(() =>
-		expect(valueCell(values, 1).classList.contains("data-grid-range")).toBe(
-			true,
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
 		),
-	);
+	).toBeVisible();
+	expect(await storedCells()).toEqual(cellsOf({ "1": "0.9" }));
 });

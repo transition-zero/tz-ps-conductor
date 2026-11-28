@@ -2217,9 +2217,17 @@ msgstr "Another tab changed the draft, so Undo was not applied."
 msgid "Another tab changed these edits, so they were not discarded. Check them and try again."
 msgstr "Another tab changed these edits, so they were not discarded. Check them and try again."
 
+#: src/features/drafts/store.ts
+msgid "Another tab changed this draft, so your change was not stored."
+msgstr "Another tab changed this draft, so your change was not stored."
+
 #: src/features/series/series-page-values.tsx
 msgid "Another tab changed which components hold a series, so the change was not made."
 msgstr "Another tab changed which components hold a series, so the change was not made."
+
+#: src/features/drafts/store.ts
+msgid "Another tab is editing this draft."
+msgstr "Another tab is editing this draft."
 
 #: src/features/series/series-page-filters.tsx
 msgid "Any"
@@ -3879,6 +3887,14 @@ msgstr "Edited"
 #: src/features/series/series-panel.tsx
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
+
+#: src/features/drafts/reader-banner.tsx
+msgid "Editing in another tab"
+msgstr "Editing in another tab"
+
+#: src/features/drafts/draft-lock.ts
+msgid "Editing moved to another tab."
+msgstr "Editing moved to another tab."
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -7467,6 +7483,10 @@ msgstr "System"
 #: src/features/projects/projects-page.tsx
 msgid "Table"
 msgstr "Table"
+
+#: src/features/drafts/reader-banner.tsx
+msgid "Take over"
+msgstr "Take over"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"

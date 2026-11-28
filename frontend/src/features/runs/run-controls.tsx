@@ -5,6 +5,7 @@ import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useRef, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
 import { readDraftRecord } from "@/features/drafts/store";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
@@ -62,9 +63,10 @@ export function RunControls({
 		return () => document.removeEventListener("keydown", onKey);
 	});
 	const { drafted, stale, unsavable, openSave } = useSolveGate(project, name);
+	const writer = useDraftAccess() === "writer";
 	useSaveShortcut(
 		() => openSave(false),
-		() => readDraftRecord(project, name) !== undefined,
+		() => writer && readDraftRecord(project, name) !== undefined,
 	);
 	return (
 		<>
@@ -111,7 +113,7 @@ export function RunControls({
 						)}
 					</Link>
 				))}
-			{stale ? null : drafted ? (
+			{stale || (drafted && !writer) ? null : drafted ? (
 				<>
 					<Tooltip>
 						<TooltipTrigger

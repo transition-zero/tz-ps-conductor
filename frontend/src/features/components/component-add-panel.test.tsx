@@ -1179,7 +1179,7 @@ test("a slow add cannot close the panel opened after it", async () => {
 	expect(screen.getByRole("form", { name: "Duplicate Z1 gas" })).toBeVisible();
 });
 
-test("an add onto a name another tab took meanwhile keeps the panel open and says so", async () => {
+test("an add over another tab's write it has not heard of keeps the panel open and says so", async () => {
 	// Arrange
 	await open();
 	const panel = await openPanel();
@@ -1198,7 +1198,9 @@ test("an add onto a name another tab took meanwhile keeps the panel open and say
 
 	// Assert
 	expect(
-		await panel.findByText("G5 is already in use, so nothing was added."),
+		await panel.findByText(
+			"The draft changed before this was added, so nothing was added.",
+		),
 	).toBeVisible();
 	expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue("G5");
 	expect(await stored()).toMatchObject({ entries: [theirs] });

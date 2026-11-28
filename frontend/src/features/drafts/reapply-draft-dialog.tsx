@@ -23,6 +23,7 @@ import {
 	type DraftChangeListRow,
 	type DraftChangeListSeries,
 } from "@/features/drafts/draft-change-list";
+import { holdHandover } from "@/features/drafts/draft-lock";
 import { readRebase, rowsAt } from "@/features/drafts/read-rebase";
 import {
 	applyRebase,
@@ -459,7 +460,9 @@ function ReapplyDraftDialogBody({
 		),
 	];
 
-	const apply = async () => {
+	const apply = () => holdHandover(project, name, applyNow());
+
+	const applyNow = async () => {
 		if (!ready || rebase === undefined || read === undefined) return;
 		onApplyingChange(true);
 		setUnchecked(undefined);
