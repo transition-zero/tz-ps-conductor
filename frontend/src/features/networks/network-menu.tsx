@@ -31,7 +31,11 @@ import {
 } from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
-function RowExportItems({ project, name, framework }: NetworkSummary) {
+function RowExportItems({
+	project,
+	name,
+	framework,
+}: Pick<NetworkSummary, "project" | "name" | "framework">) {
 	const drafted = changeCount(useDraftRecord(project, name)) > 0;
 	return (
 		<ExportMenuItems
@@ -101,7 +105,7 @@ export function NetworkMenu({
 				>
 					<EllipsisIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-48">
+				<DropdownMenuContent align="end" className="w-76">
 					{onQuickLook && (
 						<DropdownMenuItem onClick={onQuickLook}>
 							<InfoIcon />
@@ -118,7 +122,11 @@ export function NetworkMenu({
 						<CopyIcon />
 						{t`Make a copy…`}
 					</DropdownMenuItem>
-					<RowExportItems {...network} />
+					<RowExportItems
+						project={project}
+						name={name}
+						framework={network.framework}
+					/>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem
 						variant="destructive"

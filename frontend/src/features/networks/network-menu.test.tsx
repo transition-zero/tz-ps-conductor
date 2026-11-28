@@ -364,7 +364,7 @@ test("Enter on a row's menu button opens the menu, not the network", async () =>
 	expect(router.history.location.pathname).toBe("/");
 });
 
-function exportsPypsa(formats = ["pypsa-netcdf"]) {
+function exportsPypsa(frameworks = ["PyPSA"]) {
 	server.use(
 		getGetCapabilitiesMockHandler({
 			...capabilities(),
@@ -372,10 +372,10 @@ function exportsPypsa(formats = ["pypsa-netcdf"]) {
 				is_available: true,
 				reason: "configured",
 				detail: "",
-				formats: formats.map((format) => ({
-					format,
-					framework: "PyPSA",
-					title: "PyPSA NetCDF",
+				formats: frameworks.map((framework) => ({
+					format: `${framework.toLowerCase()}-netcdf`,
+					framework,
+					title: `${framework} NetCDF`,
 					file_extension: ".nc",
 					can_import: true,
 					can_export: true,
@@ -422,7 +422,7 @@ test("the row menu offers the export between Make a copy and Delete, with the fi
 
 test("the row menu offers no export when the network's framework has no format to export to", async () => {
 	// Arrange
-	exportsPypsa([]);
+	exportsPypsa(["Calliope"]);
 
 	// Act
 	const menu = await openRowMenu();
@@ -437,7 +437,7 @@ test("the row menu offers no export when the network's framework has no format t
 test("the row menu's export starts the current version's export and lists it in the Activity tray", async () => {
 	// Arrange
 	exportsPypsa();
-	const sent: URLSearchParams[] = [];
+	const sent: { project: string; name: string; query: URLSearchParams }[] = [];
 	const accepted = {
 		id: "exp-1",
 		status: "queued",
@@ -456,8 +456,12 @@ test("the row menu's export starts the current version's export and lists it in 
 		problems: [],
 	} satisfies NetworkExport;
 	server.use(
-		getExportNetworkMockHandler(({ request }) => {
-			sent.push(new URL(request.url).searchParams);
+		getExportNetworkMockHandler(({ request, params }) => {
+			sent.push({
+				project: params.project,
+				name: params.name,
+				query: new URL(request.url).searchParams,
+			});
 			return accepted;
 		}),
 		getGetExportMockHandler(accepted),
@@ -473,8 +477,14 @@ test("the row menu's export starts the current version's export and lists it in 
 	expect(
 		await screen.findByRole("button", { name: "Activity: 1 running" }),
 	).toBeVisible();
-	expect(sent.map((params) => Object.fromEntries(params))).toEqual([
-		{ format: "pypsa-netcdf" },
+	expect(
+		sent.map(({ project, name, query }) => ({
+			project,
+			name,
+			query: Object.fromEntries(query),
+		})),
+	).toEqual([
+		{ project: "gb", name: "base", query: { format: "pypsa-netcdf" } },
 	]);
 });
 
