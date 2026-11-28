@@ -1,3 +1,9 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import {
+	getExportNetworkMockHandler,
+	getGetExportMockHandler,
+} from "@tz-ps-conductor/sdk/generated/exports/exports.msw";
+import type { NetworkExport } from "@tz-ps-conductor/sdk/generated/model/networkExport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import type { NetworkUpdate } from "@tz-ps-conductor/sdk/generated/model/networkUpdate";
 import {
@@ -23,7 +29,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: items.length, offset: 0 };
@@ -356,4 +362,155 @@ test("Enter on a row's menu button opens the menu, not the network", async () =>
 		await screen.findByRole("menuitem", { name: "Rename…" }),
 	).toBeVisible();
 	expect(router.history.location.pathname).toBe("/");
+});
+
+function exportsPypsa(formats = ["pypsa-netcdf"]) {
+	server.use(
+		getGetCapabilitiesMockHandler({
+			...capabilities(),
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: formats.map((format) => ({
+					format,
+					framework: "PyPSA",
+					title: "PyPSA NetCDF",
+					file_extension: ".nc",
+					can_import: true,
+					can_export: true,
+				})),
+			},
+		}),
+	);
+}
+
+async function openRowMenu() {
+	await renderWithRouter({ initialLocation: "/" });
+	const section = within(
+		await screen.findByRole("region", { name: "Networks" }),
+	);
+	await userEvent.click(
+		await section.findByRole("button", { name: "Actions for base" }),
+	);
+	return within(await screen.findByRole("menu"));
+}
+
+test("the row menu offers the export between Make a copy and Delete, with the file's extension", async () => {
+	// Arrange
+	exportsPypsa();
+
+	// Act
+	const menu = await openRowMenu();
+
+	// Assert
+	await menu.findByRole("menuitem", { name: /^Export as PyPSA NetCDF/ });
+	expect(
+		[...document.querySelectorAll('[role="menuitem"], [role="separator"]')].map(
+			(node) =>
+				node.getAttribute("role") === "separator" ? "—" : node.textContent,
+		),
+	).toEqual([
+		"Quick look",
+		"Rename…",
+		"Make a copy…",
+		"Export as PyPSA NetCDF.nc",
+		"—",
+		"Delete…",
+	]);
+});
+
+test("the row menu offers no export when the network's framework has no format to export to", async () => {
+	// Arrange
+	exportsPypsa([]);
+
+	// Act
+	const menu = await openRowMenu();
+
+	// Assert
+	await menu.findByRole("menuitem", { name: "Make a copy…" });
+	await waitFor(() =>
+		expect(menu.queryByRole("menuitem", { name: /Export/ })).toBeNull(),
+	);
+});
+
+test("the row menu's export starts the current version's export and lists it in the Activity tray", async () => {
+	// Arrange
+	exportsPypsa();
+	const sent: URLSearchParams[] = [];
+	const accepted = {
+		id: "exp-1",
+		status: "queued",
+		project: "gb",
+		name: "base",
+		version_id: "v1",
+		framework: "PyPSA",
+		format: "pypsa-netcdf",
+		file_name: "base.nc",
+		has_file: false,
+		submitted_at: new Date().toISOString(),
+		started_at: null,
+		finished_at: null,
+		error: null,
+		failure_reason: null,
+		problems: [],
+	} satisfies NetworkExport;
+	server.use(
+		getExportNetworkMockHandler(({ request }) => {
+			sent.push(new URL(request.url).searchParams);
+			return accepted;
+		}),
+		getGetExportMockHandler(accepted),
+	);
+	const menu = await openRowMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /^Export as PyPSA NetCDF/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Activity: 1 running" }),
+	).toBeVisible();
+	expect(sent.map((params) => Object.fromEntries(params))).toEqual([
+		{ format: "pypsa-netcdf" },
+	]);
+});
+
+test("the row menu's export says Saved version when that network has a draft with changes", async () => {
+	// Arrange
+	exportsPypsa();
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), {
+		baseVersion: "v1",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "g1",
+				patch: { p_nom: 20 },
+				before: { p_nom: 10 },
+			},
+		],
+		series: {},
+	});
+	await renderWithRouter({ initialLocation: "/" });
+	await act(() => draftsSettled());
+	const section = within(
+		await screen.findByRole("region", { name: "Networks" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await section.findByRole("button", { name: "Actions for base" }),
+	);
+
+	// Assert
+	const item = await screen.findByRole("menuitem", {
+		name: /^Export as PyPSA NetCDF/,
+	});
+	await waitFor(() =>
+		expect(within(item).getByText("Saved version")).toBeVisible(),
+	);
+	expect(within(item).queryByText(".nc")).toBeNull();
 });
