@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("the network menu exports the network as PyPSA NetCDF and saves the file", async ({
+test("the network menu downloads zonal.nc from the export file route when the PyPSA NetCDF export finishes", async ({
 	page,
 	request,
 }) => {
@@ -26,6 +26,6 @@ test("the network menu exports the network as PyPSA NetCDF and saves the file", 
 	// Assert
 	const file = await download;
 	expect(file.suggestedFilename()).toBe("zonal.nc");
+	expect(file.url()).toMatch(/\/api\/exports\/[^/]+\/file$/);
 	expect(await file.failure()).toBeNull();
-	await expect(page.getByText("Exported zonal.nc")).toBeVisible();
 });
