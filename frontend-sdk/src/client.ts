@@ -27,10 +27,26 @@ export async function customFetch<T>(
 	// an entry array, neither of which survives object spread. The generated calls
 	// set their own Content-Type, so adding one here would only override the
 	// boundary fetch picks for FormData.
-	const response = await fetch(apiUrl(url), {
-		...init,
-		headers: new Headers(init?.headers),
-	});
+	let response: Response;
+	try {
+		response = await fetch(apiUrl(url), {
+			...init,
+			headers: new Headers(init?.headers),
+		});
+	} catch (error) {
+		const e = error as Error & { cause?: unknown };
+		const cause = e.cause as
+			| (Error & { cause?: unknown; code?: string })
+			| undefined;
+		console.error(
+			`[DIAG fetch-reject] node=${process.version} aborted=${String(init?.signal?.aborted)} url=${url} name=${e?.name} message=${e?.message}`,
+			`\n[DIAG cause] name=${cause?.name} code=${cause?.code} message=${cause?.message}`,
+			`\n[DIAG cause.cause] ${String(cause?.cause)}`,
+			`\n[DIAG stack] ${e?.stack}`,
+			`\n[DIAG cause stack] ${cause?.stack}`,
+		);
+		throw error;
+	}
 
 	const contentType = response.headers.get("content-type");
 	// Orval types a success that is not JSON, such as a CSV, as a Blob, and reading it
