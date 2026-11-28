@@ -5581,8 +5581,17 @@ test("a series refusal whose version check then fails is still sent as series", 
 				{ status: 422 },
 			);
 		}),
-		http.get("*/projects/:project/networks/:name", () => {
+		getGetNetworkMockHandler(() => {
 			if (refused) throw HttpResponse.json({}, { status: 503 });
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v7",
+				status: "not_run",
+				timesteps: STEPS,
+				component_counts: { generators: 2 },
+			});
 		}),
 	);
 	const dialog = await openSeriesSave();
