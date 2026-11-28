@@ -64,6 +64,6 @@ The backend is done: the job, cancel, the file route and the failure reasons all
 | A succeeded export in the starting tab saves the file and toasts "Exported {file}" | `export-tray-row.test.tsx`, spying on the link click |
 | A restored succeeded row offers Download while `has_file`, and "no longer on the server" with Export again when not | `export-tray-row.test.tsx` with stored rows |
 | Each `failure_reason` shows its words; a refused start toasts the problem's `detail` | `export-tray-row.test.tsx`, `network-overview.test.tsx` |
-| The row menu on the networks table exports the current version | `networks-table.test.tsx` |
+| The row menu on the networks table exports the current version | `network-menu.test.tsx` |
 | A real PyPSA export downloads `{network}.nc` | Playwright journey against the real backend |
 | The desktop app saves the file through its Save dialog | Manual check on the dmg, recorded in the PR |
