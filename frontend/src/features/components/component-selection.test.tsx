@@ -186,7 +186,7 @@ test("in Full view, the first Escape clears the ticks and the second leaves Full
 	expect(full()).toBeNull();
 });
 
-test("in Full view, the right-click menu and the Columns list open inside it", async () => {
+test("in Full view, the right-click menu, the Columns list and the type list open inside it", async () => {
 	// Arrange
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
@@ -206,6 +206,15 @@ test("in Full view, the right-click menu and the Columns list open inside it", a
 	expect(full).toContainElement(
 		await screen.findByRole("searchbox", { name: "Search columns" }),
 	);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(
+		within(full).getByRole("button", { name: /^Generators/ }),
+	);
+
+	// Assert
+	expect(full).toContainElement(await screen.findByRole("menu"));
 });
 
 test("the tick box is a pinned column of its own, apart from the name cell", async () => {
