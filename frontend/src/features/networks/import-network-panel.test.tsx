@@ -3001,7 +3001,7 @@ test("a 409 the single-file form shows as a taken name sends no network_imported
 	const track = startUserpilot();
 	server.use(
 		http.post("*/projects/:project/networks\\:import", () =>
-			problem(409, "name-conflict", "That name is taken."),
+			problem(409, "network-exists", "That name is taken."),
 		),
 	);
 	const { dialog } = await openDialog();
@@ -3015,6 +3015,29 @@ test("a 409 the single-file form shows as a taken name sends no network_imported
 		expect(dialog.getByRole("textbox", { name: "Name" })).toBeInvalid(),
 	);
 	expect(track).not.toHaveBeenCalled();
+});
+
+test("a 409 with another problem sends network_imported as failed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects/:project/networks\\:import", () =>
+			problem(409, "name-conflict", "That name is taken."),
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "name-conflict",
+	});
 });
 
 test("an import accepted already failed is reported once", async () => {
@@ -3108,4 +3131,41 @@ test("a refusal whose slug is longer than a token is sent as refused", async () 
 		outcome: "failed",
 		reason: "refused",
 	});
+});
+
+test("several imports that end send network_imported once each, and none when they are accepted", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	let ended = false;
+	acceptUploads();
+	server.use(
+		http.get("*/imports/:id", ({ params }) => {
+			const id = String(params.id);
+			const name = id.replace("imp-", "");
+			return HttpResponse.json(
+				ended ? succeeded(undefined, { id, name }) : anImport({ id, name }),
+			);
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await waitFor(() => expect(useImportTray.getState().entries).toHaveLength(3));
+	expect(track).not.toHaveBeenCalled();
+
+	// Act
+	ended = true;
+	await trayPoll();
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(3));
+	expect(track.mock.calls.every(([e]) => e === "network_imported")).toBe(true);
 });

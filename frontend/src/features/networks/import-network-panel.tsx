@@ -58,6 +58,7 @@ import {
 	refusesOtherFiles,
 	stemOf,
 } from "@/features/networks/utils";
+import { frameworkToken } from "@/features/product-tips/framework-token";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { problemOf } from "@/lib/errors";
@@ -203,7 +204,7 @@ function TrackedImport({
 		told.current = true;
 		const { forget, update } = useImportTray.getState();
 		reportImportEnd(imported);
-		// The dialog reports what it shows, but a failure also stays listed and toasts its
+		// The dialog shows how it ends, but a failure also stays listed and toasts its
 		// next action. A taken name does neither: the dialog goes back to the form to
 		// rename it.
 		if (
@@ -361,15 +362,14 @@ export function ImportNetworkPanel({
 						},
 					})
 					.catch((error: unknown) => {
-						if (!(error instanceof ApiError && error.status === 409))
-							trackRefusedUpload(framework.toLowerCase(), error);
+						trackRefusedUpload(frameworkToken(framework), error);
 						throw error;
 					});
 				queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
 				rememberUpload(accepted.id, {
 					file: value.file,
 					format,
-					framework: framework.toLowerCase(),
+					framework: frameworkToken(framework),
 				});
 				const tray = useImportTray.getState();
 				tray.track(accepted);

@@ -1724,7 +1724,7 @@ test("Delete sends networks_deleted with a count of one", async () => {
 	expect(track).toHaveBeenCalledWith("networks_deleted", { count: 1 });
 });
 
-test("a delete that finds the network already gone still sends networks_deleted", async () => {
+test("a delete that finds the network already gone says so and sends no networks_deleted", async () => {
 	// Arrange
 	const track = startUserpilot();
 	server.use(
@@ -1739,8 +1739,7 @@ test("a delete that finds the network already gone still sends networks_deleted"
 
 	// Assert
 	await screen.findByText("Deleted zonal");
-	expect(track).toHaveBeenCalledTimes(1);
-	expect(track).toHaveBeenCalledWith("networks_deleted", { count: 1 });
+	expect(track).not.toHaveBeenCalled();
 });
 
 test("a refused Delete sends no networks_deleted", async () => {

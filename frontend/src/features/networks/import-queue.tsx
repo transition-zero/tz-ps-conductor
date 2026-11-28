@@ -21,6 +21,7 @@ import {
 	queuePosition,
 	stemOf,
 } from "@/features/networks/utils";
+import { frameworkToken } from "@/features/product-tips/framework-token";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { DialogFooter } from "@/ui/dialog";
@@ -97,7 +98,7 @@ export function ImportQueue({
 			}
 			void useImportQueue.getState().send({
 				project,
-				framework: framework.toLowerCase(),
+				framework: frameworkToken(framework),
 				format: format.format,
 				names: new Map(rows.map((row, i) => [row.file, names[i] ?? ""])),
 				queryClient,

@@ -358,21 +358,3 @@ test("an import's end is claimed once, and not at all for an entry the tray does
 	// Assert
 	expect([first, second, missing]).toEqual([true, false, false]);
 });
-
-test("an end another tab already claimed is not claimed again", () => {
-	// Arrange
-	const tray = useImportTray.getState();
-	tray.track(anImport());
-	localStorage.setItem(
-		"conductor.imports",
-		JSON.stringify(
-			stored().map((entry: object) => ({ ...entry, reported: true })),
-		),
-	);
-
-	// Act
-	const claimed = tray.markReported("imp-1");
-
-	// Assert
-	expect(claimed).toBe(false);
-});

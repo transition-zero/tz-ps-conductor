@@ -20,6 +20,7 @@ import {
 	timeAxisTimesteps,
 } from "@/features/networks/time-axis/utils";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
+import { frameworkToken } from "@/features/product-tips/framework-token";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
@@ -77,7 +78,7 @@ export function BlankNetworkPanel({
 					},
 				});
 				track("network_created", {
-					framework: created.framework.toLowerCase(),
+					framework: frameworkToken(created.framework),
 					source: "blank",
 				});
 				await queryClient.cancelQueries({

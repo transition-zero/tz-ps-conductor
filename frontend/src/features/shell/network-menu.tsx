@@ -138,10 +138,9 @@ export function NetworkMenu() {
 			track("networks_deleted", { count: 1 });
 			toast.add({ title: t`Deleted ${name}`, type: "success" });
 		} catch (error) {
-			if (isApiNotFound(error)) {
-				track("networks_deleted", { count: 1 });
+			if (isApiNotFound(error))
 				toast.add({ title: t`Deleted ${name}`, type: "success" });
-			} else
+			else
 				toast.add({
 					title: t`Could not delete ${name}`,
 					description: problemOf(error)?.detail,
