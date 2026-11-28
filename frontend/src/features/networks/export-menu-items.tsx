@@ -71,9 +71,9 @@ export function ExportMenuItems({
 					{t`Export as ${title}`}
 					<DropdownMenuShortcut
 						className={cn(
-							"tracking-normal",
-							drafted &&
-								"text-warning-text group-focus/dropdown-menu-item:text-warning-text",
+							"tracking-normal whitespace-nowrap",
+							// The item's focus style recolours every descendant; the note keeps the draft colour.
+							drafted && "text-warning-text!",
 						)}
 					>
 						{drafted ? t`Saved version` : file_extension}
