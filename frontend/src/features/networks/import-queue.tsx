@@ -97,6 +97,7 @@ export function ImportQueue({
 			}
 			void useImportQueue.getState().send({
 				project,
+				framework: framework.toLowerCase(),
 				format: format.format,
 				names: new Map(rows.map((row, i) => [row.file, names[i] ?? ""])),
 				queryClient,

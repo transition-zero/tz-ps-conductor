@@ -56,6 +56,7 @@ import {
 	refusesOtherFiles,
 	stemOf,
 } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { problemOf } from "@/lib/errors";
@@ -199,7 +200,22 @@ function TrackedImport({
 	useEffect(() => {
 		if (!imported || !isSettled(imported) || told.current) return;
 		told.current = true;
-		const { forget, update } = useImportTray.getState();
+		const { entries, forget, markReported, update } = useImportTray.getState();
+		const held = entries.find((each) => each.id === imported.id);
+		const { status } = imported;
+		if (
+			!held?.reported &&
+			imported.failure_reason !== "network-exists" &&
+			status !== "queued" &&
+			status !== "running"
+		) {
+			markReported(imported.id);
+			track("network_imported", {
+				framework: imported.framework.toLowerCase(),
+				outcome: status,
+				reason: imported.failure_reason ?? undefined,
+			});
+		}
 		// The dialog reports what it shows, but a failure also stays listed and toasts its
 		// next action. A taken name does neither: the dialog goes back to the form to
 		// rename it.

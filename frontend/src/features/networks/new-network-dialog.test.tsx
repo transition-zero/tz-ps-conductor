@@ -30,6 +30,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
 
@@ -1202,4 +1203,80 @@ test("opening on Blank puts focus in Name", async () => {
 
 	// Assert
 	await waitFor(() => expect(nameOf(dialog)).toHaveFocus());
+});
+
+test("creating a blank network sends network_created with its framework", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCreateNetworkMockHandler(async ({ params, request }) =>
+			getGetNetworkResponseMock({
+				project: String(params.project),
+				name: (await request.json()).name,
+				framework: "PyPSA",
+			}),
+		),
+	);
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_created", {
+		framework: "pypsa",
+		source: "blank",
+	});
+});
+
+test("a refused blank network sends no network_created", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCreateNetworkMockHandler(() => {
+			throw problem(500, "server-error", "Could not.");
+		}),
+	);
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("a network made into a new project sends project_created from new_network once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		listProjects([]),
+		getCreateProjectMockHandler(async ({ request }) =>
+			getGetProjectResponseMock({ name: (await request.json()).name }),
+		),
+		getCreateNetworkMockHandler(async ({ params, request }) =>
+			getGetNetworkResponseMock({
+				project: String(params.project),
+				name: (await request.json()).name,
+				framework: "PyPSA",
+			}),
+		),
+	);
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("network_created", {
+			framework: "pypsa",
+			source: "blank",
+		}),
+	);
+	expect(track.mock.calls.filter(([e]) => e === "project_created")).toEqual([
+		["project_created", { source: "new_network" }],
+	]);
 });

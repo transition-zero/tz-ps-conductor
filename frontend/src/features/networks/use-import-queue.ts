@@ -14,6 +14,7 @@ import {
 } from "@/features/networks/use-import-tray";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { stemOf } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -28,6 +29,7 @@ export type QueuedFile = {
 
 export type QueueJob = {
 	project: string;
+	framework: string;
 	format: string;
 	names: Map<File, string>;
 	queryClient: QueryClient;
@@ -73,6 +75,10 @@ const refusalOf = (error: unknown) =>
 		? (problemOf(error)?.detail ??
 			t`The server did not take the file. Try again.`)
 		: t`The connection dropped while uploading.`;
+
+const reasonOf = (error: unknown) =>
+	problemOf(error)?.type?.split("/").pop() ||
+	(error instanceof ApiError ? "refused" : "connection-dropped");
 
 export const useImportQueue = create<ImportQueue>((set, get) => {
 	const patch = (file: File, change: Partial<QueuedFile>) =>
@@ -181,6 +187,11 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					sentNames.push(accepted.name);
 					patch(row.file, { status: "sent", name: accepted.name });
 				} catch (error) {
+					track("network_imported", {
+						framework: job.framework,
+						outcome: "failed",
+						reason: reasonOf(error),
+					});
 					patch(row.file, { status: "refused", reason: refusalOf(error) });
 				}
 			}

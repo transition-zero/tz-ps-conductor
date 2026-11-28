@@ -24,6 +24,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: items.length, offset: 0 };
@@ -356,4 +357,53 @@ test("Enter on a row's menu button opens the menu, not the network", async () =>
 		await screen.findByRole("menuitem", { name: "Rename…" }),
 	).toBeVisible();
 	expect(router.history.location.pathname).toBe("/");
+});
+
+test("deleting a network sends networks_deleted with a count of one", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			networks = [];
+		}),
+	);
+	await openItem("Delete…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete base?" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await screen.findByText("Deleted base");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("networks_deleted", { count: 1 });
+});
+
+test("a refused delete sends no networks_deleted", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.delete("*/projects/gb/networks/base", () =>
+			HttpResponse.json(
+				{ status: 409, detail: "A run is solving base." },
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await openItem("Delete…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete base?" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).not.toHaveBeenCalled();
 });

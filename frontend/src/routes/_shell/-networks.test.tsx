@@ -22,6 +22,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const problem = (status: number, detail: string) =>
 	HttpResponse.json(
@@ -980,4 +981,47 @@ test("the Copy a network picker still opens after a bulk delete", async () => {
 	const reopened = await openPicker();
 	expect(await within(reopened).findByText("n003")).toBeVisible();
 	expect(within(reopened).queryByText("n001")).toBeNull();
+});
+
+test("deleting networks sends networks_deleted with the number that went", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			if (params.name === "n003")
+				throw problem(409, "A run of this network is still solving.");
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003", "n005"]) await tickRow(name);
+
+	// Act
+	await confirmDelete(3);
+
+	// Assert
+	await screen.findByText("Deleted 2 networks");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("networks_deleted", { count: 2 });
+});
+
+test("networks all refused send no networks_deleted", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			throw problem(409, "A run of this network is still solving.");
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+
+	// Act
+	await confirmDelete(1);
+
+	// Assert
+	await screen.findByText(/Could not delete n001/);
+	expect(track).not.toHaveBeenCalled();
 });

@@ -5,6 +5,7 @@ import {
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useProjectsView } from "@/features/projects/use-projects-view";
@@ -19,6 +20,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const projects: Project[] = [
 	getGetProjectResponseMock({ name: "alpha", network_count: 0 }),
@@ -147,4 +149,69 @@ test("a hover over a description the column clips shows it in full", async () =>
 			document.querySelector("[data-slot=tooltip-content]"),
 		).toHaveTextContent(LONG_DESCRIPTION),
 	);
+}, 15000);
+
+async function deleteBoth(refused: string[]) {
+	const track = startUserpilot();
+	server.use(
+		getListRunsMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
+		getListProjectsMockHandler({
+			items: projects,
+			total: projects.length,
+			limit: projects.length,
+			offset: 0,
+		}),
+		getListAllNetworksMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
+		http.delete("*/projects/:project", ({ params }) =>
+			refused.includes(String(params.project))
+				? HttpResponse.json(
+						{ status: 500, detail: "No." },
+						{
+							status: 500,
+							headers: { "content-type": "application/problem+json" },
+						},
+					)
+				: new HttpResponse(null, { status: 204 }),
+		),
+	);
+	useProjectsView.setState({ view: "table" });
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: "/projects" });
+	for (const name of ["alpha", "beta"]) {
+		await user.click(
+			await screen.findByTestId(gridTestId.selectionColumnCheckbox(name)),
+		);
+	}
+	await user.click(
+		within(screen.getByRole("toolbar")).getByRole("button", {
+			name: "Delete…",
+		}),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete 2 projects" }),
+	);
+	await user.click(dialog.getByRole("button", { name: "Delete" }));
+	return track;
+}
+
+test("deleting several projects sends projects_deleted with the number that went", async () => {
+	// Arrange
+	// Act
+	const track = await deleteBoth(["beta"]);
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("projects_deleted", { count: 1 }),
+	);
+	expect(track).toHaveBeenCalledTimes(1);
+}, 15000);
+
+test("several projects all refused send no projects_deleted", async () => {
+	// Arrange
+	// Act
+	const track = await deleteBoth(["alpha", "beta"]);
+
+	// Assert
+	await screen.findByText(/Could not delete beta/);
+	expect(track).not.toHaveBeenCalled();
 }, 15000);

@@ -28,6 +28,8 @@ export type TrayEntry = Pick<
 	problem: LocatedMessage | null;
 	seenAt: string;
 	failedPolls: number;
+	// Stored with the entry, so a reload does not send the import's end again.
+	reported?: boolean;
 };
 
 const entryOf = (imported: NetworkImport): TrayEntry => ({
@@ -113,6 +115,7 @@ type ImportTray = {
 	track: (imported: NetworkImport) => void;
 	update: (imported: NetworkImport) => void;
 	pollFailed: (id: string) => void;
+	markReported: (id: string) => void;
 	forget: (id: string) => void;
 	clearFinished: () => void;
 };
@@ -148,7 +151,7 @@ export const useImportTray = create<ImportTray>((set) => ({
 				// A late poll does not take back an end another tab stored.
 				(isFinished(entry.status) && !isFinished(imported.status))
 					? entry
-					: entryOf(imported),
+					: { ...entryOf(imported), reported: entry.reported },
 			),
 		})),
 	pollFailed: (id) =>
@@ -157,6 +160,12 @@ export const useImportTray = create<ImportTray>((set) => ({
 				entry.id === id
 					? { ...entry, failedPolls: entry.failedPolls + 1 }
 					: entry,
+			),
+		})),
+	markReported: (id) =>
+		set(({ entries }) => ({
+			entries: latest(entries).map((entry) =>
+				entry.id === id ? { ...entry, reported: true } : entry,
 			),
 		})),
 	forget: (id) =>

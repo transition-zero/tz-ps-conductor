@@ -52,6 +52,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
 
@@ -2720,4 +2721,157 @@ test("a retry that lets a stopped list go names the files it never sent", async 
 	// Assert
 	expect(await screen.findByText("1 file was not sent.")).toBeVisible();
 	expect(screen.getByText("b.nc")).toBeVisible();
+});
+
+test("an import the dialog shows to its end sends network_imported once", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+
+	// Act
+	current = succeeded();
+	await poll();
+	await trayPoll();
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("network_imported", {
+			framework: "pypsa",
+			outcome: "succeeded",
+		}),
+	);
+	await trayPoll();
+	expect(track).toHaveBeenCalledTimes(1);
+});
+
+test("an import that fails in the background sends network_imported with its reason, and marks it reported", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	current = anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+	});
+	await trayPoll();
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("network_imported", {
+			framework: "pypsa",
+			outcome: "failed",
+			reason: "network-file-unreadable",
+		}),
+	);
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(useImportTray.getState().entries[0]?.reported).toBe(true);
+	expect(localStorage.getItem("conductor.imports")).toContain(
+		'"reported":true',
+	);
+});
+
+test("a cancelled import sends network_imported as cancelled", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	server.use(
+		getCancelImportMockHandler(() => {
+			current = anImport({
+				status: "cancelled",
+				finished_at: new Date().toISOString(),
+			});
+			return current;
+		}),
+	);
+	current = anImport({ status: "running", phase: "reading" });
+	await startImport();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Cancel import" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("network_imported", {
+			framework: "pypsa",
+			outcome: "cancelled",
+		}),
+	);
+	expect(track).toHaveBeenCalledTimes(1);
+});
+
+test("a name taken while the import waited sends no network_imported", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+
+	// Act
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-exists",
+	});
+	await poll();
+
+	// Assert
+	await screen.findByRole("textbox", { name: "Name" });
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("an import already reported, as one stored before a reload is, is not sent again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	useImportTray.getState().markReported("imp-1");
+
+	// Act
+	current = succeeded();
+	await trayPoll();
+
+	// Assert
+	await screen.findByText("Imported scigrid-de 2");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("a file the server refuses in a queue sends network_imported as failed with the problem's slug", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects/:project/networks\\:import", ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			if (name === "a")
+				return problem(503, "storage-unavailable", "Storage is down.");
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc")]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "storage-unavailable",
+	});
 });

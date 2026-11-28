@@ -27,6 +27,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: items.length, offset: 0 };
@@ -398,4 +399,30 @@ test("a version a run saved after the current one is listed above it, and the co
 
 	// Assert
 	await waitFor(() => expect(sent?.data.version_id).toBe("id2"));
+});
+
+test("a copy from a row sends network_created as a copy, with the source's framework", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCopyNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			return getGetNetworkResponseMock({
+				project: data.project,
+				name: data.name,
+				framework: "PyPSA",
+			});
+		}),
+	);
+	const { dialog } = await openFromRow();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_created", {
+		framework: "pypsa",
+		source: "copy",
+	});
 });

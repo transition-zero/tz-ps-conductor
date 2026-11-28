@@ -30,6 +30,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
 
@@ -734,4 +735,32 @@ test("a copy can go into a new project", async () => {
 		}),
 	);
 	expect(made).toBe("Project 1");
+});
+
+test("copying a network sends network_created as a copy, with the source's framework", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCopyNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			return getGetNetworkResponseMock({
+				project: data.project,
+				name: data.name,
+				framework: "PyPSA",
+			});
+		}),
+	);
+	const { dialog } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await dialog.findByRole("combobox", { name: "Version to copy" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_created", {
+		framework: "pypsa",
+		source: "copy",
+	});
 });
