@@ -84,8 +84,9 @@ export interface ComponentPanelProps {
 	onDone?: () => void;
 	// Cancel, Close and Escape; the host asks first when the panel holds input.
 	onCancel?: () => void;
-	// False drops the Cancel button where the form is how the panel always shows.
-	cancellable?: boolean;
+	// The form is how the panel always shows: it has no Cancel, and takes no focus as it
+	// mounts, which a reseed does unasked.
+	standing?: boolean;
 }
 
 const NO_COLUMNS: ReadonlySet<string> = new Set();

@@ -163,6 +163,29 @@ test("Edit in the selection bar opens the edit panel for the one ticked row", as
 	).toBeVisible();
 });
 
+test("in Full view, the first Escape clears the ticks and the second leaves Full view", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	await tick("Z1 gas");
+	await tick("Z2 wind");
+	const full = () =>
+		screen.queryByRole("dialog", { name: "Generators, full view" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(noBar()).toBeNull());
+	expect(full()).toBeVisible();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(full()).toBeNull();
+});
+
 test("the tick box is a pinned column of its own, apart from the name cell", async () => {
 	// Arrange
 	await open();

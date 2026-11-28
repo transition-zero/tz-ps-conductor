@@ -3316,6 +3316,36 @@ describe("editing", () => {
 		expect(group).toHaveAttribute("aria-expanded", "true");
 	});
 
+	test("a draft on a version the network has moved past keeps the inspector read-only", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v1",
+			entries: [
+				{
+					op: "update",
+					type: "buses",
+					name: "North",
+					patch: { v_nom: 400 },
+					before: { v_nom: 380 },
+				},
+			],
+			series: {},
+		});
+		await openMap();
+
+		// Act
+		click("branch-lines", named("branches", "n-c"));
+
+		// Assert
+		const panel = within(await inspector("n-c"));
+		expect(await panel.findByText("s_nom")).toBeVisible();
+		await settle();
+		expect(
+			screen.queryByRole("complementary", { name: "Edit n-c" }),
+		).toBeNull();
+		expect(panel.queryByRole("button", { name: "Apply to draft" })).toBeNull();
+	});
+
 	test("an earlier version's panel has no Edit", async () => {
 		// Arrange
 		serveMap({ ...SMALL, version_id: "v1" });
@@ -3404,6 +3434,29 @@ describe("editing", () => {
 				within(aside).getByRole("textbox", { name: /^s_nom$/ }),
 			).toHaveValue("1490.4"),
 		);
+	});
+
+	test("Undo from the top bar leaves focus outside the inspector while the form seeds again", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Apply to draft" }),
+		);
+		const undo = screen.getByRole("button", { name: "Undo last edit" });
+		await waitFor(() => expect(undo).toBeEnabled());
+
+		// Act
+		await userEvent.click(undo);
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				within(aside).getByRole("textbox", { name: /^s_nom$/ }),
+			).toHaveValue("1490.4"),
+		);
+		expect(aside).not.toContainElement(document.activeElement as HTMLElement);
 	});
 
 	test("a rename keeps the selection on the saved name, and the form shows the new name", async () => {
@@ -3961,6 +4014,66 @@ describe("editing", () => {
 		expect(router.state.location.search).toEqual({ selected: "buses/North" });
 		expect(visited).toHaveLength(1);
 		stop();
+	});
+
+	// The network moves on to v3, whose series index cannot be read.
+	const moveOnWithoutSeries = async (queryClient: QueryClient) => {
+		current = "v3";
+		await act(() =>
+			queryClient.invalidateQueries({
+				queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			}),
+		);
+		await waitFor(() =>
+			expect(queryClient.getQueryData(mapKeyAt("v3"))).toBeDefined(),
+		);
+		await settle();
+	};
+	let current = "v2";
+	const serveMovingNetwork = () => {
+		current = "v2";
+		server.use(
+			getGetNetworkMockHandler(({ params }) =>
+				getGetNetworkResponseMock({
+					name: String(params.name),
+					version_id: current,
+					framework: "pypsa",
+				}),
+			),
+			getGetNetworkMapMockHandler(({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				return { ...SMALL, version_id: version ?? "v2" };
+			}),
+			http.get(
+				"*/projects/:project/networks/:name/series\\:index",
+				({ request }) =>
+					new URL(request.url).searchParams.get("version") === "v3"
+						? HttpResponse.json(
+								{ type: "/problems/internal", title: "Failed", status: 500 },
+								{ status: 500 },
+							)
+						: HttpResponse.json({ version_id: "v2", series: {} }),
+			),
+		);
+	};
+
+	test("with nothing typed, a refresh that fails shows Try again in place of the form", async () => {
+		// Arrange
+		serveMovingNetwork();
+		const { queryClient } = await openMap();
+		const aside = await editLine();
+		await within(aside).findByRole("textbox", { name: /^s_nom$/ });
+
+		// Act
+		await moveOnWithoutSeries(queryClient);
+
+		// Assert
+		expect(
+			await within(aside).findByRole("button", { name: "Try again" }),
+		).toBeVisible();
+		expect(
+			within(aside).queryByRole("textbox", { name: /^s_nom$/ }),
+		).toBeNull();
 	});
 
 	test("a refresh that leaves nothing to draw keeps the map and the input until it is discarded, with Apply waiting", async () => {

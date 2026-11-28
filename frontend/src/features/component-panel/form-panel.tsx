@@ -147,7 +147,7 @@ export function FormPanel({
 	onUnsavedChange,
 	onDone,
 	onCancel,
-	cancellable = true,
+	standing = false,
 	seriesAxis,
 	axisReading = false,
 	axisError,
@@ -994,7 +994,7 @@ export function FormPanel({
 								<InputGroupInput
 									id={id}
 									className="px-3"
-									autoFocus
+									autoFocus={!standing}
 									value={entries[0]?.text ?? ""}
 									aria-required
 									aria-invalid={error !== undefined}
@@ -1211,7 +1211,7 @@ export function FormPanel({
 							{t`Adds ${list}.`}
 						</p>
 					)}
-					{cancellable && (
+					{!standing && (
 						<Button
 							type="button"
 							variant="outline"

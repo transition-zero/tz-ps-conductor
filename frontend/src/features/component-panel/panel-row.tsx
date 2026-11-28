@@ -70,6 +70,11 @@ export function PanelRow({
 			}
 			below={
 				<>
+					{keyed && (
+						<span id={`${id}-display`} className="sr-only">
+							{label}
+						</span>
+					)}
 					{action !== undefined && (
 						<div className="-mt-1 flex justify-end">{action}</div>
 					)}

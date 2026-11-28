@@ -308,10 +308,10 @@ test("a value edited in the draft is described as such on its control", () => {
 	// Assert
 	expect(
 		view.getByRole("textbox", { name: /p_nom/ }),
-	).toHaveAccessibleDescription("Edited in your draft");
+	).toHaveAccessibleDescription("P nom Edited in your draft");
 	expect(
 		view.getByRole("textbox", { name: /marginal_cost/ }),
-	).not.toHaveAccessibleDescription();
+	).toHaveAccessibleDescription("Marginal cost");
 });
 
 const MODES: [string, PanelMode][] = [
@@ -398,11 +398,14 @@ test.each(MODES)(
 );
 
 test.each(MODES)(
-	"in %s, a field is labelled by its name, with its display name in the label's tooltip",
+	"in %s, a field is labelled by its name, with its display name in the label's tooltip and the control's description",
 	async (_, mode) => {
 		// Arrange
 		const panel = show(mode);
-		expect(panel.queryByText("P nom")).toBeNull();
+		expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
+		expect(
+			panel.getByRole("textbox", { name: "p_nom" }),
+		).toHaveAccessibleDescription("P nom");
 
 		// Act
 		await userEvent.hover(panel.getByText("p_nom"));

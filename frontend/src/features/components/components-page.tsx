@@ -318,22 +318,24 @@ export function ComponentsPageCard({
 	const fullView = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		if (!full) return;
-		// Tab stays in the full view, which covers the page. An Escape a cell's editor, a
-		// form or a popup takes is theirs.
+		// Tab stays in the full view, which covers the page. An Escape a form, a menu, a
+		// dialog, a field or a grid's popup takes is theirs.
 		const keys = (event: KeyboardEvent) => {
 			const region = fullView.current;
 			if (event.key === "Tab" && region !== null) trapTab(region, event);
-			if (
-				event.key === "Escape" &&
-				!event.defaultPrevented &&
-				!(
-					event.target instanceof Element &&
-					event.target.closest(
-						'form, [role="menu"], [role="dialog"], input, textarea',
-					)
-				)
-			)
-				setFull(false);
+			const owner =
+				event.target instanceof Element
+					? event.target.closest(
+							'form, [role="menu"], [role="dialog"], input:not([type="checkbox"]):not([type="radio"]), textarea',
+						)
+					: null;
+			const taken =
+				inGridPopup(event.target) || (owner !== null && owner !== region);
+			// The grid takes its keys after the document hears them, so this waits for it.
+			if (event.key === "Escape" && !taken)
+				setTimeout(() => {
+					if (!event.defaultPrevented) setFull(false);
+				});
 		};
 		document.addEventListener("keydown", keys);
 		return () => document.removeEventListener("keydown", keys);
@@ -1384,7 +1386,11 @@ export function ComponentsPageCard({
 	return (
 		<div
 			ref={fullView}
-			{...(full && { role: "region", "aria-label": t`${label}, full view` })}
+			{...(full && {
+				role: "dialog",
+				"aria-modal": true,
+				"aria-label": t`${label}, full view`,
+			})}
 			className={cn(
 				"flex min-h-0 flex-1 flex-col gap-3 md:flex-row",
 				full && "fixed inset-0 z-50 bg-background p-3",

@@ -64,7 +64,7 @@ export function PanelControl({
 	readOnly,
 	disabled,
 	invalid,
-	describedBy,
+	describedBy: rowDescribed,
 	label,
 	onText,
 	listed,
@@ -73,6 +73,12 @@ export function PanelControl({
 	curve,
 	compact = false,
 }: PanelControlProps) {
+	// A control the row's label names takes the field's display name, which the label
+	// holds only in its tooltip, as its description.
+	const describedBy =
+		[label === undefined ? `${id}-display` : undefined, rowDescribed]
+			.filter(Boolean)
+			.join(" ") || undefined;
 	const { t, i18n } = useLingui();
 	const shown = useShownValue();
 	const measure = { numeric: numericOf(field), unit: field.unit };

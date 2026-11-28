@@ -32,6 +32,7 @@ import { seriesAt, seriesPartAt } from "@/features/drafts/series-draft";
 import { readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { singular } from "@/features/drafts/utils";
 import {
 	type InspectorTarget,
@@ -213,9 +214,16 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const [editRow, setEditRow] = useState<DraftRow>();
 	// Remounts the form, so it seeds again from the row an Apply or a Discard left.
 	const [opened, setOpened] = useState(0);
+	// A stale draft writes onto its own base, so it is re-applied before anything edits.
+	const stale = useStaleDraft(
+		target.project,
+		target.name,
+		target.pinned === undefined,
+	);
 	// The form seeds once, so it waits for the framework's types its references need.
 	const editable =
 		target.pinned === undefined &&
+		stale === undefined &&
 		upToDate &&
 		typeItems !== undefined &&
 		types.error === null &&
@@ -230,6 +238,9 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			each.changed,
 			each.body,
 			fields.map((field) => [
+				field.name,
+				Object.hasOwn(held, field.name) &&
+					Object.hasOwn(held[field.name] ?? {}, each.key),
 				stepsOf(held, field.name, each.key) ?? null,
 				seriesAt(part?.removed, {
 					type: target.type,
@@ -417,54 +428,60 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			}}
 			className="flex min-h-0 flex-1 flex-col outline-none"
 		>
-			<ComponentPanel
-				key={opened}
-				mode={mode}
-				description={description.data}
-				fields={fields}
-				series={held}
-				colours={colours}
-				headingId={title}
-				onClose={target.onClose}
-				closeContainer={target.container}
-				bodyKey={state}
-				bodyRef={keepFocus}
-				footer={
-					target.pinned === undefined ? undefined : (
-						<p className="text-foreground-secondary text-xs">
-							{t`An earlier version is read-only.`}
-						</p>
-					)
-				}
-				editing={panelScope}
-				writable={upToDate}
-				noun={{
-					one: typeNounOne(target.type) ?? singular(componentType ?? ""),
-					other: typeNoun(target.type),
-				}}
-				liveRow={(edited) =>
-					overlayRows(
-						readDraft(target.project, target.name),
-						target.type,
-						componentType ?? "",
-						items ?? [],
-						references,
-					).find((each) => each.key === edited.key)
-				}
-				onOpenSeries={(edited, field) =>
-					void navigate(
-						seriesPageLink(target.project, target.name, null, target.type, {
-							attribute: field.name,
-							name: edited.body.name,
-							component: edited.body.name,
-						}),
-					)
-				}
-				onUnsavedChange={setUnsaved}
-				onDone={leave}
-				onCancel={() => useInspector.getState().guard(target.onClose)}
-				cancellable={false}
-			/>
+			{/* Each seed of the form, and the view giving way to it, keeps focus in the panel. */}
+			<div
+				key={`${opened}/${mode.kind === "edit"}`}
+				ref={keepFocus}
+				className="contents"
+			>
+				<ComponentPanel
+					mode={mode}
+					description={description.data}
+					fields={fields}
+					series={held}
+					colours={colours}
+					headingId={title}
+					onClose={target.onClose}
+					closeContainer={target.container}
+					bodyKey={state}
+					bodyRef={keepFocus}
+					footer={
+						target.pinned === undefined ? undefined : (
+							<p className="text-foreground-secondary text-xs">
+								{t`An earlier version is read-only.`}
+							</p>
+						)
+					}
+					editing={panelScope}
+					writable={upToDate}
+					noun={{
+						one: typeNounOne(target.type) ?? singular(componentType ?? ""),
+						other: typeNoun(target.type),
+					}}
+					liveRow={(edited) =>
+						overlayRows(
+							readDraft(target.project, target.name),
+							target.type,
+							componentType ?? "",
+							items ?? [],
+							references,
+						).find((each) => each.key === edited.key)
+					}
+					onOpenSeries={(edited, field) =>
+						void navigate(
+							seriesPageLink(target.project, target.name, null, target.type, {
+								attribute: field.name,
+								name: edited.body.name,
+								component: edited.body.name,
+							}),
+						)
+					}
+					onUnsavedChange={setUnsaved}
+					onDone={leave}
+					onCancel={() => useInspector.getState().guard(target.onClose)}
+					standing
+				/>
+			</div>
 			<DiscardDialog
 				open={asking || blocker.status === "blocked"}
 				onKeep={() => {

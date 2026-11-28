@@ -1488,7 +1488,7 @@ test("Full view takes the page over, and Escape leaves it", async () => {
 	// Arrange
 	await open();
 	expect(
-		screen.queryByRole("region", { name: "Generators, full view" }),
+		screen.queryByRole("dialog", { name: "Generators, full view" }),
 	).toBeNull();
 
 	// Act
@@ -1496,7 +1496,7 @@ test("Full view takes the page over, and Escape leaves it", async () => {
 
 	// Assert
 	expect(
-		screen.getByRole("region", { name: "Generators, full view" }),
+		screen.getByRole("dialog", { name: "Generators, full view" }),
 	).toBeVisible();
 
 	// Act
@@ -1504,7 +1504,7 @@ test("Full view takes the page over, and Escape leaves it", async () => {
 
 	// Assert
 	expect(
-		screen.queryByRole("region", { name: "Generators, full view" }),
+		screen.queryByRole("dialog", { name: "Generators, full view" }),
 	).toBeNull();
 	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
 });
@@ -1522,7 +1522,7 @@ test("Escape leaves Full view from a cell of the grid", async () => {
 
 	// Assert
 	expect(
-		screen.queryByRole("region", { name: "Generators, full view" }),
+		screen.queryByRole("dialog", { name: "Generators, full view" }),
 	).toBeNull();
 });
 

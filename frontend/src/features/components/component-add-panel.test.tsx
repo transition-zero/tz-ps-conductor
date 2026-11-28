@@ -1131,7 +1131,7 @@ test("an error is the field's description", async () => {
 	// Assert
 	expect(
 		panel.getByRole("combobox", { name: /^bus/ }),
-	).toHaveAccessibleDescription("Bus is required.");
+	).toHaveAccessibleDescription("Bus Bus is required.");
 });
 
 test("a refused write settles the panel at once", async () => {

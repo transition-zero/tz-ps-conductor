@@ -753,6 +753,14 @@ export function useCellRange<TRow>({
 					step !== undefined ||
 					NAVIGATION_KEYS.has(event.key)
 				) {
+					const wide = reported(grid, live());
+					// An Escape that clears a range is the range's, not a page's around it.
+					if (
+						event.key === "Escape" &&
+						wide !== undefined &&
+						wide.rowIds.length * wide.colIds.length > 1
+					)
+						event.preventDefault();
 					changed(store.clear());
 				}
 				return;

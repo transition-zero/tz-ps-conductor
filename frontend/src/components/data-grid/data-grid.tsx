@@ -810,7 +810,6 @@ export function DataGrid<TRow>({
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				localeText={localeText}
 				noRowsOverlayComponent={noRows == null ? undefined : NoRows}
-				// With no rows and nothing to say, the foot sits under the header.
 				suppressNoRowsOverlay={
 					noRows === null || (noRows === undefined && sizesToRows)
 				}
@@ -925,6 +924,8 @@ export function DataGrid<TRow>({
 						event instanceof KeyboardEvent &&
 						event.key === "Escape"
 					) {
+						// An Escape that clears the ticks is theirs, not a page's around them.
+						if (api.getSelectedRows().length > 0) event.preventDefault();
 						api.deselectAll();
 						return;
 					}
