@@ -16,6 +16,7 @@ import type {
 	DataGridCellProps,
 	DataGridColumn,
 	DataGridHandle,
+	DataGridMenuItem,
 } from "@/components/data-grid";
 import { TooltipButton } from "@/components/tooltip-button";
 import { ColumnChooser } from "@/features/components/column-chooser";
@@ -55,18 +56,9 @@ import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu";
-import {
-	EllipsisIcon,
 	ExternalLinkIcon,
 	PanelBottomCloseIcon,
 	PanelBottomOpenIcon,
-	PanelRightCloseIcon,
-	PanelRightIcon,
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
@@ -131,54 +123,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 			{data.status !== "deleted" && data.changed.includes("name") && (
 				<DraftMark label={t`Edited in your draft`} />
 			)}
-			<MapTableActions name={data.body.name} saved={name} />
 		</div>
-	);
-}
-
-// `name` is the name shown; the actions take the row by its `saved` one.
-function MapTableActions({ name, saved }: { name: string; saved: string }) {
-	const { t } = useLingui();
-	const actions = useContext(RowActions);
-	if (actions === null) return null;
-	const selection = { type: actions.type, name: saved };
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				render={
-					<TooltipButton
-						variant="ghost"
-						size="icon-xs"
-						label={t`Row actions`}
-						aria-label={t`${name} row actions`}
-						side="left"
-						container={actions.container}
-						className="me-1 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
-					/>
-				}
-			>
-				<EllipsisIcon />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent
-				align="end"
-				className="w-50"
-				container={actions.container}
-			>
-				{actions.inspected === saved ? (
-					<DropdownMenuItem
-						onClick={() => useInspector.getState().target?.onClose()}
-					>
-						<PanelRightCloseIcon />
-						{t`Close inspector`}
-					</DropdownMenuItem>
-				) : (
-					<DropdownMenuItem onClick={() => actions.onInspect(selection)}>
-						<PanelRightIcon />
-						{t`Open in inspector`}
-					</DropdownMenuItem>
-				)}
-			</DropdownMenuContent>
-		</DropdownMenu>
 	);
 }
 
@@ -377,6 +322,29 @@ export function MapTable({
 		[type, t],
 	);
 	const actions = { type, inspected, container, onFly, onInspect };
+	const rowMenuItems = useCallback(
+		(row: DraftRow): DataGridMenuItem[] => {
+			const name = row.saved === undefined ? row.body.name : row.key;
+			if (inspected === name)
+				return [
+					{
+						label: t`Close inspector`,
+						onSelect: () => useInspector.getState().target?.onClose(),
+					},
+				];
+			const editable =
+				editing !== undefined &&
+				row.status !== "created" &&
+				row.status !== "deleted";
+			return [
+				{
+					label: editable ? t`Edit…` : t`Open in inspector`,
+					onSelect: () => onInspect({ type, name }),
+				},
+			];
+		},
+		[inspected, editing, type, onInspect, t],
+	);
 	// The bus filter is on the saved network, so it keeps the saved rows at its bus
 	// and leaves out the rows the draft adds, struck or not.
 	const listed = useMemo(
@@ -536,6 +504,7 @@ export function MapTable({
 									series={series}
 									identity={IDENTITY}
 									editing={editing}
+									rowMenuItems={rowMenuItems}
 									noun={noun}
 									selectOnArrival={picked}
 									scrollTo={reveal}

@@ -107,8 +107,6 @@ export type ExpressionEditorProps = {
 	network: ExpressionNetwork;
 	mode: ExpressionMode;
 	label: string;
-	/** The key shown at the field's top right. */
-	attribute?: string;
 	required?: boolean;
 	value: string;
 	onBlur?: () => void;
@@ -130,7 +128,6 @@ export function ExpressionEditor({
 	network,
 	mode,
 	label,
-	attribute,
 	required = false,
 	value: given,
 	onChange,
@@ -350,24 +347,16 @@ export function ExpressionEditor({
 			required={required}
 			invalid={invalid}
 			end={
-				<>
-					{attribute !== undefined && (
-						<span className="truncate font-mono text-foreground-faint text-xs">
-							{attribute}
-						</span>
-					)}
-					<FieldHelp
-						label={label}
-						attribute={attribute}
-						description={[
-							help,
-							shown === undefined ? undefined : t`For example ${shown}.`,
-							readOnly ? undefined : keys,
-						]
-							.filter(Boolean)
-							.join(" ")}
-					/>
-				</>
+				<FieldHelp
+					label={label}
+					description={[
+						help,
+						shown === undefined ? undefined : t`For example ${shown}.`,
+						readOnly ? undefined : keys,
+					]
+						.filter(Boolean)
+						.join(" ")}
+				/>
 			}
 			below={
 				<>

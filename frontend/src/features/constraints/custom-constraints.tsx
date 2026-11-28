@@ -28,6 +28,7 @@ import {
 	type PastedCell,
 } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { AddRow } from "@/features/components/add-row";
 import { DraftMark } from "@/features/components/draft-mark";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
@@ -99,7 +100,6 @@ import { Card } from "@/ui/card";
 import {
 	ChevronDownIcon,
 	ChevronRightIcon,
-	CopyIcon,
 	Download,
 	PlusIcon,
 	Trash2Icon,
@@ -326,14 +326,6 @@ interface Written {
 	skipped: SkippedCells[];
 	// The write's Undo step; none when it wrote nothing.
 	step: number | undefined;
-}
-
-function Key({ name }: { name: string }) {
-	return (
-		<span className="font-mono text-xs font-normal text-foreground-faint">
-			{name}
-		</span>
-	);
 }
 
 const asText = (value: unknown) => (typeof value === "string" ? value : "");
@@ -936,7 +928,6 @@ export function CustomConstraints({
 			{
 				colId: "name",
 				headerName: t`Name`,
-				headerEnd: <Key name="name" />,
 				exportHeader: "name",
 				valueGetter: ({ data }) => data?.body.name,
 				cellRenderer: (props: DataGridCellProps<GridRow>) => (
@@ -986,7 +977,6 @@ export function CustomConstraints({
 			{
 				colId: "expression",
 				headerName: t`Expression`,
-				headerEnd: <Key name="expression" />,
 				exportHeader: "expression",
 				valueGetter: ({ data }) => data?.body.expression,
 				cellRenderer: (props: DataGridCellProps<GridRow>) =>
@@ -1014,7 +1004,6 @@ export function CustomConstraints({
 			{
 				colId: "description",
 				headerName: t`Description`,
-				headerEnd: <Key name="description" />,
 				exportHeader: "description",
 				valueGetter: ({ data }) => asText(data?.body.description),
 				cellRenderer: (props: DataGridCellProps<GridRow>) =>
@@ -1044,7 +1033,6 @@ export function CustomConstraints({
 								dual: t`Dual`,
 								binding: t`Binding`,
 							}[field],
-							headerEnd: <Key name={field} />,
 							exportHeader: field,
 							valueGetter: ({ data }) => {
 								const result = data?.result;
@@ -1644,35 +1632,18 @@ export function CustomConstraints({
 										onPaste,
 										menuItems,
 									})}
-									noRows={
-										<div className="flex flex-col items-center gap-3 px-6 py-14">
-											<p className="text-center font-medium text-foreground">
-												{t`No custom constraints`}
-											</p>
-											{editable && (
-												<span style={{ pointerEvents: "auto" }}>
-													{addButton}
-												</span>
-											)}
-										</div>
+									foot={
+										editable ? (
+											<AddRow
+												label={t`Add a constraint`}
+												onAdd={() => openPanel({ mode: "add" })}
+											/>
+										) : undefined
 									}
 								/>
 							</OpeningContext>
 						</EditingContext>
 					</RefusalsContext>
-				)}
-				{editable && network.data !== undefined && (
-					<div className="shrink-0 border-t px-2 py-1">
-						<Button
-							variant="ghost"
-							size="sm"
-							onClick={() => openPanel({ mode: "add" })}
-							className="text-foreground-secondary"
-						>
-							<PlusIcon />
-							{t`New constraint`}
-						</Button>
-					</div>
 				)}
 				{editable && (
 					<SelectionBar
@@ -1682,16 +1653,6 @@ export function CustomConstraints({
 							grid.current?.focus();
 						}}
 					>
-						<SelectionBarAction
-							disabled={tickedRows.length !== 1}
-							onClick={() => {
-								const [only] = tickedRows;
-								if (only !== undefined) openRow("add", only);
-							}}
-						>
-							<CopyIcon />
-							{t`Duplicate`}
-						</SelectionBarAction>
 						<SelectionBarAction
 							variant="destructive"
 							onClick={() => remove(tickedRows)}

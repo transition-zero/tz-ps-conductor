@@ -20,12 +20,7 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@/ui/combobox";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupInput,
-	InputGroupText,
-} from "@/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Switch } from "@/ui/switch";
 
 export interface PanelControlProps {
@@ -182,13 +177,11 @@ export function PanelControl({
 				aria-required={field.required === true || undefined}
 				aria-describedby={describedBy}
 				onChange={(event) => onText?.(event.target.value)}
-				className={compact ? undefined : "px-3"}
+				className={cn(
+					"placeholder:text-foreground-faint/70 placeholder:italic",
+					!compact && "px-3",
+				)}
 			/>
-			{field.unit && (
-				<InputGroupAddon align="inline-end" className="pe-3">
-					<InputGroupText className="text-xs">{field.unit}</InputGroupText>
-				</InputGroupAddon>
-			)}
 		</InputGroup>
 	);
 }
@@ -254,6 +247,8 @@ function ReferenceControl({
 				}
 				className={cn(
 					"w-full",
+					defaultText !== undefined &&
+						"*:data-[slot=input-group-control]:placeholder:text-foreground-faint/70 *:data-[slot=input-group-control]:placeholder:italic",
 					!compact && cn(BOXED, "*:data-[slot=input-group-control]:px-3"),
 				)}
 			>

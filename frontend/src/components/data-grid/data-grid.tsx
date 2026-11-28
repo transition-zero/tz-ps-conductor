@@ -171,8 +171,8 @@ export interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	// Drawn under the last row: the grid shrinks to its rows, up to the space it has,
-	// so the foot follows them rather than the bottom of the space. A `fitRows` grid
-	// already ends at its last row.
+	// so the foot follows them rather than the bottom of the space, and with no rows and
+	// no `noRows`, the header. A `fitRows` grid already ends at its last row.
 	foot?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
 	// A row that details the one above it, such as one of its cells: it has no tick box,
@@ -599,7 +599,9 @@ export function DataGrid<TRow>({
 		const count = api.getDisplayedRowCount();
 		const body =
 			count === 0
-				? EMPTY_BODY
+				? noRows === undefined
+					? 0
+					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
 		setRowsHeight(header.offsetHeight + body + scrollbar);
 	};
@@ -807,6 +809,8 @@ export function DataGrid<TRow>({
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				localeText={localeText}
 				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
+				// With no rows and nothing to say, the foot sits under the header.
+				suppressNoRowsOverlay={noRows === undefined && sizesToRows}
 				noRowsOverlayComponentParams={{ children: noRows }}
 				popupParent={popupParent()}
 				onGridReady={({ api }) => {

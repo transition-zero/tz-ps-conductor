@@ -206,10 +206,19 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		fields,
 		rows: scopeRows,
 	});
-	// Edit and Apply wait for the series of the version the rows are of.
+	// The form and Apply wait for the series of the version the rows are of.
 	const upToDate = scope !== undefined && series.data?.version_id === versionId;
-	// The row as Edit opened it; undefined in view mode.
+	// The row as the form opened it; undefined in view mode.
 	const [editRow, setEditRow] = useState<DraftRow>();
+	// Remounts the form, so it seeds again from the row an Apply or a Discard left.
+	const [opened, setOpened] = useState(0);
+	const editable =
+		target.pinned === undefined &&
+		upToDate &&
+		row !== undefined &&
+		row.status !== "created" &&
+		row.status !== "deleted";
+	if (editable && editRow === undefined) setEditRow(row);
 	// The scope Edit last had, kept while a refresh takes `scope` away, so the form
 	// stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
@@ -231,11 +240,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	// reads the blocker through a ref to see Back pressed while it waited.
 	const blockerRef = useRef(blocker);
 	blockerRef.current = blocker;
-	// Ends the edit and runs what waits on Discard your input?, as Discard does and as an
+	// Reseeds the form and runs what waits on Discard your input?, as Discard does and as an
 	// Apply that lands does, leaving nothing to discard. One runs one navigation, and the
 	// blocked one wins.
 	const leave = () => {
 		setEditRow(undefined);
+		setOpened((count) => count + 1);
 		const current = blockerRef.current;
 		if (current.status === "blocked") {
 			useInspector.setState({ unsaved: false, asking: null });
@@ -324,11 +334,6 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		if (row.status === "deleted") notes.push(t`Deleted in the draft`);
 		if (row.status === "created")
 			notes.push(t`Added in the draft; edit it in Components`);
-		const editable =
-			target.pinned === undefined &&
-			upToDate &&
-			row.status !== "created" &&
-			row.status !== "deleted";
 		const removedBy = part?.removed;
 		const removed = new Set(
 			fields
@@ -348,7 +353,6 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			notes,
 			removed,
 			...(row.body.name !== row.key && { savedAs: row.key }),
-			...(editable && { onEdit: () => setEditRow(row) }),
 		};
 	}
 
@@ -366,13 +370,14 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				if (event.key !== "Escape") return;
 				event.stopPropagation();
 				if (mode.kind !== "edit") target.onClose();
-				// The form's own Escape returns to view mode; focus outside the form has none.
+				// The form's own Escape runs `onCancel`.
 				else if (!(event.target as HTMLElement).closest("form"))
-					useInspector.getState().guard(() => setEditRow(undefined));
+					useInspector.getState().guard(target.onClose);
 			}}
 			className="flex min-h-0 flex-1 flex-col outline-none"
 		>
 			<ComponentPanel
+				key={opened}
 				mode={mode}
 				description={description.data}
 				fields={fields}
@@ -416,9 +421,8 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				}
 				onUnsavedChange={setUnsaved}
 				onDone={leave}
-				onCancel={() =>
-					useInspector.getState().guard(() => setEditRow(undefined))
-				}
+				onCancel={() => useInspector.getState().guard(target.onClose)}
+				cancellable={false}
 			/>
 			<DiscardDialog
 				open={asking || blocker.status === "blocked"}

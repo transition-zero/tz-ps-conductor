@@ -147,6 +147,7 @@ export function FormPanel({
 	onUnsavedChange,
 	onDone,
 	onCancel,
+	cancellable = true,
 	seriesAxis,
 	axisReading = false,
 	axisError,
@@ -255,7 +256,6 @@ export function FormPanel({
 					shownColumns,
 				),
 	);
-	const [all, setAll] = useState(false);
 	const [pending, setPending] = useState<Pending>({});
 	// A duplicate starts with its source's series, once they are read, and then leaves them
 	// to the user.
@@ -759,6 +759,7 @@ export function FormPanel({
 				id={`add-panel-${field.name}`}
 				label={field.display_name}
 				attribute={field.name}
+				nameFirst
 				description={field.description}
 				unit={field.unit}
 				plain
@@ -844,6 +845,7 @@ export function FormPanel({
 								id={id}
 								label={display}
 								attribute={field.name}
+								nameFirst
 								description={field.description}
 								unit={field.unit}
 								required={field.required === true}
@@ -887,6 +889,7 @@ export function FormPanel({
 								id={id}
 								label={display}
 								attribute={field.name}
+								nameFirst
 								description={field.description}
 								unit={field.unit}
 								required={field.required === true}
@@ -912,6 +915,7 @@ export function FormPanel({
 								id={id}
 								label={display}
 								attribute={field.name}
+								nameFirst
 								description={field.description}
 								unit={field.unit}
 								required={field.required === true}
@@ -940,6 +944,7 @@ export function FormPanel({
 							id={id}
 							label={display}
 							attribute={field.name}
+							nameFirst
 							description={field.description}
 							unit={field.unit}
 							required={field.required === true}
@@ -1193,8 +1198,6 @@ export function FormPanel({
 									: Object.values(cells).some(set);
 							}}
 							reveal={reveal}
-							all={all}
-							onShowAll={() => setAll(true)}
 							searchable
 						/>
 					</fieldset>
@@ -1213,15 +1216,17 @@ export function FormPanel({
 							{t`Adds ${list}.`}
 						</p>
 					)}
-					<Button
-						type="button"
-						variant="outline"
-						size="lg"
-						disabled={submitting}
-						onClick={onCancel}
-					>
-						{t`Cancel`}
-					</Button>
+					{cancellable && (
+						<Button
+							type="button"
+							variant="outline"
+							size="lg"
+							disabled={submitting}
+							onClick={onCancel}
+						>
+							{t`Cancel`}
+						</Button>
+					)}
 					<Button
 						type="submit"
 						size="lg"

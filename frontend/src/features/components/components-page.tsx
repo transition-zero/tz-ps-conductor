@@ -24,6 +24,7 @@ import {
 } from "react";
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { TooltipButton } from "@/components/tooltip-button";
 import { ComponentPanel } from "@/features/component-panel/component-panel";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
@@ -145,6 +146,9 @@ import {
 	CopyIcon,
 	DownloadIcon,
 	Loader2Icon,
+	Maximize2Icon,
+	Minimize2Icon,
+	PencilIcon,
 	Trash2Icon,
 	XIcon,
 } from "@/ui/icons";
@@ -309,6 +313,26 @@ export function ComponentsPageCard({
 	// A confirmed delete hands focus on once it is written; the dialog then moves none.
 	const confirmed = useRef(false);
 	const [quickFilter, setQuickFilter] = useState("");
+	const [full, setFull] = useState(false);
+	useEffect(() => {
+		if (!full) return;
+		// An Escape the grid, a form or a popup takes is theirs, not the full view's.
+		const exit = (event: KeyboardEvent) => {
+			if (
+				event.key === "Escape" &&
+				!event.defaultPrevented &&
+				!(
+					event.target instanceof Element &&
+					event.target.closest(
+						'[role="grid"], form, [role="menu"], [role="dialog"], input, textarea',
+					)
+				)
+			)
+				setFull(false);
+		};
+		document.addEventListener("keydown", exit);
+		return () => document.removeEventListener("keydown", exit);
+	}, [full]);
 	const [ticked, setTicked] = useState(NO_TICKS);
 	const [shownTicked, setShownTicked] = useState(NO_TICKS);
 	const [view, setView] = useState<{ count: number; filtered: boolean }>();
@@ -1315,7 +1339,8 @@ export function ComponentsPageCard({
 	);
 	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
-	const duplicating = liveTicked.length === 1 ? liveTicked[0] : undefined;
+	const onlyTicked = liveTicked.length === 1 ? liveTicked[0] : undefined;
+	const addsRows = version === undefined && editing !== undefined;
 	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
 	useEffect(() => {
 		if (editing === undefined) grid.current?.cancelEdit();
@@ -1352,7 +1377,13 @@ export function ComponentsPageCard({
 		});
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
+		<div
+			{...(full && { role: "region", "aria-label": t`${label}, full view` })}
+			className={cn(
+				"flex min-h-0 flex-1 flex-col gap-3 md:flex-row",
+				full && "fixed inset-0 z-50 bg-background p-3",
+			)}
+		>
 			<TypeCard
 				aria-labelledby={title}
 				aria-busy={!error && !loaded}
@@ -1409,6 +1440,16 @@ export function ComponentsPageCard({
 						onChange={choose}
 						onResetWidths={() => grid.current?.resetColumnWidths()}
 					/>
+					<TooltipButton
+						variant="ghost"
+						size="icon-sm"
+						label={full ? t`Exit full view (Esc)` : t`Full view`}
+						aria-label={full ? t`Exit full view` : t`Full view`}
+						side="bottom"
+						onClick={() => setFull(!full)}
+					>
+						{full ? <Minimize2Icon /> : <Maximize2Icon />}
+					</TooltipButton>
 					<span aria-hidden className="h-5 w-px bg-border" />
 					<ExportMenu
 						shown={shownRows}
@@ -1510,22 +1551,13 @@ export function ComponentsPageCard({
 						rowFilter={only.size > 0 ? rowFilter : undefined}
 						onShownChange={onShownChange}
 						noRows={
-							<div className="mx-auto max-w-110 px-6 py-14 text-center">
-								<p className="font-medium text-foreground">
-									{t`No ${lower} in this network`}
+							addsRows || !summary?.description ? undefined : (
+								<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
+									{summary.description}
 								</p>
-								{summary?.description && (
-									<p className="mt-1.5 text-muted-foreground">
-										{summary.description}
-									</p>
-								)}
-							</div>
+							)
 						}
-						foot={
-							version === undefined && editing !== undefined ? (
-								<AddRow onAdd={() => addRow(false)} />
-							) : undefined
-						}
+						foot={addsRows ? <AddRow onAdd={() => addRow(false)} /> : undefined}
 					/>
 				)}
 				{showsGrid && editing !== undefined && (
@@ -1538,10 +1570,18 @@ export function ComponentsPageCard({
 						}}
 					>
 						<SelectionBarAction
-							disabled={duplicating === undefined}
+							disabled={onlyTicked === undefined}
 							onClick={() => {
-								if (duplicating !== undefined)
-									openRow("duplicate")(duplicating);
+								if (onlyTicked !== undefined) openRow("edit")(onlyTicked);
+							}}
+						>
+							<PencilIcon />
+							{t`Edit`}
+						</SelectionBarAction>
+						<SelectionBarAction
+							disabled={onlyTicked === undefined}
+							onClick={() => {
+								if (onlyTicked !== undefined) openRow("duplicate")(onlyTicked);
 							}}
 						>
 							<CopyIcon />

@@ -43,7 +43,7 @@ function DescriptionText({ text }: { text: string }) {
 /**
  * The ⓘ that opens a field's help on click: its name, attribute, unit and description,
  * or `children` in the description's place, shown as given.
- * Renders nothing when there is none of them to show.
+ * Renders nothing when it would show only the name.
  */
 export function FieldHelp({
 	label,
@@ -60,7 +60,12 @@ export function FieldHelp({
 }) {
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
-	if (children == null && !hasFieldHelp({ description, unit })) return null;
+	if (
+		children == null &&
+		!hasFieldHelp({ description, unit }) &&
+		(attribute === undefined || attribute === label)
+	)
+		return null;
 	return (
 		<Popover>
 			<PopoverTrigger

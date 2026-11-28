@@ -1,17 +1,16 @@
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, useId, useState } from "react";
 import { GROUPS } from "@/features/component-panel/constants";
 import type { PanelField } from "@/features/component-panel/panel-fields";
 import { useGroupNames } from "@/features/component-panel/use-group-names";
-import { Button } from "@/ui/button";
 import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/ui/collapsible";
-import { ChevronUpIcon, SearchIcon } from "@/ui/icons";
+import { ChevronDownIcon, ChevronUpIcon, SearchIcon } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 // The fields a failed submit found invalid; each round opens the sections holding them.
 export interface Reveal {
@@ -28,8 +27,6 @@ export function GroupedFields({
 	isSet,
 	unlisted = [],
 	reveal,
-	all,
-	onShowAll,
 	searchable = false,
 }: {
 	listed: readonly PanelField[];
@@ -41,8 +38,6 @@ export function GroupedFields({
 	// Fields with a value the panel holds but does not list, counted as set.
 	unlisted?: readonly PanelField[];
 	reveal?: Reveal;
-	all: boolean;
-	onShowAll: () => void;
 	// Shows the Add a field search between Required and the groups.
 	searchable?: boolean;
 }) {
@@ -72,15 +67,6 @@ export function GroupedFields({
 		setSeen(reveal?.round ?? 0);
 		search("");
 	}
-	const renderShown = (each: PanelField) => (
-		<div
-			key={each.field.name}
-			hidden={searching && !matches(each)}
-			className="contents"
-		>
-			{renderField(each)}
-		</div>
-	);
 	const countOf = (
 		fields: readonly PanelField[],
 		hidden: readonly PanelField[],
@@ -122,8 +108,8 @@ export function GroupedFields({
 				</PanelSection>
 			)}
 			{searchable && optional.length > 0 && (
-				<div className="border-b px-4 py-3">
-					<InputGroup className="h-10 rounded-lg border-dashed">
+				<div className="border-b px-4 py-2">
+					<InputGroup className="h-9 rounded-lg border-dashed">
 						<InputGroupAddon className="ps-3">
 							<SearchIcon />
 						</InputGroupAddon>
@@ -157,52 +143,38 @@ export function GroupedFields({
 				const heldHere = unlisted.filter(
 					(each) => each.group === group && !each.required,
 				);
-				const shownHere = inGroup.filter(
-					(each) =>
-						all ||
-						each.usual ||
-						kept.has(each.field.name) ||
-						(searching && matches(each)),
-				);
-				if (shownHere.length === 0 && heldHere.length === 0) return null;
+				if (inGroup.length === 0 && heldHere.length === 0) return null;
+				const title = group === null ? t`Other` : groupName[group];
 				// Hidden, not unmounted, so a form keeps each field's input and its check.
 				return (
 					<div
 						key={group ?? ""}
-						hidden={searching && !shownHere.some(matches)}
+						hidden={searching && !inGroup.some(matches)}
 						className="contents"
 					>
-						<PanelSection
-							title={group === null ? t`Other` : groupName[group]}
-							count={countOf(inGroup, heldHere)}
-							round={reveal?.round ?? 0}
-							opens={holdsInvalid(shownHere)}
-							folds={shownHere.length > 0}
-							held={searching}
-						>
-							{shownHere.map(renderShown)}
-						</PanelSection>
+						{inGroup.length === 0 ? (
+							<PanelSection
+								title={title}
+								count={countOf(inGroup, heldHere)}
+								folds={false}
+							>
+								{null}
+							</PanelSection>
+						) : (
+							<FieldGroup
+								title={title}
+								fields={inGroup}
+								count={countOf(inGroup, heldHere)}
+								isSet={isSet}
+								kept={kept}
+								matches={searching ? matches : undefined}
+								reveal={reveal}
+								renderField={renderField}
+							/>
+						)}
 					</div>
 				);
 			})}
-			{!all &&
-				!searching &&
-				optional.some((each) => !each.usual && !kept.has(each.field.name)) && (
-					<div className="px-4 py-3">
-						<Button
-							type="button"
-							variant="outline"
-							size="lg"
-							className="w-full border-dashed text-primary hover:text-primary"
-							onClick={onShowAll}
-						>
-							{t`${plural(listed.length, {
-								one: "Show all # field",
-								other: "Show all # fields",
-							})}`}
-						</Button>
-					</div>
-				)}
 		</>
 	);
 }
@@ -213,7 +185,6 @@ function PanelSection({
 	round = 0,
 	opens = false,
 	folds = true,
-	held = false,
 	children,
 }: {
 	title: string;
@@ -222,8 +193,6 @@ function PanelSection({
 	opens?: boolean;
 	// False for a section with no rows to fold, which is a header and its count.
 	folds?: boolean;
-	// Held open whatever the user last chose, as while a search shows matches.
-	held?: boolean;
 	children: ReactNode;
 }) {
 	const { t, i18n } = useLingui();
@@ -240,7 +209,7 @@ function PanelSection({
 		return (
 			<section
 				aria-labelledby={heading}
-				className="flex h-11 items-center gap-2 border-b px-4 text-sm"
+				className="flex h-9 items-center gap-2 border-b px-4 text-sm"
 			>
 				<span id={heading} className="font-medium">
 					{title}
@@ -252,11 +221,11 @@ function PanelSection({
 		);
 	return (
 		<Collapsible
-			open={held || open}
+			open={open}
 			onOpenChange={setOpen}
 			render={<section aria-labelledby={heading} className="border-b px-4" />}
 		>
-			<CollapsibleTrigger className="group/fold flex h-11 w-full items-center gap-2 text-start text-sm font-medium">
+			<CollapsibleTrigger className="group/fold flex h-9 w-full items-center gap-2 text-start text-sm font-medium">
 				<span id={heading}>{title}</span>
 				<span className="flex-1 font-normal text-muted-foreground text-xs">
 					{t`${set} of ${total} set`}
@@ -264,9 +233,83 @@ function PanelSection({
 				<ChevronUpIcon className="size-3.5 rotate-180 text-muted-foreground transition-transform group-data-panel-open/fold:rotate-0" />
 			</CollapsibleTrigger>
 			{/* Kept mounted, so a folded field in a form keeps its input and its check. */}
-			<CollapsibleContent keepMounted className="flex flex-col gap-4 pt-1 pb-4">
+			<CollapsibleContent keepMounted className="flex flex-col gap-3 pt-1 pb-3">
 				{children}
 			</CollapsibleContent>
 		</Collapsible>
+	);
+}
+
+function FieldGroup({
+	title,
+	fields,
+	count,
+	isSet,
+	kept,
+	matches,
+	reveal,
+	renderField,
+}: {
+	title: string;
+	fields: readonly PanelField[];
+	count: { set: number; total: number };
+	isSet: (each: PanelField) => boolean;
+	kept: ReadonlySet<string>;
+	// Set while a search runs; its matches show in either state.
+	matches?: (each: PanelField) => boolean;
+	reveal?: Reveal;
+	renderField: (each: PanelField) => ReactNode;
+}) {
+	const { t, i18n } = useLingui();
+	const heading = useId();
+	const [all, setAll] = useState(false);
+	const inSet = (each: PanelField) =>
+		each.usual || kept.has(each.field.name) || isSet(each);
+	const visible = (each: PanelField) =>
+		all || inSet(each) || (matches?.(each) ?? false);
+	const round = reveal?.round ?? 0;
+	const [seen, setSeen] = useState(round);
+	if (round !== seen) {
+		setSeen(round);
+		const invalid = fields.filter((each) =>
+			reveal?.fields.has(each.field.name),
+		);
+		if (invalid.some((each) => !visible(each))) setAll(true);
+	}
+	const shown = fields.filter(visible);
+	const ViewIcon = all ? ChevronUpIcon : ChevronDownIcon;
+	return (
+		<section aria-labelledby={heading} className="border-b px-4">
+			<Tooltip>
+				<TooltipTrigger
+					render={
+						<button
+							type="button"
+							aria-expanded={all}
+							className="flex h-9 w-full items-center gap-2 text-start text-sm"
+						/>
+					}
+					onClick={() => setAll(!all)}
+				>
+					<span id={heading} className="font-medium">
+						{title}
+					</span>
+					<span className="flex-1 text-muted-foreground text-xs">
+						{t`${i18n.number(count.set)} of ${i18n.number(count.total)} set`}
+					</span>
+					<ViewIcon className="size-3.5 text-muted-foreground" />
+				</TooltipTrigger>
+				<TooltipContent>
+					{all
+						? t`Showing all fields. Click to show set fields only.`
+						: t`Showing set fields. Click to show all.`}
+				</TooltipContent>
+			</Tooltip>
+			{shown.length > 0 && (
+				<div className="flex flex-col gap-3 pt-1 pb-3">
+					{shown.map(renderField)}
+				</div>
+			)}
+		</section>
 	);
 }

@@ -3,7 +3,7 @@ import type {
 	ComponentTypeDescription,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import { FormPanel } from "@/features/component-panel/form-panel";
 import { GroupedFields } from "@/features/component-panel/grouped-fields";
 import { PanelControl } from "@/features/component-panel/panel-control";
@@ -26,7 +26,6 @@ import {
 	type TypeSeries,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
-import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
 export type PanelMode =
@@ -38,7 +37,6 @@ export type PanelMode =
 			savedAs?: string;
 			// The fields whose series the draft removes.
 			removed?: ReadonlySet<string>;
-			onEdit?: () => void;
 	  }
 	| { kind: "add"; source?: DraftRow }
 	| { kind: "edit"; row: DraftRow }
@@ -86,6 +84,8 @@ export interface ComponentPanelProps {
 	onDone?: () => void;
 	// Cancel, Close and Escape; the host asks first when the panel holds input.
 	onCancel?: () => void;
+	// False drops the Cancel button where the form is how the panel always shows.
+	cancellable?: boolean;
 }
 
 const NO_COLUMNS: ReadonlySet<string> = new Set();
@@ -105,8 +105,6 @@ export function ComponentPanel(props: ComponentPanelProps) {
 		bodyRef,
 		footer,
 	} = props;
-	const { t } = useLingui();
-	const [all, setAll] = useState(false);
 	const typeName = useTypeName(
 		mode.kind === "status" ? mode.type : (description?.url_token ?? ""),
 		description?.component_type,
@@ -146,8 +144,6 @@ export function ComponentPanel(props: ComponentPanelProps) {
 				series={series}
 				shownColumns={shownColumns}
 				colours={colours}
-				all={all}
-				onShowAll={() => setAll(true)}
 			/>
 		);
 	return (
@@ -169,18 +165,6 @@ export function ComponentPanel(props: ComponentPanelProps) {
 			{footer !== undefined && (
 				<div className="shrink-0 border-t px-5 py-3">{footer}</div>
 			)}
-			{mode.kind === "view" && mode.onEdit !== undefined && (
-				<div className="flex shrink-0 justify-end border-t px-5 py-3">
-					<Button
-						type="button"
-						variant="outline"
-						size="lg"
-						onClick={mode.onEdit}
-					>
-						{t`Edit`}
-					</Button>
-				</div>
-			)}
 		</>
 	);
 }
@@ -194,8 +178,6 @@ function ViewBody({
 	series,
 	shownColumns,
 	colours,
-	all,
-	onShowAll,
 }: {
 	row: DraftRow;
 	notes: readonly string[] | undefined;
@@ -205,8 +187,6 @@ function ViewBody({
 	series: TypeSeries;
 	shownColumns: ReadonlySet<string>;
 	colours: ReadonlyMap<string, string | null> | undefined;
-	all: boolean;
-	onShowAll: () => void;
 }) {
 	const { t } = useLingui();
 	const shown = useShownValue();
@@ -234,6 +214,7 @@ function ViewBody({
 				id={id}
 				label={field.display_name}
 				attribute={field.name}
+				nameFirst
 				description={field.description}
 				unit={field.unit}
 				plain={held.has(field.name)}
@@ -289,8 +270,6 @@ function ViewBody({
 				isSet={({ field }) =>
 					!hasNoValue(field, row.body[field.name]) || held.has(field.name)
 				}
-				all={all}
-				onShowAll={onShowAll}
 			/>
 		</div>
 	);

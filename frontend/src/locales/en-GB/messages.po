@@ -300,11 +300,6 @@ msgstr "{0, plural, one {Revert # cell} other {Revert # cells}}"
 msgid "{0, plural, one {Search # carrier} other {Search # carriers}}"
 msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 
-#. placeholder {0}: listed.length
-#: src/features/component-panel/grouped-fields.tsx
-msgid "{0, plural, one {Show all # field} other {Show all # fields}}"
-msgstr "{0, plural, one {Show all # field} other {Show all # fields}}"
-
 #. placeholder {0}: components.length
 #: src/features/series/import-sheet-guard.tsx
 msgid "{0, plural, one {Unsaved edits to # series this import replaces} other {Unsaved edits to # series this import replaces}}"
@@ -496,6 +491,12 @@ msgstr "{0} new"
 #: src/features/series/series-panel.tsx
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
+
+#. placeholder {0}: i18n.number(count.set)
+#. placeholder {1}: i18n.number(count.total)
+#: src/features/component-panel/grouped-fields.tsx
+msgid "{0} of {1} set"
+msgstr "{0} of {1} set"
 
 #. placeholder {0}: field.name
 #: src/features/series/series-hover-card.tsx
@@ -1233,6 +1234,10 @@ msgstr "{label} is required."
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
 
+#: src/features/components/components-page.tsx
+msgid "{label}, full view"
+msgstr "{label}, full view"
+
 #. placeholder {0}: missing.detail
 #: src/features/components/use-statistic-values.ts
 msgid "{label}: {0}"
@@ -1453,7 +1458,6 @@ msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
 
 #: src/features/components/row-menu.tsx
-#: src/features/map/map-table.tsx
 msgid "{name} row actions"
 msgstr "{name} row actions"
 
@@ -2011,6 +2015,10 @@ msgstr "Add {other}"
 #: src/features/drafts/utils.ts
 msgid "add {parts}"
 msgstr "add {parts}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Add a constraint"
+msgstr "Add a constraint"
 
 #: src/features/projects/project-details.tsx
 msgid "Add a description"
@@ -3752,7 +3760,6 @@ msgid "Duals not stored"
 msgstr "Duals not stored"
 
 #: src/features/components/components-page.tsx
-#: src/features/constraints/custom-constraints.tsx
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Duplicate"
 msgstr "Duplicate"
@@ -3821,7 +3828,7 @@ msgstr "Each timestep takes the source network's value at its start."
 msgid "Earlier lines are hidden. Download the log to read all of it."
 msgstr "Earlier lines are hidden. Download the log to read all of it."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/components/components-page.tsx
 msgid "Edit"
 msgstr "Edit"
 
@@ -3864,6 +3871,7 @@ msgstr "Edit time axis"
 #: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/map/map-table.tsx
 msgid "Edit…"
 msgstr "Edit…"
 
@@ -4051,12 +4059,14 @@ msgstr "Every unit"
 msgid "Existing"
 msgstr "Existing"
 
+#: src/features/components/components-page.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/map/map-pane.tsx
 #: src/features/visualisation/chart-card.tsx
 msgid "Exit full view"
 msgstr "Exit full view"
 
+#: src/features/components/components-page.tsx
 #: src/features/map/map-pane.tsx
 msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
@@ -4241,6 +4251,7 @@ msgstr "From"
 msgid "From version"
 msgstr "From version"
 
+#: src/features/components/components-page.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/visualisation/chart-card.tsx
 msgid "Full view"
@@ -5297,10 +5308,6 @@ msgstr "New {one}"
 msgid "New chart"
 msgstr "New chart"
 
-#: src/features/constraints/custom-constraints.tsx
-msgid "New constraint"
-msgstr "New constraint"
-
 #: src/features/constraints/constraint-panel.tsx
 msgid "New custom constraint"
 msgstr "New custom constraint"
@@ -5358,10 +5365,6 @@ msgstr "No {kinds} named {name}; saving will warn, not refuse."
 msgid "No {kinds} named {name}."
 msgstr "No {kinds} named {name}."
 
-#: src/features/components/components-page.tsx
-msgid "No {lower} in this network"
-msgstr "No {lower} in this network"
-
 #: src/features/series/import-sheet-columns.tsx
 msgid "No {noun} by this name"
 msgstr "No {noun} by this name"
@@ -5403,10 +5406,6 @@ msgstr "No component gives this formula a value."
 #: src/features/networks/constraints-card.tsx
 msgid "No constraints."
 msgstr "No constraints."
-
-#: src/features/constraints/custom-constraints.tsx
-msgid "No custom constraints"
-msgstr "No custom constraints"
 
 #: src/features/networks/constraints-card.tsx
 msgid "No custom constraints."
@@ -6445,6 +6444,7 @@ msgid "Restore default charts"
 msgstr "Restore default charts"
 
 #: src/features/components/row-menu.tsx
+#: src/features/components/use-range-writes.tsx
 msgid "Restore row"
 msgstr "Restore row"
 
@@ -6589,10 +6589,6 @@ msgstr "Row {row}'s time {text} is not a date and time. {hint}"
 #: src/features/series/fit.ts
 msgid "Row {shown} has a value but no time."
 msgstr "Row {shown} has a value but no time."
-
-#: src/features/map/map-table.tsx
-msgid "Row actions"
-msgstr "Row actions"
 
 #: src/features/series/csv.ts
 msgid "Rows {list} hold no number in {column}."
@@ -7031,6 +7027,14 @@ msgstr "Showing {shown} of {of}"
 #: src/components/chart/chart.tsx
 msgid "Showing {shown} of {of} · open full view for all"
 msgstr "Showing {shown} of {of} · open full view for all"
+
+#: src/features/component-panel/grouped-fields.tsx
+msgid "Showing all fields. Click to show set fields only."
+msgstr "Showing all fields. Click to show set fields only."
+
+#: src/features/component-panel/grouped-fields.tsx
+msgid "Showing set fields. Click to show all."
+msgstr "Showing set fields. Click to show all."
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
