@@ -151,6 +151,21 @@ test("Userpilot receives a fresh object holding only the declared values", () =>
 	expect(sent).toStrictEqual({ count: 2 });
 });
 
+test("an event missing a key it requires is never sent", () => {
+	// Arrange
+	const send = startUserpilot();
+
+	// Act
+	track("projects_deleted", {} as { count: number });
+	track("network_created", { source: "blank" } as {
+		framework: string;
+		source: "blank";
+	});
+
+	// Assert
+	expect(send).not.toHaveBeenCalled();
+});
+
 test("a Userpilot that throws does not break the caller", () => {
 	// Arrange
 	const send = startUserpilot();

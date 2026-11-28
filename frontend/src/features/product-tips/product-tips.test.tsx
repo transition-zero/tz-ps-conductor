@@ -1,6 +1,8 @@
+import { getGetProjectMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { act } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { renderWithRouter, waitFor } from "@/test/render";
+import { server } from "@/test/server";
 import type { DesktopProductTips } from "./desktop-bridge";
 import { loadUserpilot } from "./userpilot";
 
@@ -228,6 +230,59 @@ test.each([
 		expect(router.state.location.searchStr).toBe(searchStr);
 	},
 );
+
+test("a move to a page with a name made as the script is added waits until Userpilot has started", async () => {
+	// Arrange
+	const desktop = inDesktopApp(undefined);
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const append = document.head.append.bind(document.head);
+	vi.spyOn(document.head, "append").mockImplementationOnce((...nodes) => {
+		append(...nodes);
+		void router.navigate(IBERIA);
+	});
+
+	// Act
+	await desktop.tell("NX-test");
+	const userpilot = await loadSdk();
+
+	// Assert
+	expect(router.state.location.href).toBe("/");
+	userpilot.initialized = 1;
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/Iberia 2035"),
+	);
+});
+
+test("does not start while the router is moving to a page with a name, though it still draws the last page", async () => {
+	// Arrange
+	server.use(getGetProjectMockHandler(() => new Promise(() => {})));
+	const desktop = inDesktopApp(undefined);
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	void router.navigate(IBERIA);
+	await act(async () => {});
+	expect(router.state.location.pathname).toBe("/projects/Iberia 2035");
+
+	// Act
+	await desktop.tell("NX-test");
+
+	// Assert
+	expect(sdkScripts()).toHaveLength(0);
+});
+
+test("tells Userpilot only of the page it is on when it starts, not of pages left while it started", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const userpilot = await loadSdk();
+	await act(() => router.navigate({ to: "/projects" }));
+
+	// Act
+	userpilot.initialized = 1;
+
+	// Assert
+	await waitFor(() => expect(userpilot.reload).toHaveBeenCalled());
+	expect(userpilot.reload.mock.calls).toEqual([[{ url: "/projects" }]]);
+});
 
 test("a Userpilot that does not start is blocked for the session before the move goes ahead", async () => {
 	// Arrange

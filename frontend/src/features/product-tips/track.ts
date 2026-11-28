@@ -1,4 +1,5 @@
 import {
+	type Kind,
 	PROPERTIES,
 	type PropertyKind,
 	type UsageEventName,
@@ -11,13 +12,20 @@ type Rest<E extends UsageEventName> = UsageEvents[E] extends undefined
 	? []
 	: [properties: UsageEvents[E]];
 
-function isSendable(value: unknown, kind: PropertyKind | undefined): boolean {
-	if (kind === undefined) {
+const isOptional = (kind: PropertyKind): kind is { readonly optional: Kind } =>
+	typeof kind === "object" && "optional" in kind;
+
+function isSendable(
+	value: unknown,
+	declared: PropertyKind | undefined,
+): boolean {
+	if (declared === undefined) {
 		return false;
 	}
 	if (value === undefined) {
-		return true;
+		return isOptional(declared);
 	}
+	const kind = isOptional(declared) ? declared.optional : declared;
 	if (kind === "number") {
 		return typeof value === "number" && Number.isFinite(value);
 	}
@@ -47,12 +55,20 @@ function validated(
 			payload[key] = value;
 		}
 	}
+	const missing = Object.entries(kinds).find(
+		([key, kind]) =>
+			kind !== undefined && !isOptional(kind) && payload[key] === undefined,
+	);
+	if (missing !== undefined) {
+		return { refused: `property ${missing[0]}` };
+	}
 	return { payload };
 }
 
 /** Sends nothing until Userpilot has started, and drops an event rather than queue
- * it. An event not in `PROPERTIES`, a key its entry does not declare, or a value not
- * of that key's kind, drops it. Userpilot gets a fresh object of the checked values.
+ * it. An event not in `PROPERTIES`, a key its entry does not declare, a required key
+ * left out, or a value not of its key's kind, drops it. Userpilot gets a fresh object
+ * of the checked values.
  * A token key's shape check does not keep names out: the caller must never pass one
  * in it. */
 export function track<E extends UsageEventName>(

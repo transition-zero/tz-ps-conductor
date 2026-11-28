@@ -197,6 +197,38 @@ test("a run cached running before the subscriber mounts sends run_ended when it 
 	expect(runEnds(track)).toEqual([["run_ended", { outcome: "succeeded" }]]);
 });
 
+test.each(["the listing", "the run's own query"])(
+	"runs cached before the subscriber mounts send nothing when a listing and a run's own query disagree, with %s cached first",
+	async (first) => {
+		// Arrange
+		const track = startUserpilot();
+		const listed = { run: run("running") };
+		server.use(
+			getGetRunMockHandler(() => run("succeeded")),
+			getListRunsMockHandler(() => page(listed.run)),
+		);
+		const { queryClient, rerender } = renderWithQuery(<div />);
+		const readListing = () =>
+			queryClient.fetchQuery(getListRunsQueryOptions(LIMIT_ONE));
+		const readRun = () => queryClient.fetchQuery(getGetRunQueryOptions("r-1"));
+		const reads: (() => Promise<unknown>)[] =
+			first === "the listing" ? [readListing, readRun] : [readRun, readListing];
+		for (const read of reads) {
+			await act(read);
+		}
+
+		// Act
+		rerender(<RunEndTracking />);
+		listed.run = run("succeeded");
+		await act(() =>
+			queryClient.refetchQueries(getListRunsQueryOptions(LIMIT_ONE)),
+		);
+
+		// Assert
+		expect(runEnds(track)).toEqual([]);
+	},
+);
+
 test("a status change in a query that is not a run's sends nothing", async () => {
 	// Arrange
 	const track = startUserpilot();

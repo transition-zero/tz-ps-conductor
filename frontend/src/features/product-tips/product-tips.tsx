@@ -23,7 +23,9 @@ export function ProductTips() {
 	const [token, setToken] = useState<string>();
 	const [userpilot, setUserpilot] = useState<Promise<Userpilot>>();
 	const safe = useRef<Promise<unknown>>(undefined);
-	const [starting, setStarting] = useState(false);
+	// A ref, not state, so the blocker holds a move made before React renders again.
+	const starting = useRef(false);
+	const current = useRef<string>(undefined);
 	const page = useMatches({
 		select: (matches) => matches.at(-1)?.fullPath.replace(/(.)\/$/, "$1"),
 	});
@@ -63,15 +65,16 @@ export function ProductTips() {
 
 	const stopUserpilot = () => {
 		safe.current = bridge?.stop();
-		void safe.current?.then(() => setStarting(false), noop);
+		void safe.current?.then(() => {
+			starting.current = false;
+		}, noop);
 		return safe.current;
 	};
 
 	useBlocker({
-		disabled: !starting,
 		enableBeforeUnload: false,
 		shouldBlockFn: async ({ action, next }) => {
-			if (isEmpty(next.params) && isEmpty(next.search)) {
+			if (!starting.current || (isEmpty(next.params) && isEmpty(next.search))) {
 				return false;
 			}
 			// Back, Forward and Go have already put the address in the window, where a
@@ -98,18 +101,30 @@ export function ProductTips() {
 		if (token === undefined || userpilot !== undefined || named) {
 			return;
 		}
+		starting.current = true;
+		// Set before the script is added, so a move made as it is added waits for it.
+		let settle: (outcome: Promise<unknown>) => void = noop;
+		safe.current = new Promise((resolve) => {
+			settle = resolve;
+		});
 		const loading = loadUserpilot(token);
 		setUserpilot(loading);
-		setStarting(true);
-		safe.current = loading.catch(() => bridge?.stop());
-		void safe.current.then(() => setStarting(false), noop);
+		settle(loading.catch(() => bridge?.stop()));
+		void safe.current.then(() => {
+			starting.current = false;
+		}, noop);
 	}, [token, userpilot, named, bridge]);
 
 	useEffect(() => {
+		current.current = visit;
 		if (token === undefined || page === undefined || visit === undefined) {
 			return;
 		}
-		userpilot?.then((started) => started.reload({ url: page }), noop);
+		userpilot?.then((started) => {
+			if (current.current === visit) {
+				started.reload({ url: page });
+			}
+		}, noop);
 	}, [token, userpilot, page, visit]);
 
 	return null;

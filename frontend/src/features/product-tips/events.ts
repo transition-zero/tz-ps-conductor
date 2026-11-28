@@ -19,7 +19,7 @@ const YES_NO = ["yes", "no"] as const;
 
 type OneOf<T extends readonly string[]> = T[number];
 
-/** Each event's properties; `undefined` for one with none. Never a name or text. */
+/** Never a name or text. */
 export interface UsageEvents {
 	project_created: { source: OneOf<typeof PROJECT_SOURCES> };
 	project_renamed: undefined;
@@ -56,12 +56,21 @@ export interface UsageEvents {
 
 export type UsageEventName = keyof UsageEvents;
 
-export type PropertyKind = "number" | "token" | readonly string[];
+export type Kind = "number" | "token" | readonly string[];
+export type PropertyKind = Kind | { readonly optional: Kind };
+
+const optional = (kind: Kind) => ({ optional: kind });
+
+type Kinds<P> = {
+	readonly [K in keyof P]-?: undefined extends P[K]
+		? { readonly optional: Kind }
+		: Kind;
+};
 
 export const PROPERTIES: {
 	readonly [E in UsageEventName]: UsageEvents[E] extends undefined
 		? Readonly<Record<string, never>>
-		: { readonly [K in keyof Required<UsageEvents[E]>]: PropertyKind };
+		: Kinds<UsageEvents[E]>;
 } = {
 	project_created: { source: PROJECT_SOURCES },
 	project_renamed: {},
@@ -70,10 +79,10 @@ export const PROPERTIES: {
 	network_imported: {
 		framework: "token",
 		outcome: IMPORT_OUTCOMES,
-		reason: "token",
+		reason: optional("token"),
 	},
 	networks_deleted: { count: "number" },
-	network_edited: { what: NETWORK_EDITS, timesteps: "number" },
+	network_edited: { what: NETWORK_EDITS, timesteps: optional("number") },
 	version_saved: {
 		components_added: "number",
 		components_edited: "number",
@@ -86,8 +95,8 @@ export const PROPERTIES: {
 	draft_discarded: {},
 	run_started: { framework: "token", saved_first: YES_NO },
 	run_cancelled: {},
-	run_ended: { outcome: RUN_OUTCOMES, reason: "token" },
-	results_exported: { what: EXPORTS, table: "token" },
+	run_ended: { outcome: RUN_OUTCOMES, reason: optional("token") },
+	results_exported: { what: EXPORTS, table: optional("token") },
 	run_log_downloaded: {},
 	versions_compared: {},
 	version_restored: {},

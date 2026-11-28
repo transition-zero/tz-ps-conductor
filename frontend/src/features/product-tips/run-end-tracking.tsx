@@ -58,10 +58,15 @@ export function RunEndTracking() {
 				}
 			}
 		};
+		// Seeded without sending: the cache holds no order between queries, so a run
+		// finished in any of them is ended, whatever another still shows.
 		const cache = queryClient.getQueryCache();
 		for (const query of cache.getAll()) {
-			if (isRunQuery(query.queryKey)) {
-				see(query.state.data);
+			if (!isRunQuery(query.queryKey)) {
+				continue;
+			}
+			for (const run of runsIn(query.state.data)) {
+				(IN_FLIGHT.has(run.status) ? flying : ended).add(run.id);
 			}
 		}
 		return cache.subscribe((event) => {

@@ -64,13 +64,14 @@ request to a Userpilot host. A local or pull request build carries no Userpilot 
 it never loads Userpilot.
 
 Userpilot is told each page's route pattern, such as `/projects/$project`, never its
-address, which holds project and network names; guides target those patterns. It starts
-only on a page whose address has no path parameters and no search text, either of which
-can hold a name, and a move to a page with either waits until it has started. If it has
-not started within five seconds, the app first blocks Userpilot until it restarts, and
-the move goes ahead once that has succeeded. Back or Forward to such a page while it is
-starting blocks it at once, since the window already shows the address, and the move then
-goes ahead.
+address, which holds project and network names; guides target those patterns. The one
+address it sees is the one the SDK records as it starts, so it starts only on a page
+whose address has no path parameters and no search text, either of which can hold a name,
+and a move to a page with either waits until it has started. If it has not started within
+five seconds, the app first blocks Userpilot until it restarts, and the move goes ahead
+once that has succeeded. Back or Forward to such a page while it is starting turns
+Userpilot off until the app restarts, since the window already shows the address; the
+move then goes ahead.
 
 ### Git
 
