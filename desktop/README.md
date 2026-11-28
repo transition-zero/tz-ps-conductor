@@ -56,12 +56,12 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
 A release build loads [Userpilot](https://userpilot.com) through its anonymous flow, to
 show tips, checklists and short surveys. Userpilot receives an anonymous id for the
 install, which kind of page you are on, which actions you take, such as saving a version
-or starting a run, with counts and the framework, and what you do in its tips and
-surveys; never a project, network or file name, nor any model data. On first launch a
-notice says what is sent, and Userpilot loads only once it is dismissed. **Settings →
-Diagnostics → Product tips and surveys** turns it off, and the app then blocks every
-request to a Userpilot host. A local or pull request build carries no Userpilot token, so
-it never loads Userpilot.
+or starting a run, with counts, the framework and the kind of component, and what you do
+in its tips and surveys; never a project, network or file name, nor any model data. On
+first launch a notice says what is sent, and Userpilot loads only once it is dismissed.
+**Settings → Diagnostics → Product tips and surveys** turns it off, and the app then
+blocks every request to a Userpilot host. A local or pull request build carries no
+Userpilot token, so it never loads Userpilot.
 
 Userpilot is told each page's route pattern, such as `/projects/$project`, never its
 address, which holds project and network names; guides target those patterns. The one
