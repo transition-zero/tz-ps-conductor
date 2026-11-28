@@ -1,0 +1,164 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { startUserpilot } from "@/test/usage-events";
+import { track } from "./track";
+
+afterEach(() => {
+	vi.unstubAllEnvs();
+	vi.restoreAllMocks();
+});
+
+function notStartedUserpilot() {
+	const send = vi.fn();
+	window.userpilot = {
+		anonymous: vi.fn(),
+		reload: vi.fn(),
+		track: send,
+		initialized: undefined,
+	};
+	return send;
+}
+
+test("nothing is sent before Userpilot has started", () => {
+	// Arrange
+	const send = notStartedUserpilot();
+
+	// Act
+	track("project_renamed");
+
+	// Assert
+	expect(send).not.toHaveBeenCalled();
+});
+
+test("nothing is sent, and nothing throws, with no Userpilot at all", () => {
+	// Act and Assert
+	expect(() => track("project_renamed")).not.toThrow();
+});
+
+test("an event is dropped, not queued, when it comes before the start", () => {
+	// Arrange
+	const send = notStartedUserpilot();
+	track("draft_discarded");
+
+	// Act
+	if (window.userpilot) window.userpilot.initialized = 1;
+	track("projects_deleted", { count: 2 });
+
+	// Assert
+	expect(send.mock.calls).toEqual([["projects_deleted", { count: 2 }]]);
+});
+
+test("a started Userpilot receives the event with exactly its properties", () => {
+	// Arrange
+	const send = startUserpilot();
+
+	// Act
+	track("run_ended", { outcome: "failed", reason: "out_of_memory" });
+	track("version_restored");
+
+	// Assert
+	expect(send.mock.calls).toEqual([
+		["run_ended", { outcome: "failed", reason: "out_of_memory" }],
+		["version_restored"],
+	]);
+});
+
+test("each closed value of an event is sent", () => {
+	// Arrange
+	const send = startUserpilot();
+
+	// Act
+	track("results_exported", { what: "grid_selection" });
+	track("results_exported", { what: "series", table: "generator.p_max_pu" });
+	track("network_edited", { what: "weightings" });
+	track("run_started", { framework: "pypsa", saved_first: "yes" });
+	track("network_imported", { framework: "pypsa", outcome: "cancelled" });
+
+	// Assert
+	expect(send).toHaveBeenCalledTimes(5);
+});
+
+test("a property that is a name or text, not a token or a number, is never sent", () => {
+	// Arrange
+	const send = startUserpilot();
+
+	// Act
+	track("network_created", { framework: "Iberia 2035", source: "blank" });
+	track("results_exported", { what: "grid", table: "gen_1; name=Solar" });
+	// @ts-expect-error a closed value only
+	track("version_save_refused", { what: "Iberia", reason: "stale" });
+	// @ts-expect-error a closed value of another event
+	track("project_created", { source: "copy" });
+	// @ts-expect-error a closed value of another event
+	track("network_edited", { what: "grid" });
+	// @ts-expect-error an object is not a framework
+	track("network_created", { framework: { name: "x" }, source: "copy" });
+	track("projects_deleted", { count: Number.NaN });
+
+	// Assert
+	expect(send).not.toHaveBeenCalled();
+});
+
+test("a Userpilot that throws does not break the caller", () => {
+	// Arrange
+	const send = startUserpilot();
+	send.mockImplementation(() => {
+		throw new Error("boom");
+	});
+
+	// Act and Assert
+	expect(() => track("project_renamed")).not.toThrow();
+});
+
+test("an event is typed with its own properties only", () => {
+	// Arrange
+	startUserpilot();
+
+	// Act and Assert
+	// @ts-expect-error project_renamed takes no properties
+	track("project_renamed", { name: "x" });
+	// @ts-expect-error an event not in the list
+	track("project_opened");
+});
+
+test("in development a dropped event warns with its name and the offending key, never the value", () => {
+	// Arrange
+	vi.stubEnv("DEV", true);
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	startUserpilot();
+
+	// Act
+	track("network_created", { framework: "Iberia 2035", source: "blank" });
+
+	// Assert
+	expect(warn).toHaveBeenCalledTimes(1);
+	const message = String(warn.mock.calls[0]?.join(" "));
+	expect(message).toContain("network_created");
+	expect(message).toContain("framework");
+	expect(message).not.toContain("Iberia");
+});
+
+test("in production a dropped event is silent", () => {
+	// Arrange
+	vi.stubEnv("DEV", false);
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	startUserpilot();
+
+	// Act
+	track("network_created", { framework: "Iberia 2035", source: "blank" });
+
+	// Assert
+	expect(warn).not.toHaveBeenCalled();
+});
+
+test("an event that is sent does not warn in development", () => {
+	// Arrange
+	vi.stubEnv("DEV", true);
+	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+	startUserpilot();
+
+	// Act
+	track("network_created", { framework: "pypsa", source: "copy" });
+
+	// Assert
+	expect(warn).not.toHaveBeenCalled();
+});
