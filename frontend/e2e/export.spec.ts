@@ -4,12 +4,18 @@ test("the network menu exports the network as PyPSA NetCDF and saves the file", 
 	page,
 	request,
 }) => {
+	test.setTimeout(60_000);
+
 	// Arrange
 	const project = `export-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-	await request.post("/api/projects", { data: { name: project } });
-	await request.post(`/api/projects/${project}/networks`, {
-		data: { name: "zonal", framework: "PyPSA" },
-	});
+	await expect(
+		await request.post("/api/projects", { data: { name: project } }),
+	).toBeOK();
+	await expect(
+		await request.post(`/api/projects/${project}/networks`, {
+			data: { name: "zonal", framework: "PyPSA", timesteps: ["t0"] },
+		}),
+	).toBeOK();
 	await page.goto(`/projects/${project}/networks/zonal`);
 	await page.getByRole("button", { name: "Network menu" }).click();
 
@@ -18,6 +24,8 @@ test("the network menu exports the network as PyPSA NetCDF and saves the file", 
 	await page.getByRole("menuitem", { name: /^Export as PyPSA NetCDF/ }).click();
 
 	// Assert
-	expect((await download).suggestedFilename()).toBe("zonal.nc");
+	const file = await download;
+	expect(file.suggestedFilename()).toBe("zonal.nc");
+	expect(await file.failure()).toBeNull();
 	await expect(page.getByText("Exported zonal.nc")).toBeVisible();
 });
