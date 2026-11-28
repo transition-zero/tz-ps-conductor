@@ -124,6 +124,33 @@ test("a number where the event takes a closed value or a token is never sent", (
 	expect(send).not.toHaveBeenCalled();
 });
 
+test("an event not in the list is never sent", () => {
+	// Arrange
+	const send = startUserpilot();
+
+	// Act
+	(track as (event: string) => void)("project_opened");
+
+	// Assert
+	expect(send).not.toHaveBeenCalled();
+});
+
+test("Userpilot receives a fresh object holding only the declared values", () => {
+	// Arrange
+	const send = startUserpilot();
+	const properties = Object.assign(Object.create({ project: "iberia" }), {
+		count: 2,
+	});
+
+	// Act
+	track("projects_deleted", properties);
+
+	// Assert
+	const sent = send.mock.calls[0]?.[1];
+	expect(sent).not.toBe(properties);
+	expect(sent).toStrictEqual({ count: 2 });
+});
+
 test("a Userpilot that throws does not break the caller", () => {
 	// Arrange
 	const send = startUserpilot();

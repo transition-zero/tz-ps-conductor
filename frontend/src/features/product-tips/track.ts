@@ -27,20 +27,34 @@ function isSendable(value: unknown, kind: PropertyKind | undefined): boolean {
 	return kind === "token" ? TOKEN.test(value) : kind.includes(value);
 }
 
-function refusedKey(
-	event: UsageEventName,
-	properties: Record<string, unknown>,
-): string | undefined {
-	const kinds: Partial<Record<string, PropertyKind>> = PROPERTIES[event];
-	return Object.keys(properties).find(
-		(key) => !isSendable(properties[key], kinds[key]),
-	);
+type Payload = Record<string, string | number>;
+
+function validated(
+	event: string,
+	properties: object | undefined,
+): { payload: Payload } | { refused: string } {
+	if (!Object.hasOwn(PROPERTIES, event)) {
+		return { refused: "the event" };
+	}
+	const kinds: Partial<Record<string, PropertyKind>> =
+		PROPERTIES[event as UsageEventName];
+	const payload: Payload = {};
+	for (const [key, value] of Object.entries(properties ?? {})) {
+		if (!isSendable(value, kinds[key])) {
+			return { refused: `property ${key}` };
+		}
+		if (value !== undefined) {
+			payload[key] = value;
+		}
+	}
+	return { payload };
 }
 
 /** Sends nothing until Userpilot has started, and drops an event rather than queue
- * it. An event with a key its `PROPERTIES` entry does not declare, or a value not of
- * that key's kind, is dropped. A token key's shape check does not keep names out: the
- * caller must never pass one in it. */
+ * it. An event not in `PROPERTIES`, a key its entry does not declare, or a value not
+ * of that key's kind, drops it. Userpilot gets a fresh object of the checked values.
+ * A token key's shape check does not keep names out: the caller must never pass one
+ * in it. */
 export function track<E extends UsageEventName>(
 	event: E,
 	...[properties]: Rest<E>
@@ -50,14 +64,11 @@ export function track<E extends UsageEventName>(
 		if (!userpilot?.initialized) {
 			return;
 		}
-		const refused =
-			properties === undefined
-				? undefined
-				: refusedKey(event, properties as Record<string, unknown>);
-		if (refused !== undefined) {
+		const checked = validated(event, properties);
+		if ("refused" in checked) {
 			if (import.meta.env.DEV) {
 				console.warn(
-					`Usage event ${event} dropped: property ${refused} is not a closed value, token or number.`,
+					`Usage event ${event} dropped: ${checked.refused} is not in the list, or not a closed value, token or number.`,
 				);
 			}
 			return;
@@ -65,7 +76,7 @@ export function track<E extends UsageEventName>(
 		if (properties === undefined) {
 			userpilot.track(event);
 		} else {
-			userpilot.track(event, properties);
+			userpilot.track(event, checked.payload);
 		}
 	} catch {}
 }

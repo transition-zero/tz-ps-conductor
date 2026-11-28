@@ -10,9 +10,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { expect, test } from "vitest";
 import { networkRunsQueryOptions } from "@/features/runs/utils";
-import { act, renderWithRouter } from "@/test/render";
+import { act, renderWithQuery, renderWithRouter } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { RunEndTracking } from "./run-end-tracking";
 
 const LIMIT_ONE = { project: "gb", network: "zonal", limit: 1 };
 
@@ -157,17 +158,43 @@ test("a stale listing that shows an ended run running again does not send run_en
 	expect(runEnds(track)).toEqual([["run_ended", { outcome: "succeeded" }]]);
 });
 
-test("a run first seen finished sends nothing", async () => {
+test("a run first seen finished sends nothing, even after a stale listing shows it running", async () => {
 	// Arrange
 	const track = startUserpilot();
 	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
-	answerRunsWith({ run: run("succeeded") });
+	const listed = { run: run("running") };
+	server.use(
+		getGetRunMockHandler(() => run("succeeded")),
+		getListRunsMockHandler(() => page(listed.run)),
+	);
 
 	// Act
 	await act(() => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+	await act(() => queryClient.fetchQuery(getListRunsQueryOptions(LIMIT_ONE)));
+	listed.run = run("succeeded");
+	await act(() =>
+		queryClient.refetchQueries(getListRunsQueryOptions(LIMIT_ONE)),
+	);
 
 	// Assert
 	expect(runEnds(track)).toEqual([]);
+});
+
+test("a run cached running before the subscriber mounts sends run_ended when it ends", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const current = { run: run("running") };
+	answerRunsWith(current);
+	const { queryClient, rerender } = renderWithQuery(<div />);
+	await act(() => queryClient.fetchQuery(getGetRunQueryOptions("r-1")));
+	rerender(<RunEndTracking />);
+
+	// Act
+	current.run = run("succeeded");
+	await act(() => queryClient.refetchQueries(getGetRunQueryOptions("r-1")));
+
+	// Assert
+	expect(runEnds(track)).toEqual([["run_ended", { outcome: "succeeded" }]]);
 });
 
 test("a status change in a query that is not a run's sends nothing", async () => {

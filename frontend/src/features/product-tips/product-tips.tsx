@@ -27,8 +27,15 @@ export function ProductTips() {
 	const page = useMatches({
 		select: (matches) => matches.at(-1)?.fullPath.replace(/(.)\/$/, "$1"),
 	});
-	// Differs between two pages of one pattern, so each move is a page view.
-	const visit = useMatches({ select: (matches) => matches.at(-1)?.id });
+	// Each committed move, even within one pattern, is a page view. Read from the match,
+	// not `resolvedLocation`, which changes a render apart from `page` and would report
+	// the old pattern again.
+	const visit = useMatches({
+		select: (matches) => {
+			const last = matches.at(-1);
+			return last && `${last.pathname}?${JSON.stringify(last.search)}`;
+		},
+	});
 	const router = useRouter();
 	// The location the router is going to, not the page it last drew, which can lag it.
 	const named = useRouterState({

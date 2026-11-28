@@ -56,10 +56,8 @@ export interface UsageEvents {
 
 export type UsageEventName = keyof UsageEvents;
 
-/** A finite number, a lower-case token, or a value from the list. */
 export type PropertyKind = "number" | "token" | readonly string[];
 
-/** Every key each event may send, and what its value must be. */
 export const PROPERTIES: {
 	readonly [E in UsageEventName]: UsageEvents[E] extends undefined
 		? Readonly<Record<string, never>>

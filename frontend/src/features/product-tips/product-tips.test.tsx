@@ -157,6 +157,27 @@ test("tells Userpilot of each move, even between two pages of one pattern", asyn
 	);
 });
 
+test("tells Userpilot of a move that changes only the search text", async () => {
+	// Arrange
+	inDesktopApp("NX-test");
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const userpilot = await startSdk();
+	await act(() => router.navigate(IBERIA));
+	await waitFor(() => expect(userpilot.reload).toHaveBeenCalledTimes(2));
+
+	// Act
+	await act(() => router.navigate({ ...IBERIA, search: { search: "solar" } }));
+
+	// Assert
+	await waitFor(() =>
+		expect(userpilot.reload.mock.calls).toEqual([
+			[{ url: "/" }],
+			[{ url: "/projects/$project" }],
+			[{ url: "/projects/$project" }],
+		]),
+	);
+});
+
 test("a move to a page with neither a name nor search text goes ahead while Userpilot is starting", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -173,35 +194,40 @@ test("a move to a page with neither a name nor search text goes ahead while User
 	expect(desktop.stop).not.toHaveBeenCalled();
 });
 
-test("going back to a page with a name while Userpilot is starting blocks it for the session before the move goes ahead", async () => {
-	// Arrange
-	vi.useFakeTimers({ shouldAdvanceTime: true });
-	const desktop = inDesktopApp("NX-test");
-	let stopped = () => {};
-	desktop.stop.mockReturnValueOnce(
-		new Promise((resolve) => {
-			stopped = resolve;
-		}),
-	);
-	const { router } = await renderWithRouter({
-		initialLocation: "/projects/Iberia%202035",
-		browser: true,
-	});
-	await act(() => router.navigate({ to: "/" }));
-	await loadSdk();
-	act(() => window.history.back());
-	await act(() => vi.advanceTimersByTimeAsync(1_000));
-	expect(desktop.stop).toHaveBeenCalledOnce();
-	expect(router.state.location.pathname).toBe("/");
+test.each([
+	["a name", "/projects/Iberia%202035", "/projects/Iberia 2035", ""],
+	["search text", "/projects?search=Iberia", "/projects", "?search=Iberia"],
+])(
+	"going back to a page with %s while Userpilot is starting blocks it for the session before the move goes ahead",
+	async (_, initialLocation, pathname, searchStr) => {
+		// Arrange
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		const desktop = inDesktopApp("NX-test");
+		let stopped = () => {};
+		desktop.stop.mockReturnValueOnce(
+			new Promise((resolve) => {
+				stopped = resolve;
+			}),
+		);
+		const { router } = await renderWithRouter({
+			initialLocation,
+			browser: true,
+		});
+		await act(() => router.navigate({ to: "/" }));
+		await loadSdk();
+		act(() => window.history.back());
+		await act(() => vi.advanceTimersByTimeAsync(1_000));
+		expect(desktop.stop).toHaveBeenCalledOnce();
+		expect(router.state.location.href).toBe("/");
 
-	// Act
-	stopped();
+		// Act
+		stopped();
 
-	// Assert
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe("/projects/Iberia 2035"),
-	);
-});
+		// Assert
+		await waitFor(() => expect(router.state.location.pathname).toBe(pathname));
+		expect(router.state.location.searchStr).toBe(searchStr);
+	},
+);
 
 test("a Userpilot that does not start is blocked for the session before the move goes ahead", async () => {
 	// Arrange

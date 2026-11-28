@@ -74,7 +74,7 @@ Every value is a number, a lower-case token or a value from a closed list. No na
 
 - **`frontend/src/features/product-tips/`** (new):
   - `userpilot.ts`, the loader, ported;
-  - `product-tips.tsx`, with the start rule from Decision 2;
+  - `product-tips.tsx`, with the start rule from Decision 2. Back, Forward or Go to a page with a name or search text while Userpilot is starting turns Userpilot off for the session first, because the window already shows that address; the move then goes ahead;
   - `events.ts`, the Decision 1 list and its closed values;
   - `track.ts`, ported: it sends nothing before start, and drops an event with a property outside its closed list or token shape;
   - the run-end subscriber from Decision 4;
@@ -99,6 +99,7 @@ Each event test:
 | --- | --- |
 | With a token on `/`, the SDK loads anonymously with autocapture off, and each move reports the route pattern, never the path | `ProductTips` rendered in the router: script added, `reload` called with `/projects/$project` |
 | No start on a route with path params or search text; a move to one waits for the start; if the start fails, the move is held until `stop()` succeeds | `ProductTips` with a fake bridge, at `/projects?search=x` and `/projects/a` |
+| Back to a page with a name or search text while Userpilot is starting calls `stop()` before the move goes ahead | `ProductTips` on the browser history, going back to `/projects/Iberia%202035` and `/projects?search=Iberia` |
 | An event with a property outside its closed list or token shape is dropped | `track` called with a bad value: spy not called |
 | Each event in Decision 1 fires once, with its properties, at its action | One test per event, at the screen that owns it |
 | An empty draft save sends no `version_saved`; a save that makes a version sends one, with its counts | Save-version dialog tests: an empty draft, and a mixed draft |
