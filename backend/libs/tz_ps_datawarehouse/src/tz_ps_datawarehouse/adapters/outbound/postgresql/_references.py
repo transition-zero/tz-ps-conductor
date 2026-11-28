@@ -449,6 +449,14 @@ def _build_referrer_condition(in_values: Any, held: Any) -> Any:
 def _list_wanted_indexes(
     rules: Sequence[ComponentReferenceRule], strength: ReferenceStrength | None
 ) -> list[int]:
+    """Which rules the fixed-target statement answers.
+
+    A rule naming a `type_from_field` is left out whether or not it also names
+    `component_types`: the field it names holds the one target type, so the chosen-type
+    statement answers it, and this one would answer the dead types beside it.
+    """
     return [
-        index for index, rule in enumerate(rules) if strength is None or rule.strength is strength
+        index
+        for index, rule in enumerate(rules)
+        if rule.type_from_field is None and (strength is None or rule.strength is strength)
     ]

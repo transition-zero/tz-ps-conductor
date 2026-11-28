@@ -59,6 +59,14 @@ _NAMES_THE_CHOSEN_TYPE = FieldReference(
     type_from_field="component",
     strength=ReferenceStrength.ADVISORY,
 )
+# `component_types` is dead beside `type_from_field`, which `FieldReference` documents and
+# does not refuse: the type the other field holds is the one target.
+_NAMES_THE_CHOSEN_TYPE_AND_A_CARRIER = FieldReference(
+    kind=ReferenceKind.COMPONENT,
+    component_types=("Carrier",),
+    type_from_field="component",
+    strength=ReferenceStrength.REQUIRED,
+)
 
 
 def _field(name: str, references: FieldReference | None = None) -> ParameterType:
@@ -147,6 +155,20 @@ DECLARED = (
             ),
         ),
     ),
+    _type(
+        "Dual",
+        _field("component"),
+        _field("at", _NAMES_THE_CHOSEN_TYPE_AND_A_CARRIER),
+        families=(
+            PortFamily(
+                name="port",
+                base="port1",
+                input=True,
+                pattern=r"^port\d+(?![\s\S])",
+                references=_NAMES_THE_CHOSEN_TYPE_AND_A_CARRIER,
+            ),
+        ),
+    ),
     # A pattern wide enough to match the identity a stored body carries. A component's
     # metadata holds no identity, so neither may a backend read one as a reference.
     _type(
@@ -212,6 +234,13 @@ HELD_COMPONENTS = (
     _component("Rig", "rig", component="Bus", port2="void"),
     # `name` and `component_type` match this type's family pattern in a stored body.
     _component("Broad", "wide", feed="void"),
+    # Both fields of this type name the type its `component` field holds, and the Bus of
+    # that name exists, so neither is unresolved. A reader that took `component_types`
+    # instead would report both against `Carrier`.
+    _component("Dual", "dual", component="Bus", at="north", port2="north"),
+    # The same, naming nothing: each attribute is unresolved once, against the chosen type
+    # alone, and a reader reading both fields would answer each twice.
+    _component("Dual", "lost", component="Bus", at="void", port2="void"),
 )
 
 
@@ -240,6 +269,8 @@ def test_the_warehouse_answers_what_the_model_layer_answers(
     assert stored == list_unresolved_references(HELD_COMPONENTS, DECLARED, STANDARD_TYPES)
     assert [each.location for each in stored] == [
         "Broad.wide.feed",
+        "Dual.lost.at",
+        "Dual.lost.port2",
         "Generator.gas.carrier",
         "Generator.orphan.bus",
         "Line.invented.type",
@@ -292,6 +323,20 @@ def test_an_attribute_a_family_grows_names_the_type_another_field_chose(
     assert [(each.location, each.target_types) for each in grown] == [("Rig.rig.port2", ("Bus",))]
 
 
+def test_a_reference_naming_a_field_and_a_type_answers_the_chosen_type_alone(
+    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+) -> None:
+    """Both of `Dual`'s references name a `type_from_field` and a `Carrier` beside it. The
+    field holds the one target type, so the Carrier is dead: a reader that answered it too
+    would report a reference that resolves, and would report an unresolved one twice."""
+    # Act
+    stored = warehouse.list_unresolved_references(KEY, rules)
+
+    # Assert
+    held = [(each.location, each.target_types) for each in stored if each.component_type == "Dual"]
+    assert held == [("Dual.lost.at", ("Bus",)), ("Dual.lost.port2", ("Bus",))]
+
+
 def test_the_identity_a_stored_body_carries_is_not_read_as_a_reference(
     warehouse: NetworkWarehouse, rules: ComponentReferenceRules
 ) -> None:
@@ -314,6 +359,8 @@ def test_only_the_required_references_are_answered_for_a_strength(
     # Assert
     assert [each.location for each in stored] == [
         "Broad.wide.feed",
+        "Dual.lost.at",
+        "Dual.lost.port2",
         "Generator.orphan.bus",
         "Line.invented.type",
         "Link.join.bus2",
