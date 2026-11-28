@@ -129,10 +129,13 @@ test("a running import shows in the top bar, and the popover names its step", as
 	expect(tray.getByText("into vn")).toBeVisible();
 });
 
-test("Cancel cancels the import and drops it from the tray", async () => {
+test("Cancel cancels the import, drops it from the tray and sends network_imported as cancelled once", async () => {
 	// Arrange
+	const track = startUserpilot();
 	server.use(
-		getCancelImportMockHandler(() => anImport({ status: "cancelled" })),
+		getCancelImportMockHandler(() =>
+			anImport({ status: "cancelled", framework: "calliope" }),
+		),
 	);
 	await showTray(anImport());
 	const tray = await openTray("Activity: 1 running");
@@ -144,6 +147,11 @@ test("Cancel cancels the import and drops it from the tray", async () => {
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Activity" })).toBeVisible(),
 	);
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "calliope",
+		outcome: "cancelled",
+	});
 });
 
 test("a cancel refused as import-finished shows the import as it ended", async () => {

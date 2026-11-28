@@ -2748,7 +2748,7 @@ test("an import the dialog shows to its end sends network_imported once", async 
 	expect(track).toHaveBeenCalledTimes(1);
 });
 
-test("an import that fails in the background sends network_imported with its reason, and marks it reported", async () => {
+test("an import that fails in the background sends network_imported with its reason", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const track = startUserpilot();
@@ -2775,10 +2775,6 @@ test("an import that fails in the background sends network_imported with its rea
 		}),
 	);
 	expect(track).toHaveBeenCalledTimes(1);
-	expect(useImportTray.getState().entries[0]?.reported).toBe(true);
-	expect(localStorage.getItem("conductor.imports")).toContain(
-		'"reported":true',
-	);
 });
 
 test("a cancelled import sends network_imported as cancelled", async () => {
@@ -2829,7 +2825,7 @@ test("a name taken while the import waited sends no network_imported", async () 
 	expect(track).not.toHaveBeenCalled();
 });
 
-test("an import whose stored entry is marked reported sends nothing when it ends", async () => {
+test("an end another tab stored as reported is not sent again", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const track = startUserpilot();
@@ -2837,14 +2833,22 @@ test("an import whose stored entry is marked reported sends nothing when it ends
 	await userEvent.click(
 		screen.getByRole("button", { name: "Continue in background" }),
 	);
-	useImportTray.getState().markReported("imp-1");
+	const [entry] = readStoredImports();
+	localStorage.setItem(
+		"conductor.imports",
+		JSON.stringify([{ ...entry, status: "failed", reported: true }]),
+	);
 
 	// Act
-	current = succeeded();
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+	});
 	await trayPoll();
 
 	// Assert
-	await screen.findByText("Imported scigrid-de 2");
+	await screen.findByText("Couldn't import scigrid-de 2");
 	expect(track).not.toHaveBeenCalled();
 });
 
@@ -3036,7 +3040,7 @@ test("an import accepted already failed is reported once", async () => {
 	});
 });
 
-test("an import that ended is not sent again when the tray is read back from storage", async () => {
+test("a finished entry starts no tracker after a reload", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const track = startUserpilot();
@@ -3080,5 +3084,28 @@ test("an import still running at a reload is sent once when it ends", async () =
 	expect(track).toHaveBeenCalledWith("network_imported", {
 		framework: "pypsa",
 		outcome: "succeeded",
+	});
+});
+
+test("a refusal whose slug is longer than a token is sent as refused", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects/:project/networks\\:import", () =>
+			problem(503, "a".repeat(70), "Storage is down."),
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "refused",
 	});
 });

@@ -746,7 +746,7 @@ test("copying a network sends network_created as a copy, with the source's frame
 			return getGetNetworkResponseMock({
 				project: data.project,
 				name: data.name,
-				framework: "PyPSA",
+				framework: "Calliope",
 			});
 		}),
 	);
@@ -760,7 +760,7 @@ test("copying a network sends network_created as a copy, with the source's frame
 	// Assert
 	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
 	expect(track).toHaveBeenCalledWith("network_created", {
-		framework: "pypsa",
+		framework: "calliope",
 		source: "copy",
 	});
 });

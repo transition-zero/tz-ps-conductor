@@ -173,7 +173,14 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 				if (row === undefined || get().stopping) break;
 				patch(row.file, { status: "uploading" });
 				try {
-					const accepted = await upload(job, row, row.name ?? stemOf(row.file));
+					const accepted = await upload(
+						job,
+						row,
+						row.name ?? stemOf(row.file),
+					).catch((error: unknown) => {
+						trackRefusedUpload(job.framework, error);
+						throw error;
+					});
 					job.queryClient.setQueryData(
 						getGetImportQueryKey(accepted.id),
 						accepted,
@@ -187,7 +194,6 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 					sentNames.push(accepted.name);
 					patch(row.file, { status: "sent", name: accepted.name });
 				} catch (error) {
-					trackRefusedUpload(job.framework, error);
 					patch(row.file, { status: "refused", reason: refusalOf(error) });
 				}
 			}

@@ -29,7 +29,7 @@ export type TrayEntry = Pick<
 	problem: LocatedMessage | null;
 	seenAt: string;
 	failedPolls: number;
-	// Stored with the entry, so a reload does not send the import's end again.
+	// Stored with the entry, so another tab's tracker does not send the import's end again.
 	reported?: boolean;
 };
 

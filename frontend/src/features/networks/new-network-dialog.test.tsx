@@ -1209,11 +1209,12 @@ test("creating a blank network sends network_created with its framework", async 
 	// Arrange
 	const track = startUserpilot();
 	server.use(
+		frameworks("calliope"),
 		getCreateNetworkMockHandler(async ({ params, request }) =>
 			getGetNetworkResponseMock({
 				project: String(params.project),
 				name: (await request.json()).name,
-				framework: "PyPSA",
+				framework: "Calliope",
 			}),
 		),
 	);
@@ -1225,7 +1226,7 @@ test("creating a blank network sends network_created with its framework", async 
 	// Assert
 	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
 	expect(track).toHaveBeenCalledWith("network_created", {
-		framework: "pypsa",
+		framework: "calliope",
 		source: "blank",
 	});
 });
