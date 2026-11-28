@@ -52,6 +52,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -1706,4 +1707,55 @@ test("a moved draft keeps its life under the new name, so a rename begun on it i
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
 	).toMatchObject({ life: "their-life" });
+});
+
+test("Delete sends networks_deleted with a count of one", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(getDeleteNetworkMockHandler(() => {}));
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await confirmDelete();
+
+	// Assert
+	await screen.findByText("Deleted zonal");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("networks_deleted", { count: 1 });
+});
+
+test("a delete that finds the network already gone says so and sends no networks_deleted", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.delete(`*${NETWORK}`, () =>
+			problem(404, "/problems/network-not-found", "No such network."),
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await confirmDelete();
+
+	// Assert
+	await screen.findByText("Deleted zonal");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("a refused Delete sends no networks_deleted", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.delete(`*${NETWORK}`, () =>
+			problem(503, "/problems/storage-unavailable", "No storage."),
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await confirmDelete();
+
+	// Assert
+	await screen.findByText("Could not delete zonal");
+	expect(track).not.toHaveBeenCalled();
 });

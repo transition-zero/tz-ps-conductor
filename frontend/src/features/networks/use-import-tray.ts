@@ -7,6 +7,7 @@ import {
 	type ImportedCounts,
 	isFinished,
 } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 
 const STORAGE_KEY = "conductor.imports";
 
@@ -28,6 +29,8 @@ export type TrayEntry = Pick<
 	problem: LocatedMessage | null;
 	seenAt: string;
 	failedPolls: number;
+	// Stored with the entry, so another tab's tracker does not send the import's end again.
+	reported?: boolean;
 };
 
 const entryOf = (imported: NetworkImport): TrayEntry => ({
@@ -94,11 +97,38 @@ function writeStoredImports(entries: TrayEntry[]) {
 }
 
 // The file stays in memory only, so Import as works until a reload.
-type Upload = { file: File; format: string };
+type Upload = { file: File; format: string; framework: string };
 const uploads = new Map<string, Upload>();
 export const rememberUpload = (id: string, upload: Upload) =>
 	uploads.set(id, upload);
 export const uploadOf = (id: string) => uploads.get(id);
+
+// True when this call took an unreported entry; only that call sends its end.
+function claimEnd(id: string) {
+	const entries = latest(useImportTray.getState().entries);
+	if (!entries.some((entry) => entry.id === id && !entry.reported))
+		return false;
+	useImportTray.setState({
+		entries: entries.map((entry) =>
+			entry.id === id ? { ...entry, reported: true } : entry,
+		),
+	});
+	return true;
+}
+
+/** Sends how an import ended, once per tray entry. A taken name sends nothing: the user
+ * is offered another. */
+export function reportImportEnd(imported: NetworkImport) {
+	const { status, failure_reason: reason } = imported;
+	if (status === "queued" || status === "running") return;
+	if (reason === "network-exists") return;
+	if (!claimEnd(imported.id)) return;
+	track("network_imported", {
+		framework: imported.framework.toLowerCase(),
+		outcome: status,
+		reason: reason ?? undefined,
+	});
+}
 
 type ImportTray = {
 	entries: TrayEntry[];
@@ -134,13 +164,17 @@ export const useImportTray = create<ImportTray>((set) => ({
 		})),
 	setOpen: (open) => set({ open }),
 	watch: (watching) => set({ watching }),
-	track: (imported) =>
+	track: (imported) => {
 		set(({ entries }) => ({
 			entries: [
 				entryOf(imported),
 				...latest(entries).filter((entry) => entry.id !== imported.id),
 			],
-		})),
+		}));
+		// A tracker polls only an import still running, so one accepted finished is
+		// reported here.
+		if (isFinished(imported.status)) reportImportEnd(imported);
+	},
 	update: (imported) =>
 		set(({ entries }) => ({
 			entries: latest(entries).map((entry) =>
@@ -148,7 +182,7 @@ export const useImportTray = create<ImportTray>((set) => ({
 				// A late poll does not take back an end another tab stored.
 				(isFinished(entry.status) && !isFinished(imported.status))
 					? entry
-					: entryOf(imported),
+					: { ...entryOf(imported), reported: entry.reported },
 			),
 		})),
 	pollFailed: (id) =>

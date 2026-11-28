@@ -1,5 +1,5 @@
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { editField } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
@@ -34,6 +34,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -1678,4 +1679,54 @@ test("a Discard finishing after the page moved on does not close another network
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "other")),
 	).toBeDefined();
+});
+
+test("a confirmed Discard sends draft_discarded once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await expectChip(/^V3$/);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(track.mock.calls).toEqual([["draft_discarded"]]);
+});
+
+test("a Discard the browser refuses sends nothing", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+	const stop = abortIndexedDbCommits();
+	onTestFinished(stop);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await within(dialog).findByRole("alert");
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(track).not.toHaveBeenCalled();
 });

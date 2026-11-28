@@ -9,6 +9,7 @@ import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
@@ -68,6 +69,7 @@ export function NetworkMenu({
 				problemOf(error)?.detail ?? t`Could not delete the network. Try again.`
 			);
 		}
+		track("networks_deleted", { count: 1 });
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
 		void refresh();
 	};

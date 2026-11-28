@@ -39,6 +39,7 @@ import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { invalidCells } from "@/features/drafts/utils";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
+import { track } from "@/features/product-tips/track";
 import { shortId } from "@/features/runs/utils";
 import { cellText, reverts as revertsStep } from "@/features/series/cell-edits";
 import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
@@ -62,6 +63,7 @@ import {
 	type SeriesWrites,
 	useSeriesWrites,
 } from "@/features/series/use-series-writes";
+import { seriesTable } from "@/features/series/utils";
 import { seriesPageLink } from "@/features/shell/tab-links";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import {
@@ -408,6 +410,7 @@ export function SeriesPanel({
 						statistics={statistics}
 						chartSeries={chartSeries}
 						fileName={`${component}-${field.name}`}
+						table={seriesTable(description.component_type, field.name)}
 						readOnly={readOnly}
 						earlier={earlier}
 						onLoad={openLoad}
@@ -528,6 +531,7 @@ function SeriesPanelBody({
 	statistics,
 	chartSeries,
 	fileName,
+	table,
 	readOnly,
 	earlier,
 	onLoad,
@@ -552,6 +556,7 @@ function SeriesPanelBody({
 	statistics: SeriesStatistics;
 	chartSeries: Parameters<typeof SeriesChart>[0]["series"];
 	fileName: string;
+	table: string;
 	readOnly: boolean;
 	earlier: boolean;
 	onLoad: () => void;
@@ -692,9 +697,11 @@ function SeriesPanelBody({
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end">
 							<DropdownMenuItem
-								onClick={() =>
-									grid.current?.exportCsv({ fileName, allColumns: true })
-								}
+								onClick={() => {
+									if (grid.current === null) return;
+									grid.current.exportCsv({ fileName, allColumns: true });
+									track("results_exported", { what: "series", table });
+								}}
 							>
 								{t`CSV`}
 							</DropdownMenuItem>

@@ -29,7 +29,10 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useImportQueue } from "@/features/networks/use-import-queue";
-import { useImportTray } from "@/features/networks/use-import-tray";
+import {
+	readStoredImports,
+	useImportTray,
+} from "@/features/networks/use-import-tray";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
 	keptWarnings,
@@ -52,6 +55,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
 
@@ -2720,4 +2724,512 @@ test("a retry that lets a stopped list go names the files it never sent", async 
 	// Assert
 	expect(await screen.findByText("1 file was not sent.")).toBeVisible();
 	expect(screen.getByText("b.nc")).toBeVisible();
+});
+
+test("an import the dialog shows to its end sends network_imported once", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+
+	// Act
+	current = succeeded();
+	await poll();
+	await trayPoll();
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("network_imported", {
+			framework: "pypsa",
+			outcome: "succeeded",
+		}),
+	);
+	await trayPoll();
+	expect(track).toHaveBeenCalledTimes(1);
+});
+
+test("an import that fails in the background sends network_imported with its reason", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	current = anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+	});
+	await trayPoll();
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("network_imported", {
+			framework: "pypsa",
+			outcome: "failed",
+			reason: "network-file-unreadable",
+		}),
+	);
+	expect(track).toHaveBeenCalledTimes(1);
+});
+
+test("a cancelled import sends network_imported as cancelled", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	server.use(
+		getCancelImportMockHandler(() => {
+			current = anImport({
+				status: "cancelled",
+				finished_at: new Date().toISOString(),
+			});
+			return current;
+		}),
+	);
+	current = anImport({ status: "running", phase: "reading" });
+	await startImport();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Cancel import" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("network_imported", {
+			framework: "pypsa",
+			outcome: "cancelled",
+		}),
+	);
+	expect(track).toHaveBeenCalledTimes(1);
+});
+
+test("a name taken while the import waited sends no network_imported", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+
+	// Act
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-exists",
+	});
+	await poll();
+
+	// Assert
+	await screen.findByRole("textbox", { name: "Name" });
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("an end another tab stored as reported is not sent again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	const [entry] = readStoredImports();
+	localStorage.setItem(
+		"conductor.imports",
+		JSON.stringify([
+			{
+				...entry,
+				status: "failed",
+				finished_at: new Date().toISOString(),
+				reported: true,
+			},
+		]),
+	);
+	expect(readStoredImports()).toHaveLength(1);
+
+	// Act
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+	});
+	await trayPoll();
+
+	// Assert
+	await screen.findByText("Couldn't import scigrid-de 2");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("a file the server refuses in a queue sends network_imported as failed with the problem's slug", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects/:project/networks\\:import", ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			if (name === "a")
+				return problem(503, "storage-unavailable", "Storage is down.");
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc")]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "storage-unavailable",
+	});
+});
+
+const upload503 = () =>
+	http.post("*/projects/:project/networks\\:import", () =>
+		problem(503, "storage-unavailable", "Storage is down."),
+	);
+
+test("a refusal whose problem type is not a string is sent as refused, and the queue carries on", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects/:project/networks\\:import", ({ request }) => {
+			const name = new URL(request.url).searchParams.get("name") ?? "";
+			if (name === "a")
+				return HttpResponse.json(
+					{ type: 42, status: 503, detail: "Storage is down." },
+					{
+						status: 503,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			return HttpResponse.json(anImport({ id: `imp-${name}`, name }), {
+				status: 202,
+			});
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc")]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "refused",
+	});
+	expect(useImportTray.getState().entries.map((e) => e.name)).toEqual(["b"]);
+});
+
+test("a refusal whose problem type is not under /problems/ is sent as refused", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects/:project/networks\\:import", () =>
+			HttpResponse.json(
+				{ type: "/errors/storage-unavailable", status: 503 },
+				{
+					status: 503,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc")]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track.mock.calls.map(([, p]) => p.reason)).toEqual([
+		"refused",
+		"refused",
+	]);
+});
+
+test("a queued file refused twice as a taken name sends no network_imported", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects/:project/networks\\:import", () =>
+			problem(409, "network-exists", "That name is taken."),
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(dialog, [ncFile("a.nc"), ncFile("b.nc")]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 networks" }),
+	);
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("an upload the single-file form is refused sends network_imported as failed with the problem's slug", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(upload503());
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "storage-unavailable",
+	});
+});
+
+test("a 409 the single-file form shows as a taken name sends no network_imported", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects/:project/networks\\:import", () =>
+			problem(409, "network-exists", "That name is taken."),
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toBeInvalid(),
+	);
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("a 409 with another problem sends network_imported as failed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects/:project/networks\\:import", () =>
+			problem(409, "name-conflict", "That name is taken."),
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "name-conflict",
+	});
+});
+
+test("an import accepted already failed is reported once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "dispatch-error",
+	});
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "dispatch-error",
+	});
+});
+
+test("a finished entry starts no tracker after a reload", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	current = succeeded();
+	await trayPoll();
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	cleanup();
+
+	// Act
+	useImportTray.setState({ entries: readStoredImports() });
+	await renderWithRouter({ initialLocation: "/" });
+	await trayPoll();
+
+	// Assert
+	expect(track).toHaveBeenCalledTimes(1);
+});
+
+test("an import still running at a reload is sent once when it ends", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	cleanup();
+	useImportTray.setState({ entries: readStoredImports() });
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	current = succeeded();
+	await trayPoll();
+	await trayPoll();
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalled());
+	await trayPoll();
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "succeeded",
+	});
+});
+
+test("an import forgotten before its end arrives sends nothing", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	server.use(
+		http.get("*/imports/:id", () =>
+			problem(404, "import-not-found", "No such import."),
+		),
+	);
+	await trayPoll();
+	await waitFor(() => expect(useImportTray.getState().entries).toEqual([]));
+
+	// Act
+	server.use(http.get("*/imports/:id", () => HttpResponse.json(succeeded())));
+	await trayPoll();
+	await trayPoll();
+
+	// Assert
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("a refusal whose slug is longer than a token is sent as refused", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects/:project/networks\\:import", () =>
+			problem(503, "a".repeat(70), "Storage is down."),
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "failed",
+		reason: "refused",
+	});
+});
+
+test("several imports that end each send their own network_imported, and none when they are accepted", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const track = startUserpilot();
+	let ended = false;
+	acceptUploads();
+	server.use(
+		http.get("*/imports/:id", ({ params }) => {
+			const id = String(params.id);
+			const name = id.replace("imp-", "");
+			if (!ended) return HttpResponse.json(anImport({ id, name }));
+			const finished = new Date().toISOString();
+			if (name === "b")
+				return HttpResponse.json(
+					anImport({
+						id,
+						name,
+						status: "failed",
+						finished_at: finished,
+						failure_reason: "network-file-unreadable",
+					}),
+				);
+			if (name === "c")
+				return HttpResponse.json(
+					anImport({ id, name, status: "cancelled", finished_at: finished }),
+				);
+			return HttpResponse.json(succeeded(undefined, { id, name }));
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFiles(
+		dialog,
+		["a.nc", "b.nc", "c.nc"].map(
+			(name) => new NodeFile(["netcdf"], name) as File,
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 networks" }),
+	);
+	await waitFor(() => expect(useImportTray.getState().entries).toHaveLength(3));
+	expect(track).not.toHaveBeenCalled();
+
+	// Act
+	ended = true;
+	await trayPoll();
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(3));
+	await trayPoll();
+	expect(track.mock.calls).toHaveLength(3);
+	expect(track.mock.calls).toEqual(
+		expect.arrayContaining([
+			["network_imported", { framework: "pypsa", outcome: "succeeded" }],
+			[
+				"network_imported",
+				{
+					framework: "pypsa",
+					outcome: "failed",
+					reason: "network-file-unreadable",
+				},
+			],
+			["network_imported", { framework: "pypsa", outcome: "cancelled" }],
+		]),
+	);
 });

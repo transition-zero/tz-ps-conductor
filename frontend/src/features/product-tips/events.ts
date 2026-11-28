@@ -14,7 +14,13 @@ const NETWORK_SOURCES = ["blank", "copy"] as const;
 const IMPORT_OUTCOMES = ["succeeded", "failed", "cancelled"] as const;
 const NETWORK_EDITS = ["time_axis", "time_axis_slice", "weightings"] as const;
 const SAVE_KINDS = ["components", "series", "constraints"] as const;
-const EXPORTS = ["grid", "grid_selection", "constraints", "series"] as const;
+const EXPORTS = [
+	"grid",
+	"grid_selection",
+	"constraints",
+	"constraint_results",
+	"series",
+] as const;
 const YES_NO = ["yes", "no"] as const;
 
 type OneOf<T extends readonly string[]> = T[number];
