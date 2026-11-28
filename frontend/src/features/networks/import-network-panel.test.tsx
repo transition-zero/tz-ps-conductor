@@ -2836,8 +2836,16 @@ test("an end another tab stored as reported is not sent again", async () => {
 	const [entry] = readStoredImports();
 	localStorage.setItem(
 		"conductor.imports",
-		JSON.stringify([{ ...entry, status: "failed", reported: true }]),
+		JSON.stringify([
+			{
+				...entry,
+				status: "failed",
+				finished_at: new Date().toISOString(),
+				reported: true,
+			},
+		]),
 	);
+	expect(readStoredImports()).toHaveLength(1);
 
 	// Act
 	current = anImport({
