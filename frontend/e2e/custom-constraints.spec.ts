@@ -60,9 +60,7 @@ test("a custom constraint added in the draft, saved and solved, reads its bindin
 	await page.goto(`${network}/components/custom_constraints`);
 	const main = page.getByRole("main");
 	await main
-		.getByText("No custom constraints", { exact: true })
-		.locator("..")
-		.getByRole("button", { name: "Add constraint" })
+		.getByRole("button", { name: "Add a constraint", exact: true })
 		.click();
 	const panel = page.getByRole("region", { name: "New custom constraint" });
 	await panel.getByLabel("Name").fill("wind_cap");
