@@ -23,6 +23,7 @@ import {
 	draftKey,
 	draftsSettled,
 	loadDraft,
+	updateDraft,
 } from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { HOVER_OPACITY } from "@/features/map/constants";
@@ -191,8 +192,22 @@ async function settle() {
 	act(() => fireMapEvent("onIdle", {}));
 }
 
+// The panel is named for its component in view mode, and "Edit <name>" in the form.
 const inspector = (name: string) =>
-	screen.findByRole("complementary", { name });
+	screen.findByRole("complementary", {
+		name: new RegExp(
+			`^(Edit )?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+		),
+	});
+
+// The read-only view shows first, while the rows and series load.
+const editor = (name: string) =>
+	screen.findByRole("complementary", { name: `Edit ${name}` });
+
+const openEarlier = () => {
+	serveMap({ ...SMALL, version_id: "v1" });
+	return openMap(`${NETWORK}/versions/v1/map`);
+};
 
 test("clicking a bus opens its inspector: the type, its attributes grouped, each with its PyPSA name", async () => {
 	// Arrange
@@ -204,17 +219,14 @@ test("clicking a bus opens its inspector: the type, its attributes grouped, each
 	// Assert
 	const panel = within(await inspector("North"));
 	const voltage = await panel.findByRole("textbox", {
-		name: /Nominal voltage/,
+		name: /^v_nom$/,
 	});
 	expect(voltage).toHaveValue("380");
 	expect(panel.getByText("Bus")).toBeVisible();
-	expect(panel.getByRole("button", { name: /^Basics/ })).toHaveAttribute(
-		"aria-expanded",
-		"true",
-	);
+	expect(panel.getByRole("button", { name: /^Basics/ })).toBeVisible();
 	expect(panel.getByText("v_nom")).toBeVisible();
 	expect(panel.getByText("kV")).toBeVisible();
-	expect(panel.getByRole("textbox", { name: /Carrier/ })).toHaveAttribute(
+	expect(panel.getByRole("textbox", { name: /^carrier$/ })).toHaveAttribute(
 		"placeholder",
 		"default AC",
 	);
@@ -276,9 +288,9 @@ test("a field held as a time series shows a Time series badge in place of its st
 	// Assert
 	const panel = within(await inspector("North"));
 	expect(
-		(await panel.findByText("Nominal voltage")).closest("div")?.parentElement,
+		(await panel.findByText("v_nom")).closest("div")?.parentElement,
 	).toHaveTextContent("Time series");
-	expect(panel.queryByRole("textbox", { name: /Nominal voltage/ })).toBeNull();
+	expect(panel.queryByRole("textbox", { name: /^v_nom$/ })).toBeNull();
 	expect(panel.queryByDisplayValue("380")).toBeNull();
 });
 
@@ -304,7 +316,7 @@ test("a series removal in a draft resting on another version does not hide the s
 	// Assert
 	const panel = within(await inspector("North"));
 	expect(
-		(await panel.findByText("Nominal voltage")).closest("div")?.parentElement,
+		(await panel.findByText("v_nom")).closest("div")?.parentElement,
 	).toHaveTextContent("Time series");
 });
 
@@ -324,7 +336,7 @@ test("a field only the draft holds as a series shows a Time series badge in plac
 	// Assert
 	const panel = within(await inspector("North"));
 	expect(
-		(await panel.findByText("Nominal voltage")).closest("div")?.parentElement,
+		(await panel.findByText("v_nom")).closest("div")?.parentElement,
 	).toHaveTextContent("Time series");
 });
 
@@ -350,70 +362,70 @@ test("on a pane narrower than 384 px the zoom controls hide while the inspector 
 	).not.toBeNull();
 });
 
-test("every field is read-only and there is no Delete", async () => {
+test("an earlier version's fields are read-only and there is no Delete", async () => {
 	// Arrange
-	await openMap();
+	await openEarlier();
 
 	// Act
 	click("branch-lines", named("branches", "n-c"));
 
 	// Assert
 	const panel = within(await inspector("n-c"));
-	const power = await panel.findByRole("textbox", { name: /Nominal power/ });
+	const power = await panel.findByRole("textbox", { name: /^s_nom$/ });
 	expect(power).toHaveValue("1,490.4");
 	expect(power).toHaveAttribute("readonly");
-	const extendable = panel.getByRole("switch", { name: /Extendable/ });
+	const extendable = panel.getByRole("switch", { name: /^s_nom_extendable$/ });
 	expect(extendable).toBeChecked();
 	expect(extendable).toHaveAttribute("aria-readonly", "true");
 	expect(panel.queryByRole("button", { name: /Delete/ })).toBeNull();
 });
 
-test("fields shown only on request wait behind Show all, and a group folds", async () => {
+test("fields shown only on request wait behind their group's header, which toggles to all and back", async () => {
 	// Arrange
-	await openMap();
+	await openEarlier();
 	click("buses", named("buses", "North"));
 	const panel = within(await inspector("North"));
-	await panel.findByRole("textbox", { name: /Nominal voltage/ });
-	expect(panel.queryByRole("textbox", { name: /Control/ })).toBeNull();
+	await panel.findByRole("textbox", { name: /^v_nom$/ });
+	const operation = panel.getByRole("button", { name: /^Operation/ });
+	expect(operation).toHaveAttribute("aria-expanded", "false");
+	expect(panel.queryByRole("textbox", { name: /^control$/ })).toBeNull();
 
 	// Act
-	await userEvent.click(
-		panel.getByRole("button", { name: "Show all 5 fields" }),
-	);
-	await userEvent.click(panel.getByRole("button", { name: /^Electrical/ }));
+	await userEvent.click(operation);
 
 	// Assert
-	expect(panel.queryByRole("button", { name: /Show/ })).toBeNull();
-	expect(panel.getByRole("button", { name: /^Operation/ })).toBeVisible();
-	expect(panel.getByRole("textbox", { name: /Control/ })).toHaveAttribute(
+	expect(operation).toHaveAttribute("aria-expanded", "true");
+	expect(panel.getByRole("textbox", { name: /^control$/ })).toHaveAttribute(
 		"placeholder",
 		"default PQ",
 	);
-	expect(panel.getByRole("button", { name: /^Electrical/ })).toHaveAttribute(
-		"aria-expanded",
-		"false",
-	);
-	expect(panel.queryByRole("textbox", { name: /Nominal voltage/ })).toBeNull();
+	expect(panel.getByRole("textbox", { name: /^v_nom$/ })).toBeVisible();
+
+	// Act
+	await userEvent.click(operation);
+
+	// Assert
+	expect(panel.queryByRole("textbox", { name: /^control$/ })).toBeNull();
 });
 
 test("required fields come first in their own section, then the parameter groups", async () => {
 	// Arrange
-	await openMap();
+	await openEarlier();
 
 	// Act
 	click("branch-lines", named("branches", "n-c"));
 
 	// Assert
 	const panel = await inspector("n-c");
-	await within(panel).findByRole("textbox", { name: /Nominal power/ });
+	await within(panel).findByRole("textbox", { name: /^s_nom$/ });
 	const sections = within(panel)
-		.getAllByRole("button", { expanded: true })
+		.getAllByRole("button", { name: / of \d+ set$/ })
 		.map((button) => button.querySelector("span")?.textContent);
 	expect(sections).toEqual(["Required", "Basics", "Capacity"]);
 	expect(
 		within(
 			within(panel).getByRole("region", { name: "Required" }),
-		).getByLabelText("Bus 0"),
+		).getByLabelText("bus0"),
 	).toBeVisible();
 });
 
@@ -425,9 +437,9 @@ test("the header shows the type's glyph, the name, the type badge and Close", as
 	click("buses", named("buses", "North"));
 
 	// Assert
-	const panel = within(await inspector("North"));
-	await panel.findByRole("textbox", { name: /Nominal voltage/ });
-	const heading = panel.getByRole("heading", { name: "North" });
+	const panel = within(await editor("North"));
+	await panel.findByRole("textbox", { name: /^v_nom$/ });
+	const heading = panel.getByRole("heading", { name: "Edit North" });
 	expect(heading).toBeVisible();
 	expect(heading.parentElement?.querySelector("svg")).not.toBeNull();
 	expect(panel.getByText("Bus")).toBeVisible();
@@ -452,7 +464,7 @@ test("Close and Esc close the inspector and clear the selection", async () => {
 	// Arrange
 	const { router } = await openMap();
 	click("buses", named("buses", "North"));
-	const panel = within(await inspector("North"));
+	const panel = within(await editor("North"));
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Close" }));
@@ -463,9 +475,7 @@ test("Close and Esc close the inspector and clear the selection", async () => {
 
 	// Act
 	click("branch-lines", named("branches", "n-c"));
-	await userEvent.click(
-		await within(await inspector("n-c")).findByText("Basics"),
-	);
+	await userEvent.click(await within(await editor("n-c")).findByText("Basics"));
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
@@ -533,7 +543,7 @@ test("Back onto a selection after closing its inspector opens it again, as a lin
 	// Arrange
 	const { router } = await openMap();
 	click("buses", named("buses", "North"));
-	const panel = within(await inspector("North"));
+	const panel = within(await editor("North"));
 	await userEvent.click(panel.getByRole("button", { name: "Close" }));
 	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 
@@ -549,7 +559,7 @@ test("a closed inspector keeps showing its component until it has slid out", asy
 	// Arrange
 	await openMap();
 	click("buses", named("buses", "North"));
-	const panel = within(await inspector("North"));
+	const panel = within(await editor("North"));
 	let finish = () => {};
 	const held = vi
 		.spyOn(Element.prototype, "getAnimations")
@@ -562,7 +572,9 @@ test("a closed inspector keeps showing its component until it has slid out", asy
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
-	expect(screen.getByRole("heading", { name: "North" })).toBeInTheDocument();
+	expect(
+		screen.getByRole("heading", { name: "Edit North" }),
+	).toBeInTheDocument();
 
 	// Act
 	held.mockRestore();
@@ -570,7 +582,7 @@ test("a closed inspector keeps showing its component until it has slid out", asy
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("heading", { name: "North" })).toBeNull(),
+		expect(screen.queryByRole("heading", { name: "Edit North" })).toBeNull(),
 	);
 });
 
@@ -578,7 +590,7 @@ test("a component opened while the last one slides out stays open once that slid
 	// Arrange
 	await openMap();
 	click("buses", named("buses", "North"));
-	const panel = within(await inspector("North"));
+	const panel = within(await editor("North"));
 	let finish = () => {};
 	const held = vi
 		.spyOn(Element.prototype, "getAnimations")
@@ -660,7 +672,7 @@ test("a carrier reads with its colour from the network's carriers", async () => 
 
 	// Assert
 	const panel = within(await inspector("North"));
-	const carrier = await panel.findByRole("textbox", { name: /Carrier/ });
+	const carrier = await panel.findByRole("combobox", { name: /^carrier$/ });
 	expect(carrier).toHaveValue("AC");
 	await waitFor(() =>
 		expect(dotOf(carrier)).toHaveStyle({ backgroundColor: "#123456" }),
@@ -733,11 +745,11 @@ test.each([
 
 		// Assert
 		const panel = within(await inspector("North"));
-		const carrier = await panel.findByRole("textbox", { name: /Carrier/ });
+		const carrier = await panel.findByRole("combobox", { name: /^carrier$/ });
 		expect(carrier).toHaveValue(name);
 		await waitFor(() => expect(served()).toBe(true));
 		await settle();
-		if (colour === null) expect(dotOf(carrier)).not.toHaveAttribute("style");
+		if (colour === null) expect(dotOf(carrier)).toBeNull();
 		else expect(dotOf(carrier)).toHaveStyle({ backgroundColor: colour });
 	},
 );
@@ -860,9 +872,9 @@ test("a failed read shows Try again in the panel and leaves the map usable", asy
 	);
 
 	// Assert
-	expect(
-		await panel.findByRole("textbox", { name: /Nominal voltage/ }),
-	).toHaveValue("380");
+	expect(await panel.findByRole("textbox", { name: /^v_nom$/ })).toHaveValue(
+		"380",
+	);
 	expect(screen.getByTestId("map")).toBeVisible();
 });
 
@@ -1282,7 +1294,7 @@ test("when the network moves on, an open inspector reads the new version, and sa
 	await screen.findByTestId("map");
 	click("buses", named("buses", "North"));
 	const panel = within(await inspector("North"));
-	await panel.findByRole("textbox", { name: /Nominal voltage/ });
+	await panel.findByRole("textbox", { name: /^v_nom$/ });
 
 	// Act
 	current = "v3";
@@ -1300,73 +1312,6 @@ test("when the network moves on, an open inspector reads the new version, and sa
 		"v2",
 		"v3",
 	]);
-});
-
-test("Show all stays on when the network moves on to a new version", async () => {
-	// Arrange
-	let current = "v2";
-	server.use(
-		getGetNetworkMockHandler(({ params }) =>
-			getGetNetworkResponseMock({
-				name: String(params.name),
-				version_id: current,
-				framework: "pypsa",
-			}),
-		),
-		getGetNetworkMapMockHandler(({ request }) => ({
-			...SMALL,
-			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
-		})),
-		getListComponentsMockHandler(({ request }) => {
-			const url = new URL(request.url);
-			listed.push(url);
-			return {
-				version_id: url.searchParams.get("version") ?? "v2",
-				items: (ROWS.buses ?? []).map((row) =>
-					url.searchParams.get("version") === "v3" && row.name === "North"
-						? { ...row, v_nom: 400 }
-						: row,
-				),
-				total: 0,
-				limit: null,
-				offset: 0,
-			};
-		}),
-	);
-	const { queryClient } = await renderWithRouter({
-		initialLocation: `${NETWORK}/map`,
-	});
-	await screen.findByTestId("map");
-	click("buses", named("buses", "North"));
-	const panel = within(await inspector("North"));
-	await panel.findByRole("textbox", { name: /Nominal voltage/ });
-	await userEvent.click(
-		panel.getByRole("button", { name: "Show all 5 fields" }),
-	);
-	expect(panel.getByRole("textbox", { name: /Control/ })).toBeVisible();
-
-	// Act
-	current = "v3";
-	await act(() =>
-		queryClient.invalidateQueries({
-			queryKey: getGetNetworkQueryKey("gb", "zonal"),
-		}),
-	);
-	await settle();
-	await waitFor(() =>
-		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
-			"v3",
-		),
-	);
-
-	// Assert
-	await waitFor(() =>
-		expect(panel.getByRole("textbox", { name: /Nominal voltage/ })).toHaveValue(
-			"400",
-		),
-	);
-	expect(panel.getByRole("textbox", { name: /Control/ })).toBeVisible();
-	expect(panel.queryByRole("button", { name: /Show all/ })).toBeNull();
 });
 
 test("a selection that names no map type, or no component, selects nothing and opens nothing", async () => {
@@ -1399,7 +1344,7 @@ async function inspectInFullView() {
 	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
 	click("buses", named("buses", "North"));
 	const panel = await inspector("North");
-	await within(panel).findByRole("textbox", { name: /Nominal voltage/ });
+	await within(panel).findByRole("textbox", { name: /^v_nom$/ });
 	return panel;
 }
 
@@ -1562,7 +1507,7 @@ test("while the map still draws the last version, the inspector reads that versi
 	await screen.findByTestId("map");
 	click("buses", named("buses", "North"));
 	const panel = within(await inspector("North"));
-	await panel.findByRole("textbox", { name: /Nominal voltage/ });
+	await panel.findByRole("textbox", { name: /^v_nom$/ });
 
 	// Act
 	current = "v3";
@@ -1575,9 +1520,7 @@ test("while the map still draws the last version, the inspector reads that versi
 	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 
 	// Assert
-	expect(panel.getByRole("textbox", { name: /Nominal voltage/ })).toHaveValue(
-		"380",
-	);
+	expect(panel.getByRole("textbox", { name: /^v_nom$/ })).toHaveValue("380");
 	expect(listed.map((url) => url.searchParams.get("version"))).toEqual(["v2"]);
 
 	// Act
@@ -1652,13 +1595,11 @@ test("text reads verbatim, and only a number field decodes a non-finite value", 
 	click("buses", named("buses", "North"));
 
 	// Assert
-	const panel = within(await inspector("North"));
-	expect(await panel.findByRole("textbox", { name: /Carrier/ })).toHaveValue(
+	const panel = within(await editor("North"));
+	expect(await panel.findByRole("textbox", { name: /^carrier$/ })).toHaveValue(
 		"Infinity",
 	);
-	expect(panel.getByRole("textbox", { name: /Nominal voltage/ })).toHaveValue(
-		"∞",
-	);
+	expect(panel.getByRole("textbox", { name: /^v_nom$/ })).toHaveValue("∞");
 });
 
 test("a click on a merged line does nothing", async () => {
@@ -1771,9 +1712,9 @@ test("an inspector first opened while the next version loads reads the version d
 
 	// Assert
 	const panel = within(await inspector("North"));
-	expect(
-		await panel.findByRole("textbox", { name: /Nominal voltage/ }),
-	).toHaveValue("380");
+	expect(await panel.findByRole("textbox", { name: /^v_nom$/ })).toHaveValue(
+		"380",
+	);
 	expect(listed.map((url) => url.searchParams.get("version"))).toEqual(["v2"]);
 
 	// Act
@@ -1899,7 +1840,7 @@ test("Esc with the menu open closes only the menu, in Full view with an inspecto
 	await openMap();
 	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
 	click("buses", named("buses", "North"));
-	await inspector("North");
+	await editor("North");
 	rightClick("branch-hits", named("branches", "n-c"));
 	const menu = await screen.findByRole("menu");
 	await waitFor(() =>
@@ -1911,7 +1852,9 @@ test("Esc with the menu open closes only the menu, in Full view with an inspecto
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-	expect(screen.getByRole("complementary", { name: "North" })).toBeVisible();
+	expect(
+		screen.getByRole("complementary", { name: "Edit North" }),
+	).toBeVisible();
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
 
@@ -1937,7 +1880,7 @@ test("Esc pressed before the menu takes focus closes only the menu", async () =>
 	await openMap();
 	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
 	click("buses", named("buses", "North"));
-	await inspector("North");
+	await editor("North");
 	const zoomIn = screen.getByRole("button", { name: "Zoom in" });
 	zoomIn.focus();
 
@@ -1947,7 +1890,9 @@ test("Esc pressed before the menu takes focus closes only the menu", async () =>
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-	expect(screen.getByRole("complementary", { name: "North" })).toBeVisible();
+	expect(
+		screen.getByRole("complementary", { name: "Edit North" }),
+	).toBeVisible();
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
 
@@ -2043,7 +1988,7 @@ test("a new version that draws the same moves an open inspector to it, with no i
 	await screen.findByTestId("map");
 	click("buses", named("buses", "North"));
 	const panel = within(await inspector("North"));
-	await panel.findByRole("textbox", { name: /Nominal voltage/ });
+	await panel.findByRole("textbox", { name: /^v_nom$/ });
 	mapDouble.idleOnRedraw = true;
 
 	// Act
@@ -2056,9 +2001,7 @@ test("a new version that draws the same moves an open inspector to it, with no i
 
 	// Assert
 	await waitFor(() =>
-		expect(panel.getByRole("textbox", { name: /Nominal voltage/ })).toHaveValue(
-			"400",
-		),
+		expect(panel.getByRole("textbox", { name: /^v_nom$/ })).toHaveValue("400"),
 	);
 });
 
@@ -2367,13 +2310,21 @@ test("an extra link port follows its base field, named and measured as it is", a
 	click("link-hits", named("links", "hvdc"));
 
 	// Assert
-	const panel = within(await inspector("hvdc"));
-	const port = await panel.findByRole("textbox", { name: /^Delay 2/ });
-	expect(port).toHaveValue("4,000");
-	expect(port.closest('[data-slot="input-group"]')).toHaveTextContent("h");
+	const panel = within(await editor("hvdc"));
+	const port = await panel.findByRole("textbox", { name: /^delay2$/ });
+	expect(port).toHaveValue("4000");
+	expect(
+		within(
+			port.closest<HTMLElement>('[data-slot="field"]') as HTMLElement,
+		).getByText("h"),
+	).toBeVisible();
 	expect(
 		panel.getAllByRole("textbox").map((box) => box.getAttribute("id")),
-	).toEqual([panel.getByRole("textbox", { name: /^Delay(?! 2)/ }).id, port.id]);
+	).toEqual([
+		panel.getByRole("textbox", { name: "Name" }).id,
+		panel.getByRole("textbox", { name: /^delay$/ }).id,
+		port.id,
+	]);
 	expect(panel.queryByRole("button", { name: "Other" })).toBeNull();
 });
 
@@ -2407,7 +2358,7 @@ test("an inspector's rows at a fixed version never go stale and are never droppe
 	// Act
 	click("buses", named("buses", "North"));
 	await within(await inspector("North")).findByRole("textbox", {
-		name: /Nominal voltage/,
+		name: /^v_nom$/,
 	});
 
 	// Assert
@@ -2481,9 +2432,9 @@ test("a year reads without a thousands separator", async () => {
 
 	// Assert
 	const panel = within(await inspector("North"));
-	expect(await panel.findByRole("textbox", { name: /Build year/ })).toHaveValue(
-		"2030",
-	);
+	expect(
+		await panel.findByRole("textbox", { name: /^build_year$/ }),
+	).toHaveValue("2030");
 });
 
 test("a version the warehouse no longer holds leaves the current map in place, with Try again in the panel", async () => {
@@ -2559,7 +2510,7 @@ test("a refresh that leaves nothing to draw closes the inspector", async () => {
 	expect(useInspector.getState().target).toBeNull();
 });
 
-test("a field held only as a time series shows without Show all, a port among them", async () => {
+test("a field held only as a time series shows without opening its group, a port among them", async () => {
 	// Arrange
 	server.use(
 		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
@@ -2616,12 +2567,15 @@ test("a field held only as a time series shows without Show all, a port among th
 	click("link-hits", named("links", "hvdc"));
 
 	// Assert
-	const panel = within(await inspector("hvdc"));
-	for (const label of ["Efficiency", "Efficiency 2"])
+	const panel = within(await editor("hvdc"));
+	for (const label of ["efficiency", "efficiency2"])
 		expect(
 			(await panel.findAllByText(label))[0]?.closest("div")?.parentElement,
 		).toHaveTextContent("Time series");
-	expect(panel.queryByRole("button", { name: /Show all/ })).toBeNull();
+	expect(panel.getByRole("button", { name: /^Basics/ })).toHaveAttribute(
+		"aria-expanded",
+		"false",
+	);
 });
 
 test("a selection that is not text selects nothing", async () => {
@@ -2744,7 +2698,7 @@ test("when the network moves on, focus in a field moves to the inspector, so Esc
 	click("buses", named("buses", "North"));
 	const panel = within(await inspector("North"));
 	const voltage = await panel.findByRole("textbox", {
-		name: /Nominal voltage/,
+		name: /^v_nom$/,
 	});
 	act(() => voltage.focus());
 
@@ -2800,7 +2754,7 @@ test("Try again that succeeds keeps focus in the inspector, so the first Esc clo
 	await userEvent.click(
 		await panel.findByRole("button", { name: "Try again" }),
 	);
-	await panel.findByRole("textbox", { name: /Nominal voltage/ });
+	await panel.findByRole("textbox", { name: /^v_nom$/ });
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
@@ -2834,9 +2788,9 @@ test("a refresh that turns the focused field into a time series keeps focus in t
 	await screen.findByTestId("map");
 	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
 	click("buses", named("buses", "North"));
-	const panel = within(await inspector("North"));
+	const panel = within(await editor("North"));
 	const voltage = await panel.findByRole("textbox", {
-		name: /Nominal voltage/,
+		name: /^v_nom$/,
 	});
 	act(() => voltage.focus());
 
@@ -2848,7 +2802,7 @@ test("a refresh that turns the focused field into a time series keeps focus in t
 		}),
 	);
 	await settle();
-	await panel.findByText("Time series");
+	await panel.findByText(/^Time series/);
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
@@ -2886,7 +2840,7 @@ test("a component deleted when the network moves on keeps focus in the inspector
 	click("buses", named("buses", "North"));
 	const aside = await inspector("North");
 	const voltage = await within(aside).findByRole("textbox", {
-		name: /Nominal voltage/,
+		name: /^v_nom$/,
 	});
 	act(() => voltage.focus());
 
@@ -2914,10 +2868,7 @@ describe("the draft", () => {
 			series: {},
 		});
 
-	const fieldOf = (control: HTMLElement) =>
-		control.closest<HTMLElement>('[data-slot="field"]') as HTMLElement;
-
-	test("the panel shows a drafted value, marked as changed, and says the map shows the saved version", async () => {
+	test("the form opens on a drafted value", async () => {
 		// Arrange
 		seed([
 			{
@@ -2934,68 +2885,25 @@ describe("the draft", () => {
 		click("branch-lines", named("branches", "n-c"));
 
 		// Assert
-		const panel = within(await inspector("n-c"));
-		const power = await panel.findByRole("textbox", { name: /Nominal power/ });
-		expect(power).toHaveValue("700");
-		expect(
-			within(fieldOf(power)).getByText("Edited in your draft"),
-		).toHaveClass("sr-only");
-		expect(fieldOf(power).querySelector("[data-drafted]")).not.toBeNull();
-		const extendable = panel.getByRole("switch", { name: /Extendable/ });
-		expect(fieldOf(extendable).querySelector("[data-drafted]")).toBeNull();
-		expect(
-			panel.getByText("The map shows the saved version until you save."),
-		).toBeVisible();
+		const panel = within(await editor("n-c"));
+		expect(await panel.findByRole("textbox", { name: /^s_nom$/ })).toHaveValue(
+			"700",
+		);
 	});
 
-	test("a rename elsewhere in the draft shows in the fields that name it, marked, with the note", async () => {
+	test("a rename elsewhere in the draft shows in the fields that name it", async () => {
 		// Arrange
-		serveNetwork({
-			fields: {
-				...FIELDS,
-				lines: (FIELDS.lines ?? []).map((each) =>
-					each.name === "bus0"
-						? {
-								...each,
-								references: {
-									kind: "component",
-									component_types: ["Bus"],
-									type_from_field: null,
-									component_type: null,
-									strength: null,
-									also_catalogue: false,
-								},
-							}
-						: each,
-				),
-			},
-			rows: {
-				...ROWS,
-				lines: [{ component_type: "Line", name: "n-c", bus0: "North" }],
-			},
-		});
-		seed([
-			{
-				op: "update",
-				type: "buses",
-				name: "North",
-				patch: { name: "North2" },
-				before: { name: "North" },
-			},
-		]);
+		serveBus0Renamed();
 		await openMap();
 
 		// Act
 		click("branch-lines", named("branches", "n-c"));
 
 		// Assert
-		const panel = within(await inspector("n-c"));
-		const bus = await panel.findByRole("textbox", { name: /Bus 0/ });
-		await waitFor(() => expect(bus).toHaveValue("North2"));
-		expect(fieldOf(bus).querySelector("[data-drafted]")).not.toBeNull();
-		expect(
-			panel.getByText("The map shows the saved version until you save."),
-		).toBeVisible();
+		const panel = within(await editor("n-c"));
+		expect(await panel.findByRole("combobox", { name: /^bus0$/ })).toHaveValue(
+			"North2",
+		);
 	});
 
 	function serveBus0Renamed() {
@@ -3034,7 +2942,7 @@ describe("the draft", () => {
 		]);
 	}
 
-	test("a rename elsewhere in the draft shows in the fields that name it from their first draw, the fields waiting for the framework's types", async () => {
+	test("the form waits for the framework's types, so a field that names a renamed component opens on the rename", async () => {
 		// Arrange
 		serveBus0Renamed();
 		let release = () => {};
@@ -3051,19 +2959,25 @@ describe("the draft", () => {
 			}),
 		);
 		await openMap();
+
+		// Act
 		click("branch-lines", named("branches", "n-c"));
 		const panel = within(await inspector("n-c"));
 		await waitFor(() => expect(asked).toBe(true));
 		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 
 		// Assert
-		expect(panel.queryByRole("textbox", { name: /Bus 0/ })).toBeNull();
+		expect(panel.queryAllByRole("combobox")).toEqual([]);
+		expect(
+			screen.queryByRole("complementary", { name: "Edit n-c" }),
+		).toBeNull();
 
 		// Act
 		release();
 
 		// Assert
-		expect(await panel.findByRole("textbox", { name: /Bus 0/ })).toHaveValue(
+		const form = within(await editor("n-c"));
+		expect(form.getByRole("combobox", { name: /^bus0$/ })).toHaveValue(
 			"North2",
 		);
 	});
@@ -3083,21 +2997,22 @@ describe("the draft", () => {
 			}),
 		);
 		await openMap();
+
+		// Act
 		click("branch-lines", named("branches", "n-c"));
 		const panel = within(await inspector("n-c"));
 		const retry = await panel.findByRole("button", { name: "Try again" });
 		failing = false;
-
-		// Act
 		await userEvent.click(retry);
 
 		// Assert
-		expect(await panel.findByRole("textbox", { name: /Bus 0/ })).toHaveValue(
+		const form = within(await editor("n-c"));
+		expect(form.getByRole("combobox", { name: /^bus0$/ })).toHaveValue(
 			"North2",
 		);
 	});
 
-	test("a component the draft renames shows its draft name, with Saved as", async () => {
+	test("the form of a component the draft renames opens on its draft name", async () => {
 		// Arrange
 		seed([
 			{
@@ -3114,8 +3029,10 @@ describe("the draft", () => {
 		click("branch-lines", named("branches", "n-c"));
 
 		// Assert
-		const panel = within(await inspector("n-c new"));
-		expect(panel.getByText("Saved as n-c")).toBeVisible();
+		const panel = within(await editor("n-c new"));
+		expect(await panel.findByRole("textbox", { name: "Name" })).toHaveValue(
+			"n-c new",
+		);
 	});
 
 	test("a reload onto a selection the draft renamed opens it under its draft name", async () => {
@@ -3135,8 +3052,10 @@ describe("the draft", () => {
 		act(() => fireMapEvent("onLoad", {}));
 
 		// Assert
-		const panel = within(await inspector("n-c new"));
-		expect(panel.getByText("Saved as n-c")).toBeVisible();
+		const panel = within(await editor("n-c new"));
+		expect(await panel.findByRole("textbox", { name: "Name" })).toHaveValue(
+			"n-c new",
+		);
 		expect(named("branches", "n-c")?.properties.selected).toBe(true);
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
@@ -3180,9 +3099,9 @@ describe("the draft", () => {
 
 		// Assert
 		const panel = within(await inspector("G9"));
-		expect(
-			await panel.findByRole("textbox", { name: /Nominal power/ }),
-		).toHaveValue("50");
+		expect(await panel.findByRole("textbox", { name: /^p_nom$/ })).toHaveValue(
+			"50",
+		);
 		expect(
 			panel.getByText("Added in the draft; edit it in Components"),
 		).toBeVisible();
@@ -3215,7 +3134,7 @@ describe("the draft", () => {
 		// Assert
 		const panel = within(await inspector("North"));
 		const voltage = await panel.findByRole("textbox", {
-			name: /Nominal voltage/,
+			name: /^v_nom$/,
 		});
 		expect(voltage).toHaveValue("380");
 		expect(panel.queryByText("Edited in your draft")).toBeNull();
@@ -3256,20 +3175,15 @@ describe("editing", () => {
 		return storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"));
 	};
 
-	// Opens n-c's panel, then its edit mode, and gives the panel.
+	// Opens n-c's panel, which opens in its form, and gives the panel.
 	const editLine = async () => {
 		click("branch-lines", named("branches", "n-c"));
-		const aside = await inspector("n-c");
-		await userEvent.click(
-			await within(aside).findByRole("button", { name: "Edit" }),
-		);
-		await within(aside).findByRole("heading", { name: "Edit n-c" });
-		return aside;
+		return editor("n-c");
 	};
 
 	const typePower = async (aside: HTMLElement, text: string) => {
 		const power = await within(aside).findByRole("textbox", {
-			name: /Nominal power/,
+			name: /^s_nom$/,
 		});
 		await userEvent.clear(power);
 		await userEvent.type(power, text);
@@ -3278,6 +3192,92 @@ describe("editing", () => {
 
 	const discardPrompt = () =>
 		screen.findByRole("dialog", { name: "Discard your input?" });
+
+	test("on the latest version the inspector opens in the form, with no Edit or Cancel", async () => {
+		// Arrange
+		await openMap();
+
+		// Act
+		click("branch-lines", named("branches", "n-c"));
+
+		// Assert
+		const panel = within(await editor("n-c"));
+		expect(await panel.findByRole("textbox", { name: /^s_nom$/ })).toHaveValue(
+			"1490.4",
+		);
+		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+		expect(panel.queryByRole("button", { name: "Cancel" })).toBeNull();
+	});
+
+	test("Apply to draft keeps the form open, showing the applied value", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+
+		// Act
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Apply to draft" }),
+		);
+
+		// Assert
+		await stored();
+		const panel = within(aside);
+		expect(
+			await panel.findByRole("heading", { name: "Edit n-c" }),
+		).toBeVisible();
+		expect(panel.getByRole("textbox", { name: /^s_nom$/ })).toHaveValue("700");
+		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	test("Escape with input asks Discard your input?, and Discard closes the inspector", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+		await userEvent.click(
+			within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+		expect(router.state.location.search).toEqual({});
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("with nothing typed, the form goes when the draft deletes its component", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		await within(aside).findByRole("textbox", { name: /^s_nom$/ });
+
+		// Act
+		act(() => {
+			updateDraft("gb", "zonal", "v2", (draft) => ({
+				...draft,
+				entries: [
+					...draft.entries,
+					{
+						op: "delete",
+						type: "lines",
+						name: "n-c",
+						cascade: false,
+						referrers: [],
+					},
+				],
+			}));
+		});
+
+		// Assert
+		const panel = within(await inspector("n-c"));
+		expect(await panel.findByText("Deleted in the draft")).toBeVisible();
+		expect(
+			screen.queryByRole("complementary", { name: "Edit n-c" }),
+		).toBeNull();
+	});
 
 	test("an earlier version's panel has no Edit", async () => {
 		// Arrange
@@ -3289,7 +3289,7 @@ describe("editing", () => {
 
 		// Assert
 		const panel = within(await inspector("n-c"));
-		await panel.findByRole("textbox", { name: /Nominal power/ });
+		await panel.findByRole("textbox", { name: /^s_nom$/ });
 		expect(panel.getByText("An earlier version is read-only.")).toBeVisible();
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
@@ -3304,10 +3304,8 @@ describe("editing", () => {
 		);
 		const { router } = await openMap();
 		click("buses", named("buses", "North"));
-		const aside = within(await inspector("North"));
-		await userEvent.click(await aside.findByRole("button", { name: "Edit" }));
-		await aside.findByRole("heading", { name: "Edit North" });
-		expect(aside.getByText("Time series · 8,760 steps")).toBeVisible();
+		const aside = within(await editor("North"));
+		expect(await aside.findByText("Time series · 8,760 steps")).toBeVisible();
 
 		// Act
 		await userEvent.click(
@@ -3325,7 +3323,7 @@ describe("editing", () => {
 		).toEqual({ attribute: "v_nom", name: "North", component: "North" });
 	});
 
-	test("Edit and Apply to draft write the draft, and Undo takes it back", async () => {
+	test("Apply to draft writes the draft and keeps the form open on it, and Undo takes it back", async () => {
 		// Arrange
 		await openMap();
 		const aside = await editLine();
@@ -3337,16 +3335,6 @@ describe("editing", () => {
 		);
 
 		// Assert
-		const panel = within(aside);
-		await panel.findByRole("heading", { name: "n-c" });
-		const power = panel.getByRole("textbox", { name: /Nominal power/ });
-		expect(power).toHaveValue("700");
-		expect(power).toHaveAttribute("readonly");
-		expect(
-			within(
-				power.closest<HTMLElement>('[data-slot="field"]') as HTMLElement,
-			).getByText("Edited in your draft"),
-		).toBeInTheDocument();
 		expect(await stored()).toMatchObject({
 			entries: [
 				{
@@ -3371,13 +3359,12 @@ describe("editing", () => {
 		);
 
 		// Assert
-		await waitFor(() => expect(power).toHaveValue("1,490.4"));
 		expect(
 			((await stored()) as { entries?: unknown[] } | undefined)?.entries ?? [],
 		).toEqual([]);
 	});
 
-	test("a rename keeps the selection on the saved name, and the heading shows the new name with Saved as", async () => {
+	test("a rename keeps the selection on the saved name, and the form shows the new name", async () => {
 		// Arrange
 		const { router } = await openMap();
 		const aside = await editLine();
@@ -3394,9 +3381,8 @@ describe("editing", () => {
 		// Assert
 		const panel = within(aside);
 		expect(
-			await panel.findByRole("heading", { name: "n-c new" }),
+			await panel.findByRole("heading", { name: "Edit n-c new" }),
 		).toBeVisible();
-		expect(panel.getByText("Saved as n-c")).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 		expect(named("branches", "n-c")?.properties.selected).toBe(true);
 	});
@@ -3414,9 +3400,9 @@ describe("editing", () => {
 			within(aside).getByRole("button", { name: "Apply to draft" }),
 		);
 		const panel = within(aside);
-		await panel.findByRole("heading", { name: "n-c new" });
+		await panel.findByRole("heading", { name: "Edit n-c new" });
 		await waitFor(() =>
-			expect(panel.getByRole("textbox", { name: /Nominal power/ })).toHaveValue(
+			expect(panel.getByRole("textbox", { name: /^s_nom$/ })).toHaveValue(
 				"700",
 			),
 		);
@@ -3427,10 +3413,6 @@ describe("editing", () => {
 		);
 
 		// Assert
-		expect(await panel.findByRole("heading", { name: "n-c" })).toBeVisible();
-		expect(panel.getByRole("textbox", { name: /Nominal power/ })).toHaveValue(
-			"1,490.4",
-		);
 		expect(
 			((await stored()) as { entries?: unknown[] } | undefined)?.entries ?? [],
 		).toEqual([]);
@@ -3457,10 +3439,12 @@ describe("editing", () => {
 		await userEvent.click(
 			within(aside).getByRole("button", { name: "Apply to draft" }),
 		);
-		await within(aside).findByRole("heading", { name: "n-c" });
-		expect(
-			((await stored()) as { entries?: unknown[] } | undefined)?.entries ?? [],
-		).toEqual([]);
+		await waitFor(async () =>
+			expect(
+				((await stored()) as { entries?: unknown[] } | undefined)?.entries ??
+					[],
+			).toEqual([]),
+		);
 
 		// Act
 		await userEvent.click(
@@ -3468,11 +3452,6 @@ describe("editing", () => {
 		);
 
 		// Assert
-		await waitFor(() =>
-			expect(
-				within(aside).getByRole("textbox", { name: /Nominal power/ }),
-			).toHaveValue("700"),
-		);
 		expect(await stored()).toMatchObject({
 			entries: [{ name: "n-c", patch: { s_nom: 700 } }],
 		});
@@ -3513,12 +3492,7 @@ describe("editing", () => {
 		);
 
 		// Assert
-		expect(
-			await within(aside).findByRole("heading", { name: "n-c" }),
-		).toBeVisible();
-		expect(
-			within(aside).getByRole("textbox", { name: /Nominal power/ }),
-		).toHaveValue("1,490.4");
+		await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 	});
 
 	test("selecting another component with input asks first, and Discard moves on", async () => {
@@ -3821,13 +3795,9 @@ describe("editing", () => {
 
 	const editNorth = async () => {
 		click("buses", named("buses", "North"));
-		const aside = await inspector("North");
-		await userEvent.click(
-			await within(aside).findByRole("button", { name: "Edit" }),
-		);
-		await within(aside).findByRole("heading", { name: "Edit North" });
+		const aside = await editor("North");
 		const voltage = await within(aside).findByRole("textbox", {
-			name: /Nominal voltage/,
+			name: /^v_nom$/,
 		});
 		await userEvent.clear(voltage);
 		await userEvent.type(voltage, "400");
@@ -3849,12 +3819,11 @@ describe("editing", () => {
 		);
 
 		// Assert
-		expect(
-			await within(aside).findByRole("heading", { name: "North" }),
-		).toBeVisible();
-		expect(
-			within(aside).getByRole("textbox", { name: /Nominal voltage/ }),
-		).toHaveValue("380");
+		await waitFor(() =>
+			expect(
+				within(aside).getByRole("textbox", { name: /^v_nom$/ }),
+			).toHaveValue("380"),
+		);
 	});
 
 	test("Discard on a Split map click on the component being edited ends the edit", async () => {
@@ -3870,9 +3839,11 @@ describe("editing", () => {
 		);
 
 		// Assert
-		expect(
-			await within(aside).findByRole("heading", { name: "North" }),
-		).toBeVisible();
+		await waitFor(() =>
+			expect(
+				within(aside).getByRole("textbox", { name: /^v_nom$/ }),
+			).toHaveValue("380"),
+		);
 	});
 
 	test("Show in table with input asks first", async () => {
@@ -3982,9 +3953,7 @@ describe("editing", () => {
 		expect(screen.queryByText("This network has no buses")).toBeNull();
 
 		// Act
-		await userEvent.click(
-			within(aside).getByRole("button", { name: "Cancel" }),
-		);
+		await userEvent.keyboard("{Escape}");
 		await userEvent.click(
 			within(await discardPrompt()).getByRole("button", { name: "Discard" }),
 		);
@@ -4051,9 +4020,7 @@ describe("editing", () => {
 		).not.toBeInTheDocument();
 
 		// Act
-		await userEvent.click(
-			within(aside).getByRole("button", { name: "Cancel" }),
-		);
+		await userEvent.keyboard("{Escape}");
 		await userEvent.click(
 			within(await discardPrompt()).getByRole("button", { name: "Discard" }),
 		);
@@ -4192,7 +4159,7 @@ describe("editing", () => {
 		).toBeVisible();
 	});
 
-	test("Edit waits for the new version's series, so a field that is no longer a series opens editable", async () => {
+	test("the form waits for the new version's series, so a field that is no longer a series opens editable", async () => {
 		// Arrange
 		let release = () => {};
 		const held = new Promise<void>((resolve) => {
@@ -4231,8 +4198,8 @@ describe("editing", () => {
 		);
 		const { queryClient } = await openMap();
 		click("branch-lines", named("branches", "n-c"));
-		const aside = await inspector("n-c");
-		await within(aside).findByRole("button", { name: "Edit" });
+		const aside = await editor("n-c");
+		await within(aside).findByText("Time series · 8,760 steps");
 
 		// Act
 		act(() => {
@@ -4250,18 +4217,16 @@ describe("editing", () => {
 		await settle();
 
 		// Assert
-		expect(within(aside).queryByRole("button", { name: "Edit" })).toBeNull();
+		expect(
+			within(aside).queryByRole("textbox", { name: /^s_nom$/ }),
+		).toBeNull();
 
 		// Act
 		release();
-		await userEvent.click(
-			await within(aside).findByRole("button", { name: "Edit" }),
-		);
 
 		// Assert
-		await within(aside).findByRole("heading", { name: "Edit n-c" });
 		expect(
-			within(aside).getByRole("textbox", { name: /Nominal power/ }),
+			await within(aside).findByRole("textbox", { name: /^s_nom$/ }),
 		).not.toHaveAttribute("readonly");
 	});
 
@@ -4310,10 +4275,7 @@ describe("editing", () => {
 		});
 		const { router } = await openMap();
 		click("buses", named("buses", "North"));
-		const aside = await inspector("North");
-		await userEvent.click(
-			await within(aside).findByRole("button", { name: "Edit" }),
-		);
+		const aside = await editor("North");
 		const name = await within(aside).findByRole("textbox", { name: "Name" });
 		await waitFor(() => expect(name).toBeEnabled());
 		await userEvent.clear(name);
@@ -4388,10 +4350,7 @@ describe("editing", () => {
 		});
 		const { router } = await openMap(`${NETWORK}/map`, true);
 		click("buses", named("buses", "North"));
-		const aside = await inspector("North");
-		await userEvent.click(
-			await within(aside).findByRole("button", { name: "Edit" }),
-		);
+		const aside = await editor("North");
 		const name = await within(aside).findByRole("textbox", { name: "Name" });
 		await waitFor(() => expect(name).toBeEnabled());
 		await userEvent.clear(name);
@@ -4465,10 +4424,7 @@ describe("editing", () => {
 		});
 		const { router } = await openMap(`${NETWORK}/map`, true);
 		click("buses", named("buses", "North"));
-		const aside = await inspector("North");
-		await userEvent.click(
-			await within(aside).findByRole("button", { name: "Edit" }),
-		);
+		const aside = await editor("North");
 		const name = await within(aside).findByRole("textbox", { name: "Name" });
 		await waitFor(() => expect(name).toBeEnabled());
 		await userEvent.clear(name);
@@ -4498,30 +4454,27 @@ describe("editing", () => {
 		});
 	});
 
-	test("Escape with focus on the panel's frame, not a control, returns to view mode", async () => {
+	test("Escape with focus on the panel's frame, not a control, asks before discarding input", async () => {
 		// Arrange
 		await openMap();
 		const aside = await editLine();
+		await typePower(aside, "700");
 		aside.focus();
 
 		// Act
 		await userEvent.keyboard("{Escape}");
 
 		// Assert
-		expect(
-			await within(aside).findByRole("heading", { name: "n-c" }),
-		).toBeVisible();
-		expect(screen.getByRole("complementary")).toBe(aside);
+		await discardPrompt();
+		expect(aside).toBeInTheDocument();
 	});
 
 	test("Escape in view mode closes the drawer", async () => {
 		// Arrange
-		const { router } = await openMap();
-		const aside = await editLine();
-		await userEvent.click(
-			within(aside).getByRole("button", { name: "Cancel" }),
-		);
-		await within(aside).findByRole("heading", { name: "n-c" });
+		const { router } = await openEarlier();
+		click("branch-lines", named("branches", "n-c"));
+		const aside = await inspector("n-c");
+		await within(aside).findByText("An earlier version is read-only.");
 
 		// Act
 		await userEvent.keyboard("{Escape}");

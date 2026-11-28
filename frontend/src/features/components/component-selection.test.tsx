@@ -139,7 +139,28 @@ test("ticking rows brings up the selection bar with its count and actions", asyn
 		bar()
 			.getAllByRole("button")
 			.map((each) => each.textContent || each.getAttribute("aria-label")),
-	).toEqual(["Duplicate", "Export selected", "Delete", "Clear selection"]);
+	).toEqual([
+		"Edit",
+		"Duplicate",
+		"Export selected",
+		"Delete",
+		"Clear selection",
+	]);
+	expect(bar().getByRole("button", { name: "Edit" })).toBeDisabled();
+});
+
+test("Edit in the selection bar opens the edit panel for the one ticked row", async () => {
+	// Arrange
+	await open();
+	await tick("Z2 wind");
+
+	// Act
+	await userEvent.click(bar().getByRole("button", { name: "Edit" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("form", { name: "Edit Z2 wind" }),
+	).toBeVisible();
 });
 
 test("the tick box is a pinned column of its own, apart from the name cell", async () => {

@@ -606,12 +606,14 @@ async function openPanelOn(row: string) {
 	return screen.findByRole("region", { name: `Edit ${row}` });
 }
 
-test("New constraint under the grid opens the Add panel", async () => {
+test("Add a constraint under the grid opens the Add panel", async () => {
 	// Arrange
 	await open();
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "New constraint" }));
+	await userEvent.click(
+		screen.getByRole("button", { name: "Add a constraint" }),
+	);
 
 	// Assert
 	expect(
@@ -619,13 +621,13 @@ test("New constraint under the grid opens the Add panel", async () => {
 	).toBeVisible();
 });
 
-test("an earlier version has no New constraint row", async () => {
+test("an earlier version has no Add a constraint row", async () => {
 	// Act
 	await open(`${NETWORK}/versions/v3/components/custom_constraints`);
 
 	// Assert
 	expect(
-		screen.queryByRole("button", { name: "New constraint" }),
+		screen.queryByRole("button", { name: "Add a constraint" }),
 	).not.toBeInTheDocument();
 });
 
@@ -1777,7 +1779,7 @@ test("Cancel on Add from an empty grid puts focus back on the button that opened
 	// Arrange
 	arrange({ supportsConstraints: true, constraints: [] });
 	await renderWithRouter({ initialLocation: PAGE });
-	const add = await screen.findByRole("button", { name: "New constraint" });
+	const add = await screen.findByRole("button", { name: "Add a constraint" });
 	await userEvent.click(add);
 
 	// Act

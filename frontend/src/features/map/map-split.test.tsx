@@ -49,7 +49,14 @@ import {
 	openMap,
 	serveNetwork,
 } from "@/test/network-map";
-import { act, screen, userEvent, waitFor, within } from "@/test/render";
+import {
+	act,
+	fireEvent,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
 import { server } from "@/test/server";
 
 const MAP = networkMap({
@@ -493,39 +500,40 @@ test("a generator's name flies the map to its bus", async () => {
 	);
 });
 
-test("the row menu opens that row's inspector, and reads Close inspector only for that row", async () => {
+const rightClickName = async (rowElement: HTMLElement) => {
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: within(rowElement).getAllByRole("gridcell")[0] as HTMLElement,
+	});
+	return within(await screen.findByRole("menu"));
+};
+
+test("a row's right-click menu opens its inspector form, and reads Close inspector only for that row", async () => {
 	// Arrange
 	const { router } = await openSplit();
-	const menuOf = async (name: string) => {
-		within(await row("Buses", name))
-			.getByRole("button", { name: `${name} row actions` })
-			.focus();
-		await userEvent.keyboard("{Enter}");
-		return screen.findByRole("menu");
-	};
+	const menuOf = async (name: string) =>
+		rightClickName(await row("Buses", name));
 
 	// Act
 	await userEvent.click(
-		within(await menuOf("North")).getByRole("menuitem", {
-			name: "Open in inspector",
-		}),
+		(await menuOf("North")).getByRole("menuitem", { name: "Edit…" }),
 	);
 
 	// Assert
 	expect(
-		await screen.findByRole("complementary", { name: "North" }),
+		await screen.findByRole("complementary", { name: "Edit North" }),
 	).toBeInTheDocument();
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+	const capital = await menuOf("Capital");
+	expect(capital.getByRole("menuitem", { name: "Edit…" })).toBeInTheDocument();
 	expect(
-		within(await menuOf("Capital")).getByRole("menuitem", {
-			name: "Open in inspector",
-		}),
-	).toBeInTheDocument();
+		capital.queryByRole("menuitem", { name: "Close inspector" }),
+	).toBeNull();
 	await userEvent.keyboard("{Escape}");
 
 	// Act
 	await userEvent.click(
-		within(await menuOf("North")).getByRole("menuitem", {
+		(await menuOf("North")).getByRole("menuitem", {
 			name: "Close inspector",
 		}),
 	);
@@ -805,7 +813,7 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 	const top = Number(/translateY\((\d+)/.exec(line.style.transform)?.[1] ?? 0);
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThanOrEqual(top));
 	expect(
-		await screen.findByRole("complementary", { name: "n-c" }),
+		await screen.findByRole("complementary", { name: "Edit n-c" }),
 	).toBeVisible();
 });
 
@@ -916,12 +924,12 @@ test("the row menu opens from the keyboard, from the name cell", async () => {
 	name.focus();
 
 	// Act
-	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	fireEvent.contextMenu(name);
 
 	// Assert
 	expect(
 		within(await screen.findByRole("menu")).getByRole("menuitem", {
-			name: "Open in inspector",
+			name: "Edit…",
 		}),
 	).toBeInTheDocument();
 });
@@ -1870,7 +1878,7 @@ describe("the draft", () => {
 		).toBeVisible();
 	});
 
-	test("an unfiltered table shows a row added in the draft, whose name does not fly and whose ⋯ opens it view only", async () => {
+	test("an unfiltered table shows a row added in the draft, whose name does not fly and whose right-click menu opens it view only", async () => {
 		// Arrange
 		seed([
 			{
@@ -1894,12 +1902,10 @@ describe("the draft", () => {
 		expect(tab(/^Generators/)).toHaveTextContent("Generators1");
 
 		// Act
-		within(added).getByRole("button", { name: "G9 row actions" }).focus();
-		await userEvent.keyboard("{Enter}");
+		const menu = await rightClickName(added);
+		expect(menu.queryByRole("menuitem", { name: "Edit…" })).toBeNull();
 		await userEvent.click(
-			within(await screen.findByRole("menu")).getByRole("menuitem", {
-				name: "Open in inspector",
-			}),
+			menu.getByRole("menuitem", { name: "Open in inspector" }),
 		);
 
 		// Assert
@@ -2036,7 +2042,7 @@ describe("the draft", () => {
 		).toBeNull();
 	});
 
-	test("a renamed row's ⋯ names its draft name, and opens the row by its saved name", async () => {
+	test("a renamed row's right-click menu opens the row by its saved name, in its form under its draft name", async () => {
 		// Arrange
 		seed([
 			{
@@ -2052,17 +2058,13 @@ describe("the draft", () => {
 		const renamed = await row("Lines", /^n-c2/);
 
 		// Act
-		within(renamed).getByRole("button", { name: "n-c2 row actions" }).focus();
-		await userEvent.keyboard("{Enter}");
 		await userEvent.click(
-			within(await screen.findByRole("menu")).getByRole("menuitem", {
-				name: "Open in inspector",
-			}),
+			(await rightClickName(renamed)).getByRole("menuitem", { name: "Edit…" }),
 		);
 
 		// Assert
 		expect(
-			await screen.findByRole("complementary", { name: "n-c2" }),
+			await screen.findByRole("complementary", { name: "Edit n-c2" }),
 		).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});

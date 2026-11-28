@@ -690,7 +690,7 @@ test("Add series waits for the discard of unsaved panel input, and writes nothin
 	);
 	const form = await screen.findByRole("form", { name: /^Add generators/ });
 	await user.type(
-		within(form).getByLabelText("P nom", { exact: false, selector: "input" }),
+		within(form).getByLabelText("p_nom", { exact: false, selector: "input" }),
 		"50",
 	);
 
@@ -820,7 +820,7 @@ async function addPanelWithInput(user: ReturnType<typeof userEvent.setup>) {
 	);
 	const form = await screen.findByRole("form", { name: /^Add generators/ });
 	await user.type(
-		within(form).getByLabelText("P nom", { exact: false, selector: "input" }),
+		within(form).getByLabelText("p_nom", { exact: false, selector: "input" }),
 		"50",
 	);
 	return form;
@@ -847,7 +847,7 @@ test("an Add series write that settles after another panel was opened does not r
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
 	expect(
-		within(form).getByLabelText("P nom", { exact: false, selector: "input" }),
+		within(form).getByLabelText("p_nom", { exact: false, selector: "input" }),
 	).toHaveValue("50");
 });
 

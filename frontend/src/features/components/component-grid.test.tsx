@@ -1423,7 +1423,7 @@ describe("Export", () => {
 	});
 });
 
-test("an empty type draws its columns, says it holds none, and gives its description", async () => {
+test("an empty type on the latest version draws its columns and Add a row, with no message", async () => {
 	// Arrange
 	arrange({
 		fields: { stores: [field("e_nom", { group: "capacity", rank: 1 })] },
@@ -1434,11 +1434,56 @@ test("an empty type draws its columns, says it holds none, and gives its descrip
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 
 	// Assert
-	expect(await screen.findByText("No stores in this network")).toBeVisible();
-	expect(screen.getByText("About Store.")).toBeVisible();
 	expect(
 		await screen.findByRole("columnheader", { name: "e_nom" }),
 	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Add a row" })).toBeVisible();
+	expect(screen.queryByText("No stores in this network")).toBeNull();
+	expect(screen.queryByText("About Store.")).toBeNull();
+});
+
+test("an empty type on an earlier version gives only its description", async () => {
+	// Arrange
+	arrange({
+		fields: { stores: [field("e_nom", { group: "capacity", rank: 1 })] },
+		rows: {},
+		versionRows: {},
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v3/components/stores`,
+	});
+
+	// Assert
+	expect(await screen.findByText("About Store.")).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+	expect(screen.queryByText("No stores in this network")).toBeNull();
+});
+
+test("Full view takes the page over, and Escape leaves it", async () => {
+	// Arrange
+	await open();
+	expect(
+		screen.queryByRole("region", { name: "Generators, full view" }),
+	).toBeNull();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+
+	// Assert
+	expect(
+		screen.getByRole("region", { name: "Generators, full view" }),
+	).toBeVisible();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		screen.queryByRole("region", { name: "Generators, full view" }),
+	).toBeNull();
+	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
 });
 
 test("while the rows load, Columns and Export wait", async () => {

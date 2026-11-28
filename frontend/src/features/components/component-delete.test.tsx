@@ -34,6 +34,7 @@ import { captureDownloads } from "@/test/download";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -234,11 +235,7 @@ const isDeleted = (row: string) =>
 	within(cell(row, "name")).getByText(row).classList.contains("line-through");
 
 async function rowMenu(row: string) {
-	await userEvent.click(
-		within(cell(row, "name")).getByRole("button", {
-			name: `${row} row actions`,
-		}),
-	);
+	await userEvent.pointer({ keys: "[MouseRight]", target: cell(row, "name") });
 	return within(await screen.findByRole("menu"));
 }
 
@@ -379,7 +376,7 @@ test("the range menu's Delete deletes the rows the range covers, in one dialog",
 	});
 });
 
-test("Restore row in a deleted row's menu brings the row back", async () => {
+test("Restore row in a deleted row's right-click menu brings the row back", async () => {
 	// Arrange
 	await open();
 	await deleteTicked("Z1_1");
@@ -394,9 +391,9 @@ test("Restore row in a deleted row's menu brings the row back", async () => {
 	const menu = await rowMenu("Z1_1");
 
 	// Assert
-	expect(menu.getAllByRole("menuitem").map((each) => each.textContent)).toEqual(
-		["Restore row"],
-	);
+	expect(menu.getByRole("menuitem", { name: "Restore row" })).toBeVisible();
+	expect(menu.queryByRole("menuitem", { name: "Edit…" })).toBeNull();
+	expect(menu.queryByRole("menuitem", { name: "Duplicate…" })).toBeNull();
 
 	// Act
 	await userEvent.click(menu.getByRole("menuitem", { name: "Restore row" }));
@@ -406,7 +403,7 @@ test("Restore row in a deleted row's menu brings the row back", async () => {
 	expect(await stored()).toBeUndefined();
 });
 
-test("Shift+F10 on a deleted row's name opens its menu, so Restore row is reached from the keyboard", async () => {
+test("the keyboard's context menu on a deleted row's name opens its menu, so Restore row is reached from the keyboard", async () => {
 	// Arrange
 	storeDraft([
 		{
@@ -422,7 +419,9 @@ test("Shift+F10 on a deleted row's name opens its menu, so Restore row is reache
 	act(() => cell("Z1_3", "name").focus());
 
 	// Act
-	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	fireEvent.contextMenu(cell("Z1_3", "name"));
+	const restore = await screen.findByRole("menuitem", { name: "Restore row" });
+	act(() => restore.focus());
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
@@ -430,11 +429,11 @@ test("Shift+F10 on a deleted row's name opens its menu, so Restore row is reache
 	expect(await stored()).toBeUndefined();
 });
 
-test("a row menu opened from the keyboard hands focus back to the name, where Enter still edits it", async () => {
+test("a menu opened from the keyboard hands focus back to the name, where Enter still edits it", async () => {
 	// Arrange
 	await open();
 	await userEvent.click(cell("Z1_3", "name"));
-	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	fireEvent.contextMenu(cell("Z1_3", "name"));
 	await screen.findByRole("menu");
 
 	// Act
@@ -456,11 +455,12 @@ test("Duplicate… chosen from the keyboard leaves focus on the panel's name", a
 	// Arrange
 	await open();
 	await userEvent.click(cell("Z1_3", "name"));
-	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-	await screen.findByRole("menu");
+	fireEvent.contextMenu(cell("Z1_3", "name"));
+	const duplicate = await screen.findByRole("menuitem", { name: "Duplicate…" });
 
 	// Act
-	await userEvent.keyboard("{ArrowDown}{Enter}");
+	act(() => duplicate.focus());
+	await userEvent.keyboard("{Enter}");
 
 	// Assert
 	await waitFor(() =>
@@ -468,13 +468,13 @@ test("Duplicate… chosen from the keyboard leaves focus on the panel's name", a
 	);
 });
 
-test("a live row's menu deletes it", async () => {
+test("a live row's right-click menu deletes it", async () => {
 	// Arrange
 	await open();
 
 	// Act
 	const menu = await rowMenu("Z1_3");
-	await userEvent.click(menu.getByRole("menuitem", { name: "Delete" }));
+	await userEvent.click(menu.getByRole("menuitem", { name: "Delete 1 bus" }));
 
 	// Assert
 	expect(
@@ -1414,14 +1414,14 @@ test("a renamed referrer the cascade takes is struck under its draft name, where
 	);
 });
 
-test("a delete started from a row's menu says it is reading", async () => {
+test("a delete started from a row's right-click menu says it is reading", async () => {
 	// Arrange
 	const release = await holdReferrers();
 	await open();
 
 	// Act
 	await userEvent.click(
-		(await rowMenu("Z1_3")).getByRole("menuitem", { name: "Delete" }),
+		(await rowMenu("Z1_3")).getByRole("menuitem", { name: "Delete 1 bus" }),
 	);
 
 	// Assert
@@ -1560,7 +1560,7 @@ test("Save waits, with Try again, while the type list it checks references with 
 	expect(within(dialog).getByRole("button", { name: /^Save/ })).toBeDisabled();
 });
 
-test("the row menu's Delete is read when the menu opens", async () => {
+test("the right-click menu's Delete is read when the menu opens", async () => {
 	// Arrange
 	const release = await holdReferrers();
 	await open();
@@ -1570,7 +1570,7 @@ test("the row menu's Delete is read when the menu opens", async () => {
 	const menu = await rowMenu("Z1_1");
 
 	// Assert
-	expect(menu.getByRole("menuitem", { name: "Delete" })).toHaveAttribute(
+	expect(menu.getByRole("menuitem", { name: "Delete 1 bus" })).toHaveAttribute(
 		"aria-disabled",
 		"true",
 	);
@@ -2254,7 +2254,7 @@ test("Cancel after a slow read hands focus back to where the delete started, or 
 	const release = await holdReferrers();
 	await open();
 	await userEvent.click(
-		(await rowMenu("Z1_3")).getByRole("menuitem", { name: "Delete" }),
+		(await rowMenu("Z1_3")).getByRole("menuitem", { name: "Delete 1 bus" }),
 	);
 	release();
 	await screen.findByRole("dialog", { name: /^Delete/ });
@@ -4017,14 +4017,19 @@ test("a Save refusal of a deleted row shows on its struck name", async () => {
 	expect(isDeleted("Z1_1")).toBe(true);
 });
 
-test("a row offers no row actions while the rows shown are behind the network", async () => {
+test("a row's right-click menu offers no row actions while the rows shown are behind the network", async () => {
 	// Arrange
 	const { queryClient } = await open();
-	const actionsOf = (row: string) =>
-		within(cell(row, "name")).queryByRole("button", {
-			name: `${row} row actions`,
+	const duplicateOffered = async () => {
+		await userEvent.pointer({
+			keys: "[MouseRight]",
+			target: cell("Z1_1", "name"),
 		});
-	expect(actionsOf("Z1_1")).not.toBeNull();
+		const offered = screen.queryByRole("menuitem", { name: "Duplicate…" });
+		await userEvent.keyboard("{Escape}");
+		return offered !== null;
+	};
+	expect(await duplicateOffered()).toBe(true);
 	server.use(
 		getListComponentsMockHandler(async () => {
 			await delay("infinite");
@@ -4041,7 +4046,7 @@ test("a row offers no row actions while the rows shown are behind the network", 
 	});
 
 	// Assert
-	await waitFor(() => expect(actionsOf("Z1_1")).toBeNull());
+	await waitFor(async () => expect(await duplicateOffered()).toBe(false));
 });
 
 test("leaving the page while a delete is read closes its reading toast", async () => {
