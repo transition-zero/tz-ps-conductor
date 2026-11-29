@@ -1107,3 +1107,289 @@ describe("under a bus filter", () => {
 		expect(tab(/^Lines/)).toHaveTextContent("Lines2");
 	});
 });
+
+describe("marks and ghosts", () => {
+	const remove = (
+		type: string,
+		name: string,
+		referrers: { type: string; name: string }[] = [],
+	): DraftEntry => ({
+		op: "delete",
+		type,
+		name,
+		cascade: referrers.length > 0,
+		referrers,
+	});
+
+	const MOVE_CAPITAL: DraftEntry = {
+		op: "update",
+		type: "buses",
+		name: "Capital",
+		patch: { x: 12 },
+		before: { x: 11 },
+	};
+
+	const ghosts = (kind: "buses" | "branches" | "markers") =>
+		features(`ghost-${kind}`);
+
+	const ghostNames = (kind: "buses" | "branches" | "markers") =>
+		ghosts(kind).map((each) => String(each.properties.name));
+
+	const marked = (id: string) =>
+		features(id)
+			.filter((each) => each.properties.marked === true)
+			.map((each) => String(each.properties.name ?? each.properties.bus));
+
+	async function draftRows() {
+		await userEvent.click(screen.getByRole("button", { name: "Legend" }));
+		const legend = within(
+			await screen.findByRole("dialog", { name: "Legend" }),
+		);
+		return legend
+			.getAllByRole("listitem")
+			.filter(
+				(item) =>
+					item.closest("section")?.querySelector("h3")?.textContent ===
+					"Your draft",
+			)
+			.map((item) => item.textContent);
+	}
+
+	test("added and changed features are marked, with a legend entry", async () => {
+		// Arrange
+		seed([
+			...ADD_EAST,
+			{
+				op: "update",
+				type: "lines",
+				name: "c-s",
+				patch: { s_nom: 400 },
+				before: { s_nom: 300 },
+			},
+			{
+				op: "update",
+				type: "generators",
+				name: "wind",
+				patch: { p_nom: 150 },
+				before: { p_nom: 100 },
+			},
+		]);
+
+		// Act
+		await openMap();
+
+		// Assert
+		await waitFor(() => expect(names("buses")).toContain("East"));
+		expect(marked("buses")).toEqual(["East"]);
+		expect(marked("branches").sort()).toEqual(["c-s", "n-e"]);
+		expect(marked("markers")).toEqual(["North"]);
+		const layer = (id: string) =>
+			mapDouble.layers.get(id) as { layout?: unknown; paint?: unknown };
+		for (const id of ["bus-dots", "branch-lines", "link-lines"])
+			expect(JSON.stringify(layer(id).paint)).toContain('["get","marked"]');
+		expect(JSON.stringify(layer("buses").layout)).toContain('["get","marked"]');
+		expect(JSON.stringify(layer("marker-marks"))).toContain('["get","marked"]');
+		expect(ghostNames("buses")).toEqual([]);
+		expect(await draftRows()).toEqual(["Added or changed"]);
+	});
+
+	test("deleted features draw as ghosts at their saved geometry, with a legend entry", async () => {
+		// Arrange
+		seed([
+			MOVE_CAPITAL,
+			remove("lines", "n-c"),
+			remove("generators", "wind"),
+			remove("buses", "South", [{ type: "lines", name: "c-s" }]),
+		]);
+
+		// Act
+		await openMap();
+
+		// Assert
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["South"]));
+		expect(ghosts("buses")[0]?.geometry.coordinates).toEqual([11.5, 48]);
+		expect(names("buses")).not.toContain("South");
+		expect(ghostNames("branches").sort()).toEqual(["c-s", "n-c"]);
+		const line = (name: string) =>
+			ghosts("branches").find((each) => each.properties.name === name)?.geometry
+				.coordinates;
+		expect(line("n-c")).toEqual([
+			[10, 54],
+			[11, 51],
+		]);
+		expect(line("c-s")).toEqual([
+			[11, 51],
+			[11.5, 48],
+		]);
+		expect(names("branches")).toEqual([]);
+		expect(ghosts("markers").map((each) => each.properties.glyph)).toEqual([
+			"generator",
+		]);
+		expect(ghosts("markers")[0]?.geometry.coordinates).toEqual([10, 54]);
+		expect(features("markers")).toEqual([]);
+		expect(await draftRows()).toEqual(["Added or changed", "Removed"]);
+	});
+
+	test("a ghost is drawn in layers the pointer cannot pick", async () => {
+		// Arrange
+		seed([remove("buses", "South", [{ type: "lines", name: "c-s" }])]);
+		const { router } = await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["South"]));
+		const layers = [...mapDouble.layers.entries()]
+			.filter(([, layer]) =>
+				String((layer as { source?: string }).source).startsWith("ghost-"),
+			)
+			.map(([id]) => id);
+
+		// Act
+		click("ghost-buses", ghosts("buses")[0]);
+
+		// Assert
+		expect(layers.length).toBeGreaterThan(0);
+		for (const id of layers)
+			expect(mapDouble.props?.interactiveLayerIds).not.toContain(id);
+		expect(router.state.location.search).toEqual({});
+		expect(screen.queryByRole("complementary")).toBeNull();
+	});
+
+	test("a bus filter dims the ghosts with everything off its bus", async () => {
+		// Arrange
+		seed([remove("buses", "South", [{ type: "lines", name: "c-s" }])]);
+		await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["South"]));
+		expect(ghosts("branches")[0]?.properties.fade).toBe(1);
+
+		// Act
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(named("buses", "Capital")?.properties.fade).toBeLessThan(1),
+		);
+		for (const kind of ["buses", "branches"] as const)
+			expect(ghosts(kind)[0]?.properties.fade).toBe(
+				named("buses", "Capital")?.properties.fade,
+			);
+	});
+
+	test("a deleted generator leaves its marker's group, which selects the one left", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [{ name: "North", x: 10, y: 54 }],
+					generators: [
+						{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 },
+						{ name: "gust", bus: "North", carrier: "wind", p_nom: 500 },
+					],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		seed([remove("generators", "gust")]);
+		const { router } = await openMap();
+		await waitFor(() => expect(ghosts("markers")).toHaveLength(1));
+
+		// Act
+		click("markers", features("markers")[0]);
+
+		// Assert
+		expect(features("markers")).toHaveLength(1);
+		expect(features("markers")[0]?.properties.count).toBe(1);
+		expect(router.state.location.search).toEqual({
+			selected: "generators/wind",
+		});
+	});
+
+	test("deleting every bus still draws the canvas, fitted to their ghosts", async () => {
+		// Arrange
+		seed([
+			remove("buses", "North", [
+				{ type: "lines", name: "n-c" },
+				{ type: "generators", name: "wind" },
+			]),
+			remove("buses", "Capital", [{ type: "lines", name: "c-s" }]),
+			remove("buses", "South"),
+		]);
+
+		// Act
+		await openMap();
+
+		// Assert
+		await waitFor(() =>
+			expect(ghostNames("buses")).toEqual(["North", "Capital", "South"]),
+		);
+		expect(names("buses")).toEqual([]);
+		expect(screen.getByTestId("map")).toBeInTheDocument();
+		expect(screen.queryByText("This network has no buses")).toBeNull();
+		expect(mapDouble.props?.initialViewState?.bounds).toEqual([
+			[10, 48],
+			[11.5, 54],
+		]);
+	});
+
+	test("a line the draft adds and a cascade then takes leaves no ghost", async () => {
+		// Arrange
+		seed([
+			...ADD_EAST,
+			remove("buses", "North", [
+				{ type: "lines", name: "n-c" },
+				{ type: "lines", name: "n-e" },
+				{ type: "generators", name: "wind" },
+			]),
+		]);
+
+		// Act
+		await openMap();
+
+		// Assert
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["North"]));
+		expect(ghostNames("branches")).toEqual(["n-c"]);
+		expect(names("branches")).toEqual(["c-s"]);
+	});
+
+	test("a stale draft draws no marks and no ghosts", async () => {
+		// Arrange
+		seed([...ADD_EAST, remove("lines", "c-s")], { baseVersion: "v1" });
+
+		// Act
+		await openMap();
+
+		// Assert
+		await screen.findByRole("region", { name: "Stale draft" });
+		expect(names("branches")).toContain("c-s");
+		expect(ghostNames("branches")).toEqual([]);
+		expect(marked("buses")).toEqual([]);
+		expect(marked("branches")).toEqual([]);
+	});
+
+	test("Save keeps the marks and ghosts drawn until the saved version's map is", async () => {
+		// Arrange
+		seed([...ADD_EAST, remove("lines", "c-s")]);
+		const { release } = serveSave();
+		await openMap();
+		await waitFor(() => expect(ghostNames("branches")).toEqual(["c-s"]));
+
+		// Act
+		await saveVersion();
+		await waitFor(() => expect(mapReads).toContain("v3"));
+		await act(() => delay(50));
+
+		// Assert
+		expect(ghostNames("branches")).toEqual(["c-s"]);
+		expect(marked("buses")).toEqual(["East"]);
+
+		// Act
+		release();
+
+		// Assert
+		await waitFor(() => expect(ghostNames("branches")).toEqual([]));
+		expect(marked("buses")).toEqual([]);
+		expect(mapDouble.mounts).toBe(1);
+	});
+});

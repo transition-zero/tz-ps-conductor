@@ -2,7 +2,11 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, type RefObject, useState } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
-import { LEGEND_CARRIERS, type MapKind } from "@/features/map/constants";
+import {
+	LEGEND_CARRIERS,
+	MAP_TYPES,
+	type MapKind,
+} from "@/features/map/constants";
 import type { drawNetwork } from "@/features/map/network";
 import { StoreGlyph } from "@/features/map/store-glyph";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
@@ -119,6 +123,37 @@ export function MapLegend({
 			)
 		);
 	};
+	const draftLine = (className: string, dashes?: string) => (
+		<svg aria-hidden width="22" height="8">
+			<line
+				x1="2"
+				y1="4"
+				x2="20"
+				y2="4"
+				strokeWidth="2.5"
+				strokeLinecap="round"
+				strokeDasharray={dashes}
+				className={className}
+			/>
+		</svg>
+	);
+	const draft = [
+		MAP_TYPES.some((type) => network.marked[type].size > 0) && {
+			key: "marked",
+			label: t`Added or changed`,
+			hint: t`Added or changed in your draft`,
+			icon: draftLine("stroke-warning"),
+		},
+		network.ghosts.buses.length +
+			network.ghosts.branches.length +
+			network.ghosts.markers.length >
+			0 && {
+			key: "removed",
+			label: t`Removed`,
+			hint: t`Removed in your draft, drawn where it was saved`,
+			icon: draftLine("stroke-muted-foreground opacity-50", "0.5 4"),
+		},
+	].filter((row) => row !== false);
 	const carriers = network.legend;
 	const needle = query.trim().toLowerCase();
 	const matches = carriers.filter((carrier) =>
@@ -176,6 +211,27 @@ export function MapLegend({
 				<ScrollArea className="flex min-h-0 flex-col">
 					{section(t`On the map`, onMap)}
 					{section(t`At each bus`, atBus)}
+					{draft.length > 0 && (
+						<section className="border-t px-1 pt-1 pb-1 first:border-t-0">
+							<h3 className="flex h-9 items-center px-2 font-medium">
+								{t`Your draft`}
+							</h3>
+							<ul>
+								{draft.map(({ key, label, hint, icon }) => (
+									<li
+										key={key}
+										title={hint}
+										className="flex h-8 items-center gap-2.5 px-2 text-foreground-secondary"
+									>
+										<span className="flex w-5.5 shrink-0 items-center justify-center">
+											{icon}
+										</span>
+										<span className="flex-1">{label}</span>
+									</li>
+								))}
+							</ul>
+						</section>
+					)}
 					{carriers.length > 0 && (
 						<section className="border-t px-1 pt-1 pb-1">
 							<h3 className="flex h-9 items-center px-2 font-medium">

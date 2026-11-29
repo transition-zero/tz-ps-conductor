@@ -12,12 +12,15 @@ import {
 	BUS_PX,
 	DOT_PX_BY_ZOOM,
 	DOT_RING_PX,
+	GHOST_DASH_PX,
+	GHOST_OPACITY,
 	GLYPH_PX,
 	GROW_BY_ZOOM,
 	HIT_PX,
 	HOVER_OPACITY,
 	LINK_DASH_PX,
 	MAP_FONT_BOLD,
+	MARKED_LINE_OPACITY,
 	RING_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
@@ -37,6 +40,7 @@ export type MapInk = {
 	storageUnit: string;
 	store: string;
 	selected: string;
+	draft: string;
 };
 
 const SELECTED: ExpressionSpecification = ["get", "selected"];
@@ -48,6 +52,7 @@ const HIGHLIGHT_FADE: ExpressionSpecification = [
 	FADE,
 ];
 const NOT_SELECTED: ExpressionSpecification = ["!", SELECTED];
+const MARKED: ExpressionSpecification = ["get", "marked"];
 const KEPT: ExpressionSpecification = ["get", "kept"];
 const NOT_KEPT: ExpressionSpecification = ["!", KEPT];
 const ON_TOP: ExpressionSpecification = ["any", KEPT, SELECTED];
@@ -93,6 +98,15 @@ const badgeOffset = grow(({ size, spread }) => {
 		],
 	];
 });
+
+const dashes = ({ on, off }: { on: number; off: number }) =>
+	[
+		"semiliteral",
+		[
+			["/", on, ["get", "width"]],
+			["/", off, ["get", "width"]],
+		],
+	] as ExpressionSpecification;
 
 const valueAt = (stops: [number, number][], zoom: number) => {
 	const below = stops.filter(([z]) => z <= zoom).at(-1);
@@ -160,6 +174,17 @@ export const MapLayers = memo(function MapLayers({
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 	};
+	const ringLayout = (color: string): SymbolLayerSpecification["layout"] => ({
+		"icon-image": `ring|${color}|outline|${ink.halo}`,
+		"icon-size": grow(({ size }) => [
+			"*",
+			size / GLYPH_PX,
+			["+", ["get", "size"], RING_PX * 2],
+		]),
+		"icon-offset": spreadOffset("ringXInIconUnits", "ringYInIconUnits"),
+		"icon-allow-overlap": true,
+		"icon-ignore-placement": true,
+	});
 	const transformerLayout: SymbolLayerSpecification["layout"] = {
 		"icon-image": fill("transformer", ink.transformer),
 		"icon-size": TRANSFORMER_PX / GLYPH_PX,
@@ -191,7 +216,7 @@ export const MapLayers = memo(function MapLayers({
 	};
 	const dotPaint: CircleLayerSpecification["paint"] = {
 		"circle-radius": byZoom((px) => px / 2),
-		"circle-color": ink.muted,
+		"circle-color": ["case", MARKED, ink.draft, ink.muted],
 		"circle-stroke-color": ink.halo,
 		"circle-stroke-width": DOT_RING_PX,
 		"circle-opacity": FADE,
@@ -213,9 +238,15 @@ export const MapLayers = memo(function MapLayers({
 		"text-halo-width": 1.5,
 		"text-opacity": FADE,
 	};
+	const busSize = grow(({ size }) => (size * BUS_PX) / GLYPH_PX);
 	const busLayout: SymbolLayerSpecification["layout"] = {
-		"icon-image": fill("node", ink.bus),
-		"icon-size": grow(({ size }) => (size * BUS_PX) / GLYPH_PX),
+		"icon-image": [
+			"case",
+			MARKED,
+			fill("node", ink.draft),
+			fill("node", ink.bus),
+		],
+		"icon-size": busSize,
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 		"text-field": ["get", "label"],
@@ -249,6 +280,44 @@ export const MapLayers = memo(function MapLayers({
 	};
 	return (
 		<>
+			<Source id="ghost-branches" type="geojson" data={drawn.ghostBranches}>
+				<Layer
+					id={LAYER["ghost-branches"]}
+					type="line"
+					layout={{ "line-cap": "round", "line-join": "round" }}
+					paint={{
+						"line-color": ink.muted,
+						"line-opacity": ["*", GHOST_OPACITY, FADE],
+						"line-width": ["get", "width"],
+						"line-offset": ["get", "offsetInPixels"],
+						"line-dasharray": dashes(GHOST_DASH_PX),
+					}}
+				/>
+			</Source>
+			<Source id="ghost-buses" type="geojson" data={drawn.ghostBuses}>
+				<Layer
+					id={LAYER["ghost-buses"]}
+					type="symbol"
+					layout={{
+						"icon-image": `node|${ink.muted}|outline`,
+						"icon-size": busSize,
+						"icon-allow-overlap": true,
+						"icon-ignore-placement": true,
+					}}
+					paint={{ "icon-opacity": ["*", GHOST_OPACITY, FADE] }}
+				/>
+			</Source>
+			<Source id="ghost-markers" type="geojson" data={drawn.ghostMarkers}>
+				<Layer
+					id={LAYER["ghost-markers"]}
+					type="symbol"
+					layout={{
+						...markerLayout,
+						"icon-image": ["concat", ["get", "glyph"], `|${ink.muted}|outline`],
+					}}
+					paint={{ "icon-opacity": ["*", GHOST_OPACITY, FADE] }}
+				/>
+			</Source>
 			<Source id="merged" type="geojson" data={drawn.merged}>
 				<Layer
 					id={LAYER["merged-lines"]}
@@ -272,8 +341,13 @@ export const MapLayers = memo(function MapLayers({
 					type="line"
 					layout={{ "line-cap": "round", "line-join": "round" }}
 					paint={{
-						"line-color": ink.foreground,
-						"line-opacity": ["case", SELECTED, 0, ["*", 0.32, FADE]],
+						"line-color": ["case", MARKED, ink.draft, ink.foreground],
+						"line-opacity": [
+							"case",
+							SELECTED,
+							0,
+							["*", ["case", MARKED, MARKED_LINE_OPACITY, 0.32], FADE],
+						],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offsetInPixels"],
 					}}
@@ -293,17 +367,16 @@ export const MapLayers = memo(function MapLayers({
 					id={LAYER["link-lines"]}
 					type="line"
 					paint={{
-						"line-color": ink.link,
-						"line-opacity": ["case", SELECTED, 0, ["*", 0.65, FADE]],
+						"line-color": ["case", MARKED, ink.draft, ink.link],
+						"line-opacity": [
+							"case",
+							SELECTED,
+							0,
+							["*", ["case", MARKED, MARKED_LINE_OPACITY, 0.65], FADE],
+						],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offsetInPixels"],
-						"line-dasharray": [
-							"semiliteral",
-							[
-								["/", LINK_DASH_PX.on, ["get", "width"]],
-								["/", LINK_DASH_PX.off, ["get", "width"]],
-							],
-						],
+						"line-dasharray": dashes(LINK_DASH_PX),
 					}}
 				/>
 				<Layer
@@ -369,6 +442,13 @@ export const MapLayers = memo(function MapLayers({
 					type="symbol"
 					filter={["!", ON_TOP]}
 					layout={markerLayout}
+					paint={{ "icon-opacity": FADE }}
+				/>
+				<Layer
+					id={LAYER["marker-marks"]}
+					type="symbol"
+					filter={["all", MARKED, NOT_SELECTED]}
+					layout={ringLayout(ink.draft)}
 					paint={{ "icon-opacity": FADE }}
 				/>
 				<Layer
@@ -457,13 +537,7 @@ export const MapLayers = memo(function MapLayers({
 					"line-opacity": ["*", lit, HIGHLIGHT_FADE],
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offsetInPixels"],
-					"line-dasharray": [
-						"semiliteral",
-						[
-							["/", LINK_DASH_PX.on, ["get", "width"]],
-							["/", LINK_DASH_PX.off, ["get", "width"]],
-						],
-					],
+					"line-dasharray": dashes(LINK_DASH_PX),
 				}}
 			/>
 			<Layer
@@ -570,17 +644,7 @@ export const MapLayers = memo(function MapLayers({
 				source="markers"
 				type="symbol"
 				filter={SELECTED}
-				layout={{
-					"icon-image": `ring|${ink.selected}|outline|${ink.halo}`,
-					"icon-size": grow(({ size }) => [
-						"*",
-						size / GLYPH_PX,
-						["+", ["get", "size"], RING_PX * 2],
-					]),
-					"icon-offset": spreadOffset("ringXInIconUnits", "ringYInIconUnits"),
-					"icon-allow-overlap": true,
-					"icon-ignore-placement": true,
-				}}
+				layout={ringLayout(ink.selected)}
 				paint={{ "icon-opacity": HIGHLIGHT_FADE }}
 			/>
 		</>

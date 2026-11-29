@@ -117,6 +117,8 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
 
 On the latest version the canvas draws the draft, as the inspector and the Split table show it (`docs/specs/2026-11-29-draft-on-map-and-history-design.md`):
 - Components the draft adds, renames or changes draw as Save would leave them; deleted ones are not drawn. Series edits are ignored: a marker sized from a series keeps the saved mean.
+- Buses, lines, links and markers the draft adds or changes carry the draft mark, in the warning colour: a bus or line drawn in it, a marker ringed in it. A row changed only by a rename's cascade is not marked. Clusters and merged lines carry no mark.
+- Components the draft deletes draw as ghosts at their saved geometry, even where the draft moved a bus at one end: muted outlines and dotted lines at half opacity, in their own layers below the network, at every zoom. Ghosts take no part in clustering, grouping, counts, flying, hover or selection, and fade with everything else under a filter. A component the draft both adds and deletes leaves none. The camera's fit counts ghosts, so a draft that deletes every bus still draws the canvas.
 - An edit redraws the canvas without moving the camera, even one that leaves nothing plotted, and so does a Discard that leaves the same version with nothing plotted. While the draft's map is worked out, after a Re-apply or a first rename while the framework's types are read, the last drawing stays. Save keeps the draft's drawing, and the Split table and inspector keep the draft it draws, until the saved version's map arrives; a failed read of that map shows "The map didn't refresh" and Retry.
 - A draft that does not rest on the current version, its series part included, draws the saved current map until it is re-applied.
 - A draft that renames needs the framework's types. When they cannot be read, the page offers Try again; once a map is drawn, it stays with "The map didn't refresh" and Retry.
@@ -171,6 +173,7 @@ Split docks the component table under the map. Its tabs, in order, are Buses, Li
   - on the map: Bus, Line, Link and Transformer;
   - at each bus: Generator, Load, Storage unit and Store;
   - the carriers by capacity, with the first six shown and a "Show all" that adds search;
+  - Your draft, when the drawn draft has them: "Added or changed" and "Removed";
   - one line: "Bubble = nearby buses, sized by installed MW".
 - **Full view:** the map fills the window under a slim bar with the breadcrumb and Exit. Esc also exits.
 - **The icon buttons** carry shadcn Tooltips.

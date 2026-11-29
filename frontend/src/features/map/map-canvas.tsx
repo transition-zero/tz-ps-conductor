@@ -47,6 +47,8 @@ function readInk(): MapInk {
 		storageUnit: value("type-storage-unit"),
 		store: value("type-store"),
 		selected: value("ring"),
+		// --draft-mark is a color-mix(), which MapLibre cannot parse.
+		draft: value("warning"),
 	};
 }
 

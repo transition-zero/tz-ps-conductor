@@ -185,6 +185,7 @@ export function drawZoom(
 			width: number;
 			offsetInPixels: number;
 			selected: boolean;
+			marked: boolean;
 			fade: number;
 		}
 	>[] = [];
@@ -195,6 +196,7 @@ export function drawZoom(
 			width: number;
 			offsetInPixels: number;
 			selected: boolean;
+			marked: boolean;
 			fade: number;
 		}
 	>[] = [];
@@ -251,6 +253,7 @@ export function drawZoom(
 			width: branch.width,
 			offsetInPixels: branch.offset,
 			selected: picked(`${branch.type}s`, branch.name),
+			marked: network.marked[`${branch.type}s`].has(branch.name),
 			fade,
 		};
 		if (branch.type === "link") {
@@ -335,6 +338,12 @@ export function drawZoom(
 		collection(
 			features.map((f) => feature(f.geometry, { ...f.properties, drawing })),
 		);
+	const ghostly = <G, P>(features: Feature<G, P>[]) =>
+		collection(
+			features.map((f) =>
+				feature(f.geometry, { ...f.properties, fade: faded?.fade ?? 1 }),
+			),
+		);
 	return {
 		drawing,
 		bubbles: collection(hidden.has("buses") ? [] : bubbles),
@@ -354,6 +363,7 @@ export function drawZoom(
 							selected:
 								selected?.type === "buses" &&
 								spot.names.includes(selected.name),
+							marked: spot.names.some((name) => network.marked.buses.has(name)),
 							fade: spotFade(spot),
 						},
 					),
@@ -398,9 +408,23 @@ export function drawZoom(
 							selected: held.some(({ name }) =>
 								picked(`${marker.properties.type}s`, name),
 							),
+							marked: held.some(({ name }) =>
+								network.marked[`${marker.properties.type}s`].has(name),
+							),
 						},
 					};
 				}),
+		),
+		ghostBuses: ghostly(hidden.has("buses") ? [] : network.ghosts.buses),
+		ghostBranches: ghostly(
+			network.ghosts.branches.filter(
+				({ properties }) => !hidden.has(`${properties.type}s`),
+			),
+		),
+		ghostMarkers: ghostly(
+			network.ghosts.markers.filter(
+				({ properties }) => !hidden.has(`${properties.type}s`),
+			),
 		),
 	};
 }

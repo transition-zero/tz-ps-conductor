@@ -20,7 +20,9 @@ import {
 } from "@/features/map/draft-map";
 import { MapView } from "@/features/map/map-view";
 import {
+	drawDraft,
 	drawNetwork,
+	type MapFormat,
 	type Network,
 	networkMapQueryOptions,
 } from "@/features/map/network";
@@ -78,17 +80,25 @@ export function MapPage({
 				: undefined,
 		[draft.status, record],
 	);
-	const drawn = useMemo(
-		() =>
-			source === undefined
-				? null
-				: drawNetwork(source, {
-						count: (count) => i18n.number(count),
-						buses: (count) =>
-							t`${plural(count, { one: "# bus", other: "# buses" })}`,
-					}),
-		[source, i18n, t],
+	const format = useMemo(
+		(): MapFormat => ({
+			count: (count) => i18n.number(count),
+			buses: (count) => t`${plural(count, { one: "# bus", other: "# buses" })}`,
+		}),
+		[i18n, t],
 	);
+	const base = drafted?.base;
+	const saved = useMemo(
+		() => (base === undefined ? null : drawNetwork(base, format)),
+		[base, format],
+	);
+	const drawn = useMemo(() => {
+		if (source === undefined) return null;
+		const network = drawNetwork(source, format);
+		return drafted !== undefined && saved !== null
+			? drawDraft(network, saved, drafted)
+			: network;
+	}, [source, format, drafted, saved]);
 	const view = `${project}/${name}/${version ?? ""}`;
 	const saveKey = draftKey(project, name);
 	const saving = useSaveVersion((state) => state.saving === saveKey);
@@ -102,11 +112,11 @@ export function MapPage({
 		wrote: SaveSettled | undefined;
 	}>();
 	// A redraw of a draft or of the same version that leaves nothing plotted keeps the
-	// mounted canvas, as a remount refits the camera.
+	// mounted canvas, as a remount refits the camera. A draft's ghosts count as plotted.
 	const plotted =
 		source !== undefined &&
 		drawn !== null &&
-		((source.buses.name.length > 0 && drawn.bounds !== null) ||
+		(drawn.bounds !== null ||
 			(last?.view === view &&
 				(drafted !== undefined || last.version === source.version_id)));
 	const drawable =
