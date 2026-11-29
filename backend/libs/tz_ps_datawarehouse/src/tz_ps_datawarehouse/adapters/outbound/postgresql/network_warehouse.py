@@ -754,6 +754,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             if rules.is_empty:
                 return []
             await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
+            await connection.execute(text(_references.HASH_THE_ANTI_JOIN))
             held = [
                 *await self._read_unresolved(
                     connection, found.lineage, rules, rules.named, strength, _NAMED

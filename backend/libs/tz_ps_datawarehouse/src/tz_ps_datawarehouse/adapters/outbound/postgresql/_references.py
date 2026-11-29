@@ -32,6 +32,16 @@ slower. Writing the values into the statement would avoid that too, and would pu
 caller's component name into SQL text.
 """
 
+HASH_THE_ANTI_JOIN = "SET LOCAL enable_nestloop = off"
+"""Every reference query runs under this too.
+
+PostgreSQL estimates one row where the anti-join's own side holds one for each component,
+because the type name is matched through ``lower(btrim(...))``, whose selectivity it cannot
+read. On that estimate it plans a nested loop and reads the components again for every
+candidate row. One such statement measured 1.83s at 5,001 components, where the hash join
+the planner chooses by itself at 20,001 measured 0.03s.
+"""
+
 
 _WHITESPACE = " \t\n\r\x0b\x0c"
 """The ASCII whitespace ``str.strip`` removes.
