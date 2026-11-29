@@ -7,12 +7,16 @@ import {
 	useRouterState,
 } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type CSSProperties, type ReactNode, useEffect } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
+import { draftKey } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { changeCount } from "@/features/drafts/utils";
 import { CompareVersions } from "@/features/history/compare-versions";
+import { DRAFT_PICK } from "@/features/history/constants";
 import {
 	buildHistory,
+	draftPickBase,
 	type HistorySearch,
 	isPinned,
 	type Pair,
@@ -54,10 +58,11 @@ export function HistoryPage({
 	const current = network.data?.version_id ?? undefined;
 	const record = useDraftRecord(project, name);
 	const networkFailed = network.isError ? network.error : null;
+	const draftBase = draftPickBase(record, current);
 	const pinned = isPinned(search) && checked;
 	const pair = pinned
 		? pinnedPair(search)
-		: resolvePair(search, items ?? [], current);
+		: resolvePair(search, items ?? [], current, draftBase);
 	// Oldest first, kept in this history entry's state so a way in starts afresh. A pick
 	// the URL brought counts as older than any made here, Base first.
 	const order = useRouterState({
@@ -96,19 +101,50 @@ export function HistoryPage({
 		]);
 	};
 	const pick = (id: string) =>
-		choose(pickVersion(pair, aged[0] ?? null, id), id);
+		choose(pickVersion(pair, aged[0] ?? null, id, draftBase), id);
 	const swap = () => {
 		void show({ from: pair.to, to: pair.from }, aged);
 	};
 	const { rows } = buildHistory(items ?? [], current);
-	const steps = rows
-		.map((row) => row.version.version_id)
-		.filter((id) => id !== pair.from);
+	const steps = [
+		...(draftBase === null ? [] : [DRAFT_PICK]),
+		...rows.map((row) => row.version.version_id),
+	].filter((id) => id !== pair.from);
 	const at = steps.indexOf(pair.to ?? "");
 	const stepTo = (id: string | undefined) =>
 		at === -1 || id === undefined
 			? null
-			: () => choose({ from: pair.from, to: id }, id);
+			: id === DRAFT_PICK
+				? () => pick(DRAFT_PICK)
+				: () => choose({ from: pair.from, to: id }, id);
+
+	// A Save that wrote a version moves Compare from the draft onto it. Anything else
+	// that leaves no draft to pick clears Compare, once a save in flight has settled.
+	const saveKey = draftKey(project, name);
+	const saving = useSaveVersion((state) => state.saving === saveKey);
+	const wrote = useSaveVersion((state) => state.wrote[saveKey]);
+	const seen = useRef(wrote);
+	const leaving = useRef(false);
+	useEffect(() => {
+		const settled = wrote !== seen.current;
+		seen.current = wrote;
+		if (pair.to !== DRAFT_PICK) {
+			leaving.current = false;
+			return;
+		}
+		if (leaving.current) return;
+		const kept = aged.filter((id) => id !== DRAFT_PICK);
+		if (settled && wrote?.version != null) {
+			leaving.current = true;
+			void show({ from: pair.from, to: wrote.version }, [
+				...kept,
+				wrote.version,
+			]);
+		} else if (!saving && current !== undefined && draftBase === null) {
+			leaving.current = true;
+			void show({ from: pair.from, to: null }, kept);
+		}
+	});
 
 	const canGoBack = useRouterState({
 		select: ({ location }) => location.state.canGoBack === true,
@@ -139,6 +175,8 @@ export function HistoryPage({
 								project,
 								name,
 								record,
+								picked: pair.to === DRAFT_PICK,
+								onPick: () => pick(DRAFT_PICK),
 								rests:
 									record.seriesBaseVersion !== undefined
 										? "split"

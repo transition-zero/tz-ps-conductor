@@ -25,9 +25,18 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import type { DraftRecord } from "@/features/drafts/record";
+import {
+	clearSaved,
+	DRAFT_STORE,
+	discardDraft,
+	draftKey,
+	draftRevision,
+	forgetLoadedDrafts,
+	readDraftRecord,
+} from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import { storeInIndexedDb } from "@/test/indexed-db";
+import { deleteInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	cleanup,
@@ -150,7 +159,11 @@ function panel() {
 
 async function rows() {
 	const list = await screen.findByRole("list", { name: "Versions" });
-	return within(list).getAllByRole("button");
+	return within(list)
+		.getAllByRole("button")
+		.filter(
+			(button) => !button.getAttribute("aria-label")?.startsWith("Draft, "),
+		);
 }
 
 async function row(number: number) {
@@ -1709,17 +1722,16 @@ test("a draft written in another tab makes the row appear", async () => {
 	await waitFor(async () => expect(await draftRow()).toBeDefined());
 });
 
-test("a draft on Current joins Current's lane with the draft's dashed line and takes no pick", async () => {
+test("a draft on Current joins Current's lane with the draft's dashed line", async () => {
 	// Arrange
 	seedDraft();
-	const { router } = await renderWithRouter({ initialLocation: HISTORY });
-	await expectPair("v6", "v7");
 
 	// Act
-	const item = (await draftRow()) as HTMLElement;
-	await userEvent.click(item);
+	await renderWithRouter({ initialLocation: HISTORY });
+	await expectPair("v6", "v7");
 
 	// Assert
+	const item = (await draftRow()) as HTMLElement;
 	expect(railLines(item, "above")).toEqual([]);
 	expect(railLines(item, "below")).toEqual(["0"]);
 	expect(item.querySelector("rect.fill-draft-mark")).not.toBeNull();
@@ -1734,9 +1746,7 @@ test("a draft on Current joins Current's lane with the draft's dashed line and t
 	expect(
 		current.querySelector('line[data-line="below"].stroke-draft-mark'),
 	).toBeNull();
-	expect(within(item).queryByRole("button")).toBeNull();
 	expect(within(item).queryByRole("img")).toBeNull();
-	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
 });
 
 test("a stale draft shows Drafted on its base's number and no rail", async () => {
@@ -1994,4 +2004,355 @@ test("runs on a sibling of Current's lane leave the draft a fresh lane through t
 		expect(drawnAsDraft(between as HTMLElement, "below", fresh)).toBe(true);
 	}
 	expect(drawnAsDraft(c as HTMLElement, "join", fresh)).toBe(true);
+});
+
+// Picking the draft
+
+const DRAFT = "~draft";
+
+async function draftButton() {
+	const list = await screen.findByRole("list", { name: "Versions" });
+	return within(list).getByRole("button", { name: /^Draft, / });
+}
+
+function countCompares() {
+	const asked: string[] = [];
+	server.events.on("request:start", ({ request }) => {
+		if (new URL(request.url).pathname.endsWith("versions:compare"))
+			asked.push(request.url);
+	});
+	return asked;
+}
+
+test("picking the draft sets Base to the draft's base and Compare to the draft", async () => {
+	// Arrange
+	withNumbers();
+	seedDraft();
+	const { router } = await renderWithRouter({ initialLocation: HISTORY });
+	await expectPair("v6", "v7");
+
+	// Act
+	await userEvent.click(await draftButton());
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT }),
+	);
+	const picked = await draftButton();
+	expect(picked).toHaveAccessibleName("Draft, 2 unsaved changes, on v7");
+	expect(picked).toHaveAttribute("aria-pressed", "true");
+	expect(
+		readout("Compare").getByRole("link", { name: "Open zonal Draft" }),
+	).toHaveAttribute("href", NETWORK);
+	expect(
+		readout("Base").getByRole("link", { name: "Open zonal v7" }),
+	).toBeVisible();
+	expect(screen.getByText("Compare · Draft")).toBeVisible();
+	expect(
+		screen.getByRole("button", { name: "Swap Base and Compare" }),
+	).toBeDisabled();
+});
+
+test("the picked draft draws its B token in place of its bar, joined to Base by the accent line", async () => {
+	// Arrange
+	seedDraft();
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v7&to=${DRAFT}` });
+
+	// Assert
+	const item = (await draftRow()) as HTMLElement;
+	await waitFor(() => expect(within(item).getByText("B")).toBeInTheDocument());
+	expect(item.querySelector("rect.fill-draft-mark")).toBeNull();
+	expect(
+		item
+			.querySelector('line[data-line="below"]')
+			?.classList.contains("stroke-brand"),
+	).toBe(true);
+	const base = await row(7);
+	expect(
+		base
+			.querySelector('line[data-line="above"]')
+			?.classList.contains("stroke-brand"),
+	).toBe(true);
+	expect(within(base).getByText("A")).toBeInTheDocument();
+});
+
+test("the accent line follows a picked draft down its own lane to Current", async () => {
+	// Arrange
+	const at = (day: number) => `2026-11-0${day}T10:00:00Z`;
+	const saved = (
+		id: string,
+		number: number,
+		parent: string | null,
+		day: number,
+	) => ({
+		...version(number),
+		version_id: id,
+		parent_version_id: parent,
+		created_at: at(day),
+		...(id === "a" || id === "b" ? { authoring_run_id: RUN_ID } : {}),
+	});
+	versions = [
+		saved("r", 1, null, 1),
+		saved("c", 2, "r", 2),
+		saved("x", 3, "r", 3),
+		saved("b", 4, "x", 4),
+		saved("a", 5, "x", 5),
+	];
+	current = { ...current, version_id: "c" };
+	seedDraft({ baseVersion: "c" });
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=c&to=${DRAFT}` });
+
+	// Assert
+	const item = (await draftRow()) as HTMLElement;
+	await waitFor(() => expect(within(item).getByText("B")).toBeInTheDocument());
+	const [a, b, x, c] = (await rows()) as HTMLElement[];
+	const fresh = draftLaneOf(item) as string;
+	const accent = (each: HTMLElement, kind: string) =>
+		each
+			.querySelector(`line[data-line="${kind}"][data-lane="${fresh}"]`)
+			?.classList.contains("stroke-brand");
+	expect(accent(item, "below")).toBe(true);
+	for (const between of [a, b, x]) {
+		expect(accent(between as HTMLElement, "above")).toBe(true);
+		expect(accent(between as HTMLElement, "below")).toBe(true);
+	}
+	expect(accent(c as HTMLElement, "join")).toBe(true);
+});
+
+test("Newer from the newest version steps Compare onto the draft, with the draft's base as Base", async () => {
+	// Arrange
+	seedDraft();
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v4&to=v7`,
+	});
+	await expectPair("v4", "v7");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT }),
+	);
+	expect(await screen.findByText("Compare · Draft")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
+});
+
+test("clicking a saved version while the draft is picked replaces the draft with it", async () => {
+	// Arrange
+	seedDraft();
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+	await draftButton();
+
+	// Act
+	await userEvent.click(await row(5));
+
+	// Assert
+	await expectPair("v7", "v5");
+	expect(searchOf(router)).toEqual({ from: "v7", to: "v5" });
+	expect(await draftButton()).toHaveAttribute("aria-pressed", "false");
+});
+
+test("clicking the picked draft takes it out of Compare", async () => {
+	// Arrange
+	seedDraft();
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+
+	// Act
+	await userEvent.click(await draftButton());
+
+	// Assert
+	await expectPair("v7", null);
+	expect(searchOf(router)).toEqual({ from: "v7", to: "" });
+});
+
+test("a URL that pairs the draft with another Base is rewritten to the draft's base", async () => {
+	// Arrange
+	seedDraft();
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v3&to=${DRAFT}`,
+	});
+
+	// Assert
+	await draftButton();
+	expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT });
+});
+
+test("the draft pick survives a reload, which waits for the draft to be read", async () => {
+	// Arrange
+	seedDraft();
+	forgetLoadedDrafts();
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+
+	// Assert
+	expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT });
+	expect(await draftButton()).toHaveAttribute("aria-pressed", "true");
+});
+
+test.each([
+	["no draft", undefined],
+	["a draft on an earlier version", { baseVersion: "v5" }],
+	[
+		"a draft that needs Re-apply",
+		{ seriesBaseVersion: "v6", series: SERIES_EDIT },
+	],
+])(
+	"with %s the draft token is dropped as an unknown id is",
+	async (_, record) => {
+		// Arrange
+		if (record !== undefined) seedDraft(record);
+
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: `${HISTORY}?from=v3&to=${DRAFT}`,
+		});
+
+		// Assert
+		await expectPair("v3", null);
+		expect(searchOf(router)).toEqual({ from: "v3", to: "" });
+	},
+);
+
+test.each([
+	["Base", `from=${DRAFT}&to=v5`, { from: "", to: "v5" }],
+	["Compare", `from=v5&to=${DRAFT}`, { from: "v5", to: "" }],
+])(
+	"a saved version spelled as the draft token is not picked as %s through the URL",
+	async (_, query, written) => {
+		// Arrange
+		versions = [...upTo(7), { ...version(8), version_id: DRAFT }];
+
+		// Act
+		const { router } = await renderWithRouter({
+			initialLocation: `${HISTORY}?${query}`,
+		});
+
+		// Assert
+		await screen.findByRole("list", { name: "Versions" });
+		await waitFor(() => expect(searchOf(router)).toEqual(written));
+	},
+);
+
+test("no server compare is read for a draft pair, on arrival or on a pick", async () => {
+	// Arrange
+	seedDraft();
+	const asked = countCompares();
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v7&to=${DRAFT}` });
+	await draftButton();
+	await userEvent.click(await row(5));
+	await expectPair("v7", "v5");
+	await waitFor(() => expect(asked).toHaveLength(1));
+
+	// Act
+	await userEvent.click(await draftButton());
+
+	// Assert
+	expect(await screen.findByText("Compare · Draft")).toBeVisible();
+	expect(asked).toHaveLength(1);
+});
+
+test("after a Save that writes a version, Compare follows it", async () => {
+	// Arrange
+	seedDraft();
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+	await draftButton();
+	const key = draftKey("gb", "zonal");
+	const record = readDraftRecord("gb", "zonal") as DraftRecord;
+
+	// Act
+	act(() => useSaveVersion.getState().setSaving(key));
+	await act(() => clearSaved("gb", "zonal", record));
+	versions = upTo(8);
+	current = { ...current, version_id: "v8" };
+	act(() => useSaveVersion.getState().settleSave(key, "v8"));
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v7", to: "v8" }),
+	);
+});
+
+test.each([
+	[
+		"a Discard",
+		async () => {
+			await discardDraft("gb", "zonal", draftRevision("gb", "zonal"));
+		},
+	],
+	[
+		"a Save that writes nothing",
+		async () => {
+			const key = draftKey("gb", "zonal");
+			const record = readDraftRecord("gb", "zonal") as DraftRecord;
+			useSaveVersion.getState().setSaving(key);
+			await clearSaved("gb", "zonal", record);
+			useSaveVersion.getState().settleSave(key, null, { kept: "v7" });
+		},
+	],
+])("%s clears Compare", async (_, change) => {
+	// Arrange
+	seedDraft();
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+	await draftButton();
+
+	// Act
+	await act(change);
+
+	// Assert
+	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v7", to: "" }));
+	expect(await draftRow()).toBeUndefined();
+});
+
+test("a draft another tab discards clears Compare", async () => {
+	// Arrange
+	seedDraft();
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+	await draftButton();
+
+	// Act
+	deleteInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"));
+	const other = new BroadcastChannel("conductor.drafts");
+	other.postMessage(draftKey("gb", "zonal"));
+	other.close();
+
+	// Assert
+	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v7", to: "" }));
+});
+
+test("a Save that fails keeps the draft picked", async () => {
+	// Arrange
+	seedDraft();
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+	await draftButton();
+	const key = draftKey("gb", "zonal");
+
+	// Act
+	act(() => useSaveVersion.getState().setSaving(key));
+	act(() => useSaveVersion.getState().settleSave(key, null));
+
+	// Assert
+	expect(await draftButton()).toHaveAttribute("aria-pressed", "true");
+	expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT });
 });

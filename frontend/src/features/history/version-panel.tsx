@@ -34,6 +34,8 @@ export interface PanelDraft {
 	name: string;
 	record: DraftRecord;
 	rests: DraftRests;
+	picked: boolean;
+	onPick: () => void;
 }
 
 export function VersionPanel({
@@ -62,6 +64,11 @@ export function VersionPanel({
 	);
 	const { rows, laneCount } = joined;
 	const span = accentSpan(history.rows, pair);
+	// A picked draft is joined to its base, which is Base, along the draft's own line.
+	const drafted =
+		draft?.picked === true && joined.base !== -1
+			? { lane: joined.lane, accent: true }
+			: { lane: joined.lane };
 	const picks = [pair.from, pair.to].filter((id) => id !== null).length;
 
 	return (
@@ -105,6 +112,7 @@ export function VersionPanel({
 							{draft !== undefined && (
 								<DraftRow
 									{...draft}
+									onPick={joined.base === -1 ? undefined : draft.onPick}
 									listed={
 										items.find(
 											(item) => item.version_id === draft.record.baseVersion,
@@ -118,7 +126,7 @@ export function VersionPanel({
 										joining: [],
 										...(joined.base === -1
 											? {}
-											: { draft: { lane: joined.lane, below: true } }),
+											: { draft: { ...drafted, below: true } }),
 									}}
 								/>
 							)}
@@ -152,7 +160,7 @@ export function VersionPanel({
 												? {}
 												: {
 														draft: {
-															lane: joined.lane,
+															...drafted,
 															below: index < joined.base,
 														},
 													}),

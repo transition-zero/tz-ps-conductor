@@ -14,6 +14,9 @@ import { cn } from "@/lib/utils";
 // Current is not known yet.
 export type DraftRests = "current" | "earlier" | "split" | "unknown";
 
+const ROW = "flex w-full items-center gap-1.5 ps-2 pe-3.5";
+
+// Pickable, as Compare, only while it rests on Current, and given `onPick`.
 export function DraftRow({
 	project,
 	name,
@@ -21,6 +24,8 @@ export function DraftRow({
 	rests,
 	listed,
 	lanes,
+	picked,
+	onPick,
 }: {
 	project: string;
 	name: string;
@@ -29,6 +34,8 @@ export function DraftRow({
 	// The base's number where the version list holds it; read otherwise.
 	listed: number | undefined;
 	lanes: RailLanes;
+	picked: boolean;
+	onPick: (() => void) | undefined;
 }) {
 	const { t, i18n } = useLingui();
 	const count = changeCount(record);
@@ -47,37 +54,58 @@ export function DraftRow({
 				: on === undefined
 					? t`Drafted on an earlier version`
 					: t`Drafted on v${on}`;
-	return (
-		<li className="relative">
-			<div
-				className={cn(
-					"flex w-full items-center gap-1.5 ps-2 pe-3.5",
-					note === undefined ? "h-9" : "h-12",
+	const word = t`Draft`;
+	const changes = t`${plural(count, { one: "# unsaved change", other: "# unsaved changes" })}`;
+	const resting = rests === "current" && on !== undefined ? t`on v${on}` : null;
+	const pickable = rests === "current" && onPick !== undefined;
+	const content = (
+		<>
+			<VersionHistoryRail
+				status="not_run"
+				lanes={lanes}
+				height={note === undefined ? 36 : 48}
+				pick={pickable && picked ? "B" : undefined}
+				draftMark
+			/>
+			{/* The {" "} keep the parts apart for the button's name, as a version row's do. */}
+			<span className="min-w-8.5 shrink-0 text-xs font-medium text-warning-text">
+				{word}
+			</span>{" "}
+			<span className="flex min-w-0 flex-1 flex-col">
+				<span className="truncate text-sm text-foreground-secondary">
+					{changes}
+				</span>{" "}
+				{note !== undefined && (
+					<span className="truncate text-xs text-muted-foreground">{note}</span>
 				)}
-			>
-				<VersionHistoryRail
-					status="not_run"
-					lanes={lanes}
-					height={note === undefined ? 36 : 48}
-					draftMark
-				/>
-				<span className="min-w-8.5 shrink-0 text-xs font-medium text-warning-text">
-					{t`Draft`}
-				</span>
-				<span className="flex min-w-0 flex-1 flex-col">
-					<span className="truncate text-sm text-foreground-secondary">
-						{t`${plural(count, { one: "# unsaved change", other: "# unsaved changes" })}`}
-					</span>
-					{note !== undefined && (
-						<span className="truncate text-xs text-muted-foreground">
-							{note}
-						</span>
+			</span>{" "}
+			<span className="w-13 shrink-0 truncate text-end text-xs text-muted-foreground tabular-nums">
+				{resting}
+			</span>
+		</>
+	);
+	const height = note === undefined ? "h-9" : "h-12";
+	return (
+		<li className="group/row relative">
+			{pickable ? (
+				<button
+					type="button"
+					aria-label={[word, changes, resting]
+						.filter((part) => part !== null)
+						.join(", ")}
+					aria-pressed={picked}
+					onClick={onPick}
+					className={cn(
+						ROW,
+						height,
+						"text-start transition-colors group-hover/row:bg-foreground/6",
 					)}
-				</span>
-				<span className="w-13 shrink-0 truncate text-end text-xs text-muted-foreground tabular-nums">
-					{rests === "current" && on !== undefined ? t`on v${on}` : null}
-				</span>
-			</div>
+				>
+					{content}
+				</button>
+			) : (
+				<div className={cn(ROW, height)}>{content}</div>
+			)}
 		</li>
 	);
 }

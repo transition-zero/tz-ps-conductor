@@ -2782,6 +2782,10 @@ msgstr "Command palette"
 msgid "Compare"
 msgstr "Compare"
 
+#: src/features/history/compare-versions.tsx
+msgid "Compare · Draft"
+msgstr "Compare · Draft"
+
 #. placeholder {0}: i18n.number(compared.version_number)
 #: src/features/history/compare-versions.tsx
 msgid "Compare · v{0}"
@@ -2791,6 +2795,10 @@ msgstr "Compare · v{0}"
 #: src/features/shell/network-menu.tsx
 msgid "Compare versions"
 msgstr "Compare versions"
+
+#: src/features/history/compare-versions.tsx
+msgid "Comparing…"
+msgstr "Comparing…"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "Complete"
@@ -3652,6 +3660,7 @@ msgstr "Download template"
 msgid "Download the log"
 msgstr "Download the log"
 
+#: src/features/history/compare-versions.tsx
 #: src/features/history/draft-row.tsx
 #: src/features/series/series-chart.tsx
 msgid "Draft"
@@ -5864,6 +5873,10 @@ msgstr "Open {label}"
 #: src/features/history/compare-versions.tsx
 msgid "Open {name} {number}"
 msgstr "Open {name} {number}"
+
+#: src/features/history/compare-versions.tsx
+msgid "Open {name} {word}"
+msgstr "Open {name} {word}"
 
 #: src/features/networks/networks-table.tsx
 msgid "Open buses"
