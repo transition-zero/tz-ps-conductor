@@ -1,6 +1,6 @@
+import { accessWrites } from "@/features/drafts/draft-lock";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 
-// It holds the network's lock, or the browser has no Web Locks, where every tab writes.
 export function useWritesNetwork({
 	project,
 	name,
@@ -8,8 +8,5 @@ export function useWritesNetwork({
 	project: string;
 	name: string;
 }): boolean {
-	const access = useDraftAccessOf({ project, name });
-	return (
-		access === "writer" || (access === undefined && !("locks" in navigator))
-	);
+	return accessWrites(useDraftAccessOf({ project, name }));
 }

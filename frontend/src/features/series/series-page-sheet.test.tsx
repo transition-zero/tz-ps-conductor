@@ -1149,6 +1149,49 @@ test("a column whose read finishes while the page is behind opens nothing, then 
 	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
 });
 
+test("a column whose read finishes once the page shows another type's component of the same name opens nothing", async () => {
+	// Arrange
+	const store = (name: string) =>
+		({ component_type: "StorageUnit", name, bus: "Z1" }) as ComponentBody;
+	arrange({
+		fields: { generators: FIELDS, storage_units: FIELDS },
+		rows: {
+			generators: ["G1", "G2", "G3"].map(generator),
+			storage_units: ["G2"].map(store),
+		},
+		series: {
+			generators: { p_max_pu: { G2: 3, G3: 3 } },
+			storage_units: { p_max_pu: { G2: 3 } },
+		},
+		timesteps: LABELS,
+	});
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}&component=G2`,
+	});
+	await screen.findByRole("grid", { name: "Values" });
+	const text = await ONE_COLUMN.text();
+	let answer = () => {};
+	const late = new File([text], ONE_COLUMN.name, { type: "text/csv" });
+	late.text = () =>
+		new Promise<string>((resolve) => {
+			answer = () => resolve(text);
+		});
+	dropOnWindow([late]);
+	await act(() =>
+		router.navigate({
+			href: `${NETWORK}/components/storage_units/series?attribute=p_max_pu&component=G2`,
+		}),
+	);
+	await screen.findByRole("grid", { name: "Values" });
+
+	// Act
+	await act(async () => answer());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+});
+
 test("a bare column dropped on a page whose name filter matches one component opens Load CSV for it", async () => {
 	// Arrange
 	await open(`${PAGE}&name=G2`);

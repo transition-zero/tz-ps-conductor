@@ -84,27 +84,41 @@ export function DeleteNetworksBar({
 			const optimistic = before.map(([key]) =>
 				queryClient.getQueryData<Page>(key),
 			);
-			const left = new Set<string>();
+			const left = new Map<string, "open" | "busy" | "other">();
 			const settled = await Promise.allSettled(
 				chosen.map(async ({ project, name }) => {
 					const held = await holdNetwork(project, name, () =>
 						deleteNetwork.mutateAsync({ project, name }),
 					);
 					if (held.ran) return held.value;
-					left.add(`${project}/${name}`);
+					left.set(`${project}/${name}`, held.reason);
 					throw new Error(held.why);
 				}),
 			);
-			if (left.size > 0) {
+			for (const reason of ["open", "busy", "other"] as const) {
 				const names = chosen
-					.filter(({ project, name }) => left.has(`${project}/${name}`))
-					.map(({ name }) => name)
-					.join(", ");
+					.filter(
+						({ project, name }) => left.get(`${project}/${name}`) === reason,
+					)
+					.map(({ name }) => name);
+				if (names.length === 0) continue;
+				const list = names.join(", ");
 				toast.add({
-					title: plural(left.size, {
-						one: `${names} was left: another tab has it open.`,
-						other: `${names} were left: other tabs have them open.`,
-					}),
+					title:
+						reason === "open"
+							? plural(names.length, {
+									one: `${list} was left: another tab has it open.`,
+									other: `${list} were left: other tabs have them open.`,
+								})
+							: reason === "busy"
+								? plural(names.length, {
+										one: `${list} was left: it is still being saved here. Try again.`,
+										other: `${list} were left: they are still being saved here. Try again.`,
+									})
+								: plural(names.length, {
+										one: `${list} was left. Try again.`,
+										other: `${list} were left. Try again.`,
+									}),
 					type: "warning",
 				});
 			}

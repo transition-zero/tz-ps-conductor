@@ -12,7 +12,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -150,6 +150,77 @@ test("renaming a network from its menu takes its draft to the new name", async (
 	).toMatchObject(drafted);
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base")),
+	).toBeUndefined();
+});
+
+test("a second rename from the list, sent just before the first's hold of the new name runs out and answered late, still moves the draft", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	onTestFinished(() => {
+		vi.runOnlyPendingTimers();
+		vi.useRealTimers();
+	});
+	const user = userEvent.setup({
+		advanceTimers: (ms) => {
+			vi.advanceTimersByTime(ms);
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), {
+		baseVersion: "v1",
+		entries: [],
+		series: {},
+	});
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let second = false;
+	server.use(
+		getUpdateNetworkMockHandler(async ({ params, request }) => {
+			const { name: to } = (await request.json()) as NetworkUpdate;
+			if (params.name === "b") {
+				second = true;
+				await answered;
+			}
+			networks = [network(String(to))];
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: String(to),
+				version_id: "v2",
+			});
+		}),
+	);
+	const section = await openItem("Rename…");
+	let dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	await user.clear(dialog.getByLabelText("Name"));
+	await user.type(dialog.getByLabelText("Name"), "b{Enter}");
+	await section.findByRole("link", { name: "b" });
+	await act(async () => vi.advanceTimersByTime(9_000));
+	await user.click(
+		await section.findByRole("button", { name: "Actions for b" }),
+	);
+	await user.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+	dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	await user.clear(dialog.getByLabelText("Name"));
+	await user.type(dialog.getByLabelText("Name"), "c{Enter}");
+	await waitFor(() => expect(second).toBe(true));
+
+	// Act
+	await act(async () => vi.advanceTimersByTime(5_000));
+	await act(async () => answer());
+
+	// Assert
+	expect(await section.findByRole("link", { name: "c" })).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "c")),
+	).toBeDefined();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "b")),
 	).toBeUndefined();
 });
 

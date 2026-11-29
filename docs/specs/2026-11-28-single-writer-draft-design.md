@@ -74,7 +74,9 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 
 - `frontend/src/features/drafts/`:
   - a new `draft-lock.ts` for the lock, Take over and handover, and `use-draft-lock.ts`, which takes and frees it with the network layout;
-  - a new `use-draft-access.ts`, the one source of the reader state (decision 13);
+  - a new `use-draft-access.ts`, the one source of the reader state (decision 13), built on a new `use-draft-access-of.ts`, a network's access from the lock, and a new `use-writes-network.ts`;
+  - `draft-lock.ts`'s `holdNetwork` and `holdProject` for the writes no claim governs, and `markPresent` for a tab's presence on a network's pages;
+  - a new `take-over-button.tsx`, the Take over control the banner, the Stale band, the series panel and Restore share;
   - the "Editing in another tab" banner;
   - `store.ts` refuses writes without the lock where Web Locks exists (without it every tab writes, and a write over another tab's is refused), fences by writer token and by stamp, and in sub-issue 4 loses the replay code;
   - `use-draft-undo.ts` and `draft-header-controls.tsx`;
@@ -88,7 +90,7 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
   - `features/shell/` (`network-tabs.tsx`, `crumbs.tsx`, `network-menu.tsx`);
   - `features/runs/` (`run-controls.tsx`, `use-solve-gate.ts`);
   - `features/networks/` (`overview-header.tsx`, `network-menu.tsx`).
-- `frontend/src/test/`: a Web Locks double with a holder per "tab", `steal` and `ifAvailable`, installed in `setup.ts`.
+- `frontend/src/test/`: a Web Locks double with a holder per "tab", `steal` and `ifAvailable`, installed in `setup.ts`; `other-tabs.ts`, another tab that takes the network over or hears the drafts' channel.
 - `frontend/e2e/`: a new `draft-lock.spec.ts`.
 - `frontend/src/locales/`: the new strings.
 - `docs/specs/`: the design, committed with sub-issue 1. `2026-11-10-one-draft-for-components-and-series-design.md` gets a pointer where it describes syncing every tab.
@@ -107,6 +109,7 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 | Readers follow a save to the new version | e2e: save in the writer; the reader shows the new version, with no Stale band |
 | Without Web Locks, conflicting writes are refused, not merged | Vitest, store with `navigator.locks` absent |
 | A rename in place holds the new name first, moves the draft there, and its readers follow | Vitest, lock + store: the hold, its refusals and release, an edit under each name after the move; Overview header: a refused hold sends no rename; a reader follows a rename and back |
+| A write no claim governs holds the network's lock, and is refused while another tab holds it | Vitest per surface: the list's rename and delete, bulk delete, Quick look's facts, Restore from an earlier version, project rename (and an earlier-version tab blocking it); lock API: a held write answers Take over, survives a steal, waits for a leaving claim, and refuses a same-tab collision |
 | Sub-issue 4 changes no single-writer behaviour | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
 
 ## What sub-issue 1 leaves to later parts
@@ -127,3 +130,6 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 - A project's deletion does not check its networks' locks, and a network deleted from the list tells no tab: one open on an earlier version of it learns of it only when it next reads the network.
 - A rename from the list holds the new name's lock for the 10 s a claim has to adopt it, though no claim follows on the list.
 - `useRenameProject` reports a refusal it decided as a returned message, and the server's as a thrown error.
+- A rename's hold of its new name answers Take over only while a write runs under it, not in the rest of its 10 s.
+- A draft left behind in this browser for a network deleted elsewhere is still moved, and held, by a project rename, so a fence the browser refuses for it refuses the whole rename.
+- Bulk delete's notice names the networks it left without their project.

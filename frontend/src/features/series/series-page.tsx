@@ -48,6 +48,7 @@ import {
 	type SeriesDraft,
 	seriesAt,
 } from "@/features/drafts/series-draft";
+import { createIdOf } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -468,7 +469,14 @@ export function SeriesPage({
 		loadTarget.current =
 			one === undefined || field === undefined
 				? undefined
-				: `${field.name}/${one.key}`;
+				: JSON.stringify([
+						project,
+						name,
+						type,
+						field.name,
+						one.key,
+						createIdOf(record, type, one.key) ?? null,
+					]);
 	});
 	if (reads && loading !== undefined) setLoading(undefined);
 	const closeLoad = useCallback(() => setLoading(undefined), []);

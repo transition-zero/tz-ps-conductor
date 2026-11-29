@@ -1,6 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { endPopupEdit, hasPopupEdit } from "@/components/data-grid/editor";
 import {
+	type DraftAccess,
 	draftAccess,
 	draftDecided,
 	draftKey,
@@ -83,6 +84,8 @@ interface Claim {
 	wake?: () => void;
 	// Settles once the grant this tab holds is decided.
 	deciding?: Promise<void>;
+	// Settles once a claim its tab left has closed, or come back.
+	closed?: Promise<void>;
 }
 
 // A lock taken for a rename's new name, waiting for the claim that follows the rename.
@@ -212,14 +215,15 @@ function heard(data: Message) {
 				stopYielding(claim);
 			return;
 		}
-		case "release":
-			if (claim === undefined) {
-				const asked = holding.get(data.key);
-				if (asked === undefined) return;
+		case "release": {
+			// A write this tab holds with no claim's grant answers before a queued claim.
+			const asked = holding.get(data.key);
+			if (asked !== undefined) {
 				asked.push(data.id);
 				post({ kind: "releasing", key: data.key, id: data.id });
 				return;
 			}
+			if (claim === undefined) return;
 			if (claim.release !== undefined) {
 				if (draftAccess(claim.project, claim.network) !== "writer") {
 					// Granted, still fencing: it answers once it writes, or has let go.
@@ -251,6 +255,7 @@ function heard(data: Message) {
 				};
 			}
 			return;
+		}
 		case "released":
 			if (claim?.parked) {
 				claim.parked = false;
@@ -493,13 +498,17 @@ async function settled(key: string) {
 	if (hasPopupEdit() && endPopupEdit())
 		// The editor commits as it unmounts, a task on.
 		await new Promise((resolve) => setTimeout(resolve));
+	await workSettled(key);
+	await draftsSettled();
+}
+
+async function workSettled(key: string) {
 	for (
 		let work = held.get(key);
 		work !== undefined && work.size > 0;
 		work = held.get(key)
 	)
 		await Promise.allSettled(work);
-	await draftsSettled();
 }
 
 // Nothing in flight here: no held work and no draft write.
@@ -749,7 +758,7 @@ export function claimDraft(project: string, network: string): () => void {
 		ours.taking?.abort();
 		ours.queued?.abort();
 		ours.queued = undefined;
-		void settled(key).then(async () => {
+		ours.closed = settled(key).then(async () => {
 			if (ours.users === 0 && claims.get(key) === ours) {
 				close(key, ours);
 				return;
@@ -891,11 +900,27 @@ export async function holdHandover<T>(
  * Web Locks.
  */
 export const writesNetwork = (project: string, network: string): boolean =>
-	(draftAccess(project, network) ??
-		(locks() === undefined ? "writer" : undefined)) === "writer";
+	accessWrites(draftAccess(project, network));
 
-// Whether a write `holdNetwork` ran, and its value, or why it did not.
-export type Held<T> = { ran: true; value: T } | { ran: false; why: string };
+/** As `writesNetwork`, of the network's access as the store gives it. */
+export const accessWrites = (access: DraftAccess | undefined): boolean =>
+	(access ?? (locks() === undefined ? "writer" : undefined)) === "writer";
+
+export type Held<T> =
+	| { ran: true; value: T }
+	| { ran: false; why: string; reason: "open" | "busy" | "other" };
+
+// Has a Take over of the network answered while this tab holds it with no claim's
+// grant. Returns the end, which says `released` to each request it heard.
+function answerWhileHeld(key: string): () => void {
+	const asked: string[] = [];
+	holding.set(key, asked);
+	listen();
+	return () => {
+		if (holding.get(key) === asked) holding.delete(key);
+		for (const id of asked) post({ kind: "released", key, id });
+	};
+}
 
 /**
  * Runs `work`, a write on the network, as its writer. Where this tab claims the network
@@ -914,24 +939,41 @@ export async function holdNetwork<T>(
 	const key = draftKey(project, network);
 	const manager = locks();
 	if (manager === undefined) return { ran: true, value: await work() };
+	// A claim whose tab left the network holds the lock until it closes.
+	const leaving = claims.get(key);
+	if (leaving !== undefined && leaving.users === 0) await leaving.closed;
 	if (claims.has(key) || reserved.has(key)) {
-		const done = await holdHandover(
-			project,
-			network,
-			async () =>
-				writesNetwork(project, network) ? { value: await work() } : undefined,
-			false,
-		);
-		return done === undefined
-			? { ran: false, why: writeRefusal(project, network) }
-			: { ran: true, value: done.value };
+		// A rename's hold of its new name, which no claim has yet adopted.
+		const end = claims.has(key) ? undefined : answerWhileHeld(key);
+		try {
+			const done = await holdHandover(
+				project,
+				network,
+				async () =>
+					writesNetwork(project, network) ? { value: await work() } : undefined,
+				false,
+			);
+			return done === undefined
+				? { ran: false, why: writeRefusal(project, network), reason: "other" }
+				: { ran: true, value: done.value };
+		} finally {
+			end?.();
+		}
 	}
+	if (holding.has(key))
+		return {
+			ran: false,
+			why: t`Still saving ${network}. Try again.`,
+			reason: "busy",
+		};
 	const hold = async (lock: Lock | null): Promise<Held<T>> => {
 		if (lock === null)
-			return { ran: false, why: t`Another tab has ${network} open.` };
-		const asked: string[] = [];
-		holding.set(key, asked);
-		listen();
+			return {
+				ran: false,
+				why: t`Another tab has ${network} open.`,
+				reason: "open",
+			};
+		const end = answerWhileHeld(key);
 		try {
 			if (!movesDraft) return { ran: true, value: await work() };
 			let current = true;
@@ -946,18 +988,19 @@ export async function holdNetwork<T>(
 				return {
 					ran: false,
 					why: t`This browser could not reserve ${network}, so nothing was renamed. Try again.`,
+					reason: "other",
 				};
 			}
+			const before = draftAccess(project, network);
 			setDraftAccess(project, network, "writer");
 			try {
 				return { ran: true, value: await work() };
 			} finally {
 				current = false;
-				if (!claims.has(key)) setDraftAccess(project, network, undefined);
+				if (!claims.has(key)) setDraftAccess(project, network, before);
 			}
 		} finally {
-			if (holding.get(key) === asked) holding.delete(key);
-			for (const id of asked) post({ kind: "released", key, id });
+			end();
 		}
 	};
 	let running: Promise<Held<T>> | undefined;
@@ -1008,11 +1051,13 @@ export async function holdProject<T>(
 			return {
 				ran: false,
 				why: t`Another tab has a network of ${project} open.`,
+				reason: "open",
 			};
 	} catch {
 		return {
 			ran: false,
 			why: t`This browser could not check the project's networks. Try again.`,
+			reason: "other",
 		};
 	}
 	const networks = await projectDrafts(project);
@@ -1105,7 +1150,11 @@ export async function reserveDraft(
 							handOff: () => {
 								if (reserved.get(key) !== ours || ours.timer !== undefined)
 									return;
-								ours.timer = setTimeout(letGo, ADOPT_MS);
+								// A write made under the hold meanwhile keeps it.
+								ours.timer = setTimeout(
+									() => void workSettled(key).then(letGo),
+									ADOPT_MS,
+								);
 							},
 						});
 					});
