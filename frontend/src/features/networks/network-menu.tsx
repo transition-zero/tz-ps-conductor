@@ -10,7 +10,7 @@ import { RenameDialog } from "@/components/rename-dialog";
 import {
 	handoverRefusal,
 	holdHandover,
-	renameRefusal,
+	reserveDraft,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
@@ -48,6 +48,8 @@ export function NetworkMenu({
 	const { project, name } = network;
 
 	const rename = async (to: string) => {
+		const refused = handoverRefusal(project, name);
+		if (refused !== undefined) return refused;
 		const done = await holdHandover(
 			project,
 			name,
@@ -61,20 +63,22 @@ export function NetworkMenu({
 	};
 
 	const renameNow = async (to: string) => {
-		const held = renameRefusal(project, name);
-		if (held !== undefined) return held;
+		const reservation = await reserveDraft(project, name, to.trim());
+		if (reservation === "taken")
+			return t`Another tab has a network named ${to} open, so this one was not renamed.`;
 		let renamed: string;
 		try {
 			renamed = (
 				await updateNetwork.mutateAsync({ project, name, data: { name: to } })
 			).name;
 		} catch (error) {
+			reservation.cancel();
 			void refresh();
 			return (
 				problemOf(error)?.detail ?? t`Could not rename the network. Try again.`
 			);
 		}
-		await moveDraftOnRename(project, name, renamed);
+		await moveDraftOnRename(project, name, renamed, reservation);
 		toast.add({ title: t`Renamed to ${to}`, type: "success" });
 		void refresh();
 	};

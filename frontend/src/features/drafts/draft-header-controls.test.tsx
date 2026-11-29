@@ -1826,6 +1826,27 @@ test("a reader reads the network again when the writer saves a version", async (
 	await waitFor(() => expect(reads).toBeGreaterThan(0));
 });
 
+test("a reader follows a rename made in the writer's tab, and asks no more for the old name's lock", async () => {
+	// Arrange
+	const { channel } = writerElsewhere();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	channel.postMessage({ kind: "renamed", key: KEY, to: "regional" });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe(
+			"/projects/gb/networks/regional/components/generators",
+		),
+	);
+	const { pending = [] } = await navigator.locks.query();
+	expect(pending.map((each) => each.name)).not.toContain(LOCK);
+});
+
 test("a tab opened on an earlier version leaves the draft's lock to the next tab", async () => {
 	// Arrange
 	await renderWithRouter({

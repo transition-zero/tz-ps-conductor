@@ -21,7 +21,7 @@ import {
 import {
 	handoverRefusal,
 	holdHandover,
-	renameRefusal,
+	reserveDraft,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { nameRefusal } from "@/features/forms/names";
@@ -58,6 +58,7 @@ export function OverviewHeader({
 	const networkPath = getGetNetworkQueryKey(project, name)[0];
 	const [renaming, setRenaming] = useState(false);
 	const [typed, setTyped] = useState<string>();
+	// Why the lock refused the rename before it was sent.
 	const [held, setHeld] = useState<string>();
 	const title = useGuardedEdit(network);
 	const description = useGuardedEdit(network);
@@ -95,7 +96,14 @@ export function OverviewHeader({
 		return { message: problem?.detail ?? fallback };
 	};
 
+	const refuseHere = (why: string): never => {
+		setHeld(why);
+		throw new Error(why);
+	};
+
 	const rename = async (to: string) => {
+		const refused = handoverRefusal(project, name);
+		if (refused !== undefined) refuseHere(refused);
 		const done = await holdHandover(
 			project,
 			name,
@@ -105,34 +113,40 @@ export function OverviewHeader({
 			},
 			false,
 		);
-		if (done !== undefined) return;
-		const refused =
-			handoverRefusal(project, name) ?? t`Another tab is editing this draft.`;
-		setHeld(refused);
-		throw new Error(refused);
+		if (done === undefined)
+			refuseHere(
+				handoverRefusal(project, name) ?? t`Another tab is editing this draft.`,
+			);
 	};
 
 	const renameNow = async (to: string) => {
-		const refusedHere = renameRefusal(project, name);
-		if (refusedHere !== undefined) {
-			setHeld(refusedHere);
-			throw new Error(refusedHere);
-		}
 		const refused = nameRefusal(to, otherNames, taken(to));
 		if (refused !== undefined) {
 			setTyped(to);
 			throw new Error(refused);
 		}
-		const renamed = await title.save({ name: to }, (error) =>
-			refusalOf(error, t`Could not rename the network. Try again.`, to),
-		);
+		const reservation = await reserveDraft(project, name, to.trim());
+		if (reservation === "taken")
+			refuseHere(
+				t`Another tab has a network named ${to} open, so this one was not renamed.`,
+			);
+		setHeld(undefined);
+		let renamed: Network;
+		try {
+			renamed = await title.save({ name: to }, (error) =>
+				refusalOf(error, t`Could not rename the network. Try again.`, to),
+			);
+		} catch (error) {
+			if (reservation !== "taken") reservation.cancel();
+			throw error;
+		}
 		description.follow(renamed);
 		queryClient.setQueryData(
 			getGetNetworkQueryKey(project, renamed.name),
 			renamed,
 		);
 		setTyped(undefined);
-		await moveDraftOnRename(project, name, renamed.name);
+		await moveDraftOnRename(project, name, renamed.name, reservation);
 		const overview = "/projects/$project/networks/$name" as const;
 		await followRename(
 			{ to: overview, params: { project, name } },

@@ -1959,6 +1959,10 @@ function replayed(
 	const shown = log.reduce<Shown>(
 		(shown, operation) => {
 			if (!lands(key, operation, stored)) return shown;
+			if (!madeOn(key, operation, stored)) {
+				conflicted.push(operation);
+				return shown;
+			}
 			const next = step(shown, operation);
 			if (operation.conflicted?.()) conflicted.push(operation);
 			return next;
@@ -2067,12 +2071,14 @@ async function replaceOnce(
 // holds is kept ("kept"), and the old name's then stays put; so does a move the browser
 // refuses, and a stored draft this build cannot read ("refused"). A draft the replay
 // empties moves nowhere and leaves the old name ("none").
+// `destination` is the token a rename's hold of the new name's lock stored.
 export function moveDraft(
 	project: string,
 	from: string,
 	to: string,
+	destination?: string,
 ): Promise<"moved" | "kept" | "none" | "refused"> {
-	return moveDraftBetween(project, from, project, to);
+	return moveDraftBetween(project, from, project, to, destination);
 }
 
 async function moveDraftBetween(
@@ -2080,6 +2086,7 @@ async function moveDraftBetween(
 	from: string,
 	toProject: string,
 	to: string,
+	destination?: string,
 ): Promise<"moved" | "kept" | "none" | "refused"> {
 	const source = draftKey(fromProject, from);
 	const target = draftKey(toProject, to);
@@ -2102,9 +2109,10 @@ async function moveDraftBetween(
 		source?: Stored;
 		captured: Operation[];
 		conflicted: Operation[];
+		dropped: Operation[];
 		moved?: Stored;
 		emptied?: boolean;
-	} = { captured: [], conflicted: [] };
+	} = { captured: [], conflicted: [], dropped: [] };
 	let unreadable = false;
 	const grant = grantOf(source, unclaimed);
 	const refuse = () => {
@@ -2115,40 +2123,55 @@ async function moveDraftBetween(
 			source,
 			grant,
 			meta,
-			() => {
-				const read = store.get(source);
-				read.onsuccess = () => {
-					found.source = storedOf(read.result);
-					if (found.source.present && found.source.record === undefined) {
-						unreadable = true;
-						return;
-					}
-					found.captured = [...(logs.get(source) ?? [])];
-					const { record, life, conflicted } = replayed(
-						source,
-						found.captured,
-						found.source,
-					);
-					found.conflicted = conflicted;
-					if (record === undefined) {
-						if (!found.source.present) return;
-						found.emptied = true;
-						store.delete(source);
-						return;
-					}
-					const held = store.get(target);
-					held.onsuccess = () => {
-						if (held.result !== undefined) {
-							found.held = storedOf(held.result);
-							return;
-						}
-						found.moved = { record, stamp, present: true, life };
-						store.put({ ...record, stamp, life }, target);
-						store.delete(source);
-					};
-				};
-				return read;
-			},
+			() =>
+				granted(
+					target,
+					destination,
+					meta,
+					() => {
+						const read = store.get(source);
+						read.onsuccess = () => {
+							found.source = storedOf(read.result);
+							if (found.source.present && found.source.record === undefined) {
+								unreadable = true;
+								return;
+							}
+							// As a write does: over another tab's write since this tab last read
+							// the draft, the draft moves as stored, without this tab's changes.
+							const log = logs.get(source) ?? [];
+							const superseded =
+								access.has(source) &&
+								bases.has(source) &&
+								!rests(bases.get(source), found.source);
+							found.captured = superseded ? [] : [...log];
+							found.dropped = superseded ? [...log] : [];
+							const { record, life, conflicted } = replayed(
+								source,
+								found.captured,
+								found.source,
+							);
+							found.conflicted = conflicted;
+							if (record === undefined) {
+								if (!found.source.present) return;
+								found.emptied = true;
+								store.delete(source);
+								return;
+							}
+							const held = store.get(target);
+							held.onsuccess = () => {
+								if (held.result !== undefined) {
+									found.held = storedOf(held.result);
+									return;
+								}
+								found.moved = { record, stamp, present: true, life };
+								store.put({ ...record, stamp, life }, target);
+								store.delete(source);
+							};
+						};
+						return read;
+					},
+					refuse,
+				),
 			refuse,
 		),
 	).then(
@@ -2165,9 +2188,11 @@ async function moveDraftBetween(
 	// An edit the replay skipped can never land, whether or not anything moved.
 	settle(
 		source,
-		(operation) => found.conflicted.includes(operation),
+		(operation) =>
+			found.conflicted.includes(operation) || found.dropped.includes(operation),
 		"changed",
 	);
+	if (found.dropped.length > 0) warnSuperseded();
 	if (found.moved === undefined && !found.emptied) {
 		confirm(source, found.source);
 		return "none";
@@ -2213,6 +2238,9 @@ export async function moveProjectDrafts(
 		})),
 	);
 }
+
+export const writerToken = (project: string, network: string) =>
+	tokens.get(draftKey(project, network));
 
 export const draftDecided = (project: string, network: string) =>
 	decided(draftKey(project, network));
