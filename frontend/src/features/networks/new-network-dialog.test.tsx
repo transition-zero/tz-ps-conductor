@@ -1,1666 +1,1205 @@
+import type { NetworkCreate } from "@tz-ps-conductor/sdk/generated/model/networkCreate";
+import type { ProjectCreate } from "@tz-ps-conductor/sdk/generated/model/projectCreate";
 import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
-	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
-	getGetProjectMockHandler,
+	getCreateProjectMockHandler,
+	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
-import { getListFrameworksMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
-import { expect, test } from "vitest";
-import { countText, tree } from "#/test/explorer";
 import {
-	framework,
-	frameworkPage,
-	network,
-	networkPage,
-	project,
-	projectPage,
-} from "#/test/fixtures";
-import { problemResponse } from "#/test/problem";
+	getGetFrameworkResponseMock,
+	getListFrameworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse } from "msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
-	fireEvent,
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
 	waitFor,
 	within,
-} from "#/test/render";
-import { server } from "#/test/server";
-import { startUserpilot } from "#/test/usage-events";
+} from "@/test/render";
+import { server } from "@/test/server";
 
-// The name field opens holding a suggested name; a test types over it.
-async function typeName(dialog: HTMLElement, text: string) {
-	const field = within(dialog).getByLabelText("Name");
-	await userEvent.clear(field);
-	await userEvent.type(field, text);
+const empty = { items: [], total: 0, limit: 0, offset: 0 };
+
+const minutesAgo = (minutes: number) =>
+	new Date(Date.now() - minutes * 60_000).toISOString();
+
+function projectsPage(projects: { name: string; updatedMinutesAgo: number }[]) {
+	const items = projects.map(({ name, updatedMinutesAgo }) =>
+		getGetProjectResponseMock({
+			name,
+			network_count: 1,
+			last_updated_at: minutesAgo(updatedMinutesAgo),
+		}),
+	);
+	return { ...empty, items, total: items.length };
 }
 
-async function openDialog(installed = [framework("PyPSA")]) {
-	server.use(
-		getListFrameworksMockHandler(frameworkPage(installed)),
-		getListProjectsMockHandler(
-			projectPage([project("_unassigned"), project("Sandbox")]),
-		),
-		getGetProjectMockHandler(project("Sandbox")),
-		getListNetworkVersionsMockHandler({ items: [] }),
-	);
-	await renderWithRouter({ initialLocation: "/projects/Sandbox" });
-	await userEvent.click(
-		(
-			await screen.findAllByRole("button", { name: "New network" })
-		)[0] as HTMLElement,
-	);
-	return screen.findByRole("dialog", { name: "New network" });
+function listProjects(
+	projects: { name: string; updatedMinutesAgo: number }[],
+	onRead: () => void = () => {},
+) {
+	return getListProjectsMockHandler(({ request }) => {
+		onRead();
+		const page = projectsPage(projects);
+		if (new URL(request.url).searchParams.get("sort") === "-last_updated_at")
+			page.items.sort((a, b) =>
+				b.last_updated_at.localeCompare(a.last_updated_at),
+			);
+		return page;
+	});
 }
 
-test("an unknown framework is shown on the framework field", async () => {
-	// Arrange
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		http.post("*/projects/:project/networks", () =>
-			problemResponse(
-				422,
-				"unknown-framework",
-				"No framework named 'Calliope'.",
-			),
+function listAllNetworks(onRead: () => void = () => {}) {
+	return getListAllNetworksMockHandler(() => {
+		onRead();
+		return empty;
+	});
+}
+
+const HELD = { vn: ["Network 1", "network 3", "Network 2b"] };
+
+// Ahead of listAllNetworks in every server.use: its "*/networks" also matches a project's networks.
+function listNetworksOf(held: Record<string, string[]> = HELD) {
+	return getListNetworksMockHandler(({ params }) => ({
+		items: (held[String(params.project)] ?? []).map((name) =>
+			getGetNetworkResponseMock({ name, project: String(params.project) }),
 		),
+	}));
+}
+
+function frameworks(...names: string[]) {
+	return getListFrameworksMockHandler({
+		items: names.map((name) => getGetFrameworkResponseMock({ name })),
+	});
+}
+
+function problem(status: number, slug: string, detail: string) {
+	return HttpResponse.json(
+		{ type: `/problems/${slug}`, status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
 	);
-	const dialog = await openDialog();
+}
 
-	// Act
-	await typeName(dialog, "scratch{Enter}");
+const PROJECTS = [
+	{ name: "gb", updatedMinutesAgo: 50 },
+	{ name: "vn", updatedMinutesAgo: 5 },
+];
 
-	// Assert
-	expect(
-		await within(dialog).findByText("No framework named 'Calliope'."),
-	).toBeInTheDocument();
-	expect(within(dialog).getByLabelText("Framework")).toHaveAttribute(
-		"aria-invalid",
-		"true",
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+beforeEach(() => {
+	useNewNetwork.setState(useNewNetwork.getInitialState());
+});
+
+beforeEach(() => {
+	server.use(
+		getListRunsMockHandler(empty),
+		listNetworksOf(),
+		listAllNetworks(),
+		listProjects(PROJECTS),
+		frameworks("pypsa"),
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				project: String(params.project),
+				name: String(params.name),
+			}),
+		),
 	);
 });
 
-test("a single installed framework is preselected", async () => {
+async function openDialog() {
+	const rendered = await renderWithRouter({ initialLocation: "/" });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New network" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await waitFor(() =>
+		expect(dialog.getByRole("combobox", { name: "Project" })).toBeEnabled(),
+	);
+	return { ...rendered, dialog };
+}
+
+const nameOf = (dialog: ReturnType<typeof within>) =>
+	dialog.getByRole("textbox", { name: "Name" });
+
+async function chooseProject(
+	dialog: ReturnType<typeof within>,
+	option: string,
+) {
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+	await userEvent.click(await screen.findByRole("option", { name: option }));
+}
+
+const pathOf = (router: { history: { location: { pathname: string } } }) =>
+	decodeURIComponent(router.history.location.pathname);
+
+test("opening shows the next free Network number, the project updated last, and no time axis", async () => {
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(nameOf(dialog)).toHaveValue("Network 4");
+	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+		"vn",
+	);
+	expect(dialog.getByRole("button", { name: "None" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeEnabled();
+});
+
+test("the name is selected, so typing replaces it", async () => {
 	// Arrange
-	server.use(getListNetworksMockHandler(networkPage([])));
+	const { dialog } = await openDialog();
 
 	// Act
-	const dialog = await openDialog();
+	await userEvent.keyboard("Zonal");
+
+	// Assert
+	expect(nameOf(dialog)).toHaveValue("Zonal");
+});
+
+test("Create sends the network, opens its Overview with no toast, and refreshes Home's lists", async () => {
+	// Arrange
+	let sent: { project: string; data: NetworkCreate } | undefined;
+	let projectReads = 0;
+	let networkReads = 0;
+	server.use(
+		listProjects(PROJECTS, () => {
+			projectReads += 1;
+		}),
+		listNetworksOf(),
+		listAllNetworks(() => {
+			networkReads += 1;
+		}),
+		getCreateNetworkMockHandler(async ({ params, request }) => {
+			sent = { project: String(params.project), data: await request.json() };
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: sent.data.name,
+			});
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	const projectsBefore = projectReads;
+	const networksBefore = networkReads;
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal 2030");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
 
 	// Assert
 	await waitFor(() =>
-		expect(within(dialog).getByLabelText("Framework")).toHaveTextContent(
-			"PyPSA",
-		),
+		expect(pathOf(router)).toBe("/projects/vn/networks/Zonal 2030"),
 	);
-});
-
-test("PyPSA is preselected among several installed frameworks", async () => {
-	// Arrange
-	server.use(getListNetworksMockHandler(networkPage([])));
-
-	// Act
-	const dialog = await openDialog([framework("Calliope"), framework("PyPSA")]);
-
-	// Assert
-	await waitFor(() =>
-		expect(within(dialog).getByLabelText("Framework")).toHaveTextContent(
-			"PyPSA",
-		),
-	);
-});
-
-test("several installed frameworks without PyPSA are offered, and one must be chosen", async () => {
-	// Arrange
-	let sent: unknown;
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		getCreateNetworkMockHandler(async ({ request }) => {
-			sent = await request.json();
-			return network("Sandbox", "scratch", { framework: "Calliope" });
-		}),
-		getGetNetworkMockHandler(network("Sandbox", "scratch")),
-	);
-	const dialog = await openDialog([
-		framework("Calliope"),
-		framework("OSeMOSYS"),
-	]);
-
-	// Act
-	await typeName(dialog, "scratch{Enter}");
-
-	// Assert
-	expect(
-		await within(dialog).findByText("Choose a framework"),
-	).toBeInTheDocument();
-	expect(sent).toBeUndefined();
-
-	// Act
-	await userEvent.click(within(dialog).getByLabelText("Framework"));
-	const offered = await screen.findAllByRole("option");
-	await userEvent.click(screen.getByRole("option", { name: "Calliope" }));
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create network" }),
-	);
-
-	// Assert
-	expect(offered.map((option) => option.textContent)).toEqual([
-		"Calliope",
-		"OSeMOSYS",
-	]);
-	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-	expect(sent).toEqual({ name: "scratch", framework: "Calliope" });
-});
-
-test("creating a network raises its project's count in the rail", async () => {
-	// Arrange
-	let created = false;
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		getCreateNetworkMockHandler(() => {
-			created = true;
-			return network("Sandbox", "scratch");
-		}),
-		getGetNetworkMockHandler(network("Sandbox", "scratch")),
-	);
-	const dialog = await openDialog();
-	server.use(
-		getListProjectsMockHandler(() =>
-			projectPage([
-				project("_unassigned"),
-				project("Sandbox", { network_count: created ? 1 : 0 }),
-			]),
-		),
-	);
-
-	// Act
-	await typeName(dialog, "scratch{Enter}");
-
-	// Assert
-	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-	const sandbox = within(
-		(await tree().findByRole("link", { name: "Sandbox" })).closest(
-			"li",
-		) as HTMLElement,
-	);
-	expect(await sandbox.findByText(countText("1 network"))).toBeInTheDocument();
-});
-
-test("a taken network name is shown on the name field", async () => {
-	// Arrange
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		http.post("*/projects/:project/networks", () =>
-			problemResponse(
-				409,
-				"network-exists",
-				"A network named scratch already exists.",
-			),
-		),
-	);
-	const dialog = await openDialog();
-
-	// Act
-	await typeName(dialog, "scratch{Enter}");
-
-	// Assert
-	expect(
-		await within(dialog).findByText("A network named scratch already exists."),
-	).toBeInTheDocument();
-	expect(dialog).toHaveAccessibleName("New network");
-	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
-		"aria-invalid",
-		"true",
-	);
-	expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription(
-		"A network named scratch already exists.",
-	);
-});
-
-test("a description typed in New network is sent with the create, and the framework needs no explaining", async () => {
-	// Arrange
-	let sent: unknown;
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		getCreateNetworkMockHandler(async ({ request }) => {
-			sent = await request.json();
-			return network("Sandbox", "scratch");
-		}),
-		getGetNetworkMockHandler(network("Sandbox", "scratch")),
-	);
-	const dialog = await openDialog();
-	expect(
-		within(dialog).queryByText("The framework the network is modelled in."),
-	).not.toBeInTheDocument();
-
-	// Act
-	await typeName(dialog, "scratch");
-	await userEvent.type(
-		within(dialog).getByLabelText("Description"),
-		"Hourly ES+PT",
-	);
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create network" }),
-	);
-
-	// Assert
-	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
 	expect(sent).toEqual({
-		name: "scratch",
-		framework: "PyPSA",
-		description: "Hourly ES+PT",
+		project: "vn",
+		data: { name: "Zonal 2030", framework: "pypsa" },
 	});
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+	expect(screen.queryByRole("button", { name: "Close toast" })).toBeNull();
+	await waitFor(() => expect(projectReads).toBeGreaterThan(projectsBefore));
+	expect(networkReads).toBeGreaterThan(networksBefore);
 });
 
-test("a created network is announced and opened, framework PyPSA by default", async () => {
+test("a refused read of the project's networks shows the error and keeps Create disabled", async () => {
 	// Arrange
-	let listed: ReturnType<typeof network>[] = [];
-	let sent: unknown;
 	server.use(
-		getListNetworksMockHandler(() => networkPage(listed)),
-		getCreateNetworkMockHandler(async ({ request }) => {
-			sent = await request.json();
-			const created = network("Sandbox", "scratch");
-			listed = [created];
-			return created;
+		getListNetworksMockHandler(() => {
+			throw problem(403, "forbidden", "You cannot read this project.");
 		}),
-		getGetNetworkMockHandler(network("Sandbox", "scratch")),
 	);
-	const dialog = await openDialog();
 
 	// Act
-	await typeName(dialog, "scratch{Enter}");
+	const { dialog } = await openDialog();
 
 	// Assert
-	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-	expect(sent).toEqual({ name: "scratch", framework: "PyPSA" });
-	expect(
-		await screen.findByRole("heading", { name: "scratch" }),
-	).toBeInTheDocument();
-	expect(
-		within(screen.getByRole("navigation", { name: "Projects" })).getByRole(
-			"link",
-			{ name: "scratch" },
-		),
-	).toBeInTheDocument();
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"You cannot read this project.",
+	);
+	expect(nameOf(dialog)).toHaveValue("");
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
 });
 
-test("the dialog stays open until a create in flight settles", async () => {
+test("changing the project does not select the name again", async () => {
 	// Arrange
-	let release = () => {};
-	const held = new Promise<void>((resolve) => {
-		release = resolve;
+	const select = vi.spyOn(HTMLInputElement.prototype, "select");
+	const { dialog } = await openDialog();
+	select.mockClear();
+
+	// Act
+	await chooseProject(dialog, "gb");
+
+	// Assert
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 1"));
+	expect(select).not.toHaveBeenCalled();
+	select.mockRestore();
+});
+
+test("the networks read of a project made on Create is cancelled before the dialog closes", async () => {
+	// Arrange
+	server.use(
+		listProjects([]),
+		getCreateProjectMockHandler(async ({ request }) =>
+			getGetProjectResponseMock({ name: (await request.json()).name }),
+		),
+		getCreateNetworkMockHandler(async ({ params, request }) =>
+			getGetNetworkResponseMock({
+				project: String(params.project),
+				name: (await request.json()).name,
+			}),
+		),
+	);
+	const { dialog, router, queryClient } = await openDialog();
+	const cancel = vi.spyOn(queryClient, "cancelQueries");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toBe("/projects/Project 1/networks/Network 1"),
+	);
+	expect(cancel).toHaveBeenCalledWith({
+		queryKey: getListNetworksQueryKey("Project 1"),
+	});
+});
+
+test("a description is added from the link and sent trimmed", async () => {
+	// Arrange
+	let sent: NetworkCreate | undefined;
+	server.use(
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return getGetNetworkResponseMock({ project: "vn", name: sent.name });
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	expect(
+		dialog.queryByRole("textbox", { name: "Description (optional)" }),
+	).toBeNull();
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Add description" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
+		" Coal exit ",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toContain("/projects/vn/networks/"),
+	);
+	expect(sent?.description).toBe("Coal exit");
+});
+
+test("Define sends the time axis as simplified ISO labels", async () => {
+	// Arrange
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date("2026-06-15T12:00:00Z"));
+	let sent: NetworkCreate | undefined;
+	server.use(
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return getGetNetworkResponseMock({ project: "vn", name: sent.name });
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Define" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toContain("/projects/vn/networks/"),
+	);
+	expect(sent?.timesteps).toHaveLength(8760);
+	expect(sent?.timesteps?.[0]).toBe("2027-01-01 00:00");
+	expect(sent?.timesteps?.at(-1)).toBe("2027-12-31 23:00");
+});
+
+test("Upload CSV sends the file's labels as the time axis", async () => {
+	// Arrange
+	let sent: NetworkCreate | undefined;
+	server.use(
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return getGetNetworkResponseMock({ project: "vn", name: sent.name });
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Upload CSV" }));
+	await userEvent.upload(
+		dialog.getByLabelText("Timestep labels file", { selector: "input" }),
+		new File(["timestep\nt1\nt2\nt3\n"], "labels.csv", { type: "text/csv" }),
+	);
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: "Create network" }),
+		).toBeEnabled(),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toContain("/projects/vn/networks/"),
+	);
+	expect(sent?.timesteps).toEqual(["t1", "t2", "t3"]);
+});
+
+test("a repeated label in the CSV keeps Create disabled", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Upload CSV" }));
+
+	// Act
+	await userEvent.upload(
+		dialog.getByLabelText("Timestep labels file", { selector: "input" }),
+		new File(["step\nt1\nt2\nt1\n"], "dup.csv", { type: "text/csv" }),
+	);
+
+	// Assert
+	expect(
+		await dialog.findByText("Row 4 repeats t1 from row 2."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
+test("an invalid time axis keeps Create disabled", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Define" }));
+
+	// Act
+	await userEvent.clear(dialog.getByRole("textbox", { name: "Length" }));
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
+test("with no project, Project 1 is created and holds the network", async () => {
+	// Arrange
+	const calls: string[] = [];
+	let projectSent: ProjectCreate | undefined;
+	server.use(
+		listProjects([]),
+		getCreateProjectMockHandler(async ({ request }) => {
+			projectSent = await request.json();
+			calls.push("project");
+			return getGetProjectResponseMock({ name: projectSent.name });
+		}),
+		getCreateNetworkMockHandler(async ({ params, request }) => {
+			const data = await request.json();
+			calls.push(`network in ${String(params.project)}`);
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: data.name,
+			});
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+		"New project",
+	);
+	expect(dialog.getByRole("textbox", { name: "Project name" })).toHaveValue(
+		"Project 1",
+	);
+	expect(nameOf(dialog)).toHaveValue("Network 1");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toBe("/projects/Project 1/networks/Network 1"),
+	);
+	expect(calls).toEqual(["project", "network in Project 1"]);
+	expect(projectSent?.name).toBe("Project 1");
+});
+
+test("a retry after the network failed reuses the project it created", async () => {
+	// Arrange
+	const created: string[] = [];
+	const networkPosts: string[] = [];
+	let fail = true;
+	server.use(
+		listProjects([]),
+		getCreateProjectMockHandler(async ({ request }) => {
+			const data = await request.json();
+			created.push(data.name);
+			return getGetProjectResponseMock({ name: data.name });
+		}),
+		getCreateNetworkMockHandler(async ({ params, request }) => {
+			const data = await request.json();
+			networkPosts.push(String(params.project));
+			if (fail) throw problem(500, "internal", "The warehouse is down.");
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: data.name,
+			});
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"The warehouse is down.",
+	);
+	fail = false;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toBe("/projects/Project 1/networks/Network 1"),
+	);
+	expect(created).toEqual(["Project 1"]);
+	expect(networkPosts).toEqual(["Project 1", "Project 1"]);
+});
+
+test("a name already in the project shows under Name as it is typed, and Create stays disabled", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}NETWORK 1");
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A network of that name is already in this project.",
+	);
+	expect(nameOf(dialog)).toBeInvalid();
+	expect(nameOf(dialog)).toHaveAccessibleDescription(
+		"A network of that name is already in this project.",
+	);
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
+test("a name the API would refuse shows under Name as it is typed", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}a/b");
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A name cannot contain /, ? or #",
+	);
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
+test("a blank name disables Create without a message", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.clear(nameOf(dialog));
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("a 409 on Create shows under Name and keeps what was typed", async () => {
+	// Arrange
+	server.use(
+		getCreateNetworkMockHandler(() => {
+			throw problem(409, "network-exists", "taken");
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Add description" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
+		"x",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A network of that name is already in this project.",
+	);
+	expect(nameOf(dialog)).toBeInvalid();
+	expect(nameOf(dialog)).toHaveValue("Zonal");
+	expect(
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
+	).toHaveValue("x");
+	expect(router.history.location.pathname).toBe("/");
+});
+
+test("a 409 the listing does not show stays on Name across a tab change", async () => {
+	// Arrange
+	server.use(
+		getCreateNetworkMockHandler(() => {
+			throw problem(409, "network-exists", "taken");
+		}),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await switchTab(dialog, "Import file");
+	await switchTab(dialog, "Blank");
+
+	// Assert
+	expect(nameOf(dialog)).toHaveValue("Zonal");
+	expect(nameOf(dialog)).toBeInvalid();
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
+test("a name edited while Create waits is kept when the 409 arrives, with the refusal shown", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
 	});
 	server.use(
-		getListNetworksMockHandler(networkPage([])),
 		getCreateNetworkMockHandler(async () => {
-			await held;
-			return network("Sandbox", "scratch");
-		}),
-		getGetNetworkMockHandler(network("Sandbox", "scratch")),
-	);
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch{Enter}");
-	await within(dialog).findByRole("button", { name: "Creating…" });
-
-	// Act
-	await userEvent.keyboard("{Escape}");
-	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-
-	// Assert
-	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
-	expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
-	release();
-	expect(
-		await screen.findByRole("heading", { name: "scratch" }),
-	).toBeInTheDocument();
-	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-});
-
-test("after a refusal the dialog closes on Escape", async () => {
-	// Arrange
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		http.post("*/projects/:project/networks", () =>
-			problemResponse(
-				503,
-				"storage-unavailable",
-				"The warehouse is unreachable.",
-			),
-		),
-	);
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch{Enter}");
-	await within(dialog).findByText("The warehouse is unreachable.");
-
-	// Act
-	await userEvent.keyboard("{Escape}");
-
-	// Assert
-	await waitFor(() =>
-		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-	);
-});
-
-test("the name field suggests the next New network number in the project, whatever the case", async () => {
-	// Arrange
-	server.use(
-		getListNetworksMockHandler(
-			networkPage([
-				network("Sandbox", "New network"),
-				network("Sandbox", "new network 4"),
-				network("Sandbox", "New network draft"),
-			]),
-		),
-	);
-
-	// Act
-	const dialog = await openDialog();
-
-	// Assert
-	expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 5");
-});
-
-test("with no New network in the project the suggestion is New network 1", async () => {
-	// Arrange
-	server.use(getListNetworksMockHandler(networkPage([])));
-
-	// Act
-	const dialog = await openDialog();
-
-	// Assert
-	expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 1");
-});
-
-test("spaces around the name are warned about and trimmed before it is sent", async () => {
-	// Arrange
-	let sent: unknown;
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		getCreateNetworkMockHandler(async ({ request }) => {
-			sent = await request.json();
-			return network("Sandbox", "scratch");
-		}),
-		getGetNetworkMockHandler(network("Sandbox", "scratch")),
-	);
-	const dialog = await openDialog();
-
-	// Act
-	await typeName(dialog, "  scratch ");
-
-	// Assert
-	expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription(
-		"The spaces at the start and end will be removed.",
-	);
-
-	// Act
-	await userEvent.keyboard("{Enter}");
-
-	// Assert
-	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-	expect(sent).toEqual({ name: "scratch", framework: "PyPSA" });
-});
-
-test("a dialog opened before the listing loads follows it once it arrives", async () => {
-	// Arrange
-	let release = () => {};
-	const held = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	server.use(
-		getListProjectsMockHandler(
-			projectPage([project("_unassigned"), project("Sandbox")]),
-		),
-		getListNetworksMockHandler(async () => {
-			await held;
-			return networkPage([network("Sandbox", "New network 1")]);
+			await answered;
+			throw problem(409, "network-exists", "taken");
 		}),
 	);
-	await renderWithRouter({ initialLocation: "/projects" });
-	await userEvent.click(
-		await within(
-			screen.getByRole("navigation", { name: "Projects" }),
-		).findByRole("button", { name: "Sandbox actions" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "New network" }),
-	);
-	const dialog = await screen.findByRole("dialog", {
-		name: "New network",
-	});
+	const { dialog } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
 
 	// Act
-	release();
-
-	// Assert
-	await waitFor(() =>
-		expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 2"),
-	);
-
-	// Act
-	await typeName(dialog, "New network 1");
-	await userEvent.tab();
-
-	// Assert
-	expect(
-		within(dialog).getByText("A network named New network 1 already exists."),
-	).toBeInTheDocument();
-});
-
-test("the suggested name stays as typed when the listing arrives later", async () => {
-	// Arrange
-	let release = () => {};
-	const held = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	server.use(
-		getListProjectsMockHandler(
-			projectPage([project("_unassigned"), project("Sandbox")]),
-		),
-		getListNetworksMockHandler(async () => {
-			await held;
-			return networkPage([network("Sandbox", "New network 1")]);
-		}),
-	);
-	const { queryClient } = await renderWithRouter({
-		initialLocation: "/projects",
-	});
-	await userEvent.click(
-		await within(
-			screen.getByRole("navigation", { name: "Projects" }),
-		).findByRole("button", { name: "Sandbox actions" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "New network" }),
-	);
-	const dialog = await screen.findByRole("dialog", {
-		name: "New network",
-	});
-	await typeName(dialog, "scratch");
-
-	// Act
-	release();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal 2");
+	answer();
 
 	// Assert
 	await waitFor(() =>
 		expect(
-			queryClient.getQueryData(getListNetworksQueryKey("Sandbox")),
-		).toBeDefined(),
+			dialog.getByRole("button", { name: "Create network" }),
+		).toBeEnabled(),
 	);
-	expect(within(dialog).getByLabelText("Name")).toHaveValue("scratch");
+	expect(nameOf(dialog)).toHaveValue("Zonal 2");
+	expect(nameOf(dialog)).toBeValid();
+	expect(dialog.getByRole("alert")).toHaveTextContent("taken");
 });
 
-test("a network name already in the project in any case is refused before it is sent", async () => {
+test("a 409 on Create refreshes the lists", async () => {
 	// Arrange
-	let posted = false;
+	let projectReads = 0;
 	server.use(
-		getListNetworksMockHandler(networkPage([network("Sandbox", "scratch")])),
-		http.post("*/projects/:project/networks", () => {
-			posted = true;
-			return HttpResponse.json(network("Sandbox", "Scratch"), {
-				status: 201,
+		listProjects(PROJECTS, () => {
+			projectReads += 1;
+		}),
+		getCreateNetworkMockHandler(() => {
+			throw problem(409, "network-exists", "taken");
+		}),
+	);
+	const { dialog } = await openDialog();
+	const before = projectReads;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	await waitFor(() => expect(projectReads).toBeGreaterThan(before));
+});
+
+test("a 409 in one project does not block the same name in another", async () => {
+	// Arrange
+	server.use(
+		getCreateNetworkMockHandler(({ params }) => {
+			if (params.project === "vn")
+				throw problem(409, "network-exists", "taken");
+			return getGetNetworkResponseMock({ project: String(params.project) });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+	expect(await dialog.findByRole("alert")).toBeVisible();
+
+	// Act
+	await chooseProject(dialog, "gb");
+
+	// Assert
+	expect(dialog.queryByRole("alert")).toBeNull();
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeEnabled();
+});
+
+test("another refusal shows the server's detail and keeps the dialog open", async () => {
+	// Arrange
+	server.use(
+		getCreateNetworkMockHandler(() => {
+			throw problem(422, "invalid-timesteps", "Timesteps must be distinct.");
+		}),
+	);
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"Timesteps must be distinct.",
+	);
+	expect(nameOf(dialog)).toBeValid();
+});
+
+test("the name follows the project until it is edited", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	expect(nameOf(dialog)).toHaveValue("Network 4");
+
+	// Act
+	await chooseProject(dialog, "gb");
+
+	// Assert
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 1"));
+
+	// Act
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Mine");
+	await chooseProject(dialog, "vn");
+
+	// Assert
+	expect(nameOf(dialog)).toHaveValue("Mine");
+});
+
+test("a typed name taken in the newly chosen project is flagged", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await chooseProject(dialog, "gb");
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Network 2b");
+	expect(dialog.queryByRole("alert")).toBeNull();
+
+	// Act
+	await chooseProject(dialog, "vn");
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A network of that name is already in this project.",
+	);
+});
+
+test("the project list offers New project last", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+
+	// Assert
+	const options = await screen.findAllByRole("option");
+	expect(options.map((option) => option.textContent)).toEqual([
+		"vn",
+		"gb",
+		"New project",
+	]);
+});
+
+function listProjectsPaged(count: number) {
+	return getListProjectsMockHandler(({ request }) => {
+		const params = new URL(request.url).searchParams;
+		const limit = Number(params.get("limit"));
+		const offset = Number(params.get("offset") ?? 0);
+		const items = Array.from({ length: count }, (_, i) =>
+			getGetProjectResponseMock({
+				name: `p${i + 1}`,
+				network_count: 1,
+				last_updated_at: minutesAgo(i + 1),
+			}),
+		).slice(offset, offset + limit);
+		return { items, total: count, limit, offset };
+	});
+}
+
+test("a project beyond the first page of 200 can be chosen", async () => {
+	// Arrange
+	server.use(listProjectsPaged(250));
+	const { dialog } = await openDialog();
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+
+	// Act
+	await userEvent.click(await screen.findByRole("option", { name: "p250" }));
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+		"p250",
+	);
+});
+
+test("a new project's name is checked against projects beyond the first page", async () => {
+	// Arrange
+	server.use(listProjectsPaged(250));
+	const { dialog } = await openDialog();
+	await chooseProject(dialog, "New project");
+
+	// Act
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Project name" }),
+		"{Control>}a{/Control}p250",
+	);
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A project of that name already exists.",
+	);
+});
+
+test("choosing New project offers the next free Project number, checked as typed", async () => {
+	// Arrange
+	server.use(
+		listProjects([
+			{ name: "Project 1", updatedMinutesAgo: 5 },
+			{ name: "project 2", updatedMinutesAgo: 9 },
+		]),
+	);
+	const { dialog } = await openDialog();
+
+	// Act
+	await chooseProject(dialog, "New project");
+
+	// Assert
+	const projectName = dialog.getByRole("textbox", { name: "Project name" });
+	expect(projectName).toHaveValue("Project 3");
+
+	// Act
+	await userEvent.type(projectName, "{Control>}a{/Control}PROJECT 1");
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A project of that name already exists.",
+	);
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
+test("a project name taken on Create shows under Project name", async () => {
+	// Arrange
+	server.use(
+		listProjects([]),
+		getCreateProjectMockHandler(() => {
+			throw problem(409, "project-exists", "taken");
+		}),
+	);
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A project of that name already exists.",
+	);
+	expect(dialog.getByRole("textbox", { name: "Project name" })).toBeInvalid();
+});
+
+test("Framework shows only when two are installed, preselecting pypsa", async () => {
+	// Arrange
+	server.use(frameworks("calliope", "pypsa"));
+	let sent: NetworkCreate | undefined;
+	server.use(
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return getGetNetworkResponseMock({ project: "vn", name: sent.name });
+		}),
+	);
+
+	// Act
+	const { dialog, router } = await openDialog();
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "Framework" })).toHaveTextContent(
+		"pypsa",
+	);
+	await userEvent.click(dialog.getByRole("combobox", { name: "Framework" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "calliope" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+	await waitFor(() =>
+		expect(pathOf(router)).toContain("/projects/vn/networks/"),
+	);
+	expect(sent?.framework).toBe("calliope");
+});
+
+test("with one framework there is no Framework field, and it is still sent", async () => {
+	// Arrange
+	server.use(frameworks("calliope"));
+	let sent: NetworkCreate | undefined;
+	server.use(
+		getCreateNetworkMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return getGetNetworkResponseMock({ project: "vn", name: sent.name });
+		}),
+	);
+	const { dialog, router } = await openDialog();
+
+	// Assert
+	expect(dialog.queryByRole("combobox", { name: "Framework" })).toBeNull();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toContain("/projects/vn/networks/"),
+	);
+	expect(sent?.framework).toBe("calliope");
+});
+
+test("Project is disabled while the projects load", async () => {
+	// Arrange
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListProjectsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "200")
+				await released;
+			return projectsPage(PROJECTS);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New network" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "Project" })).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("combobox", { name: "Project" })).toBeEnabled(),
+	);
+});
+
+test("while Create is in flight the dialog stays open and one request is sent", async () => {
+	// Arrange
+	let posts = 0;
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getCreateNetworkMockHandler(async ({ params, request }) => {
+			posts += 1;
+			await released;
+			const data = await request.json();
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: data.name,
 			});
 		}),
 	);
-	const dialog = await openDialog();
+	const { dialog, router } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+	await waitFor(() => expect(posts).toBe(1));
 
 	// Act
-	await typeName(dialog, "Scratch{Enter}");
-
-	// Assert
-	expect(
-		await within(dialog).findByText("A network named scratch already exists."),
-	).toBeInTheDocument();
-	expect(posted).toBe(false);
-});
-
-async function chooseAxis(
-	dialog: HTMLElement,
-	mode: "None" | "Define" | "Upload CSV",
-) {
-	await userEvent.click(within(dialog).getByRole("tab", { name: mode }));
-}
-
-async function pick(dialog: HTMLElement, field: string, option: string) {
-	await userEvent.click(within(dialog).getByLabelText(field));
-	await userEvent.click(await screen.findByRole("option", { name: option }));
-}
-
-async function typeInto(dialog: HTMLElement, field: string, text: string) {
-	const input = within(dialog).getByLabelText(field);
-	await userEvent.clear(input);
-	if (text !== "") {
-		await userEvent.type(input, text);
-	}
-}
-
-interface Axis {
-	start: string;
-	length?: [string, string];
-	until?: string;
-	step?: string;
-	every?: string;
-	unit?: string;
-}
-
-async function defineAxis(
-	dialog: HTMLElement,
-	{ start, length, until, step, every, unit }: Axis,
-) {
-	await chooseAxis(dialog, "Define");
-	if (step !== undefined) {
-		await pick(dialog, "Step", step);
-	}
-	if (unit !== undefined || every !== undefined) {
-		await pick(dialog, "Step", "Custom");
-	}
-	if (unit !== undefined) {
-		await pick(dialog, "Every unit", unit);
-	}
-	if (every !== undefined) {
-		if (unit === "minutes") {
-			await pick(dialog, "Every", every);
-		} else {
-			await typeInto(dialog, "Every", every);
-		}
-	}
-	fireEvent.change(within(dialog).getByLabelText("Starts"), {
-		target: { value: start },
-	});
-	if (until !== undefined) {
-		await pick(dialog, "A length or an end date", "until");
-		fireEvent.change(within(dialog).getByLabelText("End date"), {
-			target: { value: until },
-		});
-	}
-	if (length !== undefined) {
-		await typeInto(dialog, "Length", length[0]);
-		await pick(dialog, "Length unit", length[1]);
-	}
-}
-
-async function uploadLabels(dialog: HTMLElement, text: string) {
-	await chooseAxis(dialog, "Upload CSV");
-	await userEvent.upload(
-		within(dialog).getByLabelText("Timestep labels"),
-		new File([text], "axis.csv", { type: "text/csv" }),
-	);
-}
-
-function createScratch() {
-	const sent: { body?: unknown } = {};
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		getCreateNetworkMockHandler(async ({ request }) => {
-			sent.body = await request.json();
-			return network("Sandbox", "scratch");
-		}),
-		getGetNetworkMockHandler(network("Sandbox", "scratch")),
-	);
-	return sent;
-}
-
-async function create(dialog: HTMLElement) {
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create network" }),
-	);
-}
-
-function sentTimesteps(sent: { body?: unknown }): string[] {
-	return (sent.body as { timesteps: string[] }).timesteps;
-}
-
-test("an hourly axis for a year is labelled in simplified ISO, summarised and sent", async () => {
-	// Arrange
-	const sent = createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-
-	// Act
-	await defineAxis(dialog, {
-		start: "2027-01-01T00:00",
-		length: ["1", "year"],
-	});
-
-	// Assert
-	expect(within(dialog).getByRole("status")).toHaveTextContent(
-		"8,760 steps · 2027-01-01 00:00 to 2027-12-31 23:00",
-	);
-
-	// Act
-	await create(dialog);
-
-	// Assert
-	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-	const timesteps = sentTimesteps(sent);
-	expect(timesteps).toHaveLength(8760);
-	expect(timesteps.slice(0, 2)).toEqual([
-		"2027-01-01 00:00",
-		"2027-01-01 01:00",
-	]);
-	expect(timesteps.at(-1)).toBe("2027-12-31 23:00");
-}, 15_000);
-
-test("Define opens on an hourly step for one year, its rows reading Starts and Step", async () => {
-	// Arrange
-	const dialog = await openDialog();
-
-	// Act
-	await chooseAxis(dialog, "Define");
-
-	// Assert
-	expect(within(dialog).getByLabelText("Starts")).toHaveAttribute(
-		"type",
-		"datetime-local",
-	);
-	expect(
-		within(dialog).getByLabelText("A length or an end date"),
-	).toHaveTextContent("for");
-	expect(within(dialog).getByLabelText("Length")).toHaveValue("1");
-	expect(within(dialog).getByLabelText("Length unit")).toHaveTextContent(
-		"year",
-	);
-	expect(within(dialog).getByLabelText("Step")).toHaveTextContent("Hourly");
-	expect(within(dialog).queryByLabelText("Every")).toBeNull();
-	expect(within(dialog).getByRole("status")).toHaveTextContent(
-		/^8,76[08] steps · \d{4}-01-01 00:00 to \d{4}-12-31 23:00$/,
-	);
-
-	// Act
-	await userEvent.click(within(dialog).getByLabelText("Step"));
-
-	// Assert
-	expect(
-		(await screen.findAllByRole("option")).map((option) => option.textContent),
-	).toEqual([
-		"Hourly",
-		"Daily",
-		"Weekly",
-		"Monthly",
-		"Quarterly",
-		"Yearly",
-		"Custom",
-	]);
-}, 15_000);
-
-test("a start before the year 100 keeps its year", async () => {
-	// Arrange
-	const sent = createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-
-	// Act
-	await defineAxis(dialog, { start: "0099-01-01T00:00", length: ["1", "day"] });
-	await create(dialog);
-
-	// Assert
-	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-	expect(sentTimesteps(sent).slice(0, 2)).toEqual([
-		"0099-01-01 00:00",
-		"0099-01-01 01:00",
-	]);
-	expect(sentTimesteps(sent).at(-1)).toBe("0099-01-01 23:00");
-}, 15_000);
-
-test.each([
-	["spring", "2030-03-31"],
-	["autumn", "2030-10-27"],
-])(
-	"hourly labels do not shift across the %s clock change in the browser's zone",
-	async (_, day) => {
-		// Arrange
-		const zone = process.env.TZ;
-		process.env.TZ = "Europe/London";
-		try {
-			const sent = createScratch();
-			const dialog = await openDialog();
-			await typeName(dialog, "scratch");
-
-			// Act
-			await defineAxis(dialog, { start: `${day}T00:00`, length: ["1", "day"] });
-			await create(dialog);
-
-			// Assert
-			expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-			expect(sentTimesteps(sent).slice(0, 4)).toEqual([
-				`${day} 00:00`,
-				`${day} 01:00`,
-				`${day} 02:00`,
-				`${day} 03:00`,
-			]);
-			expect(sentTimesteps(sent)).toHaveLength(24);
-		} finally {
-			process.env.TZ = zone;
-		}
-	},
-	15_000,
-);
-
-test.each<[string, Axis, string, string[]]>([
-	[
-		"a daily step moves a day at a time, across a month's end",
-		{ start: "2030-02-27", length: ["3", "days"], step: "Daily" },
-		"3 steps · 2030-02-27 00:00 to 2030-03-01 00:00",
-		["2030-02-27 00:00", "2030-02-28 00:00", "2030-03-01 00:00"],
-	],
-	[
-		"a monthly step for a year lands on the 1st of each month",
-		{ start: "2030-01-01", length: ["1", "year"], step: "Monthly" },
-		"12 steps · 2030-01-01 00:00 to 2030-12-01 00:00",
-		Array.from(
-			{ length: 12 },
-			(_, month) => `2030-${String(month + 1).padStart(2, "0")}-01 00:00`,
-		),
-	],
-	[
-		"a step of 5 years counts calendar years",
-		{ start: "2025-01-01", length: ["26", "years"], every: "5", unit: "years" },
-		"6 steps · 2025-01-01 00:00 to 2050-01-01 00:00",
-		[
-			"2025-01-01 00:00",
-			"2030-01-01 00:00",
-			"2035-01-01 00:00",
-			"2040-01-01 00:00",
-			"2045-01-01 00:00",
-			"2050-01-01 00:00",
-		],
-	],
-	[
-		"a month step from the 31st clamps to each month's last day and returns to the 31st",
-		{ start: "2030-01-31", length: ["4", "months"], step: "Monthly" },
-		"4 steps · 2030-01-31 00:00 to 2030-04-30 00:00",
-		[
-			"2030-01-31 00:00",
-			"2030-02-28 00:00",
-			"2030-03-31 00:00",
-			"2030-04-30 00:00",
-		],
-	],
-	[
-		"a year step from 29 February clamps in a common year and returns in a leap year",
-		{ start: "2028-02-29", length: ["5", "years"], step: "Yearly" },
-		"5 steps · 2028-02-29 00:00 to 2032-02-29 00:00",
-		[
-			"2028-02-29 00:00",
-			"2029-02-28 00:00",
-			"2030-02-28 00:00",
-			"2031-02-28 00:00",
-			"2032-02-29 00:00",
-		],
-	],
-	[
-		"a month step before the year 100 keeps its year and clamps in a leap year",
-		{ start: "0004-01-31", length: ["3", "months"], step: "Monthly" },
-		"3 steps · 0004-01-31 00:00 to 0004-03-31 00:00",
-		["0004-01-31 00:00", "0004-02-29 00:00", "0004-03-31 00:00"],
-	],
-	[
-		"a step of 6 hours counts four a day, across a year's end",
-		{
-			start: "2030-12-31T12:00",
-			length: ["1", "day"],
-			every: "6",
-			unit: "hours",
-		},
-		"4 steps · 2030-12-31 12:00 to 2031-01-01 06:00",
-		[
-			"2030-12-31 12:00",
-			"2030-12-31 18:00",
-			"2031-01-01 00:00",
-			"2031-01-01 06:00",
-		],
-	],
-	[
-		"a weekly step moves 7 days at a time",
-		{ start: "2030-01-01", length: ["3", "weeks"], step: "Weekly" },
-		"3 steps · 2030-01-01 00:00 to 2030-01-15 00:00",
-		["2030-01-01 00:00", "2030-01-08 00:00", "2030-01-15 00:00"],
-	],
-	[
-		"a quarterly step until a date ends on the last step before the day ends",
-		{ start: "2030-01-15", until: "2030-07-10", step: "Quarterly" },
-		"2 steps · 2030-01-15 00:00 to 2030-04-15 00:00",
-		["2030-01-15 00:00", "2030-04-15 00:00"],
-	],
-	[
-		"an hourly step until a time ends on the step at that time",
-		{ start: "2030-01-01T21:00", until: "2030-01-01T23:00" },
-		"3 steps · 2030-01-01 21:00 to 2030-01-01 23:00",
-		["2030-01-01 21:00", "2030-01-01 22:00", "2030-01-01 23:00"],
-	],
-	[
-		"a step of 10 minutes counts six an hour",
-		{
-			start: "2030-01-01T23:00",
-			until: "2030-01-01T23:55",
-			every: "10",
-			unit: "minutes",
-		},
-		"6 steps · 2030-01-01 23:00 to 2030-01-01 23:50",
-		[
-			"2030-01-01 23:00",
-			"2030-01-01 23:10",
-			"2030-01-01 23:20",
-			"2030-01-01 23:30",
-			"2030-01-01 23:40",
-			"2030-01-01 23:50",
-		],
-	],
-])(
-	"%s, and is sent",
-	async (_, axis, summary, timesteps) => {
-		// Arrange
-		const sent = createScratch();
-		const dialog = await openDialog();
-		await typeName(dialog, "scratch");
-
-		// Act
-		await defineAxis(dialog, axis);
-
-		// Assert
-		expect(within(dialog).getByRole("status")).toHaveTextContent(summary);
-
-		// Act
-		await create(dialog);
-
-		// Assert
-		expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-		expect(sent.body).toEqual({
-			name: "scratch",
-			framework: "PyPSA",
-			timesteps,
-		});
-	},
-	15_000,
-);
-
-test.each([
-	["Monthly", "2030-01-31", "Months without day 31 use their last day."],
-	["Yearly", "2028-02-29", "Months without day 29 use their last day."],
-])(
-	"a %s step from day 29 to 31 says shorter months use their last day",
-	async (step, start, note) => {
-		// Arrange
-		const dialog = await openDialog();
-
-		// Act
-		await defineAxis(dialog, { start, length: ["2", "years"], step });
-
-		// Assert
-		expect(within(dialog).getByRole("status")).toHaveTextContent(note);
-	},
-	15_000,
-);
-
-test("a daily step from the 31st says nothing of month ends", async () => {
-	// Arrange
-	const dialog = await openDialog();
-
-	// Act
-	await defineAxis(dialog, {
-		start: "2030-01-31",
-		length: ["2", "months"],
-		step: "Daily",
-	});
-
-	// Assert
-	expect(within(dialog).getByRole("status")).not.toHaveTextContent(
-		"Months without",
-	);
-}, 15_000);
-
-test("an axis over the limit is summarised in the destructive colour, marked on its length and not sent", async () => {
-	// Arrange
-	const sent = createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-
-	// Act
-	await defineAxis(dialog, {
-		start: "2027-01-01T00:00",
-		length: ["2", "years"],
-		every: "5",
-		unit: "minutes",
-	});
-	await create(dialog);
-
-	// Assert
-	const status = within(dialog).getByRole("status");
-	expect(status).toHaveTextContent("210,528 steps · over the 100,000 limit");
-	expect(status.firstElementChild).toHaveClass("text-destructive");
-	expect(within(dialog).getByLabelText("Length")).toHaveAttribute(
-		"aria-invalid",
-		"true",
-	);
-	expect(sent.body).toBeUndefined();
-}, 15_000);
-
-test("a month step until a date past the limit is marked on the end date", async () => {
-	// Arrange
-	const sent = createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-
-	// Act
-	await defineAxis(dialog, {
-		start: "0001-01-01",
-		until: "9999-01-01",
-		step: "Monthly",
-	});
-	await create(dialog);
-
-	// Assert
-	expect(within(dialog).getByRole("status")).toHaveTextContent(
-		"119,977 steps · over the 100,000 limit",
-	);
-	expect(within(dialog).getByLabelText("End date")).toHaveAttribute(
-		"aria-invalid",
-		"true",
-	);
-	expect(sent.body).toBeUndefined();
-}, 15_000);
-
-test.each<[string, Axis, string, string]>([
-	[
-		"an end date before the start",
-		{ start: "2030-01-02T00:00", until: "2030-01-01T23:00" },
-		"End date",
-		"The end date is before the start.",
-	],
-	["no start", { start: "" }, "Starts", "Enter the start."],
-	[
-		"no end date",
-		{ start: "2030-01-01T00:00", until: "" },
-		"End date",
-		"Enter the end date.",
-	],
-	[
-		"a length of 0",
-		{ start: "2030-01-01T00:00", length: ["0", "days"] },
-		"Length",
-		"Enter a whole number of at least 1.",
-	],
-	[
-		"no whole number of hours per step",
-		{ start: "2030-01-01T00:00", every: "1.5", unit: "hours" },
-		"Every",
-		"Enter a whole number of hours of at least 1.",
-	],
-])(
-	"a time axis with %s is refused on its control before it is sent",
-	async (_, axis, control, message) => {
-		// Arrange
-		const sent = createScratch();
-		const dialog = await openDialog();
-		await typeName(dialog, "scratch");
-
-		// Act
-		await defineAxis(dialog, axis);
-		await create(dialog);
-
-		// Assert
-		await waitFor(() =>
-			expect(within(dialog).getByLabelText(control)).toHaveAttribute(
-				"aria-invalid",
-				"true",
-			),
-		);
-		expect(within(dialog).getByLabelText(control)).toHaveAccessibleDescription(
-			message,
-		);
-		expect(within(dialog).queryByRole("status")).toBeNull();
-		expect(sent.body).toBeUndefined();
-	},
-	15_000,
-);
-
-test("the end date takes a time when the start does, and keeps its day across a step change", async () => {
-	// Arrange
-	const dialog = await openDialog();
-	await chooseAxis(dialog, "Define");
-	await pick(dialog, "A length or an end date", "until");
-	const end = () => within(dialog).getByLabelText("End date");
-
-	// Assert
-	expect(within(dialog).getByLabelText("Starts")).toHaveAttribute(
-		"type",
-		"datetime-local",
-	);
-	expect(end()).toHaveAttribute("type", "datetime-local");
-	expect((end() as HTMLInputElement).value).toMatch(/^\d{4}-12-31T23:00$/);
-
-	// Act
-	await pick(dialog, "Step", "Daily");
-
-	// Assert
-	expect(end()).toHaveAttribute("type", "date");
-	expect((end() as HTMLInputElement).value).toMatch(/^\d{4}-12-31$/);
-
-	// Act
-	await pick(dialog, "Step", "Custom");
-	await pick(dialog, "Every unit", "minutes");
-
-	// Assert
-	expect(end()).toHaveAttribute("type", "datetime-local");
-	expect((end() as HTMLInputElement).value).toMatch(/^\d{4}-12-31T23:59$/);
-}, 15_000);
-
-test("until shows an end date on the same row, and for brings back the unit chosen before", async () => {
-	// Arrange
-	const dialog = await openDialog();
-	await chooseAxis(dialog, "Define");
-	await typeInto(dialog, "Length", "2");
-	await pick(dialog, "Length unit", "weeks");
-	const row = within(dialog).getByLabelText("Starts").closest("div.flex");
-
-	// Act
-	await pick(dialog, "A length or an end date", "until");
-
-	// Assert
-	expect(within(dialog).queryByLabelText("Length")).toBeNull();
-	expect(within(dialog).queryByLabelText("Length unit")).toBeNull();
-	expect(row).toContainElement(within(dialog).getByLabelText("End date"));
-
-	// Act
-	await pick(dialog, "A length or an end date", "for");
-
-	// Assert
-	expect(within(dialog).getByLabelText("Length")).toHaveValue("2");
-	expect(within(dialog).getByLabelText("Length unit")).toHaveTextContent(
-		"weeks",
-	);
-}, 15_000);
-
-async function lengthUnitOptions(dialog: HTMLElement) {
-	await userEvent.click(within(dialog).getByLabelText("Length unit"));
-	const names = (await screen.findAllByRole("option")).map(
-		(option) => option.textContent,
-	);
+	await userEvent.type(nameOf(dialog), "{Enter}");
 	await userEvent.keyboard("{Escape}");
-	return names;
-}
-
-test("a sub-day step offers hours as a length, and 1 hour is 1 step", async () => {
-	// Arrange
-	const dialog = await openDialog();
-	await chooseAxis(dialog, "Define");
-
-	// Act
-	await typeInto(dialog, "Length", "1");
-	await pick(dialog, "Length unit", "hour");
 
 	// Assert
-	expect(within(dialog).getByLabelText("Step")).toHaveTextContent("Hourly");
-	expect(within(dialog).getByRole("status")).toHaveTextContent(
-		/^1 step · \d{4}-01-01 00:00$/,
-	);
-	expect(await lengthUnitOptions(dialog)).toEqual([
-		"hour",
-		"day",
-		"week",
-		"month",
-		"year",
-	]);
-}, 15_000);
-
-test("Custom stays in the Step list whatever the length", async () => {
-	// Arrange
-	const dialog = await openDialog();
-	await chooseAxis(dialog, "Define");
-	await typeInto(dialog, "Length", "1");
-	await pick(dialog, "Length unit", "hour");
-
-	// Act
-	await userEvent.click(within(dialog).getByLabelText("Step"));
-
-	// Assert
-	const custom = await screen.findByRole("option", { name: "Custom" });
-	expect(custom).not.toHaveAttribute("aria-disabled", "true");
-	await userEvent.click(custom);
-	expect(within(dialog).getByLabelText("Every")).toBeInTheDocument();
-}, 15_000);
-
-test("minutes are offered as a length only for a minute step, and 2 hours every 15 minutes is 8 steps", async () => {
-	// Arrange
-	const dialog = await openDialog();
-	await chooseAxis(dialog, "Define");
-	await typeInto(dialog, "Length", "2");
-
-	// Assert
-	expect(await lengthUnitOptions(dialog)).toEqual([
-		"hours",
-		"days",
-		"weeks",
-		"months",
-		"years",
-	]);
-
-	// Act
-	await pick(dialog, "Step", "Custom");
-	await pick(dialog, "Every unit", "minutes");
-	await pick(dialog, "Every", "15");
-
-	// Assert
-	expect(await lengthUnitOptions(dialog)).toEqual([
-		"minutes",
-		"hours",
-		"days",
-		"weeks",
-		"months",
-		"years",
-	]);
-
-	// Act
-	await pick(dialog, "Length unit", "hours");
-
-	// Assert
-	expect(within(dialog).getByRole("status")).toHaveTextContent(/^8 steps · /);
-
-	// Act
-	await pick(dialog, "Every unit", "days");
-
-	// Assert
-	expect(await lengthUnitOptions(dialog)).toEqual([
-		"days",
-		"weeks",
-		"months",
-		"years",
-	]);
-}, 15_000);
-
-test("a length unit the step no longer allows falls back to days", async () => {
-	// Arrange
-	const dialog = await openDialog();
-	await chooseAxis(dialog, "Define");
-	await typeInto(dialog, "Length", "3");
-	await pick(dialog, "Length unit", "hours");
-
-	// Act
-	await pick(dialog, "Step", "Daily");
-
-	// Assert
-	expect(within(dialog).getByLabelText("Length unit")).toHaveTextContent(
-		"days",
-	);
-	expect(within(dialog).getByRole("status")).toHaveTextContent(/^3 steps · /);
-}, 15_000);
-
-test("the start takes a time only while the step is under a day", async () => {
-	// Arrange
-	const dialog = await openDialog();
-	await chooseAxis(dialog, "Define");
-	fireEvent.change(within(dialog).getByLabelText("Starts"), {
-		target: { value: "2030-05-06T07:00" },
-	});
-
-	// Act
-	await pick(dialog, "Step", "Daily");
-
-	// Assert
-	expect(within(dialog).getByLabelText("Starts")).toHaveAttribute(
-		"type",
-		"date",
-	);
-	expect(within(dialog).getByLabelText("Starts")).toHaveValue("2030-05-06");
-
-	// Act
-	await pick(dialog, "Step", "Custom");
-	await pick(dialog, "Every unit", "minutes");
-
-	// Assert
-	expect(within(dialog).getByLabelText("Starts")).toHaveAttribute(
-		"type",
-		"datetime-local",
-	);
-}, 15_000);
-
-test.each<[string, (dialog: HTMLElement) => Promise<void>]>([
-	["a preset", (dialog) => pick(dialog, "Step", "Daily")],
-	[
-		"a custom unit",
-		async (dialog) => {
-			await pick(dialog, "Step", "Custom");
-			await pick(dialog, "Every unit", "days");
-		},
-	],
-])(
-	"moving from an hourly step to a date-only step by %s starts the axis at midnight",
-	async (_, change) => {
-		// Arrange
-		const dialog = await openDialog();
-		await chooseAxis(dialog, "Define");
-		fireEvent.change(within(dialog).getByLabelText("Starts"), {
-			target: { value: "2030-05-06T07:00" },
-		});
-
-		// Act
-		await change(dialog);
-
-		// Assert
-		expect(within(dialog).getByRole("status")).toHaveTextContent(
-			"365 steps · 2030-05-06 00:00 to 2031-05-05 00:00",
-		);
-	},
-	15_000,
-);
-
-test.each<[string, Axis, string]>([
-	[
-		"a monthly axis that runs into year 10000",
-		{ start: "9999-06-01", length: ["1", "year"], step: "Monthly" },
-		"The axis would pass the year 9999.",
-	],
-	[
-		"a length of 999999999 years",
-		{ start: "2030-01-01T00:00", length: ["999999999", "years"] },
-		"The axis would pass the year 9999.",
-	],
-])(
-	"a time axis with %s is refused on the length before it is sent",
-	async (_, axis, message) => {
-		// Arrange
-		const sent = createScratch();
-		const dialog = await openDialog();
-		await typeName(dialog, "scratch");
-
-		// Act
-		await defineAxis(dialog, axis);
-		await create(dialog);
-
-		// Assert
-		await waitFor(() =>
-			expect(within(dialog).getByLabelText("Length")).toHaveAttribute(
-				"aria-invalid",
-				"true",
-			),
-		);
-		expect(within(dialog).getByLabelText("Length")).toHaveAccessibleDescription(
-			message,
-		);
-		expect(within(dialog).queryByRole("status")).toBeNull();
-		expect(sent.body).toBeUndefined();
-	},
-	15_000,
-);
-
-test("a monthly axis whose stop is in year 10000 but whose last step is in 9999 is accepted", async () => {
-	// Arrange
-	const dialog = await openDialog();
-
-	// Act
-	await defineAxis(dialog, {
-		start: "9999-01-01",
-		length: ["1", "year"],
-		step: "Monthly",
-	});
-
-	// Assert
-	expect(within(dialog).getByRole("status")).toHaveTextContent(
-		"12 steps · 9999-01-01 00:00 to 9999-12-01 00:00",
-	);
-}, 15_000);
-
-test("Custom starts from the preset's step and offers minutes only as 1, 5, 10, 15, 20 or 30", async () => {
-	// Arrange
-	const dialog = await openDialog();
-	await chooseAxis(dialog, "Define");
-	await pick(dialog, "Step", "Daily");
-
-	// Act
-	await pick(dialog, "Step", "Custom");
-
-	// Assert
-	expect(within(dialog).getByLabelText("Every")).toHaveValue("1");
-	expect(within(dialog).getByLabelText("Every unit")).toHaveTextContent("days");
-
-	// Act
-	await typeInto(dialog, "Every", "7");
-	await pick(dialog, "Every unit", "minutes");
-
-	// Assert
-	expect(within(dialog).getByLabelText("Every")).toHaveTextContent("15");
-
-	// Act
-	await userEvent.click(within(dialog).getByLabelText("Every"));
-
-	// Assert
-	expect(
-		(await screen.findAllByRole("option")).map((option) => option.textContent),
-	).toEqual(["1", "5", "10", "15", "20", "30"]);
-}, 15_000);
-
-test("None says there is no time axis yet, and sends none even after one was defined", async () => {
-	// Arrange
-	const sent = createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-	await defineAxis(dialog, {
-		start: "2030-01-02T00:00",
-		until: "2030-01-01T23:00",
-	});
-
-	// Act
-	await chooseAxis(dialog, "None");
-
-	// Assert
-	expect(
-		within(dialog).getByText("No time axis for now. You can add one later."),
-	).toBeVisible();
-
-	// Act
-	await create(dialog);
-
-	// Assert
-	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-	expect(sent.body).toEqual({ name: "scratch", framework: "PyPSA" });
-}, 15_000);
-
-test("a refused time axis is shown on the start", async () => {
-	// Arrange
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		http.post("*/projects/:project/networks", () =>
-			problemResponse(422, "validation-failed", "the request is not valid", {
-				errors: [
-					{ location: "body.timesteps", message: "timesteps must be distinct" },
-				],
-			}),
-		),
-	);
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-
-	// Act
-	await defineAxis(dialog, { start: "2030-01-01T00:00", length: ["1", "day"] });
-	await create(dialog);
-
-	// Assert
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+	expect(screen.getByRole("dialog", { name: "New network" })).toBeVisible();
+	release();
 	await waitFor(() =>
-		expect(within(dialog).getByLabelText("Starts")).toHaveAccessibleDescription(
-			"timesteps must be distinct",
-		),
+		expect(pathOf(router)).toContain("/projects/vn/networks/"),
 	);
-	expect(within(dialog).getByLabelText("Starts")).toHaveAttribute(
-		"aria-invalid",
-		"true",
-	);
-}, 15_000);
-
-test("a CSV of labels is previewed and sent as the time axis", async () => {
-	// Arrange
-	const sent = createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-
-	// Act
-	await uploadLabels(
-		dialog,
-		"timestep\nwinter peak\nwinter night\nspring day\nsummer peak\nautumn day\n",
-	);
-
-	// Assert
-	expect(await within(dialog).findByRole("status")).toHaveTextContent(
-		"5 timesteps · header “timestep” skipped · no repeats",
-	);
-	expect(within(dialog).getByRole("list", { name: "First" })).toHaveTextContent(
-		"1winter peak2winter night3spring day",
-	);
-	expect(within(dialog).getByRole("list", { name: "Last" })).toHaveTextContent(
-		"3spring day4summer peak5autumn day",
-	);
-
-	// Act
-	await create(dialog);
-
-	// Assert
-	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-	expect(sent.body).toEqual({
-		name: "scratch",
-		framework: "PyPSA",
-		timesteps: [
-			"winter peak",
-			"winter night",
-			"spring day",
-			"summer peak",
-			"autumn day",
-		],
-	});
+	expect(posts).toBe(1);
 });
 
-test.each([
-	[
-		"a repeated label",
-		"timestep\n2030-01-01T00:00\n2030-01-01T01:00\n2030-01-01T00:00\n",
-		"Row 4 repeats 2030-01-01T00:00 from row 2.",
-	],
-	[
-		"an empty label",
-		"timestep\n2030-01-01T00:00\n\n2030-01-01T02:00\n",
-		"Row 3 has no label.",
-	],
-	[
-		"more labels than the limit",
-		`timestep\n${Array.from({ length: 100_001 }, (_, i) => `t${i}`).join("\n")}`,
-		"At most 100,000 timesteps; the file has 100,001.",
-	],
-])("a CSV with %s is refused before it is sent", async (_, text, message) => {
+test("Cancel discards what was typed, so the dialog opens fresh", async () => {
 	// Arrange
-	const sent = createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-
-	// Act
-	await uploadLabels(dialog, text);
-
-	// Assert
-	expect(await within(dialog).findByText(message)).toBeInTheDocument();
-
-	// Act
-	await create(dialog);
-
-	// Assert
-	expect(within(dialog).getByText(message)).toBeInTheDocument();
-	expect(within(dialog).getByLabelText("Timestep labels")).toHaveAttribute(
-		"aria-invalid",
-		"true",
-	);
-	expect(sent.body).toBeUndefined();
-});
-
-test("Upload CSV with no file chosen is refused before it is sent", async () => {
-	// Arrange
-	const sent = createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-
-	// Act
-	await chooseAxis(dialog, "Upload CSV");
-	await create(dialog);
-
-	// Assert
-	expect(
-		await within(dialog).findByText("Choose a CSV file of timestep labels."),
-	).toBeInTheDocument();
-	expect(sent.body).toBeUndefined();
-});
-
-test("Upload CSV states how many rows a file may hold", async () => {
-	// Arrange
-	const dialog = await openDialog();
-
-	// Act
-	await chooseAxis(dialog, "Upload CSV");
-
-	// Assert
-	expect(within(dialog).getByText("Up to 100,000 rows")).toBeVisible();
-});
-
-const WIDE_AXIS =
-	"id,timestep,load,wind,note\n1,winter peak,5,6,a\n2,winter night,4,,b\n3,spring day,3,2,\n";
-
-const columnHeader = (dialog: HTMLElement, column: number) =>
-	within(within(dialog).getByRole("table", { name: "File columns" })).getByRole(
-		"button",
-		{ name: new RegExp(`^Column ${column}\\b`) },
-	);
-
-test("a CSV of several columns previews its first rows and reads the timestep column clicked", async () => {
-	// Arrange
-	const sent = createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-	await uploadLabels(dialog, WIDE_AXIS);
-	const table = await within(dialog).findByRole("table", {
-		name: "File columns",
-	});
-	expect(
-		within(table)
-			.getAllByRole("row")
-			.map((row) => row.textContent),
-	).toEqual([
-		"Column 1TimestepColumn 2Column 3Column 4Column 5",
-		"idtimesteploadwindnote",
-		"1winter peak56a",
-		"2winter night4b",
-		"3spring day32",
-	]);
-	expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1: Timestep");
-
-	// Act
-	await userEvent.click(columnHeader(dialog, 2));
-
-	// Assert
-	expect(columnHeader(dialog, 2)).toHaveAccessibleName("Column 2: Timestep");
-	expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1");
-	expect(await within(dialog).findByRole("status")).toHaveTextContent(
-		"3 timesteps · header “timestep” skipped · no repeats",
+	const { dialog } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
 	);
 
 	// Act
-	await create(dialog);
+	await userEvent.click(screen.getByRole("button", { name: "New network" }));
 
 	// Assert
-	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
-	expect(sent.body).toMatchObject({
-		timesteps: ["winter peak", "winter night", "spring day"],
-	});
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await waitFor(() => expect(nameOf(reopened)).toHaveValue("Network 4"));
 });
 
-test("a row is refused by its number in the timestep column clicked, whatever the other columns hold", async () => {
+test("the Blank network menu item opens the dialog", async () => {
 	// Arrange
-	createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-	await uploadLabels(dialog, "id,timestep,load\n1,t0,5\n2,t1\n3,,7\n4,t3,8\n");
-	await within(dialog).findByRole("table", { name: "File columns" });
-
-	// Act
-	await userEvent.click(columnHeader(dialog, 2));
-
-	// Assert
-	expect(
-		await within(dialog).findByText("Row 4 has no label."),
-	).toBeInTheDocument();
-});
-
-test("another file resets the timestep column to the first, and a one-column file shows no preview", async () => {
-	// Arrange
-	createScratch();
-	const dialog = await openDialog();
-	await typeName(dialog, "scratch");
-	await uploadLabels(dialog, WIDE_AXIS);
-	await within(dialog).findByRole("table", { name: "File columns" });
-	await userEvent.click(columnHeader(dialog, 2));
-
-	// Act
-	await userEvent.upload(
-		within(dialog).getByLabelText("Timestep labels"),
-		new File([WIDE_AXIS.replace("winter", "autumn")], "other.csv", {
-			type: "text/csv",
+	await renderWithRouter({ initialLocation: "/" });
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "More ways to create a network",
 		}),
 	);
 
-	// Assert
-	await waitFor(() =>
-		expect(columnHeader(dialog, 1)).toHaveAccessibleName("Column 1: Timestep"),
-	);
-	expect(columnHeader(dialog, 2)).toHaveAccessibleName("Column 2");
-
 	// Act
-	await userEvent.upload(
-		within(dialog).getByLabelText("Timestep labels"),
-		new File(["timestep\nt0\nt1\n"], "one.csv", { type: "text/csv" }),
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Blank network" }),
 	);
 
 	// Assert
-	expect(await within(dialog).findByRole("status")).toHaveTextContent(
-		"2 timesteps",
-	);
 	expect(
-		within(dialog).queryByRole("table", { name: "File columns" }),
-	).not.toBeInTheDocument();
+		await screen.findByRole("dialog", { name: "New network" }),
+	).toBeVisible();
 });
 
-test("a created network sends network_created once, with its framework and no name", async () => {
+test("on a first visit the Blank network card opens the dialog", async () => {
 	// Arrange
-	const track = startUserpilot();
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		getCreateNetworkMockHandler(network("Sandbox", "scratch")),
-		getGetNetworkMockHandler(network("Sandbox", "scratch")),
-	);
-	const dialog = await openDialog();
+	server.use(getListProjectsMockHandler(empty));
+	await renderWithRouter({ initialLocation: "/" });
 
 	// Act
-	await typeName(dialog, "scratch{Enter}");
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Blank network" }),
+	);
 
 	// Assert
-	await screen.findByText("Created scratch.");
-	expect(track).toHaveBeenCalledTimes(1);
-	expect(track).toHaveBeenCalledWith("network_created", {
-		framework: "pypsa",
-	});
-});
-
-test("a refused create sends nothing", async () => {
-	// Arrange
-	const track = startUserpilot();
-	server.use(
-		getListNetworksMockHandler(networkPage([])),
-		http.post("*/projects/:project/networks", () =>
-			problemResponse(409, "network-exists", "scratch exists."),
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Project name" })).toHaveValue(
+			"Project 1",
 		),
 	);
-	const dialog = await openDialog();
-
-	// Act
-	await typeName(dialog, "scratch{Enter}");
-
-	// Assert
-	await within(dialog).findByText("scratch exists.");
-	expect(track).not.toHaveBeenCalled();
 });
 
-test("the dialog's fields scroll within it while its buttons stay out of the scrolling part", async () => {
+test("opened with a project, the dialog preselects it", async () => {
 	// Arrange
-	server.use(getListNetworksMockHandler(networkPage([])));
+	await renderWithRouter({ initialLocation: "/" });
 
 	// Act
-	const dialog = await openDialog();
+	act(() => useNewNetwork.getState().open("blank", "gb"));
 
 	// Assert
-	const body = within(dialog)
-		.getByLabelText("Name")
-		.closest(".overflow-y-auto");
-	expect(body).not.toBeNull();
-	expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
-	for (const name of ["Cancel", "Create network"]) {
-		const button = within(dialog).getByRole("button", { name });
-		expect(body).not.toContainElement(button);
-	}
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await waitFor(() =>
+		expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+			"gb",
+		),
+	);
+});
+
+const fileInput = () => {
+	const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+	if (!input) throw new Error("No file input");
+	return input;
+};
+
+const tab = (dialog: ReturnType<typeof within>, name: string) =>
+	dialog.getByRole("tab", { name });
+
+// The panel left behind hides once its exit transition ends.
+async function switchTab(dialog: ReturnType<typeof within>, name: string) {
+	await userEvent.click(tab(dialog, name));
+	await waitFor(() => expect(dialog.getAllByRole("tabpanel")).toHaveLength(1));
+}
+
+test("the dialog opens on Blank, with Import file and Copy existing beside it", async () => {
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(dialog.getAllByRole("tab").map((item) => item.textContent)).toEqual([
+		"Blank",
+		"Import file",
+		"Copy existing",
+	]);
+	expect(tab(dialog, "Blank")).toHaveAttribute("aria-selected", "true");
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeVisible();
+});
+
+test("switching tabs keeps the typed name, description and project", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Add description" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
+		"For the review",
+	);
+	await chooseProject(dialog, "gb");
+
+	// Act
+	await switchTab(dialog, "Import file");
+
+	// Assert
+	expect(nameOf(dialog)).toHaveValue("Zonal");
+	expect(
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
+	).toHaveValue("For the review");
+	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+		"gb",
+	);
+	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
+});
+
+test("the suggested name follows the tab until it is edited", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 4"));
+	await switchTab(dialog, "Import file");
+	expect(nameOf(dialog)).toHaveValue("Network 4");
+
+	// Act
+	await userEvent.upload(fileInput(), new File(["netcdf"], "scigrid-de.nc"));
+
+	// Assert
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("scigrid-de"));
+	await switchTab(dialog, "Blank");
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 4"));
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await switchTab(dialog, "Import file");
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Zonal"));
+});
+
+test("a chosen file and the time axis survive switching away and back", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Define" }));
+	await switchTab(dialog, "Import file");
+	await userEvent.upload(fileInput(), new File(["netcdf"], "scigrid-de.nc"));
+
+	// Act
+	await switchTab(dialog, "Blank");
+	const defined = dialog.getByRole("button", { name: "Define" });
+	await switchTab(dialog, "Import file");
+
+	// Assert
+	expect(defined).toHaveAttribute("aria-pressed", "true");
+	await waitFor(() => expect(defined).not.toBeVisible());
+	expect(dialog.getByText("scigrid-de.nc")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Replace" })).toBeVisible();
+});
+
+test("a refusal is cleared when the tab changes", async () => {
+	// Arrange
+	server.use(
+		getCreateNetworkMockHandler(() => {
+			throw problem(422, "invalid-timesteps", "Timesteps must be distinct.");
+		}),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await switchTab(dialog, "Import file");
+	await switchTab(dialog, "Blank");
+
+	// Assert
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("each menu item opens its tab, and the main button opens the tab used last", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "More ways to create a network",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import a file…" }),
+	);
+	const first = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(tab(first, "Import file")).toHaveAttribute("aria-selected", "true");
+	await userEvent.click(first.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "New network" }));
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(tab(reopened, "Import file")).toHaveAttribute("aria-selected", "true");
+});
+
+test("where there is nothing to copy, the main button opens Blank rather than a Copy tab used last", async () => {
+	// Arrange
+	useNewNetwork.setState({ tab: "copy" });
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New network" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(tab(dialog, "Blank")).toHaveAttribute("aria-selected", "true");
+});
+
+test("the arrow keys move between the tabs", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	tab(dialog, "Blank").focus();
+
+	// Act
+	await userEvent.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(tab(dialog, "Import file")).toHaveFocus();
+});
+
+test("opening on Blank puts focus in Name", async () => {
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	await waitFor(() => expect(nameOf(dialog)).toHaveFocus());
 });

@@ -425,7 +425,7 @@ def test_nothing_is_deployed_while_the_api_variable_is_unset() -> None:
 
 _REPOSITORY_ROOT = Path(__file__).parents[2]
 _CODEOWNERS = _REPOSITORY_ROOT / ".github" / "CODEOWNERS"
-_TEAM = "@transition-zero/software-team"
+_TEAM = "@transition-zero/tz-conductor-admins"
 # Previews moved to transition-zero/composer-previews (#815). The dated install-and-deploy
 # spec keeps a one-line notice that names none of these.
 _RETIRED_PREVIEW_NAMES = [

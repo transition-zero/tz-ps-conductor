@@ -132,9 +132,8 @@ function changes(): Partial<OwnedSettings> {
 		if (view.settings["compute.solve_memory_limit_bytes"] !== undefined) {
 			changed["compute.solve_memory_limit_bytes"] = undefined;
 		}
-		const unlimited = chosenMemory === "unlimited";
-		if (unlimited !== view.settings["compute.solve_memory_unlimited"]) {
-			changed["compute.solve_memory_unlimited"] = unlimited;
+		if (chosenMemory !== shownMemory()) {
+			changed["compute.solve_memory_unlimited"] = chosenMemory === "unlimited";
 		}
 	}
 	if (logFile.checked !== shownLogFile) {

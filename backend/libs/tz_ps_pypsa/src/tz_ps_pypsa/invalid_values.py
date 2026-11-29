@@ -9,6 +9,7 @@ from typing import Any
 import numpy.typing as npt
 from pydantic import ValidationError
 from tz_ps_models import NetworkFileWarning
+from tz_ps_models.network_import import build_diagnosis
 
 logger = logging.getLogger(__name__)
 
@@ -20,8 +21,13 @@ _IDENTITY_FIELDS = frozenset({"name", "component_type", "unmapped"})
 def find_invalid_fields(
     refused: ValidationError, component_type: str, metadata: Mapping[str, Any]
 ) -> dict[str, str]:
-    """Each field of ``metadata`` the framework refused, with its first reason. An error
-    located at no single field the row holds is not one of them."""
+    """Each field of ``metadata`` the framework refused, with its first reason in the
+    reader's own words. An error located at no single field the row holds is not one of
+    them.
+
+    This is where a pydantic message enters the import, so it is cleaned here: a caller
+    quotes the reason inside a sentence of its own, where no later pass could tell the
+    library's wording from the file's."""
     invalid: dict[str, str] = {}
     for error in refused.errors():
         location = error["loc"]
@@ -30,7 +36,7 @@ def find_invalid_fields(
             continue
         field = location[1]
         if isinstance(field, str) and field in metadata and field not in _IDENTITY_FIELDS:
-            invalid.setdefault(field, error["msg"])
+            invalid.setdefault(field, build_diagnosis(error["msg"]))
     return invalid
 
 
@@ -55,13 +61,22 @@ def show_value(value: Any) -> str:
     return shown[: _SHOWN_VALUE_LENGTH - 3] + "..."
 
 
+def build_refusal_reason(attribute: str, refused: ValueError) -> str:
+    """The first reason a refusal gives, in the reader's own words, as a clause a caller
+    joins to "because". A ``Parameter`` opens its reason with the attribute, which a
+    warning's location carries already, so that opening becomes "it"."""
+    said = refused.errors()[0]["msg"] if isinstance(refused, ValidationError) else str(refused)
+    reason = build_diagnosis(said)
+    named = f"{attribute!r} "
+    return f"it {reason.removeprefix(named)}" if reason.startswith(named) else reason
+
+
 def log_value_left_out(
     component_type: str, name: str, attribute: str, value: Any, reason: str
 ) -> None:
     logger.warning(
-        "%s is not a valid %s, so it was left unset: %s",
+        "The value %s is not valid, so it was left unset: %s",
         show_value(value),
-        attribute,
         reason,
         extra=NetworkFileWarning.build_log_extra(
             component_type, name, attribute, value_left_out=True
@@ -84,7 +99,7 @@ def log_series_left_out(
     else:
         where = "a value"
     logger.warning(
-        "the series holds %s, which is not valid, so the series was left out: %s",
+        "The series holds %s, which is not valid, so the series was left out: %s",
         where,
         error["msg"],
         extra=NetworkFileWarning.build_log_extra(

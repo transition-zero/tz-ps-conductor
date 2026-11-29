@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
+from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     ImportStore,
     NetworkAlreadyExistsError,
@@ -19,15 +20,26 @@ from tz_ps_models import (
     ImportOutcome,
     ImportRequest,
     ImportStatus,
+    Inconsistency,
+    InvalidNetworkFileError,
     InvalidNetworkValuesError,
+    LocatedMessage,
     NetworkFileWarning,
     NetworkImport,
     NetworkKey,
     RecordResult,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
 )
-from tz_ps_ports import ImportExecutor, NetworkFileFormat, NetworkLoadError
+from tz_ps_models.network_import import build_message_text, build_sentence
+from tz_ps_models.validation_summary import build_validation_summary
+from tz_ps_ports import (
+    ImportExecutor,
+    LoadFailureReason,
+    NetworkFileFormat,
+    NetworkLoadError,
+)
 
 from tz_ps_conductor.dependencies import get_network_file_formats
 from tz_ps_conductor.errors import ImportFinishedError, UnsupportedImportFileError
@@ -40,20 +52,57 @@ from tz_ps_conductor.project import Project, ProjectFactory, run_in_project
 logger = logging.getLogger(__name__)
 
 # First match wins, so a typed error sits above the ValueError it may descend from. A
-# ValueError or TypeError left over is a file that reads but that the framework cannot
-# model, such as one whose snapshots are a MultiIndex.
+# ValueError or TypeError left over is a file that read and then stopped the reader at a
+# fault it reports as no problem of its own.
 _REASON_BY_ERROR: tuple[
     tuple[type[Exception] | tuple[type[Exception], ...], ImportFailureReason], ...
 ] = (
     (NetworkLoadError, ImportFailureReason.NETWORK_FILE_UNREADABLE),
     (NetworkAlreadyExistsError, ImportFailureReason.NETWORK_EXISTS),
     (ProjectNotFoundError, ImportFailureReason.PROJECT_NOT_FOUND),
-    (InvalidNetworkValuesError, ImportFailureReason.INVALID_NETWORK_VALUES),
+    (
+        (InvalidNetworkValuesError, InvalidNetworkFileError),
+        ImportFailureReason.INVALID_NETWORK_VALUES,
+    ),
     ((ValueError, TypeError), ImportFailureReason.NETWORK_FILE_UNREADABLE),
 )
 _UNEXPECTED_DETAIL = "the import failed unexpectedly; the server log holds the cause"
 _DISPATCH_DETAIL = "the import could not be queued to run"
 MAX_KEPT_WARNINGS = 500
+
+_INCONSISTENT_VALUE = "value-inconsistent"
+_UNRESOLVED_REFERENCE = "reference-unresolved"
+
+# The server writes every word a client shows, so no frontend turns a slug or a reason
+# into words.
+_REMEDY_BY_PROBLEM = {
+    _INCONSISTENT_VALUE: "Correct the value in the file, then import it again.",
+    _UNRESOLVED_REFERENCE: "Add the component it names to the file, or point the value at "
+    "one the file holds. Then import it again.",
+}
+
+_DIAGNOSIS_BY_LOAD_FAILURE: dict[LoadFailureReason, str] = {
+    LoadFailureReason.FILE_NOT_FOUND: "The server no longer has the file that you uploaded.",
+    LoadFailureReason.PERMISSION_DENIED: "The server has the file that you uploaded, "
+    "but it cannot open it.",
+    LoadFailureReason.NOT_A_FILE: "The upload did not reach the server as one file.",
+    LoadFailureReason.UNREADABLE_CONTENT: "The server could not read this file as a file "
+    "in this format.",
+    LoadFailureReason.LOAD_FAILED: "The server read the file, but it found no network "
+    "of this format in it.",
+}
+
+_REMEDY_BY_LOAD_FAILURE: dict[LoadFailureReason, str] = {
+    LoadFailureReason.FILE_NOT_FOUND: "Upload the file again.",
+    LoadFailureReason.PERMISSION_DENIED: "Upload the file again. If the next import also "
+    "fails, tell your administrator.",
+    LoadFailureReason.NOT_A_FILE: "Upload one network file. Do not upload a folder or a "
+    "web address.",
+    LoadFailureReason.UNREADABLE_CONTENT: "Check that the file is complete and that you "
+    "chose the correct format. Then upload the file again.",
+    LoadFailureReason.LOAD_FAILED: "Choose the format that matches the file, or upload a "
+    "file that holds a network.",
+}
 
 
 @dataclass
@@ -94,7 +143,7 @@ class NetworkImports:
         *,
         file_format: str,
         file_name: str,
-        max_bytes: int,
+        max_bytes: int | None,
         title: str | None = None,
         description: str | None = None,
         network_description: str | None = None,
@@ -365,6 +414,7 @@ def _build_failure(
                 reason,
                 _build_detail(failure, request, path),
                 load_failure_reason=_find_load_failure_reason(failure),
+                problems=_build_problems(failure),
                 warnings=warnings,
                 dropped_warnings=dropped_warnings,
             )
@@ -377,14 +427,57 @@ def _build_failure(
     )
 
 
+def _build_problems(failure: Exception) -> tuple[LocatedMessage, ...]:
+    if isinstance(failure, InvalidNetworkFileError):
+        return failure.problems
+    if isinstance(failure, InvalidNetworkValuesError):
+        return tuple(_build_problem(problem) for problem in failure.problems)
+    return ()
+
+
+def _build_problem(problem: UnresolvedReference | Inconsistency) -> LocatedMessage:
+    is_unresolved = isinstance(problem, UnresolvedReference)
+    slug = _UNRESOLVED_REFERENCE if is_unresolved else _INCONSISTENT_VALUE
+    return LocatedMessage(
+        type=slug,
+        component_type=problem.component_type,
+        name=problem.name,
+        attribute=problem.attribute,
+        message=build_message_text(build_sentence(problem.message), _REMEDY_BY_PROBLEM[slug]),
+    )
+
+
 def _build_detail(failure: Exception, request: ImportRequest, path: Path) -> str:
     """Names the file as it was uploaded: the staged path is the server's own business."""
-    # A KeyError's str() is the repr of its message.
-    text = str(failure.args[0]) if isinstance(failure, KeyError) and failure.args else str(failure)
+    text = _build_failure_text(failure)
     # An OSError's str() holds repr(filename), which doubles each backslash.
     for rendering in dict.fromkeys((repr(str(path))[1:-1], str(path), path.as_posix())):
         text = text.replace(rendering, request.file_name)
     return text
+
+
+def _build_failure_text(failure: Exception) -> str:
+    if isinstance(failure, ValidationError):
+        return build_validation_summary(failure)
+    if isinstance(failure, NetworkLoadError):
+        return _build_load_failure_text(failure)
+    # A KeyError's str() is the repr of its message.
+    return str(failure.args[0]) if isinstance(failure, KeyError) and failure.args else str(failure)
+
+
+def _build_load_failure_text(failure: NetworkLoadError) -> str:
+    diagnosis = _DIAGNOSIS_BY_LOAD_FAILURE[failure.reason]
+    said = _find_detail_in_words(failure.detail)
+    if said:
+        diagnosis = build_message_text(diagnosis, build_sentence(said))
+    return build_message_text(diagnosis, _REMEDY_BY_LOAD_FAILURE[failure.reason])
+
+
+def _find_detail_in_words(detail: str | None) -> str | None:
+    """A detail of one word is a token a caller branches on, such as ``not_pypsa`` or an
+    errno name, and never words for a user."""
+    said = (detail or "").strip()
+    return said if " " in said else None
 
 
 def _find_load_failure_reason(failure: Exception) -> str | None:

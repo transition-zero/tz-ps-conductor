@@ -129,6 +129,4 @@ def test_a_weighting_left_out_names_where_its_first_problem_is_and_counts_the_re
 
     # Assert
     [warning] = [warning for warning in warnings if warning is not None]
-    assert "each weighting must be 0 or more at objective[1], and 1 more problem" in (
-        warning.message
-    )
+    assert "each weighting must be 0 or more at snapshot 1, and 1 more problem" in (warning.message)

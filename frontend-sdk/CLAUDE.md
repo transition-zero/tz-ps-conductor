@@ -1,7 +1,7 @@
 # Frontend SDK
 
-`@tz-ps-conductor/sdk`, the API client and the expression language that `frontend/` and
-`frontend-next/` both depend on as `file:../frontend-sdk`. Orval generates
+`@tz-ps-conductor/sdk`, the API client and the expression language that `frontend/` depends
+on as `file:../frontend-sdk`. Orval generates
 `src/generated` from `../contracts/openapi/core-api.yaml`: the typed client, the
 TanStack Query hooks, the MSW handlers and the faker factories. antlr-ng generates
 `src/expressions/generated` from `../contracts/grammar`.
@@ -17,23 +17,23 @@ TanStack Query hooks, the MSW handlers and the faker factories. antlr-ng generat
 - **Orval is pinned exactly.** Another version generates different code, and the drift
   check then fails on a contract nobody changed. An orval bump regenerates in the same PR.
 
-## How the apps get it
+## How the app gets it
 
-- **The package ships TypeScript source, with no build.** Each app's Vite and `tsc`
-  compile it, so it must type-check under both apps' `tsconfig`, and its one environment
+- **The package ships TypeScript source, with no build.** The app's Vite and `tsc`
+  compile it, so it must type-check under the app's `tsconfig`, and its one environment
   read, `import.meta.env.VITE_API_BASE_URL`, is filled by the app's Vite.
-- **Each app holds a copy, which only that app's pnpm updates.** `make api` and
-  `make grammar` run `make refresh`, which updates the copy in both apps and clears
+- **The app holds a copy, which only the app's pnpm updates.** `make api` and
+  `make grammar` run `make refresh`, which updates the app's copy and clears
   Vite's pre-bundle in `node_modules/.vite`. Run `make refresh` after an edit to
-  hand-written code or to `dependencies` too, and commit both apps' lockfiles. A running
+  hand-written code or to `dependencies` too, and commit the app's lockfile. A running
   dev server still needs a restart.
 - **`file:`, never `link:`.** A symlinked package resolves `@tanstack/react-query` from
   this directory's `node_modules`, so the app holds two copies and the hooks fail with
-  "No QueryClient set". Each app's `src/sdk.test.ts` checks for one copy.
+  "No QueryClient set". The app's `src/sdk.test.ts` checks for one copy.
 - **A change to `dependencies` reaches the apps through `make refresh`, never a bare
   `pnpm install`,** which keeps the dependencies it recorded for a `file:` package.
   `make lock-check` fails on a lockfile that records other dependencies.
-- **A change to a peer range here needs the same edit in both apps' lockfiles.**
+- **A change to a peer range here needs the same edit in the app's lockfile.**
   Neither `pnpm install` nor `--lockfile-only` rewrites the peer ranges recorded for a
   `file:` package, and a frozen install does not notice. `make lock-check` fails on a
   lockfile that differs, in CI and in the root `make check`.
