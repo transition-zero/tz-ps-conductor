@@ -174,6 +174,9 @@ const deciding = new Map<
 // The token this tab wrote to the meta store on taking a draft's lock: its writes land
 // only while the store still holds it.
 const tokens = new Map<string, string>();
+// Drafts this tab's claim moved to a new name: an edit still made under the old name,
+// as the page follows the rename, is refused rather than stored there again.
+const retired = new Set<string>();
 let operations = 0;
 let stamped = 0;
 const listeners = new Set<() => void>();
@@ -328,6 +331,15 @@ function refusedHere(
 	settle?: (outcome: WriteOutcome) => void,
 	unclaimed = false,
 ): boolean {
+	if (retired.has(key)) {
+		settle?.("refused");
+		toast.add({
+			id: ELSEWHERE,
+			title: t`This network was renamed, so your change was not stored.`,
+			type: "warning",
+		});
+		return true;
+	}
 	const role = access.get(key);
 	if (role === undefined && "locks" in navigator && !unclaimed) {
 		settle?.("refused");
@@ -2112,6 +2124,7 @@ async function moveDraftBetween(
 		dropped: Operation[];
 		moved?: Stored;
 		emptied?: boolean;
+		unmade?: boolean;
 	} = { captured: [], conflicted: [], dropped: [] };
 	let unreadable = false;
 	const grant = grantOf(source, unclaimed);
@@ -2145,6 +2158,10 @@ async function moveDraftBetween(
 								!rests(bases.get(source), found.source);
 							found.captured = superseded ? [] : [...log];
 							found.dropped = superseded ? [...log] : [];
+							const stored = found.source;
+							found.unmade = found.captured.some(
+								(operation) => !madeOn(source, operation, stored),
+							);
 							const { record, life, conflicted } = replayed(
 								source,
 								found.captured,
@@ -2192,11 +2209,13 @@ async function moveDraftBetween(
 			found.conflicted.includes(operation) || found.dropped.includes(operation),
 		"changed",
 	);
-	if (found.dropped.length > 0) warnSuperseded();
+	if (found.dropped.length > 0 || found.unmade) warnSuperseded();
 	if (found.moved === undefined && !found.emptied) {
 		confirm(source, found.source);
 		return "none";
 	}
+	if (!unclaimed) retired.add(source);
+	retired.delete(target);
 	settle(source, (operation) => found.captured.includes(operation), "stored");
 	unbased.delete(source);
 	rebase(source, storedOf(undefined));
@@ -2262,6 +2281,7 @@ export function setDraftAccess(
 	stuck = false,
 ): void {
 	const key = draftKey(project, network);
+	if (to === undefined || !access.has(key)) retired.delete(key);
 	if (to !== "writer") tokens.delete(key);
 	const wasStuck = blocked.has(key);
 	if (to === "reader" && stuck) blocked.add(key);
@@ -2402,6 +2422,7 @@ export function forgetLoadedDrafts(): void {
 	access.clear();
 	blocked.clear();
 	tokens.clear();
+	retired.clear();
 	refencing.clear();
 	for (const acts of deciding.values()) {
 		for (const { done, cancel } of acts) {

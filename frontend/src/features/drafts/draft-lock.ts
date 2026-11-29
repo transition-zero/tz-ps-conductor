@@ -27,7 +27,8 @@ const ANSWER_MS = 5_000;
 // How long a writer that answered may take to settle what it has in flight, such as a
 // save, before it is stolen from.
 const SETTLE_MS = 30_000;
-// A new name's lock a rename took that no claim adopts by then is let go.
+// A new name's lock a rename took that no claim adopts this long after the draft moved
+// is let go.
 const ADOPT_MS = 10_000;
 // Rounds of asking before a Take over steals whatever tab then holds the lock.
 const ROUNDS = 5;
@@ -84,7 +85,7 @@ interface Claim {
 // A lock taken for a rename's new name, waiting for the claim that follows the rename.
 interface Reserved {
 	release: () => void;
-	timer: ReturnType<typeof setTimeout>;
+	timer?: ReturnType<typeof setTimeout>;
 	onLost: () => void;
 }
 
@@ -846,17 +847,24 @@ export async function holdHandover<T>(
 	return started;
 }
 
-// A rename's hold of the new name's lock: `token` is the fence its move checks; cancel
-// lets it go, where the server refused the rename.
-export type Reservation = "taken" | { token?: string; cancel: () => void };
+// A rename's hold of the new name's lock, kept through the rename and the move: `token`
+// is the fence the move checks. `handOff` leaves the claim that follows the rename
+// ADOPT_MS to adopt it; `cancel` lets it go at once.
+export interface Reserving {
+	token?: string;
+	cancel: () => void;
+	handOff: () => void;
+}
 
-const unreserved = { cancel: () => {} };
+export type Reservation = "taken" | "refused" | Reserving;
+
+const unreserved: Reserving = { cancel: () => {}, handOff: () => {} };
 
 /**
  * In the writer of the network's draft under its old name, takes the lock of the new
- * name a rename moves the draft to, so no other tab writes it first; the claim that
- * follows the rename adopts it. "taken" where another tab holds it, and the network
- * is not renamed; no token where no lock governs the move.
+ * name a rename moves the draft to, so no other tab writes it first. "taken" where
+ * another tab holds it, and "refused" where the browser will not fence it: the network
+ * is then not renamed. No token where no lock governs the move.
  */
 export async function reserveDraft(
 	project: string,
@@ -881,40 +889,42 @@ export async function reserveDraft(
 				return new Promise<void>((release) => {
 					const ours: Reserved = {
 						release,
-						timer: setTimeout(() => {
-							if (reserved.get(key) !== ours) return;
-							reserved.delete(key);
-							release();
-							setDraftAccess(project, to, undefined);
-						}, ADOPT_MS),
 						onLost: () => {
 							if (reserved.get(key) === ours) reserved.delete(key);
 						},
 					};
 					kept = ours;
 					reserved.set(key, ours);
+					const letGo = () => {
+						if (reserved.get(key) !== ours) return;
+						ours.onLost();
+						clearTimeout(ours.timer);
+						release();
+						setDraftAccess(project, to, undefined);
+					};
 					void takeDraftWrites(
 						project,
 						to,
 						() => reserved.get(key) === ours,
 						Date.now(),
 					).then((fenced) => {
-						if (fenced)
-							return answered({
-								token: writerToken(project, to),
-								cancel: () => {
-									if (reserved.get(key) !== ours) return;
-									ours.onLost();
-									clearTimeout(ours.timer);
-									release();
-									setDraftAccess(project, to, undefined);
-								},
-							});
-						// A fence the browser refuses leaves the move to its own refusal.
-						ours.onLost();
-						clearTimeout(ours.timer);
-						release();
-						answered(unreserved);
+						if (!fenced) {
+							ours.onLost();
+							release();
+							return answered("refused");
+						}
+						// While it holds the lock, before a claim adopts it: so an edit made
+						// as the renamed page loads lands.
+						setDraftAccess(project, to, "writer");
+						answered({
+							token: writerToken(project, to),
+							cancel: letGo,
+							handOff: () => {
+								if (reserved.get(key) !== ours || ours.timer !== undefined)
+									return;
+								ours.timer = setTimeout(letGo, ADOPT_MS);
+							},
+						});
 					});
 				});
 			})

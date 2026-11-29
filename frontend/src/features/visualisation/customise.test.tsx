@@ -31,6 +31,7 @@ import {
 	vi,
 } from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import { reserveDraft } from "@/features/drafts/draft-lock";
 import {
 	moveDraftOnRename,
 	moveProjectDraftsOnRename,
@@ -423,6 +424,13 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+// As a rename does: it holds the new name before the server renames the network.
+async function renameDraft(from: string, to: string) {
+	const reservation = await reserveDraft("gb", from, to);
+	if (typeof reservation === "string") throw new Error(reservation);
+	await moveDraftOnRename("gb", from, to, reservation);
+}
+
 test("changing Component changes the Value list and resets the other options", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
@@ -640,7 +648,7 @@ test("a list follows its network's rename", async () => {
 	await card("p_nom by carrier");
 
 	// Act
-	await moveDraftOnRename("gb", "zonal", "renamed");
+	await renameDraft("zonal", "renamed");
 
 	// Assert
 	expect(useChartLists.getState().lists.gb?.renamed).toContainEqual(
@@ -1109,7 +1117,7 @@ test("a renamed network's list replaces one left at its new name", async () => {
 	);
 
 	// Act
-	await moveDraftOnRename("gb", "zonal", "renamed");
+	await renameDraft("zonal", "renamed");
 
 	// Assert
 	expect(useChartLists.getState().lists.gb?.renamed).toContainEqual(
@@ -1804,7 +1812,7 @@ test("a rename to a name left with a list starts the network from its defaults",
 	);
 
 	// Act
-	await moveDraftOnRename("gb", "zonal", "renamed");
+	await renameDraft("zonal", "renamed");
 
 	// Assert
 	expect(useChartLists.getState().lists.gb?.renamed).toBeUndefined();

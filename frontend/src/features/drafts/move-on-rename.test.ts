@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { editField, emptyDraft } from "@/features/drafts/draft";
+import { reserveDraft } from "@/features/drafts/draft-lock";
 import {
 	moveDraftOnRename,
 	moveProjectDraftsOnRename,
@@ -13,6 +14,13 @@ import {
 import "@/i18n";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import { toast } from "@/ui/toast";
+
+// As a rename does: it holds the new name before the server renames the network.
+async function renameDraft(from: string, to: string) {
+	const reservation = await reserveDraft("gb", from, to);
+	if (typeof reservation === "string") throw new Error(reservation);
+	await moveDraftOnRename("gb", from, to, reservation);
+}
 
 const KEY = "conductor:chart-lists";
 const [chart] = DEFAULT_CHARTS;
@@ -42,7 +50,7 @@ test("a rename that this browser will not save the charts for still moves the dr
 	});
 
 	// Act
-	await moveDraftOnRename("gb", "zonal", "nodal");
+	await renameDraft("zonal", "nodal");
 	await draftsSettled();
 
 	// Assert
@@ -61,7 +69,7 @@ test("a chart change after a rename this browser would not save keeps the moved 
 		.mockImplementation(() => {
 			throw new DOMException("full", "QuotaExceededError");
 		});
-	await moveDraftOnRename("gb", "zonal", "nodal");
+	await renameDraft("zonal", "nodal");
 	await draftsSettled();
 	refuse.mockRestore();
 
@@ -115,7 +123,7 @@ test("a rename keeps a chart change another tab saved and this tab has not yet h
 	);
 
 	// Act
-	await moveDraftOnRename("gb", "zonal", "nodal");
+	await renameDraft("zonal", "nodal");
 
 	// Assert
 	expect(saved()).toEqual({ gb: { nodal: [elsewhere], other: [chart] } });

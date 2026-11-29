@@ -1,9 +1,5 @@
 import { t } from "@lingui/core/macro";
-import {
-	announceRenamed,
-	type Reservation,
-	reserveDraft,
-} from "@/features/drafts/draft-lock";
+import { announceRenamed, type Reserving } from "@/features/drafts/draft-lock";
 import {
 	holdUnload,
 	moveDraft,
@@ -22,19 +18,14 @@ export async function moveDraftOnRename(
 	project: string,
 	from: string,
 	to: string,
-	reservation?: Reservation,
+	reservation: Reserving,
 ): Promise<void> {
 	moveChartList(project, from, to);
-	// The new name's lock is another tab's: the draft stays under the old name.
 	const moved = await holdUnload(
-		(reservation === undefined
-			? reserveDraft(project, from, to)
-			: Promise.resolve(reservation)
-		).then((held) =>
-			held === "taken" ? "refused" : moveDraft(project, from, to, held.token),
-		),
+		moveDraft(project, from, to, reservation.token),
 	);
 	announceRenamed(project, from, to);
+	reservation.handOff();
 	if (moved === "kept") {
 		toast.add({
 			title: t`${to} already had a draft in this browser, so the draft made on ${from} was not moved.`,

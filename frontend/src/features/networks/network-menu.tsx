@@ -48,8 +48,6 @@ export function NetworkMenu({
 	const { project, name } = network;
 
 	const rename = async (to: string) => {
-		const refused = handoverRefusal(project, name);
-		if (refused !== undefined) return refused;
 		const done = await holdHandover(
 			project,
 			name,
@@ -63,9 +61,12 @@ export function NetworkMenu({
 	};
 
 	const renameNow = async (to: string) => {
-		const reservation = await reserveDraft(project, name, to.trim());
+		const target = to.trim();
+		const reservation = await reserveDraft(project, name, target);
 		if (reservation === "taken")
-			return t`Another tab has a network named ${to} open, so this one was not renamed.`;
+			return t`Another tab has a network named ${target} open, so this one was not renamed.`;
+		if (reservation === "refused")
+			return t`This browser could not reserve the name ${target}, so the network was not renamed. Try again.`;
 		let renamed: string;
 		try {
 			renamed = (

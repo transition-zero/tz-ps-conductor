@@ -58,8 +58,7 @@ export function OverviewHeader({
 	const networkPath = getGetNetworkQueryKey(project, name)[0];
 	const [renaming, setRenaming] = useState(false);
 	const [typed, setTyped] = useState<string>();
-	// Why the lock refused the rename before it was sent.
-	const [held, setHeld] = useState<string>();
+	const [lockRefusal, setLockRefusal] = useState<string>();
 	const title = useGuardedEdit(network);
 	const description = useGuardedEdit(network);
 
@@ -96,14 +95,12 @@ export function OverviewHeader({
 		return { message: problem?.detail ?? fallback };
 	};
 
-	const refuseHere = (why: string): never => {
-		setHeld(why);
+	function refuseHere(why: string): never {
+		setLockRefusal(why);
 		throw new Error(why);
-	};
+	}
 
 	const rename = async (to: string) => {
-		const refused = handoverRefusal(project, name);
-		if (refused !== undefined) refuseHere(refused);
 		const done = await holdHandover(
 			project,
 			name,
@@ -125,19 +122,24 @@ export function OverviewHeader({
 			setTyped(to);
 			throw new Error(refused);
 		}
-		const reservation = await reserveDraft(project, name, to.trim());
+		const target = to.trim();
+		const reservation = await reserveDraft(project, name, target);
 		if (reservation === "taken")
 			refuseHere(
-				t`Another tab has a network named ${to} open, so this one was not renamed.`,
+				t`Another tab has a network named ${target} open, so this one was not renamed.`,
 			);
-		setHeld(undefined);
+		if (reservation === "refused")
+			refuseHere(
+				t`This browser could not reserve the name ${target}, so the network was not renamed. Try again.`,
+			);
+		setLockRefusal(undefined);
 		let renamed: Network;
 		try {
 			renamed = await title.save({ name: to }, (error) =>
 				refusalOf(error, t`Could not rename the network. Try again.`, to),
 			);
 		} catch (error) {
-			if (reservation !== "taken") reservation.cancel();
+			reservation.cancel();
 			throw error;
 		}
 		description.follow(renamed);
@@ -148,11 +150,16 @@ export function OverviewHeader({
 		setTyped(undefined);
 		await moveDraftOnRename(project, name, renamed.name, reservation);
 		const overview = "/projects/$project/networks/$name" as const;
+		let followed = false;
 		await followRename(
 			{ to: overview, params: { project, name } },
 			{ to: overview, params: { project, name: renamed.name } },
-			() => onRenamed?.(renamed.name),
+			() => {
+				followed = true;
+				onRenamed?.(renamed.name);
+			},
 		);
+		if (!followed) reservation.cancel();
 		removePath(queryClient, networkPath);
 		queryClient.removeQueries({
 			queryKey: getListRunsQueryKey({ project, network: name }),
@@ -200,7 +207,7 @@ export function OverviewHeader({
 	const titleRefusal =
 		title.refusal ??
 		(typedRefusal ? { message: typedRefusal } : undefined) ??
-		(held ? { message: held } : undefined);
+		(lockRefusal ? { message: lockRefusal } : undefined);
 
 	return (
 		<section className="flex min-w-0 flex-col gap-1">
@@ -213,7 +220,7 @@ export function OverviewHeader({
 				onCancel={() => {
 					title.end();
 					setTyped(undefined);
-					setHeld(undefined);
+					setLockRefusal(undefined);
 				}}
 				aria-label={t`Network name`}
 				className="-ms-2"

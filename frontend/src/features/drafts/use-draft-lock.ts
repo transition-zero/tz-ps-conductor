@@ -1,7 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
 	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
 	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -11,7 +13,7 @@ import {
 } from "@/features/drafts/draft-lock";
 import { draftKey } from "@/features/drafts/store";
 import { useFollowRename } from "@/lib/follow-rename";
-import { invalidatePath } from "@/lib/query-client";
+import { invalidatePath, removePath } from "@/lib/query-client";
 
 const OVERVIEW = "/projects/$project/networks/$name" as const;
 
@@ -48,12 +50,24 @@ export function useDraftLock(
 	);
 	useEffect(
 		() =>
-			subscribeRenamed(project, network, (to) => {
-				void follow.current(
+			subscribeRenamed(project, network, async (to) => {
+				await queryClient
+					.fetchQuery({
+						...getGetNetworkQueryOptions(project, to),
+						staleTime: 0,
+					})
+					.catch(() => undefined);
+				for (const queryKey of [
+					getListAllNetworksQueryKey(),
+					getListNetworksQueryKey(project),
+				])
+					void queryClient.invalidateQueries({ queryKey });
+				await follow.current(
 					{ to: OVERVIEW, params: { project, name: network } },
 					{ to: OVERVIEW, params: { project, name: to } },
 				);
+				removePath(queryClient, getGetNetworkQueryKey(project, network)[0]);
 			}),
-		[project, network],
+		[queryClient, project, network],
 	);
 }
