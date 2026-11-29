@@ -24,7 +24,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { DRAFT_STORE, draftAccess, draftKey } from "@/features/drafts/store";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { frameworkMethodsQueryOptions } from "@/features/runs/utils";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -265,6 +265,7 @@ test("a reader's page cannot solve", async () => {
 
 	// Assert
 	expect(panel.getByRole("button", { name: "Solve" })).toBeDisabled();
+	expect(panel.getByRole("combobox", { name: "Method" })).toBeDisabled();
 });
 
 test("a reader's page cannot save and solve its draft", async () => {
@@ -312,6 +313,37 @@ test("a solve whose runs read lands after another tab took the network over is n
 			.catch(() => undefined);
 	});
 	await screen.findByText("Editing in another tab");
+	await act(async () => answer());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(sent).toEqual([]);
+});
+
+test("a solve whose runs read lands after the tab left the network is not sent", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel, router } = await openPage();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let asked = false;
+	server.use(
+		getListRunsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "200") {
+				asked = true;
+				await answered;
+			}
+			return { items: [], total: 0, limit: 200, offset: 0 };
+		}),
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(asked).toBe(true));
+
+	// Act
+	await act(() => router.navigate({ to: "/" }));
+	await waitFor(() => expect(draftAccess("gb", "zonal")).toBeUndefined());
 	await act(async () => answer());
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 

@@ -3,12 +3,24 @@ import { holdHandover } from "@/features/drafts/draft-lock";
 import { anotherTab } from "@/test/web-locks";
 
 /**
- * Another tab taking the network over from this one, the writer: it waits for the
- * draft's lock and asks for it. The writer hands over only once the returned `finish`
- * lets the work it holds settle, so until then it is still the writer, letting go.
+ * Another tab asking this one, the writer, for the network: it waits for the draft's
+ * lock and asks for it, as Take over does.
+ */
+export function askToTakeOver(project: string, network: string): void {
+	const key = `${project}/${network}`;
+	void anotherTab()
+		.locks.request(`conductor.draft/${key}`, () => new Promise<void>(() => {}))
+		.catch(() => undefined);
+	const channel = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => channel.close());
+	channel.postMessage({ kind: "release", key, id: "elsewhere" });
+}
+
+/**
+ * As `askToTakeOver`, with work held here: the writer hands over only once the returned
+ * `finish` lets it settle, so until then it is still the writer, letting go.
  */
 export function takeOverElsewhere(project: string, network: string) {
-	const key = `${project}/${network}`;
 	let finish = () => {};
 	void holdHandover(
 		project,
@@ -18,15 +30,8 @@ export function takeOverElsewhere(project: string, network: string) {
 				finish = resolve;
 			}),
 	);
-	void anotherTab()
-		.locks.request(`conductor.draft/${key}`, () => new Promise<void>(() => {}))
-		.catch(() => undefined);
-	const channel = new BroadcastChannel("conductor.drafts");
-	onTestFinished(() => {
-		finish();
-		channel.close();
-	});
-	channel.postMessage({ kind: "release", key, id: "elsewhere" });
+	onTestFinished(() => finish());
+	askToTakeOver(project, network);
 	return () => finish();
 }
 

@@ -6,23 +6,14 @@ import {
 	getListNetworksQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import {
-	useEffect,
-	useEffectEvent,
-	useState,
-	useSyncExternalStore,
-} from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import {
 	claimDraft,
 	subscribeRenamed,
 	subscribeSaved,
 } from "@/features/drafts/draft-lock";
-import {
-	draftAccess,
-	draftKey,
-	rereadDraft,
-	subscribeDrafts,
-} from "@/features/drafts/store";
+import { draftKey, rereadDraft } from "@/features/drafts/store";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { invalidatePath, removePath } from "@/lib/query-client";
 
@@ -44,10 +35,7 @@ export function useDraftLock(
 	if (latest && shown !== key) setShown(key);
 	const claiming = shown === key;
 	const [claimed, setClaimed] = useState<string>();
-	const held = useSyncExternalStore(
-		subscribeDrafts,
-		() => draftAccess(project, network) !== undefined,
-	);
+	const held = useDraftAccessOf({ project, name: network }) !== undefined;
 	useEffect(() => {
 		if (!claiming) return;
 		const unclaim = claimDraft(project, network);

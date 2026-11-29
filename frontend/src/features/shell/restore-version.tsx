@@ -10,10 +10,10 @@ import {
 	useRestoreNetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { announceSaved, holdHandover } from "@/features/drafts/draft-lock";
-import { draftAccess, subscribeDrafts } from "@/features/drafts/store";
 import { TakeOverButton } from "@/features/drafts/take-over-button";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -45,9 +45,7 @@ export function RestoreVersion({
 	const [busy, setBusy] = useState(false);
 	// Kept from the current version while this tab browses an earlier one; undefined
 	// for a tab opened on this version.
-	const access = useSyncExternalStore(subscribeDrafts, () =>
-		draftAccess(project, name),
-	);
+	const access = useDraftAccessOf({ project, name });
 	const reads = access === "reader";
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const restoring = useQuery(

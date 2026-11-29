@@ -8,7 +8,7 @@ import {
 	getGetFrameworkResponseMock,
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -28,7 +28,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { holdElsewhere } from "@/test/web-locks";
+import { holdElsewhere, holdLockRequests } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -228,6 +228,20 @@ test("a reader offers no .csv drop and takes no paste", async () => {
 	expect(screen.queryByText(/^Drop a CSV to import series/)).toBeNull();
 	expect(screen.queryByRole("dialog")).toBeNull();
 	expect(await storedSeries()).toBeUndefined();
+});
+
+test("Import a sheet is off while the lock has not answered", async () => {
+	// Arrange
+	const release = holdLockRequests();
+	onTestFinished(release);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Import a sheet" }),
+	).toBeDisabled();
 });
 
 test("a timed table pasted on the page that fits the axis and names its components lands as cell edits", async () => {

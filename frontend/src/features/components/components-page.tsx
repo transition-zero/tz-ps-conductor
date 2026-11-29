@@ -1554,9 +1554,9 @@ export function ComponentsPageCard({
 							grid.current?.focus();
 						}}
 					>
-						{editing !== undefined && (
+						{writes && (
 							<SelectionBarAction
-								disabled={duplicating === undefined}
+								disabled={duplicating === undefined || editing === undefined}
 								onClick={() => {
 									if (duplicating !== undefined)
 										openRow("duplicate")(duplicating);
@@ -1573,10 +1573,14 @@ export function ComponentsPageCard({
 							<DownloadIcon />
 							{t`Export selected`}
 						</SelectionBarAction>
-						{editing !== undefined && (
+						{writes && (
 							<SelectionBarAction
 								variant="destructive"
-								disabled={liveTicked.length === 0 || !deleting.available}
+								disabled={
+									liveTicked.length === 0 ||
+									!deleting.available ||
+									editing === undefined
+								}
 								aria-busy={deleting.reading}
 								onClick={() => deleting.start(liveTicked)}
 							>

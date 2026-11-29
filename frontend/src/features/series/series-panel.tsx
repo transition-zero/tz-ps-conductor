@@ -282,12 +282,14 @@ export function SeriesPanel({
 			(!writable || removeBound.createId !== binding)
 		) {
 			setRemoveBound(undefined);
-			toast.add({
-				title: t`The draft changed while the confirmation was open, so it was closed.`,
-				type: "warning",
-			});
+			// A tab that became a reader has been told editing moved.
+			if (!reads)
+				toast.add({
+					title: t`The draft changed while the confirmation was open, so it was closed.`,
+					type: "warning",
+				});
 		}
-	}, [removeBound, writable, binding, t]);
+	}, [removeBound, writable, binding, reads, t]);
 	const writes = useSeriesWrites({
 		project,
 		network,

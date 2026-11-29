@@ -732,6 +732,8 @@ export function CustomConstraints({
 	const access = useDraftAccess();
 	const writes = access === "writer" || access === "pending";
 	const base = writes ? (network.data?.version_id ?? undefined) : undefined;
+	if (!writes && opened !== undefined && opened.mode !== "read")
+		setOpened(opened.mode === "add" ? undefined : { ...opened, mode: "read" });
 	const components = componentPart(record);
 	const draftBase = record?.baseVersion;
 	// The check and Matches read what the draft rests on, its own base, with its

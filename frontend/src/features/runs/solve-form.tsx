@@ -23,7 +23,7 @@ import {
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { holdHandover } from "@/features/drafts/draft-lock";
+import { holdHandover, writesNetwork } from "@/features/drafts/draft-lock";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
@@ -467,6 +467,7 @@ function OptionsForm({
 			}
 		},
 		onSubmit: async (submitted) => {
+			if (!writesNetwork(project, name)) return;
 			if (onPage?.draft !== undefined) {
 				const picked = methods.find(
 					(each) => each.name === submitted.value.method,
@@ -591,14 +592,16 @@ function OptionsForm({
 			post.sent = { method: value.method, params: solve_params };
 		}
 		try {
-			// The reads above can outlast this tab's lock.
-			const run = await holdHandover(project, name, () =>
-				createRun(project, name, data, {
-					headers: {
-						"Idempotency-Key": post.key,
-						"If-Match": `"${solving}"`,
-					},
-				}),
+			// The reads above can outlast this tab's lock, or its stay on the network.
+			const run = await holdHandover(project, name, async () =>
+				writesNetwork(project, name)
+					? createRun(project, name, data, {
+							headers: {
+								"Idempotency-Key": post.key,
+								"If-Match": `"${solving}"`,
+							},
+						})
+					: undefined,
 			);
 			if (run === undefined) return;
 			post.key = crypto.randomUUID();
@@ -738,7 +741,7 @@ function OptionsForm({
 
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
-	const locked = submitting || saveFirst?.busy === true;
+	const locked = submitting || saveFirst?.busy === true || !writes;
 	const onSubmittingChange = saveFirst?.onSubmittingChange;
 	useEffect(() => {
 		onSubmittingChange?.(submitting);

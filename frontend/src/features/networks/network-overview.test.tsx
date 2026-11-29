@@ -211,6 +211,69 @@ async function describeAs(text: string) {
 	return input;
 }
 
+test("a description confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Great Britain in 20 zones." }),
+	);
+	const input = screen.getByRole("textbox", { name: "Description" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Twenty zones.");
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await userEvent.type(input, "{Enter}");
+
+	// Assert
+	expect(await header().findByRole("alert")).toHaveTextContent(
+		"Another tab is taking over editing.",
+	);
+	expect(sent).toEqual([]);
+});
+
+test("a description being typed when another tab takes the network over do not come back once this tab takes it back", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Great Britain in 20 zones." }),
+	);
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Description" }),
+		" More.",
+	);
+	let release = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await act(async () => release());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Assert
+	expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();
+	expect(header().getByText("Great Britain in 20 zones.")).toBeVisible();
+});
+
 test("the Overview's header shows the network's name and description, and no actions", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });

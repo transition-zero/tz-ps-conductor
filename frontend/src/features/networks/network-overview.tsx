@@ -47,7 +47,8 @@ export function NetworkOverview({
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<OverviewHeader
-				key={`${project}/${headerKey}/${version ?? ""}`}
+				// A tab that stops writing drops what it was typing.
+				key={`${project}/${headerKey}/${version ?? ""}/${access === "writer"}`}
 				network={network}
 				readOnly={access !== "writer"}
 				onRenamed={(to) => setIdentity((was) => ({ ...was, renamedTo: to }))}

@@ -37,6 +37,8 @@ import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
+import { takeOverElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	fireEvent,
@@ -363,6 +365,27 @@ test("None saves an empty axis", async () => {
 	// Assert
 	await waitFor(() => expect(written).toHaveLength(1));
 	expect(written[0]?.body.timesteps).toEqual([]);
+});
+
+test("Save confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	expect(written).toEqual([]);
 });
 
 test("an axis no step generates opens on Upload CSV", async () => {

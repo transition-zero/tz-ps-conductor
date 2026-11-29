@@ -25,7 +25,13 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { heardElsewhere } from "@/test/other-tabs";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
+import { draftAccess } from "@/features/drafts/store";
+import {
+	askToTakeOver,
+	heardElsewhere,
+	takeOverElsewhere,
+} from "@/test/other-tabs";
 import {
 	act,
 	renderWithRouter,
@@ -266,6 +272,63 @@ test("Set weightings tells the network's other tabs a version was saved", async 
 	await waitFor(() =>
 		expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" }),
 	);
+});
+
+test("a weightings save in flight holds back another tab's Take over until it lands", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = 0;
+	server.use(
+		getWriteNetworkSnapshotWeightingsMockHandler(async () => {
+			sent += 1;
+			await answered;
+			current = { ...current, version_id: "v3" };
+			versions = [...versions, version("v3", 3)];
+			return version("v3", 3);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2.5");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+	await waitFor(() => expect(sent).toBe(1));
+
+	// Act
+	askToTakeOver("gb", "zonal");
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+	// Assert
+	expect(draftAccess("gb", "zonal")).toBe("writer");
+	await act(async () => answer());
+	expect(await screen.findByText("Weightings saved")).toBeVisible();
+	await screen.findByText("Editing in another tab");
+});
+
+test("Set weightings confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2.5");
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	expect(written).toEqual([]);
 });
 
 test("Set weightings sends each field, keeps one left blank, and refreshes the Weightings and Version rows", async () => {

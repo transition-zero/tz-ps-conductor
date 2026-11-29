@@ -95,10 +95,10 @@ export interface ComponentGridProps
 	rowFilter?: (row: DraftRow) => boolean;
 	noRows: ReactNode;
 	onShownChange?: (count: number, filtered: boolean) => void;
-	// Absent on an earlier version, whose grid edits nothing.
+	// Absent where the grid edits nothing, as on an earlier version or in a reader.
 	editing?: EditScope;
 	refusals?: readonly BatchRefusal[];
-	// The ids of the ticked rows (`tickId`); a grid that edits nothing has no checkboxes.
+	// The ids of the ticked rows (`tickId`); without `onTickedChange` it has no checkboxes.
 	ticked?: readonly string[];
 	onTickedChange?: (keys: string[]) => void;
 	// The ids of the ticked rows the grid shows, which the menu's Delete counts.

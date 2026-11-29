@@ -26,7 +26,11 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useState } from "react";
-import { announceSaved } from "@/features/drafts/draft-lock";
+import {
+	announceSaved,
+	handoverRefusal,
+	holdHandover,
+} from "@/features/drafts/draft-lock";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
 import { TimeAxisFields } from "@/features/networks/time-axis/time-axis-fields";
@@ -416,15 +420,32 @@ function ReplaceForm({
 			onRefused(undefined);
 			onSubmittingChange(true);
 			try {
-				await write.mutateAsync({
+				const landed = await holdHandover(
 					project,
 					name,
-					data: {
-						timesteps: timeAxisTimesteps(value.axis) ?? [],
-						title: t`Edit time axis`,
+					async () => {
+						await write.mutateAsync({
+							project,
+							name,
+							data: {
+								timesteps: timeAxisTimesteps(value.axis) ?? [],
+								title: t`Edit time axis`,
+							},
+						});
+						announceSaved(project, name);
+						return true;
 					},
-				});
-				announceSaved(project, name);
+					false,
+				);
+				if (landed === undefined) {
+					onRefused({
+						stale: false,
+						detail:
+							handoverRefusal(project, name) ??
+							t`Another tab is editing this draft.`,
+					});
+					return;
+				}
 				await refreshAxis(queryClient, project, name);
 				toast.add({ title: t`Time axis saved`, type: "success" });
 				onDone();
@@ -531,12 +552,30 @@ function SliceForm({
 			onRefused(undefined);
 			onSubmittingChange(true);
 			try {
-				const { warnings } = await slice.mutateAsync({
+				const sliced = await holdHandover(
 					project,
 					name,
-					data: { keep },
-				});
-				announceSaved(project, name);
+					async () => {
+						const answer = await slice.mutateAsync({
+							project,
+							name,
+							data: { keep },
+						});
+						announceSaved(project, name);
+						return answer;
+					},
+					false,
+				);
+				if (sliced === undefined) {
+					onRefused({
+						stale: false,
+						detail:
+							handoverRefusal(project, name) ??
+							t`Another tab is editing this draft.`,
+					});
+					return;
+				}
+				const { warnings } = sliced;
 				await refreshAxis(queryClient, project, name);
 				toast.add({
 					title: t`Time axis sliced`,

@@ -4,7 +4,7 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { useMemo, useRef, useSyncExternalStore } from "react";
+import { useMemo, useRef } from "react";
 import type {
 	EditScope,
 	WriteUndo,
@@ -43,7 +43,6 @@ import {
 	sameValue,
 } from "@/features/drafts/draft";
 import {
-	draftAccess,
 	draftKey,
 	draftLife,
 	draftRevision,
@@ -55,6 +54,7 @@ import {
 	updateDraft,
 	type WriteOutcome,
 } from "@/features/drafts/store";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
@@ -89,10 +89,7 @@ export function useTypeEditScope({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
-	const reads = useSyncExternalStore(
-		subscribeDrafts,
-		() => draftAccess(project, name) === "reader",
-	);
+	const reads = useDraftAccessOf({ project, name }) === "reader";
 	const networkVersion = network.data?.version_id;
 	const { typeItems, componentType, description, tokens, incoming } =
 		useTypeReferences(framework, type);

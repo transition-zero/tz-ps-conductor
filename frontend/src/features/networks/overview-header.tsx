@@ -62,6 +62,7 @@ export function OverviewHeader({
 	const [renaming, setRenaming] = useState(false);
 	const [typed, setTyped] = useState<string>();
 	const [lockRefusal, setLockRefusal] = useState<string>();
+	const [describeRefusal, setDescribeRefusal] = useState<string>();
 	const title = useGuardedEdit(network);
 	const description = useGuardedEdit(network);
 
@@ -186,10 +187,24 @@ export function OverviewHeader({
 	};
 
 	const describe = async (text: string) => {
-		const updated = await description.save({ description: text }, (error) =>
-			refusalOf(error, t`Could not save the description. Try again.`),
+		const updated = await holdHandover(
+			project,
+			name,
+			async () => {
+				const saved = await description.save({ description: text }, (error) =>
+					refusalOf(error, t`Could not save the description. Try again.`),
+				);
+				announceSaved(project, name);
+				return saved;
+			},
+			false,
 		);
-		announceSaved(project, name);
+		if (updated === undefined) {
+			const why =
+				handoverRefusal(project, name) ?? t`Another tab is editing this draft.`;
+			setDescribeRefusal(why);
+			throw new Error(why);
+		}
 		title.follow(updated);
 		queryClient.setQueryData(getGetNetworkQueryKey(project, name), updated);
 		for (const queryKey of [
@@ -269,9 +284,18 @@ export function OverviewHeader({
 				readOnly={readOnly}
 				onSubmit={describe}
 				onBegin={description.begin}
-				onCancel={description.end}
-				onType={description.dismiss}
-				refusal={description.refusal}
+				onCancel={() => {
+					description.end();
+					setDescribeRefusal(undefined);
+				}}
+				onType={() => {
+					description.dismiss();
+					setDescribeRefusal(undefined);
+				}}
+				refusal={
+					description.refusal ??
+					(describeRefusal ? { message: describeRefusal } : undefined)
+				}
 				reloaded={description.reloaded?.description}
 				onReload={description.reload}
 			/>

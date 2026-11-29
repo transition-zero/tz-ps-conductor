@@ -6,9 +6,9 @@ import {
 	getListRunsQueryKey,
 	useCancelRun,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef } from "react";
 import { holdHandover } from "@/features/drafts/draft-lock";
-import { draftAccess, subscribeDrafts } from "@/features/drafts/store";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import { useOpenSolveAction } from "@/features/runs/use-open-solve-action";
@@ -96,10 +96,8 @@ export function CancelSolve() {
 				]),
 		},
 	});
-	const reads = useSyncExternalStore(
-		subscribeDrafts,
-		() => target !== null && draftAccess(project, name) === "reader",
-	);
+	const reads =
+		useDraftAccessOf({ project, name }) === "reader" && target !== null;
 	useEffect(() => {
 		if (reads) close();
 	}, [reads, close]);

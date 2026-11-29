@@ -306,7 +306,8 @@ export function SeriesPage({
 		rows.data !== undefined &&
 		rows.data.version_id !== network.data.version_id;
 	const readOnly = earlier || output || behind;
-	const reads = useDraftAccess() === "reader";
+	const access = useDraftAccess();
+	const reads = access === "reader";
 	const locked = readOnly || reads;
 	// An insertion effect, as it runs before any child's effects: a change of version can
 	// take the grid away, and its open editor commits as it unmounts.
@@ -435,7 +436,8 @@ export function SeriesPage({
 		index.data !== undefined &&
 		atRows.data !== undefined;
 	// A file on an editable page reaches Import a sheet, which says why one cannot fit.
-	const canImport = !locked && field !== undefined && loaded;
+	const canImport =
+		!locked && access === "writer" && field !== undefined && loaded;
 	// What the board takes as cell edits; a table it cannot take, or one pasted while no
 	// board shows, opens Import a sheet.
 	const boardPaste = useRef<((text: string) => boolean) | undefined>(undefined);
@@ -454,6 +456,7 @@ export function SeriesPage({
 	// The one component the filters leave, which a dropped column loads into.
 	const one = matched.length === 1 ? matched[0] : undefined;
 	const [loading, setLoading] = useState<File>();
+	if (reads && loading !== undefined) setLoading(undefined);
 	const closeLoad = useCallback(() => setLoading(undefined), []);
 	const refuseLoad = useCallback((file: File) => {
 		setLoading(undefined);
@@ -495,6 +498,7 @@ export function SeriesPage({
 							return;
 						}
 						void only.text().then((text) => {
+							if (!shown.current.editable) return;
 							if (isOneColumn(text, axis)) setLoading(only);
 							else openSheet(only);
 						});
@@ -562,7 +566,12 @@ export function SeriesPage({
 						<>
 							<Button
 								variant="outline"
-								disabled={behind || !loaded || importSteps.length === 0}
+								disabled={
+									behind ||
+									!loaded ||
+									importSteps.length === 0 ||
+									access !== "writer"
+								}
 								onClick={() => setImporting(true)}
 							>
 								<Upload />

@@ -35,7 +35,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { holdElsewhere } from "@/test/web-locks";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 const PAGE = `${NETWORK}/components/custom_constraints`;
@@ -597,6 +597,36 @@ test("a reader offers no Add, no New constraint row, no row menu and no cell edi
 	expect(
 		screen.queryByRole("textbox", { name: "Description of gas_cap" }),
 	).not.toBeInTheDocument();
+});
+
+test("an edit panel open when another tab takes the network over stays a view once this tab takes it back", async () => {
+	// Arrange
+	await open();
+	await openPanelOn("gas_cap");
+	let release = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await act(async () => release());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Edit gas_cap" })).toBeNull();
+	expect(screen.getByRole("region", { name: "gas_cap" })).toBeVisible();
 });
 
 const RAISE_Z1 = {

@@ -866,6 +866,11 @@ export async function holdHandover<T>(
 	return started;
 }
 
+/** Whether this tab writes the network now: it holds its lock, or no lock exists. */
+export const writesNetwork = (project: string, network: string): boolean =>
+	(draftAccess(project, network) ??
+		(locks() === undefined ? "writer" : undefined)) === "writer";
+
 // A rename's hold of the new name's lock, kept through the rename and the move: `token`
 // is the fence the move checks. `handOff` leaves the claim that follows the rename
 // ADOPT_MS to adopt it; `cancel` lets it go at once.
