@@ -10,6 +10,8 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
+import { takeOverElsewhere } from "@/test/other-tabs";
 import {
 	renderWithRouter,
 	screen,
@@ -399,6 +401,45 @@ test("a reader that opens an earlier version cannot restore it, and is offered T
 		await screen.findByRole("button", { name: "Restore this version…" }),
 	).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Take over" })).toBeVisible();
+});
+
+test("Restore confirmed while another tab takes the network over is not sent, and its dialog closes once it has", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openMenu();
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	);
+	const dialog = within(await screen.findByRole("dialog"));
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Restore" })).toBeEnabled(),
+	);
+	const finish = takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	finish();
+	expect(
+		await screen.findByRole("button", { name: "Take over" }),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Restore v1?" })).toBeNull(),
+	);
+	expect(sent).toEqual([]);
 });
 
 test("a restore tells the network's other tabs a version was saved", async () => {

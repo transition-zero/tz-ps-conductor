@@ -24,6 +24,7 @@ import {
 	componentSeriesQueryOptions,
 	type TypeSeries,
 } from "@/features/components/utils";
+import { announceSaved } from "@/features/drafts/draft-lock";
 import { seriesPart } from "@/features/drafts/record";
 import {
 	axisFingerprint,
@@ -631,6 +632,7 @@ function ImportSheet({
 								(index) => index.series[sent.type]?.[sent.attribute] ?? {},
 								() => held,
 							);
+			if (written.created) announceSaved(project, network);
 			toast.add(importedToast(sent.attribute, written, heldAt));
 			void invalidatePath(
 				queryClient,

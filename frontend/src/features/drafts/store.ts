@@ -1132,7 +1132,6 @@ function onMessage(event: MessageEvent) {
 	if (typeof key === "string") void reread(key);
 }
 
-// Reads a loaded draft again, as another tab's notice of a write does.
 export const rereadDraft = (project: string, network: string): Promise<void> =>
 	reread(draftKey(project, network));
 

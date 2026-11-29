@@ -381,11 +381,15 @@ export function SeriesPanel({
 				) : stale ? (
 					<div className="flex flex-col items-start gap-2 px-4 py-3.5 text-sm">
 						<p className="text-foreground-secondary">
-							{axisChanged
-								? t`Your draft holds this series on another time axis. Re-apply the draft to see it.`
-								: t`Your draft holds this series on another version. Re-apply the draft to see it.`}
+							{reads
+								? axisChanged
+									? t`The draft holds this series on another time axis.`
+									: t`The draft holds this series on another version.`
+								: axisChanged
+									? t`Your draft holds this series on another time axis. Re-apply the draft to see it.`
+									: t`Your draft holds this series on another version. Re-apply the draft to see it.`}
 						</p>
-						{locked ? (
+						{reads ? (
 							<TakeOverButton project={project} name={network} size="sm" />
 						) : (
 							<Button
@@ -946,8 +950,8 @@ export function SeriesPanelValues({
 					rowId={rowIdOf}
 					focusCell={focusCell}
 					onFocusCellUsed={onFocusCellUsed}
+					cellRange
 					{...(editing && {
-						cellRange: true,
 						onCellRangeClear: (range: CellRange) => {
 							if (clearText !== undefined)
 								editing.fill(editing.steps(range), clearText);

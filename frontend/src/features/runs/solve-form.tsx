@@ -23,6 +23,7 @@ import {
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { holdHandover } from "@/features/drafts/draft-lock";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
@@ -323,7 +324,7 @@ function OptionsForm({
 	// The save landed but the network moved on before the solve: nothing is left to try.
 	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
-	const reads = useDraftAccess() === "reader";
+	const writes = useDraftAccess() === "writer";
 
 	const optionsOf = (method: string) =>
 		methods.find((each) => each.name === method)?.options ?? [];
@@ -590,12 +591,16 @@ function OptionsForm({
 			post.sent = { method: value.method, params: solve_params };
 		}
 		try {
-			const run = await createRun(project, name, data, {
-				headers: {
-					"Idempotency-Key": post.key,
-					"If-Match": `"${solving}"`,
-				},
-			});
+			// The reads above can outlast this tab's lock.
+			const run = await holdHandover(project, name, () =>
+				createRun(project, name, data, {
+					headers: {
+						"Idempotency-Key": post.key,
+						"If-Match": `"${solving}"`,
+					},
+				}),
+			);
+			if (run === undefined) return;
 			post.key = crypto.randomUUID();
 			post.unconfirmed = false;
 			await started(run);
@@ -790,7 +795,7 @@ function OptionsForm({
 	// A POST left unanswered: Solve claims its run, which may be the repeat's.
 	const recovering = post.unconfirmed === true;
 	const cannotSolve =
-		reads ||
+		!writes ||
 		overtaken ||
 		draft?.stale === true ||
 		draft?.unsavable === true ||

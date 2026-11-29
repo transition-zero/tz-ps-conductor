@@ -25,6 +25,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { heardElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	renderWithRouter,
@@ -248,6 +249,23 @@ test("Weightings opens Edit snapshot weightings with a uniform weighting filled 
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Set weightings" })).toBeDisabled();
 	expect(weightingsReads.at(-1)?.version).toBe("v2");
+});
+
+test("Set weightings tells the network's other tabs a version was saved", async () => {
+	// Arrange
+	const heard = heardElsewhere();
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+
+	// Act
+	await user.clear(objective);
+	await user.type(objective, "2.5");
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" }),
+	);
 });
 
 test("Set weightings sends each field, keeps one left blank, and refreshes the Weightings and Version rows", async () => {

@@ -230,6 +230,35 @@ test("an Add panel closes when another tab takes the network over", async () => 
 	expect(screen.queryByRole("dialog", { name: /Discard/ })).toBeNull();
 });
 
+test("an Add panel closed by another tab's Take over stays closed once this tab takes the network back", async () => {
+	// Arrange
+	await open();
+	await openPanel();
+	let release = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await act(async () => release());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Assert
+	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
+});
+
 test("Add in a panel… adds each name to the draft with the fields it shares", async () => {
 	// Arrange
 	await open();

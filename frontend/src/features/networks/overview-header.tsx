@@ -19,6 +19,7 @@ import {
 	useState,
 } from "react";
 import {
+	announceSaved,
 	handoverRefusal,
 	holdHandover,
 	reserveDraft,
@@ -188,6 +189,7 @@ export function OverviewHeader({
 		const updated = await description.save({ description: text }, (error) =>
 			refusalOf(error, t`Could not save the description. Try again.`),
 		);
+		announceSaved(project, name);
 		title.follow(updated);
 		queryClient.setQueryData(getGetNetworkQueryKey(project, name), updated);
 		for (const queryKey of [

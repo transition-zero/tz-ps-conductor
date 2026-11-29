@@ -825,7 +825,7 @@ export function ComponentsPageCard({
 		componentType,
 		tokens: typeItems === undefined ? undefined : tokens,
 		incoming,
-		enabled: version === undefined,
+		enabled: writes,
 		onDeleted: (deleted) => {
 			setTicked(NO_TICKS);
 			if (focusMovedOn(deleting.opener())) return;
@@ -1278,6 +1278,17 @@ export function ComponentsPageCard({
 	const way = useAddWay((state) => state.way);
 	const [importing, setImporting] = useState(false);
 	const [dropped, setDropped] = useState<DroppedFiles>();
+	// A series panel reads; any other panel edits.
+	const editsInPanel = panel !== undefined && panel.series === undefined;
+	if (
+		!writes &&
+		(editsInPanel || asking !== undefined || importing || dropped !== undefined)
+	) {
+		if (editsInPanel) setPanel(undefined);
+		setAsking(undefined);
+		setImporting(false);
+		setDropped(undefined);
+	}
 	const canImport = showsGrid && description.data !== undefined;
 	const canDrop = canImport && editing !== undefined;
 	const networkFile = useNetworkFileDrop();
@@ -1320,7 +1331,7 @@ export function ComponentsPageCard({
 	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
 	const duplicating = liveTicked.length === 1 ? liveTicked[0] : undefined;
-	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
+	const barUp = showsGrid && version === undefined && liveTicked.length > 0;
 	useEffect(() => {
 		if (editing === undefined) grid.current?.cancelEdit();
 	}, [editing]);
@@ -1481,9 +1492,11 @@ export function ComponentsPageCard({
 						editing={editing}
 						refusals={refusals}
 						ticked={ticked}
-						onTickedChange={setTicked}
+						onTickedChange={version === undefined ? setTicked : undefined}
 						shownTicked={shownTicked}
-						onShownTickedChange={setShownTicked}
+						onShownTickedChange={
+							version === undefined ? setShownTicked : undefined
+						}
 						noun={noun}
 						onEditRow={openRow("edit")}
 						onDuplicateRow={openRow("duplicate")}
@@ -1532,7 +1545,7 @@ export function ComponentsPageCard({
 						}
 					/>
 				)}
-				{showsGrid && editing !== undefined && (
+				{showsGrid && version === undefined && (
 					<SelectionBar
 						count={liveTicked.length}
 						onClear={() => {
@@ -1541,16 +1554,18 @@ export function ComponentsPageCard({
 							grid.current?.focus();
 						}}
 					>
-						<SelectionBarAction
-							disabled={duplicating === undefined}
-							onClick={() => {
-								if (duplicating !== undefined)
-									openRow("duplicate")(duplicating);
-							}}
-						>
-							<CopyIcon />
-							{t`Duplicate`}
-						</SelectionBarAction>
+						{editing !== undefined && (
+							<SelectionBarAction
+								disabled={duplicating === undefined}
+								onClick={() => {
+									if (duplicating !== undefined)
+										openRow("duplicate")(duplicating);
+								}}
+							>
+								<CopyIcon />
+								{t`Duplicate`}
+							</SelectionBarAction>
+						)}
 						<SelectionBarAction
 							disabled={statisticsWait}
 							onClick={exportTicked}
@@ -1558,19 +1573,21 @@ export function ComponentsPageCard({
 							<DownloadIcon />
 							{t`Export selected`}
 						</SelectionBarAction>
-						<SelectionBarAction
-							variant="destructive"
-							disabled={liveTicked.length === 0 || !deleting.available}
-							aria-busy={deleting.reading}
-							onClick={() => deleting.start(liveTicked)}
-						>
-							{deleting.reading ? (
-								<Loader2Icon className="animate-spin" />
-							) : (
-								<Trash2Icon />
-							)}
-							{t`Delete`}
-						</SelectionBarAction>
+						{editing !== undefined && (
+							<SelectionBarAction
+								variant="destructive"
+								disabled={liveTicked.length === 0 || !deleting.available}
+								aria-busy={deleting.reading}
+								onClick={() => deleting.start(liveTicked)}
+							>
+								{deleting.reading ? (
+									<Loader2Icon className="animate-spin" />
+								) : (
+									<Trash2Icon />
+								)}
+								{t`Delete`}
+							</SelectionBarAction>
+						)}
 					</SelectionBar>
 				)}
 			</TypeCard>

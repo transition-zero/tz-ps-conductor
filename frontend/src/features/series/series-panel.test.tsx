@@ -37,6 +37,7 @@ import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -563,6 +564,16 @@ test("a reader's series shows the writer's draft, takes no edit and says why", a
 	expect(within(shown).queryByRole("button", { name: "Load CSV" })).toBeNull();
 	await user.dblClick(first);
 	expect(within(shown).queryByRole("textbox")).toBeNull();
+	await user.click(first);
+	const copied: Record<string, string> = {};
+	fireEvent.copy(document.activeElement ?? document.body, {
+		clipboardData: {
+			setData: (type: string, text: string) => {
+				copied[type] = text;
+			},
+		},
+	});
+	expect(copied["text/plain"]).toBe("0.5");
 });
 
 test("an earlier version shows the saved values, whatever the draft edits", async () => {
@@ -2049,6 +2060,32 @@ test("a series only the draft holds on another version of the same time axis say
 		),
 	).toBeVisible();
 	expect(within(shown).queryByText(/another time axis/)).toBeNull();
+});
+
+test("a reader's series held on another version says so, and offers Take over, not Re-apply", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	storeDraft({
+		...DRAFT_ONLY,
+		baseVersion: "v6",
+		seriesBaseVersion: "v6",
+		seriesBaseAxis: axisFingerprint(LABELS),
+	});
+	holdElsewhere("conductor.draft/gb/zonal");
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await user.click(chip("Z1 gas"));
+
+	// Assert
+	const shown = within(await screen.findByRole("region", { name: "Z1 gas" }));
+	expect(
+		await shown.findByText("The draft holds this series on another version."),
+	).toBeVisible();
+	expect(shown.getByRole("button", { name: "Take over" })).toBeVisible();
+	expect(shown.queryByRole("button", { name: "Re-apply…" })).toBeNull();
 });
 
 test("a save whose new version cannot be read ends the panel's wait", async () => {

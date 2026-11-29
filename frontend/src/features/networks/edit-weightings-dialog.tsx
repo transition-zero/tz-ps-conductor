@@ -17,6 +17,7 @@ import {
 	useWriteNetworkSnapshotWeightings,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
+import { announceSaved } from "@/features/drafts/draft-lock";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
 import { useStaleReload } from "@/features/networks/use-stale-reload";
@@ -227,6 +228,7 @@ function WeightingsForm({
 				name,
 				data: { weightings: sent, title },
 			});
+			announceSaved(project, name);
 			const refreshed: QueryKey[] = [
 				getListNetworkVersionsQueryKey(project, name),
 				getGetNetworkSnapshotWeightingsQueryKey(project, name),

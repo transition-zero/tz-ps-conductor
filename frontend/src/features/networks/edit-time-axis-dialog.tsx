@@ -26,6 +26,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useState } from "react";
+import { announceSaved } from "@/features/drafts/draft-lock";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
 import { TimeAxisFields } from "@/features/networks/time-axis/time-axis-fields";
@@ -423,6 +424,7 @@ function ReplaceForm({
 						title: t`Edit time axis`,
 					},
 				});
+				announceSaved(project, name);
 				await refreshAxis(queryClient, project, name);
 				toast.add({ title: t`Time axis saved`, type: "success" });
 				onDone();
@@ -534,6 +536,7 @@ function SliceForm({
 					name,
 					data: { keep },
 				});
+				announceSaved(project, name);
 				await refreshAxis(queryClient, project, name);
 				toast.add({
 					title: t`Time axis sliced`,

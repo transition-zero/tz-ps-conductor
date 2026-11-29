@@ -978,8 +978,8 @@ export function SeriesPageValues({
 						rowClasses={rowClasses}
 						focusCell={goTo}
 						onFocusCellUsed={() => setGoTo(undefined)}
+						cellRange
 						{...(editing && {
-							cellRange: true,
 							...(onTimedPaste && {
 								takePaste: (text: string) => {
 									if (!isTimedPaste(text, axis) && !headedByTime(text))

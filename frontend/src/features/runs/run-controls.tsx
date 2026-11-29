@@ -66,6 +66,7 @@ export function RunControls({
 	const access = useDraftAccess();
 	const writer = access === "writer";
 	const reads = access === "reader";
+	if (reads && solving) setSolving(false);
 	useSaveShortcut(
 		() => openSave(false),
 		() =>
@@ -147,7 +148,7 @@ export function RunControls({
 			) : isInFlight(run) ? (
 				<Button
 					variant="outline"
-					disabled={reads}
+					disabled={!writer}
 					onClick={() =>
 						useCancelSolve.getState().open({ project, name, runId: run.id })
 					}
@@ -155,7 +156,7 @@ export function RunControls({
 					{t`Cancel solve`}
 				</Button>
 			) : (
-				<Button disabled={reads} onClick={() => setSolving(true)}>
+				<Button disabled={!writer} onClick={() => setSolving(true)}>
 					<PlayIcon className="fill-current" />
 					{t`Solve`}
 				</Button>

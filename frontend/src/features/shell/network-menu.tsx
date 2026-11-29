@@ -14,6 +14,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { handoverRefusal, holdHandover } from "@/features/drafts/draft-lock";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -88,7 +89,9 @@ export function NetworkMenu() {
 	const { t } = useLingui();
 	const { project = "", name = "" } = useParams({ strict: false });
 	const readOnly = useReadOnlyVersion();
-	const reads = useDraftAccess() === "reader";
+	const access = useDraftAccess();
+	const reads = access === "reader";
+	const writes = access === "writer";
 	const keepsHistory = keepsNetworkHistory(
 		useQuery(getGetCapabilitiesQueryOptions()).data,
 	);
@@ -96,6 +99,7 @@ export function NetworkMenu() {
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
+	if (reads && deleting) setDeleting(false);
 	const latest = liveOrLatest(
 		useQuery({
 			...recentRunsQueryOptions(project, name),
@@ -133,6 +137,22 @@ export function NetworkMenu() {
 	};
 
 	const remove = async () => {
+		const done = await holdHandover(
+			project,
+			name,
+			async () => {
+				await removeNow();
+				return true;
+			},
+			false,
+		);
+		return done === undefined
+			? (handoverRefusal(project, name) ??
+					t`Another tab is editing this draft.`)
+			: undefined;
+	};
+
+	const removeNow = async () => {
 		await navigate({ to: "/" });
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
@@ -156,7 +176,6 @@ export function NetworkMenu() {
 			])
 				void queryClient.invalidateQueries({ queryKey });
 		}
-		return undefined;
 	};
 
 	return (
@@ -172,7 +191,7 @@ export function NetworkMenu() {
 					<EllipsisIcon strokeWidth={1.75} />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-68">
-					{!readOnly && !reads && (
+					{writes && (
 						<DropdownMenuItem onClick={() => void rename()}>
 							<PencilIcon />
 							{t`Rename…`}
@@ -205,7 +224,7 @@ export function NetworkMenu() {
 					{keepsHistory && (
 						<CompareVersionsItem project={project} name={name} />
 					)}
-					{!readOnly && !reads && (
+					{writes && (
 						<>
 							<DropdownMenuSeparator />
 							{drafted && latest !== undefined && isInFlight(latest) && (

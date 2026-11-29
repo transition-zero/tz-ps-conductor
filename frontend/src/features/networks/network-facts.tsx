@@ -10,8 +10,8 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSnapshotWeightingsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type ReactNode, useState } from "react";
-import { useDraftAccess } from "@/features/drafts/use-draft-access";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { draftAccess, subscribeDrafts } from "@/features/drafts/store";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { EditTimeAxisDialog } from "@/features/networks/edit-time-axis-dialog";
 import { EditWeightingsDialog } from "@/features/networks/edit-weightings-dialog";
@@ -474,9 +474,18 @@ export function NetworkFacts({
 	const copiedFrom = versions.data?.items[0]?.copied_from;
 	const count = timesteps.length;
 	const [editingAxis, setEditingAxis] = useState(false);
-	const reads = useDraftAccess() === "reader";
-	const edits = version === undefined && !reads;
+	// Undefined where no claim governs the network, as in Quick look.
+	const access = useSyncExternalStore(subscribeDrafts, () =>
+		draftAccess(project, network.name),
+	);
+	const reads = access === "reader";
+	const edits =
+		version === undefined && (access === undefined || access === "writer");
 	const [editingWeightings, setEditingWeightings] = useState(false);
+	if (reads && (editingAxis || editingWeightings)) {
+		setEditingAxis(false);
+		setEditingWeightings(false);
+	}
 
 	return (
 		<>

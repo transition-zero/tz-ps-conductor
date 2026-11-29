@@ -6,7 +6,9 @@ import {
 	getListRunsQueryKey,
 	useCancelRun,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { holdHandover } from "@/features/drafts/draft-lock";
+import { draftAccess, subscribeDrafts } from "@/features/drafts/store";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import { useOpenSolveAction } from "@/features/runs/use-open-solve-action";
@@ -94,6 +96,13 @@ export function CancelSolve() {
 				]),
 		},
 	});
+	const reads = useSyncExternalStore(
+		subscribeDrafts,
+		() => target !== null && draftAccess(project, name) === "reader",
+	);
+	useEffect(() => {
+		if (reads) close();
+	}, [reads, close]);
 	const number = version.data?.version_number;
 	const open = target !== null && (cancel.isPending || live !== undefined);
 	const settled =
@@ -152,8 +161,10 @@ export function CancelSolve() {
 						className="me-auto"
 						disabled={cancel.isPending}
 						onClick={() => {
-							if (target)
-								cancel.mutate({ id: target.runId }, { onSettled: close });
+							if (target === null) return;
+							void holdHandover(project, name, () =>
+								cancel.mutateAsync({ id: target.runId }).catch(() => undefined),
+							).finally(close);
 						}}
 					>
 						{t`Cancel solve`}

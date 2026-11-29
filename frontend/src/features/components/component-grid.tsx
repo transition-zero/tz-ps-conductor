@@ -644,10 +644,10 @@ export function ComponentGrid({
 	});
 	const onSelectionChange = useMemo(
 		() =>
-			editing === undefined || onTickedChange === undefined
+			onTickedChange === undefined
 				? undefined
 				: (chosen: DraftRow[]) => onTickedChange(chosen.map(tickId)),
-		[editing, onTickedChange],
+		[onTickedChange],
 	);
 	// The same array while the keys are, so a row update that leaves them alone does not
 	// have the grid apply them over a tick clicked since.
@@ -666,7 +666,7 @@ export function ComponentGrid({
 	const lastShown = useRef<readonly string[]>(shownTicked);
 	const onShownSelectionChange = useMemo(
 		() =>
-			editing === undefined || onShownTickedChange === undefined
+			onShownTickedChange === undefined
 				? undefined
 				: (shown: DraftRow[]) => {
 						const keys = shown.map(tickId);
@@ -674,7 +674,7 @@ export function ComponentGrid({
 						lastShown.current = keys;
 						onShownTickedChange(keys);
 					},
-		[editing, onShownTickedChange],
+		[onShownTickedChange],
 	);
 	// The columns read only whether the grid edits, not the scope; a cell reads the
 	// scope from context, and Space from `scope`. They are still

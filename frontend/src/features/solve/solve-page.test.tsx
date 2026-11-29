@@ -37,7 +37,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { holdElsewhere } from "@/test/web-locks";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const SOLVE = "/projects/gb/networks/zonal/solve";
 const HIGHS: SolveOptionGroup = { slug: "highs", label: "HiGHS" };
@@ -278,6 +278,45 @@ test("a reader's page cannot save and solve its draft", async () => {
 
 	// Assert
 	expect(await saveAndSolveOn(panel)).toBeDisabled();
+});
+
+test("a solve whose runs read lands after another tab took the network over is not sent", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let asked = false;
+	server.use(
+		getListRunsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "200") {
+				asked = true;
+				await answered;
+			}
+			return { items: [], total: 0, limit: 200, offset: 0 };
+		}),
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(asked).toBe(true));
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+	await act(async () => answer());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(sent).toEqual([]);
 });
 
 test("the page solves the network's current version once a newer one is saved", async () => {

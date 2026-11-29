@@ -49,7 +49,7 @@ export function NetworkOverview({
 			<OverviewHeader
 				key={`${project}/${headerKey}/${version ?? ""}`}
 				network={network}
-				readOnly={access === "earlier" || access === "reader"}
+				readOnly={access !== "writer"}
 				onRenamed={(to) => setIdentity((was) => ({ ...was, renamedTo: to }))}
 			/>
 			<div className="flex flex-col items-start gap-4 lg:flex-row">

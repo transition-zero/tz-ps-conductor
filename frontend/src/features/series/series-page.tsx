@@ -401,6 +401,11 @@ export function SeriesPage({
 		setImportSteps(timesteps);
 	// A file dropped or pasted on the page, which Import a sheet opens with.
 	const [sheet, setSheet] = useState<File>();
+	if (reads && (importing || sheet !== undefined || setting !== undefined)) {
+		setImporting(false);
+		setSheet(undefined);
+		setSetting(undefined);
+	}
 	const openSheet = (file: File) => {
 		setSheet(file);
 		setImporting(true);
@@ -675,7 +680,7 @@ export function SeriesPage({
 					version={rows.data.version_id}
 					timesteps={timesteps}
 					saved={output ? outputSeries : savedSeries}
-					part={locked ? undefined : part}
+					part={readOnly ? undefined : part}
 					editable={!locked}
 					noun={noun}
 					run={output ? (atRows.data?.results_run_id ?? null) : null}

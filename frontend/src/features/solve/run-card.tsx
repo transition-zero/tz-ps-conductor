@@ -146,7 +146,7 @@ function RunCardBody({
 	const { t, i18n } = useLingui();
 	const logSlot = useRef<HTMLDivElement>(null);
 	const failed = run.status === "failed";
-	const reads = useDraftAccess() === "reader";
+	const writes = useDraftAccess() === "writer";
 	return (
 		<>
 			<div className="flex flex-col gap-1">
@@ -168,7 +168,7 @@ function RunCardBody({
 						<Button
 							variant="outline"
 							size="sm"
-							disabled={reads}
+							disabled={!writes}
 							onClick={() =>
 								useCancelSolve.getState().open({ project, name, runId: run.id })
 							}

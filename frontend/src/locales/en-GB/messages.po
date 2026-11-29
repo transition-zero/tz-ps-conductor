@@ -2235,6 +2235,7 @@ msgstr "Another tab has a network named {to} open, so this one was not renamed."
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
 #: src/features/series/series-panel.tsx
+#: src/features/shell/network-menu.tsx
 msgid "Another tab is editing this draft."
 msgstr "Another tab is editing this draft."
 
@@ -7653,6 +7654,14 @@ msgstr "The draft could not be discarded. It is still in this browser."
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The draft has changed. Check the changes, then discard again."
 msgstr "The draft has changed. Check the changes, then discard again."
+
+#: src/features/series/series-panel.tsx
+msgid "The draft holds this series on another time axis."
+msgstr "The draft holds this series on another time axis."
+
+#: src/features/series/series-panel.tsx
+msgid "The draft holds this series on another version."
+msgstr "The draft holds this series on another version."
 
 #: src/features/components/use-type-edit-scope.ts
 msgid "The draft kept changing while the components that name it were read."
