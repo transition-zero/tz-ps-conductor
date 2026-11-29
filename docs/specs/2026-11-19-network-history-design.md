@@ -69,12 +69,12 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
   - It sits at the top of the panel. The dashed line joins Current's lane, running down through any overtaken rows above Current, and takes a lane of its own, joined into Current, when a row above Current uses Current's lane. It joins only while the draft's components and series rest on Current.
   - A draft on an earlier version reads "Drafted on vN" with no line. A draft whose series rest on another version than its components, whichever versions those are, reads "Needs Re-apply" with no line.
   - It has no actions beyond picking. A reader sees the row too, and can pick it.
-- **Picking the draft** (epic #2769, decisions 9, 13, 14, 16, 19): only a draft whose components and series rest on Current can be picked, and only as Compare.
-  - The URL holds it as `?to=~draft`. The token always means the draft, so a saved version with that id cannot be picked through the URL; on Base it is an unknown id.
-  - Picking it, by its row or by Newer from the newest row, sets the whole pair: Base its base, Compare the draft. Clicking a saved row while it is picked puts that row in its place; clicking it again takes it out of Compare. Swap is off while it is picked.
-  - Its row is a button named by its parts ("Draft, 2 unsaved changes, on v7"). Picked, it draws the B token in place of its bar, and the accent line runs down its own line to Base.
+- **Picking the draft** (epic #2769, decisions 9, 13, 14, 16, 19): only a draft whose components and series rest on Current, with Current in the list, can be picked, and only as Compare.
+  - The URL holds it as `?to=~draft`. The token always means the draft, so a saved version with that id is never Base or Compare, nor a default pick, a step or a server compare; its row opens its own page. On Base the token is an unknown id.
+  - Picking it, by its row or by Newer from the newest row, sets the whole pair: Base its base, Compare the draft. Clicking a saved row while it is picked puts that row in its place, and clicking Base leaves Compare empty; clicking it again takes it out of Compare. Older from it steps to the newest saved row other than Base. Swap is off while it is picked.
+  - Its row is a button named by its parts ("Draft, 2 unsaved changes, on v7"), described as Compare while picked. Picked, it draws the B token in place of its bar, and the accent line runs down its own line to Base.
   - On arrival, the route waits for the stored draft to be read before it judges the token. A URL pairing it with another Base is rewritten to its base; with no draft that can be picked, the token is dropped as an unknown id is.
-  - A Save that writes a version moves Compare onto that version, even while part of the draft is left. A Save that writes nothing, a Discard, an Undo to no changes, or another tab taking the draft away clears Compare.
+  - A Save that writes a version moves Compare onto that version, even while part of the draft is left. A Save that writes nothing clears Compare, even while part of the draft is left, as do a Discard, an Undo to no changes and another tab taking the draft away. A failed Save keeps it.
   - The readout says "Draft" with an amber dot where the number goes, linking to the network's Overview, and the header "Compare · Draft".
 
 ### From History to a version, and back to Current

@@ -58,7 +58,8 @@ export function HistoryPage({
 	const current = network.data?.version_id ?? undefined;
 	const record = useDraftRecord(project, name);
 	const networkFailed = network.isError ? network.error : null;
-	const draftBase = draftPickBase(record, current);
+	const draftBase =
+		items === undefined ? null : draftPickBase(record, current, items);
 	const pinned = isPinned(search) && checked;
 	const pair = pinned
 		? pinnedPair(search)
@@ -108,7 +109,9 @@ export function HistoryPage({
 	const { rows } = buildHistory(items ?? [], current);
 	const steps = [
 		...(draftBase === null ? [] : [DRAFT_PICK]),
-		...rows.map((row) => row.version.version_id),
+		...rows
+			.map((row) => row.version.version_id)
+			.filter((id) => id !== DRAFT_PICK),
 	].filter((id) => id !== pair.from);
 	const at = steps.indexOf(pair.to ?? "");
 	const stepTo = (id: string | undefined) =>
@@ -118,8 +121,9 @@ export function HistoryPage({
 				? () => pick(DRAFT_PICK)
 				: () => choose({ from: pair.from, to: id }, id);
 
-	// A Save that wrote a version moves Compare from the draft onto it. Anything else
-	// that leaves no draft to pick clears Compare, once a save in flight has settled.
+	// A Save that wrote a version moves Compare from the draft onto it. One that wrote
+	// nothing clears it, whatever it left in the draft, as does anything that leaves no
+	// draft to pick, once a save in flight has settled. A failed Save keeps it.
 	const saveKey = draftKey(project, name);
 	const saving = useSaveVersion((state) => state.saving === saveKey);
 	const wrote = useSaveVersion((state) => state.wrote[saveKey]);
@@ -140,7 +144,13 @@ export function HistoryPage({
 				...kept,
 				wrote.version,
 			]);
-		} else if (!saving && current !== undefined && draftBase === null) {
+		} else if (
+			(settled && wrote?.kept !== undefined) ||
+			(!saving &&
+				current !== undefined &&
+				items !== undefined &&
+				draftBase === null)
+		) {
 			leaving.current = true;
 			void show({ from: pair.from, to: null }, kept);
 		}
@@ -176,7 +186,7 @@ export function HistoryPage({
 								name,
 								record,
 								picked: pair.to === DRAFT_PICK,
-								onPick: () => pick(DRAFT_PICK),
+								onPick: draftBase === null ? undefined : () => pick(DRAFT_PICK),
 								rests:
 									record.seriesBaseVersion !== undefined
 										? "split"

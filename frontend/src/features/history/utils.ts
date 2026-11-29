@@ -58,7 +58,9 @@ function pairEnding(
 			: items.find((item) => item.version_id === id);
 	if (shown === undefined) return null;
 	const parent = items.find(
-		(item) => item.version_id === shown.parent_version_id,
+		(item) =>
+			item.version_id === shown.parent_version_id &&
+			item.version_id !== DRAFT_PICK,
 	);
 	return parent === undefined
 		? { from: null, to: shown.version_id }
@@ -93,15 +95,17 @@ export function changesPair(
 }
 
 // The version a draft can be compared with: its base, while the whole draft rests on
-// Current and holds a change. Null when the draft cannot be picked.
+// Current, holds a change and `items` lists Current. Null when the draft cannot be picked.
 export function draftPickBase(
 	record: DraftRecord | undefined,
 	current: string | null | undefined,
+	items: readonly NetworkVersion[],
 ): string | null {
 	return record !== undefined &&
 		current != null &&
 		changeCount(record) > 0 &&
-		restsOn(record, current)
+		restsOn(record, current) &&
+		items.some((item) => item.version_id === current)
 		? record.baseVersion
 		: null;
 }

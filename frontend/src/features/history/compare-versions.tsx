@@ -236,7 +236,9 @@ export function CompareVersions({
 	const { t, i18n } = useLingui();
 	const title = useId();
 	const find = (id: string | null) =>
-		items?.find((item) => item.version_id === id);
+		id === DRAFT_PICK
+			? undefined
+			: items?.find((item) => item.version_id === id);
 	const picked = pair.from !== null && pair.to !== null;
 	const drafted = pair.to === DRAFT_PICK;
 	const compared = find(pair.to);
@@ -248,7 +250,7 @@ export function CompareVersions({
 			pair.from ?? "",
 			pair.to ?? "",
 		),
-		enabled: picked && !drafted,
+		enabled: picked && pair.from !== DRAFT_PICK && !drafted,
 	});
 	const drafting = useDraftComparison(
 		project,

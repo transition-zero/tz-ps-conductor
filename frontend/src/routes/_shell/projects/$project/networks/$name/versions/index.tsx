@@ -88,7 +88,11 @@ export const Route = createFileRoute(
 				search,
 				versions.items,
 				network.version_id,
-				draftPickBase(readDraftRecord(project, name), network.version_id),
+				draftPickBase(
+					readDraftRecord(project, name),
+					network.version_id,
+					versions.items,
+				),
 			);
 		} catch (error) {
 			if (isApiNotFound(error)) throw notFound();
@@ -118,7 +122,13 @@ export const Route = createFileRoute(
 		params,
 		deps: { from, to },
 	}) => {
-		if (checked && from && to && from !== to && to !== DRAFT_PICK) {
+		if (
+			checked &&
+			from &&
+			to &&
+			from !== to &&
+			![from, to].includes(DRAFT_PICK)
+		) {
 			void queryClient.prefetchQuery(
 				compareVersionsQueryOptions(params.project, params.name, from, to),
 			);
