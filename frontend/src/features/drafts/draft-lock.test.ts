@@ -2503,11 +2503,11 @@ test("a rename over another tab's draft read since an edit this tab had not stor
 		stamp: "another tab",
 	};
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", theirs);
+	const add = vi.spyOn(toast, "add");
 	const other = channelElsewhere();
 	onTestFinished(other.close);
 	other.post("p/n");
 	await new Promise((resolve) => setTimeout(resolve, 50));
-	const add = vi.spyOn(toast, "add");
 
 	// Act
 	await moveDraftOnRename("p", "n", "m", await reserved());
@@ -2516,11 +2516,13 @@ test("a rename over another tab's draft read since an edit this tab had not stor
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/m")).toMatchObject({
 		entries: theirs.entries,
 	});
-	expect(add).toHaveBeenCalledWith(
-		expect.objectContaining({
-			title: "Another tab changed this draft, so your change was not stored.",
-		}),
-	);
+	expect(
+		add.mock.calls.filter(
+			([options]) =>
+				options?.title ===
+				"Another tab changed this draft, so your change was not stored.",
+		),
+	).toHaveLength(1);
 });
 
 test("after a rename with no draft, an edit for the old name before the new name's claim is refused", async () => {
