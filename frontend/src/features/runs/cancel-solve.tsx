@@ -9,7 +9,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
 import { holdHandover, writesNetwork } from "@/features/drafts/draft-lock";
-import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
+import { useWritesNetwork } from "@/features/drafts/use-writes-network";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import { useOpenSolveAction } from "@/features/runs/use-open-solve-action";
@@ -97,9 +97,7 @@ export function CancelSolve() {
 				]),
 		},
 	});
-	// Every tab writes where Web Locks is missing.
-	const writes =
-		useDraftAccessOf({ project, name }) === "writer" || !("locks" in navigator);
+	const writes = useWritesNetwork({ project, name });
 	// Mounted in the shell, so it outlives the network page it was opened on.
 	const route = useParams({ strict: false });
 	const here =

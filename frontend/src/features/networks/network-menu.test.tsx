@@ -24,6 +24,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: items.length, offset: 0 };
@@ -291,6 +292,92 @@ test("deleting a network asks once, removes its row and says so", async () => {
 	);
 	expect(deleted).toEqual({ project: "gb", name: "base" });
 	expect(screen.getByText("Deleted base")).toBeVisible();
+});
+
+test("a rename from the list while another tab has the network open is not sent, and moves no draft", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), {
+		baseVersion: "v1",
+		entries: [],
+		series: {},
+	});
+	let sent = 0;
+	server.use(
+		getUpdateNetworkMockHandler(() => {
+			sent += 1;
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/base");
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "base 2030{Enter}");
+
+	// Assert
+	expect(await dialog.findByText("Another tab has base open.")).toBeVisible();
+	expect(sent).toBe(0);
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base")),
+	).toBeDefined();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base 2030")),
+	).toBeUndefined();
+});
+
+test("a delete from the list while another tab has the network open is not sent, and says so", async () => {
+	// Arrange
+	let deleted = 0;
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			deleted += 1;
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/base");
+	await openItem("Delete…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete base?" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(await dialog.findByText("Another tab has base open.")).toBeVisible();
+	expect(deleted).toBe(0);
+});
+
+test("a rename from the list holds the network's lock while it is sent", async () => {
+	// Arrange
+	let heldWhenSent: boolean | undefined;
+	server.use(
+		getUpdateNetworkMockHandler(async () => {
+			heldWhenSent = ((await navigator.locks.query()).held ?? []).some(
+				(each) => each.name === "conductor.draft/gb/base",
+			);
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	const section = await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "base 2030{Enter}");
+
+	// Assert
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
+	expect(heldWhenSent).toBe(true);
 });
 
 test("a refused delete shows the server's detail and keeps the dialog", async () => {

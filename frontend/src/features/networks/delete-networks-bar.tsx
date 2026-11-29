@@ -9,6 +9,7 @@ import {
 import { type RefObject, useState } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { holdNetwork } from "@/features/drafts/draft-lock";
 import { DeleteNetworksDialog } from "@/features/networks/delete-networks-dialog";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
@@ -84,9 +85,14 @@ export function DeleteNetworksBar({
 				queryClient.getQueryData<Page>(key),
 			);
 			const settled = await Promise.allSettled(
-				chosen.map(({ project, name }) =>
-					deleteNetwork.mutateAsync({ project, name }),
-				),
+				chosen.map(async ({ project, name }) => {
+					const held = await holdNetwork(project, name, () =>
+						deleteNetwork.mutateAsync({ project, name }),
+					);
+					if (held.ran) return held.value;
+					toast.add({ title: held.why, type: "error" });
+					throw new Error(held.why);
+				}),
 			);
 			const gone = chosen.filter((_, i) => settled[i]?.status === "fulfilled");
 			const refused = chosen.filter(

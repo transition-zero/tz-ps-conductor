@@ -8,6 +8,7 @@ import {
 	draftsSettled,
 	dropUnstored,
 	onSuperseded,
+	projectDrafts,
 	retireDraft,
 	reviveDraft,
 	setDraftAccess,
@@ -836,7 +837,10 @@ export function handoverRefusal(
 
 /** What to say of a write `holdHandover` did not run, or a tab that no longer writes. */
 export const writeRefusal = (project: string, network: string): string =>
-	handoverRefusal(project, network) ?? t`Another tab is editing this draft.`;
+	handoverRefusal(project, network) ??
+	(draftAccess(project, network) === undefined && locks() !== undefined
+		? t`This network is no longer open in this tab, so nothing was changed.`
+		: t`Another tab is editing this draft.`);
 
 /**
  * Runs `work`, such as a save, once the lock has answered, only where this tab is not
@@ -877,6 +881,110 @@ export async function holdHandover<T>(
 export const writesNetwork = (project: string, network: string): boolean =>
 	(draftAccess(project, network) ??
 		(locks() === undefined ? "writer" : undefined)) === "writer";
+
+// Whether a write `holdNetwork` ran, and its value, or why it did not.
+export type Held<T> = { ran: true; value: T } | { ran: false; why: string };
+
+/**
+ * Runs `work`, a write on the network, as its writer. Where this tab claims the network
+ * it runs as `holdHandover` does, and only while this tab still writes it. Elsewhere,
+ * as from the project's list of networks, it holds the network's lock for the work's
+ * length, and refuses while another tab holds it; with `movesDraft`, as a rename's
+ * move does, it also fences the draft and writes it as the writer would. Without Web
+ * Locks it runs.
+ */
+export async function holdNetwork<T>(
+	project: string,
+	network: string,
+	work: () => Promise<T>,
+	movesDraft = false,
+): Promise<Held<T>> {
+	const key = draftKey(project, network);
+	const manager = locks();
+	if (manager === undefined) return { ran: true, value: await work() };
+	if (claims.has(key) || reserved.has(key)) {
+		const done = await holdHandover(
+			project,
+			network,
+			async () =>
+				writesNetwork(project, network) ? { value: await work() } : undefined,
+			false,
+		);
+		return done === undefined
+			? { ran: false, why: writeRefusal(project, network) }
+			: { ran: true, value: done.value };
+	}
+	return manager.request(
+		lockName(key),
+		{ ifAvailable: true },
+		async (lock): Promise<Held<T>> => {
+			if (lock === null)
+				return { ran: false, why: t`Another tab has ${network} open.` };
+			if (!movesDraft) return { ran: true, value: await work() };
+			let holding = true;
+			const fenced = await takeDraftWrites(
+				project,
+				network,
+				() => holding,
+				Date.now(),
+			);
+			if (!fenced) {
+				holding = false;
+				return {
+					ran: false,
+					why: t`This browser could not start editing ${network}. Try again.`,
+				};
+			}
+			setDraftAccess(project, network, "writer");
+			try {
+				return { ran: true, value: await work() };
+			} finally {
+				holding = false;
+				if (!claims.has(key)) setDraftAccess(project, network, undefined);
+			}
+		},
+	);
+}
+
+/**
+ * Runs `work`, a rename of the project, holding the lock of each network of it that has
+ * a draft here, as `holdNetwork` does for a move; refuses while another tab has any of
+ * its networks open, as a rename would strand it.
+ */
+export async function holdProject<T>(
+	project: string,
+	work: () => Promise<T>,
+): Promise<Held<T>> {
+	const manager = locks();
+	if (manager === undefined) return { ran: true, value: await work() };
+	const prefix = lockName(`${project}/`);
+	try {
+		const [{ held = [], pending = [] }, here] = await Promise.all([
+			manager.query(),
+			selfId(manager),
+		]);
+		if (
+			[...held, ...pending].some(
+				(each) => each.name?.startsWith(prefix) && each.clientId !== here,
+			)
+		)
+			return {
+				ran: false,
+				why: t`Another tab has a network of ${project} open.`,
+			};
+	} catch {
+		return {
+			ran: false,
+			why: t`This browser could not check the project's networks. Try again.`,
+		};
+	}
+	const holdAll = async ([first, ...rest]: string[]): Promise<Held<T>> => {
+		if (first === undefined) return { ran: true, value: await work() };
+		const held = await holdNetwork(project, first, () => holdAll(rest), true);
+		return held.ran ? held.value : held;
+	};
+	return holdAll(await projectDrafts(project));
+}
 
 // A rename's hold of the new name's lock, kept through the rename and the move: `token`
 // is the fence the move checks. `handOff` leaves the claim that follows the rename

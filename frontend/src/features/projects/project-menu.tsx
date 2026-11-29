@@ -88,7 +88,8 @@ export function ProjectMenuDialogs() {
 
 	const rename = async (to: string) => {
 		try {
-			await renameProject(name, to);
+			const refused = await renameProject(name, to);
+			if (refused !== undefined) return refused;
 		} catch (error) {
 			return (
 				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`

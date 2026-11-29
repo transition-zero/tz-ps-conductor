@@ -22,6 +22,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const problem = (status: number, detail: string) =>
 	HttpResponse.json(
@@ -536,6 +537,32 @@ test("when one of three answers 409, it comes back with a toast naming it and th
 		expect(rowNames().slice(0, 3)).toEqual(["gb/n002", "gb/n003", "gb/n004"]),
 	);
 	expect(await screen.findByText("1–50 of 118")).toBeVisible();
+});
+
+test("a bulk delete leaves a network another tab has open, says so, and deletes the rest", async () => {
+	// Arrange
+	const deleted: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			deleted.push(String(params.name));
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/n003");
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003", "n005"]) await tickRow(name);
+
+	// Act
+	await confirmDelete(3);
+
+	// Assert
+	expect(await screen.findByText("Another tab has n003 open.")).toBeVisible();
+	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
+	expect(deleted.sort()).toEqual(["n001", "n005"]);
+	await waitFor(() =>
+		expect(rowNames().slice(0, 3)).toEqual(["gb/n002", "gb/n003", "gb/n004"]),
+	);
 });
 
 test("a refused delete whose page was read again meanwhile does not come back a second time", async () => {

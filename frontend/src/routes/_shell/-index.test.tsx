@@ -8,8 +8,10 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
+	getWriteNetworkTimestepsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectResponseMock,
@@ -40,6 +42,7 @@ import {
 	within,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const minutesAgo = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
@@ -1092,6 +1095,35 @@ test("Snapshots in Quick look opens Edit time axis for that network", async () =
 	expect(
 		await screen.findByRole("dialog", { name: "Edit time axis" }),
 	).toBeVisible();
+});
+
+test("Snapshots in Quick look writes nothing while another tab has the network open, and says so", async () => {
+	// Arrange
+	serveQuickLook();
+	let written = 0;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			written += 1;
+			return getGetNetworkVersionResponseMock({ version_id: "v3" });
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/base");
+	await renderWithRouter({ initialLocation: "/" });
+	const drawer = await quickLookFromInfo();
+	await userEvent.click(
+		await drawer.findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(await dialog.findByText("Another tab has base open.")).toBeVisible();
+	expect(written).toBe(0);
 });
 
 test("Make a copy in Quick look closes it and opens Make a copy for the network", async () => {

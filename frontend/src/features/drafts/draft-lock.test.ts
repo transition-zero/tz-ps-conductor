@@ -9,6 +9,7 @@ import {
 	reserveDraft,
 	subscribeSaved,
 	takeOverDraft,
+	writeRefusal,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import type { DraftRecord } from "@/features/drafts/record";
@@ -3002,4 +3003,29 @@ test("without Web Locks, a write queued before a claim of a network made under a
 
 	// Assert
 	expect(outcome).toBe("stored");
+});
+
+test("a write refused once the tab has left the network says so, not that another tab edits it", async () => {
+	// Arrange
+	const unclaim = await claimed("writer");
+
+	// Act
+	unclaim();
+	await waitFor(() => expect(draftAccess("p", "n")).toBeUndefined());
+
+	// Assert
+	expect(writeRefusal("p", "n")).toBe(
+		"This network is no longer open in this tab, so nothing was changed.",
+	);
+});
+
+test("a write refused in a reader says another tab edits it", async () => {
+	// Arrange
+	void anotherTab().locks.request(LOCK, () => new Promise<void>(() => {}));
+
+	// Act
+	await claimed("reader");
+
+	// Assert
+	expect(writeRefusal("p", "n")).toBe("Another tab is editing this draft.");
 });

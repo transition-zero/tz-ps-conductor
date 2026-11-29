@@ -59,6 +59,16 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 - **Saves are broadcast (decision 12):** every write that makes a version says so (a save, a restore, Import a sheet, the time axis and its slice, the weightings and the description). A rename says `renamed` instead, which readers already follow. A reader re-reads the draft before it reads the new version, as the writer clears the saved draft before it says so, so the old draft never shows as stale. A read that fails is tried three times; if none succeeds the reader keeps the old version and its draft, which agree.
 - **The network's pages mount once the lock is asked for,** or already held, as after a rename's hold, so a page's first write waits for the answer rather than being refused.
 
+## Writes no claim governs
+
+A tab that is not on a network's pages holds no claim of it: the project's list of networks, Quick look, and a tab opened straight on an earlier version. Its writes on the network run through `holdNetwork`, which takes the network's lock for the write's length and refuses while another tab holds it ("Another tab has X open."). Where this tab does claim the network, `holdNetwork` runs as `holdHandover` does.
+
+- **Rename from the list** holds the old name's lock, fences the draft and takes the new name's lock (the rename's reservation), so the move is checked as a writer's.
+- **Delete, from the list or in bulk**, holds each network's lock; a network another tab has open is left, with a notice, and the rest are deleted. No tab is told, since none holds it.
+- **Quick look's Snapshots and Weightings**, and **Restore from an earlier version**, hold the lock while they write.
+- **A project rename** is refused while another tab has any network of the project open, as the rename would strand it. Otherwise it holds the lock of each network with a draft here while it renames and moves them.
+- **Unapplied input on Take over** (decision 4): a cell's editor is committed; a panel's, the inspector's, the header's and a constraint panel's input is dropped, and its dialog or panel closes. Apply is the person's confirmation of a form, which may be incomplete.
+
 ## Changes by package
 
 - `frontend/src/features/drafts/`:
@@ -110,7 +120,8 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 - Without Web Locks, a claim of a network made under a renamed one's old name whose clearing of the mark the browser refuses has each edit refused, with the notice, until the page is reloaded.
 - The meta store keeps one `writer/<draft key>/<token>` key for each network a tab has ever taken the lock of; none is deleted when its network goes.
 
-## What sub-issue 2's first part leaves to later parts
+## What sub-issue 2 leaves to later parts
 
-- Take over drops the old writer's unapplied panel and inspector input, and closes its open dialogs; decision 4 has it commit open editors first. Only grid cell editors are committed.
-- The renames and the restore that no claim governs, above.
+- A tab that opens a network of a project while the project is renamed, between the check and the rename, is left on the old name.
+- A project's deletion does not check its networks' locks.
+- A tab open on an earlier version of a network deleted elsewhere learns of it only when it next reads the network.

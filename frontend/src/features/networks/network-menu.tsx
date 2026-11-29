@@ -8,10 +8,9 @@ import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import {
-	holdHandover,
+	holdNetwork,
 	reserveDraft,
 	unreserved,
-	writeRefusal,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { holdUnload } from "@/features/drafts/store";
@@ -50,13 +49,8 @@ export function NetworkMenu({
 	const { project, name } = network;
 
 	const rename = async (to: string) => {
-		const done = await holdHandover(
-			project,
-			name,
-			async () => ({ refusal: await renameNow(to) }),
-			false,
-		);
-		return done === undefined ? writeRefusal(project, name) : done.refusal;
+		const held = await holdNetwork(project, name, () => renameNow(to), true);
+		return held.ran ? held.value : held.why;
 	};
 
 	const renameNow = async (to: string) => {
@@ -99,6 +93,11 @@ export function NetworkMenu({
 	};
 
 	const remove = async () => {
+		const held = await holdNetwork(project, name, () => removeNow());
+		return held.ran ? held.value : held.why;
+	};
+
+	const removeNow = async () => {
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
 		} catch (error) {

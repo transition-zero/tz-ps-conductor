@@ -1067,6 +1067,37 @@ test("a .csv still being read when the tab becomes a reader and writes again ope
 	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
 });
 
+test("a column whose read finishes after another tab took the network over opens nothing", async () => {
+	// Arrange
+	await open(`${PAGE}&component=G2`);
+	const text = await ONE_COLUMN.text();
+	let answer = () => {};
+	const late = new File([text], ONE_COLUMN.name, { type: "text/csv" });
+	late.text = () =>
+		new Promise<string>((resolve) => {
+			answer = () => resolve(text);
+		});
+	dropOnWindow([late]);
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+	await act(async () => answer());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
+
 test("a bare column dropped on a page whose name filter matches one component opens Load CSV for it", async () => {
 	// Arrange
 	await open(`${PAGE}&name=G2`);

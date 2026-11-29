@@ -443,6 +443,42 @@ test("Restore confirmed while another tab takes the network over is not sent, an
 	expect(sent).toEqual([]);
 });
 
+test("a restore from a tab opened on an earlier version, while another tab has the network open, is not sent, and says so", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	holdElsewhere("conductor.draft/gb/zonal");
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(await dialog.findByText("Another tab has zonal open.")).toBeVisible();
+	expect(sent).toEqual([]);
+});
+
+test("a restore from a tab opened on an earlier version holds the network's lock while it is sent", async () => {
+	// Arrange
+	let heldWhenSent: boolean | undefined;
+	server.use(
+		getRestoreNetworkVersionMockHandler(async () => {
+			heldWhenSent = ((await navigator.locks.query()).held ?? []).some(
+				(each) => each.name === "conductor.draft/gb/zonal",
+			);
+			versions = [...versions, version(versions.length + 1, "Restored")];
+			return versions.at(-1) as NetworkVersion;
+		}),
+	);
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v6")).toBeVisible();
+	expect(heldWhenSent).toBe(true);
+});
+
 test("a restore tells the network's other tabs a version was saved", async () => {
 	// Arrange
 	restoreSucceeds();

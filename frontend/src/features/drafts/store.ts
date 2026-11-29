@@ -2281,28 +2281,34 @@ async function moveDraftBetween(
 
 // Moves every draft of the project's networks to the project's new name, each as
 // `moveDraft` does, and gives each network's outcome.
+/** The networks of the project with a draft stored here, or held by this tab. */
+export async function projectDrafts(project: string): Promise<string[]> {
+	const prefix = `${project}/`;
+	let stored: IDBValidKey[] = [];
+	try {
+		stored = (await run("readonly", (store) => store.getAllKeys())) ?? [];
+	} catch {
+		// The drafts this tab holds still count.
+	}
+	return [
+		...new Set(
+			[...stored, ...loaded.keys()].flatMap((key) =>
+				typeof key === "string" && key.startsWith(prefix)
+					? [key.slice(prefix.length)]
+					: [],
+			),
+		),
+	];
+}
+
 export async function moveProjectDrafts(
 	from: string,
 	to: string,
 ): Promise<
 	{ network: string; moved: Awaited<ReturnType<typeof moveDraft>> }[]
 > {
-	const prefix = `${from}/`;
-	let stored: IDBValidKey[] = [];
-	try {
-		stored = (await run("readonly", (store) => store.getAllKeys())) ?? [];
-	} catch {
-		// The drafts this tab holds still move.
-	}
-	const names = new Set(
-		[...stored, ...loaded.keys()].flatMap((key) =>
-			typeof key === "string" && key.startsWith(prefix)
-				? [key.slice(prefix.length)]
-				: [],
-		),
-	);
 	return Promise.all(
-		[...names].map(async (network) => ({
+		(await projectDrafts(from)).map(async (network) => ({
 			network,
 			moved: await moveDraftBetween(from, network, to, network),
 		})),

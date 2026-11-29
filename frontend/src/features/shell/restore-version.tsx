@@ -11,7 +11,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
-import { announceSaved, holdHandover } from "@/features/drafts/draft-lock";
+import { announceSaved, holdNetwork } from "@/features/drafts/draft-lock";
 import { TakeOverButton } from "@/features/drafts/take-over-button";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { problemOf } from "@/lib/errors";
@@ -74,7 +74,8 @@ export function RestoreVersion({
 	const submit = async () => {
 		setBusy(true);
 		try {
-			await holdHandover(project, name, send);
+			const held = await holdNetwork(project, name, send);
+			if (!held.ran) setProblem(held.why);
 		} finally {
 			setBusy(false);
 		}

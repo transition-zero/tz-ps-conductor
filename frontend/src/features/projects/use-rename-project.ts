@@ -3,6 +3,7 @@ import {
 	getGetProjectQueryKey,
 	useUpdateProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { holdProject } from "@/features/drafts/draft-lock";
 import { moveProjectDraftsOnRename } from "@/features/drafts/move-on-rename";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useFollowRename } from "@/lib/follow-rename";
@@ -14,23 +15,30 @@ export function useRenameProject() {
 	const updateProject = useUpdateProject();
 	const refresh = useRefreshLists();
 
+	// Resolves why the project was not renamed, as when another tab has one of its
+	// networks open, or undefined once it is; throws the server's refusal.
 	return async (
 		from: string,
 		to: string,
 		onFollow?: (name: string) => void,
-	) => {
-		let renamed: Awaited<ReturnType<typeof updateProject.mutateAsync>>;
-		try {
-			renamed = await updateProject.mutateAsync({
-				project: from,
-				data: { name: to },
-			});
-		} catch (error) {
-			void refresh();
-			throw error;
-		}
-		queryClient.setQueryData(getGetProjectQueryKey(renamed.name), renamed);
-		await moveProjectDraftsOnRename(from, renamed.name);
+	): Promise<string | undefined> => {
+		const held = await holdProject(from, async () => {
+			let saved: Awaited<ReturnType<typeof updateProject.mutateAsync>>;
+			try {
+				saved = await updateProject.mutateAsync({
+					project: from,
+					data: { name: to },
+				});
+			} catch (error) {
+				void refresh();
+				throw error;
+			}
+			queryClient.setQueryData(getGetProjectQueryKey(saved.name), saved);
+			await moveProjectDraftsOnRename(from, saved.name);
+			return saved;
+		});
+		if (!held.ran) return held.why;
+		const renamed = held.value;
 		const page = "/projects/$project" as const;
 		await followRename(
 			{ to: page, params: { project: from } },
@@ -39,6 +47,6 @@ export function useRenameProject() {
 		);
 		removePath(queryClient, getGetProjectQueryKey(from)[0]);
 		void refresh();
-		return renamed;
+		return undefined;
 	};
 }
