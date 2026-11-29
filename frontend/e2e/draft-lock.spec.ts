@@ -167,15 +167,10 @@ test("Take over swaps the roles, closes the old writer's open panel, and the new
 	}
 });
 
-// Decision 4 says a Take over commits the writer's open cell editor. Today the typed
-// input is lost: the old writer's commit is refused as it has already become a reader.
-// Remove `test.fail` once that is fixed.
 test("Take over commits the writer's open cell editor, and the new writer and a fresh tab show what was typed", async ({
 	page,
 	request,
 }) => {
-	test.fail();
-
 	// Arrange
 	const dsl = createDsl(page, request);
 	const [first, second, third] = [
