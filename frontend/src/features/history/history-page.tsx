@@ -172,6 +172,8 @@ export function HistoryPage({
 	return (
 		<HistoryPageFrame>
 			<VersionPanel
+				project={project}
+				name={name}
 				items={items}
 				error={versions.error}
 				onRetry={() => retry(versions.refetch)}
@@ -243,6 +245,8 @@ export function HistoryPageSkeleton() {
 	return (
 		<HistoryPageFrame>
 			<VersionPanel
+				project={project}
+				name={name}
 				items={undefined}
 				error={null}
 				onRetry={() => {}}

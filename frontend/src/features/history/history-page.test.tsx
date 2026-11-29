@@ -2267,6 +2267,8 @@ test("no server compare is read for a draft pair, on arrival or on a pick", asyn
 	const asked = countCompares();
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v7&to=${DRAFT}` });
 	await draftButton();
+	await waitFor(() => expect(compareReadsDraft()).toBeVisible());
+	expect(asked).toEqual([]);
 	await userEvent.click(await row(5));
 	await expectPair("v7", "v5");
 	await waitFor(() => expect(asked).toHaveLength(1));
@@ -2276,7 +2278,7 @@ test("no server compare is read for a draft pair, on arrival or on a pick", asyn
 
 	// Assert
 	expect(await screen.findByText("Compare · Draft")).toBeVisible();
-	expect(asked).toHaveLength(1);
+	expect(asked).toEqual([{ from: "v7", to: "v5" }]);
 });
 
 test("a draft another tab discards clears Compare", async () => {
@@ -2574,9 +2576,56 @@ test("beside a saved version spelled as the token, the picked draft is the one c
 		.getAllByRole("listitem")
 		.find((item) => within(item).queryByText("Edit 6")) as HTMLElement;
 	expect(within(saved).queryByText("B")).toBeNull();
+	expect(within(saved).getByRole("link")).toHaveAttribute(
+		"href",
+		`${HISTORY}/${DRAFT}`,
+	);
+	const base = await row(7);
+	const brand = (kind: string) =>
+		base
+			.querySelector(`line[data-line="${kind}"]`)
+			?.classList.contains("stroke-brand");
+	expect(brand("above")).toBe(true);
+	expect(brand("below")).toBe(false);
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 	await expectPair("v7", "v5");
 	expect(
 		asked.filter(({ from, to }) => from === DRAFT || to === DRAFT),
 	).toEqual([]);
+});
+
+test("a draft on a Current spelled as the draft token cannot be picked, by its row or by the stepper", async () => {
+	// Arrange
+	versions = upTo(7).map((each) =>
+		each.version_id === "v7" ? { ...each, version_id: DRAFT } : each,
+	);
+	current = { ...current, version_id: DRAFT };
+	seedDraft({ baseVersion: DRAFT });
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v5&to=v6`,
+	});
+
+	// Assert
+	await expectPair("v5", "v6");
+	const item = (await draftRow()) as HTMLElement;
+	expect(within(item).queryByRole("button")).toBeNull();
+	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
+	expect(searchOf(router)).toEqual({ from: "v5", to: "v6" });
+});
+
+test("a draft URL whose base the list leaves out after its retry drops the draft", async () => {
+	// Arrange
+	versions = upTo(6);
+	seedDraft();
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v5&to=${DRAFT}`,
+	});
+
+	// Assert
+	await expectPair("v5", null);
+	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v5", to: "" }));
 });

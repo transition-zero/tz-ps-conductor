@@ -54,7 +54,7 @@ function DraftReadout({ project, name }: { project: string; name: string }) {
 			<Link
 				to="/projects/$project/networks/$name"
 				params={{ project, name }}
-				aria-label={t`Open ${name} ${word}`}
+				aria-label={t`Open ${name} Draft`}
 				className="flex min-w-0 items-center gap-1.5 font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
 			>
 				<span className="truncate font-normal">{name}</span>
