@@ -6,7 +6,7 @@ import {
 	useEffectEvent,
 	useRef,
 } from "react";
-import type { Draft } from "@/features/drafts/draft";
+import type { DraftRecord } from "@/features/drafts/record";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { parseSelected, type Selection } from "@/features/map/selection";
 
@@ -24,7 +24,7 @@ export function useMapInspect({
 	name: string;
 	version: string;
 	pinned?: string;
-	held?: Draft;
+	held?: DraftRecord;
 	selected?: string;
 	section: RefObject<HTMLElement | null>;
 	onSelect: (selected: string | undefined) => void;

@@ -35,11 +35,8 @@ import {
 	referenceFields,
 	type TypeSeries,
 } from "@/features/components/utils";
-import {
-	type Draft,
-	type DraftRow,
-	overlayRows,
-} from "@/features/drafts/draft";
+import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import type { DraftRecord } from "@/features/drafts/record";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useInspector } from "@/features/inspector/use-inspector";
@@ -117,7 +114,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	);
 	return (
 		<div className="relative flex h-full items-center">
-			{!holdsRow(actions.flies, data) ? (
+			{data.status === "deleted" || !holdsRow(actions.flies, data) ? (
 				<span className="flex h-full min-w-0 flex-1 items-center px-2.5">
 					{label}
 				</span>
@@ -135,17 +132,22 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 			{data.status !== "deleted" && data.changed.includes("name") && (
 				<DraftMark label={t`Edited in your draft`} />
 			)}
-			<MapTableActions name={data.body.name} saved={name} />
+			<MapTableActions name={data.body.name} selectionKey={name} />
 		</div>
 	);
 }
 
-// `name` is the name shown; the actions take the row by its `saved` one.
-function MapTableActions({ name, saved }: { name: string; saved: string }) {
+function MapTableActions({
+	name,
+	selectionKey,
+}: {
+	name: string;
+	selectionKey: string;
+}) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
 	if (actions === null) return null;
-	const selection = { type: actions.type, name: saved };
+	const selection = { type: actions.type, name: selectionKey };
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -168,7 +170,7 @@ function MapTableActions({ name, saved }: { name: string; saved: string }) {
 				className="w-50"
 				container={actions.container}
 			>
-				{actions.inspected === saved ? (
+				{actions.inspected === selectionKey ? (
 					<DropdownMenuItem
 						onClick={() => useInspector.getState().target?.onClose()}
 					>
@@ -231,7 +233,7 @@ export function MapTable({
 	picked: string | null;
 	members: ReadonlySet<string>;
 	flies: ReadonlySet<string>;
-	held?: Draft;
+	held?: DraftRecord;
 	filter: string | null;
 	chip: ReactNode;
 	container: RefObject<HTMLElement | null>;

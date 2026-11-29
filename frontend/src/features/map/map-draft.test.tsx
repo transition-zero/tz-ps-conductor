@@ -10,7 +10,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import type { DraftEntry } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
@@ -18,6 +18,7 @@ import {
 	loadDraft,
 	writeDraft,
 } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { PYPSA } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -515,7 +516,7 @@ test("a failed read of the saved version's map keeps the draft drawn with Retry,
 	expect(mapDouble.mounts).toBe(1);
 });
 
-test("clearing the only plotted bus's coordinates keeps the canvas, and Undo redraws it without refitting", async () => {
+test("clearing the only plotted bus's coordinates keeps the canvas, and clearing the draft redraws it without refitting", async () => {
 	// Arrange
 	server.use(
 		getGetNetworkMapMockHandler(({ request }) => ({
@@ -563,7 +564,7 @@ test("clearing the only plotted bus's coordinates keeps the canvas, and Undo red
 	expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
 });
 
-test("Discard draws the saved map at once", async () => {
+test("a cleared draft draws the saved map at once", async () => {
 	// Arrange
 	seed(ADD_EAST);
 	await openMap();
@@ -648,7 +649,91 @@ test("a renamed bus's new name as a key selects nothing, as the inspector finds 
 	);
 });
 
+test("while Save lands, the inspector keeps the draft's series", async () => {
+	// Arrange
+	seed(ADD_EAST, {
+		values: { generators: { p_nom: { wind: new Float64Array([1, 2]) } } },
+	});
+	await openMap(`${NETWORK}/map?selected=generators/wind`);
+	act(() => fireMapEvent("onLoad", {}));
+	const panel = within(
+		await screen.findByRole("complementary", { name: "wind" }),
+	);
+	const badge = async () =>
+		(await panel.findByText("p_nom")).closest("div")?.parentElement;
+	await waitFor(async () =>
+		expect(await badge()).toHaveTextContent("Time series"),
+	);
+
+	onTestFinished(() => useSaveVersion.setState({ saving: null }));
+
+	// Act
+	act(() => useSaveVersion.getState().setSaving(draftKey("gb", "zonal")));
+	act(() => {
+		writeDraft("gb", "zonal", undefined);
+	});
+	await act(() => delay(50));
+
+	// Assert
+	expect(names("buses")).toContain("East");
+	expect(await badge()).toHaveTextContent("Time series");
+});
+
 describe("the Split table", () => {
+	test("a line the draft leaves with one plotted end neither flies nor names a button", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "buses",
+				name: "Capital",
+				patch: { x: null, y: null },
+				before: { x: 11, y: 51 },
+			},
+		]);
+		await openMap();
+		await waitFor(() => expect(names("branches")).not.toContain("n-c"));
+		await userEvent.click(screen.getByRole("button", { name: "Split" }));
+		await userEvent.click(tab(/^Lines/));
+		const line = await row("Lines", /^n-c/);
+		mapDouble.ref.fitBounds.mockClear();
+
+		// Act
+		await userEvent.click(within(line).getByText("n-c"));
+
+		// Assert
+		expect(within(line).queryByRole("button", { name: "n-c" })).toBeNull();
+		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
+	});
+
+	test("a line a stale draft deletes is struck and does not fly, though the saved map draws it", async () => {
+		// Arrange
+		seed(
+			[
+				{
+					op: "delete",
+					type: "lines",
+					name: "c-s",
+					cascade: false,
+					referrers: [],
+				},
+			],
+			{ baseVersion: "v1" },
+		);
+		await openMap();
+		await screen.findByRole("region", { name: "Stale draft" });
+		await userEvent.click(screen.getByRole("button", { name: "Split" }));
+		await userEvent.click(tab(/^Lines/));
+
+		// Act
+		const struck = await row("Lines", /^c-s/);
+
+		// Assert
+		expect(names("branches")).toContain("c-s");
+		expect(within(struck).getByText("c-s")).toHaveClass("line-through");
+		expect(within(struck).queryByRole("button", { name: "c-s" })).toBeNull();
+	});
+
 	test("a saved line the draft deletes neither flies nor names a button", async () => {
 		// Arrange
 		seed([

@@ -2918,7 +2918,7 @@ describe("the draft", () => {
 	const fieldOf = (control: HTMLElement) =>
 		control.closest<HTMLElement>('[data-slot="field"]') as HTMLElement;
 
-	test("the panel shows a drafted value, marked as changed, and says nothing of the map", async () => {
+	test("the panel shows a drafted value, marked as changed", async () => {
 		// Arrange
 		seed([
 			{
@@ -2944,9 +2944,6 @@ describe("the draft", () => {
 		expect(fieldOf(power).querySelector("[data-drafted]")).not.toBeNull();
 		const extendable = panel.getByRole("switch", { name: /Extendable/ });
 		expect(fieldOf(extendable).querySelector("[data-drafted]")).toBeNull();
-		expect(
-			panel.queryByText("The map shows the saved version until you save."),
-		).toBeNull();
 	});
 
 	test("a rename elsewhere in the draft shows in the fields that name it, marked", async () => {
@@ -3202,9 +3199,6 @@ describe("the draft", () => {
 		expect(
 			panel.getByText("Added in the draft; edit it in Components"),
 		).toBeVisible();
-		expect(
-			panel.queryByText("The map shows the saved version until you save."),
-		).toBeNull();
 		expect(panel.queryByText("Component not found")).toBeNull();
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
@@ -3235,9 +3229,6 @@ describe("the draft", () => {
 		});
 		expect(voltage).toHaveValue("380");
 		expect(panel.queryByText("Edited in your draft")).toBeNull();
-		expect(
-			panel.queryByText("The map shows the saved version until you save."),
-		).toBeNull();
 		expect(panel.getByText("An earlier version is read-only.")).toBeVisible();
 	});
 });

@@ -1,7 +1,7 @@
 import type { ErrorEvent, MapRef } from "@vis.gl/react-maplibre";
 import type { AJAXError } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Draft } from "@/features/drafts/draft";
+import type { DraftRecord } from "@/features/drafts/record";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_STYLE,
@@ -54,9 +54,7 @@ export function MapView({
 }: {
 	network: Network;
 	keys: MapKeys;
-	// The draft the map last drew while a save lands, which the table and the
-	// inspector show in place of the cleared one.
-	held?: Draft;
+	held?: DraftRecord;
 	project: string;
 	name: string;
 	version: string;
@@ -138,7 +136,7 @@ export function MapView({
 			const encoded = `${next.type}/${next.name}`;
 			if (
 				bus !== null &&
-				!holdsKey(members.get(next.type) ?? NO_MEMBERS, next.name)
+				!holdsKey(members?.get(next.type) ?? NO_MEMBERS, next.name)
 			)
 				setFilter(null);
 			revealSelection(encoded, tableAt({ project, name, version: pinned }));
@@ -210,7 +208,7 @@ export function MapView({
 	const mapTable = (open: boolean) => (
 		<MapTable
 			count={counts}
-			members={members.get(type) ?? NO_MEMBERS}
+			members={members?.get(type) ?? NO_MEMBERS}
 			flies={flies.get(type) ?? NO_MEMBERS}
 			held={held}
 			filter={bus}

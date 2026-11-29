@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo, useState } from "react";
-import type { Draft } from "@/features/drafts/draft";
+import type { DraftRecord } from "@/features/drafts/record";
 import { draftKey } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import {
@@ -85,7 +85,7 @@ export function MapPage({
 		network: Network;
 		version: string;
 		keys: MapKeys;
-		draft: Draft | undefined;
+		draft: DraftRecord | undefined;
 		wrote: SaveSettled | undefined;
 	}>();
 	// A draft that leaves nothing plotted keeps the canvas it is drawn on, and its camera.

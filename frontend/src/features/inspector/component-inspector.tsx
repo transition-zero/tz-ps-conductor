@@ -136,7 +136,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	);
 	// The draft's series count only on the version shown.
 	const part = seriesPartAt(
-		seriesPart(record),
+		seriesPart(target.held ?? record),
 		series.data?.version_id ?? "",
 		undefined,
 	);

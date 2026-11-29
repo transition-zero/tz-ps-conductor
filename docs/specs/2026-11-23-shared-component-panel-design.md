@@ -131,9 +131,8 @@ The Components tab has no view mode in this work. Its grid already shows the row
   - there is no scope while the rows are at a version the network has moved past.
 - **When the map is editable.** It is editable when the map has no `?version` pinned and the hook gives a scope. Otherwise the panel is view only, with no Edit button. On an earlier version, the panel's footer says "An earlier version is read-only."
 - **View mode shows the draft.**
-  - The panel reads the selected component's draft row. The draft row is found by its saved name, the canvas's name, through `overlayRows(draft, …)`.
+  - The panel reads the selected component's draft row. The draft row is found by its selection key, the saved name or a create's own name, through `overlayRows(draft, …)`.
   - A changed field has the Components tab's changed-cell marker.
-  - When the component has changes in the draft, a note says "The map shows the saved version until you save."
 - **Edit mode.**
   - **Edit** switches the drawer to edit mode, with the values from the draft row.
   - **Apply to draft** writes through `applyEdit`, as on the Components tab: one change and one Undo step, with renames included. The drawer then returns to view mode.

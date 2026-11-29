@@ -27,7 +27,6 @@ export function fitPadding(width: number, height: number) {
 // create a newer version saved too, so membership carries the origin with the key.
 const token = (created: boolean, key: string) => `${created ? "+" : "="}${key}`;
 
-/** The membership token of the component drawn as `drawn`. */
 export const memberOf = (keys: MapKeys, section: MapSection, drawn: string) =>
 	token(keys.created(section, drawn), keys.keyOf(section, drawn));
 
