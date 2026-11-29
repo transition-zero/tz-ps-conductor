@@ -141,12 +141,12 @@ The Components tab has no view mode in this work. Its grid already shows the row
   - The selection (`?selected=type/name`) stays on the canvas's saved name, which is the draft row's key, so the canvas still highlights the component.
   - The header shows the draft name, with the saved name underneath as "Saved as {name}".
 - **A component deleted in the draft** opens in view mode with a note "Deleted in the draft". It has no Edit button.
-- **A component added in the draft** is not on the canvas. It can be opened from the Split table's ⋯ menu, through Open in inspector.
+- **A component added in the draft** is drawn on the canvas, and selecting it there opens it. It can also be opened from the Split table's ⋯ menu, through Open in inspector.
   - It opens in view mode, with no Edit button (decision 8).
   - `?selected=type/<its draft name>` finds it among the draft rows, so a reload or Back/Forward shows it. When the draft renames it, the old address shows "Component not found", as for any missing component.
-- **The Split table** reads `overlayRows(draft, …)` in place of `overlayRows(undefined, …)`, with the changed-cell and added and deleted markers the Components tab uses. Its cells stay read-only. These are the owner's calls (24 Nov):
-  - **The bus filter and the type counts stay on the saved network.** A filtered table shows the saved rows at that bus, with their draft values, and leaves out added rows. An unfiltered table also shows added rows.
-  - **Rows are keyed by the saved name.** The name cell flies to the saved component. An added row's name cell does not fly, because it is not on the canvas, and its ⋯ menu still has Open in inspector.
+- **The Split table** reads `overlayRows(draft, …)` in place of `overlayRows(undefined, …)`, with the changed-cell and added and deleted markers the Components tab uses. Its cells stay read-only. These were the owner's calls (24 Nov), since changed by drawing the draft on the map (`2026-11-19-network-map-design.md`, "Editing in the inspector" and "Split"):
+  - **The bus filter and the type counts use the drawn network.** A filtered table shows the rows at that bus as drawn, with their draft values, rows the draft adds included. A row added in a stale draft and a struck row are left out of the filter.
+  - **Rows are keyed as selection is:** an added row by its draft name, every other row by its saved name. The name cell flies to the component when it has a plotted place. A struck row, a row added in a stale draft and a bus without coordinates do not fly. Every row's ⋯ menu has Open in inspector.
 - **The Discard your input? prompt** (the owner, 24 Nov) guards the panel's own Cancel and Escape, and also any change to `?selected` or `?version` while edit mode holds input. That needs a router blocker on search changes, not only on a pathname change as the Components tab has. Back/Forward and the map menu's Select go through it.
 - **Escape in edit mode** returns to view mode, after the prompt when the panel holds input. Escape in view mode closes the drawer, as today.
 - **Undo, Save and Re-apply** are as they are elsewhere in the shell: the draft count badge and Save in the crumbs. The builder checks that they show on the Map tab.

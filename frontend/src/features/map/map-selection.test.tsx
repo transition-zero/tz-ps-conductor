@@ -3782,6 +3782,52 @@ describe("editing", () => {
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
 
+	test("a fly confirmed after a stale draft strikes the row does not fly", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+		await userEvent.click(screen.getByRole("button", { name: "Split" }));
+		await userEvent.click(
+			within(screen.getByRole("group", { name: "Component types" })).getByRole(
+				"button",
+				{ name: /^Lines/ },
+			),
+		);
+		const grid = await screen.findByRole("grid", { name: "Lines" });
+		await userEvent.click(
+			await within(grid).findByRole("button", { name: "n-c" }),
+		);
+		const prompt = await discardPrompt();
+		act(() => {
+			writeDraft("gb", "zonal", {
+				baseVersion: "v1",
+				entries: [
+					{
+						op: "delete",
+						type: "lines",
+						name: "n-c",
+						cascade: false,
+						referrers: [],
+					},
+				],
+			});
+		});
+		await screen.findByRole("region", { name: "Stale draft" });
+		mapDouble.ref.fitBounds.mockClear();
+
+		// Act
+		await userEvent.click(
+			within(prompt).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(features("branches").map((each) => each.properties.name)).toContain(
+			"n-c",
+		);
+		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
+	});
+
 	test("a component opened after the map moves to a new version opens at that version", async () => {
 		// Arrange
 		const toV3 = moveNorthAtV3();
