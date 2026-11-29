@@ -1,5 +1,9 @@
 import { t } from "@lingui/core/macro";
-import { endPopupEdit, hasPopupEdit } from "@/components/data-grid/editor";
+import {
+	endPopupEdit,
+	hasPopupEdit,
+	popupEditsEnded,
+} from "@/components/data-grid/editor";
 import {
 	type DraftAccess,
 	draftAccess,
@@ -495,9 +499,7 @@ function close(key: string, claim: Claim) {
 // Commits an open cell editor, then waits for the saves, Re-applies and renames already
 // begun, and for the draft's writes.
 async function settled(key: string) {
-	if (hasPopupEdit() && endPopupEdit())
-		// The editor commits as it unmounts, a task on.
-		await new Promise((resolve) => setTimeout(resolve));
+	if (hasPopupEdit() && endPopupEdit()) await popupEditsEnded();
 	await workSettled(key);
 	await draftsSettled();
 }

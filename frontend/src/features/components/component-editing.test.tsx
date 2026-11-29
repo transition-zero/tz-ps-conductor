@@ -30,7 +30,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { holdElsewhere } from "@/test/web-locks";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 const LOCK = "conductor.draft/gb/zonal";
@@ -432,6 +432,50 @@ test("Escape leaves the cell as it was", async () => {
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
 	expect(cell("Z1 gas", "p_nom")).toHaveFocus();
 	expect(await stored()).toBeUndefined();
+});
+
+test("a Take over from another tab stores the text an open cell editor holds before this tab lets go", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "1700");
+	const taker = anotherTab();
+	void taker.locks.request(
+		`conductor.draft-take/${KEY}`,
+		() => new Promise<void>(() => {}),
+	);
+	void taker.locks.request(
+		`conductor.draft/${KEY}`,
+		() => new Promise<void>(() => {}),
+	);
+	const heard: unknown[] = [];
+	const channel = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => channel.close());
+	channel.onmessage = (event) => heard.push(event.data);
+	await waitFor(async () =>
+		expect(
+			((await navigator.locks.query()).held ?? []).map(({ name }) => name),
+		).toContain(`conductor.draft-take/${KEY}`),
+	);
+
+	// Act
+	channel.postMessage({
+		kind: "release",
+		key: KEY,
+		id: "take",
+		from: taker.id,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "released", key: KEY, id: "take" }),
+	);
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 1700 }, { p_nom: 1600 })],
+	});
+	expect(screen.queryByText("Another tab is editing this draft.")).toBeNull();
 });
 
 test("editing a cell back to its saved value takes it out of the draft", async () => {
