@@ -146,7 +146,7 @@ const isString = (value: unknown) => typeof value === "string";
 
 function isMessage(data: unknown): data is Message {
 	if (typeof data !== "object" || data === null) return false;
-	const { kind, key, id, from, ids } = data as Record<string, unknown>;
+	const { kind, key, id, from, ids, to } = data as Record<string, unknown>;
 	if (!isString(key)) return false;
 	switch (kind) {
 		case "release":
@@ -162,6 +162,8 @@ function isMessage(data: unknown): data is Message {
 		case "saved":
 		case "taken":
 			return true;
+		case "renamed":
+			return isString(to);
 		default:
 			return false;
 	}

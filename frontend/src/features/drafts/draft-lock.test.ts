@@ -2747,3 +2747,19 @@ test("a rename's hold the lock manager rejects other than by a steal is refused,
 	// Assert
 	expect(reservation).toBe("refused");
 });
+
+test("a rename notice that names no new name is ignored", async () => {
+	// Arrange
+	const writer = writerElsewhere();
+	await claimed("reader");
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+
+	// Act
+	other.post({ kind: "renamed", key: "p/n" });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	writer.release();
+
+	// Assert
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+});
