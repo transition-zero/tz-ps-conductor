@@ -24,7 +24,7 @@ import {
 	getGetRunResponseMock,
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { HttpResponse } from "msw";
 import {
 	afterEach,
 	beforeEach,
@@ -1776,9 +1776,9 @@ test("a stale draft shows Drafted on its base's number and no rail", async () =>
 test("a stale draft's base number comes from the list when its detail read fails", async () => {
 	// Arrange
 	server.use(
-		http.get("*/projects/:project/networks/:name/versions/:versionId", () =>
-			problem(500, "/problems/storage-unavailable", "Unavailable"),
-		),
+		getGetNetworkVersionMockHandler(() => {
+			throw problem(500, "/problems/storage-unavailable", "Unavailable");
+		}),
 	);
 	seedDraft({ baseVersion: "v5" });
 
