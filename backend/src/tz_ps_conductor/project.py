@@ -1,12 +1,12 @@
 """``Project.create``/``get``/``list_projects`` use the shared warehouse
 and staging space. A caller with its own goes through
-``Project.build_factory(warehouse, staging_space)``."""
+``Project.build_factory(warehouse, staging_space, evaluation_lock)``."""
 
 from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import suppress
+from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -39,6 +39,7 @@ from tz_ps_models import (
     DerivedValueResults,
     ExpressionMode,
     FloatArray,
+    GroupedValues,
     MapDescription,
     NetworkDocument,
     NetworkExport,
@@ -60,6 +61,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    ValueQuery,
     VersionId,
     VersionInfo,
     parse_network_no_series,
@@ -74,6 +76,7 @@ from tz_ps_models.values import find_unmatched_timestep
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_network_exports,
+    get_evaluation_lock,
     get_export_executor,
     get_series_staging_space,
     get_warehouse,
@@ -87,6 +90,7 @@ from tz_ps_conductor.derived_value_results import (
 )
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
+    DerivedValuesNotSupportedError,
     NetworkNotSolvedError,
     ProjectMismatchError,
     SeriesNotFoundError,
@@ -113,6 +117,7 @@ from tz_ps_conductor.series_patch import (
 )
 from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
 from tz_ps_conductor.timestep_slices import build_kept_indices
+from tz_ps_conductor.value_queries import read_grouped_values
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
 
 
@@ -135,13 +140,16 @@ class Project:
 
     @classmethod
     def build_factory(
-        cls, warehouse: Warehouse, staging_space: SeriesStagingSpace
+        cls,
+        warehouse: Warehouse,
+        staging_space: SeriesStagingSpace,
+        evaluation_lock: AbstractContextManager[object],
     ) -> ProjectFactory:
-        return ProjectFactory(warehouse, staging_space)
+        return ProjectFactory(warehouse, staging_space, evaluation_lock)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:
-        return ProjectFactory(get_warehouse(), get_series_staging_space())
+        return ProjectFactory(get_warehouse(), get_series_staging_space(), get_evaluation_lock())
 
     @classmethod
     def create(cls, name: str, description: str = "") -> Project:
@@ -546,6 +554,26 @@ class Project:
         return DerivedValueResults(
             record, build_derived_value_results(held, record.framework_name, values)
         )
+
+    def read_grouped_values(
+        self, name: str, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> GroupedValues:
+        """``query.expression`` worked out on ``version_id``, by default the current version,
+        then grouped and reduced over time as ``query`` says. A formula of inputs alone
+        answers on any version. A formula of one measure is grouped in storage; any other is
+        counted before it is read and worked out one at a time.
+
+        Raises InvalidFormulaError for a formula the language refuses,
+        NetworkNotSolvedError for one reading a result the version does not hold,
+        InvalidValueQueryError for a query the network refuses, QueryTooLargeError,
+        RunValuesNotKeptError, DerivedValuesNotSupportedError, and what ``get_network``
+        raises."""
+        key = NetworkKey(project=self.name, name=name)
+        stored = self._warehouse.networks.get_document(key, version_id=version_id)
+        values = self._build_version_values(stored)
+        if values is None:
+            raise DerivedValuesNotSupportedError(stored.record.framework_name)
+        return read_grouped_values(stored, values, query, self._projects.evaluation_lock)
 
     def read_reference_preview(
         self,
@@ -1671,6 +1699,7 @@ class ProjectFactory:
 
     warehouse: Warehouse
     staging_space: SeriesStagingSpace
+    evaluation_lock: AbstractContextManager[object]
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)

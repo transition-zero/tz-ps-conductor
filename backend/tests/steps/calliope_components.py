@@ -28,6 +28,7 @@ from tests.steps.api_lifecycle import LifecycleContext
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import (
     FRAMEWORK_ENTRY_POINT_GROUP,
+    get_evaluation_lock,
     get_series_staging_space,
     get_warehouse,
 )
@@ -441,7 +442,9 @@ def _(lifecycle_context: LifecycleContext, status: int) -> None:
 
 @then("validate() on the stored network reports no problem")
 def _() -> None:
-    project = Project.build_factory(get_warehouse(), get_series_staging_space()).get(PROJECT)
+    project = Project.build_factory(
+        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+    ).get(PROJECT)
     project.get_network("baseline").validate()
 
 
@@ -585,5 +588,7 @@ def _(lifecycle_context: LifecycleContext, first: str, second: str, third: str) 
 
 @then("validate() reports no problem")
 def _() -> None:
-    project = Project.build_factory(get_warehouse(), get_series_staging_space()).get(PROJECT)
+    project = Project.build_factory(
+        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+    ).get(PROJECT)
     project.get_network("baseline").validate()

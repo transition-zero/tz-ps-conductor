@@ -96,6 +96,7 @@ import type {
   GetNetworkSeriesItemParams,
   GetNetworkSeriesParams,
   GetNetworkSnapshotWeightingsParams,
+  GroupedValues,
   ListAllNetworksParams,
   ListNetworkVersionsParams,
   Network,
@@ -117,6 +118,7 @@ import type {
   NetworkVersion,
   NetworkVersionComparison,
   NetworkVersionPage,
+  QueryNetworkValuesParams,
   SeriesCsvSelection,
   SeriesPatch,
   SeriesValues,
@@ -124,6 +126,7 @@ import type {
   TimestepsSlice,
   TimestepsSliceWrite,
   UpdateNetworkSeriesParams,
+  ValueQuery,
   VersionRestore,
   WriteNetworkSeriesItemParams
 } from '../model';
@@ -135,7 +138,7 @@ import type { ErrorType } from '../../client.ts';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
-const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
   const seen = new Set<string>();
   const layers: [string, string | readonly string[]][][] = [];
   for (const source of sources.reverse()) {
@@ -144,10 +147,10 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
       ? source.entries()
       : Symbol.iterator in source
         ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
-        : Object.entries<string | readonly string[] | undefined>(source);
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
     const layer: [string, string | readonly string[]][] = [];
     for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
     }
     for (const [name] of layer) seen.add(name.toLowerCase());
     layers.push(layer);
@@ -1919,6 +1922,107 @@ export const usePreviewNetworkExpression = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getPreviewNetworkExpressionMutationOptions(options), queryClient);
+    }
+    export const getQueryNetworkValuesUrl = (project: string,
+    name: string,
+    params?: QueryNetworkValuesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/values:query?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/values:query`
+}
+
+/**
+ * Works `expression` out on the version, combines the components of each
+ * group inside each time step by `aggregate`, then reduces the time steps of
+ * each bucket, or of the whole window, by `over_time`. Answers only the
+ * numbers that grouping leaves. Writes nothing.
+ *
+ * A formula of inputs alone answers on any version. A formula over too many
+ * components and time steps is refused before anything is read, and so is an
+ * answer of more than 200,000 numbers.
+ * @summary Work a formula out, grouped and reduced over time.
+ */
+export const queryNetworkValues = async (project: string,
+    name: string,
+    valueQuery: ValueQuery,
+    params?: QueryNetworkValuesParams, options?: Parameters<typeof customFetch>[1]): Promise<GroupedValues> => {
+
+  return customFetch<GroupedValues>(getQueryNetworkValuesUrl(project,name,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(valueQuery)
+  }
+);}
+
+
+
+
+
+export const getQueryNetworkValuesMutationKey = () => ['queryNetworkValues'] as const;
+
+export const getQueryNetworkValuesMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queryNetworkValues>>, TError,QueryNetworkValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof queryNetworkValues>>, TError,QueryNetworkValuesMutationVariables, TContext> => {
+
+const mutationKey = getQueryNetworkValuesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof queryNetworkValues>>, QueryNetworkValuesMutationVariables> = (props) => {
+          const {project,name,data,params} = props ?? {};
+
+          return  queryNetworkValues(project,name,data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type QueryNetworkValuesMutationResult = NonNullable<Awaited<ReturnType<typeof queryNetworkValues>>>
+    export type QueryNetworkValuesMutationBody = ValueQuery
+    export type QueryNetworkValuesMutationError = ErrorType<Error>
+    export type QueryNetworkValuesMutationVariables = {project: string;name: string;data: ValueQuery;params?: QueryNetworkValuesParams}
+
+    /**
+ * Works `expression` out on the version, combines the components of each
+ * group inside each time step by `aggregate`, then reduces the time steps of
+ * each bucket, or of the whole window, by `over_time`. Answers only the
+ * numbers that grouping leaves. Writes nothing.
+ *
+ * A formula of inputs alone answers on any version. A formula over too many
+ * components and time steps is refused before anything is read, and so is an
+ * answer of more than 200,000 numbers.
+ * @summary Work a formula out, grouped and reduced over time.
+ */
+export const useQueryNetworkValues = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queryNetworkValues>>, TError,QueryNetworkValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof queryNetworkValues>>,
+        TError,
+        QueryNetworkValuesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getQueryNetworkValuesMutationOptions(options), queryClient);
     }
     export const getSliceNetworkTimestepsUrl = (project: string,
     name: string,) => {

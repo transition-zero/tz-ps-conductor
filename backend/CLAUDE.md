@@ -274,9 +274,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A
   caller with its own instance goes through a factory holding it,
-  `Project.build_factory(warehouse, staging_space)`, which a `Network` read through it
-  keeps. Everything deeper takes what it needs as constructor arguments, so a test never
-  has to mutate process state.
+  `Project.build_factory(warehouse, staging_space, evaluation_lock)`, which a `Network`
+  read through it keeps. Everything deeper takes what it needs as constructor arguments,
+  so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** `Runner` requires each
   collaborator the root derives from config, and defaults only `solvers`, because an empty
   registry is a working one.
@@ -335,6 +335,10 @@ routes and the contract disagree. Each route's `description` in `tz_ps_http/rout
 and the docstrings of the `Project` and `Network` methods it calls say the rest. This
 section keeps only what none of them states.
 
+- **A route, a request field and a response field are named for the data, not for what
+  draws it.** The server draws nothing. Name the keys, the values and the limits, and let
+  the client decide which key is a colour and which is a panel. Known deviation:
+  `GET …/map`, because the contract publishes the name.
 - **A project name is checked by `validate_project_name` (tz_ps_models `project.py`)
   alone.** `ProjectModel`, the warehouse's `validate_renameable` and
   `tz_ps_http.schemas.ProjectName` call it; do not copy it.
@@ -362,6 +366,13 @@ section keeps only what none of them states.
   at once swap their warnings and can leave every later warning silenced. Never read the
   version back after the write either: a failed read answers an error for a version that
   was written.
+- **A stored workflow's write routes are the one exception to that read-back rule,** and
+  they take it because the body holds the module's text and its JSON form, which no write
+  result carries: `restore_version` answers the version facts alone, and a form that does
+  not read back is an answer (`unreadable_reason`), not a failure. Nothing the read does
+  can fail for a version the write just stored, because it reads the code object the write
+  put there and the form conversion refuses nothing. A new route does not join this
+  exception without the same two facts.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
   and `offset` beside `items`.** `list_components` takes `ComponentPageLimit`
   instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the

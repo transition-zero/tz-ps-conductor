@@ -250,6 +250,34 @@ def test_a_copy_answers_201_and_records_what_it_was_copied_from(client: TestClie
     assert "def raise_gas_fast(" in body["code"]
 
 
+def test_a_copy_onto_a_name_the_fluent_api_refuses_answers_422_at_the_name(
+    client: TestClient,
+) -> None:
+    """`ProjectWorkflows.copy` refuses the name with the workflow package's own error, and
+    the problem mapping holds no entry for it, so the request answered 500 for a name the
+    client sent."""
+    _create(client)
+
+    answered = post(client, f"{_WORKFLOW}:copy", {"name": "class"})
+
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow")
+    assert [held["location"] for held in body.get("errors", [])] == ["body.name"]
+
+
+def test_a_copy_named_for_the_editors_own_route_answers_422_and_writes_nothing(
+    client: TestClient,
+) -> None:
+    _create(client)
+
+    answered = post(client, f"{_WORKFLOW}:copy", {"name": "new"})
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["detail"].endswith("choose another name")
+    assert get(client, f"{_WORKFLOWS}/new").status_code == 404
+
+
 def test_a_delete_of_a_project_with_workflows_answers_409_project_has_workflows(
     client: TestClient,
 ) -> None:

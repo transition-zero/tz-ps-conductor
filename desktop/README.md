@@ -123,7 +123,7 @@ You need Node and pnpm as the [root README](../README.md#prerequisites) says, pl
 From the repository root, `make install` also installs `desktop/`.
 
 ```bash
-make bundle                 # builds the frontend into the backend
+make bundle  # builds the frontend into the backend
 make -C desktop install
 make -C desktop start       # build, then run the app against the backend on the PATH
 make -C desktop check       # lint, typecheck, node tests, build

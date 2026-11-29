@@ -17,9 +17,16 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import yaml
-from tz_ps_models import ComponentModel, NetworkFileWarning, NetworkModel
+from pydantic import ValidationError
+from tz_ps_models import (
+    ComponentModel,
+    InvalidNetworkFileError,
+    NetworkFileWarning,
+    NetworkModel,
+)
 from tz_ps_models.float_array import is_same_value
 from tz_ps_models.network import normalise_timesteps
+from tz_ps_models.validation_summary import build_validation_summary
 from tz_ps_models.values import MetadataValue, normalise_series
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
@@ -90,7 +97,7 @@ def import_read_model(
     )
     model.set_components(
         [
-            build_component(_build_body(key, held[key], references))
+            _build_refused_component_or_raise(build_component, key, held[key], references)
             for key, references in _list_components(read, transmission)
         ]
     )
@@ -252,12 +259,27 @@ def _lift(
         elif _is_tech_level_only(placed, transmission):
             # The reader refuses such a file (list_tech_level_conflicts); this guards a
             # ReadModel built by hand.
-            raise ValueError(_describe_conflict(placed))
+            raise InvalidNetworkFileError(detail=_describe_conflict(placed))
         else:
             for node in nodes:
                 if node in by_node:
                     target = held[(TECH_NODE, f"{placed.tech}@{node}")]
                     target.put(placed.attribute, by_node[node], is_unmapped=placed.is_unmapped)
+
+
+def _build_refused_component_or_raise(
+    build_component: Callable[[dict[str, Any]], ComponentModel],
+    key: _Key,
+    held: _Held,
+    references: Mapping[str, str],
+) -> ComponentModel:
+    """A component class refuses a bracketed attribute name inside a pydantic validator,
+    and pydantic answers a ``ValueError`` raised there as a ``ValidationError``, so the
+    translate step types it here instead."""
+    try:
+        return build_component(_build_body(key, held, references))
+    except ValidationError as refused:
+        raise InvalidNetworkFileError(detail=build_validation_summary(refused)) from refused
 
 
 def _warn_on_undeclared_inputs(read: ReadModel, held: Mapping[_Key, _Held]) -> None:

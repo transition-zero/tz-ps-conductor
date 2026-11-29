@@ -13,16 +13,22 @@ workflow at a time, which that cannot keep, so a write with no header answers 42
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from enum import Enum
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Response, status
 from tz_ps_models import VersionId, WorkflowVersionInfo
 from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
-from tz_ps_workflow.errors import WorkflowError
+from tz_ps_workflow.errors import MalformedNameError, ReservedNameError, WorkflowError
 
 from tz_ps_http import schemas
-from tz_ps_http.errors import PreconditionRequiredError, UnconvertibleGraphError
+from tz_ps_http.errors import (
+    InvalidWorkflowError,
+    PreconditionRequiredError,
+    UnconvertibleGraphError,
+)
 from tz_ps_http.segments import parse_if_match, parse_project_segment
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
@@ -60,9 +66,10 @@ def create_workflow(
     project: _ProjectSegment, body: schemas.StoredWorkflowCreate, response: Response
 ) -> schemas.StoredWorkflow:
     workflows = _get_workflows(project)
-    stored = workflows.add(
-        build_workflow(body.workflow), title=body.title, description=body.description
-    )
+    with _named_workflow_refusals("name"):
+        stored = workflows.add(
+            build_workflow(body.workflow), title=body.title, description=body.description
+        )
     return _build_answer(workflows, stored, response)
 
 
@@ -93,10 +100,11 @@ def save_workflow(
     # The build goes before the move, so a document the fluent API refuses answers 422 and
     # moves nothing.
     workflow = build_workflow(body.workflow)
-    _rename_if_the_name_changed(workflows, name, body.workflow, expected)
-    stored = workflows.save(
-        workflow, title=body.title, description=body.description, expected_version_id=expected
-    )
+    with _named_workflow_refusals("name"):
+        _rename_if_the_name_changed(workflows, name, body.workflow, expected)
+        stored = workflows.save(
+            workflow, title=body.title, description=body.description, expected_version_id=expected
+        )
     return _build_answer(workflows, stored, response)
 
 
@@ -184,13 +192,34 @@ def copy_workflow(
     response: Response,
 ) -> schemas.StoredWorkflow:
     workflows = _get_workflows(project)
-    stored = workflows.copy(
-        name,
-        to_name=body.name,
-        version_id=_build_version_id(body.version_id),
-        title=body.title,
-    )
+    stored = _copy_under_a_named_destination(workflows, name, body)
     return _build_answer(workflows, stored, response)
+
+
+@contextmanager
+def _named_workflow_refusals(location: str) -> Iterator[None]:
+    """A name a stored workflow cannot take, such as the editor's own route name, is
+    refused by ``ProjectWorkflows`` with the workflow package's own error. The problem
+    mapping holds no entry for it, so the request would answer 500 for a name the client
+    sent. ``location`` is the field that carried the name."""
+    try:
+        yield
+    except (MalformedNameError, ReservedNameError) as refusal:
+        raise InvalidWorkflowError(location, str(refusal)) from refusal
+
+
+def _copy_under_a_named_destination(
+    workflows: ProjectWorkflows, name: str, body: schemas.StoredWorkflowCopy
+) -> StoredWorkflow:
+    """The destination name is a field of the body, so a name the fluent API refuses
+    answers 422 at that field."""
+    with _named_workflow_refusals("body.name"):
+        return workflows.copy(
+            name,
+            to_name=body.name,
+            version_id=_build_version_id(body.version_id),
+            title=body.title,
+        )
 
 
 def _build_answer(
@@ -199,13 +228,12 @@ def _build_answer(
     """A write answers through the same path a read takes, so a client that saves and a
     client that reads see one shape.
 
-    This is the documented exception to "never read the version back after the write"
-    (`backend/CLAUDE.md`), which exists so a failed read cannot answer an error for a
-    version that was written. Nothing this read does can fail for a version the write just
-    stored: the code object is the one the write put there, or for a restore one that
-    predates it, and the form conversion answers `unreadable_reason` rather than raising.
-    Building the body from the write result instead would make the write API return the
-    code text as well as its hash, and a restore has no such text to return.
+    This is the exception to "never read the version back after the write" that
+    `backend/CLAUDE.md` names, and it holds for the same two reasons: no write result
+    carries the module's text, which the body needs, and nothing this read does can fail
+    for a version the write just stored. The code object is the one the write put there, or
+    for a restore one that predates it, and the form conversion answers
+    `unreadable_reason` rather than raising.
     """
     return _read(workflows, stored.key.name, stored.version.version_id, response)
 

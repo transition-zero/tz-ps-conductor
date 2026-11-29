@@ -17,7 +17,9 @@ file-backed adapter keeps them in the workflow's own directory, so a copy of a p
 directory carries the workflows in it, and PostgreSQL keeps them in the object store.
 ``code_hash`` stays the version's code identity on every backend.
 
-Names: an adapter accepts every name, stores it verbatim and answers it unchanged.
+Names: an adapter accepts every name a stored document holds, stores it verbatim and
+answers it unchanged. A name holding the NUL character is not one: the document model
+refuses it, and the route that takes a name checks it first.
 """
 
 from __future__ import annotations

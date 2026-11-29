@@ -35,6 +35,14 @@ _UNDERSCORED: Final = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 def validate_workflow_name(name: str) -> str:
     _validate_pattern("workflow name", name, _HYPHENATED, "raise-gas")
     _validate_not_keyword("workflow name", name, build_python_name(name))
+    return name
+
+
+def validate_stored_workflow_name(name: str) -> str:
+    """A name a workflow is stored under. The editor's route names are refused here and
+    not in ``validate_workflow_name``, which every parse of stored code runs: code written
+    under one of those names still reads back and still runs."""
+    validate_workflow_name(name)
     if name in _EDITOR_ROUTE_NAMES:
         raise ReservedNameError(
             f"the workflow name {name!r} is kept for the editor's own route; choose another name"

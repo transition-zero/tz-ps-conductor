@@ -155,7 +155,8 @@ jobs:
             frontend/pnpm-lock.yaml
             desktop/pnpm-lock.yaml
 
-      # The root `make bundle`, spelt out: GNU make is not on the Windows runner's PATH.
+      # The root `make bundle`, spelt out: GNU make is not on the
+      # Windows runner's PATH.
       - name: Build the frontend into the backend
         working-directory: frontend
         run: |

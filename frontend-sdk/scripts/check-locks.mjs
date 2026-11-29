@@ -56,7 +56,7 @@ for (const [name, version] of Object.entries(dependencies)) {
 	}
 }
 if (stale) process.exit(1);
-for (const app of ["frontend", "frontend-next"]) {
+for (const app of ["frontend"]) {
 	const path = `../${app}/pnpm-lock.yaml`;
 	const lines = readFileSync(path, "utf8").split("\n");
 	const start = lines.indexOf(`  ${entry}`);

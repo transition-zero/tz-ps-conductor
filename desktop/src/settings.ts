@@ -17,6 +17,7 @@ import {
 	expandHome,
 	isMapping,
 	readConfigSource,
+	withAppDefaults,
 } from "./config-document.ts";
 import type { PathCache } from "./path-cache.ts";
 import type { BackendCommand, BackendLaunch } from "./supervisor.ts";
@@ -109,7 +110,7 @@ export function readSettings(
 			};
 		}
 		const configured: ConfigDocument = {
-			...document,
+			...withAppDefaults(document),
 			http_server: { ...asMapping(document.http_server), port },
 		};
 		const storage = storageOf(document);

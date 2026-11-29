@@ -112,5 +112,4 @@ class WorkflowSave(BaseModel):
 
     @property
     def code_hash(self) -> str:
-        """Worked out, never given, so no save can carry a hash that is not its text's."""
         return hash_workflow_code(self.code)

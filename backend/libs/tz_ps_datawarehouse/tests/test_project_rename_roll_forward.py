@@ -22,7 +22,11 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_ware
     JsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
-from tz_ps_datawarehouse.errors import WorkflowNotFoundError
+from tz_ps_datawarehouse.errors import (
+    CorruptRecordError,
+    ProjectNotFoundError,
+    WorkflowNotFoundError,
+)
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -321,3 +325,91 @@ def test_a_restore_that_overtakes_the_roll_forward_appends_to_no_source_document
     _open(tmp_path)
     new_key = WorkflowKey(NEW.project, "raise-gas")
     assert [version.title for version in workflows.list_versions(new_key)] == ["First", "Second"]
+
+
+def test_an_add_that_overtakes_the_roll_forward_writes_no_source_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An add under the old project name would write a record the roll-forward deletes with
+    the source, so an acknowledged add would be lost. The check under the project lock
+    refuses it instead, with the error the old name gets once the move is finished."""
+    # Arrange
+    old_key = WorkflowKey(OLD.project, "raise-gas")
+    projects, _ = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    workflows = _open_workflows(tmp_path)
+    workflows.add(_save(old_key, "# first\n", "First"))
+    with monkeypatch.context() as patch:
+        patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+    overtaken = JsonWorkflowWarehouse(
+        tmp_path, partial(has_json_project, tmp_path), lambda project: None
+    )
+
+    # Act
+    with pytest.raises(ProjectNotFoundError):
+        overtaken.add(_save(WorkflowKey(OLD.project, "raise-coal"), "# coal\n", "Coal"))
+
+    # Assert
+    _open(tmp_path)
+    assert [record.key.name for record in workflows.list(OLD.project)] == []
+    assert [record.key.name for record in workflows.list(NEW.project)] == ["raise-gas"]
+
+
+def test_a_rename_that_overtakes_the_roll_forward_moves_no_source_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workflow rename under the old project name moves the source record, which the
+    roll-forward then deletes under its new name."""
+    # Arrange
+    old_key = WorkflowKey(OLD.project, "raise-gas")
+    projects, _ = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    workflows = _open_workflows(tmp_path)
+    first = workflows.add(_save(old_key, "# first\n", "First"))
+    with monkeypatch.context() as patch:
+        patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+    overtaken = JsonWorkflowWarehouse(
+        tmp_path, partial(has_json_project, tmp_path), lambda project: None
+    )
+
+    # Act
+    with pytest.raises(WorkflowNotFoundError):
+        overtaken.rename(old_key, "lower-gas", expected_version_id=first.version.version_id)
+
+    # Assert
+    _open(tmp_path)
+    assert [record.key.name for record in workflows.list(NEW.project)] == ["raise-gas"]
+
+
+def test_a_project_rename_is_refused_whole_when_a_workflow_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    """The rename reads every workflow and every module it must copy before it writes its
+    intent. Without that read the intent stays, with the networks moved and the project
+    record not, and every later build of a warehouse on this root raises where it tries to
+    finish it, so no call can clear it."""
+    # Arrange
+    old_key = WorkflowKey(OLD.project, "raise-gas")
+    projects, networks = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    networks.add(_network(OLD), "create network")
+    workflows = _open_workflows(tmp_path)
+    record = workflows.add(_save(old_key, "# first\n", "First"))
+    _paths.build_workflow_version_code_path(
+        tmp_path, OLD.project, old_key.name, record.version.code_hash
+    ).write_text("# written over\n", encoding="utf-8")
+
+    # Act
+    with pytest.raises(CorruptRecordError):
+        projects.rename(OLD.project, NEW.project)
+
+    # Assert
+    assert _json_rename.list_intents(tmp_path) == []
+    assert (projects.exists(OLD.project), projects.exists(NEW.project)) == (True, False)
+    assert [key.name for key in networks.list(OLD.project)] == [OLD.name]
+    # A build of the warehouse still works, because there is no intent to finish.
+    _open(tmp_path)

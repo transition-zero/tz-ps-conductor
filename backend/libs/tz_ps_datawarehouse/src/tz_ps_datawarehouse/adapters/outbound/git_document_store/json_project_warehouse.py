@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from functools import partial
@@ -14,7 +14,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecord
+from tz_ps_models import (
+    NetworkRecord,
+    ProjectAlias,
+    ProjectModel,
+    ProjectRecord,
+    WorkflowRecord,
+)
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally, StoredProject
@@ -37,7 +43,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectHasNetworksError,
     ProjectHasWorkflowsError,
     ProjectNotFoundError,
-    WorkflowNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
     ProjectWarehouse,
@@ -64,9 +69,13 @@ class JsonProjectWarehouse(ProjectWarehouse):
         networks: JsonNetworkWarehouse,
         workflows: JsonWorkflowWarehouse | None = None,
     ) -> None:
-        """``workflows`` defaults to one over the same root. A workflow adapter holds no
-        state of its own — its locks are per record path — so a caller that has one passes
-        it only to save building a second."""
+        """``workflows`` defaults to one over the same root, whose roll-forward of a
+        stopped project rename does nothing and whose project check reads the JSON record.
+
+        That default is wrong for a git root, where a move of a document must move its ref
+        with it, so every shipped composition passes the adapter it built. A test that
+        writes no workflow can take the default.
+        """
         self._root = root
         self._networks = networks
         self._workflows = workflows or _build_workflows(root)
@@ -113,24 +122,30 @@ class JsonProjectWarehouse(ProjectWarehouse):
         lock, since a read takes its network's lock, so no run reads the old name after it."""
         with _json_rename.hold_every_network_and_the_aliases(self._root, old) as paths:
             payloads = _json_rename.read_network_payloads(paths)
+            held = self._workflows.read_every_record_to_move(old)
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
             _json_rename.write_intent(self._root, intent)
-            return self._move_every_record(intent, paths, payloads)
+            return self._move_every_record(intent, paths, payloads, held)
 
     def _finish_rename(self, intent: RenameIntent) -> StoredProject:
         """Call under ``hold_both_projects``."""
         with _json_rename.hold_every_network_and_the_aliases(self._root, intent.old) as paths:
             payloads = _json_rename.read_network_payloads(paths)
-            return self._move_every_record(intent, paths, payloads)
+            held = self._workflows.read_every_record_to_move(intent.old)
+            return self._move_every_record(intent, paths, payloads, held)
 
     def _move_every_record(
-        self, intent: RenameIntent, paths: list[Path], payloads: list[dict[str, Any]]
+        self,
+        intent: RenameIntent,
+        paths: list[Path],
+        payloads: list[dict[str, Any]],
+        workflows: Sequence[WorkflowRecord],
     ) -> StoredProject:
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(self._root, path, payload, intent.new)
-        for record in self._workflows.list(intent.old):
+        for record in workflows:
             self._workflows.update_project(record.key, intent.new)
         stored = self._move_project_record(intent)
         _json_rename.add_alias(self._root, intent)
@@ -292,8 +307,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 with suppress(NetworkNotFoundError):
                     self._networks.delete(key)
             for record in held:
-                with suppress(WorkflowNotFoundError):
-                    self._workflows.delete(record.key)
+                self._workflows.delete_in_a_cascade(record.key)
             path.unlink()
         return True
 
