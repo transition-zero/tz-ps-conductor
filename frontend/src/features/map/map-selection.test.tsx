@@ -3619,6 +3619,33 @@ describe("editing", () => {
 		expect(router.state.location.search).toEqual({ selected: "buses/North" });
 	});
 
+	test("a selection held by Discard your input? goes ahead when another tab takes the network over", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+		click("buses", named("buses", "North"));
+		await discardPrompt();
+
+		// Act
+		await act(async () => {
+			void anotherTab()
+				.locks.request(
+					"conductor.draft/gb/zonal",
+					{ steal: true },
+					() => new Promise<void>(() => {}),
+				)
+				.catch(() => undefined);
+		});
+
+		// Assert
+		expect(await inspector("North")).toBeVisible();
+		expect(router.state.location.search).toEqual({ selected: "buses/North" });
+		expect(
+			screen.queryByRole("dialog", { name: "Discard your input?" }),
+		).toBeNull();
+	});
+
 	test("Back with input asks first", async () => {
 		// Arrange
 		const { router } = await openMap(`${NETWORK}/map`, true);

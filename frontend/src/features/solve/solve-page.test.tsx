@@ -24,10 +24,12 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
 import { DRAFT_STORE, draftAccess, draftKey } from "@/features/drafts/store";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { frameworkMethodsQueryOptions } from "@/features/runs/utils";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { takeOverElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	renderWithRouter,
@@ -348,6 +350,27 @@ test("a solve whose runs read lands after the tab left the network is not sent",
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
+	expect(sent).toEqual([]);
+});
+
+test("a solve confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await panel.findByRole("alert")).toHaveTextContent(
+		"Another tab is taking over editing.",
+	);
 	expect(sent).toEqual([]);
 });
 

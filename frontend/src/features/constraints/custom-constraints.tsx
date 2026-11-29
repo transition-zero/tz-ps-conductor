@@ -790,6 +790,10 @@ export function CustomConstraints({
 		[t],
 	);
 	const editable = base !== undefined;
+	// Before the grid takes columns without editors, which an open editor would outlive.
+	useLayoutEffect(() => {
+		if (!editable) grid.current?.cancelEdit();
+	}, [editable]);
 	// The last save's marks on the cells a stored write changed, a field each, as the
 	// component grid clears its own; `undefined` clears every field of the row.
 	const settled = useCallback(

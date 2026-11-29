@@ -23,7 +23,11 @@ import {
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { holdHandover, writesNetwork } from "@/features/drafts/draft-lock";
+import {
+	holdHandover,
+	writeRefusal,
+	writesNetwork,
+} from "@/features/drafts/draft-lock";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
@@ -607,7 +611,15 @@ function OptionsForm({
 						: undefined,
 				false,
 			);
-			if (run === undefined) return;
+			if (run === undefined) {
+				const why = writeRefusal(project, name);
+				setAlert(
+					nothingSaved
+						? why
+						: t`The version was saved, but the solve was not started. ${why}`,
+				);
+				return;
+			}
 			post.key = crypto.randomUUID();
 			post.unconfirmed = false;
 			await started(run);

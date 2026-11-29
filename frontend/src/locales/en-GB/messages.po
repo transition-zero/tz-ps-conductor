@@ -2232,13 +2232,7 @@ msgstr "Another tab has a network named {to} open, so this one was not renamed."
 
 #: src/features/drafts/draft-lock.ts
 #: src/features/drafts/store.ts
-#: src/features/networks/edit-time-axis-dialog.tsx
-#: src/features/networks/edit-weightings-dialog.tsx
-#: src/features/networks/network-menu.tsx
-#: src/features/networks/overview-header.tsx
-#: src/features/series/import-sheet-dialog.tsx
 #: src/features/series/series-panel.tsx
-#: src/features/shell/network-menu.tsx
 msgid "Another tab is editing this draft."
 msgstr "Another tab is editing this draft."
 
@@ -8010,6 +8004,10 @@ msgstr "The version saved, but this browser kept the old draft. Discard it if it
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but {name} now has a newer version, so nothing was solved."
 msgstr "The version was saved, but {name} now has a newer version, so nothing was solved."
+
+#: src/features/runs/solve-form.tsx
+msgid "The version was saved, but the solve was not started. {why}"
+msgstr "The version was saved, but the solve was not started. {why}"
 
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but whether the solve started could not be confirmed."

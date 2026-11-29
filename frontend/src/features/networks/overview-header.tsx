@@ -20,10 +20,10 @@ import {
 } from "react";
 import {
 	announceSaved,
-	handoverRefusal,
 	holdHandover,
 	reserveDraft,
 	unreserved,
+	writeRefusal,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { holdUnload } from "@/features/drafts/store";
@@ -114,10 +114,7 @@ export function OverviewHeader({
 			},
 			false,
 		);
-		if (done === undefined)
-			refuseHere(
-				handoverRefusal(project, name) ?? t`Another tab is editing this draft.`,
-			);
+		if (done === undefined) refuseHere(writeRefusal(project, name));
 	};
 
 	const renameNow = async (to: string) => {
@@ -201,8 +198,7 @@ export function OverviewHeader({
 			false,
 		);
 		if (updated === undefined) {
-			const why =
-				handoverRefusal(project, name) ?? t`Another tab is editing this draft.`;
+			const why = writeRefusal(project, name);
 			setDescribeRefusal(why);
 			throw new Error(why);
 		}

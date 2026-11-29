@@ -629,6 +629,37 @@ test("an edit panel open when another tab takes the network over stays a view on
 	expect(screen.getByRole("region", { name: "gas_cap" })).toBeVisible();
 });
 
+test("an open cell editor closes when another tab takes the network over, and writes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.dblClick(cell("gas_cap", "description"));
+	const input = await screen.findByRole("textbox", {
+		name: "Description of gas_cap",
+	});
+	await user.type(input, " more");
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "Description of gas_cap" }),
+		).toBeNull(),
+	);
+	expect(await screen.findByText("Editing in another tab")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
 const RAISE_Z1 = {
 	op: "update",
 	type: "generators",

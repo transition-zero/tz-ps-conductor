@@ -13,6 +13,7 @@ import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { handoverRefusal } from "@/features/drafts/draft-lock";
 import { takeOverElsewhere } from "@/test/other-tabs";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -458,6 +459,38 @@ test("a restore tells the network's other tabs a version was saved", async () =>
 	await waitFor(() =>
 		expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" }),
 	);
+});
+
+test("a Restore opened on v1 closes when Back moves to v2, and restores nothing", async () => {
+	// Arrange
+	const sent = restoreSucceeds();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/id2`,
+	});
+	await screen.findByText(/^V2/);
+	await act(() => router.navigate({ href: `${NETWORK}/versions/id1` }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	);
+	await screen.findByRole("dialog", { name: "Restore v1?" });
+
+	// Act
+	await act(async () => router.history.back());
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/versions/id2`),
+	);
+	const open = screen.queryByRole("dialog", { name: /^Restore v/ });
+	if (open !== null) {
+		const restore = within(open).getByRole("button", { name: "Restore" });
+		await waitFor(() => expect(restore).toBeEnabled());
+		await userEvent.click(restore);
+	}
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Restore v/ })).toBeNull(),
+	);
+	expect(sent).toEqual([]);
 });
 
 test("the dialog closes as soon as the restore lands, before the network is read again", async () => {

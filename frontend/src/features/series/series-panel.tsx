@@ -578,6 +578,11 @@ function SeriesPanelBody({
 }) {
 	const { t } = useLingui();
 	const grid = useRef<DataGridHandle>(null);
+	const editable = writes !== undefined;
+	// Before the grid takes columns without editors, which an open editor would outlive.
+	useLayoutEffect(() => {
+		if (!editable) grid.current?.cancelEdit();
+	}, [editable]);
 	const [goTo, setGoTo] = useState<{ rowId: string; colId: string }>();
 	const viewport = useRef<HTMLDivElement>(null);
 	const above = useRef<HTMLDivElement>(null);

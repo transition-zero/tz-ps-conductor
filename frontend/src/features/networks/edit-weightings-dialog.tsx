@@ -19,8 +19,8 @@ import {
 import { useState } from "react";
 import {
 	announceSaved,
-	handoverRefusal,
 	holdHandover,
+	writeRefusal,
 } from "@/features/drafts/draft-lock";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
@@ -244,9 +244,7 @@ function WeightingsForm({
 			if (landed === undefined) {
 				onRefused({
 					stale: false,
-					detail:
-						handoverRefusal(project, name) ??
-						t`Another tab is editing this draft.`,
+					detail: writeRefusal(project, name),
 				});
 				return;
 			}

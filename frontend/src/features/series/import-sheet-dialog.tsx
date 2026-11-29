@@ -26,8 +26,8 @@ import {
 } from "@/features/components/utils";
 import {
 	announceSaved,
-	handoverRefusal,
 	holdHandover,
+	writeRefusal,
 	writesNetwork,
 } from "@/features/drafts/draft-lock";
 import { seriesPart } from "@/features/drafts/record";
@@ -630,9 +630,7 @@ function ImportSheet({
 			if (written === undefined) {
 				setRefusal({
 					stale: false,
-					detail:
-						handoverRefusal(project, network) ??
-						t`Another tab is editing this draft.`,
+					detail: writeRefusal(project, network),
 				});
 				return;
 			}

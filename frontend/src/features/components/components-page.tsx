@@ -1026,12 +1026,21 @@ export function ComponentsPageCard({
 		withResolver: true,
 		enableBeforeUnload: false,
 	});
-	// A page that may no longer write has dropped the panel whose input this guarded.
-	useEffect(() => {
-		if (writes) return;
+	// A page that may no longer write has dropped the panel whose input this guarded,
+	// so what waited on it goes ahead; a blocked navigation wins, as with Discard.
+	const settleAsked = useEffectEvent(() => {
 		onPanelUnsaved(false);
-		if (blocker.status === "blocked") blocker.proceed();
-	}, [writes, blocker, onPanelUnsaved]);
+		if (blocker.status === "blocked") {
+			setAsking(undefined);
+			blocker.proceed();
+		} else if (asking !== undefined) {
+			setAsking(undefined);
+			showPanel(asking.next);
+		}
+	});
+	useEffect(() => {
+		if (!writes) settleAsked();
+	}, [writes]);
 	// Off the address as typed, with no step in history, so Back does not reopen it.
 	const takeOff = (keys: readonly string[]) => {
 		const { pathname, search } = router.history.location;
@@ -1290,15 +1299,10 @@ export function ComponentsPageCard({
 	const backToEdit = panel?.series !== undefined && panel.back !== undefined;
 	if (
 		!writes &&
-		(editsInPanel ||
-			backToEdit ||
-			asking !== undefined ||
-			importing ||
-			dropped !== undefined)
+		(editsInPanel || backToEdit || importing || dropped !== undefined)
 	) {
 		if (editsInPanel) setPanel(undefined);
 		else if (backToEdit) setPanel({ ...panel, back: undefined });
-		setAsking(undefined);
 		setImporting(false);
 		setDropped(undefined);
 	}

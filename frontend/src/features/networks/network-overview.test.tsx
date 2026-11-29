@@ -37,6 +37,7 @@ import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { handoverRefusal } from "@/features/drafts/draft-lock";
 import {
 	DRAFT_STORE,
+	draftAccess,
 	draftKey,
 	draftLife,
 	draftsSettled,
@@ -2006,6 +2007,46 @@ test("Delete confirmed while another tab takes the network over is not sent, and
 		expect(screen.queryByRole("dialog", { name: "Delete zonal?" })).toBeNull(),
 	);
 	expect(deletes).toBe(0);
+});
+
+test("a Delete opened on one network closes when the tab moves to another it writes, and deletes nothing", async () => {
+	// Arrange
+	const other = { ...current, name: "solved", description: "Solved." };
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			params.name === "solved" ? other : current,
+		),
+	);
+	const deleted: string[] = [];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			deleted.push(String(params.name));
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network menu" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete…" }),
+	);
+	await screen.findByRole("dialog", { name: "Delete zonal?" });
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "gb", name: "solved" },
+		}),
+	);
+	await waitFor(() => expect(draftAccess("gb", "solved")).toBe("writer"));
+	const open = screen.queryByRole("dialog", { name: /^Delete .*\?$/ });
+	if (open !== null)
+		await userEvent.click(within(open).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Delete .*\?$/ })).toBeNull();
+	expect(deleted).toEqual([]);
 });
 
 test("Delete… is disabled while a rename is being saved", async () => {

@@ -237,11 +237,14 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		withResolver: true,
 		enableBeforeUnload: false,
 	});
-	// A reader has dropped the edit this guarded, so what waited on it goes ahead.
+	// A reader has dropped the edit this guarded, so what waited on it goes ahead; a
+	// blocked navigation wins over a queued action, as with Discard.
 	useEffect(() => {
 		if (!reads) return;
-		useInspector.setState({ unsaved: false, asking: null });
-		if (blocker.status === "blocked") blocker.proceed?.();
+		if (blocker.status === "blocked") {
+			useInspector.setState({ unsaved: false, asking: null });
+			blocker.proceed?.();
+		} else useInspector.getState().discard();
 	}, [reads, blocker]);
 	// An Apply that lands calls the `leave` of the render that clicked it, so `leave`
 	// reads the blocker through a ref to see Back pressed while it waited.

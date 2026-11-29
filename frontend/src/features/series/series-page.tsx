@@ -11,6 +11,7 @@ import {
 	useCallback,
 	useEffect,
 	useInsertionEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -1086,6 +1087,10 @@ function SeriesPageBoard({
 		[],
 	);
 	const grid = useRef<DataGridHandle>(null);
+	// Before the grid takes columns without editors, which an open editor would outlive.
+	useLayoutEffect(() => {
+		if (!editable) grid.current?.cancelEdit();
+	}, [editable]);
 	const start = timeWindow?.offset ?? 0;
 	const end = timeWindow
 		? timeWindow.offset + timeWindow.length

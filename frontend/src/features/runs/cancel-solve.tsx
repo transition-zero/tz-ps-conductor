@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useParams } from "@tanstack/react-router";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetRunQueryKey,
@@ -99,7 +100,13 @@ export function CancelSolve() {
 	// Every tab writes where Web Locks is missing.
 	const writes =
 		useDraftAccessOf({ project, name }) === "writer" || !("locks" in navigator);
-	const lost = target !== null && !writes;
+	// Mounted in the shell, so it outlives the network page it was opened on.
+	const route = useParams({ strict: false });
+	const here =
+		route.project === project &&
+		route.name === name &&
+		route.version === undefined;
+	const lost = target !== null && (!writes || !here);
 	useEffect(() => {
 		if (lost) close();
 	}, [lost, close]);
@@ -161,7 +168,7 @@ export function CancelSolve() {
 						className="me-auto"
 						disabled={cancel.isPending}
 						onClick={() => {
-							if (target === null) return;
+							if (target === null || !here) return;
 							void holdHandover(project, name, async () =>
 								writesNetwork(project, name)
 									? cancel

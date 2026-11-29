@@ -42,7 +42,12 @@ import {
 	within,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
-import { anotherTab, holdElsewhere, holdLockRequests } from "@/test/web-locks";
+import {
+	anotherTab,
+	holdElsewhere,
+	holdLockRequests,
+	withoutWebLocks,
+} from "@/test/web-locks";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -490,6 +495,37 @@ test("a Cancel solve dialog left open when the tab leaves the network closes, an
 	// Act
 	await act(() => router.navigate({ to: "/" }));
 	await waitFor(() => expect(draftAccess("gb", "zonal")).toBeUndefined());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
+});
+
+test("without Web Locks, a Cancel solve dialog left open when the tab goes back to the project closes, and cancels nothing", async () => {
+	// Arrange
+	onTestFinished(withoutWebLocks());
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	await act(() => router.navigate({ href: "/projects/gb" }));
+	const open = screen.queryByRole("dialog", { name: "Cancel solve" });
+	if (open !== null)
+		await userEvent.click(
+			within(open).getByRole("button", { name: "Cancel solve" }),
+		);
 
 	// Assert
 	await waitFor(() =>
