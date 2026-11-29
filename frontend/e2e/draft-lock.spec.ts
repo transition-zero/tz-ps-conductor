@@ -36,6 +36,8 @@ async function aReaderOfADraft(dsl: Dsl) {
 	await dsl.network.exists();
 	await first.opensGenerators();
 	await first.editsCapacity({ to: 1700 });
+	await first.confirmCanAddComponents();
+	await first.confirmCanSaveOrDiscard();
 	await second.opensGenerators();
 	await second.confirmIsReader();
 	await second.confirmShowsDraft({ changes: 1 });
@@ -183,6 +185,7 @@ test("a reader takes the lock back from the new writer, and the roles swap again
 	// Assert
 	await first.confirmIsWriter();
 	await second.confirmIsReader();
+	await first.confirmShowsDraft({ changes: 1 });
 	await first.confirmShowsCapacity({ capacity: 1800 });
 });
 
@@ -247,8 +250,8 @@ test("a save in the writer is followed by every reader, which show the new versi
 
 	// Assert
 	for (const each of readers) {
-		await each.confirmShowsCapacity({ capacity: 1700 });
 		await each.confirmShowsSavedVersion({ afterSaves: 1 });
+		await each.confirmShowsCapacity({ capacity: 1700 });
 		await each.confirmIsReader();
 	}
 	await first.confirmIsWriter();
@@ -288,6 +291,7 @@ test("a rename in the writer is followed by its reader, and the draft moves to t
 	await third.opensGenerators();
 	for (const each of [first, second, third])
 		await each.confirmShowsStaleDraft({ changes: 1 });
+	await first.confirmDraftMovedNotCopied();
 });
 
 // The design allows the taker to win over a rename; this pins the lapse.
@@ -348,39 +352,37 @@ test("a Take over made while the writer's save is still in flight waits for the 
 	await first.confirmSaveAndCleanupCameBeforeLetGo();
 	await second.confirmShowsSavedVersion({ afterSaves: 1 });
 	await first.confirmShowsSavedVersion({ afterSaves: 1 });
+	await second.confirmShowsCapacity({ capacity: 1700 });
 	await first.confirmShowsCapacity({ capacity: 1700 });
 	await dsl.network.confirmSavedVersions(1);
 	for (const each of [first, second]) await each.confirmNeverShowedStaleDraft();
 });
 
-test("a reader of a year-long series follows the writer's fast typing, and the lag is recorded", async ({
-	page,
-	request,
-}) => {
-	// Arrange
-	test.setTimeout(120_000);
-	const dsl = createDsl(page, request);
-	const [first, second] = [dsl.tab("first"), dsl.tab("second")];
-	await dsl.network.existsWithAYearLongSeries();
-	await first.opensSeries();
-	await second.opensSeries();
-	await first.confirmIsWriter();
-	await second.confirmIsReader();
-	await first.startsRecordingSeriesValues();
-	await second.startsRecordingSeriesValues();
-	const typed = Array.from({ length: 15 }, (_, at) => (51 + at) / 100);
+test.describe("a year-long series", () => {
+	test.describe.configure({ timeout: 120_000 });
 
-	// Act
-	await first.typesSeriesValues(typed);
+	test("a reader follows the writer's fast typing, and the lag is recorded", async ({
+		page,
+		request,
+	}) => {
+		// Arrange
+		const dsl = createDsl(page, request);
+		const [first, second] = [dsl.tab("first"), dsl.tab("second")];
+		await dsl.network.existsWithAYearLongSeries();
+		await first.opensSeries();
+		await second.opensSeries();
+		await first.confirmIsWriter();
+		await second.confirmIsReader();
+		await first.startsRecordingSeriesValues();
+		await second.startsRecordingSeriesValues();
 
-	// Assert
-	const refresh = await second.confirmFollowedSeriesValues({
-		writer: first,
-		values: typed,
-		within: 10_000,
-	});
-	test.info().annotations.push({
-		type: "reader refresh",
-		description: `typed ${typed.length} values on a year of steps in ${refresh.typingMs} ms; the reader lagged ${refresh.medianLagMs} ms at the median and ${refresh.worstLagMs} ms at worst`,
+		// Act
+		await first.typesARunOfSeriesValues();
+
+		// Assert
+		await second.confirmFollowedTheRunOfSeriesValues({
+			writer: first,
+			within: 10_000,
+		});
 	});
 });

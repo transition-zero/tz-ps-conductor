@@ -1,8 +1,9 @@
 import { aliasesForScenario } from "./alias";
-import type { DraftLockDriver, GeneratorSpec, SeriesRefresh } from "./driver";
+import type { DraftLockDriver, GeneratorSpec } from "./driver";
 
 const GENERATOR = "Z1 gas";
 const HOURS_IN_A_YEAR = 8_760;
+const TYPED_RUN = Array.from({ length: 15 }, (_, at) => (51 + at) / 100);
 
 export type TabName = "first" | "second" | "third";
 
@@ -111,8 +112,8 @@ export class TabDsl {
 		return this.driver.startsTakingOver(this.name);
 	}
 
-	typesSeriesValues(values: readonly number[]) {
-		return this.driver.typesSeriesValues(this.name, values);
+	typesARunOfSeriesValues() {
+		return this.driver.typesSeriesValues(this.name, TYPED_RUN);
 	}
 
 	startsRecordingSeriesValues() {
@@ -197,6 +198,18 @@ export class TabDsl {
 		return this.driver.confirmCannotSaveOrDiscard(this.name);
 	}
 
+	confirmCanAddComponents() {
+		return this.driver.confirmCanAddComponents(this.name);
+	}
+
+	confirmCanSaveOrDiscard() {
+		return this.driver.confirmCanSaveOrDiscard(this.name);
+	}
+
+	confirmDraftMovedNotCopied() {
+		return this.driver.confirmDraftMovedNotCopied(this.name);
+	}
+
 	confirmCanSelectRows({ generator = GENERATOR } = {}) {
 		return this.driver.confirmCanSelectRows(this.name, generator);
 	}
@@ -217,19 +230,17 @@ export class TabDsl {
 		return this.driver.confirmShowsNetworkName(this.name, name);
 	}
 
-	confirmFollowedSeriesValues({
+	confirmFollowedTheRunOfSeriesValues({
 		writer,
-		values,
 		within,
 	}: {
 		writer: TabDsl;
-		values: readonly number[];
 		within: number;
-	}): Promise<SeriesRefresh> {
+	}) {
 		return this.driver.confirmFollowedSeriesValues(
 			this.name,
 			writer.name,
-			values,
+			TYPED_RUN,
 			within,
 		);
 	}

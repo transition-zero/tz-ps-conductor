@@ -11,12 +11,6 @@ export interface NetworkSpec {
 	generators: readonly GeneratorSpec[];
 }
 
-export interface SeriesRefresh {
-	typingMs: number;
-	medianLagMs: number;
-	worstLagMs: number;
-}
-
 // A `confirm…` method throws when the system's answer differs.
 export interface DraftLockDriver {
 	hasNetwork(spec: NetworkSpec): Promise<void>;
@@ -62,6 +56,9 @@ export interface DraftLockDriver {
 	confirmCannotAddComponents(tab: string): Promise<void>;
 	confirmCannotEditCapacity(tab: string, generator: string): Promise<void>;
 	confirmCannotSaveOrDiscard(tab: string): Promise<void>;
+	confirmCanAddComponents(tab: string): Promise<void>;
+	confirmCanSaveOrDiscard(tab: string): Promise<void>;
+	confirmDraftMovedNotCopied(tab: string): Promise<void>;
 	confirmCanSelectRows(tab: string, generator: string): Promise<void>;
 	confirmCannotRenameNetwork(tab: string): Promise<void>;
 	confirmSolveIs(tab: string, state: "enabled" | "disabled"): Promise<void>;
@@ -75,5 +72,5 @@ export interface DraftLockDriver {
 		writer: string,
 		values: readonly number[],
 		within: number,
-	): Promise<SeriesRefresh>;
+	): Promise<void>;
 }
