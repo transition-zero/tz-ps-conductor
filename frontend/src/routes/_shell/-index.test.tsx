@@ -1208,20 +1208,26 @@ test("a Quick look write whose lock another tab steals while it is sent is still
 	await userEvent.click(await dialog.findByRole("button", { name: "None" }));
 	await userEvent.click(dialog.getByRole("button", { name: "Save time axis" }));
 	await waitFor(() => expect(sent).toBe(true));
+	const thief = anotherTab();
+	const heldWhileSent = (await navigator.locks.query()).held ?? [];
 
 	// Act
+	let stolen = false;
 	await act(async () => {
-		void anotherTab()
-			.locks.request(
-				"conductor.draft/gb/base",
-				{ steal: true },
-				() => new Promise<void>(() => {}),
-			)
+		void thief.locks
+			.request("conductor.draft/gb/base", { steal: true }, () => {
+				stolen = true;
+				return new Promise<void>(() => {});
+			})
 			.catch(() => undefined);
 	});
+	await waitFor(() => expect(stolen).toBe(true));
 	await act(async () => answer());
 
 	// Assert
+	expect(heldWhileSent).toContainEqual(
+		expect.objectContaining({ name: "conductor.draft/gb/base" }),
+	);
 	expect(await screen.findByText("Time axis saved")).toBeVisible();
 });
 

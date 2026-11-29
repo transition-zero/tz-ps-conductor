@@ -971,6 +971,11 @@ export async function holdNetwork<T>(
 		why: t`Another tab has ${network} open.`,
 		reason: "open",
 	} as const;
+	const unchecked = {
+		ran: false,
+		why: t`This browser could not check whether another tab has ${network} open. Try again.`,
+		reason: "other",
+	} as const;
 	let stolen = false;
 	const hold = async (lock: Lock | null): Promise<Held<T>> => {
 		if (lock === null) return elsewhere;
@@ -993,13 +998,27 @@ export async function holdNetwork<T>(
 					reason: "other",
 				};
 			}
+			// A steal's AbortError can reach this tab after the fence's last read, so only
+			// the lock manager says whether the grant still holds.
+			const holds = await Promise.all([
+				holderOf(manager, key),
+				selfId(manager),
+			]).then(
+				([holder, here]) => (here === undefined ? undefined : holder === here),
+				() => undefined,
+			);
+			if (holds === undefined) return unchecked;
+			if (stolen || !holds) return elsewhere;
 			const before = draftAccess(project, network);
 			setDraftAccess(project, network, "writer");
 			try {
 				return { ran: true, value: await work() };
 			} finally {
 				current = false;
-				if (!claims.has(key)) setDraftAccess(project, network, before);
+				// A claim opened meanwhile has set its own access, or waits for its grant
+				// under the access it had before this one.
+				if (draftAccess(project, network) === "writer")
+					setDraftAccess(project, network, before);
 			}
 		} finally {
 			end();
@@ -1019,11 +1038,7 @@ export async function holdNetwork<T>(
 		// A steal ends the grant, not the work: its outcome is what landed.
 		stolen = true;
 		if (running !== undefined) return running;
-		return {
-			ran: false,
-			why: t`This browser could not check whether another tab has ${network} open. Try again.`,
-			reason: "other",
-		};
+		return unchecked;
 	}
 }
 

@@ -3159,3 +3159,67 @@ test("a move held with no claim whose lock another tab steals while it fences is
 	expect(work).not.toHaveBeenCalled();
 	expect(draftAccess("p", "n")).not.toBe("writer");
 });
+
+test("a move held with no claim whose lock another tab steals while it reads the draft again, and which hears of it only later, does not run", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const releaseNotices = holdStolenNotices();
+	onTestFinished(releaseNotices);
+	const releaseReads = holdIndexedDbReads();
+	onTestFinished(releaseReads);
+	const work = vi.fn(async () => "moved");
+	const held = holdNetwork("p", "n", work, true);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+
+	// Act
+	await new Promise<void>((granted) => {
+		void anotherTab().locks.request(LOCK, { steal: true }, () => {
+			granted();
+			return new Promise<void>(() => {});
+		});
+	});
+	releaseReads();
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(0));
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const ranBeforeNotice = work.mock.calls.length;
+	releaseNotices();
+
+	// Assert
+	expect(await held).toEqual({
+		ran: false,
+		why: "Another tab has n open.",
+		reason: "open",
+	});
+	expect(ranBeforeNotice).toBe(0);
+	expect(draftAccess("p", "n")).not.toBe("writer");
+});
+
+test("a claim this tab opens while a move held with no claim fences stays a reader after the move, until its own grant", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const held = holdNetwork("p", "n", async () => "moved", true);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	let releaseOther = () => {};
+	void anotherTab().locks.request(
+		LOCK,
+		() =>
+			new Promise<void>((resolve) => {
+				releaseOther = resolve;
+			}),
+	);
+	const unclaim = claimDraft("p", "n");
+	onTestFinished(unclaim);
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+
+	// Act
+	releaseWrites();
+	const outcome = await held;
+
+	// Assert
+	expect(outcome).toEqual({ ran: true, value: "moved" });
+	expect(draftAccess("p", "n")).toBe("reader");
+	releaseOther();
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+});
