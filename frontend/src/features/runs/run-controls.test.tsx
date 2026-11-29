@@ -29,7 +29,7 @@ import {
 	vi,
 } from "vitest";
 import { handoverRefusal } from "@/features/drafts/draft-lock";
-import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { DRAFT_STORE, draftAccess, draftKey } from "@/features/drafts/store";
 import { isActivityRead } from "@/test/activity";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import { takeOverElsewhere } from "@/test/other-tabs";
@@ -472,6 +472,32 @@ test("the Solve dialog closes when another tab takes the network over", async ()
 	);
 });
 
+test("a Cancel solve dialog left open when the tab leaves the network closes, and cancels nothing", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	await act(() => router.navigate({ to: "/" }));
+	await waitFor(() => expect(draftAccess("gb", "zonal")).toBeUndefined());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
+});
+
 function refuse(type: string, status: number, detail?: string) {
 	return http.post("*/runs/:id/cancel", ({ params }) => {
 		cancelled.push(String(params.id));
@@ -705,7 +731,7 @@ test("a stale draft keeps Cancel solve in the ⋯ menu while a run is in flight"
 	).toBeVisible();
 });
 
-test("the ⋯ menu's Cancel solve keeps naming the network it was opened for after the route moves to another", async () => {
+test("the ⋯ menu's Cancel solve closes, never naming another network, when the route moves to another", async () => {
 	// Arrange
 	runs = [run("running", 121)];
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
@@ -741,8 +767,11 @@ test("the ⋯ menu's Cancel solve keeps naming the network it was opened for aft
 	);
 
 	// Assert
-	expect(dialog.getByText(/zonal/)).toBeVisible();
 	expect(dialog.queryByText(/other/)).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
 });
 
 test("the ⋯ menu's Cancel solve closes, cancelling nothing, when another run takes the slot", async () => {

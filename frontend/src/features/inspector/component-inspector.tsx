@@ -4,7 +4,14 @@ import { notFound, useBlocker, useNavigate } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import {
 	ComponentPanel,
@@ -230,6 +237,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		withResolver: true,
 		enableBeforeUnload: false,
 	});
+	// A reader has dropped the edit this guarded, so what waited on it goes ahead.
+	useEffect(() => {
+		if (!reads) return;
+		useInspector.setState({ unsaved: false, asking: null });
+		if (blocker.status === "blocked") blocker.proceed?.();
+	}, [reads, blocker]);
 	// An Apply that lands calls the `leave` of the render that clicked it, so `leave`
 	// reads the blocker through a ref to see Back pressed while it waited.
 	const blockerRef = useRef(blocker);

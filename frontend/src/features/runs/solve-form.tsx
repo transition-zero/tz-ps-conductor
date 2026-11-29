@@ -593,15 +593,19 @@ function OptionsForm({
 		}
 		try {
 			// The reads above can outlast this tab's lock, or its stay on the network.
-			const run = await holdHandover(project, name, async () =>
-				writesNetwork(project, name)
-					? createRun(project, name, data, {
-							headers: {
-								"Idempotency-Key": post.key,
-								"If-Match": `"${solving}"`,
-							},
-						})
-					: undefined,
+			const run = await holdHandover(
+				project,
+				name,
+				async () =>
+					writesNetwork(project, name)
+						? createRun(project, name, data, {
+								headers: {
+									"Idempotency-Key": post.key,
+									"If-Match": `"${solving}"`,
+								},
+							})
+						: undefined,
+				false,
 			);
 			if (run === undefined) return;
 			post.key = crypto.randomUUID();

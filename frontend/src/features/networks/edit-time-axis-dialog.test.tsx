@@ -38,7 +38,7 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { handoverRefusal } from "@/features/drafts/draft-lock";
-import { takeOverElsewhere } from "@/test/other-tabs";
+import { heardElsewhere, takeOverElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	fireEvent,
@@ -357,6 +357,7 @@ test("Not set opens the dialog on a defined axis, and None is not a change", asy
 test("None saves an empty axis", async () => {
 	// Arrange
 	const { user, dialog } = await openDialog();
+	const heard = heardElsewhere();
 
 	// Act
 	await user.click(dialog.getByRole("button", { name: "None" }));
@@ -365,6 +366,9 @@ test("None saves an empty axis", async () => {
 	// Assert
 	await waitFor(() => expect(written).toHaveLength(1));
 	expect(written[0]?.body.timesteps).toEqual([]);
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" }),
+	);
 });
 
 test("Save confirmed while another tab takes the network over is not sent, and says why", async () => {
@@ -420,6 +424,7 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 	// Arrange
 	series = held(5);
 	const { user, dialog } = await openDialog();
+	const heard = heardElsewhere();
 
 	// Assert
 	expect(
@@ -471,6 +476,7 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 	expect(sliced).toHaveLength(1);
 	expect(sliced[0]?.ifMatch).toBe('"v2"');
 	expect(sliced[0]?.body.keep).toEqual(hourly(12));
+	expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" });
 	expect(
 		await (await facts()).findByRole("button", {
 			name: /^Snapshots 12 snapshots/,

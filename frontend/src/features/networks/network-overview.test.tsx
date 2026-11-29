@@ -46,7 +46,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
-import { takeOverElsewhere } from "@/test/other-tabs";
+import { heardElsewhere, takeOverElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	renderWithRouter,
@@ -238,7 +238,7 @@ test("a description confirmed while another tab takes the network over is not se
 	expect(sent).toEqual([]);
 });
 
-test("a description being typed when another tab takes the network over do not come back once this tab takes it back", async () => {
+test("a description being typed when another tab takes the network over does not come back once this tab takes it back", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
 	await userEvent.click(
@@ -1551,12 +1551,14 @@ test("a new description is saved on the version it was opened at, and still show
 	const sent = updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
 	const reads = networkReads;
+	const heard = heardElsewhere();
 
 	// Act
 	await describeAs("Twenty zones, one day.");
 
 	// Assert
 	await waitFor(() => expect(networkReads).toBeGreaterThan(reads));
+	expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" });
 	await waitFor(() =>
 		expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull(),
 	);

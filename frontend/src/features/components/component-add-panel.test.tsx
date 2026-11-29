@@ -259,6 +259,33 @@ test("an Add panel closed by another tab's Take over stays closed once this tab 
 	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
 });
 
+test("a navigation held by Discard your input? goes ahead when another tab takes the network over", async () => {
+	// Arrange
+	const { router } = await open();
+	const panel = await openPanel();
+	await setText(panel, "Name", "G1");
+	const going = router.navigate({ href: `${NETWORK}/components/buses` });
+	await screen.findByRole("dialog", { name: "Discard your input?" });
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await act(() => going);
+	expect(router.state.location.pathname).toBe(`${NETWORK}/components/buses`);
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
+});
+
 test("Add in a panel… adds each name to the draft with the fields it shares", async () => {
 	// Arrange
 	await open();

@@ -613,16 +613,18 @@ function ImportSheet({
 			const written = await holdHandover(
 				project,
 				network,
-				async () =>
-					writesNetwork(project, network)
-						? updateNetworkSeries(
-								project,
-								network,
-								{ [sent.type]: { [sent.attribute]: sent.patch } },
-								{ title: sent.title, description: sent.description },
-								{ headers: { "If-Match": `"${at}"` } },
-							)
-						: undefined,
+				async () => {
+					if (!writesNetwork(project, network)) return undefined;
+					const landed = await updateNetworkSeries(
+						project,
+						network,
+						{ [sent.type]: { [sent.attribute]: sent.patch } },
+						{ title: sent.title, description: sent.description },
+						{ headers: { "If-Match": `"${at}"` } },
+					);
+					if (landed.created) announceSaved(project, network);
+					return landed;
+				},
 				false,
 			);
 			if (written === undefined) {
@@ -654,7 +656,6 @@ function ImportSheet({
 								(index) => index.series[sent.type]?.[sent.attribute] ?? {},
 								() => held,
 							);
-			if (written.created) announceSaved(project, network);
 			toast.add(importedToast(sent.attribute, written, heldAt));
 			void invalidatePath(
 				queryClient,

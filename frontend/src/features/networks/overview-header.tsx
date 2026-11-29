@@ -187,6 +187,7 @@ export function OverviewHeader({
 	};
 
 	const describe = async (text: string) => {
+		setDescribeRefusal(undefined);
 		const updated = await holdHandover(
 			project,
 			name,

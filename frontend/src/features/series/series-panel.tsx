@@ -785,6 +785,7 @@ export function SeriesPanelValues({
 		fill: (ids: readonly string[], text: string) => void;
 	}>();
 	const editable = writes !== undefined;
+	if (!editable && setting !== undefined) setSetting(undefined);
 	// Each write compares with the rows of the version and axis it is bound to, which an
 	// editor or a dialog keeps from its opening.
 	const editing = useMemo(() => {

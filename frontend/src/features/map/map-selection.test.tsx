@@ -3340,6 +3340,33 @@ describe("editing", () => {
 		).toBeNull();
 	});
 
+	test("a navigation held by Discard your input? goes ahead when another tab takes the network over", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const editing = await editLine();
+		await typePower(editing, "900");
+		const going = router.navigate({ href: `${NETWORK}/components/lines` });
+		await discardPrompt();
+
+		// Act
+		await act(async () => {
+			void anotherTab()
+				.locks.request(
+					"conductor.draft/gb/zonal",
+					{ steal: true },
+					() => new Promise<void>(() => {}),
+				)
+				.catch(() => undefined);
+		});
+
+		// Assert
+		await act(() => going);
+		expect(router.state.location.pathname).toBe(`${NETWORK}/components/lines`);
+		expect(
+			screen.queryByRole("dialog", { name: "Discard your input?" }),
+		).toBeNull();
+	});
+
 	test("a field holding a series has Open in Edit, which opens that component's series on the Components tab", async () => {
 		// Arrange
 		server.use(

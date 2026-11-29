@@ -7,7 +7,7 @@ import {
 	useCancelRun,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
-import { holdHandover } from "@/features/drafts/draft-lock";
+import { holdHandover, writesNetwork } from "@/features/drafts/draft-lock";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
@@ -96,11 +96,13 @@ export function CancelSolve() {
 				]),
 		},
 	});
-	const reads =
-		useDraftAccessOf({ project, name }) === "reader" && target !== null;
+	// Every tab writes where Web Locks is missing.
+	const writes =
+		useDraftAccessOf({ project, name }) === "writer" || !("locks" in navigator);
+	const lost = target !== null && !writes;
 	useEffect(() => {
-		if (reads) close();
-	}, [reads, close]);
+		if (lost) close();
+	}, [lost, close]);
 	const number = version.data?.version_number;
 	const open = target !== null && (cancel.isPending || live !== undefined);
 	const settled =
@@ -160,8 +162,12 @@ export function CancelSolve() {
 						disabled={cancel.isPending}
 						onClick={() => {
 							if (target === null) return;
-							void holdHandover(project, name, () =>
-								cancel.mutateAsync({ id: target.runId }).catch(() => undefined),
+							void holdHandover(project, name, async () =>
+								writesNetwork(project, name)
+									? cancel
+											.mutateAsync({ id: target.runId })
+											.catch(() => undefined)
+									: undefined,
 							).finally(close);
 						}}
 					>

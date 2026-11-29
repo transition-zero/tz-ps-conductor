@@ -1026,6 +1026,12 @@ export function ComponentsPageCard({
 		withResolver: true,
 		enableBeforeUnload: false,
 	});
+	// A page that may no longer write has dropped the panel whose input this guarded.
+	useEffect(() => {
+		if (writes) return;
+		onPanelUnsaved(false);
+		if (blocker.status === "blocked") blocker.proceed();
+	}, [writes, blocker, onPanelUnsaved]);
 	// Off the address as typed, with no step in history, so Back does not reopen it.
 	const takeOff = (keys: readonly string[]) => {
 		const { pathname, search } = router.history.location;
@@ -1278,13 +1284,20 @@ export function ComponentsPageCard({
 	const way = useAddWay((state) => state.way);
 	const [importing, setImporting] = useState(false);
 	const [dropped, setDropped] = useState<DroppedFiles>();
-	// A series panel reads; any other panel edits.
+	// A series panel reads, though its Back returns to the panel that edits; any other
+	// panel edits.
 	const editsInPanel = panel !== undefined && panel.series === undefined;
+	const backToEdit = panel?.series !== undefined && panel.back !== undefined;
 	if (
 		!writes &&
-		(editsInPanel || asking !== undefined || importing || dropped !== undefined)
+		(editsInPanel ||
+			backToEdit ||
+			asking !== undefined ||
+			importing ||
+			dropped !== undefined)
 	) {
 		if (editsInPanel) setPanel(undefined);
+		else if (backToEdit) setPanel({ ...panel, back: undefined });
 		setAsking(undefined);
 		setImporting(false);
 		setDropped(undefined);

@@ -14,7 +14,11 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
-import { handoverRefusal, holdHandover } from "@/features/drafts/draft-lock";
+import {
+	handoverRefusal,
+	holdHandover,
+	writesNetwork,
+} from "@/features/drafts/draft-lock";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -141,6 +145,7 @@ export function NetworkMenu() {
 			project,
 			name,
 			async () => {
+				if (!writesNetwork(project, name)) return undefined;
 				await removeNow();
 				return true;
 			},
