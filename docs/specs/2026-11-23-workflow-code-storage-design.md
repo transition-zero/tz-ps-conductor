@@ -187,7 +187,7 @@ helpers instead of its own.
 | A file-backed read refuses a module that is absent or hashes to another value | `test_json_workflow_documents.py` |
 | The GIT commit carries the document, `workflow.py` and every version's code | `test_git_workflow_commits.py` |
 | The PostgreSQL adapter writes and reads the object, and refuses one that changed | `test_postgresql_workflow_warehouse.py` |
-| A project directory copied into a second storage root opens its workflows and reads their code | a scenario in `tests/features/` |
+| A project directory copied into a second storage root opens its workflows and reads their code | `test_workflow_directory_handover.py` |
 
 A read that refuses stored bytes is tested per backend, not in the contract suite: only a
 backend's own suite can reach the bytes to change them.

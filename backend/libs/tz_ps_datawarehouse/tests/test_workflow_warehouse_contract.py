@@ -133,6 +133,22 @@ def test_a_save_that_names_a_stale_version_writes_nothing(workflows: WorkflowWar
     assert "Reload it, and make the edit again." in str(refusal.value)
 
 
+def test_a_save_that_names_the_latest_sentinel_says_to_name_a_version(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """``VersionId.LATEST`` names no version the caller read, so the stale-version wording
+    would tell a person to reload a workflow nobody changed."""
+    first = workflows.add(_build_save())
+
+    with pytest.raises(WorkflowChangedError) as refusal:
+        workflows.save(
+            _build_save(code=_SECOND_CODE, title="Second"), expected_version_id=VersionId.LATEST
+        )
+
+    assert "must name the version it was read at" in str(refusal.value)
+    assert workflows.get(_KEY).version.version_id == first.version.version_id
+
+
 def test_a_save_of_a_workflow_that_is_absent_raises(workflows: WorkflowWarehouse) -> None:
     with pytest.raises(WorkflowNotFoundError):
         workflows.save(_build_save(), expected_version_id=VersionId("whatever"))

@@ -92,7 +92,6 @@ class StoredWorkflowDocument(BaseModel):
 
 
 ProjectExists = Callable[[str], bool]
-"""Whether a project record is there."""
 
 
 class JsonWorkflowWarehouse(WorkflowWarehouse):
