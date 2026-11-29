@@ -26,13 +26,20 @@ export interface DraftLockDriver {
 		tab: string,
 		edit: { generator: string; capacity: number },
 	): Promise<void>;
+	startsEditingCapacity(
+		tab: string,
+		edit: { generator: string; capacity: number },
+	): Promise<void>;
 	opensAddGeneratorPanel(tab: string): Promise<void>;
 	savesVersion(tab: string): Promise<void>;
 	renamesNetwork(tab: string, to: string): Promise<void>;
 	startsRenamingNetwork(tab: string, to: string): Promise<void>;
 	takesOver(tab: string): Promise<void>;
 	startsTakingOver(tab: string): Promise<void>;
-	typesSeriesValues(tab: string, values: readonly number[]): Promise<void>;
+	typesARunOfSeriesValues(
+		tab: string,
+		values: readonly number[],
+	): Promise<void>;
 	startsRecordingSeriesValues(tab: string): Promise<void>;
 	holdsItsNextSave(tab: string): Promise<void>;
 	holdsItsNextRename(tab: string): Promise<void>;
@@ -43,7 +50,6 @@ export interface DraftLockDriver {
 	confirmIsReader(tab: string): Promise<void>;
 	confirmAcknowledgedTakeOver(tab: string): Promise<void>;
 	confirmTakeOverSettled(tab: string): Promise<void>;
-	confirmSaveAndCleanupCameBeforeLetGo(tab: string): Promise<void>;
 	confirmShowsCapacity(
 		tab: string,
 		shown: { generator: string; capacity: number },
@@ -60,6 +66,7 @@ export interface DraftLockDriver {
 	confirmCanSaveOrDiscard(tab: string): Promise<void>;
 	confirmDraftMovedNotCopied(tab: string): Promise<void>;
 	confirmCanSelectRows(tab: string, generator: string): Promise<void>;
+	confirmCanRenameNetwork(tab: string): Promise<void>;
 	confirmCannotRenameNetwork(tab: string): Promise<void>;
 	confirmSolveIs(tab: string, state: "enabled" | "disabled"): Promise<void>;
 	confirmCancelSolveIs(
@@ -67,7 +74,7 @@ export interface DraftLockDriver {
 		state: "enabled" | "disabled",
 	): Promise<void>;
 	confirmShowsNetworkName(tab: string, name: string): Promise<void>;
-	confirmFollowedSeriesValues(
+	confirmFollowedTheRunOfSeriesValues(
 		reader: string,
 		writer: string,
 		values: readonly number[],

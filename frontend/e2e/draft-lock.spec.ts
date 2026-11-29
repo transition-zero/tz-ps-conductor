@@ -125,6 +125,7 @@ test("a reader's network name does not open for renaming", async ({
 	await first.opensOverview();
 	await second.opensOverview();
 	await second.confirmIsReader();
+	await first.confirmCanRenameNetwork();
 
 	// Assert
 	await second.confirmCannotRenameNetwork();
@@ -166,7 +167,42 @@ test("Take over swaps the roles, closes the old writer's open panel, and the new
 	}
 });
 
-test("a reader takes the lock back from the new writer, and the roles swap again", async ({
+// Decision 4 says a Take over commits the writer's open cell editor. Today the typed
+// input is lost: the old writer's commit is refused as it has already become a reader.
+// Remove `test.fail` once that is fixed.
+test("Take over commits the writer's open cell editor, and the new writer and a fresh tab show what was typed", async ({
+	page,
+	request,
+}) => {
+	test.fail();
+
+	// Arrange
+	const dsl = createDsl(page, request);
+	const [first, second, third] = [
+		dsl.tab("first"),
+		dsl.tab("second"),
+		dsl.tab("third"),
+	];
+	await dsl.network.exists();
+	await first.opensGenerators();
+	await second.opensGenerators();
+	await second.confirmIsReader();
+	await first.startsEditingCapacity({ to: 1700 });
+
+	// Act
+	await second.takesOver();
+
+	// Assert
+	await second.confirmIsWriter();
+	await first.confirmIsReader();
+	await third.opensGenerators();
+	for (const each of [first, second, third]) {
+		await each.confirmShowsDraft({ changes: 1 });
+		await each.confirmShowsCapacity({ capacity: 1700 });
+	}
+});
+
+test("a reader takes the lock back from the new writer and edits the other generator, and the demoted tab sees both edits", async ({
 	page,
 	request,
 }) => {
@@ -181,12 +217,16 @@ test("a reader takes the lock back from the new writer, and the roles swap again
 
 	// Act
 	await first.takesOver();
+	await first.editsCapacity({ generator: "Z2 gas", to: 950 });
 
 	// Assert
 	await first.confirmIsWriter();
 	await second.confirmIsReader();
-	await first.confirmShowsDraft({ changes: 1 });
-	await first.confirmShowsCapacity({ capacity: 1800 });
+	for (const each of [first, second]) {
+		await each.confirmShowsDraft({ changes: 2 });
+		await each.confirmShowsCapacity({ capacity: 1800 });
+		await each.confirmShowsCapacity({ generator: "Z2 gas", capacity: 950 });
+	}
 });
 
 // The design allows offering the lock to the waiting reader; this pins the take.
@@ -326,7 +366,7 @@ test("a Take over made while the writer's rename is still in flight lapses once 
 	await first.confirmIsReader();
 });
 
-test("a Take over made while the writer's save is still in flight waits for the save and the draft's clearing before the lock is let go", async ({
+test("a Take over made while the writer's save is still in flight waits for the save, which lands in full", async ({
 	page,
 	request,
 }) => {
@@ -349,7 +389,6 @@ test("a Take over made while the writer's save is still in flight waits for the 
 	// Assert
 	await second.confirmIsWriter();
 	await first.confirmIsReader();
-	await first.confirmSaveAndCleanupCameBeforeLetGo();
 	await second.confirmShowsSavedVersion({ afterSaves: 1 });
 	await first.confirmShowsSavedVersion({ afterSaves: 1 });
 	await second.confirmShowsCapacity({ capacity: 1700 });

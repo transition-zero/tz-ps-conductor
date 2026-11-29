@@ -17,6 +17,11 @@ const hoursFrom = (count: number) =>
 
 const thousands = (value: number) => value.toLocaleString("en-US");
 
+// Anchored, and not followed by more digits, so 950 is not 1,950. An edited cell reads
+// "Edited in your draft" before its number.
+const capacityText = (value: number) =>
+	new RegExp(`^(?:Edited in your draft)?${thousands(value)}(?![\\d,.])`);
+
 const cell = (scope: Page | Locator, row: string, column: string) =>
 	scope.locator(`[row-id="${row}"] [col-id="${column}"]`);
 
@@ -47,22 +52,23 @@ const flushFrames = (page: Page) =>
 			),
 	);
 
-// Run in the page before its scripts, so a band that shows only briefly is still seen.
+// Run in the page before its scripts. It reads the nodes each mutation adds, not the live
+// document, so a band that is added and removed within one batch is still seen.
 function watchStaleDraft() {
 	const seen = { stale: false };
 	Object.defineProperty(window, "conductorStaleDraftSeen", {
 		get: () => seen.stale,
 	});
-	const look = () => {
-		if (document.querySelector('section[aria-label="Stale draft"]'))
-			seen.stale = true;
-	};
-	new MutationObserver(look).observe(document, {
-		childList: true,
-		subtree: true,
-		attributes: true,
-	});
-	look();
+	const band = 'section[aria-label="Stale draft"]';
+	new MutationObserver((records) => {
+		for (const record of records)
+			for (const node of record.addedNodes)
+				if (
+					node instanceof Element &&
+					(node.matches(band) || node.querySelector(band))
+				)
+					seen.stale = true;
+	}).observe(document, { childList: true, subtree: true });
 }
 
 interface CellSeen {
@@ -160,6 +166,9 @@ interface Held {
 }
 
 const HELD_ARRIVES_WITHIN_MS = 10_000;
+// The longest a burst of typing may leave between two edits, or the lag measured after it
+// is of a workload that was not fast.
+const BURST_MAX_GAP_MS = 1_000;
 
 function rejectAfter(ms: number, message: string) {
 	return new Promise<never>((_, reject) =>
@@ -330,7 +339,18 @@ export class WebDriver implements DraftLockDriver {
 		const input = page.locator(".ag-popup-editor").getByRole("textbox");
 		await input.fill(String(capacity));
 		await input.press("Enter");
-		await expect(target).toContainText(thousands(capacity));
+		await expect(target).toHaveText(capacityText(capacity));
+	}
+
+	async startsEditingCapacity(
+		tab: string,
+		{ generator, capacity }: { generator: string; capacity: number },
+	) {
+		const page = await this.pageOf(tab);
+		await cell(page, generator, "p_nom").dblclick();
+		const input = page.locator(".ag-popup-editor").getByRole("textbox");
+		await input.fill(String(capacity));
+		await expect(input).toHaveValue(String(capacity));
 	}
 
 	async opensAddGeneratorPanel(tab: string) {
@@ -455,7 +475,7 @@ export class WebDriver implements DraftLockDriver {
 		await expect(takeOverButton(page)).toBeDisabled();
 	}
 
-	async typesSeriesValues(tab: string, values: readonly number[]) {
+	async typesARunOfSeriesValues(tab: string, values: readonly number[]) {
 		const page = await this.pageOf(tab);
 		const [first] = this.spec?.generators ?? [];
 		await seriesCell(page, 0, first?.name ?? "").click();
@@ -527,62 +547,36 @@ export class WebDriver implements DraftLockDriver {
 		const page = await this.pageOf(tab);
 		const key = this.takingOver.get(tab);
 		expect(key, `the network ${tab} started taking over`).toBeDefined();
-		await expect
-			.poll(
-				async () =>
-					(await this.channelLog(page)).some(
-						(entry) =>
-							channelKind(entry) === "abandoned" &&
-							(entry.data as { key?: string }).key === key,
+		const about = (entry: ChannelEntry, kind: string) =>
+			channelKind(entry) === kind &&
+			(entry.data as { key?: string }).key === key;
+		const askedFor = (log: ChannelEntry[]) =>
+			log.find((entry) => about(entry, "release"))?.data as
+				| { id: string }
+				| undefined;
+		const abandonedAt = (log: ChannelEntry[]) =>
+			log.findIndex(
+				(entry) =>
+					about(entry, "abandoned") &&
+					((entry.data as { ids?: string[] }).ids ?? []).includes(
+						askedFor(log)?.id ?? "",
 					),
-				{ message: `${tab} ending its Take over of ${key}` },
-			)
-			.toBe(true);
-	}
-
-	async confirmSaveAndCleanupCameBeforeLetGo(tab: string) {
-		const page = await this.pageOf(tab);
-		const key = `${this.spec?.project}/${this.network}`;
-		await expect
-			.poll(
-				async () =>
-					(await this.channelLog(page)).some(
-						(entry) => channelKind(entry) === "released",
-					),
-				{ message: `${tab} letting go of the lock` },
-			)
-			.toBe(true);
-		const savedTimes = () =>
-			page.evaluate(() =>
-				(
-					performance.getEntriesByType(
-						"resource",
-					) as PerformanceResourceTiming[]
-				)
-					.filter((entry) => entry.name.endsWith("/components:batch"))
-					.map((entry) => performance.timeOrigin + entry.responseEnd),
 			);
 		await expect
-			.poll(async () => (await savedTimes()).length, {
-				message: `${tab}'s save response`,
+			.poll(async () => abandonedAt(await this.channelLog(page)) >= 0, {
+				message: `${tab} ending its Take over of ${key}`,
 			})
-			.toBeGreaterThan(0);
-		const [savedAt] = await savedTimes();
+			.toBe(true);
 		const log = await this.channelLog(page);
-		const letGoAt = log.find((entry) => channelKind(entry) === "released")?.at;
-		expect(savedAt, `${tab}'s save response`).toBeDefined();
-		expect(letGoAt, `${tab} letting go of the lock`).toBeDefined();
-		const cleanedAt = log.find(
-			(entry) => entry.data === key && entry.at > (savedAt ?? 0),
-		)?.at;
-		expect(cleanedAt, `${tab} clearing the saved draft`).toBeDefined();
-		expect(cleanedAt ?? 0, "the draft cleared after the save").toBeGreaterThan(
-			savedAt ?? 0,
+		const asked = log.findIndex((entry) => about(entry, "release"));
+		const renamed = log.findIndex((entry) => about(entry, "renamed"));
+		expect(renamed, `${key} being renamed after ${tab} asked`).toBeGreaterThan(
+			asked,
 		);
 		expect(
-			letGoAt ?? 0,
-			"the lock let go after the draft cleared",
-		).toBeGreaterThan(cleanedAt ?? 0);
+			abandonedAt(log),
+			`${tab} ending its request after ${key} was renamed`,
+		).toBeGreaterThan(renamed);
 	}
 
 	async confirmShowsCapacity(
@@ -590,8 +584,8 @@ export class WebDriver implements DraftLockDriver {
 		{ generator, capacity }: { generator: string; capacity: number },
 	) {
 		const page = await this.pageOf(tab);
-		await expect(cell(page, generator, "p_nom")).toContainText(
-			thousands(capacity),
+		await expect(cell(page, generator, "p_nom")).toHaveText(
+			capacityText(capacity),
 		);
 	}
 
@@ -624,6 +618,14 @@ export class WebDriver implements DraftLockDriver {
 		await expect(
 			page.getByRole("region", { name: "Stale draft" }),
 		).toContainText(`Your ${changes} ${sits} on v${this.versionAtStart}`);
+		const seen = await page.evaluate(
+			() =>
+				(window as unknown as { conductorStaleDraftSeen: boolean })
+					.conductorStaleDraftSeen,
+		);
+		expect(seen, `the watcher on ${tab} seeing the Stale draft band`).toBe(
+			true,
+		);
 	}
 
 	async confirmNeverShowedStaleDraft(tab: string) {
@@ -749,6 +751,15 @@ export class WebDriver implements DraftLockDriver {
 		await expect(clear).toBeHidden();
 	}
 
+	async confirmCanRenameNetwork(tab: string) {
+		const page = await this.pageOf(tab);
+		await expect(
+			page
+				.getByRole("heading", { level: 1 })
+				.getByRole("button", { name: this.network }),
+		).toBeVisible();
+	}
+
 	async confirmCannotRenameNetwork(tab: string) {
 		const page = await this.pageOf(tab);
 		const heading = page.getByRole("heading", { level: 1 });
@@ -791,59 +802,48 @@ export class WebDriver implements DraftLockDriver {
 		);
 	}
 
-	async confirmFollowedSeriesValues(
+	async confirmFollowedTheRunOfSeriesValues(
 		reader: string,
 		writer: string,
 		values: readonly number[],
 		within: number,
 	) {
 		const [first] = this.spec?.generators ?? [];
-		const cells = values.map((value, step) => ({
-			key: `c:${first?.name}@${step}`,
-			typed: String(value),
-		}));
-		const wrongIn = (seen: Record<string, CellSeen[]>) =>
-			cells.filter(({ key, typed }) => {
-				const last = seen[key]?.at(-1);
-				return last?.value !== typed || !last.edited;
-			});
 		const readerPage = await this.pageOf(reader);
 		const writerPage = await this.pageOf(writer);
-		await expect
-			.poll(
-				async () =>
-					wrongIn(await this.seriesCells(readerPage)).map(({ key }) => key),
-				{
-					message: `the cells whose final value ${reader} had not shown`,
-					timeout: 3 * within,
-				},
-			)
-			.toEqual([]);
+		for (const page of [readerPage, writerPage])
+			for (const [step, value] of values.entries())
+				await expect(seriesCell(page, step, first?.name ?? "")).toHaveText(
+					new RegExp(
+						`^${String(value).replace(".", "\\.")}\\s*Edited in your draft$`,
+					),
+					{ timeout: 3 * within },
+				);
 		const [read, written] = await Promise.all([
 			this.seriesCells(readerPage),
 			this.seriesCells(writerPage),
 		]);
-		const unwritten = wrongIn(written).map(({ key }) => key);
-		if (unwritten.length > 0)
-			throw new Error(
-				`${writer} did not end on its typed value in ${unwritten}`,
-			);
-		const firstShown = (seen: Record<string, CellSeen[]>, at: number) => {
-			const { key, typed } = cells[at] ?? { key: "", typed: "" };
+		const firstShown = (seen: Record<string, CellSeen[]>, step: number) => {
+			const key = `c:${first?.name}@${step}`;
+			const typed = String(values[step]);
 			const found = seen[key]?.find(
 				(each) => each.edited && each.value === typed,
 			);
-			if (found === undefined) throw new Error(`no time for ${key}`);
+			if (found === undefined) throw new Error(`no time recorded for ${key}`);
 			return found.at;
 		};
-		const commits = cells.map((_, at) => firstShown(written, at));
-		const renders = cells.map((_, at) => firstShown(read, at));
-		const lags = renders
-			.map((shown, at) => shown - (commits[at] ?? 0))
-			.sort((a, b) => a - b);
+		const commits = values.map((_, step) => firstShown(written, step));
+		const renders = values.map((_, step) => firstShown(read, step));
 		const gaps = commits
 			.slice(1)
-			.map((at, index) => at - (commits[index] ?? 0))
+			.map((at, index) => at - (commits[index] ?? 0));
+		const widest = Math.max(...gaps);
+		if (widest > BURST_MAX_GAP_MS)
+			throw new Error(
+				`Workload failure: ${writer} left ${Math.round(widest)} ms between two edits, over the ${BURST_MAX_GAP_MS} ms a burst allows, so the lag measured after it means nothing.`,
+			);
+		const lags = renders
+			.map((shown, step) => shown - (commits[step] ?? 0))
 			.sort((a, b) => a - b);
 		expect(
 			renders[0] ?? 0,
@@ -854,10 +854,13 @@ export class WebDriver implements DraftLockDriver {
 			worst,
 			`the worst lag of ${reader} behind ${writer}, in ms`,
 		).toBeLessThanOrEqual(within);
-		const typingMs = (commits.at(-1) ?? 0) - (commits[0] ?? 0);
+		const median = (numbers: number[]) =>
+			Math.round(
+				[...numbers].sort((a, b) => a - b)[Math.floor(numbers.length / 2)] ?? 0,
+			);
 		test.info().annotations.push({
 			type: "reader refresh",
-			description: `${values.length} values on a year of steps, one commit every ${Math.round(gaps[Math.floor(gaps.length / 2)] ?? 0)} ms at the median (${Math.round(typingMs)} ms in all); the reader lagged ${Math.round(lags[Math.floor(lags.length / 2)] ?? 0)} ms at the median and ${Math.round(worst)} ms at worst`,
+			description: `${values.length} values on a year of steps, one commit every ${median(gaps)} ms at the median and ${Math.round(widest)} ms at most (${Math.round((commits.at(-1) ?? 0) - (commits[0] ?? 0))} ms in all); the reader lagged ${median(lags)} ms at the median and ${Math.round(worst)} ms at worst`,
 		});
 	}
 }

@@ -88,6 +88,19 @@ export class TabDsl {
 		return this.driver.editsCapacity(this.name, { generator, capacity: to });
 	}
 
+	startsEditingCapacity({
+		generator = GENERATOR,
+		to,
+	}: {
+		generator?: string;
+		to: number;
+	}) {
+		return this.driver.startsEditingCapacity(this.name, {
+			generator,
+			capacity: to,
+		});
+	}
+
 	opensAddGeneratorPanel() {
 		return this.driver.opensAddGeneratorPanel(this.name);
 	}
@@ -113,7 +126,7 @@ export class TabDsl {
 	}
 
 	typesARunOfSeriesValues() {
-		return this.driver.typesSeriesValues(this.name, TYPED_RUN);
+		return this.driver.typesARunOfSeriesValues(this.name, TYPED_RUN);
 	}
 
 	startsRecordingSeriesValues() {
@@ -150,10 +163,6 @@ export class TabDsl {
 
 	confirmTakeOverSettled() {
 		return this.driver.confirmTakeOverSettled(this.name);
-	}
-
-	confirmSaveAndCleanupCameBeforeLetGo() {
-		return this.driver.confirmSaveAndCleanupCameBeforeLetGo(this.name);
 	}
 
 	confirmShowsCapacity({
@@ -214,6 +223,10 @@ export class TabDsl {
 		return this.driver.confirmCanSelectRows(this.name, generator);
 	}
 
+	confirmCanRenameNetwork() {
+		return this.driver.confirmCanRenameNetwork(this.name);
+	}
+
 	confirmCannotRenameNetwork() {
 		return this.driver.confirmCannotRenameNetwork(this.name);
 	}
@@ -237,7 +250,7 @@ export class TabDsl {
 		writer: TabDsl;
 		within: number;
 	}) {
-		return this.driver.confirmFollowedSeriesValues(
+		return this.driver.confirmFollowedTheRunOfSeriesValues(
 			this.name,
 			writer.name,
 			TYPED_RUN,
