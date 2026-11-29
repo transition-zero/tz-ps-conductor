@@ -833,6 +833,51 @@ test("a reader that follows a rename renamed away, back and away again while it 
 	expect(await screen.findByText("Renamed four times.")).toBeVisible();
 });
 
+test("a reader that follows a rename renamed away, back and away again to the same name while it reads lands there", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const read = readOfZonal2030Held();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	current = { ...current, name: "zonal-2040", description: "Renamed back." };
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2030",
+		to: "zonal-2040",
+	});
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2040",
+		to: "zonal-2030",
+	});
+	const heard = heardElsewhere("gb/zonal-2030", "zonal-2040");
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2030",
+		to: "zonal-2040",
+	});
+	await heard;
+
+	// Act
+	await act(async () => read.answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2040",
+		),
+	);
+	expect(await screen.findByText("Renamed back.")).toBeVisible();
+});
+
 test("typing in the title after the lock refused a rename clears the refusal", async () => {
 	// Arrange
 	updateSucceeds();

@@ -880,9 +880,9 @@ export const unreserved: Reserving = { cancel: () => {}, handOff: () => {} };
  * In the writer of the network's draft under its old name, takes the lock of the new
  * name a rename moves the draft to, so no other tab writes it first. "taken" where
  * another tab holds it, and "refused" where the browser will not fence it, the store
- * was reset before the lock decided, or this tab still has the new name claimed or held
- * for another rename: the network is then not renamed. No token where no lock governs
- * the move.
+ * was reset before the lock decided, this tab still has the new name claimed or held
+ * for another rename, or it stopped writing the old name's draft meanwhile: the network
+ * is then not renamed. No token where no lock governs the move.
  */
 export async function reserveDraft(
 	project: string,
@@ -924,7 +924,11 @@ export async function reserveDraft(
 						() => reserved.get(key) === ours,
 						ours.grantedTime,
 					).then((fenced) => {
-						if (!fenced || reserved.get(key) !== ours) {
+						if (
+							!fenced ||
+							reserved.get(key) !== ours ||
+							draftAccess(project, from) !== "writer"
+						) {
 							ours.onLost();
 							release();
 							return answered("refused");

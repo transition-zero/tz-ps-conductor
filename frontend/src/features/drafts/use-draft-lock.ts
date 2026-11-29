@@ -48,10 +48,11 @@ export function useDraftLock(
 	useEffect(
 		() =>
 			subscribeRenamed(project, network, async (first) => {
-				// Renames heard while the follow reads, each name to the last name it was
-				// renamed to, so a name renamed again meanwhile, even one renamed back to,
-				// is not landed on.
-				const heard = new Map<string, string>();
+				// The names renamed away from while the follow reads. The network is at the
+				// newest rename's new name: following renames name by name loops on one
+				// renamed back to.
+				const heard = new Set<string>();
+				let newest = first;
 				const watched = new Set<string>();
 				const stops: (() => void)[] = [];
 				const watch = (name: string) => {
@@ -59,21 +60,13 @@ export function useDraftLock(
 					watched.add(name);
 					stops.push(
 						subscribeRenamed(project, name, (next) => {
-							heard.set(name, next);
+							heard.add(name);
+							newest = next;
 							watch(next);
 						}),
 					);
 				};
-				const latest = () => {
-					const passed = new Set<string>();
-					let name = first;
-					for (;;) {
-						const next = heard.get(name);
-						if (next === undefined || passed.has(name)) return name;
-						passed.add(name);
-						name = next;
-					}
-				};
+				const latest = () => newest;
 				watch(first);
 				let to = first;
 				try {
@@ -100,7 +93,7 @@ export function useDraftLock(
 					{ to: NETWORK_OVERVIEW, params: { project, name: network } },
 					{ to: NETWORK_OVERVIEW, params: { project, name: to } },
 				);
-				for (const name of [network, ...heard.keys()]) {
+				for (const name of [network, ...heard]) {
 					if (name === to) continue;
 					removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 					queryClient.removeQueries({

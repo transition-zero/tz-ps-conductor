@@ -2879,6 +2879,30 @@ test("a rename's hold stolen while it reads the new name's draft again leaves th
 	expect(draftAccess("p", "m")).toBeUndefined();
 });
 
+test("a rename whose old name's lock another tab steals while it reads the new name's draft again is refused, and lets the new name's lock go", async () => {
+	// Arrange
+	await claimed("writer");
+	await loadDraft("p", "m");
+	const releaseReads = holdIndexedDbReads();
+	onTestFinished(releaseReads);
+	const reserving = reserveDraft("p", "n", "m");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+
+	// Act
+	void anotherTab().locks.request(
+		LOCK,
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+	releaseReads();
+
+	// Assert
+	expect(await reserving).toBe("refused");
+	expect(draftAccess("p", "m")).toBeUndefined();
+	expect(await heldNow(NEW_LOCK)).toBe(false);
+});
+
 test("a rename onto a name that already holds a draft refuses an edit still made under the old name", async () => {
 	// Arrange
 	await claimed("writer");
@@ -2925,4 +2949,33 @@ test("without Web Locks, an edit whose write found the old name retired stays re
 	// Assert
 	expect(await writing).toBe("refused");
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+});
+
+test("without Web Locks, a write queued before a claim of a network made under a renamed one's old name came back does not refuse the edits after it", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const unclaim = await claimed("writer");
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	void edit("g1", 20);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	const queued = edit("g2", 30);
+	storeInIndexedDb("conductor", "meta", "retired/p/n", true);
+	other.post({ kind: "renamed", key: "p/n", to: "m" });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	unclaim();
+	claimDraft("p", "n");
+	releaseWrites();
+	await queued;
+	await draftsSettled();
+
+	// Act
+	const outcome = await edit("g1", 40);
+
+	// Assert
+	expect(outcome).toBe("stored");
 });

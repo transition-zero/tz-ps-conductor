@@ -180,6 +180,9 @@ const tokens = new Map<string, string>();
 // Drafts of networks renamed since this tab claimed them: an edit still made under the
 // old name, as the page follows the rename, is refused rather than stored there again.
 const retired = new Set<string>();
+// Revivals still deleting the mark: a write queued before one finds the mark, and is
+// refused, but does not retire the name again.
+const reviving = new Map<string, number>();
 let operations = 0;
 let stamped = 0;
 const listeners = new Set<() => void>();
@@ -730,7 +733,7 @@ function flush(key: string, healed = false): Promise<void> {
 		mark.onsuccess = () => {
 			if (mark.result === undefined) return;
 			marked = true;
-			retired.add(key);
+			if (!reviving.has(key)) retired.add(key);
 		};
 		return granted(
 			key,
@@ -2299,6 +2302,7 @@ export async function reviveDraft(
 ): Promise<void> {
 	const key = draftKey(project, network);
 	retired.delete(key);
+	reviving.set(key, (reviving.get(key) ?? 0) + 1);
 	await holdUnload(
 		runWrite<IDBValidKey | undefined>((_, meta) => {
 			const mark = meta.getKey(retiredMark(key));
@@ -2307,7 +2311,13 @@ export async function reviveDraft(
 			};
 			return mark;
 		}),
-	).catch(() => undefined);
+	)
+		.catch(() => undefined)
+		.finally(() => {
+			const left = (reviving.get(key) ?? 1) - 1;
+			if (left > 0) reviving.set(key, left);
+			else reviving.delete(key);
+		});
 }
 
 // A network another tab renamed: this tab stores no more edits under its old name.
