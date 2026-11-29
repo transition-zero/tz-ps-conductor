@@ -534,6 +534,46 @@ test("without Web Locks, a Cancel solve dialog left open when the tab goes back 
 	expect(cancelled).toEqual([]);
 });
 
+test("a cancel answered after the tab moved to another network leaves that network's Cancel solve dialog open", async () => {
+	// Arrange
+	let answer: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.post("*/runs/:id/cancel", async ({ params }) => {
+			cancelled.push(String(params.id));
+			await held;
+			return HttpResponse.json(run("cancelled"), { status: 202 });
+		}),
+	);
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	const first = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+	await userEvent.click(first.getByRole("button", { name: "Cancel solve" }));
+	await waitFor(() => expect(cancelled).toEqual(["r1"]));
+	await act(() => router.navigate({ href: "/projects/gb/networks/other" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	await act(async () => answer());
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Cancel solve" })).toBeVisible();
+});
+
 function refuse(type: string, status: number, detail?: string) {
 	return http.post("*/runs/:id/cancel", ({ params }) => {
 		cancelled.push(String(params.id));
