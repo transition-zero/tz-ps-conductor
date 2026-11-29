@@ -366,6 +366,13 @@ section keeps only what none of them states.
   at once swap their warnings and can leave every later warning silenced. Never read the
   version back after the write either: a failed read answers an error for a version that
   was written.
+- **A stored workflow's write routes are the one exception to that read-back rule,** and
+  they take it because the body holds the module's text and its JSON form, which no write
+  result carries: `restore_version` answers the version facts alone, and a form that does
+  not read back is an answer (`unreadable_reason`), not a failure. Nothing the read does
+  can fail for a version the write just stored, because it reads the code object the write
+  put there and the form conversion refuses nothing. A new route does not join this
+  exception without the same two facts.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
   and `offset` beside `items`.** `list_components` takes `ComponentPageLimit`
   instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the

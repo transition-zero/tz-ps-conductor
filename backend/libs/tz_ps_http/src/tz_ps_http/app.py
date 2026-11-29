@@ -299,11 +299,16 @@ def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
 
 def _build_workflow_fault(exc: Exception) -> dict[str, Any]:
     """One `LocatedError` naming the path in the document, under `body.workflow`, so a
-    client points at the node the builder refused."""
+    client points at the node the builder refused. A location that already starts at the
+    body names a field of a request that carries no document, such as a copy's
+    destination name."""
     refusal = cast(InvalidWorkflowError, exc)
-    located = LocatedError(
-        location=_build_location(("body", "workflow", refusal.location)), message=str(refusal)
+    held = (
+        (refusal.location,)
+        if refusal.location.startswith("body.")
+        else ("body", "workflow", refusal.location)
     )
+    located = LocatedError(location=_build_location(held), message=str(refusal))
     return {"errors": [located.model_dump()]}
 
 
