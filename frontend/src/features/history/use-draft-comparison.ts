@@ -40,7 +40,8 @@ const once = { staleTime: "static" as const };
 /**
  * The draft compared with `base`, built in the client from the draft and the base's
  * reads, and built again on each edit. Nothing is read for a draft resting elsewhere.
- * While an edit's new reads load, the last comparison on the same base stands.
+ * While an edit's new reads load, the last comparison on the same base stands; it is
+ * dropped once there is no draft to compare, so a fresh pick waits for its own.
  * Undefined until the first is built.
  */
 export function useDraftComparison(
@@ -217,7 +218,9 @@ export function useDraftComparison(
 	const last = useRef<{ base: string; comparison: NetworkVersionComparison }>(
 		undefined,
 	);
-	if (comparison !== undefined) last.current = { base: version, comparison };
+	if (!enabled) last.current = undefined;
+	else if (comparison !== undefined)
+		last.current = { base: version, comparison };
 	return {
 		data:
 			comparison ??

@@ -341,6 +341,9 @@ function CompareTableGroup({
 											className="block truncate tabular-nums"
 										>
 											{text}
+											{detail !== undefined && (
+												<span className="sr-only"> ({detail})</span>
+											)}
 										</span>
 									) : (
 										<Link

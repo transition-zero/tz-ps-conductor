@@ -106,6 +106,16 @@ const BUS_REFERENCES: IncomingReference[] = [
 
 const [FIELD] = getGetFrameworkComponentTypeResponseMock().fields;
 
+const GENERATOR_FIELDS = [
+	{
+		...(FIELD as NonNullable<typeof FIELD>),
+		name: "efficiency",
+		display_name: "efficiency",
+		curve: { x: "p_pu", scaled_by: "p_nom", one_sign: true },
+		references: null,
+	},
+];
+
 const SHAPE_FIELDS = [
 	{
 		...(FIELD as NonNullable<typeof FIELD>),
@@ -134,7 +144,12 @@ function description(token: string): ComponentTypeDescription {
 			section: { slug: "other", rank: 0 },
 			parent: null,
 		},
-		fields: token === "shapes" ? SHAPE_FIELDS : [],
+		fields:
+			token === "shapes"
+				? SHAPE_FIELDS
+				: token === "generators"
+					? GENERATOR_FIELDS
+					: [],
 		port_families: [],
 		referenced_by: token === "buses" ? BUS_REFERENCES : [SHAPE_IDX],
 	};
@@ -661,14 +676,16 @@ test("a draft of creates only is compared without the series index", async () =>
 test("a read that failed for a rename no longer blocks the comparison once the rename is undone", async () => {
 	// Arrange
 	server.use(
-		getListFrameworkComponentTypesMockHandler(() => {
-			throw HttpResponse.json(
-				{ type: "/problems/x", title: "Broken", status: 500, detail: "No." },
-				{
-					status: 500,
-					headers: { "content-type": "application/problem+json" },
-				},
-			);
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			if (params.type === "shapes")
+				throw HttpResponse.json(
+					{ type: "/problems/x", title: "Broken", status: 500, detail: "No." },
+					{
+						status: 500,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			return description(String(params.type));
 		}),
 	);
 	seed({ entries: [RENAME_NORTH] });
@@ -691,6 +708,9 @@ test("a read that failed for a rename no longer blocks the comparison once the r
 	// Assert
 	expect(await table().findByText("1 change")).toBeVisible();
 	expect(table().queryByText("The comparison could not be read.")).toBeNull();
+	expect(
+		rowNames(await opened(/1 component added/, await group("Buses"))),
+	).toEqual(["East"]);
 });
 
 test("a renamed component is added with its saved fields and the edits the draft gives it", () => {
@@ -849,7 +869,7 @@ test("a series drafted for a created component needs no read of the base's serie
 	).toEqual([]);
 });
 
-test("a name the draft both removes and adds is one changed component, as the server matches by name", () => {
+test("as a guard, a name the draft both removes and adds is merged into one changed component", () => {
 	// Arrange
 	const record = {
 		baseVersion: "v7",
@@ -895,4 +915,96 @@ test("a name the draft both removes and adds is one changed component, as the se
 			},
 		],
 	});
+});
+
+async function draftButton() {
+	return screen.findByRole("button", { name: /^Draft, / });
+}
+
+test("while a Save is in flight and Current moves on, the draft stays picked but is not compared", async () => {
+	// Arrange
+	seed({ entries: [ADD_EAST] });
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: COMPARE_DRAFT,
+	});
+	expect(await table().findByText("1 change")).toBeVisible();
+	act(() => useSaveVersion.getState().setSaving(draftKey("gb", "zonal")));
+	onTestFinished(() => useSaveVersion.getState().setSaving(null));
+
+	// Act
+	current = { ...current, version_id: "v8" };
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	await waitFor(() => expect(table().queryByText("1 change")).toBeNull());
+	expect(table().queryByRole("heading", { level: 3 })).toBeNull();
+	expect(router.state.location.search).toEqual({ from: "v7", to: "~draft" });
+});
+
+test("a draft picked again waits for its own comparison, not the one shown before it was unpicked", async () => {
+	// Arrange
+	let release: () => void = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(async () => {
+			await gate;
+			return { version_id: "v7", series: held };
+		}),
+	);
+	seed({ entries: [ADD_EAST] });
+	const { router } = await renderWithRouter({
+		initialLocation: COMPARE_DRAFT,
+	});
+	expect(await table().findByText("1 change")).toBeVisible();
+	await userEvent.click(await draftButton());
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ from: "v7", to: "" }),
+	);
+	tellThisTab({ entries: [DELETE_G2] });
+	await waitFor(async () =>
+		expect(await draftButton()).toHaveAccessibleName(/1 unsaved change/),
+	);
+
+	// Act
+	await userEvent.click(await draftButton());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ from: "v7", to: "~draft" }),
+	);
+	expect(table().queryByText("1 change")).toBeNull();
+	expect(
+		table().queryByRole("heading", { level: 3, name: "Buses" }),
+	).toBeNull();
+	release();
+	expect(await table().findByText("2 changes")).toBeVisible();
+});
+
+test("a Base curve's points are read out though the value is not a link", async () => {
+	// Arrange
+	seed({
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "g1",
+				patch: { efficiency: { "0": 0.35, "1": 0.4 } },
+				before: { efficiency: { "0": 0.3, "1": 0.4 } },
+			},
+		],
+	});
+	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
+
+	// Act
+	const rows = await opened(/1 change to efficiency/);
+
+	// Assert
+	const [base] = rows.getAllByRole("cell");
+	expect(base).toHaveTextContent("curve · 2 points (0: 0.3; 1: 0.4)");
+	expect(
+		within(base as HTMLElement).getByText(/^\(0: 0\.3; 1: 0\.4\)$/),
+	).toBeVisible();
+	expect(within(base as HTMLElement).queryByRole("link")).toBeNull();
 });

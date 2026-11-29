@@ -162,8 +162,7 @@ const at = <T>(map: Map<string, Map<string, T>>, type: string) => {
 };
 
 // Each saved reference a rename rewrites, by referring type, then name: the attribute
-// and the name it takes. A field the referrer's own update sets is left to it. Each
-// referring row is read once, whatever the number of renames.
+// and the name it takes. A field the referrer's own update sets is left to it.
 function followed(draft: Draft, base: DraftBase): Changes {
 	const renames = new Map<string, Map<string, string>>();
 	for (const rename of renamesOf(draft))
@@ -264,7 +263,8 @@ function components(
 		for (const [type, names] of held)
 			for (const name of names.keys())
 				if (findEntry(draft, { type, name }) === undefined) edit(type, name);
-	// The server matches by name, so a name both removed and added is one changed.
+	// A guard: the editor refuses a name both removed and added, but should one reach
+	// here, it is shown as one changed component.
 	for (const [type, names] of removed)
 		for (const [name, body] of names) {
 			const after = added.get(type)?.get(name);

@@ -251,11 +251,13 @@ export function CompareVersions({
 		),
 		enabled: picked && pair.from !== DRAFT_PICK && !drafted,
 	});
+	// Only beside the Current it rests on: a Save in flight keeps the pick while Current
+	// moves on, but the draft is no longer compared.
 	const drafting = useDraftComparison(
 		project,
 		name,
 		drafted ? draft : undefined,
-		find(pair.from),
+		pair.from === current ? find(pair.from) : undefined,
 	);
 	const read = drafted
 		? {
