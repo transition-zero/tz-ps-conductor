@@ -153,7 +153,37 @@ export function HistoryPage({
 		) {
 			leaving.current = true;
 			void show({ from: pair.from, to: null }, kept);
+		} else if (draftBase !== null && pair.from !== draftBase) {
+			void show({ from: draftBase, to: DRAFT_PICK }, kept);
 		}
+	});
+	// A draft URL the route could not check is settled once the list and Current read,
+	// as the route settles it, so an old URL never picks a draft that comes later:
+	// written as its pair, or without its token, unchecked, while Current is unlisted.
+	const settling = useRef<string>(undefined);
+	useEffect(() => {
+		const asked = JSON.stringify(search);
+		if (
+			pinned ||
+			search.to !== DRAFT_PICK ||
+			items === undefined ||
+			current === undefined ||
+			settling.current === asked
+		)
+			return;
+		settling.current = asked;
+		if (items.some((item) => item.version_id === current)) {
+			void show(pair, aged);
+			return;
+		}
+		const { to: _, ...unpicked } = search;
+		void navigate({
+			to: "/projects/$project/networks/$name/versions",
+			params: { project, name },
+			search: unpicked,
+			replace: true,
+			resetScroll: false,
+		});
 	});
 
 	const canGoBack = useRouterState({

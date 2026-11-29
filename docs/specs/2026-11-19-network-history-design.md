@@ -81,7 +81,7 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 
 - **The path:** pick two versions → click a version name beside Base or Compare ("GB zonal **v4**") → that version's page, read-only → **Restore this version…** in the tab bar → Overview at the new Current, as today.
 - **The version name is the link,** drawn in the link colour like Open table →, with an underline on hover and focus. It opens that version's Overview (`versions/$version`), or the network's Overview when the version is Current. Its accessible name holds its visible text: "Open GB zonal v4".
-- **Rows only pick;** nothing else on History opens a version, and History has no Restore.
+- **Rows only pick;** nothing else on History opens a version, and History has no Restore. The one exception is a saved row spelled as the draft token, which opens its own page (see Picking the draft).
 - The other ways to a version stay as they are: an Overview card row and the version switcher.
 - **On History the tab bar shows Solve:** History is a route on the network, and `?version=` only seeds the picks.
 - Restore itself is unchanged: today's tab-bar dialog, its 409/412 handling and where it lands. The review found that its `If-Match` follows a live query while the dialog is open; that is a note for whoever next changes `restore-version.tsx`, not part of this epic.
