@@ -54,6 +54,9 @@
  */
 
 export type GetWorkflowParams = {
-  /** The version to read. Left out, the workflow's current version. */
+  /**
+   * The version to read. Left out or empty, the workflow's current version. A value starting with `@` is refused, as it is on a network read.
+   * @pattern ^$|^[^@]
+   */
   version?: string;
 };
