@@ -1,16 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
-	loadProjectsHome,
-	ProjectsHome,
-} from "#/features/projects/projects-home";
-import { ShellError } from "#/features/shell/shell-error";
-import { ShellNotFound } from "#/features/shell/shell-not-found";
-import { ShellPending } from "#/features/shell/shell-pending";
+	ProjectsPage,
+	projectsQueryOptions,
+} from "@/features/projects/projects-page";
+import { validateProjectsSearch } from "@/features/projects/utils";
 
 export const Route = createFileRoute("/_shell/projects/")({
-	loader: ({ context }) => loadProjectsHome(context.queryClient),
-	component: ProjectsHome,
-	pendingComponent: ShellPending,
-	errorComponent: ShellError,
-	notFoundComponent: ShellNotFound,
+	codeSplitGroupings: [["component", "pendingComponent"]],
+	validateSearch: validateProjectsSearch,
+	loaderDeps: ({ search }) => search,
+	loader: ({ context: { queryClient }, deps, cause }) =>
+		cause === "enter"
+			? Promise.allSettled([
+					queryClient.query({
+						...projectsQueryOptions(deps),
+						staleTime: "static",
+					}),
+				])
+			: undefined,
+	component: ProjectsPage,
+	pendingComponent: ProjectsPage,
 });

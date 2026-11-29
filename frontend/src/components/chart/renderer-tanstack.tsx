@@ -1,0 +1,426 @@
+import { useLingui } from "@lingui/react";
+import type { ChartScene } from "@tanstack/charts";
+import { createChartCursor } from "@tanstack/charts/cursor";
+import { Chart } from "@tanstack/charts/react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { formatTick, formatValue } from "@/components/chart/format";
+import { ChartPieReadout } from "@/components/chart/readout";
+import {
+	areaDefinition,
+	barDefinition,
+	columnDefinition,
+	lineDefinition,
+	type PanelInput,
+	pieDefinition,
+	pieTotals,
+	stackedAreaDefinition,
+	stackedColumnDefinition,
+	stackedLineDefinition,
+} from "@/components/chart/renderer-tanstack-definitions";
+import { timeLabels } from "@/components/chart/time";
+import type {
+	ChartPanelProps,
+	ChartType,
+	PlotRect,
+} from "@/components/chart/types";
+
+export const HEIGHT = 280;
+const PINNED_STRIP = 40;
+// The gap and one row: a pinned chart's readout sits this far from its bar.
+const BAR_ROOM = 32;
+const READOUT_GAP = 12;
+// The readout card's width where the plot has room for it.
+const READOUT_WIDTH = 240;
+// Plot left beside a readout that opens to the side, so it can flip at either edge.
+const FLIP_ROOM = 40;
+const DOT_RADIUS = 3.5;
+export const CROSSHAIR_TYPES = new Set<ChartType>([
+	"line",
+	"area",
+	"stacked-area",
+	"stacked-line",
+]);
+
+interface Surface {
+	ariaLabel: string;
+	width?: number;
+	height: number;
+	onRender: (context: { scene: ChartScene }) => void;
+	onSlice: (slice: PieSlice | null) => void;
+}
+
+interface PieSlice {
+	entry: number;
+	value: number;
+	fraction: number;
+	x: number;
+	y: number;
+}
+
+// Each type's definition infers its own datum, so each is handed to <Chart> on its own.
+function chartFor(
+	type: ChartType,
+	overTime: boolean,
+	input: PanelInput,
+	{ onSlice, ...surface }: Surface,
+) {
+	switch (type) {
+		case "column":
+			return <Chart definition={columnDefinition(input)} {...surface} />;
+		case "stacked-column":
+			return <Chart definition={stackedColumnDefinition(input)} {...surface} />;
+		case "bar":
+			return overTime ? (
+				<Chart definition={columnDefinition(input)} {...surface} />
+			) : (
+				<Chart definition={barDefinition(input)} {...surface} />
+			);
+		case "line":
+			return <Chart definition={lineDefinition(input)} {...surface} />;
+		case "area":
+			return <Chart definition={areaDefinition(input)} {...surface} />;
+		case "stacked-area":
+			return <Chart definition={stackedAreaDefinition(input)} {...surface} />;
+		case "stacked-line":
+			return <Chart definition={stackedLineDefinition(input)} {...surface} />;
+		case "pie":
+			return (
+				<Chart
+					definition={pieDefinition(input)}
+					{...surface}
+					onFocusChange={(point) =>
+						onSlice(
+							point && {
+								entry: point.datum.entry,
+								value: point.datum.value,
+								fraction: point.datum.fraction,
+								x: point.x,
+								y: point.y,
+							},
+						)
+					}
+				/>
+			);
+	}
+}
+
+export function ChartPanel({
+	type,
+	title,
+	entries,
+	positions,
+	unit,
+	yRange,
+	yTicks,
+	labelRoom,
+	pinAxis = false,
+	width,
+	height = HEIGHT,
+	hovered = null,
+	onHover,
+	readout,
+	onPlot,
+}: ChartPanelProps) {
+	const { i18n } = useLingui();
+	const [cursor] = useState(() => createChartCursor<number, number>());
+	const [scene, setScene] = useState<ChartScene | null>(null);
+	const [slice, setSlice] = useState<PieSlice | null>(null);
+	const sliceEntry = slice && entries[slice.entry];
+	const readoutRef = useRef<HTMLDivElement>(null);
+	const [readoutHeight, setReadoutHeight] = useState(0);
+	useLayoutEffect(() => {
+		setReadoutHeight(readoutRef.current?.getBoundingClientRect().height ?? 0);
+	});
+	// Called on a change, or once when onPlot arrives, so an inline onPlot that sets
+	// state cannot loop.
+	const plot = useRef<PlotRect>(null);
+	const told = useRef(false);
+	useEffect(() => {
+		if (!scene) return;
+		const { x, y, width, height } = scene.chart;
+		const last = plot.current;
+		const changed = !(
+			last?.x === x &&
+			last.y === y &&
+			last.width === width &&
+			last.height === height
+		);
+		if (changed) plot.current = { x, y, width, height };
+		if (!onPlot) {
+			told.current = false;
+			return;
+		}
+		if (plot.current && (changed || !told.current)) {
+			told.current = true;
+			onPlot(plot.current);
+		}
+	}, [scene, onPlot]);
+	const horizontal = type === "bar" && positions.kind === "groups";
+	const axis = horizontal ? "y" : "x";
+
+	useEffect(
+		() =>
+			cursor.subscribe(() => {
+				const state = cursor.getState();
+				const position = state?.anchor === "value" ? state.value[axis] : null;
+				onHover?.(typeof position === "number" ? position : null);
+			}),
+		[cursor, axis, onHover],
+	);
+	useEffect(() => {
+		const state = cursor.getState();
+		const current = state?.anchor === "value" ? state.value[axis] : null;
+		if ((current ?? null) === hovered) return;
+		cursor.setState(
+			hovered === null
+				? null
+				: {
+						anchor: "value",
+						value: axis === "x" ? { x: hovered } : { y: hovered },
+						source: "programmatic",
+						pinned: false,
+					},
+		);
+	}, [cursor, axis, hovered]);
+
+	const columns = Math.round(scene?.chart.width ?? 0);
+	const input = useMemo<PanelInput>(
+		() => ({
+			entries,
+			labels:
+				positions.kind === "time"
+					? timeLabels(i18n, positions.snapshots)
+					: positions.names,
+			unit,
+			yRange,
+			yTicks,
+			labelRoom,
+			pinAxis,
+			formatTick: (value, step) => formatTick(i18n, value, step),
+			formatValue: (value) => formatValue(i18n, value),
+			cursor,
+			columns,
+		}),
+		[
+			entries,
+			positions,
+			unit,
+			yRange,
+			yTicks,
+			labelRoom,
+			pinAxis,
+			i18n,
+			cursor,
+			columns,
+		],
+	);
+	const overTime = positions.kind === "time";
+	const { chart, total } = useMemo(
+		() => ({
+			chart: chartFor(type, overTime, input, {
+				ariaLabel: title,
+				width,
+				// The pinned axis strip takes its height from the plot, so the panel keeps its own.
+				height: pinAxis ? height - PINNED_STRIP : height,
+				onRender: (context) => setScene(context.scene),
+				onSlice: setSlice,
+			}),
+			total:
+				type === "pie"
+					? pieTotals(input).reduce((sum, slice) => sum + slice.value, 0)
+					: 0,
+		}),
+		[type, overTime, input, title, width, height, pinAxis],
+	);
+	const anchor = readoutAnchor(scene, hovered, horizontal, readoutHeight);
+	// A key that moves past what a scrolling card shows brings the position into view.
+	const keyed = useRef(false);
+	useEffect(() => {
+		if (hovered === null || !keyed.current) return;
+		keyed.current = false;
+		readoutRef.current?.scrollIntoView?.({ block: "nearest" });
+	}, [hovered]);
+	const dots =
+		CROSSHAIR_TYPES.has(type) && hovered !== null
+			? hoverDots(scene, hovered)
+			: [];
+
+	return (
+		<div
+			data-state={scene === null ? "drawing" : "drawn"}
+			className="relative text-muted-foreground text-xs"
+			style={{ width }}
+			onKeyDownCapture={() => {
+				keyed.current = true;
+			}}
+			onPointerMoveCapture={() => {
+				keyed.current = false;
+			}}
+			onBlurCapture={() => {
+				keyed.current = false;
+			}}
+		>
+			{chart}
+			{pinAxis && scene && (
+				<div
+					aria-hidden
+					data-slot="chart-pinned-axis"
+					className="sticky bottom-0 z-20 bg-card"
+					style={{ height: PINNED_STRIP }}
+				>
+					{scene.scales.x?.ticks.map((tick) => (
+						<span
+							key={tick.position}
+							className="absolute top-1 -translate-x-1/2 tabular-nums"
+							style={{ left: tick.position }}
+						>
+							{tick.label}
+						</span>
+					))}
+					{unit && (
+						<span
+							className="absolute bottom-1 -translate-x-1/2 font-medium"
+							style={{ left: scene.chart.x + scene.chart.width / 2 }}
+						>
+							{unit}
+						</span>
+					)}
+				</div>
+			)}
+			{type === "pie" ? (
+				<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+					<span className="font-semibold text-base text-foreground">
+						{formatTick(i18n, total)}
+					</span>
+					{unit && <span>{unit}</span>}
+				</div>
+			) : (
+				unit &&
+				!horizontal && <span className="absolute top-0 start-0">{unit}</span>
+			)}
+			{type === "pie" && slice && sliceEntry && (
+				<div
+					data-slot="chart-readout"
+					className="pointer-events-none absolute z-10"
+					style={{
+						left: slice.x + READOUT_GAP,
+						top: slice.y + READOUT_GAP,
+						maxWidth: READOUT_WIDTH,
+					}}
+				>
+					<ChartPieReadout
+						entry={sliceEntry}
+						value={slice.value}
+						share={slice.fraction}
+						unit={unit}
+					/>
+				</div>
+			)}
+			{dots.length > 0 && (
+				<svg
+					aria-hidden
+					className="pointer-events-none absolute inset-0 size-full"
+				>
+					{dots.map((point) => (
+						<circle
+							key={point.entry}
+							cx={point.x}
+							cy={point.y}
+							r={DOT_RADIUS}
+							fill={point.color}
+						/>
+					))}
+				</svg>
+			)}
+			{readout && (
+				<div
+					ref={readoutRef}
+					data-slot="chart-readout"
+					className="pointer-events-none absolute z-10"
+					style={{
+						width: READOUT_WIDTH,
+						...anchor,
+						// A key scrolls the readout and the bar beside it clear of the pinned axis.
+						...(pinAxis && {
+							scrollMarginTop: BAR_ROOM,
+							scrollMarginBottom: PINNED_STRIP + BAR_ROOM,
+						}),
+					}}
+				>
+					{readout}
+				</div>
+			)}
+		</div>
+	);
+}
+
+function readoutAnchor(
+	scene: ChartScene | null,
+	hovered: number | null,
+	horizontal: boolean,
+	height: number,
+) {
+	if (!scene || hovered === null) return undefined;
+	const { chart, scales } = scene;
+	const scale = horizontal ? scales.y : scales.x;
+	if (!scale) return undefined;
+	const at = scale.map(hovered);
+	if (horizontal) {
+		const width = Math.min(READOUT_WIDTH, chart.width);
+		const end = chart.y + chart.height;
+		const below = at + READOUT_GAP;
+		const top = below + height <= end ? below : at - READOUT_GAP - height;
+		return {
+			left: Math.min(chart.x + READOUT_GAP, chart.x + chart.width - width),
+			top: Math.max(chart.y, Math.min(top, end - height)),
+			width,
+		};
+	}
+	const width = Math.max(0, Math.min(READOUT_WIDTH, chart.width - FLIP_ROOM));
+	const side =
+		at + READOUT_GAP + width > chart.x + chart.width
+			? at - READOUT_GAP - width
+			: at + READOUT_GAP;
+	const left = Math.max(chart.x, Math.min(side, chart.x + chart.width - width));
+	return { left, top: chart.y, width };
+}
+
+const isRow = (datum: unknown): datum is { entry: number; value: number } =>
+	typeof datum === "object" &&
+	datum !== null &&
+	"entry" in datum &&
+	"value" in datum;
+
+// The library's own focused dots would draw a hidden circle at every point, which a
+// year of hours cannot afford.
+function hoverDots(scene: ChartScene | null, hovered: number) {
+	const entries = new Map<
+		number,
+		{
+			net: number;
+			dots: { x: number; y: number; color: string; value: number }[];
+		}
+	>();
+	for (const point of scene?.points ?? []) {
+		const { datum, y1Value: low, y2Value: high } = point;
+		if (point.xValue !== hovered || !isRow(datum) || datum.value === 0)
+			continue;
+		const edge =
+			typeof low === "number" && typeof high === "number"
+				? scene?.scales.y?.map(Math.abs(low) > Math.abs(high) ? low : high)
+				: undefined;
+		const entry = entries.get(datum.entry) ?? { net: 0, dots: [] };
+		entry.net += datum.value;
+		entry.dots.push({
+			x: point.x,
+			y: edge ?? point.y,
+			color: point.color,
+			value: datum.value,
+		});
+		entries.set(datum.entry, entry);
+	}
+	return [...entries].flatMap(([entry, { net, dots }]) => {
+		const dot = dots.find((dot) => Math.sign(dot.value) === Math.sign(net));
+		return dot ? [{ entry, x: dot.x, y: dot.y, color: dot.color }] : [];
+	});
+}

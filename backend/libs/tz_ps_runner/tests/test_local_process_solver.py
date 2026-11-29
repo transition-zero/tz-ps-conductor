@@ -18,9 +18,11 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import cast
 
 import pytest
 from tz_ps_models import FailureReason, LogLine, LogSource, ObjectKey
+from tz_ps_models.network_export import build_unresolved_constraint_problem
 from tz_ps_ports import (
     NetworkHandover,
     SolveCancelledError,
@@ -28,10 +30,10 @@ from tz_ps_ports import (
     SolveErrorResponse,
     SolveRequest,
     SolveRequestRecord,
-    SolveResponse,
     SolverLog,
     TransientSolveError,
     TransientSolveErrorResponse,
+    UnwritableNetworkError,
 )
 from tz_ps_runner import (
     LocalProcessSolver,
@@ -41,6 +43,7 @@ from tz_ps_runner import (
     discard_left_solve_directories,
     local_process_solver,
 )
+from tz_ps_runner.local_process_solver import ProcessResponse, UnwritableNetworkResponse
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solve_process_parent import HEARTBEAT
@@ -268,6 +271,86 @@ def test_a_solve_stopped_for_its_memory_answers_while_a_descendant_holds_the_pip
 
     assert raised.value.reason is FailureReason.OUT_OF_MEMORY
     assert elapsed < _TIMEOUT_SECONDS / 2
+
+
+class _StubProcess:
+    """Stands in for the child: the footprint is read off this process, and the kill and
+    the join of a stand-in do nothing."""
+
+    pid = os.getpid()
+
+    def kill(self) -> None:
+        return None
+
+    def join(self, timeout: float | None = None) -> None:
+        return None
+
+
+class _NeverCancelled:
+    def is_cancelled(self) -> bool:
+        return False
+
+
+@dataclasses.dataclass(frozen=True)
+class _StubRequest:
+    log: SolverLog
+    solve_id: str = "export-1"
+    cancellation: _NeverCancelled = dataclasses.field(default_factory=_NeverCancelled)
+
+
+def _read_over_the_ceiling(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *messages: object
+) -> ProcessResponse | None:
+    """What the parent answers when the footprint is over the ceiling and the pipe holds
+    ``messages``, the ceiling among them."""
+    monkeypatch.setattr(local_process_solver, "read_footprint", lambda _: 2)
+    receiver, sender = multiprocessing.get_context("spawn").Pipe(duplex=False)
+    with receiver, sender:
+        for message in messages:
+            sender.send(message)
+        run = local_process_solver._ProcessRun(
+            SolveProcessSettings(
+                stand_ins.build_a_success, tmp_path / "work", _LIMIT_BYTES, _POLL_SECONDS
+            )
+        )
+        return run._read_the_response(
+            receiver,
+            _StubRequest(log=_KeptLog()),
+            cast("multiprocessing.process.BaseProcess", _StubProcess()),
+        )
+
+
+def test_a_refusal_already_in_the_pipe_wins_over_the_footprint_breach(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    problem = build_unresolved_constraint_problem(
+        "ghost", "the constraint does not resolve on Calliope"
+    )
+    refused = UnwritableNetworkResponse(problems=(problem,))
+
+    # Act
+    answered = _read_over_the_ceiling(
+        monkeypatch, tmp_path, local_process_solver._FootprintCeiling(1), refused
+    )
+
+    # Assert
+    assert answered == refused
+
+
+def test_a_breach_with_no_response_behind_it_is_running_out_of_memory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Act
+    answered = _read_over_the_ceiling(
+        monkeypatch, tmp_path, local_process_solver._FootprintCeiling(1)
+    )
+
+    # Assert
+    assert answered == SolveErrorResponse(
+        reason=FailureReason.OUT_OF_MEMORY,
+        detail="the solve went over its memory limit of 4.0 GiB",
+    )
 
 
 def test_a_process_that_sends_no_response_is_a_solver_error_naming_its_exit_code(
@@ -666,12 +749,12 @@ class _Steps:
 
     def answer(
         self, solve: stand_ins.StandInSolve, limit_bytes: int | None = _LIMIT_BYTES
-    ) -> SolveResponse:
+    ) -> ProcessResponse:
         return self.answer_built_by(self._build_factory_for(solve), limit_bytes)
 
     def answer_built_by(
         self, build_prepared_solve: PreparedSolveFactory, limit_bytes: int | None = _LIMIT_BYTES
-    ) -> SolveResponse:
+    ) -> ProcessResponse:
         settings = SolveProcessSettings(
             build_prepared_solve, Path("unused"), limit_bytes, _POLL_SECONDS
         )
@@ -823,6 +906,18 @@ class TestOneSolveInTheProcess:
         assert response == SolveErrorResponse(
             reason=FailureReason.INFEASIBLE, detail="pypsa solve warning: infeasible"
         )
+
+    def test_a_refused_write_near_the_limit_keeps_its_problems(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        problem = build_unresolved_constraint_problem(
+            "ghost", "the constraint does not resolve on Calliope"
+        )
+        refusal = UnwritableNetworkError((problem,))
+
+        response = _Steps(monkeypatch, is_near_the_limit=True).answer(_raise(refusal))
+
+        assert response == UnwritableNetworkResponse(problems=(problem,), detail="")
 
     def test_a_transient_failure_near_the_limit_stays_transient(
         self, monkeypatch: pytest.MonkeyPatch

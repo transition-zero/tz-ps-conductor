@@ -5,6 +5,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Protocol, cast, override
 
 from fastapi import FastAPI, Request
@@ -29,6 +30,7 @@ from tz_ps_datawarehouse import (
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
+    StorageConfig,
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
@@ -105,8 +107,12 @@ from tz_ps_conductor.errors import (
     ExportFileGoneError,
     ExportFinishedError,
     ExportNotSucceededError,
+    InvalidFormulaError,
+    InvalidValueQueryError,
     NetworkNotSolvedError,
+    QueryTooLargeError,
 )
+from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
     TelemetryConfig,
@@ -129,7 +135,15 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
-from tz_ps_http.mcp import McpEncodingMiddleware, build_mcp_app, log_unserved_mcp
+from tz_ps_http.mcp import (
+    IMPORT_FOLDER_NAME,
+    McpConfig,
+    McpEncodingMiddleware,
+    McpSettings,
+    build_mcp_app,
+    log_unserved_mcp,
+    validate_import_folder,
+)
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
     PROBLEM_JSON,
@@ -372,6 +386,12 @@ def _build_constraint_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [_build_constraint_error(problem).model_dump() for problem in problems]}
 
 
+def _build_refused_value_query(exc: Exception) -> dict[str, Any]:
+    refused = cast(InvalidValueQueryError, exc)
+    error = LocatedError(location=f"body.{refused.field}", message=str(refused))
+    return {"errors": [error.model_dump()]}
+
+
 def _build_invalid_derived_values_detail(exc: Exception) -> str:
     return cast(InvalidDerivedValuesError, exc).summary
 
@@ -383,6 +403,12 @@ def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
             _build_constraint_error(problem, "derived_values").model_dump() for problem in problems
         ]
     }
+
+
+def _build_formula_problems(exc: Exception) -> dict[str, Any]:
+    problem = cast(InvalidFormulaError, exc).problems[0]
+    error = _build_constraint_error(problem).model_copy(update={"location": "body.expression"})
+    return {"errors": [error.model_dump()]}
 
 
 def _build_constraint_error(
@@ -640,6 +666,13 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ConstraintsNotSupportedError: Problem(
         422, "constraints-not-supported", "Framework takes no constraints"
     ),
+    InvalidFormulaError: Problem(
+        422,
+        "invalid-derived-values",
+        "Invalid derived values",
+        lambda exc: cast(InvalidFormulaError, exc).problems[0].message,
+        _build_formula_problems,
+    ),
     InvalidDerivedValuesError: Problem(
         422,
         "invalid-derived-values",
@@ -708,6 +741,14 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
     RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
+    QueryTooLargeError: Problem(422, "query-too-large", "Query too large"),
+    InvalidValueQueryError: Problem(
+        422,
+        "validation-failed",
+        "Validation failed",
+        lambda _exc: "the request is not valid",
+        _build_refused_value_query,
+    ),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")
@@ -892,9 +933,16 @@ _GZIP_LEVEL = 1
 level 9."""
 
 
-def build_app(*, allowed_origins: Sequence[str] = (), serves_mcp: bool = False) -> FastAPI:
+def build_app(
+    *,
+    allowed_origins: Sequence[str] = (),
+    serves_mcp: bool = False,
+    mcp: McpSettings | None = None,
+) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
-    is built at import, before ``tz-ps-conductor serve`` has put its flags in place."""
+    is built at import, before ``tz-ps-conductor serve`` has put its flags in place.
+    ``mcp`` when given is the endpoint's settings; ``serves_mcp`` builds them from the
+    config when ``mcp`` is absent."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -925,14 +973,25 @@ def build_app(*, allowed_origins: Sequence[str] = (), serves_mcp: bool = False) 
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
-    app.state.serves_mcp = serves_mcp
-    if serves_mcp:
-        _add_mcp(app)
+    settings = mcp if mcp is not None else (_build_mcp_settings() if serves_mcp else None)
+    app.state.serves_mcp = settings is not None
+    if settings is not None:
+        _add_mcp(app, settings)
     return app
 
 
-def _add_mcp(app: FastAPI) -> None:
-    mcp = build_mcp_app()
+def _build_mcp_settings() -> McpSettings:
+    configured = get_config(McpConfig).import_folder
+    root = get_config(StorageConfig).resolved_root_path
+    folder = root / IMPORT_FOLDER_NAME if configured is None else Path(configured).expanduser()
+    validate_import_folder(folder, root / IMPORT_STAGING_DIRECTORY)
+    if configured is None:
+        folder.mkdir(parents=True, exist_ok=True)
+    return McpSettings(import_folder=folder)
+
+
+def _add_mcp(app: FastAPI, settings: McpSettings) -> None:
+    mcp = build_mcp_app(settings)
     app.router.routes.extend(mcp.routes)
     # Added last so it runs first, before GZip sees the request's Accept-Encoding.
     app.add_middleware(McpEncodingMiddleware)

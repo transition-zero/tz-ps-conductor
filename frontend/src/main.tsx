@@ -1,11 +1,14 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { I18nProvider } from "@lingui/react";
 import { RouterProvider } from "@tanstack/react-router";
 import ReactDOM from "react-dom/client";
-import { registerGridModules } from "./lib/data-grid";
-import { renameStorage } from "./rename-storage";
-import { createQueryClient, getRouter } from "./router";
+import { registerGridModules } from "@/components/data-grid";
+import { DevTools } from "@/devtools";
+import { i18n } from "@/i18n";
+import { createQueryClient } from "@/lib/query-client";
+import { getRouter } from "@/router";
+import { Toaster } from "@/ui/toast";
 
-renameStorage();
+await registerGridModules();
 
 const queryClient = createQueryClient();
 const router = getRouter(queryClient);
@@ -15,13 +18,14 @@ if (!rootElement) {
 	throw new Error("Root element #app not found");
 }
 
-await registerGridModules();
-
 if (!rootElement.innerHTML) {
 	const root = ReactDOM.createRoot(rootElement);
 	root.render(
-		<QueryClientProvider client={queryClient}>
-			<RouterProvider router={router} />
-		</QueryClientProvider>,
+		<I18nProvider i18n={i18n}>
+			<Toaster>
+				<RouterProvider router={router} />
+			</Toaster>
+			<DevTools queryClient={queryClient} router={router} />
+		</I18nProvider>,
 	);
 }
