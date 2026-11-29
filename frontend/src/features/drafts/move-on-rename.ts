@@ -11,9 +11,11 @@ import {
 } from "@/features/visualisation/use-chart-lists";
 import { toast } from "@/ui/toast";
 
-// After a rename the server accepted: a draft that cannot move stays under the old
-// name, and the person is told where it is. `reservation` is the new name's lock, taken
-// before the rename was sent.
+/**
+ * After a rename the server accepted: a draft that cannot move stays under the old
+ * name, and the person is told where it is. `reservation` is the new name's lock, taken
+ * before the rename was sent.
+ */
 export async function moveDraftOnRename(
 	project: string,
 	from: string,

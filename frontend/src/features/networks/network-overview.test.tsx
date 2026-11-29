@@ -878,6 +878,67 @@ test("a reader that follows a rename renamed away, back and away again to the sa
 	expect(await screen.findByText("Renamed back.")).toBeVisible();
 });
 
+test("a reader that follows a rename renamed away and back while it reads shows the network as the server has it now", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let enter = () => {};
+	const entered = new Promise<void>((resolve) => {
+		enter = resolve;
+	});
+	let held = false;
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ params }) => {
+			if (params.name !== current.name)
+				return problem(404, "/problems/network-not-found", "No such network.");
+			const then = current;
+			if (params.name === "zonal-2030" && !held) {
+				held = true;
+				enter();
+				await answered;
+			}
+			return HttpResponse.json(then);
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030", description: "Renamed once." };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await entered;
+	current = { ...current, description: "Renamed away and back." };
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2030",
+		to: "zonal-2040",
+	});
+	const heard = heardElsewhere("gb/zonal-2040", "zonal-2030");
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2040",
+		to: "zonal-2030",
+	});
+	await heard;
+
+	// Act
+	await act(async () => answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+	expect(await screen.findByText("Renamed away and back.")).toBeVisible();
+});
+
 test("typing in the title after the lock refused a rename clears the refusal", async () => {
 	// Arrange
 	updateSucceeds();

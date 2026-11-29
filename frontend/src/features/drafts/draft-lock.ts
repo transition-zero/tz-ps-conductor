@@ -182,6 +182,10 @@ function heard(data: Message) {
 				claim.queued?.abort();
 				claim.queued = undefined;
 				claim.taking?.abort();
+				// Neither lock callback decides a renamed claim, so its waiting edits would
+				// hold every leave's settle.
+				if (draftAccess(claim.project, claim.network) === "pending")
+					setDraftAccess(claim.project, claim.network, "reader");
 			}
 			for (const listener of renames.get(data.key) ?? []) listener(data.to);
 			return;

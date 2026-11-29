@@ -877,6 +877,30 @@ test("a reader of a renamed network asks no more for the old name's lock", async
 	expect(await lockHolders()).toEqual([]);
 });
 
+test("an edit waiting for the lock when the network is renamed is refused, and leaving the network settles", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const release = holdLockRequests();
+	onTestFinished(release);
+	const unclaim = claimDraft("p", "n");
+	let outcome: WriteOutcome | undefined;
+	void edit("g1", 20).then((settled) => {
+		outcome = settled;
+	});
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+
+	// Act
+	other.post({ kind: "renamed", key: "p/n", to: "m" });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	release();
+	unclaim();
+
+	// Assert
+	await waitFor(() => expect(outcome).toBe("refused"));
+	await waitFor(() => expect(draftAccess("p", "n")).toBeUndefined());
+});
+
 test("a Re-apply queued behind held writes stores nothing once another tab steals the lock", async () => {
 	// Arrange
 	await claimed("writer");

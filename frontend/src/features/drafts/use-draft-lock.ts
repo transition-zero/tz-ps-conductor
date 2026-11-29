@@ -53,6 +53,7 @@ export function useDraftLock(
 				// renamed back to.
 				const heard = new Set<string>();
 				let newest = first;
+				let renames = 0;
 				const watched = new Set<string>();
 				const stops: (() => void)[] = [];
 				const watch = (name: string) => {
@@ -62,6 +63,7 @@ export function useDraftLock(
 						subscribeRenamed(project, name, (next) => {
 							heard.add(name);
 							newest = next;
+							renames += 1;
 							watch(next);
 						}),
 					);
@@ -72,13 +74,14 @@ export function useDraftLock(
 				try {
 					for (;;) {
 						to = latest();
+						const seen = renames;
 						await queryClient
 							.fetchQuery({
 								...getGetNetworkQueryOptions(project, to),
 								staleTime: 0,
 							})
 							.catch(() => undefined);
-						if (latest() === to) break;
+						if (renames === seen) break;
 					}
 				} finally {
 					for (const stop of stops) stop();
