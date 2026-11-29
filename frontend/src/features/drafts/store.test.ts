@@ -1,5 +1,12 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import {
 	createEntry,
 	type Draft,
@@ -51,6 +58,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { withoutWebLocks } from "@/test/web-locks";
 import { toast } from "@/ui/toast";
 
 const G1 = { type: "generators", name: "g1" };
@@ -59,6 +67,11 @@ const G3 = { type: "generators", name: "g3" };
 const G4 = { type: "generators", name: "g4" };
 const edited = editField(emptyDraft("v7"), G1, "p_nom", 20, undefined);
 const SERIES = { generators: { p_max_pu: { g1: { "0": "0.5" } } } };
+
+// These write with no claim of the draft, as a tab without Web Locks does.
+beforeEach(() => {
+	withoutWebLocks();
+});
 
 afterEach(() => {
 	vi.restoreAllMocks();

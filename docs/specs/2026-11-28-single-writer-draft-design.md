@@ -81,4 +81,5 @@ One tab edits a network's draft; any number of other tabs read it. A modeller ca
 - A Take over that falls back to `steal` while the old writer is saving leaves the saved edits in the new writer's draft, on the old base, so it shows the Stale band.
 - Version skew: a tab built before sub-issue 1 takes no lock, and writes as before. The writer token and the stamp fence limit what it can overwrite.
 - The renames in the networks table and of a project, which no claim governs, and a restore, which tells no other tab, are sub-issue 2's.
-- The meta store keeps one `writer/<draft key>@<token>` key for each network a tab has ever taken the lock of; none is deleted when its network goes.
+- The meta store keeps one `writer/<draft key>/<token>` key for each network a tab has ever taken the lock of; none is deleted when its network goes.
+- The network layout claims the lock in an effect, so its children first render before the claim; until it is decided they draw no draft controls, and a write waits. Claiming before the children mount is sub-issue 2's.

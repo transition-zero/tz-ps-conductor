@@ -52,8 +52,10 @@ const ELSEWHERE = "conductor.drafts.elsewhere";
 
 // The meta store holds a key per grant of a draft's lock, which names its token; the
 // latest is the token of the tab that took the lock last. A fence lists keys only, so
-// it reads no record.
-const fencePrefix = (key: string) => `writer/${key}@`;
+// it reads no record. No name holds a "/", so one draft's keys never take in another's.
+const fencePrefix = (key: string) => `writer/${key}/`;
+const fenceRange = (key: string) =>
+	IDBKeyRange.bound(fencePrefix(key), `${fencePrefix(key)}\uffff`);
 
 // A token's grant time: one granted later supersedes it.
 const grantedAt = (token: string) => Number(token.split(":")[0]) || 0;
@@ -299,12 +301,19 @@ function warnIfLarge(record: DraftRecord | undefined) {
 	});
 }
 
-// A governed draft takes no write from a reader. Settles a refused one.
+// A draft takes no write from a reader, nor, where Web Locks exists, from a tab that
+// holds no claim of it. Settles a refused one.
 function refusedHere(
 	key: string,
 	settle?: (outcome: WriteOutcome) => void,
+	unclaimed = false,
 ): boolean {
-	if (access.get(key) !== "reader") return false;
+	const role = access.get(key);
+	if (role === undefined && "locks" in navigator && !unclaimed) {
+		settle?.("refused");
+		return true;
+	}
+	if (role !== "reader") return false;
 	settle?.("refused");
 	toast.add({
 		id: ELSEWHERE,
@@ -378,35 +387,41 @@ const madeOn = (key: string, operation: Operation, stored: Stored) =>
 	operation.rests === undefined ||
 	sameStored(operation.rests, stored);
 
-// The token a write must find stored, taken when the write is queued: undefined for a
-// draft no lock governs, null for one whose lock this tab holds no token of.
+// The token a write must find stored, taken when the write is queued: null where this
+// tab holds no live grant of the draft. Undefined, so unchecked, without Web Locks, and
+// for a write `unclaimed` by design: a rename made where no claim governs the draft.
 type Grant = string | null | undefined;
 
-const grantOf = (key: string): Grant =>
-	access.has(key) && "locks" in navigator
-		? (tokens.get(key) ?? null)
-		: undefined;
+const grantOf = (key: string, unclaimed = false): Grant =>
+	"locks" in navigator && !unclaimed ? (tokens.get(key) ?? null) : undefined;
 
 // Runs `go` only while this tab still writes the draft under the grant the write was
-// queued with; otherwise `refuse`.
+// queued with; otherwise `refuse`, told whether a later grant's token took its place.
 function granted(
 	key: string,
 	grant: Grant,
 	meta: IDBObjectStore,
 	go: () => IDBRequest | undefined,
-	refuse: () => void,
+	refuse: (replaced: boolean) => void,
 ): IDBRequest | undefined {
 	if (access.get(key) === "reader" || grant === null) {
-		refuse();
+		refuse(false);
 		return undefined;
 	}
 	if (grant === undefined) return go();
-	const check = meta.getAllKeys();
+	const check = meta.getAllKeys(fenceRange(key));
 	check.onsuccess = () => {
 		if (latestToken(check.result, key) === grant) go();
-		else refuse();
+		else refuse(true);
 	};
 	return check;
+}
+
+// Set by the lock: whether this tab, holding a draft's lock, has fenced it again.
+let reclaim: ((key: string) => Promise<boolean>) | undefined;
+
+export function onSuperseded(handler: (key: string) => Promise<boolean>) {
+	reclaim = handler;
 }
 
 // An edit that leaves the draft empty keeps its life; only a Discard ends it.
@@ -554,7 +569,8 @@ function readLoaded(key: string): Shown | undefined {
 
 // Applies every pending operation, in order, over the record it reads, and writes the
 // result. A read that fails writes nothing and leaves the log to the next write.
-function flush(key: string): Promise<void> {
+// `healed` once this tab, finding a later grant's token, has fenced the draft again.
+function flush(key: string, healed = false): Promise<void> {
 	const begun = generation;
 	stamped += 1;
 	const stamp = `${freshToken()}.${stamped}`;
@@ -570,6 +586,7 @@ function flush(key: string): Promise<void> {
 	// last read or wrote: a steal does not cancel the old writer's queued writes.
 	let fenced = false;
 	let superseded = false;
+	let replaced = false;
 	const fence = (stored: Stored | undefined) => {
 		fenced = true;
 		found = stored;
@@ -629,7 +646,10 @@ function flush(key: string): Promise<void> {
 			grant,
 			meta,
 			() => attempt(store),
-			() => fence(undefined),
+			(outrun) => {
+				replaced = outrun;
+				fence(undefined);
+			},
 		);
 	});
 	function attempt(store: IDBObjectStore) {
@@ -663,6 +683,14 @@ function flush(key: string): Promise<void> {
 	return saved.then(
 		() => {
 			if (begun !== generation) return;
+			if (fenced && replaced && !healed && reclaim !== undefined) {
+				for (const operation of captured) operation.writing = false;
+				return reclaim(key).then((again) =>
+					again
+						? holdUnload(flush(key, true))
+						: fenceOff(key, captured, undefined),
+				);
+			}
 			if (fenced) {
 				fenceOff(key, captured, found);
 				return;
@@ -1946,8 +1974,11 @@ async function moveDraftBetween(
 ): Promise<"moved" | "kept" | "none" | "refused"> {
 	const source = draftKey(fromProject, from);
 	const target = draftKey(toProject, to);
+	// A rename where no claim governs the draft, as from the project's list, moves it
+	// unchecked.
+	const unclaimed = !access.has(source);
 	await decided(source);
-	if (refusedHere(source)) return "refused";
+	if (refusedHere(source, undefined, unclaimed)) return "refused";
 	await Promise.all([load(source), load(target)]);
 	if (
 		loaded.get(source)?.record !== undefined &&
@@ -1966,7 +1997,7 @@ async function moveDraftBetween(
 		emptied?: boolean;
 	} = { captured: [], conflicted: [] };
 	let unreadable = false;
-	const grant = grantOf(source);
+	const grant = grantOf(source, unclaimed);
 	const destination = tokens.get(target);
 	const refuse = () => {
 		unreadable = true;
@@ -2106,35 +2137,32 @@ export function setDraftAccess(
 	for (const { act } of acts) act();
 }
 
-// For a tab the lock has just been granted to: stores a fresh token in the meta store,
+// For a tab granted the lock at `grantedTime`: stores a fresh token in the meta store,
 // which fences off the writes of any tab that held the lock before, then reads the
 // draft again where another tab has written it since; until it has, the stamp fence
-// refuses a write over that tab's. Stores nothing once `current`
-// no longer holds, or where a later grant's token is stored. Resolves whether it
-// stored the token.
+// refuses a write over that tab's. Stores nothing once `current` no longer holds, or
+// over a later grant's token. Resolves whether it stored the token.
 export async function takeDraftWrites(
 	project: string,
 	network: string,
 	current: () => boolean,
+	grantedTime: number,
 ): Promise<boolean> {
 	const key = draftKey(project, network);
+	const token = `${grantedTime}:${freshToken()}`;
 	await loading.get(key);
 	const begun = generation;
-	const token = `${Date.now()}:${freshToken()}`;
 	let stored = false;
 	const taken = run<IDBValidKey[]>("readwrite", (_, meta) => {
-		const held = meta.getAllKeys();
+		const held = meta.getAllKeys(fenceRange(key));
 		held.onsuccess = () => {
 			const latest = latestToken(held.result, key);
-			if (
-				!current() ||
-				(latest !== undefined && grantedAt(latest) > grantedAt(token))
-			)
+			// A later grant's token supersedes this one, unless its time is still to come,
+			// which only a clock that went back leaves.
+			const later = latest === undefined ? 0 : grantedAt(latest);
+			if (!current() || (grantedAt(token) < later && later <= Date.now()))
 				return;
-			for (const each of held.result) {
-				if (typeof each === "string" && each.startsWith(fencePrefix(key)))
-					meta.delete(each);
-			}
+			for (const each of held.result) meta.delete(each);
 			meta.put(true, `${fencePrefix(key)}${token}`);
 			stored = true;
 		};

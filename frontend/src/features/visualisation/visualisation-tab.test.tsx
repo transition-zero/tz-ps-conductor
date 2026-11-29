@@ -36,8 +36,8 @@ import {
 	vi,
 } from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
-import { editField } from "@/features/drafts/draft";
-import { updateDraft } from "@/features/drafts/store";
+import { editField, emptyDraft } from "@/features/drafts/draft";
+import { DRAFT_STORE } from "@/features/drafts/store";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
 import {
 	updateChart,
@@ -45,6 +45,7 @@ import {
 } from "@/features/visualisation/use-chart-lists";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	cleanup,
@@ -2585,17 +2586,16 @@ test("a later failed run does not hide the results the version holds", async () 
 
 test("while the draft has unsaved changes, one notice says the charts show the saved version", async () => {
 	// Arrange
-	act(() =>
-		updateDraft("gb", "zonal", "v7", (draft) =>
-			editField(
-				draft,
-				{ type: "generators", name: "g1" },
-				"p_nom",
-				20,
-				undefined,
-			),
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...editField(
+			emptyDraft("v7"),
+			{ type: "generators", name: "g1" },
+			"p_nom",
+			20,
+			undefined,
 		),
-	);
+		series: {},
+	});
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2627,17 +2627,16 @@ test("on an unsolved version a failed measures read holds up no input chart, onl
 
 test("an earlier version shows no unsaved-changes notice", async () => {
 	// Arrange
-	act(() =>
-		updateDraft("gb", "zonal", "v7", (draft) =>
-			editField(
-				draft,
-				{ type: "generators", name: "g1" },
-				"p_nom",
-				20,
-				undefined,
-			),
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", {
+		...editField(
+			emptyDraft("v7"),
+			{ type: "generators", name: "g1" },
+			"p_nom",
+			20,
+			undefined,
 		),
-	);
+		series: {},
+	});
 
 	// Act
 	await renderWithRouter({

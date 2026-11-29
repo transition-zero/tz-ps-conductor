@@ -5,6 +5,7 @@ import {
 	draftKey,
 	draftsSettled,
 	dropUnstored,
+	onSuperseded,
 	setDraftAccess,
 	takeDraftWrites,
 } from "@/features/drafts/store";
@@ -23,16 +24,19 @@ const ANSWER_MS = 5_000;
 // How long a writer that answered may take to settle what it has in flight, such as a
 // save, before it is stolen from.
 const SETTLE_MS = 30_000;
-// A tab that holds the Take over lock longer than a whole Take over takes is hung.
-const TAKE_MS = 2 * ANSWER_MS + SETTLE_MS;
 // A new name's lock a rename took that no claim adopts by then is let go.
 const ADOPT_MS = 10_000;
 // Rounds of asking before a Take over steals whatever tab then holds the lock.
 const ROUNDS = 5;
+// A tab that holds the Take over lock longer than a whole Take over takes is hung.
+const TAKE_MS = ROUNDS * (2 * ANSWER_MS + SETTLE_MS) + ANSWER_MS;
 const MOVED = "conductor.drafts.moved";
 
+// `from` is the asking tab's clientId in the lock manager.
 type Message =
-	| { kind: "release" | "releasing" | "released"; key: string; id: string }
+	| { kind: "release"; key: string; id: string; from?: string }
+	| { kind: "releasing" | "released"; key: string; id: string }
+	| { kind: "abandoned"; key: string; from?: string }
 	| { kind: "saved" | "taken"; key: string }
 	| { kind: "renamed"; key: string; to: string };
 
@@ -53,8 +57,9 @@ interface Claim {
 	// Ends a Take over in progress; `asking` once it holds the Take over lock.
 	taking?: AbortController;
 	asking: boolean;
-	// While another tab takes over, a grant of the lock is passed on to it.
-	yielding?: ReturnType<typeof setTimeout>;
+	// While another tab takes over, a grant of the lock is passed on to it, `to` its
+	// clientId.
+	yielding?: { timer: ReturnType<typeof setTimeout>; to?: string };
 	// Wakes a Take over once a grant here is decided.
 	wake?: () => void;
 	// Settles once the grant this tab holds is decided.
@@ -82,10 +87,32 @@ const held = new Map<string, Set<Promise<unknown>>>();
 const saves = new Map<string, Set<() => void>>();
 const renames = new Map<string, Set<(to: string) => void>>();
 let channel: BroadcastChannel | undefined;
+let self: Promise<string | undefined> | undefined;
 
 // Absent outside a secure context.
 const locks = (): LockManager | undefined =>
 	"locks" in navigator ? navigator.locks : undefined;
+
+// This tab's clientId in the lock manager, named by a lock only this tab holds.
+function selfId(manager: LockManager): Promise<string | undefined> {
+	self ??= new Promise((found) => {
+		const name = `conductor.tab/${freshId()}`;
+		void manager.request(name, () => {
+			void manager
+				.query()
+				.then(({ held = [] }) =>
+					found(held.find((each) => each.name === name)?.clientId),
+				);
+			return new Promise<void>(() => {});
+		});
+	});
+	return self;
+}
+
+const stopYielding = (claim: Claim) => {
+	clearTimeout(claim.yielding?.timer);
+	claim.yielding = undefined;
+};
 
 function isMessage(data: unknown): data is Message {
 	return (
@@ -114,9 +141,12 @@ function heard(data: Message) {
 			return;
 		case "taken":
 			if (claim === undefined) return;
-			clearTimeout(claim.yielding);
-			claim.yielding = undefined;
+			stopYielding(claim);
 			if (!claim.asking) claim.taking?.abort();
+			return;
+		case "abandoned":
+			if (claim?.yielding !== undefined && claim.yielding.to === data.from)
+				stopYielding(claim);
 			return;
 		case "release":
 			if (claim === undefined) return;
@@ -127,10 +157,12 @@ function heard(data: Message) {
 			) {
 				void handOver(data.key, claim, data.id);
 			} else if (claim.taking === undefined) {
-				clearTimeout(claim.yielding);
-				claim.yielding = setTimeout(() => {
-					claim.yielding = undefined;
-				}, TAKE_MS);
+				const yielding = claim;
+				stopYielding(yielding);
+				yielding.yielding = {
+					to: data.from,
+					timer: setTimeout(() => stopYielding(yielding), TAKE_MS),
+				};
 			}
 			return;
 		case "released":
@@ -157,11 +189,7 @@ function listen(): BroadcastChannel {
 
 const post = (message: Message) => listen().postMessage(message);
 
-function becomeReader(claim: Claim) {
-	const { project, network: name } = claim;
-	const moved = draftAccess(project, name) === "writer";
-	setDraftAccess(project, name, "reader");
-	if (!moved) return;
+function closeDialogs({ project, network: name }: Claim) {
 	const save = useSaveVersion.getState();
 	if (save.network?.project === project && save.network.name === name)
 		save.close(save.network);
@@ -171,6 +199,14 @@ function becomeReader(claim: Claim) {
 	const reapply = useReapplyDraft.getState();
 	if (reapply.network?.project === project && reapply.network.name === name)
 		reapply.close();
+}
+
+function becomeReader(claim: Claim) {
+	const { project, network: name } = claim;
+	const moved = draftAccess(project, name) === "writer";
+	setDraftAccess(project, name, "reader");
+	if (!moved) return;
+	closeDialogs(claim);
 	const dropped = dropUnstored(project, name);
 	toast.add({
 		id: MOVED,
@@ -192,11 +228,18 @@ function hold(
 	stolen: boolean,
 	onDecided?: () => void,
 ): Promise<void> {
+	const grantedTime = Date.now();
 	return new Promise<void>((release) => {
 		claim.release = release;
+		claim.parked = false;
 		const current = () =>
 			claim.release === release && claims.get(key) === claim;
-		const fencing = takeDraftWrites(claim.project, claim.network, current);
+		const fencing = takeDraftWrites(
+			claim.project,
+			claim.network,
+			current,
+			grantedTime,
+		);
 		claim.deciding = (
 			stolen
 				? Promise.race([fencing, delay(ANSWER_MS).then(() => false)])
@@ -209,6 +252,10 @@ function hold(
 				claim.release = undefined;
 				release();
 				claim.parked = true;
+				// Asks again later, not at once, as an empty queue would grant it straight back.
+				setTimeout(() => {
+					if (claim.parked && claims.get(key) === claim) queue(key, claim);
+				}, ANSWER_MS);
 				setDraftAccess(claim.project, claim.network, "reader");
 				toast.add({
 					id: MOVED,
@@ -217,6 +264,8 @@ function hold(
 						: t`This tab could not start editing the draft.`,
 					type: "warning",
 				});
+			} else {
+				release();
 			}
 			claim.wake?.();
 			onDecided?.();
@@ -235,12 +284,7 @@ function lost(key: string, claim: Claim) {
 // grant that comes while another tab takes over goes to that tab, if it waits too.
 function queue(key: string, claim: Claim) {
 	const manager = locks();
-	if (
-		manager === undefined ||
-		claim.queued !== undefined ||
-		claim.renamed ||
-		claim.parked
-	)
+	if (manager === undefined || claim.queued !== undefined || claim.renamed)
 		return;
 	const controller = new AbortController();
 	claim.queued = controller;
@@ -248,9 +292,15 @@ function queue(key: string, claim: Claim) {
 		.request(lockName(key), { signal: controller.signal }, async () => {
 			if (claim.queued === controller) claim.queued = undefined;
 			if (claims.get(key) !== claim || claim.renamed) return;
-			if (claim.yielding !== undefined) {
+			const to = claim.yielding?.to;
+			if (to !== undefined) {
 				const { pending = [] } = await manager.query();
-				if (pending.some(({ name }) => name === lockName(key))) {
+				if (claims.get(key) !== claim || claim.renamed) return;
+				if (
+					pending.some(
+						(each) => each.name === lockName(key) && each.clientId === to,
+					)
+				) {
 					queueMicrotask(() => queue(key, claim));
 					return;
 				}
@@ -294,9 +344,13 @@ function close(key: string, claim: Claim) {
 	claim.queued?.abort();
 	claim.queued = undefined;
 	claim.taking?.abort();
-	clearTimeout(claim.yielding);
-	claim.release?.();
-	claim.release = undefined;
+	stopYielding(claim);
+	closeDialogs(claim);
+	if (claim.release !== undefined) {
+		claim.release();
+		claim.release = undefined;
+		post({ kind: "released", key, id: "" });
+	}
 	setDraftAccess(claim.project, claim.network, undefined);
 }
 
@@ -320,7 +374,8 @@ async function handOver(key: string, claim: Claim, id: string) {
 	claim.relinquishing = true;
 	post({ kind: "releasing", key, id });
 	await settled(key);
-	claim.relinquishing = false;
+	// An unclaim while it settled leaves the claim leaving.
+	if (claim.users > 0) claim.relinquishing = false;
 	if (claims.get(key) !== claim || claim.release !== grant || !grant) return;
 	becomeReader(claim);
 	post({ kind: "released", key, id });
@@ -349,6 +404,7 @@ function ask(
 	key: string,
 	claim: Claim,
 	signal: AbortSignal,
+	from: string | undefined,
 ): Promise<"released" | "unanswered"> {
 	const id = freshId();
 	return new Promise((answered) => {
@@ -367,7 +423,7 @@ function ask(
 			if (kind === "released") done("released");
 			else timer = setTimeout(() => done("unanswered"), SETTLE_MS);
 		});
-		post({ kind: "release", key, id });
+		post({ kind: "release", key, id, from });
 	});
 }
 
@@ -375,11 +431,22 @@ const holderOf = async (manager: LockManager, key: string) =>
 	(await manager.query()).held?.find(({ name }) => name === lockName(key))
 		?.clientId;
 
-function steal(key: string, claim: Claim, manager: LockManager) {
+function steal(
+	key: string,
+	claim: Claim,
+	manager: LockManager,
+	signal: AbortSignal,
+) {
 	return new Promise<void>((decided) => {
 		manager
 			.request(lockName(key), { steal: true }, () => {
-				if (claims.get(key) !== claim || claim.renamed) return decided();
+				if (
+					claims.get(key) !== claim ||
+					claim.renamed ||
+					claim.relinquishing ||
+					signal.aborted
+				)
+					return decided();
 				return hold(key, claim, true, decided);
 			})
 			.catch(() => {
@@ -396,6 +463,7 @@ async function negotiate(
 	claim: Claim,
 	manager: LockManager,
 	signal: AbortSignal,
+	from: string | undefined,
 ) {
 	const ended = () =>
 		signal.aborted ||
@@ -411,7 +479,7 @@ async function negotiate(
 			await granted(claim, signal, ANSWER_MS);
 			continue;
 		}
-		const answer = await ask(key, claim, signal);
+		const answer = await ask(key, claim, signal, from);
 		if (ended()) return;
 		if (answer === "released") {
 			await granted(claim, signal, ANSWER_MS);
@@ -419,10 +487,10 @@ async function negotiate(
 		}
 		if ((await holderOf(manager, key)) === holder) break;
 	}
-	if (ended()) return;
+	if (ended() || claim.relinquishing) return;
 	claim.queued?.abort();
 	claim.queued = undefined;
-	await steal(key, claim, manager);
+	await steal(key, claim, manager, signal);
 }
 
 /**
@@ -457,6 +525,8 @@ export function claimDraft(project: string, network: string): () => void {
 		if (ours.users > 0) return;
 		ours.relinquishing = true;
 		ours.taking?.abort();
+		ours.queued?.abort();
+		ours.queued = undefined;
 		void settled(key).then(() => {
 			if (ours.users === 0 && claims.get(key) === ours) close(key, ours);
 			else ours.relinquishing = false;
@@ -485,8 +555,9 @@ export async function takeOverDraft(
 		return;
 	const taking = new AbortController();
 	claim.taking = taking;
-	clearTimeout(claim.yielding);
-	claim.yielding = undefined;
+	stopYielding(claim);
+	const from = await selfId(manager);
+	const before = await holderOf(manager, key);
 	const waited = new AbortController();
 	const stop = () => waited.abort();
 	taking.signal.addEventListener("abort", stop);
@@ -494,7 +565,9 @@ export async function takeOverDraft(
 	const take = async () => {
 		clearTimeout(timer);
 		claim.asking = true;
-		await negotiate(key, claim, manager, taking.signal);
+		// Another tab that became the writer while this one waited ends this Take over.
+		if ((await holderOf(manager, key)) !== before) return;
+		await negotiate(key, claim, manager, taking.signal, from);
 		await claim.deciding;
 	};
 	try {
@@ -503,13 +576,16 @@ export async function takeOverDraft(
 			.catch(() => {
 				if (!taking.signal.aborted && !claim.asking)
 					return manager.request(takeName(key), { steal: true }, take);
+				throw new Error("The Take over lock was taken from this tab.");
 			});
 	} catch {
-		// Another taker took the Take over lock from this one.
+		taking.abort();
 	} finally {
 		clearTimeout(timer);
 		claim.asking = false;
 		if (claim.taking === taking) claim.taking = undefined;
+		if (draftAccess(project, network) !== "writer")
+			post({ kind: "abandoned", key, from });
 	}
 }
 
@@ -592,6 +668,7 @@ export async function reserveDraft(
 						project,
 						to,
 						() => reserved.get(key) === ours,
+						Date.now(),
 					).then((fenced) => {
 						if (fenced) return answered("reserved");
 						ours.onLost();
@@ -647,6 +724,27 @@ export function subscribeRenamed(
 	return subscribe(renames, draftKey(project, network), listener);
 }
 
+// A write that finds a later grant's token fences again only where the lock manager
+// still shows this tab holding the lock.
+onSuperseded(async (key) => {
+	const claim = claims.get(key);
+	const manager = locks();
+	const grant = claim?.release;
+	if (claim === undefined || manager === undefined || grant === undefined)
+		return false;
+	const [holder, here] = await Promise.all([
+		holderOf(manager, key),
+		selfId(manager),
+	]);
+	if (holder === undefined || holder !== here) return false;
+	return takeDraftWrites(
+		claim.project,
+		claim.network,
+		() => claim.release === grant && claims.get(key) === claim,
+		Date.now(),
+	);
+});
+
 // Tests wait on this, as the draft bar waits for the lock to answer before it draws.
 export async function draftLocksDecided(): Promise<void> {
 	for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
@@ -658,7 +756,7 @@ export function forgetDraftLocks(): void {
 	for (const claim of claims.values()) {
 		claim.queued?.abort();
 		claim.taking?.abort();
-		clearTimeout(claim.yielding);
+		stopYielding(claim);
 		claim.release?.();
 	}
 	for (const kept of reserved.values()) {
@@ -671,4 +769,5 @@ export function forgetDraftLocks(): void {
 	held.clear();
 	channel?.close();
 	channel = undefined;
+	self = undefined;
 }

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { beforeEach, expect, test } from "vitest";
 import { editField } from "@/features/drafts/draft";
 import {
 	removeSeries,
@@ -16,6 +16,7 @@ import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { addSeries, withSeriesAs } from "@/features/series/add-series";
 import { abortIndexedDbCommits, holdIndexedDbWrites } from "@/test/indexed-db";
 import "@/i18n";
+import { withoutWebLocks } from "@/test/web-locks";
 
 const G1 = { type: "generators", name: "g1" };
 const AT: SeriesAddress = {
@@ -30,6 +31,11 @@ const withCells =
 		...part,
 		changes: { [at.type]: { [at.attribute]: { [at.component]: cells } } },
 	});
+
+// These write with no claim of the draft, as a tab without Web Locks does.
+beforeEach(() => {
+	withoutWebLocks();
+});
 
 test("undoing an edit made after a refused write that emptied the series part keeps the series the refused write removed", async () => {
 	// Arrange

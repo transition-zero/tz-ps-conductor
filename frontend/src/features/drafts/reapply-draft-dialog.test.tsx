@@ -44,6 +44,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { withoutWebLocks } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 const BATCH = "*/projects/:project/networks/:name/components\\:batch";
@@ -2077,8 +2078,9 @@ test("Re-apply keeps the draft's life, so another tab's rename begun on that dra
 	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
 	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
 	await act(() => draftsSettled());
-	// That tab reads the stored draft as its rename lands.
+	// That tab reads the stored draft as its rename lands, with no claim of it.
 	forgetLoadedDrafts();
+	withoutWebLocks();
 	let landsOn: string | undefined;
 
 	// Act
