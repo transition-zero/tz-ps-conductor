@@ -2218,6 +2218,9 @@ test("the selection and its kept buses are drawn above the bubbles and their cou
 	const order = [...mapDouble.layers.keys()];
 
 	// Assert
+	expect(order).toEqual(
+		expect.arrayContaining(["bubbles", "bubble-counts", "marker-marks"]),
+	);
 	const top = Math.max(
 		order.indexOf("bubbles"),
 		order.indexOf("bubble-counts"),
