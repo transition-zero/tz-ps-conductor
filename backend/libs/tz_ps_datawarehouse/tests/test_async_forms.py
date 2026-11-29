@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWorkflowRunStore,
+    AsyncWorkflowWarehouse,
     DurableRunStore,
     ExecutorHeartbeatStore,
     ExportStore,
@@ -33,6 +34,7 @@ from tz_ps_datawarehouse import (
     StorageTimeoutError,
     WarehouseKind,
     WorkflowRunStore,
+    WorkflowWarehouse,
     build_async_run_store,
     build_async_warehouse,
 )
@@ -63,6 +65,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
     SyncWorkflowRunStore,
+    SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
@@ -70,6 +73,7 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
+    ThreadedWorkflowWarehouse,
 )
 from tz_ps_models import (
     NetworkKey,
@@ -624,6 +628,7 @@ def _list_shapes(port: type) -> dict[str, tuple[inspect.Signature, bool]]:
 _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (NetworkWarehouse, AsyncNetworkWarehouse),
     (ProjectWarehouse, AsyncProjectWarehouse),
+    (WorkflowWarehouse, AsyncWorkflowWarehouse),
     (DurableRunStore, AsyncDurableRunStore),
     (WorkflowRunStore, AsyncWorkflowRunStore),
     (ExecutorHeartbeatStore, AsyncExecutorHeartbeatStore),
@@ -634,9 +639,11 @@ _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
 _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (SyncNetworkWarehouse, NetworkWarehouse),
     (SyncProjectWarehouse, ProjectWarehouse),
+    (SyncWorkflowWarehouse, WorkflowWarehouse),
     (SyncDurableRunStore, DurableRunStore),
     (ThreadedNetworkWarehouse, AsyncNetworkWarehouse),
     (ThreadedProjectWarehouse, AsyncProjectWarehouse),
+    (ThreadedWorkflowWarehouse, AsyncWorkflowWarehouse),
     (ThreadedDurableRunStore, AsyncDurableRunStore),
     (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
     (PostgresqlProjectWarehouse, AsyncProjectWarehouse),

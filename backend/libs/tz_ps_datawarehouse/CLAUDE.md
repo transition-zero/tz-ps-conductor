@@ -57,9 +57,10 @@ storage rules other packages can break.
 
 - **Start git through `_git._build_git_command`, never as `["git", ...]`,** so every
   call runs the binary `git --exec-path` names.
-- **A save commits outside the record lock.** `_write_version` takes the lock only
+- **A network save commits outside the record lock.** `_write_version` takes the lock only
   around the ref transaction and the mirror publish, because a solve's publish may be
-  committing a year of hourly results.
+  committing a year of hourly results. A workflow save commits under the record lock, where
+  the text is one module.
 - **A `delete()` that raises `NetworkNotFoundError` or `ProjectNotFoundError` deletes
   nothing,** not even a mirror file that git holds no ref for. The mirror itself is
   documented where it runs: `_json_mirror.py`, `_git.MirrorPublish`,
