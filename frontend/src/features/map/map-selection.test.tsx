@@ -3075,8 +3075,16 @@ describe("the draft", () => {
 		// Arrange
 		serveBus0Renamed(false);
 		let failing = true;
+		let asked = false;
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		onTestFinished(release);
 		server.use(
-			getListFrameworkComponentTypesMockHandler(() => {
+			getListFrameworkComponentTypesMockHandler(async () => {
+				asked = true;
+				await held;
 				if (failing)
 					throw HttpResponse.json(
 						{ type: "about:blank", title: "Boom", status: 500 },
@@ -3088,10 +3096,12 @@ describe("the draft", () => {
 		await openMap();
 		click("branch-lines", named("branches", "n-c"));
 		const panel = within(await inspector("n-c"));
-		const retry = await panel.findByRole("button", { name: "Try again" });
+		await waitFor(() => expect(asked).toBe(true));
 		act(() => {
 			writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
 		});
+		release();
+		const retry = await panel.findByRole("button", { name: "Try again" });
 		failing = false;
 
 		// Act

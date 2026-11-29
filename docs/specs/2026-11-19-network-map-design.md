@@ -117,11 +117,10 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
 
 On the latest version the canvas draws the draft, as the inspector and the Split table show it (`docs/specs/2026-11-29-draft-on-map-and-history-design.md`):
 - Components the draft adds, renames or changes draw as Save would leave them; deleted ones are not drawn. Series edits are ignored: a marker sized from a series keeps the saved mean.
-- An edit redraws the canvas without moving the camera. While the draft's map is worked out, after a Re-apply or a first rename while the framework's types are read, the last drawing stays. Save keeps the draft's drawing until the saved version's map arrives.
+- An edit redraws the canvas without moving the camera, even one that leaves nothing plotted. While the draft's map is worked out, after a Re-apply or a first rename while the framework's types are read, the last drawing stays. Save keeps the draft's drawing, and the Split table and inspector keep the draft it draws, until the saved version's map arrives; a failed read of that map shows "The map didn't refresh" and Retry.
 - A draft that does not rest on the current version, its series part included, draws the saved current map until it is re-applied.
 - A draft that renames needs the framework's types. When they cannot be read, the page offers Try again; once a map is drawn, it stays with "The map didn't refresh" and Retry.
-- Selection, `?selected=` and the Split table key a component added in the draft by its draft name, and every other component by its saved name. A renamed component draws under its new name and selects by its saved name.
-- An earlier version reads no draft.
+- Selection, `?selected=` and the Split table key a component added in the draft by its draft name, and every other component by its saved name. A renamed component draws under its new name and selects by its saved name; its new name selects nothing.
 
 **View mode shows the draft** (latest version only):
 - A changed cell carries the draft's changed-cell mark.
@@ -147,7 +146,7 @@ On the latest version the canvas draws the draft, as the inspector and the Split
 Split docks the component table under the map. Its tabs, in order, are Buses, Lines, Links, Transformers, Generators, Loads, Storage units and Stores, each with its count.
 
 - **Resizing:** drag the handle between 56 px and 75% of the window. The map keeps at least 160 px, and the 75% cap gives way on a window too short for both. Releasing below 180 px closes it back to Map, and a double-click resets the height.
-- **Rows:** the grid is the Components page's, with the map's name cell and ⋯ in front. It shows the draft, with the Components tab's marks. The bus filter and the counts use the drawn network, keyed as selection is, so a row the draft adds or renames counts and lists under the filter, and the filter follows a rename of its bus. A row the canvas does not draw, struck by a delete or added in a stale draft, does not fly the map. An added row opens view-only. It opens on the type's default columns, and Columns shows or hides any; the choice is the one the Components page keeps for that type. A field held as a series reads its step count.
+- **Rows:** the grid is the Components page's, with the map's name cell and ⋯ in front. It shows the draft, with the Components tab's marks. The bus filter and the counts use the drawn network, keyed as selection is, so a row the draft adds or renames counts and lists under the filter, and the filter follows a rename of its bus. A row added in a stale draft is neither counted nor listed under the filter, even when a saved component shares its name. A row flies the map only when the canvas draws it at a bus with coordinates, so a struck row, a row added in a stale draft and a bus without coordinates do not. An added row opens view-only. It opens on the type's default columns, and Columns shows or hides any; the choice is the one the Components page keeps for that type. A field held as a series reads its step count.
 - **Switching to Split** with the Map | Split toggle refits the map to the network once the pane has shrunk. Show in table keeps the camera on its bus.
 - **The name cell:** clicking it flies the map to the bus, or fits a line's or link's ends. No other cell does anything until the editing epic.
 - **The ⋯ menu:** each row has one, holding **Open in inspector**. It reads **Close inspector** while that row's inspector is the one open.

@@ -4,12 +4,21 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo, useState } from "react";
+import type { Draft } from "@/features/drafts/draft";
 import { draftKey } from "@/features/drafts/store";
-import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import {
+	type SaveSettled,
+	useSaveVersion,
+} from "@/features/drafts/use-save-version";
 import { useInspector } from "@/features/inspector/use-inspector";
-import { mapKeys, SAVED_KEYS } from "@/features/map/draft-map";
+import { type MapKeys, mapKeys, SAVED_KEYS } from "@/features/map/draft-map";
 import { MapView } from "@/features/map/map-view";
-import { drawNetwork, networkMapQueryOptions } from "@/features/map/network";
+import {
+	drawNetwork,
+	type Network,
+	networkMapQueryOptions,
+} from "@/features/map/network";
 import { useDraftMap } from "@/features/map/use-draft-map";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -45,7 +54,7 @@ export function MapPage({
 	});
 	const draft = useDraftMap(project, name, version === undefined);
 	const drafted = draft.status === "drafted" ? draft.data : undefined;
-	// A stale draft draws the saved current map until it is re-applied.
+	const record = useDraftRecord(project, name, version === undefined);
 	const source =
 		version !== undefined ||
 		draft.status === "saved" ||
@@ -71,26 +80,36 @@ export function MapPage({
 	const saveKey = draftKey(project, name);
 	const saving = useSaveVersion((state) => state.saving === saveKey);
 	const wrote = useSaveVersion((state) => state.wrote[saveKey]);
-	const drawable =
+	const [last, setLast] = useState<{
+		view: string;
+		network: Network;
+		version: string;
+		keys: MapKeys;
+		draft: Draft | undefined;
+		wrote: SaveSettled | undefined;
+	}>();
+	// A draft that leaves nothing plotted keeps the canvas it is drawn on, and its camera.
+	const plotted =
 		source !== undefined &&
 		drawn !== null &&
-		source.buses.name.length > 0 &&
-		drawn.bounds !== null
+		((source.buses.name.length > 0 && drawn.bounds !== null) ||
+			(drafted !== undefined && last?.view === view));
+	const drawable =
+		plotted && source !== undefined && drawn !== null
 			? {
 					view,
 					network: drawn,
 					version: source.version_id,
 					keys,
-					drafted: drafted !== undefined,
+					draft: drafted === undefined ? undefined : record,
 					wrote,
 				}
 			: null;
-	const [last, setLast] = useState<NonNullable<typeof drawable>>();
 	// Save clears the draft before the network reaches the version it wrote, so a
 	// draft's drawing stays until a map of another version can be drawn.
 	const held =
 		last?.view === view &&
-		last.drafted &&
+		last.draft !== undefined &&
 		(saving || (wrote !== last.wrote && wrote?.version != null)) &&
 		(source === undefined || source.version_id === last.version);
 	if (
@@ -100,7 +119,7 @@ export function MapPage({
 			last.network !== drawable.network ||
 			last.version !== drawable.version ||
 			last.keys !== drawable.keys ||
-			last.drafted !== drawable.drafted ||
+			last.draft !== drawable.draft ||
 			last.wrote !== drawable.wrote)
 	)
 		setLast(drawable);
@@ -127,6 +146,7 @@ export function MapPage({
 				key={view}
 				network={shown.network}
 				keys={shown.keys}
+				held={held ? shown.draft : undefined}
 				project={project}
 				name={name}
 				version={shown.version}

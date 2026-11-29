@@ -1,6 +1,7 @@
 import type { ErrorEvent, MapRef } from "@vis.gl/react-maplibre";
 import type { AJAXError } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { Draft } from "@/features/drafts/draft";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_STYLE,
@@ -31,7 +32,7 @@ import { useMapInspect } from "@/features/map/use-map-inspect";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { useMapPointer } from "@/features/map/use-map-pointer";
 import { useMapTable } from "@/features/map/use-map-table";
-import { fitPadding } from "@/features/map/utils";
+import { fitPadding, holdsKey } from "@/features/map/utils";
 import { cn } from "@/lib/utils";
 import { ContextMenu, ContextMenuTrigger } from "@/ui/context-menu";
 
@@ -42,6 +43,7 @@ const NO_MEMBERS: ReadonlySet<string> = new Set();
 export function MapView({
 	network,
 	keys,
+	held,
 	project,
 	name,
 	version,
@@ -52,6 +54,9 @@ export function MapView({
 }: {
 	network: Network;
 	keys: MapKeys;
+	// The draft the map last drew while a save lands, which the table and the
+	// inspector show in place of the cleared one.
+	held?: Draft;
 	project: string;
 	name: string;
 	version: string;
@@ -85,21 +90,18 @@ export function MapView({
 	const [zoom, setZoom] = useState(0);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
-	const drawnSelection = useMemo(
-		() =>
-			selection && {
-				...selection,
-				name: keys.drawnOf(selection.type, selection.name),
-			},
-		[selection, keys],
-	);
+	const drawnSelection = useMemo(() => {
+		if (selection === null) return null;
+		const drawn = keys.drawnOf(selection.type, selection.name);
+		return drawn === undefined ? null : { ...selection, name: drawn };
+	}, [selection, keys]);
 	const keyOf = (drawn: Selection): Selection => ({
 		...drawn,
 		name: keys.keyOf(drawn.type, drawn.name),
 	});
 	const split = useMapLayout((state) => state.split);
 	const type = useMapTable((state) => state.type);
-	const { bus, members, filterFade, setFilter } = useBusFilter(
+	const { bus, counts, members, flies, filterFade, setFilter } = useBusFilter(
 		network,
 		keys,
 		selected,
@@ -119,6 +121,7 @@ export function MapView({
 			name,
 			version,
 			pinned,
+			held,
 			selected,
 			section,
 			onSelect,
@@ -133,7 +136,10 @@ export function MapView({
 	const pick = (next: Selection) =>
 		useInspector.getState().guard(() => {
 			const encoded = `${next.type}/${next.name}`;
-			if (bus !== null && !members.get(next.type)?.has(next.name))
+			if (
+				bus !== null &&
+				!holdsKey(members.get(next.type) ?? NO_MEMBERS, next.name)
+			)
 				setFilter(null);
 			revealSelection(encoded, tableAt({ project, name, version: pinned }));
 			if (encoded !== selected) onSelect(encoded);
@@ -203,8 +209,10 @@ export function MapView({
 		});
 	const mapTable = (open: boolean) => (
 		<MapTable
-			count={(each) => members.get(each)?.size ?? 0}
+			count={counts}
 			members={members.get(type) ?? NO_MEMBERS}
+			flies={flies.get(type) ?? NO_MEMBERS}
+			held={held}
 			filter={bus}
 			chip={chip}
 			project={project}

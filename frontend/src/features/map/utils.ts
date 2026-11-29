@@ -1,4 +1,5 @@
 import { TABLE_PX } from "@/features/map/constants";
+import type { MapKeys, MapSection } from "@/features/map/draft-map";
 
 /**
  * Where a table dragged to `px` settles: closed back to Map below the closing height,
@@ -21,3 +22,20 @@ export function fitPadding(width: number, height: number) {
 		right: Math.min(120, width * 0.1),
 	};
 }
+
+// A row added in the draft and a saved row can share a key, as in a stale draft whose
+// create a newer version saved too, so membership carries the origin with the key.
+const token = (created: boolean, key: string) => `${created ? "+" : "="}${key}`;
+
+/** The membership token of the component drawn as `drawn`. */
+export const memberOf = (keys: MapKeys, section: MapSection, drawn: string) =>
+	token(keys.created(section, drawn), keys.keyOf(section, drawn));
+
+/** Whether `members` holds a table row, a row the draft adds only as a drawn create. */
+export const holdsRow = (
+	members: ReadonlySet<string>,
+	row: { key: string; saved?: unknown },
+) => members.has(token(row.saved === undefined, row.key));
+
+export const holdsKey = (members: ReadonlySet<string>, key: string) =>
+	members.has(token(false, key)) || members.has(token(true, key));

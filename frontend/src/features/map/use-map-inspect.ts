@@ -6,6 +6,7 @@ import {
 	useEffectEvent,
 	useRef,
 } from "react";
+import type { Draft } from "@/features/drafts/draft";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { parseSelected, type Selection } from "@/features/map/selection";
 
@@ -14,6 +15,7 @@ export function useMapInspect({
 	name,
 	version,
 	pinned,
+	held,
 	selected,
 	section,
 	onSelect,
@@ -22,6 +24,7 @@ export function useMapInspect({
 	name: string;
 	version: string;
 	pinned?: string;
+	held?: Draft;
 	selected?: string;
 	section: RefObject<HTMLElement | null>;
 	onSelect: (selected: string | undefined) => void;
@@ -39,10 +42,16 @@ export function useMapInspect({
 		};
 	}, []);
 	// An open the prompt holds takes the version drawn when it is confirmed.
-	const latest = useRef(version);
+	const latest = useRef({ version, held });
 	useEffect(() => {
-		latest.current = version;
-	}, [version]);
+		latest.current = { version, held };
+	}, [version, held]);
+	// The panel leaves the held draft with the drawing, not at the next idle.
+	useEffect(() => {
+		const open = useInspector.getState().target;
+		if (open !== null && open.container === pane.current && open.held !== held)
+			openInspector({ ...open, version, held });
+	}, [held, version, openInspector]);
 	const show = (next: Selection) => {
 		if (pane.current)
 			openInspector({
@@ -51,7 +60,8 @@ export function useMapInspect({
 				component: next.name,
 				project,
 				name,
-				version: latest.current,
+				version: latest.current.version,
+				held: latest.current.held,
 				pinned,
 				container: pane.current,
 				returnFocus: section.current ?? pane.current,

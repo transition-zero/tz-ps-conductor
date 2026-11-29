@@ -2203,8 +2203,16 @@ describe("the draft", () => {
 			ports: PORTS,
 		});
 		let failing = true;
+		let asked = false;
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		onTestFinished(release);
 		server.use(
-			getListFrameworkComponentTypesMockHandler(() => {
+			getListFrameworkComponentTypesMockHandler(async () => {
+				asked = true;
+				await held;
 				if (failing)
 					throw HttpResponse.json(
 						{ type: "about:blank", title: "Boom", status: 500 },
@@ -2214,13 +2222,15 @@ describe("the draft", () => {
 			}),
 		);
 		// The map waits for the framework's types to draw a draft that renames, so the
-		// rename is drafted once it is drawn.
+		// rename is drafted once it is drawn, while the read is held.
 		await openSplit();
 		await userEvent.click(tab(/^Generators/));
-		const retry = await screen.findByRole("button", { name: "Try again" });
+		await waitFor(() => expect(asked).toBe(true));
 		act(() => {
 			writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
 		});
+		release();
+		const retry = await screen.findByRole("button", { name: "Try again" });
 		failing = false;
 
 		// Act

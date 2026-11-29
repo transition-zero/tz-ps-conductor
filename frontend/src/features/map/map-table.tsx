@@ -35,7 +35,11 @@ import {
 	referenceFields,
 	type TypeSeries,
 } from "@/features/components/utils";
-import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import {
+	type Draft,
+	type DraftRow,
+	overlayRows,
+} from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useInspector } from "@/features/inspector/use-inspector";
@@ -47,6 +51,7 @@ import {
 import type { Selection } from "@/features/map/selection";
 import { tableAt } from "@/features/map/selection";
 import { useMapTable } from "@/features/map/use-map-table";
+import { holdsRow } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel, typeNoun, typeNounOne } from "@/features/networks/utils";
@@ -74,7 +79,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 type MapTableRow = {
 	type: MapType;
-	members: ReadonlySet<string>;
+	flies: ReadonlySet<string>;
 	inspected: string | null;
 	container: RefObject<HTMLElement | null>;
 	onFly: (selection: Selection) => void;
@@ -97,7 +102,6 @@ const ROW_CLASSES = { "group/row": () => true };
 
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
-// A row is selected and flown to by its key; one the canvas does not draw does not fly.
 function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
@@ -113,7 +117,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	);
 	return (
 		<div className="relative flex h-full items-center">
-			{!actions.members.has(name) ? (
+			{!holdsRow(actions.flies, data) ? (
 				<span className="flex h-full min-w-0 flex-1 items-center px-2.5">
 					{label}
 				</span>
@@ -206,6 +210,8 @@ export function MapTable({
 	type,
 	picked,
 	members,
+	flies,
+	held: heldDraft,
 	filter,
 	chip,
 	container,
@@ -224,6 +230,8 @@ export function MapTable({
 	type: MapType;
 	picked: string | null;
 	members: ReadonlySet<string>;
+	flies: ReadonlySet<string>;
+	held?: Draft;
 	filter: string | null;
 	chip: ReactNode;
 	container: RefObject<HTMLElement | null>;
@@ -259,7 +267,12 @@ export function MapTable({
 		open ? "pypsa" : "",
 		type,
 	);
-	const draft = useDraft(project, name, pinned === undefined);
+	const live = useDraft(
+		project,
+		name,
+		pinned === undefined && heldDraft === undefined,
+	);
+	const draft = heldDraft ?? live;
 	const seriesIndex = useQuery({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: open && rows.data !== undefined,
@@ -367,7 +380,8 @@ export function MapTable({
 	// A stale draft writes by name onto its own base, where the bus filter can hide the
 	// row it would change; the stale band asks for it to be re-applied first.
 	const stale = useStaleDraft(project, name, pinned === undefined);
-	const editing = stale === undefined ? scope : undefined;
+	const editing =
+		stale === undefined && heldDraft === undefined ? scope : undefined;
 	useEffect(() => {
 		if (editing === undefined) useMapTable.getState().grid?.cancelEdit();
 	}, [editing]);
@@ -376,12 +390,12 @@ export function MapTable({
 		() => ({ one: typeNounOne(type) ?? typeNoun(type), other: typeNoun(type) }),
 		[type, t],
 	);
-	const actions = { type, members, inspected, container, onFly, onInspect };
+	const actions = { type, flies, inspected, container, onFly, onInspect };
 	const listed = useMemo(
 		() =>
 			filter === null
 				? overlaid
-				: overlaid.filter((each) => members.has(each.key)),
+				: overlaid.filter((each) => holdsRow(members, each)),
 		[overlaid, filter, members],
 	);
 	if (

@@ -216,18 +216,24 @@ export function overlayMap(
 }
 
 /**
- * Between a drawn name and decision 5's selection key: a create's own name, the saved
- * name otherwise. A key both a renamed saved component and a create hold selects the
- * saved one, as the inspector does.
+ * Between a drawn name and the selection key: a create's own name, the saved name
+ * otherwise. A key both a renamed saved component and a create hold selects the saved
+ * one, as the inspector does. `drawnOf` is undefined for a key that is another
+ * component's drawn name.
  */
 export interface MapKeys {
 	keyOf: (section: MapSection, drawn: string) => string;
-	drawnOf: (section: MapSection, key: string) => string;
+	drawnOf: (section: MapSection, key: string) => string | undefined;
+	created: (section: MapSection, drawn: string) => boolean;
 }
 
 const same = (_: MapSection, name: string) => name;
 
-export const SAVED_KEYS: MapKeys = { keyOf: same, drawnOf: same };
+export const SAVED_KEYS: MapKeys = {
+	keyOf: same,
+	drawnOf: same,
+	created: () => false,
+};
 
 export function mapKeys(changes: DraftMap["changes"]): MapKeys {
 	const drawn = new Map<MapSection, Map<string, string>>();
@@ -240,6 +246,13 @@ export function mapKeys(changes: DraftMap["changes"]): MapKeys {
 			}
 	return {
 		keyOf: (section, name) => changes[section].get(name)?.key ?? name,
-		drawnOf: (section, key) => drawn.get(section)?.get(key) ?? key,
+		drawnOf: (section, key) => {
+			const name = drawn.get(section)?.get(key);
+			if (name !== undefined) return name;
+			const change = changes[section].get(key);
+			return change === undefined || change.key === key ? key : undefined;
+		},
+		created: (section, name) =>
+			changes[section].get(name)?.status === "created",
 	};
 }

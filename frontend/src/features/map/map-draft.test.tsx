@@ -20,7 +20,14 @@ import {
 } from "@/features/drafts/store";
 import { PYPSA } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
-import { click, features, mapDouble, named, rightClick } from "@/test/maplibre";
+import {
+	click,
+	features,
+	fireMapEvent,
+	mapDouble,
+	named,
+	rightClick,
+} from "@/test/maplibre";
 import {
 	field,
 	NETWORK,
@@ -345,10 +352,15 @@ test("a rename made mid-visit whose types cannot be read keeps the map, with Ret
 	expect(mapDouble.mounts).toBe(1);
 });
 
-test("Save keeps the draft drawn until the saved version's map is", async () => {
-	// Arrange
-	seed(ADD_EAST);
+// The batch writes v3, whose map answers once `release` is called, and fails to
+// while `failing` is set.
+function serveSave() {
 	let current = "v2";
+	let failing = false;
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
 	const saved = networkMap({
 		buses: [
 			{ name: "North", x: 10, y: 54 },
@@ -369,7 +381,8 @@ test("Save keeps the draft drawn until the saved version's map is", async () => 
 			const version = new URL(request.url).searchParams.get("version");
 			mapReads.push(version);
 			if (version !== "v3") return { ...MAP, version_id: version ?? "v2" };
-			await delay(100);
+			await held;
+			if (failing) throw unavailable();
 			return { ...saved, version_id: "v3" };
 		}),
 		getEditComponentsWithJsonMockHandler(() => {
@@ -377,6 +390,28 @@ test("Save keeps the draft drawn until the saved version's map is", async () => 
 			return { version_id: "v3", components: [], warnings: [], removed: [] };
 		}),
 	);
+	return {
+		release,
+		failReads: (fail: boolean) => {
+			failing = fail;
+		},
+	};
+}
+
+async function saveVersion() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save version" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+}
+
+test("Save keeps the draft drawn until the saved version's map is", async () => {
+	// Arrange
+	seed(ADD_EAST);
+	const { release } = serveSave();
 	await openMap();
 	await waitFor(() => expect(names("buses")).toContain("East"));
 	const drawings: string[][] = [];
@@ -395,19 +430,137 @@ test("Save keeps the draft drawn until the saved version's map is", async () => 
 	};
 
 	// Act
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Save version" }),
-	);
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Save a new version" }),
-	);
-	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+	await saveVersion();
+	await waitFor(() => expect(mapReads).toContain("v3"));
+	await act(() => delay(50));
+	release();
 
 	// Assert
 	await waitFor(() => expect(names("branches")).not.toContain("n-e"));
 	expect(drawings.length).toBeGreaterThan(0);
 	expect(drawings.filter((each) => !each.includes("East"))).toEqual([]);
 	expect(mapDouble.mounts).toBe(1);
+});
+
+test("while Save lands, the Split table, its count and the inspector keep the draft the map draws", async () => {
+	// Arrange
+	seed(ADD_EAST);
+	serveSave();
+	await openMap();
+	await userEvent.click(screen.getByRole("button", { name: "Split" }));
+	await row("Buses", /^East/);
+
+	// Act
+	await saveVersion();
+	await waitFor(() => expect(mapReads).toContain("v3"));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	await act(() => delay(50));
+
+	// Assert
+	expect(names("buses")).toContain("East");
+	expect(tab(/^Buses/)).toHaveTextContent("Buses4");
+	const east = await row("Buses", /^East/);
+
+	// Act
+	click("buses", named("buses", "East"));
+
+	// Assert
+	await waitFor(() => expect(east).toHaveAttribute("aria-selected", "true"));
+
+	// Act
+	within(east).getByRole("button", { name: "East row actions" }).focus();
+	await userEvent.keyboard("{Enter}");
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Open in inspector",
+		}),
+	);
+
+	// Assert
+	const panel = await screen.findByRole("complementary", { name: "East" });
+	expect(
+		await within(panel).findByText("Added in the draft; edit it in Components"),
+	).toBeVisible();
+});
+
+test("a failed read of the saved version's map keeps the draft drawn with Retry, which draws the saved version", async () => {
+	// Arrange
+	seed(ADD_EAST);
+	const { release, failReads } = serveSave();
+	release();
+	failReads(true);
+	await openMap();
+	await waitFor(() => expect(names("buses")).toContain("East"));
+
+	// Act
+	await saveVersion();
+
+	// Assert
+	const retry = await screen.findByRole("button", {
+		name: "Retry the map refresh",
+	});
+	expect(names("branches")).toContain("n-e");
+
+	// Act
+	failReads(false);
+	await userEvent.click(retry);
+
+	// Assert
+	await waitFor(() => expect(names("branches")).not.toContain("n-e"));
+	expect(names("buses")).toContain("East");
+	expect(mapDouble.mounts).toBe(1);
+});
+
+test("clearing the only plotted bus's coordinates keeps the canvas, and Undo redraws it without refitting", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMapMockHandler(({ request }) => ({
+			...networkMap({
+				buses: [
+					{ name: "North", x: 10, y: 54 },
+					{ name: "Capital", x: null, y: null },
+				],
+			}),
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+	);
+	await openMap();
+	await waitFor(() => expect(names("buses")).toEqual(["North"]));
+	mapDouble.ref.fitBounds.mockClear();
+
+	// Act
+	act(() => {
+		writeDraft("gb", "zonal", {
+			baseVersion: "v2",
+			entries: [
+				{
+					op: "update",
+					type: "buses",
+					name: "North",
+					patch: { x: null, y: null },
+					before: { x: 10, y: 54 },
+				},
+			],
+		});
+	});
+
+	// Assert
+	await waitFor(() => expect(names("buses")).toEqual([]));
+	expect(screen.getByTestId("map")).toBeInTheDocument();
+
+	// Act
+	act(() => {
+		writeDraft("gb", "zonal", undefined);
+	});
+
+	// Assert
+	await waitFor(() => expect(names("buses")).toEqual(["North"]));
+	expect(mapDouble.mounts).toBe(1);
+	expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
 });
 
 test("Discard draws the saved map at once", async () => {
@@ -475,6 +628,189 @@ describe("selection", () => {
 			expect(named("buses", "N2")?.properties.selected).toBe(true),
 		);
 		expect(named("buses", "Capital")?.properties.selected).toBe(false);
+	});
+});
+
+test("a renamed bus's new name as a key selects nothing, as the inspector finds nothing", async () => {
+	// Arrange
+	seed([RENAME_NORTH]);
+
+	// Act
+	await openMap(`${NETWORK}/map?selected=buses/N2`);
+	act(() => fireMapEvent("onLoad", {}));
+
+	// Assert
+	const panel = await screen.findByRole("complementary", { name: "N2" });
+	expect(await within(panel).findByText("Component not found")).toBeVisible();
+	expect(named("buses", "N2")?.properties.selected).toBe(false);
+	expect(features("buses").filter((each) => each.properties.selected)).toEqual(
+		[],
+	);
+});
+
+describe("the Split table", () => {
+	test("a saved line the draft deletes neither flies nor names a button", async () => {
+		// Arrange
+		seed([
+			{
+				op: "delete",
+				type: "lines",
+				name: "c-s",
+				cascade: false,
+				referrers: [],
+			},
+		]);
+		await openMap();
+		await userEvent.click(screen.getByRole("button", { name: "Split" }));
+		await userEvent.click(tab(/^Lines/));
+		const struck = await row("Lines", /^c-s/);
+		mapDouble.ref.fitBounds.mockClear();
+
+		// Act
+		await userEvent.click(within(struck).getByText("c-s"));
+
+		// Assert
+		expect(within(struck).queryByRole("button", { name: "c-s" })).toBeNull();
+		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
+		expect(tab(/^Lines/)).toHaveTextContent("Lines1");
+	});
+
+	test("a generator a stale draft adds is not a button, not counted, and not under a bus filter", async () => {
+		// Arrange
+		seed(
+			[
+				{
+					op: "create",
+					type: "generators",
+					name: "G9",
+					body: { bus: "North", p_nom: 50 },
+				},
+			],
+			{ baseVersion: "v1" },
+		);
+		await openMap();
+		await screen.findByRole("region", { name: "Stale draft" });
+		await userEvent.click(screen.getByRole("button", { name: "Split" }));
+		await userEvent.click(tab(/^Generators/));
+
+		// Act
+		const added = await row("Generators", /^G9/);
+
+		// Assert
+		expect(within(added).queryByRole("button", { name: "G9" })).toBeNull();
+		expect(tab(/^Generators/)).toHaveTextContent("Generators1");
+
+		// Act
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+		await userEvent.click(tab(/^Generators/));
+
+		// Assert
+		await row("Generators", /^wind/);
+		expect(
+			within(screen.getByRole("grid", { name: "Generators" })).queryByText(
+				"G9",
+			),
+		).toBeNull();
+	});
+
+	test("a stale draft's create sharing a saved name is neither listed under the filter nor a button", async () => {
+		// Arrange
+		serveNetwork({
+			fields: FIELDS,
+			rows: {
+				...ROWS,
+				generators: [
+					...(ROWS.generators ?? []),
+					{ component_type: "Generator", name: "G9", bus: "North", p_nom: 5 },
+				],
+			},
+		});
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [
+						{ name: "North", x: 10, y: 54 },
+						{ name: "Capital", x: 11, y: 51 },
+						{ name: "South", x: 11.5, y: 48 },
+					],
+					generators: [
+						{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 },
+						{ name: "G9", bus: "North", p_nom: 5 },
+					],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		seed(
+			[
+				{
+					op: "create",
+					type: "generators",
+					name: "G9",
+					body: { bus: "South", p_nom: 50 },
+				},
+			],
+			{ baseVersion: "v1" },
+		);
+		await openMap();
+		await screen.findByRole("region", { name: "Stale draft" });
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+
+		// Act
+		await userEvent.click(tab(/^Generators/));
+
+		// Assert
+		const grid = await screen.findByRole("grid", { name: "Generators" });
+		await within(grid).findByRole("button", { name: "G9" });
+		expect(within(grid).getAllByText("G9")).toHaveLength(1);
+		expect(within(grid).queryByText("Added in your draft")).toBeNull();
+		expect(tab(/^Generators/)).toHaveTextContent("Generators2");
+	});
+
+	test("a bus the draft adds without coordinates is counted but does not fly", async () => {
+		// Arrange
+		seed([{ op: "create", type: "buses", name: "Floating", body: {} }]);
+		await openMap();
+		await userEvent.click(screen.getByRole("button", { name: "Split" }));
+
+		// Act
+		const floating = await row("Buses", /^Floating/);
+
+		// Assert
+		expect(
+			within(floating).queryByRole("button", { name: "Floating" }),
+		).toBeNull();
+		expect(tab(/^Buses/)).toHaveTextContent("Buses4");
+		expect(
+			within(await row("Buses", /^Capital/)).getByRole("button", {
+				name: "Capital",
+			}),
+		).toBeInTheDocument();
+	});
+
+	test("a bus created under the name another bus is renamed from is counted", async () => {
+		// Arrange
+		seed([
+			RENAME_NORTH,
+			{ op: "create", type: "buses", name: "North", body: { x: 12, y: 50 } },
+		]);
+
+		// Act
+		await openMap();
+		await waitFor(() => expect(names("buses")).toContain("N2"));
+
+		// Assert
+		expect(tab(/^Buses/)).toHaveTextContent("Buses4");
 	});
 });
 
