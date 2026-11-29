@@ -271,11 +271,16 @@ _PYTHON_END = r"(?![\s\S])"
 
 
 def _build_postgresql_pattern(pattern: str) -> str:
-    """A ``PortFamily.pattern`` as PostgreSQL reads it. The pattern ends with
-    ``(?![\\s\\S])`` so that Python's ``$`` cannot match before a final newline, and
-    PostgreSQL has no lookahead, so the end takes its own ``$``. No stored attribute
-    name holds a newline, so the two match the same names."""
-    return f"{pattern.removesuffix(_PYTHON_END)}$"
+    """A ``PortFamily.pattern`` as PostgreSQL reads it.
+
+    Both anchors are added here. The pattern ends with ``(?![\\s\\S])`` so that Python's
+    ``$`` cannot match before a final newline, and PostgreSQL has no lookahead, so the end
+    takes its own ``$``; no stored attribute name holds a newline. The start takes its own
+    ``^`` because the selection matches with ``re.match``, which anchors the start itself,
+    so a declared pattern need not carry a ``^`` and PostgreSQL's ``~`` would otherwise
+    match the pattern anywhere in the name.
+    """
+    return f"^(?:{pattern.removesuffix(_PYTHON_END)})$"
 
 
 def _build_columns_condition(
