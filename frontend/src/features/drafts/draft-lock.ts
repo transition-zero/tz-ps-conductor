@@ -98,11 +98,14 @@ function selfId(manager: LockManager): Promise<string | undefined> {
 	self ??= new Promise((found) => {
 		const name = `conductor.tab/${freshId()}`;
 		void manager.request(name, () => {
-			void manager
-				.query()
-				.then(({ held = [] }) =>
+			void manager.query().then(
+				({ held = [] }) =>
 					found(held.find((each) => each.name === name)?.clientId),
-				);
+				() => {
+					self = undefined;
+					found(undefined);
+				},
+			);
 			return new Promise<void>(() => {});
 		});
 	});
@@ -118,14 +121,31 @@ const stopYielding = (claim: Claim) => {
 	claim.yielding = undefined;
 };
 
+const optional = (value: unknown, is: (value: unknown) => boolean) =>
+	value === undefined || is(value);
+const isString = (value: unknown) => typeof value === "string";
+
 function isMessage(data: unknown): data is Message {
-	return (
-		typeof data === "object" &&
-		data !== null &&
-		"kind" in data &&
-		"key" in data &&
-		typeof data.key === "string"
-	);
+	if (typeof data !== "object" || data === null) return false;
+	const { kind, key, id, from, ids } = data as Record<string, unknown>;
+	if (!isString(key)) return false;
+	switch (kind) {
+		case "release":
+			return isString(id) && optional(from, isString);
+		case "releasing":
+		case "released":
+			return isString(id);
+		case "abandoned":
+			return (
+				optional(from, isString) &&
+				optional(ids, (each) => Array.isArray(each) && each.every(isString))
+			);
+		case "saved":
+		case "taken":
+			return true;
+		default:
+			return false;
+	}
 }
 
 function heard(data: Message) {
@@ -341,6 +361,8 @@ function queue(key: string, claim: Claim) {
 	if (manager === undefined || claim.queued !== undefined) return;
 	const controller = new AbortController();
 	claim.queued = controller;
+	// A request a steal ends lets its callback run on.
+	let ended = false;
 	manager
 		.request(lockName(key), { signal: controller.signal }, async () => {
 			if (claim.queued === controller) claim.queued = undefined;
@@ -348,7 +370,7 @@ function queue(key: string, claim: Claim) {
 			const to = claim.yielding?.to;
 			if (to !== undefined) {
 				const { pending = [] } = await manager.query();
-				if (claims.get(key) !== claim) return;
+				if (ended || claims.get(key) !== claim) return;
 				if (
 					pending.some(
 						(each) => each.name === lockName(key) && each.clientId === to,
@@ -361,6 +383,7 @@ function queue(key: string, claim: Claim) {
 			return hold(key, claim, false);
 		})
 		.catch((error: unknown) => {
+			ended = true;
 			if (claim.queued === controller) claim.queued = undefined;
 			if (!controller.signal.aborted) failed(key, claim, error);
 		});
@@ -419,14 +442,19 @@ async function settled(key: string) {
 const idle = (key: string) => (held.get(key)?.size ?? 0) === 0 && draftsIdle();
 
 // Whether the tab whose clientId is `from` still holds the Take over lock; a request
-// from a build that sends none is taken as standing.
+// from a build that sends none is taken as standing, and one the lock manager cannot
+// check as given up, so the writer keeps the lock.
 async function takerAsks(key: string, from: string | undefined) {
 	const manager = locks();
 	if (from === undefined || manager === undefined) return true;
-	const { held = [] } = await manager.query();
-	return held.some(
-		(each) => each.name === takeName(key) && each.clientId === from,
-	);
+	try {
+		const { held = [] } = await manager.query();
+		return held.some(
+			(each) => each.name === takeName(key) && each.clientId === from,
+		);
+	} catch {
+		return false;
+	}
 }
 
 async function handOver(

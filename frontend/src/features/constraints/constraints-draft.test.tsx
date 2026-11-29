@@ -1720,7 +1720,8 @@ test("Shift+F10 on a name opens its menu, and Edit… from the keyboard focuses 
 
 	// Act
 	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-	await screen.findByRole("menu");
+	const menu = await screen.findByRole("menu");
+	await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
 	await userEvent.keyboard("{Enter}");
 
 	// Assert

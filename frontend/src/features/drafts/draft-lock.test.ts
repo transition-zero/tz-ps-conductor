@@ -4,6 +4,7 @@ import { editField, emptyDraft } from "@/features/drafts/draft";
 import {
 	announceSaved,
 	claimDraft,
+	handoverRefusal,
 	holdHandover,
 	subscribeSaved,
 	takeOverDraft,
@@ -15,6 +16,7 @@ import {
 	draftAccess,
 	draftRevision,
 	draftsSettled,
+	forgetLoadedDrafts,
 	loadDraft,
 	moveDraft,
 	readDraft,
@@ -34,7 +36,6 @@ import {
 	abortIndexedDbCommits,
 	failIndexedDbReads,
 	heldIndexedDbRequests,
-	holdIndexedDbKeyLists,
 	holdIndexedDbReads,
 	holdIndexedDbWrites,
 	indexedDbKeys,
@@ -889,22 +890,18 @@ test("an edit made while a granted lock's fence is stored waits for it, and is s
 	expect(await editing).toBe("stored");
 });
 
-test("a grant whose fence lands after another tab's steal leaves the new writer's token", async () => {
-	// Arrange
-	const now = Date.now();
-	const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-	const theirs = `${now + 5}:another tab`;
+// This tab is granted the lock at `now`, and its fence waits behind a held read while
+// another tab steals the lock and stores `theirs`. It hears of the steal only later.
+async function fenceAfterSteal(now: number, theirs: string) {
 	await loadDraft("p", "n");
+	const releaseNotices = holdStolenNotices();
+	onTestFinished(releaseNotices);
 	const releaseReads = holdIndexedDbReads();
 	onTestFinished(releaseReads);
-	const releaseKeys = holdIndexedDbKeyLists();
-	onTestFinished(releaseKeys);
-	const releaseWrites = holdIndexedDbWrites();
-	onTestFinished(releaseWrites);
+	void loadDraft("p", "m");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
 	claimDraft("p", "n");
-	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
-
-	// Act
+	await new Promise((resolve) => setTimeout(resolve));
 	await new Promise<void>((stolen) => {
 		void anotherTab().locks.request(LOCK, { steal: true }, () => {
 			fenceAs(theirs);
@@ -912,14 +909,35 @@ test("a grant whose fence lands after another tab's steal leaves the new writer'
 			return new Promise<void>(() => {});
 		});
 	});
-	clock.mockReturnValue(now + 10);
+	vi.spyOn(Date, "now").mockReturnValue(now + 10);
 	releaseReads();
-	releaseKeys();
-	releaseWrites();
 	await draftsSettled();
+}
+
+test("a grant whose fence starts after another tab has stolen and fenced leaves the new writer's token", async () => {
+	// Arrange
+	const now = Date.now();
+	vi.spyOn(Date, "now").mockReturnValue(now);
+
+	// Act
+	await fenceAfterSteal(now, `${now + 5}:another tab`);
 
 	// Assert
-	expect(fences()).toEqual([theirs]);
+	expect(fences()).toEqual([`${now + 5}:another tab`]);
+	await waitFor(() => expect(draftAccess("p", "n")).not.toBe("pending"));
+	expect(draftAccess("p", "n")).not.toBe("writer");
+});
+
+test("a grant whose late fence finds a steal's token of the same time, ordered after its own, leaves that token", async () => {
+	// Arrange
+	const now = Date.now();
+	vi.spyOn(Date, "now").mockReturnValue(now);
+
+	// Act
+	await fenceAfterSteal(now, `${now}:~another tab`);
+
+	// Assert
+	expect(fences()).toEqual([`${now}:~another tab`]);
 	await waitFor(() => expect(draftAccess("p", "n")).not.toBe("pending"));
 	expect(draftAccess("p", "n")).not.toBe("writer");
 });
@@ -2070,4 +2088,150 @@ test("an edit made as a granted lock makes this tab the writer, over a write it 
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
 		entries: edited.entries,
 	});
+});
+
+const unanswered = (ms: number) =>
+	new Promise<"unanswered">((resolve) =>
+		setTimeout(() => resolve("unanswered"), ms),
+	);
+
+test("a grant stolen while it checks for the tab it passes grants to leaves this tab a reader", async () => {
+	// Arrange
+	const writer = writerElsewhere();
+	await claimed("reader");
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	const asker = anotherTab();
+	other.post({ kind: "release", key: "p/n", id: "asked", from: asker.id });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const query = navigator.locks.query.bind(navigator.locks);
+	let answer = () => {};
+	const answering = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	const checking = vi
+		.spyOn(navigator.locks, "query")
+		.mockImplementation(async () => {
+			await answering;
+			return query();
+		});
+	writer.release();
+	await waitFor(() => expect(checking).toHaveBeenCalled());
+
+	// Act
+	const thief = anotherTab();
+	void thief.locks.request(LOCK, { steal: true }, () => new Promise(() => {}));
+	await new Promise((resolve) => setTimeout(resolve));
+	answer();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	await draftsSettled();
+
+	// Assert
+	expect(draftAccess("p", "n")).toBe("reader");
+	expect(fences()).toEqual([]);
+	expect((await lockHolders()).map(({ clientId }) => clientId)).toEqual([
+		thief.id,
+	]);
+});
+
+test("a writer that cannot check whether its taker still asks keeps the lock, and starts saves again", async () => {
+	// Arrange
+	await claimed("writer");
+	const taker = takerElsewhere();
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	vi.spyOn(navigator.locks, "query").mockRejectedValue(
+		new DOMException("The lock manager is gone.", "InvalidStateError"),
+	);
+
+	// Act
+	other.post({ kind: "release", key: "p/n", id: "b", from: taker.id });
+	await waitFor(() =>
+		expect(other.heard).toContainEqual(
+			expect.objectContaining({ kind: "releasing", id: "b" }),
+		),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Assert
+	expect(handoverRefusal("p", "n")).toBeUndefined();
+	expect(draftAccess("p", "n")).toBe("writer");
+});
+
+test("an edit that finds a later token while the lock manager cannot answer is refused", async () => {
+	// Arrange
+	await claimed("writer");
+	const ours = latestFence() as string;
+	fenceAs(`${Number(ours.split(":")[0]) + 1}:the tab before`);
+	vi.spyOn(navigator.locks, "query").mockRejectedValue(
+		new DOMException("The lock manager is gone.", "InvalidStateError"),
+	);
+
+	// Act
+	const outcome = await Promise.race([edit("g1", 20), unanswered(1_000)]);
+
+	// Assert
+	expect(outcome).toBe("refused");
+});
+
+test("a reset of the store refuses the edits, Re-applies and moves still waiting for the lock", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	claimDraft("p", "n");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	const waiting = Promise.all([
+		edit("g1", 20),
+		replaceDraft("p", "n", { ...edited, series: {} }, undefined),
+		moveDraft("p", "n", "m"),
+	]);
+
+	// Act
+	forgetLoadedDrafts();
+
+	// Assert
+	expect(await Promise.race([waiting, unanswered(1_000)])).toEqual([
+		"refused",
+		"refused",
+		"refused",
+	]);
+});
+
+test("a Discard confirmed while the lock is asked for is stored once this tab is the writer", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...edited,
+		series: {},
+		stamp: "theirs",
+	});
+	await loadDraft("p", "n");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	claimDraft("p", "n");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+
+	// Act
+	const discarding = discardDraft("p", "n", draftRevision("p", "n"));
+	releaseWrites();
+
+	// Assert
+	expect(await discarding).toBe("stored");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+});
+
+test("a lock message whose ids are not a list is ignored", async () => {
+	// Arrange
+	await claimed("writer");
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+
+	// Act
+	other.post({ kind: "abandoned", key: "p/n", ids: 1 });
+	other.post({ kind: "abandoned", key: "p/n", from: 2 });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Assert
+	expect(draftAccess("p", "n")).toBe("writer");
+	expect(await edit("g1", 20)).toBe("stored");
 });

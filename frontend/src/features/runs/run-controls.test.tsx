@@ -39,7 +39,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -131,7 +131,7 @@ beforeEach(() => {
 			}),
 		),
 		getListNetworkVersionsMockHandler({ items: [] }),
-		getGetCapabilitiesMockHandler(),
+		getGetCapabilitiesMockHandler(capabilities()),
 		getListRunsMockHandler(({ request }) => {
 			if (isActivityRead(request))
 				return { items: [], total: 0, limit: 200, offset: 0 };

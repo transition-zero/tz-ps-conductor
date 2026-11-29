@@ -34,7 +34,13 @@ function queueOf(name: string): Request[] {
 
 function grant(request: Request) {
 	held.set(request.name, request);
+	const begun = resets;
 	queueMicrotask(() => {
+		if (begun !== resets) return;
+		if (request.signal?.aborted) {
+			if (release(request)) request.reject(request.signal.reason);
+			return;
+		}
 		Promise.resolve()
 			.then(() => request.callback({ name: request.name, mode: "exclusive" }))
 			.then(

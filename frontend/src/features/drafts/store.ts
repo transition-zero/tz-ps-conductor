@@ -61,18 +61,18 @@ const fenceRange = (key: string) =>
 // A token's grant time: one granted later supersedes it.
 const grantedAt = (token: string) => Number(token.split(":")[0]) || 0;
 
+// Grants of the same time are ordered by token, the same way in every tab.
+const precedes = (token: string, other: string) =>
+	grantedAt(token) < grantedAt(other) ||
+	(grantedAt(token) === grantedAt(other) && token < other);
+
 function latestToken(keys: IDBValidKey[], key: string): string | undefined {
 	const prefix = fencePrefix(key);
 	let latest: string | undefined;
 	for (const each of keys) {
 		if (typeof each !== "string" || !each.startsWith(prefix)) continue;
 		const token = each.slice(prefix.length);
-		if (
-			latest === undefined ||
-			grantedAt(token) > grantedAt(latest) ||
-			(grantedAt(token) === grantedAt(latest) && token > latest)
-		)
-			latest = token;
+		if (latest === undefined || precedes(latest, token)) latest = token;
 	}
 	return latest;
 }
@@ -128,7 +128,7 @@ interface Operation {
 	// it takes back; `over` is unknown while that edit's write is in flight.
 	target?: number;
 	over?: Stored;
-	// A Discard lands only over the record this tab rests on, at this revision.
+	// A Discard lands only over the record this tab rests on, at this count of `drafted`.
 	revision?: number;
 	settle?: (outcome: WriteOutcome) => void;
 	// Its caller reports a refused write, so the generic warning stays quiet.
@@ -160,6 +160,9 @@ const loading = new Map<string, Promise<void>>();
 // Drafts another tab announced that this tab could not read; the next load reads them.
 const unread = new Set<string>();
 const revisions = new Map<string, number>();
+// Moves on with the draft as shown, and not when this tab gains or loses the right to
+// write it, as `revisions` does.
+const drafted = new Map<string, number>();
 const access = new Map<string, DraftAccess>();
 // Readers whose own fence the browser refused, rather than readers of another tab's.
 const blocked = new Set<string>();
@@ -288,7 +291,10 @@ function notify() {
 	}
 }
 
-const bump = (key: string) => revisions.set(key, (revisions.get(key) ?? 0) + 1);
+function bump(key: string, shown = true) {
+	revisions.set(key, (revisions.get(key) ?? 0) + 1);
+	if (shown) drafted.set(key, (drafted.get(key) ?? 0) + 1);
+}
 
 function warnUnstored() {
 	if (warnedUnstored) {
@@ -394,7 +400,7 @@ function lands(key: string, operation: Operation, stored: Stored): boolean {
 		(operation.kind === "restore" && sameStored(operation.over, stored)) ||
 		(operation.kind === "discard" &&
 			rests(bases.get(key), stored) &&
-			revisions.get(key) === operation.revision)
+			(drafted.get(key) ?? 0) === operation.revision)
 	);
 }
 
@@ -455,7 +461,9 @@ function fenceAgain(key: string, over: string | undefined): Promise<boolean> {
 	if (reclaim === undefined) return Promise.resolve(false);
 	let again = refencing.get(key);
 	if (again === undefined) {
-		again = reclaim(key, over).finally(() => refencing.delete(key));
+		again = reclaim(key, over)
+			.catch(() => false)
+			.finally(() => refencing.delete(key));
 		refencing.set(key, again);
 	}
 	return again;
@@ -988,8 +996,15 @@ function whenDecided(key: string, act: () => void, cancel?: () => void): void {
 	void deferred.finally(() => waiting.delete(deferred));
 }
 
+// False where a reset ended the wait.
 const decided = (key: string) =>
-	new Promise<void>((resolve) => whenDecided(key, resolve));
+	new Promise<boolean>((resolve) =>
+		whenDecided(
+			key,
+			() => resolve(true),
+			() => resolve(false),
+		),
+	);
 
 // A change before the stored draft has been read waits for it, so it cannot drop it.
 function whenLoaded(key: string, act: () => void): void {
@@ -1018,20 +1033,24 @@ function change(
 	} = {},
 ): number | undefined {
 	let id: number | undefined;
-	whenDecided(key, () => {
-		if (refusedHere(key, settle)) return;
-		whenLoaded(key, () => {
+	whenDecided(
+		key,
+		() => {
 			if (refusedHere(key, settle)) return;
-			const operation = append(
-				key,
-				{ kind: "edit", apply, settle, reports, conflicted },
-				life,
-			);
-			id = operation.id;
-			show(key, operation);
-			void write(key);
-		});
-	});
+			whenLoaded(key, () => {
+				if (refusedHere(key, settle)) return;
+				const operation = append(
+					key,
+					{ kind: "edit", apply, settle, reports, conflicted },
+					life,
+				);
+				id = operation.id;
+				show(key, operation);
+				void write(key);
+			});
+		},
+		() => settle?.("refused"),
+	);
 	return id;
 }
 
@@ -1815,6 +1834,8 @@ export function discardDraft(
 	revision: number,
 ): Promise<WriteOutcome> {
 	const key = draftKey(project, network);
+	const shown =
+		(revisions.get(key) ?? 0) === revision ? (drafted.get(key) ?? 0) : -1;
 	return holdUnload(
 		new Promise<WriteOutcome>((resolve) => {
 			whenDecided(
@@ -1826,7 +1847,7 @@ export function discardDraft(
 						append(key, {
 							kind: "discard",
 							apply: () => undefined,
-							revision,
+							revision: shown,
 							settle: resolve,
 						});
 						void write(key);
@@ -1971,8 +1992,7 @@ async function replaceOnce(
 	healed: boolean,
 ): Promise<WriteOutcome> {
 	const key = draftKey(project, network);
-	await decided(key);
-	if (refusedHere(key)) return "refused";
+	if (!(await decided(key)) || refusedHere(key)) return "refused";
 	await load(key);
 	if (refusedHere(key)) return "refused";
 	const begun = generation;
@@ -2066,8 +2086,8 @@ async function moveDraftBetween(
 	// A rename where no claim governs the draft, as from the project's list, moves it
 	// unchecked.
 	const unclaimed = !access.has(source);
-	await decided(source);
-	if (refusedHere(source, undefined, unclaimed)) return "refused";
+	if (!(await decided(source)) || refusedHere(source, undefined, unclaimed))
+		return "refused";
 	await Promise.all([load(source), load(target)]);
 	if (
 		loaded.get(source)?.record !== undefined &&
@@ -2221,7 +2241,7 @@ export function setDraftAccess(
 	if (access.get(key) === to && wasStuck === blocked.has(key)) return;
 	if (to === undefined) access.delete(key);
 	else access.set(key, to);
-	bump(key);
+	bump(key, false);
 	notify();
 	if (to === "pending") return;
 	const acts = deciding.get(key) ?? [];
@@ -2255,11 +2275,12 @@ export async function takeDraftWrites(
 			const latest = latestToken(held.result, key);
 			// A later grant's token supersedes this one, unless its time is still to come,
 			// which only a clock that went back leaves.
-			const later = latest === undefined ? 0 : grantedAt(latest);
 			if (
 				!current() ||
 				(over === undefined
-					? grantedAt(token) < later && later <= Date.now()
+					? latest !== undefined &&
+						precedes(token, latest) &&
+						grantedAt(latest) <= Date.now()
 					: latest !== over)
 			)
 				return;

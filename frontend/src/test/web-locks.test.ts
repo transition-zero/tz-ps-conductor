@@ -218,3 +218,39 @@ test("a hold from before a reset submits nothing once released", async () => {
 	expect(granted).toBe(false);
 	expect(await holders()).toEqual([]);
 });
+
+test("a free lock's grant made before a reset is not delivered after it", async () => {
+	// Arrange
+	let granted = false;
+	void navigator.locks.request(NAME, () => {
+		granted = true;
+	});
+
+	// Act
+	resetWebLocks();
+	await new Promise((resolve) => setTimeout(resolve));
+
+	// Assert
+	expect(granted).toBe(false);
+});
+
+test("a free lock's request aborted before its grant is delivered is rejected, and frees the lock", async () => {
+	// Arrange
+	const controller = new AbortController();
+	let granted = false;
+	const waited = navigator.locks.request(
+		NAME,
+		{ signal: controller.signal },
+		() => {
+			granted = true;
+		},
+	);
+
+	// Act
+	controller.abort();
+
+	// Assert
+	await expect(waited).rejects.toMatchObject({ name: "AbortError" });
+	expect(granted).toBe(false);
+	expect(await holders()).toEqual([]);
+});

@@ -769,6 +769,11 @@ async function openNumbered(names = ["G2", "G3"]) {
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: PAGE });
 	const grid = await screen.findByRole("grid", { name: "Values" });
+	await waitFor(() =>
+		expect(
+			within(grid).getByTestId(gridTestId.cell("0", "c:G2")),
+		).toHaveTextContent("0.5"),
+	);
 	return { user, grid };
 }
 
