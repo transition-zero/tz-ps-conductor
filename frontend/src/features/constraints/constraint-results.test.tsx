@@ -24,6 +24,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const PAGE = `${NETWORK}/components/custom_constraints`;
 
@@ -721,6 +722,36 @@ test("a constraint's cells take no tick, and the header box ticks only the const
 	expect(
 		screen.getByTestId(gridTestId.selectionColumnCheckbox("gas_per_zone")),
 	).toBeChecked();
+});
+
+test("a reader's header box ticks only the constraints, not their cells", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+	solved([WIND, PER_ZONE], [SINGLE[0] as ConstraintResult, CELLS]);
+	await open();
+	await screen.findByText("Editing in another tab");
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Show the cells of gas_per_zone" }),
+	);
+	await screen.findByTestId(gridTestId.rowNode(line("gas_per_zone", 0)));
+
+	// Act
+	await userEvent.click(
+		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+	);
+
+	// Assert
+	expect(
+		within(screen.getByRole("toolbar", { name: "Selected" })).getByText(
+			"2 selected",
+		),
+	).toBeVisible();
+	expect(
+		screen.getByTestId(
+			gridTestId.selectionColumnCheckbox(line("gas_per_zone", 0)),
+		),
+	).not.toBeChecked();
 });
 
 test("a constraint named as another's cell might be keeps its own row and figures", async () => {

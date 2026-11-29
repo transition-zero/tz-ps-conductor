@@ -790,6 +790,7 @@ export function CustomConstraints({
 		[t],
 	);
 	const editable = base !== undefined;
+	const ticks = version === undefined;
 	// Before the grid takes columns without editors, which an open editor would outlive.
 	useLayoutEffect(() => {
 		if (!editable) grid.current?.cancelEdit();
@@ -1560,7 +1561,7 @@ export function CustomConstraints({
 			<TypeCard
 				aria-labelledby={title}
 				aria-busy={network.data === undefined && !network.isError}
-				className={cn(editable && tickedRows.length > 0 && "pb-20")}
+				className={cn(ticks && tickedRows.length > 0 && "pb-20")}
 			>
 				<TypeCardHeader
 					titleId={title}
@@ -1640,13 +1641,15 @@ export function CustomConstraints({
 										else useSaveVersion.getState().consumeFocus();
 									}}
 									cellRange
-									{...(editable && {
+									{...(ticks && {
 										onSelectionChange: (chosen: GridRow[]) =>
 											setTicked(chosen.map(tickId)),
 										detailRow: isLine,
 										onShownSelectionChange: (shown: GridRow[]) =>
 											setShownTicked(shown.map(tickId)),
 										selected: tickedKeys,
+									})}
+									{...(editable && {
 										onCellRangeClear: clear,
 										onCellRangeFillDown: fillDown,
 										onPaste,
@@ -1682,7 +1685,7 @@ export function CustomConstraints({
 						</Button>
 					</div>
 				)}
-				{editable && (
+				{ticks && (
 					<SelectionBar
 						count={tickedRows.length}
 						onClear={() => {
@@ -1690,23 +1693,27 @@ export function CustomConstraints({
 							grid.current?.focus();
 						}}
 					>
-						<SelectionBarAction
-							disabled={tickedRows.length !== 1}
-							onClick={() => {
-								const [only] = tickedRows;
-								if (only !== undefined) openRow("add", only);
-							}}
-						>
-							<CopyIcon />
-							{t`Duplicate`}
-						</SelectionBarAction>
-						<SelectionBarAction
-							variant="destructive"
-							onClick={() => remove(tickedRows)}
-						>
-							<Trash2Icon />
-							{t`Delete`}
-						</SelectionBarAction>
+						{editable && (
+							<>
+								<SelectionBarAction
+									disabled={tickedRows.length !== 1}
+									onClick={() => {
+										const [only] = tickedRows;
+										if (only !== undefined) openRow("add", only);
+									}}
+								>
+									<CopyIcon />
+									{t`Duplicate`}
+								</SelectionBarAction>
+								<SelectionBarAction
+									variant="destructive"
+									onClick={() => remove(tickedRows)}
+								>
+									<Trash2Icon />
+									{t`Delete`}
+								</SelectionBarAction>
+							</>
+						)}
 					</SelectionBar>
 				)}
 			</TypeCard>

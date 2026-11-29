@@ -28,7 +28,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { holdElsewhere, holdLockRequests } from "@/test/web-locks";
+import { anotherTab, holdElsewhere, holdLockRequests } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -1012,6 +1012,58 @@ test("a .csv of one column dropped on a page filtered to one component opens Loa
 	expect(
 		Array.from((await storedValues())?.generators?.p_max_pu?.G2 ?? []),
 	).toEqual([0.1, 0.2, 0.3]);
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
+
+test("a .csv still being read when the tab becomes a reader and writes again opens nothing", async () => {
+	// Arrange
+	await open(`${PAGE}&component=G2`);
+	let reading = false;
+	let finishReading = () => {};
+	const slow = csv(
+		[
+			"timestep,value",
+			"2019-01-07 00:00,0.1",
+			"2019-01-07 01:00,0.2",
+			"2019-01-07 02:00,0.3",
+		],
+		"slow.csv",
+	);
+	const text = slow.text.bind(slow);
+	Object.defineProperty(slow, "text", {
+		value: () =>
+			new Promise<string>((resolve) => {
+				reading = true;
+				finishReading = () => void text().then(resolve);
+			}),
+	});
+	dropOnWindow([slow]);
+	await waitFor(() => expect(reading).toBe(true));
+	let giveBack = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						giveBack = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+	await act(async () => giveBack());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Act
+	await act(async () => finishReading());
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(screen.queryByRole("dialog", { name: /^Load / })).toBeNull();
 	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
 });
 

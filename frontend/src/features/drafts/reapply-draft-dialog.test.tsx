@@ -31,7 +31,9 @@ import { arrange, field, NETWORK } from "@/test/components";
 import {
 	abortIndexedDbCommits,
 	deleteInIndexedDb,
+	failIndexedDbReads,
 	holdIndexedDbReads,
+	indexedDbReads,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -246,6 +248,63 @@ test("a reader that hears a save reads the cleared draft before the new version,
 	// Assert
 	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
 	release();
+	expect(await screen.findByRole("button", { name: /^V4/ })).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
+});
+
+// A reader that heard the writer save, its draft unreadable, with the network reads
+// counted.
+async function hearSaveUnreadable() {
+	storeDraft([RAISE_Z1]);
+	holdElsewhere(LOCK);
+	await open();
+	await screen.findByText("Editing in another tab");
+	await screen.findByRole("button", { name: /^V3 · Draft · 1 change/ });
+	const reads = { versions: 0 };
+	const count = ({ request }: { request: Request }) => {
+		if (new URL(request.url).pathname === "/api/projects/gb/networks/zonal")
+			reads.versions += 1;
+	};
+	server.events.on("request:start", count);
+	onTestFinished(() => server.events.removeListener("request:start", count));
+	const channel = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => channel.close());
+	const stopFailing = failIndexedDbReads();
+	onTestFinished(stopFailing);
+	const before = indexedDbReads();
+	deleteInIndexedDb("conductor", DRAFT_STORE, KEY);
+	current = "v8";
+	channel.postMessage(KEY);
+	channel.postMessage({ kind: "saved", key: KEY });
+	await waitFor(() => expect(indexedDbReads()).toBeGreaterThan(before));
+	return { reads, stopFailing };
+}
+
+test("a reader that hears a save while the draft cannot be read keeps the old version and draft in view", async () => {
+	// Arrange
+	const { reads } = await hearSaveUnreadable();
+
+	// Act
+	await act(() => new Promise((resolve) => setTimeout(resolve, 900)));
+
+	// Assert
+	expect(reads.versions).toBe(0);
+	expect(
+		screen.getByRole("button", { name: /^V3 · Draft · 1 change/ }),
+	).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
+});
+
+test("a reader whose read of the cleared draft recovers shows the new version, with no Stale band", async () => {
+	// Arrange
+	const { reads, stopFailing } = await hearSaveUnreadable();
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(reads.versions).toBe(0);
+
+	// Act
+	stopFailing();
+
+	// Assert
 	expect(await screen.findByRole("button", { name: /^V4/ })).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
 });

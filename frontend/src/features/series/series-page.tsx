@@ -325,6 +325,12 @@ export function SeriesPage({
 			editable: !locked,
 		};
 	});
+	// Each time the tab becomes a reader, so a file read begun before it opens nothing
+	// once the tab writes again.
+	const demotions = useRef(0);
+	useInsertionEffect(() => {
+		if (reads) demotions.current += 1;
+	}, [reads]);
 	// Bound to the version it opened on, as its cells' indices are.
 	const chartStore = useState(createChartStore)[0];
 	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
@@ -498,8 +504,10 @@ export function SeriesPage({
 							openSheet(only);
 							return;
 						}
+						const demoted = demotions.current;
 						void only.text().then((text) => {
-							if (!shown.current.editable) return;
+							if (!shown.current.editable || demotions.current !== demoted)
+								return;
 							if (isOneColumn(text, axis)) setLoading(only);
 							else openSheet(only);
 						});

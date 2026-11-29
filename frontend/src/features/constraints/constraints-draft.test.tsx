@@ -599,6 +599,35 @@ test("a reader offers no Add, no New constraint row, no row menu and no cell edi
 	).not.toBeInTheDocument();
 });
 
+test("a reader ticks rows, and the selection bar offers neither Duplicate nor Delete", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	holdElsewhere("conductor.draft/gb/zonal");
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await user.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("gas_cap")),
+	);
+
+	// Assert
+	const bar = within(screen.getByRole("toolbar", { name: "Selected" }));
+	expect(bar.getByText("1 selected")).toBeVisible();
+	expect(bar.queryByRole("button", { name: "Duplicate" })).toBeNull();
+	expect(bar.queryByRole("button", { name: "Delete" })).toBeNull();
+});
+
+test("an earlier version offers no ticks", async () => {
+	// Act
+	await open(`${NETWORK}/versions/v3/components/custom_constraints`);
+
+	// Assert
+	expect(
+		screen.queryByTestId(gridTestId.selectionColumnCheckbox("gas_cap")),
+	).toBeNull();
+});
+
 test("an edit panel open when another tab takes the network over stays a view once this tab takes it back", async () => {
 	// Arrange
 	await open();

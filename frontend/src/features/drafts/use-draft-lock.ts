@@ -46,8 +46,9 @@ export function useDraftLock(
 		() =>
 			subscribeSaved(project, network, async () => {
 				// The writer cleared the saved draft before it said so: a version read first
-				// would show the old draft as stale.
-				await rereadDraft(project, network);
+				// would show the old draft as stale, so a draft that cannot be read leaves
+				// the version unread.
+				if (!(await rereadDraft(project, network))) return;
 				void invalidatePath(
 					queryClient,
 					getGetNetworkQueryKey(project, network)[0],
