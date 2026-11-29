@@ -8,7 +8,6 @@ import {
 	subscribeSaved,
 	takeOverDraft,
 } from "@/features/drafts/draft-lock";
-import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import type { DraftRecord } from "@/features/drafts/record";
 import {
 	DRAFT_STORE,
@@ -738,37 +737,6 @@ test("without Web Locks, an edit made before this tab reads another tab's announ
 	});
 });
 
-test("a rename takes the new name's lock before it moves the draft, and the claim that follows adopts it", async () => {
-	// Arrange
-	await claimed("writer");
-	await edit("g1", 20);
-	const other = channelElsewhere();
-	onTestFinished(other.close);
-
-	// Act
-	await moveDraftOnRename("p", "n", "m");
-	const free = await anotherTab().locks.request(
-		"conductor.draft/p/m",
-		{ ifAvailable: true },
-		(lock) => lock !== null,
-	);
-	claimDraft("p", "m");
-
-	// Assert
-	expect(free).toBe(false);
-	await waitFor(() =>
-		expect(other.heard).toContainEqual({
-			kind: "renamed",
-			key: "p/n",
-			to: "m",
-		}),
-	);
-	expect(draftAccess("p", "m")).toBe("writer");
-	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/m")).toMatchObject({
-		entries: edited.entries,
-	});
-});
-
 test("writes while the lock is asked for wait for the answer", async () => {
 	// Arrange
 	await loadDraft("p", "n");
@@ -837,24 +805,6 @@ test("leaving the network ends a Take over still waiting for an answer", async (
 			(lock) => lock !== null,
 		),
 	).toBe(true);
-});
-
-test("a reader of a renamed network asks no more for the old name's lock", async () => {
-	// Arrange
-	const writer = writerElsewhere();
-	await claimed("reader");
-	const other = channelElsewhere();
-	onTestFinished(other.close);
-
-	// Act
-	other.post({ kind: "renamed", key: "p/n", to: "m" });
-	await new Promise((resolve) => setTimeout(resolve, 20));
-	writer.release();
-	await new Promise((resolve) => setTimeout(resolve, 20));
-
-	// Assert
-	expect(draftAccess("p", "n")).toBe("reader");
-	expect(await lockHolders()).toEqual([]);
 });
 
 test("a Re-apply queued behind held writes stores nothing once another tab steals the lock", async () => {
@@ -981,40 +931,6 @@ test("a reader starts no save, Re-apply or rename, and says why", async () => {
 	expect(work).not.toHaveBeenCalled();
 	expect(add).toHaveBeenCalledWith(
 		expect.objectContaining({ title: "Another tab is editing this draft." }),
-	);
-});
-
-test("a rename while another tab holds the new name's lock leaves the draft at its old key", async () => {
-	// Arrange
-	await claimed("writer");
-	await edit("g1", 20);
-	void anotherTab().locks.request(
-		"conductor.draft/p/m",
-		() => new Promise(() => {}),
-	);
-	const other = channelElsewhere();
-	onTestFinished(other.close);
-	const add = vi.spyOn(toast, "add");
-
-	// Act
-	await moveDraftOnRename("p", "n", "m");
-
-	// Assert
-	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
-		entries: edited.entries,
-	});
-	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/m")).toBeUndefined();
-	expect(add).toHaveBeenCalledWith(
-		expect.objectContaining({
-			title: "This browser would not move your draft to m.",
-		}),
-	);
-	await waitFor(() =>
-		expect(other.heard).toContainEqual({
-			kind: "renamed",
-			key: "p/n",
-			to: "m",
-		}),
 	);
 });
 

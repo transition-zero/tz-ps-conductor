@@ -7,7 +7,7 @@ import {
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
-import { holdHandover } from "@/features/drafts/draft-lock";
+import { holdHandover, renameRefusal } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
@@ -47,6 +47,8 @@ export function NetworkMenu({
 		holdHandover(project, name, () => renameNow(to));
 
 	const renameNow = async (to: string) => {
+		const held = renameRefusal(project, name);
+		if (held !== undefined) return held;
 		let renamed: string;
 		try {
 			renamed = (

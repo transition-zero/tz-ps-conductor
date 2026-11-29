@@ -18,7 +18,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { holdHandover } from "@/features/drafts/draft-lock";
+import { holdHandover, renameRefusal } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { nameRefusal } from "@/features/forms/names";
 import {
@@ -54,6 +54,7 @@ export function OverviewHeader({
 	const networkPath = getGetNetworkQueryKey(project, name)[0];
 	const [renaming, setRenaming] = useState(false);
 	const [typed, setTyped] = useState<string>();
+	const [held, setHeld] = useState<string>();
 	const title = useGuardedEdit(network);
 	const description = useGuardedEdit(network);
 
@@ -94,6 +95,11 @@ export function OverviewHeader({
 		holdHandover(project, name, () => renameNow(to));
 
 	const renameNow = async (to: string) => {
+		const refusedHere = renameRefusal(project, name);
+		if (refusedHere !== undefined) {
+			setHeld(refusedHere);
+			throw new Error(refusedHere);
+		}
 		const refused = nameRefusal(to, otherNames, taken(to));
 		if (refused !== undefined) {
 			setTyped(to);
@@ -160,7 +166,9 @@ export function OverviewHeader({
 	}, [asked]);
 
 	const titleRefusal =
-		title.refusal ?? (typedRefusal ? { message: typedRefusal } : undefined);
+		title.refusal ??
+		(typedRefusal ? { message: typedRefusal } : undefined) ??
+		(held ? { message: held } : undefined);
 
 	return (
 		<section className="flex min-w-0 flex-col gap-1">
@@ -173,6 +181,7 @@ export function OverviewHeader({
 				onCancel={() => {
 					title.end();
 					setTyped(undefined);
+					setHeld(undefined);
 				}}
 				aria-label={t`Network name`}
 				className="-ms-2"

@@ -1998,7 +1998,6 @@ async function moveDraftBetween(
 	} = { captured: [], conflicted: [] };
 	let unreadable = false;
 	const grant = grantOf(source, unclaimed);
-	const destination = tokens.get(target);
 	const refuse = () => {
 		unreadable = true;
 	};
@@ -2007,47 +2006,40 @@ async function moveDraftBetween(
 			source,
 			grant,
 			meta,
-			() =>
-				granted(
-					target,
-					destination,
-					meta,
-					() => {
-						const read = store.get(source);
-						read.onsuccess = () => {
-							found.source = storedOf(read.result);
-							if (found.source.present && found.source.record === undefined) {
-								unreadable = true;
-								return;
-							}
-							found.captured = [...(logs.get(source) ?? [])];
-							const { record, life, conflicted } = replayed(
-								source,
-								found.captured,
-								found.source,
-							);
-							found.conflicted = conflicted;
-							if (record === undefined) {
-								if (!found.source.present) return;
-								found.emptied = true;
-								store.delete(source);
-								return;
-							}
-							const held = store.get(target);
-							held.onsuccess = () => {
-								if (held.result !== undefined) {
-									found.held = storedOf(held.result);
-									return;
-								}
-								found.moved = { record, stamp, present: true, life };
-								store.put({ ...record, stamp, life }, target);
-								store.delete(source);
-							};
-						};
-						return read;
-					},
-					refuse,
-				),
+			() => {
+				const read = store.get(source);
+				read.onsuccess = () => {
+					found.source = storedOf(read.result);
+					if (found.source.present && found.source.record === undefined) {
+						unreadable = true;
+						return;
+					}
+					found.captured = [...(logs.get(source) ?? [])];
+					const { record, life, conflicted } = replayed(
+						source,
+						found.captured,
+						found.source,
+					);
+					found.conflicted = conflicted;
+					if (record === undefined) {
+						if (!found.source.present) return;
+						found.emptied = true;
+						store.delete(source);
+						return;
+					}
+					const held = store.get(target);
+					held.onsuccess = () => {
+						if (held.result !== undefined) {
+							found.held = storedOf(held.result);
+							return;
+						}
+						found.moved = { record, stamp, present: true, life };
+						store.put({ ...record, stamp, life }, target);
+						store.delete(source);
+					};
+				};
+				return read;
+			},
 			refuse,
 		),
 	).then(

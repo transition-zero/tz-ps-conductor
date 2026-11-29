@@ -8067,6 +8067,10 @@ msgstr "This draft holds over {cap} values."
 msgid "This formula could not be worked out"
 msgstr "This formula could not be worked out"
 
+#: src/features/drafts/draft-lock.ts
+msgid "This network cannot be renamed here yet. Rename it from the project's list of networks."
+msgstr "This network cannot be renamed here yet. Rename it from the project's list of networks."
+
 #: src/features/map/map-page.tsx
 msgid "This network has no buses"
 msgstr "This network has no buses"
