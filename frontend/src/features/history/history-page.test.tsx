@@ -23,7 +23,7 @@ import {
 	getGetRunResponseMock,
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { HttpResponse } from "msw";
+import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -1593,12 +1593,26 @@ async function draftRow() {
 	const list = await screen.findByRole("list", { name: "Versions" });
 	return within(list)
 		.getAllByRole("listitem")
-		.find((item) => within(item).queryByRole("img", { name: /^Draft/ }));
+		.find((item) => within(item).queryByText("Draft"));
 }
 
 function railLines(item: HTMLElement, kind: "above" | "below" | "join") {
 	return [...item.querySelectorAll(`line[data-line="${kind}"]`)].map((line) =>
 		line.getAttribute("data-lane"),
+	);
+}
+
+function drawnAsDraft(
+	item: HTMLElement,
+	kind: "above" | "below" | "join",
+	lane: string,
+) {
+	const line = item.querySelector(
+		`line[data-line="${kind}"][data-lane="${lane}"]`,
+	);
+	return (
+		line?.classList.contains("stroke-draft-mark") === true &&
+		line.getAttribute("stroke-dasharray") === "3 2.5"
 	);
 }
 
@@ -1647,7 +1661,7 @@ test("the draft row counts what the crumb chip counts, series edits included", a
 	).toBeVisible();
 });
 
-test("a draft of 1,200 changes shows a compact count with the full one in its title", async () => {
+test("a draft of 1,200 changes shows the full count", async () => {
 	// Arrange
 	seedDraft(
 		{},
@@ -1664,8 +1678,7 @@ test("a draft of 1,200 changes shows a compact count with the full one in its ti
 
 	// Assert
 	const item = (await draftRow()) as HTMLElement;
-	const count = within(item).getByText("1.2k unsaved changes");
-	expect(count).toHaveAttribute("title", "1,200 unsaved changes");
+	expect(within(item).getByText("1,200 unsaved changes")).toBeVisible();
 });
 
 test("a draft with no changes shows no row", async () => {
@@ -1722,6 +1735,7 @@ test("a draft on Current joins Current's lane with the draft's dashed line and t
 		current.querySelector('line[data-line="below"].stroke-draft-mark'),
 	).toBeNull();
 	expect(within(item).queryByRole("button")).toBeNull();
+	expect(within(item).queryByRole("img")).toBeNull();
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
 });
 
@@ -1741,9 +1755,57 @@ test("a stale draft shows Drafted on its base's number and no rail", async () =>
 	expect(railLines(await row(7), "above")).toEqual([]);
 });
 
+test("a stale draft's base number comes from the list when its detail read fails", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects/:project/networks/:name/versions/:versionId", () =>
+			problem(500, "/problems/storage-unavailable", "Unavailable"),
+		),
+	);
+	seedDraft({ baseVersion: "v5" });
+
+	// Act
+	await renderWithRouter({ initialLocation: HISTORY });
+
+	// Assert
+	const item = (await draftRow()) as HTMLElement;
+	expect(await within(item).findByText("Drafted on v5")).toBeVisible();
+});
+
+test("a stale draft's base missing from the list is read for its number", async () => {
+	// Arrange
+	withNumbers();
+	versions = upTo(7).slice(2);
+	seedDraft({ baseVersion: "v2" });
+
+	// Act
+	await renderWithRouter({ initialLocation: HISTORY });
+
+	// Assert
+	const item = (await draftRow()) as HTMLElement;
+	expect(await within(item).findByText("Drafted on v2")).toBeVisible();
+});
+
+test("a draft shows no note and no base until Current is known", async () => {
+	// Arrange
+	withNumbers();
+	current = { ...current, version_id: null };
+	seedDraft();
+
+	// Act
+	await renderWithRouter({ initialLocation: HISTORY });
+
+	// Assert
+	const item = (await draftRow()) as HTMLElement;
+	expect(within(item).getByText("2 unsaved changes")).toBeVisible();
+	expect(within(item).queryByText(/^on v/)).not.toBeInTheDocument();
+	expect(within(item).queryByText(/Drafted on|Needs Re-apply/)).toBeNull();
+	expect(railLines(item, "below")).toEqual([]);
+});
+
 test.each([
 	["components on an earlier version, series on Current", "v5", "v7", "v7", 7],
-	["components on Current, series on an earlier version", "v7", "v6", "v8", 8],
+	["components on Current, series on an earlier version", "v8", "v6", "v8", 8],
 	["components and series on different earlier versions", "v5", "v6", "v7", 7],
 ])(
 	"a draft with %s needs Re-apply and shows unjoined",
@@ -1838,6 +1900,11 @@ test("an overtaken run above Current leaves the draft row on top, its rail runni
 	expect(railLines(overtaken, "above")).toContain(lane);
 	expect(railLines(overtaken, "below")).toContain(lane);
 	expect(railLines(onCurrent, "above")).toContain(lane);
+	expect(drawnAsDraft(item, "below", lane)).toBe(true);
+	expect(drawnAsDraft(overtaken, "above", lane)).toBe(true);
+	expect(drawnAsDraft(overtaken, "below", lane)).toBe(true);
+	expect(drawnAsDraft(onCurrent, "above", lane)).toBe(true);
+	expect(drawnAsDraft(onCurrent, "below", lane)).toBe(false);
 });
 
 test("a run above Current on Current's own lane sends the draft down a fresh lane that joins Current", async () => {
@@ -1875,6 +1942,10 @@ test("a run above Current on Current's own lane sends the draft down a fresh lan
 	expect(railLines(overtaken, "below")).toContain("1");
 	expect(joinsOf(onCurrent)).toEqual(["1"]);
 	expect(railLines(onCurrent, "above")).not.toContain("1");
+	expect(drawnAsDraft(item, "below", "1")).toBe(true);
+	expect(drawnAsDraft(overtaken, "above", "1")).toBe(true);
+	expect(drawnAsDraft(overtaken, "below", "1")).toBe(true);
+	expect(drawnAsDraft(onCurrent, "join", "1")).toBe(true);
 });
 
 test("runs on a sibling of Current's lane leave the draft a fresh lane through them, joining Current", async () => {
@@ -1917,4 +1988,10 @@ test("runs on a sibling of Current's lane leave the draft a fresh lane through t
 	}
 	expect(joinsOf(c as HTMLElement)).toContain(fresh);
 	expect(railLines(c as HTMLElement, "above")).not.toContain(fresh);
+	expect(drawnAsDraft(item, "below", fresh)).toBe(true);
+	for (const between of [a, b, x]) {
+		expect(drawnAsDraft(between as HTMLElement, "above", fresh)).toBe(true);
+		expect(drawnAsDraft(between as HTMLElement, "below", fresh)).toBe(true);
+	}
+	expect(drawnAsDraft(c as HTMLElement, "join", fresh)).toBe(true);
 });

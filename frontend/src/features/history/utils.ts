@@ -218,13 +218,10 @@ export function buildHistory(
 }
 
 export interface DraftRail {
-	// The lane the draft row sits on, and the lane count with it.
 	lane: number;
 	laneCount: number;
-	// The rows with the draft's line carried through every row above its base. A base
-	// that is not in the list leaves them as they were.
 	rows: readonly HistoryRow[];
-	// The index of the base's row, or -1.
+	// -1 when the base is not in the list, which leaves `rows` as they were.
 	base: number;
 }
 

@@ -147,7 +147,7 @@ export function VersionHistoryRail({
 	draftMark = false,
 }: {
 	status: NetworkVersionStatus;
-	label: string;
+	label?: string;
 	ring?: VersionHistoryRing;
 	pick?: VersionHistoryPick;
 	lanes: RailLanes;
@@ -174,6 +174,7 @@ export function VersionHistoryRail({
 		<svg
 			role="img"
 			aria-label={label}
+			aria-hidden={label === undefined}
 			data-lane={lanes.lane}
 			width={30 + (lanes.count - 1) * LANE_WIDTH}
 			height={height}

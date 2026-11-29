@@ -719,10 +719,6 @@ msgstr "{components} · no time axis"
 msgid "{count, plural, one {{compact} change} other {{compact} changes}}"
 msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
 
-#: src/features/history/draft-row.tsx
-msgid "{count, plural, one {{compact} unsaved change} other {{compact} unsaved changes}}"
-msgstr "{count, plural, one {{compact} unsaved change} other {{compact} unsaved changes}}"
-
 #: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"
 msgstr "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"

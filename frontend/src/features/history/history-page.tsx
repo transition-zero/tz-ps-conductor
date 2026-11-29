@@ -142,9 +142,11 @@ export function HistoryPage({
 								rests:
 									record.seriesBaseVersion !== undefined
 										? "split"
-										: current === undefined || record.baseVersion === current
-											? "current"
-											: "earlier",
+										: current === undefined
+											? "unknown"
+											: record.baseVersion === current
+												? "current"
+												: "earlier",
 							}
 				}
 			/>

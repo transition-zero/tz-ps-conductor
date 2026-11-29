@@ -10,36 +10,39 @@ import {
 import { cn } from "@/lib/utils";
 
 // `earlier`: the components rest on a version before Current. `split`: the series rest
-// on another version than the components, whichever versions those are.
-export type DraftRests = "current" | "earlier" | "split";
+// on another version than the components, whichever versions those are. `unknown`:
+// Current is not known yet.
+export type DraftRests = "current" | "earlier" | "split" | "unknown";
 
 export function DraftRow({
 	project,
 	name,
 	record,
 	rests,
+	listed,
 	lanes,
 }: {
 	project: string;
 	name: string;
 	record: DraftRecord;
 	rests: DraftRests;
+	// The base's number where the version list holds it; read otherwise.
+	listed: number | undefined;
 	lanes: RailLanes;
 }) {
 	const { t, i18n } = useLingui();
 	const count = changeCount(record);
-	const base = useVersionNumber(project, name, record.baseVersion);
+	const read = useVersionNumber(
+		project,
+		name,
+		listed === undefined ? record.baseVersion : undefined,
+	);
+	const base = listed ?? read;
 	const on = base === undefined ? undefined : i18n.number(base);
-	const compact = i18n.number(count, { notation: "compact" });
-	const full = t`${plural(count, { one: "# unsaved change", other: "# unsaved changes" })}`;
-	const shown =
-		count >= 1000
-			? t`${plural(count, { one: `${compact} unsaved change`, other: `${compact} unsaved changes` })}`
-			: full;
 	const note =
 		rests === "split"
 			? t`Needs Re-apply`
-			: rests === "current"
+			: rests === "current" || rests === "unknown"
 				? undefined
 				: on === undefined
 					? t`Drafted on an earlier version`
@@ -54,7 +57,6 @@ export function DraftRow({
 			>
 				<VersionHistoryRail
 					status="not_run"
-					label={t`Draft`}
 					lanes={lanes}
 					height={note === undefined ? 36 : 48}
 					draftMark
@@ -63,11 +65,8 @@ export function DraftRow({
 					{t`Draft`}
 				</span>
 				<span className="flex min-w-0 flex-1 flex-col">
-					<span
-						title={shown === full ? undefined : full}
-						className="truncate text-sm text-foreground-secondary"
-					>
-						{shown}
+					<span className="truncate text-sm text-foreground-secondary">
+						{t`${plural(count, { one: "# unsaved change", other: "# unsaved changes" })}`}
 					</span>
 					{note !== undefined && (
 						<span className="truncate text-xs text-muted-foreground">
@@ -75,7 +74,7 @@ export function DraftRow({
 						</span>
 					)}
 				</span>
-				<span className="w-13 shrink-0 text-end text-xs text-muted-foreground tabular-nums">
+				<span className="w-13 shrink-0 truncate text-end text-xs text-muted-foreground tabular-nums">
 					{rests === "current" && on !== undefined ? t`on v${on}` : null}
 				</span>
 			</div>

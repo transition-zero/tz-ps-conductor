@@ -105,6 +105,11 @@ export function VersionPanel({
 							{draft !== undefined && (
 								<DraftRow
 									{...draft}
+									listed={
+										items.find(
+											(item) => item.version_id === draft.record.baseVersion,
+										)?.version_number
+									}
 									lanes={{
 										lane: joined.lane,
 										count: laneCount,
