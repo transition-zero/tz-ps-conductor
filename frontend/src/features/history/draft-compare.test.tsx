@@ -3,6 +3,7 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	ComponentBody,
 	ComponentTypeDescription,
+	ComponentTypeSummary,
 	IncomingReference,
 	Network,
 	NetworkSeriesIndexSeries,
@@ -19,6 +20,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
@@ -27,6 +29,7 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { draftComparison } from "@/features/history/draft-comparison";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	renderWithRouter,
@@ -65,12 +68,55 @@ const TYPES = [
 	["buses", "Bus", 10],
 	["lines", "Line", 20],
 	["generators", "Generator", 50],
+	["shapes", "Shape", 90],
 ] as const;
+
+const TYPE_ITEMS: ComponentTypeSummary[] = TYPES.map(
+	([token, singular, rank]) => ({
+		component_type: singular,
+		url_token: token,
+		field_count: 1,
+		display: {
+			glyph: "generic" as const,
+			rank,
+			visibility: "always" as const,
+			section: { slug: "other", rank: 0 },
+			parent: null,
+		},
+	}),
+);
+
+// A Shape's `idx` names a component of the type its `component` holds, so it is listed
+// for every type.
+const SHAPE_IDX: IncomingReference = {
+	component_type: "Shape",
+	field: "idx",
+	pattern: null,
+};
 
 const BUS_REFERENCES: IncomingReference[] = [
 	{ component_type: "Line", field: "bus0", pattern: null },
 	{ component_type: "Line", field: "bus1", pattern: null },
 	{ component_type: "Generator", field: "bus", pattern: null },
+	SHAPE_IDX,
+];
+
+const [FIELD] = getGetFrameworkComponentTypeResponseMock().fields;
+
+const SHAPE_FIELDS = [
+	{
+		...(FIELD as NonNullable<typeof FIELD>),
+		name: "idx",
+		display_name: "idx",
+		references: {
+			kind: "component" as const,
+			component_types: [],
+			type_from_field: "component",
+			component_type: null,
+			strength: "advisory" as const,
+			also_catalogue: false,
+		},
+	},
 ];
 
 function description(token: string): ComponentTypeDescription {
@@ -85,9 +131,9 @@ function description(token: string): ComponentTypeDescription {
 			section: { slug: "other", rank: 0 },
 			parent: null,
 		},
-		fields: [],
+		fields: token === "shapes" ? SHAPE_FIELDS : [],
 		port_families: [],
-		referenced_by: token === "buses" ? BUS_REFERENCES : [],
+		referenced_by: token === "buses" ? BUS_REFERENCES : [SHAPE_IDX],
 	};
 }
 
@@ -162,20 +208,7 @@ beforeEach(() => {
 			expect(new URL(request.url).searchParams.get("version")).toBe("v7");
 			return { version_id: "v7", series: held };
 		}),
-		getListFrameworkComponentTypesMockHandler({
-			items: TYPES.map(([token, singular, rank]) => ({
-				component_type: singular,
-				url_token: token,
-				field_count: 1,
-				display: {
-					glyph: "generic",
-					rank,
-					visibility: "always",
-					section: { slug: "other", rank: 0 },
-					parent: null,
-				},
-			})),
-		}),
+		getListFrameworkComponentTypesMockHandler({ items: TYPE_ITEMS }),
 		getGetFrameworkComponentTypeMockHandler(({ params }) =>
 			description(String(params.type)),
 		),
@@ -327,7 +360,7 @@ test("a draft value links to the live network's Components tab", async () => {
 	).toHaveAttribute("href", `${NETWORK}/components/generators`);
 });
 
-test("a cascade delete removes its referrers with it, leaves out a create it takes, and a renamed referrer keeps the edits it carries", async () => {
+test("a cascade delete removes its referrers with it and leaves out a create it takes, beside a renamed line", async () => {
 	// Arrange
 	seed({
 		entries: [
@@ -511,18 +544,179 @@ test("a base read that fails shows the problem and Try again", async () => {
 	);
 	seed({
 		entries: [
-			{ op: "create", type: "buses", name: "East", body: { x: 14, y: 52 } },
+			{
+				op: "delete",
+				type: "generators",
+				name: "g2",
+				cascade: false,
+				referrers: [],
+			},
 		],
 	});
 	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
 	expect(
 		await table().findByText("The comparison could not be read."),
 	).toBeVisible();
+	expect(
+		screen.getByRole("region", { name: "Compare versions" }),
+	).toHaveAttribute("aria-busy", "false");
 
 	// Act
 	fail = false;
 	await userEvent.click(table().getByRole("button", { name: "Try again" }));
 
 	// Assert
+	expect(await table().findByText("2 changes")).toBeVisible();
+});
+
+test("a rename rewrites a Shape that names the renamed bus, not one naming a line of the same name", async () => {
+	// Arrange
+	rows.shapes = [
+		{ component_type: "Shape", name: "s-bus", component: "Bus", idx: "North" },
+		{
+			component_type: "Shape",
+			name: "s-line",
+			component: "Line",
+			idx: "North",
+		},
+	];
+	seed({ entries: [RENAME_NORTH] });
+
+	// Act
+	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
+
+	// Assert
+	const shapes = await group("Shapes");
+	const idx = await opened(/1 change to idx/, shapes);
+	expect(rowNames(idx)).toEqual(["s-bus"]);
+	expect(cells(idx, "s-bus").slice(0, 2)).toEqual(["North", "Nord"]);
+});
+
+test("a series written where the base holds a static value removes the value, and a series removed leaves the attribute unset", async () => {
+	// Arrange
+	rows.generators = [
+		{
+			component_type: "Generator",
+			name: "g1",
+			bus: "North",
+			p_nom: 50,
+			marginal_cost: 7,
+		},
+		{ component_type: "Generator", name: "g2", bus: "West", p_nom: 10 },
+	];
+	seed({
+		series: { generators: { marginal_cost: { g1: { "0": "8" } } } },
+		seriesRemoved: { generators: { p_max_pu: { g2: true } } },
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
+
+	// Assert
+	expect(await table().findByText("3 changes")).toBeVisible();
+	const generators = await group("Generators");
+	const cost = await opened(/1 change to marginal_cost/, generators);
+	expect(cells(cost, "g1").slice(0, 2)).toEqual(["7", "default"]);
+	expect(generators.queryByRole("button", { name: /p_max_pu/ })).toBeNull();
+	expect(rowNames(await opened("1 series added"))).toEqual([
+		"Generator.marginal_cost g1",
+	]);
+	expect(rowNames(await opened("1 series removed"))).toEqual([
+		"Generator.p_max_pu g2",
+	]);
+});
+
+test("a draft of creates only is compared without the series index", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/x", title: "Broken", status: 500, detail: "No." },
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	seed({
+		entries: [
+			{ op: "create", type: "buses", name: "East", body: { x: 14, y: 52 } },
+		],
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
+
+	// Assert
 	expect(await table().findByText("1 change")).toBeVisible();
+});
+
+test("a read that failed for a rename no longer blocks the comparison once the rename is undone", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/x", title: "Broken", status: 500, detail: "No." },
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	seed({ entries: [RENAME_NORTH] });
+	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
+	expect(
+		await table().findByText("The comparison could not be read."),
+	).toBeVisible();
+
+	// Act
+	seed({
+		entries: [
+			{ op: "create", type: "buses", name: "East", body: { x: 14, y: 52 } },
+		],
+		stamp: "another tab",
+	});
+	const other = new BroadcastChannel("conductor.drafts");
+	other.postMessage(draftKey("gb", "zonal"));
+	other.close();
+
+	// Assert
+	expect(await table().findByText("1 change")).toBeVisible();
+	expect(table().queryByText("The comparison could not be read.")).toBeNull();
+});
+
+test("a renamed component is added with its saved fields and the edits the draft gives it", () => {
+	// Arrange
+	const record = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update" as const,
+				type: "lines",
+				name: "s-w",
+				patch: { name: "south-west", s_nom: 200 },
+				before: { name: "s-w", s_nom: 100 },
+			},
+		],
+		series: {},
+	};
+
+	// Act
+	const compared = draftComparison(record, {
+		version: version(7),
+		network: current,
+		series: {},
+		rows: new Map([["lines", rows.lines ?? []]]),
+		renamed: new Map([["lines", { componentType: "Line", incoming: [] }]]),
+	});
+
+	// Assert
+	expect(compared.components.lines?.added).toEqual([
+		{ name: "south-west", body: { bus0: "South", bus1: "West", s_nom: 200 } },
+	]);
+	expect(compared.components.lines?.removed).toEqual([
+		{ name: "s-w", body: { bus0: "South", bus1: "West", s_nom: 100 } },
+	]);
 });

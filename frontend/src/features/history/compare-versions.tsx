@@ -288,7 +288,8 @@ export function CompareVersions({
 				!error &&
 				(loading ||
 					(picked &&
-						(shown === undefined || (registry.pending && !registry.error))))
+						((shown === undefined && !read.isError) ||
+							(registry.pending && !registry.error))))
 			}
 			className="min-h-105 min-w-0 flex-1"
 		>

@@ -54,13 +54,33 @@ const renamesOf = (draft: Draft) =>
 			entry.op === "update" && typeof entry.patch.name === "string",
 	);
 
+// Each component's attributes whose series the draft writes, by type, then the draft's
+// name for it: a written series replaces the attribute's static value.
+function seriesWrites(
+	record: DraftRecord,
+	draft: Draft,
+): Map<string, Map<string, Set<string>>> {
+	const writes = new Map<string, Map<string, Set<string>>>();
+	for (const edit of changedSeries(seriesPart(record))) {
+		if (edit.removed || !seriesKept(draft, edit.type, edit.component)) continue;
+		const names = at(writes, edit.type);
+		names.set(
+			edit.component,
+			(names.get(edit.component) ?? new Set()).add(edit.attribute),
+		);
+	}
+	return writes;
+}
+
 /**
- * The types the draft renames, and, once their references are known, the types whose
- * saved rows the comparison reads: those it renames or deletes from, and those whose
- * rows can name a renamed component.
+ * The types the draft renames; whether the base's series index is needed; and, once
+ * the renamed types' references are known, the types whose saved rows the comparison
+ * reads: those it renames, deletes from or writes series of, and those whose rows can
+ * name a renamed component.
  */
 export function draftReads(record: DraftRecord): {
 	renamed: string[];
+	series: boolean;
 	rows: (renamed: RenamedTypes) => string[];
 } {
 	const draft = componentPart(record) ?? NO_ENTRIES;
@@ -75,11 +95,16 @@ export function draftReads(record: DraftRecord): {
 	);
 	return {
 		renamed,
+		series:
+			renamed.length > 0 ||
+			removing.length > 0 ||
+			changedSeries(seriesPart(record)).length > 0,
 		rows: (types) =>
 			[
 				...new Set([
 					...renamed,
 					...removing,
+					...seriesWrites(record, draft).keys(),
 					...[...types.values()].flatMap(({ incoming }) =>
 						incoming.map((field) => field.type),
 					),
@@ -88,7 +113,7 @@ export function draftReads(record: DraftRecord): {
 	};
 }
 
-// In code-point order, as the server sorts.
+// By UTF-16 code unit, which agrees with the server's code-point order below U+10000.
 const text = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const byName = <T extends { name: string }>(a: T, b: T) => text(a.name, b.name);
@@ -129,25 +154,42 @@ const at = <T>(map: Map<string, Map<string, T>>, type: string) => {
 };
 
 // Each saved reference a rename rewrites, by referring type, then name: the attribute
-// and the name it takes. A field the referrer's own update sets is left to it.
+// and the name it takes. A field the referrer's own update sets is left to it. Each
+// referring row is read once, whatever the number of renames.
 function followed(draft: Draft, base: DraftBase): Changes {
+	const renames = new Map<string, Map<string, string>>();
+	for (const rename of renamesOf(draft))
+		at(renames, rename.type).set(rename.name, String(rename.patch.name));
+	const fields = new Map<
+		string,
+		{ field: IncomingField; type: string; componentType: string }[]
+	>();
+	for (const [type, { componentType, incoming }] of base.renamed) {
+		if (!renames.has(type)) continue;
+		for (const field of incoming) {
+			const held = fields.get(field.type) ?? [];
+			held.push({ field, type, componentType });
+			fields.set(field.type, held);
+		}
+	}
 	const rewritten: Changes = new Map();
-	for (const rename of renamesOf(draft)) {
-		const renamed = base.renamed.get(rename.type);
-		for (const field of renamed?.incoming ?? []) {
-			for (const row of base.rows.get(field.type) ?? []) {
-				for (const [attribute, value] of Object.entries(row)) {
-					if (
-						value !== rename.name ||
-						!namesThrough(row, attribute, field, renamed?.componentType ?? "")
-					)
-						continue;
-					const own = findEntry(draft, { type: field.type, name: row.name });
-					if (own?.op === "update" && attribute in own.patch) continue;
-					const fields = at(rewritten, field.type).get(row.name) ?? {};
-					fields[attribute] = rename.patch.name;
-					at(rewritten, field.type).set(row.name, fields);
-				}
+	for (const [holder, naming] of fields) {
+		for (const row of base.rows.get(holder) ?? []) {
+			for (const [attribute, value] of Object.entries(row)) {
+				if (typeof value !== "string") continue;
+				const match = naming.find(
+					({ field, type, componentType }) =>
+						renames.get(type)?.has(value) === true &&
+						namesThrough(row, attribute, field, componentType),
+				);
+				if (match === undefined) continue;
+				const own = findEntry(draft, { type: holder, name: row.name });
+				if (own?.op === "update" && attribute in own.patch) continue;
+				const names = at(rewritten, holder);
+				names.set(row.name, {
+					...names.get(row.name),
+					[attribute]: renames.get(match.type)?.get(value),
+				});
 			}
 		}
 	}
@@ -155,10 +197,16 @@ function followed(draft: Draft, base: DraftBase): Changes {
 }
 
 function components(
+	record: DraftRecord,
 	draft: Draft,
 	base: DraftBase,
 ): NetworkVersionComparison["components"] {
 	const rewritten = followed(draft, base);
+	const writes = seriesWrites(record, draft);
+	const unset = (type: string, name: string) =>
+		Object.fromEntries(
+			[...(writes.get(type)?.get(name) ?? [])].map((field) => [field, null]),
+		);
 	const byType = new Map(
 		[...base.rows].map(([type, rows]) => [
 			type,
@@ -171,15 +219,16 @@ function components(
 	const changed = new Map<string, Map<string, FieldChange[]>>();
 	const gone = (type: string, name: string) =>
 		deletedBy(draft, { type, name }) !== undefined;
-	// A saved component the draft updates, or whose references a rename rewrites.
+	// A saved component the draft updates, whose references a rename rewrites, or whose
+	// series it writes.
 	const edit = (type: string, name: string, entry?: UpdateEntry) => {
 		if (gone(type, name)) return;
-		const follows = rewritten.get(type)?.get(name) ?? {};
+		const follows = { ...rewritten.get(type)?.get(name), ...unset(type, name) };
 		const { name: to, ...patch } = entry?.patch ?? {};
 		const row = saved(type, name);
 		if (typeof to === "string") {
 			at(removed, type).set(name, compared(row ?? {}));
-			at(added, type).set(to, compared({ ...row, ...follows, ...patch }));
+			at(added, type).set(to, compared({ ...row, ...patch, ...follows }));
 			return;
 		}
 		const { name: _, ...before } = entry?.before ?? {};
@@ -189,7 +238,10 @@ function components(
 	for (const entry of draft.entries) {
 		if (entry.op === "create") {
 			if (!gone(entry.type, entry.name))
-				at(added, entry.type).set(entry.name, compared(entry.body));
+				at(added, entry.type).set(
+					entry.name,
+					compared({ ...entry.body, ...unset(entry.type, entry.name) }),
+				);
 		} else if (entry.op === "delete") {
 			for (const each of [entry, ...(entry.cascade ? entry.referrers : [])]) {
 				const row = saved(each.type, each.name);
@@ -200,9 +252,10 @@ function components(
 			edit(entry.type, entry.name, entry);
 		}
 	}
-	for (const [type, names] of rewritten)
-		for (const name of names.keys())
-			if (findEntry(draft, { type, name }) === undefined) edit(type, name);
+	for (const held of [rewritten, writes])
+		for (const [type, names] of held)
+			for (const name of names.keys())
+				if (findEntry(draft, { type, name }) === undefined) edit(type, name);
 	const types = new Set([
 		...added.keys(),
 		...removed.keys(),
@@ -352,7 +405,7 @@ export function draftComparison(
 	};
 	const described = base.network.description ?? "";
 	const parts = {
-		components: components(draft, base),
+		components: components(record, draft, base),
 		constraints: constraints(record, base.network.constraints ?? []),
 	};
 	const counted = Object.values(parts.components);

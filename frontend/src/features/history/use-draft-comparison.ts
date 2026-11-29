@@ -16,6 +16,7 @@ import {
 	componentTypeQueryOptions,
 	incomingFields,
 	referenceRowsQueryOptions,
+	typedFields,
 	typeTokens,
 } from "@/features/components/utils";
 import type { DraftRecord } from "@/features/drafts/record";
@@ -55,30 +56,69 @@ export function useDraftComparison(
 		...once,
 		enabled,
 	});
+	const needsSeries = reads?.series === true;
 	const index = useQuery({
 		...componentSeriesQueryOptions(project, name, version),
 		...once,
-		enabled,
+		enabled: enabled && needsSeries,
 	});
 	const framework = network.data?.framework ?? "";
 	const renamedTokens = reads?.renamed ?? [];
+	const renaming = enabled && framework !== "" && renamedTokens.length > 0;
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
-		enabled: enabled && framework !== "" && renamedTokens.length > 0,
+		enabled: renaming,
 	});
 	const descriptions = useQueries({
 		queries: renamedTokens.map((type) => ({
 			...componentTypeQueryOptions(framework, type),
-			enabled: enabled && framework !== "",
+			enabled: renaming,
+		})),
+		combine: datas<ComponentTypeDescription>,
+	});
+	const tokens = useMemo(
+		() => (types.data === undefined ? undefined : typeTokens(types.data.items)),
+		[types.data],
+	);
+	const holders = useMemo(
+		() =>
+			tokens === undefined
+				? []
+				: [
+						...new Set(
+							descriptions.data.flatMap((description) =>
+								description === undefined
+									? []
+									: incomingFields(description.referenced_by, tokens).map(
+											({ type }) => type,
+										),
+							),
+						),
+					],
+		[tokens, descriptions.data],
+	);
+	// A referring type's own description says which of its references take their type
+	// from another field, as a Shape's `idx` does.
+	const referring = useQueries({
+		queries: holders.map((type) => ({
+			...componentTypeQueryOptions(framework, type),
+			enabled: renaming,
 		})),
 		combine: datas<ComponentTypeDescription>,
 	});
 	const renamed = useMemo((): RenamedTypes | undefined => {
 		if (renamedTokens.length === 0) return new Map();
-		const items = types.data?.items;
-		if (items === undefined || descriptions.data.includes(undefined))
+		if (
+			tokens === undefined ||
+			descriptions.data.includes(undefined) ||
+			referring.data.length !== holders.length ||
+			referring.data.includes(undefined)
+		)
 			return undefined;
-		const tokens = typeTokens(items);
+		const typed = holders.flatMap((holder, index) => {
+			const description = referring.data[index];
+			return description === undefined ? [] : typedFields(description, holder);
+		});
 		return new Map(
 			descriptions.data.flatMap((description) =>
 				description === undefined
@@ -88,13 +128,31 @@ export function useDraftComparison(
 								description.url_token,
 								{
 									componentType: description.component_type,
-									incoming: incomingFields(description.referenced_by, tokens),
+									incoming: incomingFields(
+										description.referenced_by,
+										tokens,
+									).map((field) => ({
+										...field,
+										typeFromField:
+											typed.find(
+												(each) =>
+													each.type === field.type &&
+													each.field === field.field &&
+													each.pattern === field.pattern,
+											)?.typeFromField ?? null,
+									})),
 								},
 							] as const,
 						],
 			),
 		);
-	}, [renamedTokens.length, types.data, descriptions.data]);
+	}, [
+		renamedTokens.length,
+		tokens,
+		descriptions.data,
+		holders,
+		referring.data,
+	]);
 	const rowTypes = useMemo(
 		() =>
 			reads === undefined || renamed === undefined ? [] : reads.rows(renamed),
@@ -113,7 +171,7 @@ export function useDraftComparison(
 			record === undefined ||
 			base === undefined ||
 			network.data === undefined ||
-			index.data === undefined ||
+			(needsSeries && index.data === undefined) ||
 			renamed === undefined ||
 			rows.data.length !== rowTypes.length ||
 			rows.data.includes(undefined)
@@ -122,14 +180,31 @@ export function useDraftComparison(
 		return draftComparison(record, {
 			version: base,
 			network: network.data,
-			series: index.data.series,
+			series: needsSeries ? (index.data?.series ?? {}) : {},
 			rows: new Map(
 				rowTypes.map((type, at) => [type, rows.data[at]?.items ?? []]),
 			),
 			renamed,
 		});
-	}, [record, base, network.data, index.data, renamed, rows.data, rowTypes]);
-	const all = [network, index, types, ...descriptions.results, ...rows.results];
+	}, [
+		record,
+		base,
+		network.data,
+		needsSeries,
+		index.data,
+		renamed,
+		rows.data,
+		rowTypes,
+	]);
+	// Only the reads this draft needs: one another draft needed may hold a failure.
+	const all = [
+		network,
+		...(needsSeries ? [index] : []),
+		...(renamedTokens.length > 0
+			? [types, ...descriptions.results, ...referring.results]
+			: []),
+		...rows.results,
+	];
 	const failed = all.filter((read) => read.isError && read.data === undefined);
 	return {
 		data: comparison,
