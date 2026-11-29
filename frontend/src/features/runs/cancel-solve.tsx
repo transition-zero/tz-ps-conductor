@@ -175,7 +175,9 @@ export function CancelSolve() {
 											.mutateAsync({ id: target.runId })
 											.catch(() => undefined)
 									: undefined,
-							).finally(close);
+							).finally(() => {
+								if (useCancelSolve.getState().target === target) close();
+							});
 						}}
 					>
 						{t`Cancel solve`}
