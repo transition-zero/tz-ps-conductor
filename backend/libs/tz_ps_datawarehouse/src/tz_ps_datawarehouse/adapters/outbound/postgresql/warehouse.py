@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import partial
 
 from sqlalchemy.ext.asyncio import AsyncEngine
+from tz_ps_ports import ObjectStore
 
 from tz_ps_datawarehouse.adapters.outbound._unassigned_project import (
     discard_an_empty_unassigned_project,
@@ -25,12 +26,12 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_warehouse import (
-    AsyncPostgresqlWorkflowWarehouse,
     PostgresqlWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
+    SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.postgresql_limits import PostgresqlLimits
@@ -38,7 +39,11 @@ from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
 
 def build_postgresql_warehouse(
-    started: LoopBoundEngine, limits: DuckdbLimits, keyframe_interval: int
+    started: LoopBoundEngine,
+    limits: DuckdbLimits,
+    keyframe_interval: int,
+    *,
+    object_store: ObjectStore,
 ) -> Warehouse:
     """Every call runs on the engine's loop thread; whoever started the engine stops it."""
     engine, loop_thread = started.engine, started.loop_thread
@@ -50,12 +55,19 @@ def build_postgresql_warehouse(
     return Warehouse(
         networks=SyncNetworkWarehouse(networks, loop_thread),
         projects=projects,
-        workflows=PostgresqlWorkflowWarehouse(),
+        workflows=SyncWorkflowWarehouse(
+            PostgresqlWorkflowWarehouse(engine, object_store), loop_thread
+        ),
     )
 
 
 def build_async_postgresql_warehouse(
-    url: str, limits: DuckdbLimits, keyframe_interval: int, postgresql_limits: PostgresqlLimits
+    url: str,
+    limits: DuckdbLimits,
+    keyframe_interval: int,
+    postgresql_limits: PostgresqlLimits,
+    *,
+    object_store: ObjectStore,
 ) -> AsyncWarehouse:
     migrate_to_head(url, postgresql_limits)
     _discard_an_empty_unassigned_project(url, postgresql_limits)
@@ -66,7 +78,7 @@ def build_async_postgresql_warehouse(
             engine, AttemptLocks(lock_engine), limits, keyframe_interval
         ),
         projects=PostgresqlProjectWarehouse(engine),
-        workflows=AsyncPostgresqlWorkflowWarehouse(),
+        workflows=PostgresqlWorkflowWarehouse(engine, object_store),
         stop=partial(_stop_engines, engine, lock_engine),
     )
 

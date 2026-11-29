@@ -26,6 +26,10 @@ from tz_ps_models import (
     WorkflowSave,
     hash_workflow_code,
 )
+from tz_ps_models.errors import NulCharacterError
+
+_RACE_SECONDS = 30.0
+"""Upper bound on how long a saver waits at the barrier for the other."""
 
 _PROJECT = "Demo"
 _OTHER_PROJECT = "Other"
@@ -43,9 +47,7 @@ def add_project(projects: ProjectWarehouse) -> Callable[[str], None]:
 
 
 @pytest.fixture(autouse=True)
-def _projects_exist(builds_workflows: bool, add_project: Callable[[str], None]) -> None:
-    if not builds_workflows:
-        pytest.skip("this backend has no WorkflowWarehouse yet; #1998 builds PostgreSQL's")
+def _projects_exist(add_project: Callable[[str], None]) -> None:
     add_project(_PROJECT)
     add_project(_OTHER_PROJECT)
 
@@ -97,7 +99,7 @@ def test_only_one_of_two_overlapping_saves_of_one_version_appends(
     both_ready = Barrier(2)
 
     def save(title: str) -> WorkflowChangedError | None:
-        both_ready.wait()
+        both_ready.wait(timeout=_RACE_SECONDS)
         try:
             workflows.save(
                 _build_save(code=f"# {title}\nTARGET = 3\n", title=title),
@@ -112,7 +114,7 @@ def test_only_one_of_two_overlapping_saves_of_one_version_appends(
         refusals = [attempt.result() for attempt in attempts]
 
     assert sum(refusal is not None for refusal in refusals) == 1
-    assert len(workflows.list_versions(_KEY)) == 2
+    assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2]
 
 
 def test_a_save_that_names_a_stale_version_writes_nothing(workflows: WorkflowWarehouse) -> None:
@@ -281,6 +283,25 @@ def test_a_restore_answers_the_restored_version_s_code(workflows: WorkflowWareho
     assert workflows.read_code(_KEY) == _FIRST_CODE
 
 
+def test_a_restore_of_the_latest_sentinel_answers_the_current_version(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """``VersionId.LATEST`` names the current version, as it does for ``get``, so the
+    restore has nothing to write."""
+    first = workflows.add(_build_save())
+    second = workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    restored = workflows.restore_version(
+        _KEY, VersionId.LATEST, expected_version_id=second.version.version_id
+    )
+
+    assert restored.version.version_id == second.version.version_id
+    assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2]
+
+
 def test_a_restore_of_the_current_version_writes_nothing(workflows: WorkflowWarehouse) -> None:
     first = workflows.add(_build_save())
 
@@ -424,6 +445,18 @@ def test_list_orders_by_the_stored_name_not_by_its_encoded_path(
     assert listed == ["Z-workflow", "a-workflow"]
 
 
+def test_list_orders_by_the_name_not_by_the_order_the_workflows_were_added(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """The names here separate the two orders: the test above passes under either one."""
+    for name in ("beta", "alpha"):
+        workflows.add(_build_save(key=WorkflowKey(_PROJECT, name), title=name))
+
+    listed = [record.key.name for record in workflows.list(_PROJECT)]
+
+    assert listed == ["alpha", "beta"]
+
+
 def test_a_title_holding_the_nul_character_is_refused(workflows: WorkflowWarehouse) -> None:
     """No stored text holds the NUL character, and the model is the one check."""
     del workflows
@@ -438,3 +471,40 @@ def test_code_holding_the_nul_character_is_refused(workflows: WorkflowWarehouse)
 
     with pytest.raises(ValidationError):
         WorkflowSave(key=_KEY, code="TARGET = 1\x00", title="First")
+
+
+def test_list_and_get_agree_on_the_current_version(workflows: WorkflowWarehouse) -> None:
+    """A listing joins the workflow and its current version, and both tables hold a
+    `created_at`, so a query that does not name them apart reports the workflow's."""
+    first = workflows.add(_build_save())
+    workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    listed = next(record for record in workflows.list(_PROJECT) if record.key == _KEY)
+
+    assert listed.version == workflows.get(_KEY).version
+
+
+def test_a_restore_to_a_title_holding_the_nul_character_is_refused_by_this_package(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """The title is a warehouse argument, so the one stored-text check applies to it. Without
+    it the refusal reaches the caller as pydantic's error, which the contract does not
+    document."""
+    first = workflows.add(_build_save())
+    second = workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    with pytest.raises(NulCharacterError):
+        workflows.restore_version(
+            _KEY,
+            first.version.version_id,
+            expected_version_id=second.version.version_id,
+            title="bad\x00title",
+        )
+
+    assert [version.title for version in workflows.list_versions(_KEY)] == ["First", "Second"]

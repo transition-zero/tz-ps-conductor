@@ -81,6 +81,7 @@ from tz_ps_models import (
     WorkflowSave,
 )
 from tz_ps_models.types import NetworkStatus
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 PROJECT = "acme"
 NETWORK = "baseline"
@@ -467,10 +468,14 @@ def _postgresql_racing(tmp_path: Path, request: pytest.FixtureRequest) -> _Racin
 
 def _postgresql_warehouses(tmp_path: Path, request: pytest.FixtureRequest) -> Warehouses:
     warehouse = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(url=request.getfixturevalue("postgresql_url")),
-            root_path=str(tmp_path),
+        build_warehouse_dependencies(
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(
+                    url=request.getfixturevalue("postgresql_url")
+                ),
+                root_path=str(tmp_path),
+            )
         )
     )
     request.addfinalizer(warehouse.stop)
