@@ -23,7 +23,7 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useStaleWords } from "@/features/drafts/use-stale-words";
-import { changeCount } from "@/features/drafts/utils";
+import { changeCount, changesWords } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
@@ -592,13 +592,8 @@ export function VersionBadge({
 	const title = locked ? readOnly.title || undefined : undefined;
 	const shown = number === undefined ? undefined : i18n.number(number);
 	const count = changeCount(draft);
-	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
-	const compact = i18n.number(count, { notation: "compact" });
 	// From 1,000 the badge reads "5.2k changes"; its tooltip holds the count.
-	const short =
-		count >= 1000
-			? t`${plural(count, { one: `${compact} change`, other: `${compact} changes` })}`
-			: changes;
+	const { full: changes, short } = changesWords(i18n, count);
 	const staleOn =
 		stale && words.on !== undefined ? i18n.number(words.on) : undefined;
 	const draftedOn = stale ? staleOn : shown;

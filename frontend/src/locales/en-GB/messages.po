@@ -715,7 +715,7 @@ msgstr "{components} · {axis}, {from} to {to}"
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
 
-#: src/features/shell/crumbs.tsx
+#: src/features/drafts/utils.ts
 msgid "{count, plural, one {{compact} change} other {{compact} changes}}"
 msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
 
@@ -765,7 +765,7 @@ msgid "{count, plural, one {# change to {words}} other {# changes to {words}}}"
 msgstr "{count, plural, one {# change to {words}} other {# changes to {words}}}"
 
 #: src/features/drafts/save-version-dialog.tsx
-#: src/features/shell/crumbs.tsx
+#: src/features/drafts/utils.ts
 msgid "{count, plural, one {# change} other {# changes}}"
 msgstr "{count, plural, one {# change} other {# changes}}"
 
@@ -3648,6 +3648,7 @@ msgstr "Download template"
 msgid "Download the log"
 msgstr "Download the log"
 
+#: src/features/history/draft-row.tsx
 #: src/features/series/series-chart.tsx
 msgid "Draft"
 msgstr "Draft"
@@ -3667,6 +3668,15 @@ msgstr "Draft · saved value {text}"
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "Draft discarded"
 msgstr "Draft discarded"
+
+#: src/features/history/draft-row.tsx
+msgid "Drafted on an earlier version"
+msgstr "Drafted on an earlier version"
+
+#. placeholder {0}: i18n.number(drafted)
+#: src/features/history/draft-row.tsx
+msgid "Drafted on v{0}"
+msgstr "Drafted on v{0}"
 
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Drag {title}"
@@ -5236,6 +5246,10 @@ msgstr "Narrow the formula with a selection."
 #: src/features/palette/command-palette.tsx
 msgid "Navigate"
 msgstr "Navigate"
+
+#: src/features/history/draft-row.tsx
+msgid "Needs Re-apply"
+msgstr "Needs Re-apply"
 
 #: src/features/components/type-list.tsx
 #: src/features/networks/blank-network-panel.tsx

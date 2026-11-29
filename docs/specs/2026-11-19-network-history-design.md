@@ -26,7 +26,7 @@ Read it for behaviour; nothing is ported from it. `frontend/src/features/version
 
 **Out of scope:**
 - **Comparing across networks** (the design's All networks): a follow-up epic with a new endpoint (decision 2).
-- **Drafts:** no draft row and no "Compare · Draft" until drafts exist; the panel leaves a slot for one (decision 3).
+- **Comparing a draft:** no "Compare · Draft" until the draft can be picked. The draft itself shows as a row (the draft slot, below).
 - **Copies:** no list of a network's copies.
 - **Paging** the version list (#655).
 - **Editing** a version's title or message.
@@ -38,7 +38,7 @@ Read it for behaviour; nothing is ported from it. `frontend/src/features/version
 - **Version numbers are not unique.** `version_number` counts depth, so a person's save and a run's results on the same parent share a number (`docs/specs/2026-10-27-network-history-lanes-design.md`, decision 7). The design picks and steps by vN; picks, the URL and the stepper must use the version id.
 - **The API and the design pivot differently.** `compare_network_versions` groups each type by component, then field; the design groups by attribute, then component. The pivot and the change count are client work.
 - **The API compares more than the design draws.** Description, series, custom constraints, derived values and weightings come back in the compare. A table that leaves them out says "No differences" when only a series changed.
-- **The design's scope toggle and draft row have no API.** Compare takes two versions of one network, and there are no server drafts.
+- **The design's scope toggle has no API, and a draft has none.** Compare takes two versions of one network, and there are no server drafts.
 - **The Components tab is still a placeholder,** so "Open table →" and the value links land on Coming soon.
 
 ## Behaviour the decisions leave to settle
@@ -64,7 +64,11 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 - **Clicking:** the first pick fills Base, the next fills Compare. A third pick replaces the one picked longest ago, whichever side it is on, Swap included. Clicking a pick removes it, and its side stays empty.
 - **Cleared is not fresh:** once a pick changes, the URL always carries `from` and `to`, empty when unpicked, so a cleared page stays cleared on reload; only a URL with none of the three gets the default.
 - **The accent line** joins A and B along a lane only when both sit on the same lane with nothing between them on another lane; otherwise only the two tokens show.
-- **The draft slot** (decision 3) is an insertion point above the newest row; it takes no space until drafts exist.
+- **The draft slot** (decision 3) is an insertion point above the newest row; it takes no space until the network has a draft with changes.
+  - The row reads "Draft" and the count the crumb chip shows, with no time or author. It is not a button, and it has no actions.
+  - It sits at the top of the panel. Its rail joins Current's lane, running down through any overtaken rows above Current, only while the draft rests on Current.
+  - A draft on an earlier version reads "Drafted on vN" with no rail. A draft whose series rest on another version than its components reads "Needs Re-apply" with no rail.
+  - A reader sees the row too.
 
 ### From History to a version, and back to Current
 

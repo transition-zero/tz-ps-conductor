@@ -55,6 +55,22 @@ export function changeCount(record: DraftRecord | undefined): number {
 	);
 }
 
+// From 1,000 the short form reads "5.2k changes"; the full form holds the count.
+export function changesWords(
+	i18n: I18n,
+	count: number,
+): { full: string; short: string } {
+	const full = t`${plural(count, { one: "# change", other: "# changes" })}`;
+	const compact = i18n.number(count, { notation: "compact" });
+	return {
+		full,
+		short:
+			count >= 1000
+				? t`${plural(count, { one: `${compact} change`, other: `${compact} changes` })}`
+				: full,
+	};
+}
+
 // `Generator` -> `generator`, `StorageUnit` -> `storage unit`.
 export const singular = (componentType: string) =>
 	componentType.replace(/(?<=[a-z])(?=[A-Z])/g, " ").toLowerCase();

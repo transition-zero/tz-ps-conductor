@@ -132,7 +132,7 @@ const LANE_WIDTH = 20;
 
 const laneX = (lane: number) => 15 + lane * LANE_WIDTH;
 
-function Rail({
+export function VersionHistoryRail({
 	status,
 	label,
 	ring,
@@ -297,7 +297,7 @@ export function VersionHistoryRow({
 		.join(", ");
 	const content = (
 		<>
-			<Rail
+			<VersionHistoryRail
 				status={status}
 				label={state}
 				ring={ring}

@@ -217,6 +217,32 @@ export function buildHistory(
 	return { rows, laneCount };
 }
 
+// The lane of the version a draft rests on, and the rows with that lane's line carried
+// up through every row above it, so the draft row at the top joins it.
+export function railToDraft(
+	rows: readonly HistoryRow[],
+	baseId: string | null | undefined,
+): { lane: number; rows: readonly HistoryRow[] } {
+	const at = rows.findIndex((row) => row.version.version_id === baseId);
+	const base = rows[at];
+	if (base === undefined) return { lane: 0, rows };
+	const { lane } = base;
+	const joined = (lanes: number[]) =>
+		lanes.includes(lane) ? lanes : [...lanes, lane];
+	return {
+		lane,
+		rows: rows.map((row, index) =>
+			index > at
+				? row
+				: {
+						...row,
+						above: joined(row.above),
+						below: index < at ? joined(row.below) : row.below,
+					},
+		),
+	};
+}
+
 // The accent line joins A and B only along one lane: both on it, and every row
 // between them on it too.
 export function accentSpan(

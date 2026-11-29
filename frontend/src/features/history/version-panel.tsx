@@ -1,7 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useId } from "react";
-import { accentSpan, buildHistory, type Pair } from "@/features/history/utils";
+import { useId } from "react";
+import type { DraftRecord } from "@/features/drafts/record";
+import { type DraftRests, DraftRow } from "@/features/history/draft-row";
+import {
+	accentSpan,
+	buildHistory,
+	type Pair,
+	railToDraft,
+} from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { VersionHistoryRow } from "@/features/networks/version-history";
 import { shortId } from "@/features/runs/utils";
@@ -22,6 +29,13 @@ function PickState({ count }: { count: number }) {
 	);
 }
 
+export interface PanelDraft {
+	project: string;
+	name: string;
+	record: DraftRecord;
+	rests: DraftRests;
+}
+
 export function VersionPanel({
 	items,
 	error,
@@ -37,12 +51,18 @@ export function VersionPanel({
 	current: string | undefined;
 	pair: Pair;
 	onPick: (id: string) => void;
-	draft?: ReactNode;
+	draft?: PanelDraft;
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
-	const { rows, laneCount } = buildHistory(items ?? [], current);
-	const span = accentSpan(rows, pair);
+	const history = buildHistory(items ?? [], current);
+	const { laneCount } = history;
+	const joined = railToDraft(
+		history.rows,
+		draft?.rests === "current" ? current : undefined,
+	);
+	const rows = joined.rows;
+	const span = accentSpan(history.rows, pair);
 	const picks = [pair.from, pair.to].filter((id) => id !== null).length;
 
 	return (
@@ -83,7 +103,18 @@ export function VersionPanel({
 								minWidth: `max(100%, ${310 + (laneCount - 1) * 20}px)`,
 							}}
 						>
-							{draft}
+							{draft !== undefined && (
+								<DraftRow
+									{...draft}
+									lanes={{
+										lane: joined.lane,
+										count: laneCount,
+										above: [],
+										below: draft.rests === "current" ? [joined.lane] : [],
+										joining: [],
+									}}
+								/>
+							)}
 							{rows.map((row, index) => {
 								const { version } = row;
 								const source = row.restoredFrom;
@@ -97,7 +128,6 @@ export function VersionPanel({
 									...(row.overtaken ? [t`overtaken`] : []),
 									...(source === undefined ? [] : [t`restored from ${from}`]),
 								];
-								const first = index === 0 && draft !== undefined;
 								return (
 									<VersionHistoryRow
 										key={version.version_id}
@@ -108,10 +138,7 @@ export function VersionPanel({
 										lanes={{
 											lane: row.lane,
 											count: laneCount,
-											above:
-												first && !row.above.includes(row.lane)
-													? [row.lane, ...row.above]
-													: row.above,
+											above: row.above,
 											below: row.below,
 											joining: row.joining,
 										}}
