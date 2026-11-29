@@ -12,7 +12,12 @@ import {
 	useSaveVersion,
 } from "@/features/drafts/use-save-version";
 import { useInspector } from "@/features/inspector/use-inspector";
-import { type MapKeys, mapKeys, SAVED_KEYS } from "@/features/map/draft-map";
+import {
+	type MapKeys,
+	mapKeys,
+	SAVED_KEYS,
+	struckBy,
+} from "@/features/map/draft-map";
 import { MapView } from "@/features/map/map-view";
 import {
 	drawNetwork,
@@ -65,6 +70,14 @@ export function MapPage({
 		() => (drafted === undefined ? SAVED_KEYS : mapKeys(drafted.changes)),
 		[drafted],
 	);
+	// A stale draft's canvas draws the saved map, which still holds what it deletes.
+	const struck = useMemo(
+		() =>
+			draft.status === "stale" && record !== undefined
+				? struckBy(record)
+				: undefined,
+		[draft.status, record],
+	);
 	const drawn = useMemo(
 		() =>
 			source === undefined
@@ -88,12 +101,14 @@ export function MapPage({
 		draft: DraftRecord | undefined;
 		wrote: SaveSettled | undefined;
 	}>();
-	// A draft that leaves nothing plotted keeps the canvas it is drawn on, and its camera.
+	// A redraw of a draft or of the same version that leaves nothing plotted keeps the
+	// mounted canvas, as a remount refits the camera.
 	const plotted =
 		source !== undefined &&
 		drawn !== null &&
 		((source.buses.name.length > 0 && drawn.bounds !== null) ||
-			(drafted !== undefined && last?.view === view));
+			(last?.view === view &&
+				(drafted !== undefined || last.version === source.version_id)));
 	const drawable =
 		plotted && source !== undefined && drawn !== null
 			? {
@@ -146,6 +161,7 @@ export function MapPage({
 				key={view}
 				network={shown.network}
 				keys={shown.keys}
+				struck={struck}
 				held={held ? shown.draft : undefined}
 				project={project}
 				name={name}

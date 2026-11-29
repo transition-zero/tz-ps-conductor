@@ -256,3 +256,22 @@ export function mapKeys(changes: DraftMap["changes"]): MapKeys {
 			changes[section].get(name)?.status === "created",
 	};
 }
+
+/** By type, the saved names a draft deletes, cascades included. */
+export type Struck = ReadonlyMap<string, ReadonlySet<string>>;
+
+export function struckBy(draft: Draft): Struck {
+	const struck = new Map<string, Set<string>>();
+	const add = (type: string, name: string) => {
+		const each = struck.get(type) ?? new Set<string>();
+		each.add(name);
+		struck.set(type, each);
+	};
+	for (const entry of draft.entries) {
+		if (entry.op !== "delete") continue;
+		add(entry.type, entry.name);
+		if (entry.cascade)
+			for (const referrer of entry.referrers) add(referrer.type, referrer.name);
+	}
+	return struck;
+}

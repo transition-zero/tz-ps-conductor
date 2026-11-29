@@ -511,6 +511,28 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 
 export type Network = ReturnType<typeof drawNetwork>;
 
+const BRANCH_KIND: Partial<Record<MapType, Branch["type"]>> = {
+	lines: "line",
+	transformers: "transformer",
+	links: "link",
+};
+
+/**
+ * Whether the canvas has a place to fly to for the component: its plotted bus, or, for a
+ * branch, a plotted first end and another plotted end, even at the same spot.
+ */
+export function hasPlace(
+	network: Network,
+	type: MapType,
+	{ name, buses }: { name: string; buses: readonly string[] },
+) {
+	const plotted = (bus: string) => network.details.has(bus);
+	const kind = BRANCH_KIND[type];
+	if (kind === undefined) return buses.some(plotted);
+	const [from = "", ...to] = network.endsOf.get(`${kind} ${name}`) ?? [];
+	return plotted(from) && to.some(plotted);
+}
+
 export function selectionOf(
 	network: Network,
 	layer: string,

@@ -46,7 +46,7 @@ export function useMapInspect({
 	useEffect(() => {
 		latest.current = { version, held };
 	}, [version, held]);
-	// The panel leaves the held draft with the drawing, not at the next idle.
+	// An open panel takes, and gives up, the held draft when the drawing does.
 	useEffect(() => {
 		const open = useInspector.getState().target;
 		if (open !== null && open.container === pane.current && open.held !== held)

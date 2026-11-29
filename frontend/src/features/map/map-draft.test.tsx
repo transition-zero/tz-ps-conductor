@@ -1,4 +1,7 @@
-import { getEditComponentsWithJsonMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import {
+	getEditComponentsWithFormDataMockHandler,
+	getEditComponentsWithJsonMockHandler,
+} from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
@@ -10,7 +13,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import type { DraftEntry } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
@@ -18,7 +21,6 @@ import {
 	loadDraft,
 	writeDraft,
 } from "@/features/drafts/store";
-import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { PYPSA } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -376,6 +378,7 @@ function serveSave() {
 				name: String(params.name),
 				version_id: current,
 				framework: "pypsa",
+				timesteps: ["2030-01-01T00:00", "2030-01-01T01:00"],
 			}),
 		),
 		getGetNetworkMapMockHandler(async ({ request }) => {
@@ -387,6 +390,10 @@ function serveSave() {
 			return { ...saved, version_id: "v3" };
 		}),
 		getEditComponentsWithJsonMockHandler(() => {
+			current = "v3";
+			return { version_id: "v3", components: [], warnings: [], removed: [] };
+		}),
+		getEditComponentsWithFormDataMockHandler(() => {
 			current = "v3";
 			return { version_id: "v3", components: [], warnings: [], removed: [] };
 		}),
@@ -651,13 +658,23 @@ test("a renamed bus's new name as a key selects nothing, as the inspector finds 
 
 test("while Save lands, the inspector keeps the draft's series", async () => {
 	// Arrange
-	seed(ADD_EAST, {
-		values: { generators: { p_nom: { wind: new Float64Array([1, 2]) } } },
-	});
-	await openMap(`${NETWORK}/map?selected=generators/wind`);
+	seed(
+		[
+			...ADD_EAST,
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				body: { bus: "East", p_nom: 5 },
+			},
+		],
+		{ values: { generators: { p_nom: { G9: new Float64Array([1, 2]) } } } },
+	);
+	const { release } = serveSave();
+	await openMap(`${NETWORK}/map?selected=generators/G9`);
 	act(() => fireMapEvent("onLoad", {}));
 	const panel = within(
-		await screen.findByRole("complementary", { name: "wind" }),
+		await screen.findByRole("complementary", { name: "G9" }),
 	);
 	const badge = async () =>
 		(await panel.findByText("p_nom")).closest("div")?.parentElement;
@@ -665,18 +682,59 @@ test("while Save lands, the inspector keeps the draft's series", async () => {
 		expect(await badge()).toHaveTextContent("Time series"),
 	);
 
-	onTestFinished(() => useSaveVersion.setState({ saving: null }));
-
 	// Act
-	act(() => useSaveVersion.getState().setSaving(draftKey("gb", "zonal")));
-	act(() => {
-		writeDraft("gb", "zonal", undefined);
-	});
+	await saveVersion();
+	await waitFor(() => expect(mapReads).toContain("v3"));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
 	await act(() => delay(50));
 
 	// Assert
 	expect(names("buses")).toContain("East");
 	expect(await badge()).toHaveTextContent("Time series");
+	release();
+});
+
+test("Discard of the draft that gave the only coordinates keeps the canvas and its camera", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMapMockHandler(({ request }) => ({
+			...networkMap({
+				buses: [
+					{ name: "North", x: null, y: null },
+					{ name: "Capital", x: null, y: null },
+				],
+			}),
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+	);
+	seed([
+		{
+			op: "update",
+			type: "buses",
+			name: "North",
+			patch: { x: 10, y: 54 },
+			before: { x: null, y: null },
+		},
+	]);
+	await openMap();
+	await waitFor(() => expect(names("buses")).toEqual(["North"]));
+	mapDouble.ref.fitBounds.mockClear();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(names("buses")).toEqual([]));
+	expect(screen.getByTestId("map")).toBeInTheDocument();
+	expect(mapDouble.mounts).toBe(1);
+	expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
 });
 
 describe("the Split table", () => {
@@ -706,7 +764,7 @@ describe("the Split table", () => {
 		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
 	});
 
-	test("a line a stale draft deletes is struck and does not fly, though the saved map draws it", async () => {
+	test("a line a stale draft deletes is struck, does not fly and is left out under a bus filter, though the saved map draws it", async () => {
 		// Arrange
 		seed(
 			[
@@ -724,14 +782,34 @@ describe("the Split table", () => {
 		await screen.findByRole("region", { name: "Stale draft" });
 		await userEvent.click(screen.getByRole("button", { name: "Split" }));
 		await userEvent.click(tab(/^Lines/));
+		const struck = await row("Lines", /^c-s/);
+		mapDouble.ref.fitBounds.mockClear();
 
 		// Act
-		const struck = await row("Lines", /^c-s/);
+		await userEvent.click(within(struck).getByText("c-s"));
 
 		// Assert
 		expect(names("branches")).toContain("c-s");
 		expect(within(struck).getByText("c-s")).toHaveClass("line-through");
 		expect(within(struck).queryByRole("button", { name: "c-s" })).toBeNull();
+		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
+		expect(tab(/^Lines/)).toHaveTextContent("Lines2");
+
+		// Act
+		rightClick("buses", named("buses", "Capital"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+		await userEvent.click(tab(/^Lines/));
+
+		// Assert
+		await row("Lines", /^n-c/);
+		expect(
+			within(screen.getByRole("grid", { name: "Lines" })).queryByText("c-s"),
+		).toBeNull();
+		expect(tab(/^Lines/)).toHaveTextContent("Lines1");
 	});
 
 	test("a saved line the draft deletes neither flies nor names a button", async () => {

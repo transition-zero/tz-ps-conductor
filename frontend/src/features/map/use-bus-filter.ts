@@ -1,32 +1,23 @@
 import { useMemo, useState } from "react";
 import { DIM, MAP_TYPES, type MapType } from "@/features/map/constants";
-import type { MapKeys } from "@/features/map/draft-map";
-import { atBuses, type Network } from "@/features/map/network";
+import type { MapKeys, Struck } from "@/features/map/draft-map";
+import { atBuses, hasPlace, type Network } from "@/features/map/network";
 import type { Selection } from "@/features/map/selection";
 import { holdsKey, memberOf } from "@/features/map/utils";
-
-type Port = Network["ports"][MapType][number];
-
-// A branch flies as the canvas draws it: from a plotted first end to another plotted
-// end, which may share its spot.
-const BRANCH: Partial<Record<MapType, string>> = {
-	lines: "line",
-	transformers: "transformer",
-	links: "link",
-};
 
 const byType = <T>(each: (type: MapType) => T) =>
 	new Map(MAP_TYPES.map((type) => [type, each(type)]));
 
 /**
  * `counts` covers each type's drawn components, narrowed to those at the filter's bus
- * while there is one; `members` holds those as tokens of `memberOf`, and is null without
- * a filter. `flies` holds the components the canvas draws. `bus` is the filter's bus as
- * drawn, and `setFilter` takes its selection key.
+ * while there is one, less `struck`; `members` holds those as tokens of `memberOf`, and
+ * is null without a filter. `flies` holds the components with a plotted place to fly
+ * to. `bus` is the filter's bus as drawn, and `setFilter` takes its selection key.
  */
 export function useBusFilter(
 	network: Network,
 	keys: MapKeys,
+	struck: Struck | undefined,
 	selected: string | undefined,
 	selection: Selection | null,
 ) {
@@ -47,9 +38,11 @@ export function useBusFilter(
 			byType((type) =>
 				bus === null
 					? network.ports[type].map(({ name }) => name)
-					: [...atBuses(network, type, new Set([bus]))],
+					: [...atBuses(network, type, new Set([bus]))].filter(
+							(name) => !struck?.get(type)?.has(name),
+						),
 			),
-		[network, bus],
+		[network, bus, struck],
 	);
 	const members = useMemo(
 		() =>
@@ -63,23 +56,18 @@ export function useBusFilter(
 					),
 		[bus, drawn, keys],
 	);
-	const flies = useMemo(() => {
-		const plotted = new Set(network.spots.flatMap((spot) => spot.names));
-		const drawsAt = (type: MapType, { name, buses }: Port) => {
-			const kind = BRANCH[type];
-			if (kind === undefined) return buses.some((bus) => plotted.has(bus));
-			const [from = "", ...to] = network.endsOf.get(`${kind} ${name}`) ?? [];
-			return plotted.has(from) && to.some((bus) => plotted.has(bus));
-		};
-		return byType(
-			(type): ReadonlySet<string> =>
-				new Set(
-					network.ports[type]
-						.filter((each) => drawsAt(type, each))
-						.map((each) => memberOf(keys, type, each.name)),
-				),
-		);
-	}, [network, keys]);
+	const flies = useMemo(
+		() =>
+			byType(
+				(type): ReadonlySet<string> =>
+					new Set(
+						network.ports[type]
+							.filter((each) => hasPlace(network, type, each))
+							.map((each) => memberOf(keys, type, each.name)),
+					),
+			),
+		[network, keys],
+	);
 	if (chosen !== null && !held) setChosen(null);
 	else if (chosen !== null && chosen.at !== selected)
 		setChosen(

@@ -3734,6 +3734,54 @@ describe("editing", () => {
 		);
 	});
 
+	test("a fly confirmed after the draft takes the row off the canvas does not fly", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+		await userEvent.click(screen.getByRole("button", { name: "Split" }));
+		await userEvent.click(
+			within(screen.getByRole("group", { name: "Component types" })).getByRole(
+				"button",
+				{ name: /^Lines/ },
+			),
+		);
+		const grid = await screen.findByRole("grid", { name: "Lines" });
+		await userEvent.click(
+			await within(grid).findByRole("button", { name: "n-c" }),
+		);
+		const prompt = await discardPrompt();
+		act(() => {
+			writeDraft("gb", "zonal", {
+				baseVersion: "v2",
+				entries: [
+					{
+						op: "update",
+						type: "buses",
+						name: "Capital",
+						patch: { x: null, y: null },
+						before: { x: 11, y: 51 },
+					},
+				],
+			});
+		});
+		await waitFor(() =>
+			expect(
+				features("branches").map((each) => each.properties.name),
+			).not.toContain("n-c"),
+		);
+		mapDouble.ref.fitBounds.mockClear();
+
+		// Act
+		await userEvent.click(
+			within(prompt).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+	});
+
 	test("a component opened after the map moves to a new version opens at that version", async () => {
 		// Arrange
 		const toV3 = moveNorthAtV3();
