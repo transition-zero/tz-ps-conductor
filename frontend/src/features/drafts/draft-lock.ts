@@ -296,9 +296,12 @@ function hold(
 				setTimeout(() => {
 					const manager = locks();
 					if (!claim.parked || claims.get(key) !== claim || !manager) return;
-					void holderOf(manager, key).then((holder) => {
-						if (holder !== undefined && claim.parked) queue(key, claim);
-					});
+					void holderOf(manager, key).then(
+						(holder) => {
+							if (holder !== undefined && claim.parked) queue(key, claim);
+						},
+						() => undefined,
+					);
 				}, ANSWER_MS);
 				setDraftAccess(claim.project, claim.network, "reader", true);
 				toast.add({
@@ -467,12 +470,19 @@ async function handOver(
 	const handing = { id, from, cancelled: false };
 	claim.handing = handing;
 	post({ kind: "releasing", key, id });
-	// An edit begun while the taker is checked would be dropped on letting go.
+	// An edit begun while the taker is checked would be dropped on letting go, and a
+	// request heard meanwhile replaces the taker checked, so it is checked in turn.
+	let checked: string;
 	do {
 		await settled(key);
-		if (!handing.cancelled && !(await takerAsks(key, handing.from)))
+		checked = handing.id;
+		if (
+			!handing.cancelled &&
+			!(await takerAsks(key, handing.from)) &&
+			handing.id === checked
+		)
 			handing.cancelled = true;
-	} while (!handing.cancelled && !idle(key));
+	} while (!handing.cancelled && (handing.id !== checked || !idle(key)));
 	if (claim.handing === handing) claim.handing = undefined;
 	if (handing.cancelled) return;
 	// Leaving meanwhile: the leave lets go, and says so to this request too.

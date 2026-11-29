@@ -2249,19 +2249,23 @@ export function setDraftAccess(
 	for (const { act } of acts) act();
 }
 
-// For a tab granted the lock at `grantedTime`: stores a fresh token in the meta store,
-// which fences off the writes of any tab that held the lock before, then reads the
-// draft again where another tab has written it since, so an edit made once it resolves
-// rests on that tab's write. Stores nothing once `current` no longer holds, or over a
-// later grant's token. Resolves whether it stored the token.
+/**
+ * For a tab granted the lock at `grantedTime`: stores a fresh token in the meta store,
+ * which fences off the writes of any tab that held the lock before, then reads the
+ * draft again where another tab has written it since, so an edit made once it resolves
+ * rests on that tab's write. Stores nothing once `current` no longer holds, or over a
+ * later grant's token. Resolves whether it stored the token.
+ *
+ * With `over`, for a tab the lock manager shows holding the lock, grant times are not
+ * compared: the token replaces exactly `over`, the later token a write found, but not a
+ * token stored since, which a later grant may have stored after the lock manager
+ * answered.
+ */
 export async function takeDraftWrites(
 	project: string,
 	network: string,
 	current: () => boolean,
 	grantedTime: number,
-	// For a tab the lock manager shows holding the lock: its token takes the place of
-	// `over`, the later token a write found, whatever its time, but not of a token
-	// stored since, which a later grant may have stored after the lock manager answered.
 	over?: string,
 ): Promise<boolean> {
 	const key = draftKey(project, network);

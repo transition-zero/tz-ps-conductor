@@ -21,6 +21,7 @@ let requests: (() => void)[] | undefined;
 // A hold made before a reset submits nothing into the next test's locks.
 let resets = 0;
 let tabs = 0;
+const closed = new Set<string>();
 let thisTab = makeTab();
 
 const unsupported = (message: string) =>
@@ -140,6 +141,7 @@ function makeTab(): { id: string; locks: LockManager } {
 				return;
 			}
 			const submit = () => {
+				if (closed.has(id)) return;
 				if (options.signal?.aborted) reject(options.signal.reason);
 				else take(asked, options, callback, resolve, reject);
 			};
@@ -193,6 +195,7 @@ export function anotherTab(): {
 	return {
 		...tab,
 		close: () => {
+			closed.add(tab.id);
 			for (const queue of queues.values()) {
 				for (const each of queue.filter(({ tab: by }) => by === tab.id)) {
 					queue.splice(queue.indexOf(each), 1);
@@ -245,6 +248,7 @@ export function resetWebLocks(): void {
 	resets += 1;
 	held.clear();
 	queues.clear();
+	closed.clear();
 	notices = undefined;
 	requests = undefined;
 	thisTab = makeTab();

@@ -2235,3 +2235,72 @@ test("a lock message whose ids are not a list is ignored", async () => {
 	expect(draftAccess("p", "n")).toBe("writer");
 	expect(await edit("g1", 20)).toBe("stored");
 });
+
+test("a tab parked by a refused fence stays a reader when the lock manager cannot say who holds the lock", async () => {
+	// Arrange
+	writerElsewhere();
+	await claimed("reader");
+	const stop = abortIndexedDbCommits();
+	onTestFinished(stop);
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const taking = takeOverDraft("p", "n");
+	await vi.advanceTimersByTimeAsync(6_000);
+	await taking;
+	vi.spyOn(navigator.locks, "query").mockRejectedValue(
+		new DOMException("The lock manager is gone.", "InvalidStateError"),
+	);
+
+	// Act
+	await vi.advanceTimersByTimeAsync(6_000);
+	vi.useRealTimers();
+
+	// Assert
+	expect(draftAccess("p", "n")).toBe("reader");
+});
+
+test("a writer whose taker closes while it is checked lets go to the Take over asked meanwhile", async () => {
+	// Arrange
+	await claimed("writer");
+	const first = takerElsewhere();
+	const second = takerElsewhere();
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	const query = navigator.locks.query.bind(navigator.locks);
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	vi.spyOn(navigator.locks, "query").mockImplementationOnce(() =>
+		answered.then(query),
+	);
+	other.post({ kind: "release", key: "p/n", id: "a", from: first.id });
+	await waitFor(() =>
+		expect(other.heard).toContainEqual(
+			expect.objectContaining({ kind: "releasing", id: "a" }),
+		),
+	);
+	first.close();
+	other.post({ kind: "release", key: "p/n", id: "b", from: second.id });
+	await waitFor(() =>
+		expect(other.heard).toContainEqual(
+			expect.objectContaining({ kind: "releasing", id: "b" }),
+		),
+	);
+
+	// Act
+	answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(other.heard).toContainEqual({
+			kind: "released",
+			key: "p/n",
+			id: "b",
+		}),
+	);
+	await waitFor(async () =>
+		expect((await lockHolders()).map((each) => each.clientId)).toEqual([
+			second.id,
+		]),
+	);
+});

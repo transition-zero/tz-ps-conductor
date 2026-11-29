@@ -254,3 +254,23 @@ test("a free lock's request aborted before its grant is delivered is rejected, a
 	expect(granted).toBe(false);
 	expect(await holders()).toEqual([]);
 });
+
+test("a held request from a tab closed before its release is never granted", async () => {
+	// Arrange
+	const release = holdLockRequests();
+	const other = anotherTab();
+	let granted = false;
+	void other.locks.request(NAME, () => {
+		granted = true;
+		return held().holding;
+	});
+	other.close();
+
+	// Act
+	release();
+	await new Promise((resolve) => setTimeout(resolve));
+
+	// Assert
+	expect(granted).toBe(false);
+	expect(await holders()).toEqual([]);
+});

@@ -14,7 +14,9 @@ One tab edits a network's draft; any number of other tabs read it. A modeller ca
 
 ## Why this is not trivial
 
-- **Today every tab writes the same draft.** There is one IndexedDB record per network, keyed `${project}/${network}` (`frontend/src/features/drafts/store.ts:54-55`). Every tab writes it, and after each stored write a tab posts the key on one `BroadcastChannel("conductor.drafts")` (`store.ts:47`, `:130-137`). The tabs that receive it re-read the record and rebase onto it (`store.ts:757-773`, `:399-408`). Earlier versions never load the draft (`routes/_shell/projects/$project/networks/$name.tsx:29-33`).
+Line numbers in this document are those of `main` at 62e7ec62a, before this epic.
+
+- **Today every tab writes the same draft.** There is one IndexedDB record per network, keyed `${project}/${network}` (`frontend/src/features/drafts/store.ts:54-55`). Every tab writes it, and after each stored write a tab posts the key on one `BroadcastChannel("conductor.drafts")` (`store.ts:47`, `:600`). The tabs that receive it re-read the record and rebase onto it (`store.ts:757-773`, `:399-408`). Earlier versions never load the draft (`routes/_shell/projects/$project/networks/$name.tsx:29-33`).
 - **Much of the store exists only because two tabs write at once.** It replays this tab's queued edits over another tab's stored record, and redraws when the two diverge (`store.ts:470-601`). It rebuilds Undo over another tab's record (`:557-584`), and keeps create ids stable across replays (`:965-996`). It drops writes under series that the replay meets (`:998-1106`), and re-binds or refuses series writes during a replay (`:1377-1503`). It warns "Another tab changed the draft, so Undo was not applied." (`:1555-1568`). Consumers carry the same logic: `life` tokens (`:79-87`, `use-type-edit-scope.ts:217`), `dropStep` in Undo (`use-draft-undo.ts:54-71`), and constraint refusals such as "It was removed in another tab." (`custom-constraints.tsx:745-770`). Together that is about 450–550 of `store.ts`'s 1868 lines, plus 200–300 in consumers, and about 280 cross-tab assertions in 27 test files.
 - **Some of it stays even with one writer.**
   - Readers still need the notice and the re-read (`load`, `onMessage`, `confirm`, `refresh`).
@@ -36,7 +38,7 @@ One tab edits a network's draft; any number of other tabs read it. A modeller ca
 - **Tests need a lock double.**
   - jsdom has no `LockManager`, and Node's `navigator.locks` is one manager per process, so neither can stand for two tabs stealing from each other.
   - `src/test/setup.ts` installs a hand-written IndexedDB double (`test/indexed-db.ts`, with `openInAnotherTab` at `:374`). The lock double sits beside it.
-  - Playwright runs Chromium only (`frontend/playwright.config.ts:7`). Its second tabs must come from `page.context().newPage()`, as `e2e/series.spec.ts:311-320` already does; a new browser context shares neither IndexedDB nor locks.
+  - Playwright runs Chromium only (`frontend/playwright.config.ts:19`). Its second tabs must come from `page.context().newPage()`, as `e2e/series.spec.ts:311-320` already does; a new browser context shares neither IndexedDB nor locks.
 
 ## Changes by package
 
@@ -44,7 +46,7 @@ One tab edits a network's draft; any number of other tabs read it. A modeller ca
   - a new `draft-lock.ts` for the lock, Take over and handover, and `use-draft-lock.ts`, which takes and frees it with the network layout;
   - a new `use-draft-access.ts`, the one source of the reader state (decision 13);
   - the "Editing in another tab" banner;
-  - `store.ts` refuses writes without the lock, fences by writer token and by stamp, and in sub-issue 4 loses the replay code;
+  - `store.ts` refuses writes without the lock where Web Locks exists (without it every tab writes, and a write over another tab's is refused), fences by writer token and by stamp, and in sub-issue 4 loses the replay code;
   - `use-draft-undo.ts` and `draft-header-controls.tsx`;
   - `stale-draft-band.tsx`, `save-version-dialog.tsx`, `move-on-rename.ts`.
 - `frontend/src/routes/_shell/projects/$project/networks/$name.tsx`: takes and frees the lock with the layout.
