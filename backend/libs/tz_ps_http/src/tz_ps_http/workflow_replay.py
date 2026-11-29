@@ -709,12 +709,12 @@ def _holds_the_value(annotation: Any, given: JsonValue) -> bool:
     held = get_origin(annotation) or annotation
     if not isinstance(held, type):
         return False
-    if _needs_conversion(annotation):
+    if _is_convertible(annotation):
         return False
     return isinstance(given, held)
 
 
-def _needs_conversion(annotation: Any) -> bool:
+def _is_convertible(annotation: Any) -> bool:
     """Whether a JSON value under this annotation reads back as something other than
     itself: an Enum member, a model, a tuple, or a container that holds one of those. A
     ``dict[str, OnInfeasible]`` is such a container, where the form writes each member as
@@ -726,7 +726,7 @@ def _needs_conversion(annotation: Any) -> bool:
     if origin is tuple:
         return True
     if origin in _CONTAINER_ORIGINS:
-        return any(_needs_conversion(argument) for argument in get_args(annotation))
+        return any(_is_convertible(argument) for argument in get_args(annotation))
     return False
 
 
@@ -759,7 +759,7 @@ def _build_conversion(given: JsonValue, annotation: Any) -> _Converted:
     annotation = remove_metadata(annotation)
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         return _build_member(given, annotation)
-    if _needs_conversion(annotation):
+    if _is_convertible(annotation):
         return _validate(given, annotation)
     if annotation is float and isinstance(given, int) and not isinstance(given, bool):
         return _build_float(given)
