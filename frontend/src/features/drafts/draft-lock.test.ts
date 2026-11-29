@@ -3223,3 +3223,41 @@ test("a claim this tab opens while a move held with no claim fences stays a read
 	releaseOther();
 	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
 });
+
+test("a claim granted while a move held with no claim still runs, after another tab stole and let go, stays the writer after the move", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	let finish = () => {};
+	const held = holdNetwork(
+		"p",
+		"n",
+		() =>
+			new Promise<string>((resolve) => {
+				finish = () => resolve("moved");
+			}),
+		true,
+	);
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+	let releaseOther = () => {};
+	await new Promise<void>((granted) => {
+		void anotherTab().locks.request(LOCK, { steal: true }, () => {
+			granted();
+			return new Promise<void>((resolve) => {
+				releaseOther = resolve;
+			});
+		});
+	});
+	const unclaim = claimDraft("p", "n");
+	onTestFinished(unclaim);
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+	releaseOther();
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+
+	// Act
+	finish();
+	const outcome = await held;
+
+	// Assert
+	expect(outcome).toEqual({ ran: true, value: "moved" });
+	expect(draftAccess("p", "n")).toBe("writer");
+});

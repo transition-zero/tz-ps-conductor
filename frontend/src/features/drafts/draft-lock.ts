@@ -1010,14 +1010,19 @@ export async function holdNetwork<T>(
 			if (holds === undefined) return unchecked;
 			if (stolen || !holds) return elsewhere;
 			const before = draftAccess(project, network);
+			const fence = writerToken(project, network);
 			setDraftAccess(project, network, "writer");
 			try {
 				return { ran: true, value: await work() };
 			} finally {
 				current = false;
 				// A claim opened meanwhile has set its own access, or waits for its grant
-				// under the access it had before this one.
-				if (draftAccess(project, network) === "writer")
+				// under the access it had before this one. One granted after a steal has
+				// stored its own fence, and its "writer" is not this hold's.
+				if (
+					draftAccess(project, network) === "writer" &&
+					writerToken(project, network) === fence
+				)
 					setDraftAccess(project, network, before);
 			}
 		} finally {
