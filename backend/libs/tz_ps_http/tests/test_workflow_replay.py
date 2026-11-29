@@ -257,19 +257,14 @@ def _read_node_union() -> Any:
 
 
 def _list_replayed_kinds() -> set[str]:
-    """The kind of each node class ``_replay_node`` names in its match statement."""
+    """The kind of each node class the replay names in a match statement. Read from the
+    module rather than from one function, so a rename of the dispatch does not hide a kind
+    nothing handles."""
     source = Path(inspect.getfile(workflow_replay)).read_text(encoding="utf-8")
-    replay = next(
-        node
-        for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.FunctionDef) and node.name == "_replay_node"
-    )
     named = {
         pattern.cls.id
-        for statement in ast.walk(replay)
-        if isinstance(statement, ast.MatchClass)
-        for pattern in [statement]
-        if isinstance(pattern.cls, ast.Name)
+        for pattern in ast.walk(ast.parse(source))
+        if isinstance(pattern, ast.MatchClass) and isinstance(pattern.cls, ast.Name)
     }
     return {
         get_args(getattr(workflow_forms, name).model_fields["kind"].annotation)[0]
