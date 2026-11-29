@@ -2778,6 +2778,7 @@ msgstr "Command palette"
 
 #: src/features/history/compare-table.tsx
 #: src/features/history/compare-versions.tsx
+#: src/features/history/draft-row.tsx
 #: src/features/networks/version-history.tsx
 msgid "Compare"
 msgstr "Compare"

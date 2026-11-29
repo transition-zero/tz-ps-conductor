@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useId } from "react";
 import type { DraftRecord } from "@/features/drafts/record";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { changeCount } from "@/features/drafts/utils";
@@ -16,7 +17,6 @@ export type DraftRests = "current" | "earlier" | "split" | "unknown";
 
 const ROW = "flex w-full items-center gap-1.5 ps-2 pe-3.5";
 
-// Pickable, as Compare, only while it rests on Current, and given `onPick`.
 export function DraftRow({
 	project,
 	name,
@@ -85,6 +85,7 @@ export function DraftRow({
 		</>
 	);
 	const height = note === undefined ? "h-9" : "h-12";
+	const described = useId();
 	return (
 		<li className="group/row relative">
 			{pickable ? (
@@ -94,6 +95,7 @@ export function DraftRow({
 						.filter((part) => part !== null)
 						.join(", ")}
 					aria-pressed={picked}
+					aria-describedby={picked ? described : undefined}
 					onClick={onPick}
 					className={cn(
 						ROW,
@@ -105,6 +107,11 @@ export function DraftRow({
 				</button>
 			) : (
 				<div className={cn(ROW, height)}>{content}</div>
+			)}
+			{pickable && picked && (
+				<span id={described} hidden>
+					{t`Compare`}
+				</span>
 			)}
 		</li>
 	);

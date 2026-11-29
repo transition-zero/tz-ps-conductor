@@ -1,4 +1,5 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getEditComponentsWithJsonMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	Capabilities,
 	Network,
@@ -24,17 +25,24 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { DraftRecord } from "@/features/drafts/record";
 import {
-	clearSaved,
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
+import type { DraftEntry } from "@/features/drafts/draft";
+import {
 	DRAFT_STORE,
-	discardDraft,
 	draftKey,
-	draftRevision,
+	draftsSettled,
 	forgetLoadedDrafts,
 	readDraftRecord,
+	updateDraft,
 } from "@/features/drafts/store";
+import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { deleteInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -2016,11 +2024,17 @@ async function draftButton() {
 }
 
 function countCompares() {
-	const asked: string[] = [];
-	server.events.on("request:start", ({ request }) => {
-		if (new URL(request.url).pathname.endsWith("versions:compare"))
-			asked.push(request.url);
-	});
+	const asked: { from: string | null; to: string | null }[] = [];
+	const listener = ({ request }: { request: Request }) => {
+		const url = new URL(request.url);
+		if (url.pathname.endsWith("versions:compare"))
+			asked.push({
+				from: url.searchParams.get("from"),
+				to: url.searchParams.get("to"),
+			});
+	};
+	server.events.on("request:start", listener);
+	onTestFinished(() => server.events.removeListener("request:start", listener));
 	return asked;
 }
 
@@ -2265,62 +2279,6 @@ test("no server compare is read for a draft pair, on arrival or on a pick", asyn
 	expect(asked).toHaveLength(1);
 });
 
-test("after a Save that writes a version, Compare follows it", async () => {
-	// Arrange
-	seedDraft();
-	const { router } = await renderWithRouter({
-		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
-	});
-	await draftButton();
-	const key = draftKey("gb", "zonal");
-	const record = readDraftRecord("gb", "zonal") as DraftRecord;
-
-	// Act
-	act(() => useSaveVersion.getState().setSaving(key));
-	await act(() => clearSaved("gb", "zonal", record));
-	versions = upTo(8);
-	current = { ...current, version_id: "v8" };
-	act(() => useSaveVersion.getState().settleSave(key, "v8"));
-
-	// Assert
-	await waitFor(() =>
-		expect(searchOf(router)).toEqual({ from: "v7", to: "v8" }),
-	);
-});
-
-test.each([
-	[
-		"a Discard",
-		async () => {
-			await discardDraft("gb", "zonal", draftRevision("gb", "zonal"));
-		},
-	],
-	[
-		"a Save that writes nothing",
-		async () => {
-			const key = draftKey("gb", "zonal");
-			const record = readDraftRecord("gb", "zonal") as DraftRecord;
-			useSaveVersion.getState().setSaving(key);
-			await clearSaved("gb", "zonal", record);
-			useSaveVersion.getState().settleSave(key, null, { kept: "v7" });
-		},
-	],
-])("%s clears Compare", async (_, change) => {
-	// Arrange
-	seedDraft();
-	const { router } = await renderWithRouter({
-		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
-	});
-	await draftButton();
-
-	// Act
-	await act(change);
-
-	// Assert
-	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v7", to: "" }));
-	expect(await draftRow()).toBeUndefined();
-});
-
 test("a draft another tab discards clears Compare", async () => {
 	// Arrange
 	seedDraft();
@@ -2339,20 +2297,286 @@ test("a draft another tab discards clears Compare", async () => {
 	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v7", to: "" }));
 });
 
+const UPDATE_NORTH = {
+	op: "update",
+	type: "buses",
+	name: "North",
+	patch: { v_nom: 220 },
+	before: { v_nom: 110 },
+};
+
+const UPDATE_SOUTH = {
+	op: "update",
+	type: "buses",
+	name: "South",
+	patch: { v_nom: 380 },
+	before: { v_nom: 110 },
+};
+
+// The batch answers `answer`: the version it wrote, the base for a write that changed
+// nothing, or a failure. With `editWhileSaving`, an edit lands in the draft while the
+// batch is in flight, so part of the draft is left after it.
+function serveSave(
+	answer: "v8" | "v7" | "fail",
+	{ editWhileSaving = false }: { editWhileSaving?: boolean } = {},
+) {
+	const saves: number[] = [];
+	server.use(
+		getEditComponentsWithJsonMockHandler(async () => {
+			saves.push(saves.length);
+			if (editWhileSaving) {
+				updateDraft("gb", "zonal", "v7", (draft) => ({
+					...draft,
+					entries: [...draft.entries, UPDATE_SOUTH as DraftEntry],
+				}));
+				await draftsSettled();
+			}
+			if (answer === "fail")
+				throw problem(503, "/problems/storage-unavailable", "Try later.");
+			if (answer === "v8") {
+				versions = upTo(8);
+				current = { ...current, version_id: "v8" };
+			}
+			return { version_id: answer, components: [], warnings: [], removed: [] };
+		}),
+	);
+	return saves;
+}
+
+async function saveVersion() {
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save version" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+}
+
+async function pickedDraft() {
+	seedDraft({}, [UPDATE_NORTH]);
+	const rendered = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+	await draftButton();
+	return rendered;
+}
+
+function compareReadsDraft() {
+	return readout("Compare").queryByRole("link", { name: "Open zonal Draft" });
+}
+
+test("a Save that writes a version moves Compare onto it, though an edit made while it saved is left in the draft", async () => {
+	// Arrange
+	serveSave("v8", { editWhileSaving: true });
+	const { router } = await pickedDraft();
+
+	// Act
+	await saveVersion();
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v7", to: "v8" }),
+	);
+	await expectPair("v7", "v8");
+	expect(readDraftRecord("gb", "zonal")?.entries).toEqual([UPDATE_SOUTH]);
+});
+
+test("a Save that writes nothing clears Compare, though an edit made while it saved is left in the draft", async () => {
+	// Arrange
+	serveSave("v7", { editWhileSaving: true });
+	const { router } = await pickedDraft();
+
+	// Act
+	await saveVersion();
+
+	// Assert
+	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v7", to: "" }));
+	await expectPair("v7", null);
+	expect(readDraftRecord("gb", "zonal")?.entries).toEqual([UPDATE_SOUTH]);
+});
+
 test("a Save that fails keeps the draft picked", async () => {
+	// Arrange
+	const saves = serveSave("fail");
+	const { router } = await pickedDraft();
+
+	// Act
+	await saveVersion();
+	await waitFor(() => expect(saves).toHaveLength(1));
+	await waitFor(() => expect(useSaveVersion.getState().saving).toBeNull());
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+
+	// Assert
+	expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT });
+	expect(compareReadsDraft()).toBeVisible();
+	expect(await draftButton()).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Discard clears Compare", async () => {
+	// Arrange
+	const { router } = await pickedDraft();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v7", to: "" }));
+	await expectPair("v7", null);
+});
+
+test("Undo back to no changes clears Compare", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: HISTORY });
+	await expectPair("v6", "v7");
+	await act(async () => {
+		useDraftUndo.getState().undoable("gb", "zonal", () =>
+			updateDraft("gb", "zonal", "v7", (draft) => ({
+				...draft,
+				entries: [UPDATE_NORTH as DraftEntry],
+			})),
+		);
+		await draftsSettled();
+	});
+	await userEvent.click(await draftButton());
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT }),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v7", to: "" }));
+	await expectPair("v7", null);
+});
+
+test("clicking Base while the draft is picked keeps Base and empties Compare", async () => {
 	// Arrange
 	seedDraft();
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
 	});
 	await draftButton();
-	const key = draftKey("gb", "zonal");
 
 	// Act
-	act(() => useSaveVersion.getState().setSaving(key));
-	act(() => useSaveVersion.getState().settleSave(key, null));
+	await userEvent.click(await row(7));
 
 	// Assert
-	expect(await draftButton()).toHaveAttribute("aria-pressed", "true");
-	expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT });
+	await expectPair("v7", null);
+	expect(searchOf(router)).toEqual({ from: "v7", to: "" });
+});
+
+test("Older from the draft steps Compare to the newest version other than Base", async () => {
+	// Arrange
+	seedDraft();
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+	await draftButton();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+
+	// Assert
+	await expectPair("v7", "v6");
+	expect(searchOf(router)).toEqual({ from: "v7", to: "v6" });
+});
+
+test("the picked draft row says it is Compare", async () => {
+	// Arrange
+	seedDraft();
+	await renderWithRouter({ initialLocation: HISTORY });
+	expect(await draftButton()).not.toHaveAccessibleDescription("Compare");
+
+	// Act
+	await userEvent.click(await draftButton());
+
+	// Assert
+	await waitFor(async () =>
+		expect(await draftButton()).toHaveAccessibleDescription("Compare"),
+	);
+});
+
+test("Newer does not step onto a draft whose base the list does not hold", async () => {
+	// Arrange
+	versions = upTo(6);
+	seedDraft();
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v5&to=v6`,
+	});
+
+	// Assert
+	await expectPair("v5", "v6");
+	const item = (await draftRow()) as HTMLElement;
+	expect(within(item).queryByRole("button")).toBeNull();
+	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
+	expect(searchOf(router)).toEqual({ from: "v5", to: "v6" });
+});
+
+// Current's parent saved under the draft token's spelling.
+function withSavedToken() {
+	versions = upTo(7).map((each) =>
+		each.version_id === "v6"
+			? { ...each, version_id: DRAFT }
+			: each.version_id === "v7"
+				? { ...each, parent_version_id: DRAFT }
+				: each,
+	);
+}
+
+test("a saved version spelled as the draft token is neither picked nor compared on arrival", async () => {
+	// Arrange
+	withSavedToken();
+	const asked = countCompares();
+
+	// Act
+	const { router } = await renderWithRouter({ initialLocation: HISTORY });
+
+	// Assert
+	await expectPair(null, null);
+	expect(searchOf(router)).toEqual({ from: "", to: "" });
+	const list = screen.getByRole("list", { name: "Versions" });
+	expect(within(list).queryByRole("button", { name: /^v6, / })).toBeNull();
+	await userEvent.click(await row(5));
+	await userEvent.click(await row(7));
+	await expectPair("v5", "v7");
+	await waitFor(() => expect(asked).toContainEqual({ from: "v5", to: "v7" }));
+	expect(
+		asked.filter(({ from, to }) => from === DRAFT || to === DRAFT),
+	).toEqual([]);
+});
+
+test("beside a saved version spelled as the token, the picked draft is the one compared", async () => {
+	// Arrange
+	withSavedToken();
+	seedDraft();
+	const asked = countCompares();
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v7&to=${DRAFT}` });
+
+	// Assert
+	expect(await screen.findByText("Compare · Draft")).toBeVisible();
+	expect(compareReadsDraft()).toBeVisible();
+	const list = screen.getByRole("list", { name: "Versions" });
+	const saved = within(list)
+		.getAllByRole("listitem")
+		.find((item) => within(item).queryByText("Edit 6")) as HTMLElement;
+	expect(within(saved).queryByText("B")).toBeNull();
+	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
+	await expectPair("v7", "v5");
+	expect(
+		asked.filter(({ from, to }) => from === DRAFT || to === DRAFT),
+	).toEqual([]);
 });
