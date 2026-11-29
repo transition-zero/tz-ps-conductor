@@ -390,7 +390,8 @@ function series(
 /**
  * The comparison the server would answer between the draft's base and the version a
  * Save of the draft writes, built from the draft and what `base` read. Both sides name
- * the base, so the table's links reach the live network, where the draft is shown.
+ * the base, which is Current, so Compare's links reach the live network, where the
+ * draft is shown; the table shows Base's values unlinked.
  */
 export function draftComparison(
 	record: DraftRecord,

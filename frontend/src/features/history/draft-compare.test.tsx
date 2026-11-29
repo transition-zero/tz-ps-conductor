@@ -333,7 +333,7 @@ test("Compare · Draft lists what the draft adds, changes and removes, a rename 
 	expect(compared).toBe(0);
 });
 
-test("a draft value links to the live network's Components tab", async () => {
+test("a draft value links to the live network's Components tab, and a Base value, which the live tabs no longer show, links nowhere", async () => {
 	// Arrange
 	seed({
 		entries: [
@@ -358,6 +358,9 @@ test("a draft value links to the live network's Components tab", async () => {
 	expect(
 		table().getByRole("link", { name: "Open table for Generators" }),
 	).toHaveAttribute("href", `${NETWORK}/components/generators`);
+	expect(cells(rows, "g1").slice(0, 2)).toEqual(["50", "80"]);
+	const [base] = rows.getAllByRole("cell");
+	expect(within(base as HTMLElement).queryByRole("link")).toBeNull();
 });
 
 test("a cascade delete removes its referrers with it and leaves out a create it takes, beside a renamed line", async () => {

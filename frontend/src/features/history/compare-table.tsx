@@ -242,6 +242,7 @@ function CompareTableGroup({
 	label,
 	fieldOf,
 	versions,
+	baseLinked,
 	open,
 	onToggle,
 }: {
@@ -251,6 +252,7 @@ function CompareTableGroup({
 	label: string;
 	fieldOf: (field: string) => FieldDescription | undefined;
 	versions: { from: string | null; to: string | null };
+	baseLinked: boolean;
 	open: ReadonlySet<string>;
 	onToggle: (key: string) => void;
 }) {
@@ -333,18 +335,27 @@ function CompareTableGroup({
 											: cn(ROW_COMPARE, "text-foreground"),
 									)}
 								>
-									<Link
-										{...at(versions[side], component)}
-										aria-label={
-											side === "from"
-												? t`${component}, ${words}, Base: ${value}`
-												: t`${component}, ${words}, Compare: ${value}`
-										}
-										title={detail}
-										className={VALUE_LINK}
-									>
-										{text}
-									</Link>
+									{side === "from" && !baseLinked ? (
+										<span
+											title={detail}
+											className="block truncate tabular-nums"
+										>
+											{text}
+										</span>
+									) : (
+										<Link
+											{...at(versions[side], component)}
+											aria-label={
+												side === "from"
+													? t`${component}, ${words}, Base: ${value}`
+													: t`${component}, ${words}, Compare: ${value}`
+											}
+											title={detail}
+											className={VALUE_LINK}
+										>
+											{text}
+										</Link>
+									)}
 								</td>
 							);
 						})}
@@ -649,6 +660,7 @@ export function CompareTable({
 	fieldsOf,
 	open,
 	onToggle,
+	draft = false,
 }: {
 	project: string;
 	name: string;
@@ -659,6 +671,9 @@ export function CompareTable({
 	fieldsOf: (token: string) => readonly FieldDescription[] | undefined;
 	open: ReadonlySet<string>;
 	onToggle: (key: string) => void;
+	// Compare is the draft on Current. Base is then Current too, whose tabs show the
+	// draft, so Base values link nowhere.
+	draft?: boolean;
 }) {
 	const { t } = useLingui();
 	const groups = compareGroups(comparison.components, declared, (token) =>
@@ -693,6 +708,7 @@ export function CompareTable({
 							fieldsOf(group.token)?.find((each) => each.name === field)
 						}
 						versions={versions}
+						baseLinked={!draft}
 						open={open}
 						onToggle={onToggle}
 					/>

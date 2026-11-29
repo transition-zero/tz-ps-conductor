@@ -430,6 +430,7 @@ export function CompareVersions({
 						fieldsOf={registry.fieldsOf}
 						open={open}
 						onToggle={toggle}
+						draft={drafted}
 					/>
 				)
 			)}
