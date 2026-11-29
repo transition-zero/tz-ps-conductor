@@ -109,7 +109,9 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 #     answers None for a cancel, where a process on 22 recorded neither.
 # 24: APP_NAME becomes tz-ps-conductor. DBOS keeps a version name for one application, and
 #     a process on 23 registers its queues under tz-ps-composer.
-APPLICATION_VERSION = "24"
+# 25: ImportOutcome, the recorded result of import_durably's steps, gains problems.
+# 26: ExportOutcome, the recorded result of export_durably's steps, gains problems.
+APPLICATION_VERSION = "26"
 
 _SUFFIX_LENGTH = 8
 

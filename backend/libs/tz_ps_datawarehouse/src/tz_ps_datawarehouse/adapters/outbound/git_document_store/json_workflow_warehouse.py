@@ -97,7 +97,6 @@ class StoredWorkflowDocument(BaseModel):
 
 
 ProjectExists = Callable[[str], bool]
-"""Whether a project record is there."""
 
 RenameEveryPendingProject = Callable[[str], None]
 """Finish every stopped project rename naming the project, as the network adapter's method

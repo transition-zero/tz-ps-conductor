@@ -24,11 +24,6 @@ storage rules other packages can break.
 
 ## Contracts and config
 
-- **`build_warehouse`, `build_async_warehouse` and `build_persistence` take
-  `WarehouseDependencies`,** in `factories.py` and in the `WarehouseBackend` protocol. A
-  backend that comes to need another collaborator takes it there, and no signature changes
-  again. The other factories still take the storage config, and the log cap where they read
-  one.
 - **A `Threaded…` wrapper runs each call whole in one worker thread,** so the per-record
   locks, which are held per thread, still hold. Never split a call across threads.
 - `EventLoopThread.run_until_complete` keeps asyncio's own name.
@@ -160,10 +155,13 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   `PostgresqlImportStore` in a `POSTGRESQL` warehouse's database, and `SqliteImportStore`
   in `jobs.sqlite` for every other kind. Both read their statements from
   `_import_statements.ImportStatements` and build their models in `_import_records`. On
-  PostgreSQL its `warnings` column is JSON text, as on SQLite.
+  PostgreSQL its `warnings` and `problems` columns are JSON text, as on SQLite.
   The export store follows the same shape (`_export_statements`, `_export_records`), and
   both statement classes take their claim, start and guard from
   `_job_statements.JobStatements`.
+- **A job's located problems go through the one codec in `_located_messages`.** The
+  import store and the export store keep the same list in the same JSON text, so a
+  second codec would let the two read one column two ways.
 - **The warehouse kind chooses the workflow run store and the heartbeat store in the same
   way.** Both kinds read their statements from `_workflow_run_statements.WorkflowRunStatements`
   and build their models in `_workflow_run_records`; each passes in its own dialect's
