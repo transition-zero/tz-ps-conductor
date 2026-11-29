@@ -59,7 +59,7 @@ export const Route = createFileRoute(
 		}
 
 		const { project, name } = params;
-		let pair: Pair;
+		let pair: Pair | null = null;
 		try {
 			// Fresh reads: a cached Current or list from before a run landed would write an
 			// old pair, or drop an id the run added. No retries: a failing read would hold the
@@ -82,24 +82,34 @@ export const Route = createFileRoute(
 				versions.items.some((item) => item.version_id === network.version_id);
 			// A run that landed between the two reads leaves Current out of the list.
 			if (!holdsCurrent()) versions = await list();
-			// The draft can be picked only beside a listed Current, so its token is dropped
-			// without one.
-			if (!holdsCurrent() && search.to !== DRAFT_PICK)
-				return { checked: false };
-			if (search.to === DRAFT_PICK) await loadDraft(project, name);
-			pair = resolvePair(
-				search,
-				versions.items,
-				network.version_id,
-				draftPickBase(
-					readDraftRecord(project, name),
-					network.version_id,
+			if (holdsCurrent()) {
+				if (search.to === DRAFT_PICK) await loadDraft(project, name);
+				pair = resolvePair(
+					search,
 					versions.items,
-				),
-			);
+					network.version_id,
+					draftPickBase(
+						readDraftRecord(project, name),
+						network.version_id,
+						versions.items,
+					),
+				);
+			}
 		} catch (error) {
 			if (isApiNotFound(error)) throw notFound();
 			return { checked: false };
+		}
+		if (pair === null) {
+			if (search.to !== DRAFT_PICK) return { checked: false };
+			// The draft can be picked only beside a listed Current; without one its token
+			// is dropped, as an unknown id is, and the pair is left for the page.
+			const { to: _, ...unpicked } = search;
+			throw redirect({
+				to: "/projects/$project/networks/$name/versions",
+				params,
+				search: unpicked,
+				replace: true,
+			});
 		}
 		const written = pairSearch(pair);
 		if (

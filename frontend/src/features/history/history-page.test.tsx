@@ -2405,8 +2405,11 @@ test("a Save that fails keeps the draft picked", async () => {
 
 	// Act
 	await saveVersion();
-	await waitFor(() => expect(saves).toHaveLength(1));
-	await waitFor(() => expect(useSaveVersion.getState().saving).toBeNull());
+	const dialog = within(
+		screen.getByRole("dialog", { name: "Save a new version" }),
+	);
+	expect(await dialog.findByRole("alert")).toHaveTextContent("Try later.");
+	expect(saves).toHaveLength(1);
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(
@@ -2615,7 +2618,7 @@ test("a draft on a Current spelled as the draft token cannot be picked, by its r
 	expect(searchOf(router)).toEqual({ from: "v5", to: "v6" });
 });
 
-test("a draft URL whose base the list leaves out after its retry drops the draft", async () => {
+test("a draft URL whose base the list leaves out after its retry drops the draft, as it would an unknown id", async () => {
 	// Arrange
 	versions = upTo(6);
 	seedDraft();
@@ -2627,5 +2630,119 @@ test("a draft URL whose base the list leaves out after its retry drops the draft
 
 	// Assert
 	await expectPair("v5", null);
-	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v5", to: "" }));
+	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v5" }));
+});
+
+test("once the list holds Current, a dropped draft token leaves the default pair", async () => {
+	// Arrange
+	versions = upTo(6);
+	seedDraft();
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: `${HISTORY}?to=${DRAFT}`,
+	});
+	await waitFor(() => expect(searchOf(router)).not.toHaveProperty("to"));
+
+	// Act
+	versions = upTo(7);
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	await expectPair("v6", "v7");
+	expect(await draftButton()).toHaveAttribute("aria-pressed", "false");
+	expect(searchOf(router)).not.toMatchObject({ to: DRAFT });
+});
+
+function failFirstListRead() {
+	let reads = 0;
+	server.use(
+		getListNetworkVersionsMockHandler(() => {
+			reads += 1;
+			if (reads === 1)
+				throw problem(503, "/problems/unavailable", "History is down.");
+			return { items: versions };
+		}),
+	);
+}
+
+test("a draft URL the arrival could not check is written as its pair once the list reads", async () => {
+	// Arrange
+	failFirstListRead();
+	seedDraft();
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v3&to=${DRAFT}`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT }),
+	);
+	expect(await draftButton()).toHaveAttribute("aria-pressed", "true");
+	expect(panel().queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("without a draft, a draft URL the arrival could not check drops the token once the list reads", async () => {
+	// Arrange
+	failFirstListRead();
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v3&to=${DRAFT}`,
+	});
+
+	// Assert
+	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v3", to: "" }));
+	await expectPair("v3", null);
+});
+
+test("a draft URL the arrival could not check, whose list then leaves Current out, drops the token as an unknown id", async () => {
+	// Arrange
+	failFirstListRead();
+	versions = upTo(6);
+	seedDraft();
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: `${HISTORY}?to=${DRAFT}`,
+	});
+	await waitFor(() => expect(searchOf(router)).not.toHaveProperty("to"));
+
+	// Act
+	versions = upTo(7);
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	await expectPair("v6", "v7");
+	expect(await draftButton()).toHaveAttribute("aria-pressed", "false");
+	expect(searchOf(router)).not.toMatchObject({ to: DRAFT });
+});
+
+test("a picked draft kept beside another Base moves Base to the draft's base", async () => {
+	// Arrange
+	seedDraft();
+	const { router } = await renderWithRouter({
+		initialLocation: `${HISTORY}?from=v7&to=${DRAFT}`,
+	});
+	await draftButton();
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/versions",
+			params: { project: "gb", name: "zonal" },
+			search: { from: "v5", to: DRAFT },
+			replace: true,
+			state: (previous) => ({ ...previous, historyChecked: true }),
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(searchOf(router)).toEqual({ from: "v7", to: DRAFT }),
+	);
+	await waitFor(() =>
+		expect(
+			readout("Base").getByRole("link", { name: "Open zonal v7" }),
+		).toBeVisible(),
+	);
+	expect(compareReadsDraft()).toBeVisible();
 });
