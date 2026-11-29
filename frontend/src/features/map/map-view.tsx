@@ -176,18 +176,27 @@ export function MapView({
 		useMapLayout.setState({ split: true });
 	};
 	// A fly the prompt holds runs on the map drawn when it is confirmed.
-	const latest = useRef({ network, keys });
+	const latest = useRef({ network, keys, struck });
 	useEffect(() => {
-		latest.current = { network, keys };
-	}, [network, keys]);
+		latest.current = { network, keys, struck };
+	}, [network, keys, struck]);
 	const fly = (next: Selection) =>
 		useInspector.getState().guard(() => {
-			const { network: drawnNow, keys: keysNow } = latest.current;
+			const {
+				network: drawnNow,
+				keys: keysNow,
+				struck: struckNow,
+			} = latest.current;
 			const drawnName = keysNow.drawnOf(next.type, next.name);
 			const port = drawnNow.ports[next.type].find(
 				({ name }) => name === drawnName,
 			);
-			if (port === undefined || !hasPlace(drawnNow, next.type, port)) return;
+			if (
+				port === undefined ||
+				struckNow?.get(next.type)?.has(port.name) ||
+				!hasPlace(drawnNow, next.type, port)
+			)
+				return;
 			useInspector.getState().close();
 			onSelect(`${next.type}/${next.name}`);
 			const buses = new Set(port.buses);
