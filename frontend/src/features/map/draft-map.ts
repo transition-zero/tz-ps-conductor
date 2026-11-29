@@ -13,16 +13,21 @@ export type MapSection = Exclude<keyof NetworkMap, "version_id">;
 
 export type MapReferences = Readonly<Record<MapSection, References>>;
 
-/** `key` is the component's selection identity: its saved name, or a create's own name. */
+/**
+ * `key` is the component's selection identity: its saved name, or a create's own name.
+ * `id` is a create's, which tells it from a saved component renamed off that name.
+ */
 export interface MapChange {
 	status: "created" | "updated";
 	key: string;
+	id?: string;
 }
 
 /**
- * `map` is the draft as Save would leave it, on `base`'s version. `changes` is keyed by
- * the name `map` draws; `removed` holds the saved names of the saved components the
- * draft deletes, to be found in `base`.
+ * `map` is the draft as Save would leave it, on `base`'s version, but for series: it keeps
+ * the saved means and ignores the draft's series edits. `changes` is keyed by the name
+ * `map` draws; `removed` holds the saved names of the saved components the draft deletes,
+ * to be found in `base`.
  */
 export interface DraftMap {
 	map: NetworkMap;
@@ -103,6 +108,7 @@ function bodiesOf(
 function columnsOf(
 	section: MapSection,
 	bodies: readonly ComponentBody[],
+	ports: readonly string[],
 ): Section {
 	const columns: Section = { name: bodies.map((body) => body.name) };
 	for (const [attribute, kind] of Object.entries(COLUMNS[section]))
@@ -110,13 +116,14 @@ function columnsOf(
 			kind === "number" ? asNumber(body[attribute]) : asText(body[attribute]),
 		);
 	if (section !== "links") return columns;
-	const used = new Set(
-		bodies.flatMap((body) =>
+	const used = new Set([
+		...ports,
+		...bodies.flatMap((body) =>
 			Object.keys(body).filter(
 				(field) => EXTRA_PORT.test(field) && asPort(body[field]) !== null,
 			),
 		),
-	);
+	]);
 	columns.ports = Object.fromEntries(
 		[...used]
 			.sort(byPort)
@@ -125,20 +132,23 @@ function columnsOf(
 	return columns;
 }
 
+/** Whether the draft renames a saved component: only then does an overlay need references. */
+export const renamesSaved = (draft: Draft) =>
+	draft.entries.some((entry) => entry.op === "update" && "name" in entry.patch);
+
 function reached(draft: Draft): (section: MapSection) => boolean {
+	const renames = renamesSaved(draft);
 	const types = new Set<string>();
-	let renames = false;
 	for (const entry of draft.entries) {
 		types.add(entry.type);
-		if (entry.op === "update" && "name" in entry.patch) renames = true;
 		if (entry.op === "delete" && entry.cascade)
 			for (const referrer of entry.referrers) types.add(referrer.type);
 	}
 	return (section) => renames || types.has(section);
 }
 
-function componentTypeOf(section: MapSection, references: References) {
-	for (const [componentType, token] of references.tokens)
+function componentTypeOf(section: MapSection, references?: References) {
+	for (const [componentType, token] of references?.tokens ?? [])
 		if (token === section) return componentType;
 	return section;
 }
@@ -146,7 +156,7 @@ function componentTypeOf(section: MapSection, references: References) {
 export function overlayMap(
 	base: NetworkMap,
 	draft: Draft,
-	references: MapReferences,
+	references: MapReferences | undefined,
 ): DraftMap {
 	const reaches = reached(draft);
 	const map: Record<string, unknown> = { version_id: base.version_id };
@@ -160,13 +170,13 @@ export function overlayMap(
 			removed[section] = [];
 			continue;
 		}
-		const componentType = componentTypeOf(section, references[section]);
+		const componentType = componentTypeOf(section, references?.[section]);
 		const rows = overlayRows(
 			draft,
 			section,
 			componentType,
 			bodiesOf(section, columns, componentType),
-			references[section],
+			references?.[section],
 		);
 		const kept: DraftRow[] = [];
 		const changed = new Map<string, MapChange>();
@@ -178,12 +188,17 @@ export function overlayMap(
 			}
 			kept.push(row);
 			if (row.status !== undefined)
-				changed.set(row.body.name, { status: row.status, key: row.key });
+				changed.set(row.body.name, {
+					status: row.status,
+					key: row.key,
+					...(row.id === undefined ? {} : { id: row.id }),
+				});
 		}
 		kept.sort((a, b) => byCodePoint(a.body.name, b.body.name));
 		map[section] = columnsOf(
 			section,
 			kept.map((row) => row.body),
+			Object.keys(columns.ports ?? {}),
 		);
 		changes[section] = changed;
 		removed[section] = gone;

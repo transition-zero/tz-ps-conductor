@@ -132,7 +132,7 @@ describe("added components", () => {
 
 		// Assert
 		expect(changes.buses).toEqual(
-			new Map([["east", { status: "created", key: "east" }]]),
+			new Map([["east", { status: "created", key: "east", id: "e1" }]]),
 		);
 	});
 
@@ -200,6 +200,34 @@ describe("changed components", () => {
 		expect(changes.buses).toEqual(
 			new Map([["south", { status: "updated", key: "south" }]]),
 		);
+	});
+
+	test("an edited link keeps a port column whose value is not text", () => {
+		// Arrange
+		const base = networkMap({
+			buses: [
+				{ name: "a", x: 1, y: 50 },
+				{ name: "b", x: 2, y: 51 },
+			],
+			links: [{ name: "fan", bus0: "a", bus1: "b", p_nom: 10, bus2: null }],
+		});
+
+		// Act
+		const { map } = overlayMap(
+			base,
+			draft({
+				op: "update",
+				type: "links",
+				name: "fan",
+				patch: { p_nom: 20 },
+				before: { p_nom: 10 },
+			}),
+			REFERENCES,
+		);
+
+		// Assert
+		expect(map.links.p_nom).toEqual([20]);
+		expect(map.links.ports).toEqual({ bus2: [null] });
 	});
 
 	test("a drafted value the API would not answer comes out null", () => {

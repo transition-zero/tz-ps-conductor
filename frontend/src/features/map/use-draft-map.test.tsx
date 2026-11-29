@@ -1,13 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import type { ReactNode } from "react";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { DRAFT_STORE, draftKey, loadDraft } from "@/features/drafts/store";
 import { useDraftMap } from "@/features/map/use-draft-map";
-import { storeInIndexedDb } from "@/test/indexed-db";
+import { problemOf } from "@/lib/errors";
+import { indexedDbReads, storeInIndexedDb } from "@/test/indexed-db";
 import { field, networkMap, serveMap, serveNetwork } from "@/test/network-map";
-import { renderHook, waitFor } from "@/test/render";
+import { act, renderHook, waitFor } from "@/test/render";
 import { server } from "@/test/server";
 
 const naming = (name: string, componentType: string): FieldDescription =>
@@ -23,6 +29,46 @@ const naming = (name: string, componentType: string): FieldDescription =>
 		},
 	});
 
+const MAP = networkMap({
+	buses: [
+		{ name: "north", x: -2, y: 55 },
+		{ name: "south", x: -1, y: 51 },
+	],
+	lines: [{ name: "n-s", bus0: "north", bus1: "south" }],
+	loads: [{ name: "london", bus: "south", p_set: 812.5 }],
+});
+
+const MAP_URL = "*/projects/:project/networks/:name/map";
+
+const unavailable = () =>
+	HttpResponse.json(
+		{ type: "/problems/storage-unavailable", title: "Unavailable" },
+		{ status: 503 },
+	);
+
+function serveNetworkAt(version: string, framework = "pypsa") {
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: version,
+				framework,
+			}),
+		),
+	);
+}
+
+function watchFrameworks() {
+	const requested: string[] = [];
+	const listener = ({ request }: { request: Request }) => {
+		if (new URL(request.url).pathname.includes("/frameworks/"))
+			requested.push(request.url);
+	};
+	server.events.on("request:start", listener);
+	onTestFinished(() => server.events.removeListener("request:start", listener));
+	return requested;
+}
+
 function arrange(record?: Record<string, unknown>) {
 	serveNetwork({
 		fields: {
@@ -31,16 +77,7 @@ function arrange(record?: Record<string, unknown>) {
 		},
 		rows: {},
 	});
-	const requested = serveMap(
-		networkMap({
-			buses: [
-				{ name: "north", x: -2, y: 55 },
-				{ name: "south", x: -1, y: 51 },
-			],
-			lines: [{ name: "n-s", bus0: "north", bus1: "south" }],
-			loads: [{ name: "london", bus: "south", p_set: 812.5 }],
-		}),
-	);
+	const requested = serveMap(MAP);
 	if (record !== undefined)
 		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 			series: {},
@@ -57,16 +94,25 @@ const RENAME = {
 	before: { name: "south" },
 };
 
+const MOVE = {
+	op: "update",
+	type: "buses",
+	name: "south",
+	patch: { x: 0 },
+	before: { x: -1 },
+};
+
 async function render(enabled = true) {
-	await loadDraft("gb", "zonal");
+	if (enabled) await loadDraft("gb", "zonal");
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
-	return renderHook(() => useDraftMap("gb", "zonal", enabled), {
+	const rendered = renderHook(() => useDraftMap("gb", "zonal", enabled), {
 		wrapper: ({ children }: { children: ReactNode }) => (
 			<QueryClientProvider client={client}>{children}</QueryClientProvider>
 		),
 	});
+	return { client, ...rendered };
 }
 
 test("the draft comes out on its base map, a rename following into the lines", async () => {
@@ -107,13 +153,17 @@ test("with no draft the saved map is drawn", async () => {
 
 test("on an earlier version the draft is not read", async () => {
 	// Arrange
-	arrange({ baseVersion: "v2", entries: [RENAME] });
+	const requested = arrange({ baseVersion: "v2", entries: [RENAME] });
+	const before = indexedDbReads();
 
 	// Act
 	const { result } = await render(false);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 
 	// Assert
 	expect(result.current).toEqual({ status: "saved" });
+	expect(indexedDbReads()).toBe(before);
+	expect(requested).toEqual([]);
 });
 
 test("a draft on a version since replaced is stale", async () => {
@@ -146,12 +196,86 @@ test("a draft whose series rest on another version is stale", async () => {
 test("a map that cannot be read fails", async () => {
 	// Arrange
 	arrange({ baseVersion: "v2", entries: [RENAME] });
+	server.use(http.get(MAP_URL, unavailable));
+
+	// Act
+	const { result } = await render();
+
+	// Assert
+	await waitFor(() => expect(result.current.status).toBe("failed"));
+});
+
+test("a draft whose base map failed turns stale once another tab saves", async () => {
+	// Arrange
+	arrange({ baseVersion: "v2", entries: [RENAME] });
+	server.use(http.get(MAP_URL, unavailable));
+	const { client, result } = await render();
+	await waitFor(() => expect(result.current.status).toBe("failed"));
+
+	// Act
+	serveNetworkAt("v3");
+	await act(() =>
+		client.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(result.current).toEqual({ status: "stale" }));
+});
+
+test("a network with no map fails with the map's own problem and reads no types", async () => {
+	// Arrange
+	arrange({ baseVersion: "v2", entries: [RENAME] });
+	serveNetworkAt("v2", "calliope");
 	server.use(
-		http.get("*/projects/:project/networks/:name/map", () =>
+		http.get(MAP_URL, () =>
 			HttpResponse.json(
-				{ type: "/problems/storage-unavailable", title: "Unavailable" },
-				{ status: 503 },
+				{ type: "/problems/map-not-supported", title: "No map" },
+				{ status: 422 },
 			),
+		),
+	);
+	const frameworks = watchFrameworks();
+
+	// Act
+	const { result } = await render();
+
+	// Assert
+	await waitFor(() => expect(result.current.status).toBe("failed"));
+	if (result.current.status !== "failed") return;
+	expect(problemOf(result.current.error)?.type).toBe(
+		"/problems/map-not-supported",
+	);
+	expect(frameworks).toEqual([]);
+});
+
+test("a draft that renames nothing draws though a type cannot be described", async () => {
+	// Arrange
+	arrange({ baseVersion: "v2", entries: [MOVE] });
+	server.use(
+		http.get(
+			"*/frameworks/:framework/component-types/transformers",
+			unavailable,
+		),
+	);
+
+	// Act
+	const { result } = await render();
+
+	// Assert
+	await waitFor(() => expect(result.current.status).toBe("drafted"));
+	if (result.current.status !== "drafted") return;
+	expect(result.current.data.map.buses.x).toEqual([-2, 0]);
+});
+
+test("a rename fails while a type cannot be described", async () => {
+	// Arrange
+	arrange({ baseVersion: "v2", entries: [RENAME] });
+	server.use(
+		http.get(
+			"*/frameworks/:framework/component-types/transformers",
+			unavailable,
 		),
 	);
 
@@ -160,4 +284,24 @@ test("a map that cannot be read fails", async () => {
 
 	// Assert
 	await waitFor(() => expect(result.current.status).toBe("failed"));
+});
+
+test("a failed read is tried again", async () => {
+	// Arrange
+	arrange({ baseVersion: "v2", entries: [RENAME] });
+	let failing = true;
+	server.use(
+		http.get(MAP_URL, () => (failing ? unavailable() : HttpResponse.json(MAP))),
+	);
+	const { result } = await render();
+	await waitFor(() => expect(result.current.status).toBe("failed"));
+	failing = false;
+
+	// Act
+	act(() => {
+		if (result.current.status === "failed") result.current.retry();
+	});
+
+	// Assert
+	await waitFor(() => expect(result.current.status).toBe("drafted"));
 });
