@@ -13,8 +13,7 @@ workflow at a time, which that cannot keep, so a write with no header answers 42
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable
 from enum import Enum
 from typing import Annotated
 
@@ -66,10 +65,12 @@ def create_workflow(
     project: _ProjectSegment, body: schemas.StoredWorkflowCreate, response: Response
 ) -> schemas.StoredWorkflow:
     workflows = _get_workflows(project)
-    with _named_workflow_refusals("name"):
-        stored = workflows.add(
+    stored = _run_and_locate_name_refusals(
+        lambda: workflows.add(
             build_workflow(body.workflow), title=body.title, description=body.description
-        )
+        ),
+        "name",
+    )
     return _build_answer(workflows, stored, response)
 
 
@@ -100,11 +101,14 @@ def save_workflow(
     # The build goes before the move, so a document the fluent API refuses answers 422 and
     # moves nothing.
     workflow = build_workflow(body.workflow)
-    with _named_workflow_refusals("name"):
+
+    def write() -> StoredWorkflow:
         _rename_if_the_name_changed(workflows, name, body.workflow, expected)
-        stored = workflows.save(
+        return workflows.save(
             workflow, title=body.title, description=body.description, expected_version_id=expected
         )
+
+    stored = _run_and_locate_name_refusals(write, "name")
     return _build_answer(workflows, stored, response)
 
 
@@ -196,14 +200,15 @@ def copy_workflow(
     return _build_answer(workflows, stored, response)
 
 
-@contextmanager
-def _named_workflow_refusals(location: str) -> Iterator[None]:
+def _run_and_locate_name_refusals(
+    write: Callable[[], StoredWorkflow], location: str
+) -> StoredWorkflow:
     """A name a stored workflow cannot take, such as the editor's own route name, is
     refused by ``ProjectWorkflows`` with the workflow package's own error. The problem
     mapping holds no entry for it, so the request would answer 500 for a name the client
     sent. ``location`` is the field that carried the name."""
     try:
-        yield
+        return write()
     except (MalformedNameError, ReservedNameError) as refusal:
         raise InvalidWorkflowError(location, str(refusal)) from refusal
 
@@ -213,28 +218,23 @@ def _copy_under_a_named_destination(
 ) -> StoredWorkflow:
     """The destination name is a field of the body, so a name the fluent API refuses
     answers 422 at that field."""
-    with _named_workflow_refusals("body.name"):
-        return workflows.copy(
+    return _run_and_locate_name_refusals(
+        lambda: workflows.copy(
             name,
             to_name=body.name,
             version_id=_build_version_id(body.version_id),
             title=body.title,
-        )
+        ),
+        "body.name",
+    )
 
 
 def _build_answer(
     workflows: ProjectWorkflows, stored: StoredWorkflow, response: Response
 ) -> schemas.StoredWorkflow:
-    """A write answers through the same path a read takes, so a client that saves and a
-    client that reads see one shape.
-
-    This is the exception to "never read the version back after the write" that
-    `backend/CLAUDE.md` names, and it holds for the same two reasons: no write result
-    carries the module's text, which the body needs, and nothing this read does can fail
-    for a version the write just stored. The code object is the one the write put there, or
-    for a restore one that predates it, and the form conversion answers
-    `unreadable_reason` rather than raising.
-    """
+    """The answer is read back, as `backend/CLAUDE.md` says this route may, so a project
+    rename that commits between the write and this read answers 404 for a version that was
+    written."""
     return _read(workflows, stored.key.name, stored.version.version_id, response)
 
 

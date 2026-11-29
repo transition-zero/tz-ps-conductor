@@ -369,10 +369,10 @@ section keeps only what none of them states.
 - **A stored workflow's write routes are the one exception to that read-back rule,** and
   they take it because the body holds the module's text and its JSON form, which no write
   result carries: `restore_version` answers the version facts alone, and a form that does
-  not read back is an answer (`unreadable_reason`), not a failure. Nothing the read does
-  can fail for a version the write just stored, because it reads the code object the write
-  put there and the form conversion refuses nothing. A new route does not join this
-  exception without the same two facts.
+  not read back is an answer (`unreadable_reason`), not a failure. The cost is real: a
+  project rename takes no `If-Match` and moves the project's workflows, so one that
+  commits between the write and the read answers 404 for a version that was written. A new
+  route does not join this exception without the same reason and the same cost.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
   and `offset` beside `items`.** `list_components` takes `ComponentPageLimit`
   instead. `RunLogLimit` is not `PageLimit`: its 10,000 is the
@@ -1030,8 +1030,8 @@ test skips it (owner, 2026-10-23).
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 
-**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
-of the domain, so it takes no row.
+**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `replay`. Each names an
+action of the domain, so it takes no row.
 
 **Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
 of a function that has the `@step` decorator, and of no other function. A step that leads

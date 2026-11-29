@@ -108,16 +108,10 @@ def build_workflow(form: WorkflowForm) -> Workflow:
     """Raises ``InvalidWorkflowError``, whose ``location`` is the path in the form, for a
     document the builder or a conversion refuses."""
     catalog = _StepCatalog.build()
-    # Guarded here rather than through _run_builder_call, which answers None: Workflow()
-    # validates the name, and a bare call would let MalformedNameError and
-    # ReservedNameError escape unmapped instead of as a located 422.
-    try:
-        workflow = Workflow(form.name)
-    except ValueError as refusal:
-        raise InvalidWorkflowError("name", str(refusal)) from refusal
+    workflow = _build_named_workflow(form.name)
     for index, variable in enumerate(form.variables):
         _add_variable(workflow, variable, catalog, f"variables.{index}")
-    _add_block(workflow, form.steps, catalog, "steps")
+    _replay_block(workflow, form.steps, catalog, "steps")
     return workflow
 
 
@@ -126,6 +120,15 @@ class _Ambiguous:
 
 
 _AMBIGUOUS: Final[type] = _Ambiguous
+
+
+def _build_named_workflow(name: str) -> Workflow:
+    """``Workflow`` validates the name, and that refusal belongs to the form's own field
+    rather than escaping as this package's malformed-name error."""
+    try:
+        return Workflow(name)
+    except ValueError as refusal:
+        raise InvalidWorkflowError("name", str(refusal)) from refusal
 
 
 def _add_variable(
@@ -184,17 +187,17 @@ def _add_network_variable(
     )
 
 
-def _add_block(
+def _replay_block(
     block: Workflow | Branch | LoopBody,
     nodes: Sequence[WorkflowNode],
     catalog: _StepCatalog,
     place: str,
 ) -> None:
     for index, node in enumerate(nodes):
-        _add_node(block, node, catalog, f"{place}.{index}")
+        _replay_node(block, node, catalog, f"{place}.{index}")
 
 
-def _add_node(
+def _replay_node(
     block: Workflow | Branch | LoopBody,
     node: WorkflowNode,
     catalog: _StepCatalog,
@@ -202,18 +205,18 @@ def _add_node(
 ) -> None:
     match node:
         case WorkflowStepNode():
-            _add_step_node(block, node, catalog, place)
+            _replay_step(block, node, catalog, place)
         case WorkflowConditionNode():
-            _add_condition_node(block, node, catalog, place)
+            _replay_condition(block, node, catalog, place)
         case WorkflowLoopUntilNode():
-            _add_loop_node(block, node, catalog, place)
+            _replay_loop(block, node, catalog, place)
         case WorkflowFinishedWhenNode():
-            _add_finished_when_node(block, node, catalog, place)
+            _replay_finished_when(block, node, catalog, place)
         case _:
             assert_never(node)
 
 
-def _add_step_node(
+def _replay_step(
     block: Workflow | Branch | LoopBody,
     node: WorkflowStepNode,
     catalog: _StepCatalog,
@@ -293,7 +296,7 @@ def _build_annotated_parameters(
         raise InvalidWorkflowError(place, str(refusal)) from refusal
 
 
-def _add_condition_node(
+def _replay_condition(
     block: Workflow | Branch | LoopBody,
     node: WorkflowConditionNode,
     catalog: _StepCatalog,
@@ -301,14 +304,14 @@ def _add_condition_node(
 ) -> None:
     condition = _build_value(node.condition, None, f"{place}.condition", catalog)
     then, otherwise = Branch(), Branch()
-    _add_block(then, node.then, catalog, f"{place}.then")
-    _add_block(otherwise, node.otherwise, catalog, f"{place}.otherwise")
+    _replay_block(then, node.then, catalog, f"{place}.then")
+    _replay_block(otherwise, node.otherwise, catalog, f"{place}.otherwise")
     _run_builder_call(
         lambda: block.add_condition(node.id, condition, then=then, otherwise=otherwise), place
     )
 
 
-def _add_loop_node(
+def _replay_loop(
     block: Workflow | Branch | LoopBody,
     node: WorkflowLoopUntilNode,
     catalog: _StepCatalog,
@@ -316,7 +319,7 @@ def _add_loop_node(
 ) -> None:
     max_passes = _build_value(node.max_passes, int, f"{place}.max_passes", catalog)
     body = LoopBody()
-    _add_block(body, node.body, catalog, f"{place}.body")
+    _replay_block(body, node.body, catalog, f"{place}.body")
     _run_builder_call(
         lambda: block.add_loop_until(
             node.id, body=body, max_passes=max_passes, on_limit=node.on_limit
@@ -325,7 +328,7 @@ def _add_loop_node(
     )
 
 
-def _add_finished_when_node(
+def _replay_finished_when(
     block: Workflow | Branch | LoopBody,
     node: WorkflowFinishedWhenNode,
     catalog: _StepCatalog,
@@ -684,7 +687,7 @@ def _build_plain_value(given: JsonValue, annotation: Any, place: str) -> Any:
     if len(answered) > 1:
         raise InvalidWorkflowError(
             place,
-            f"{given!r} could be read as more than one of {_build_type_names(members)}, so this "
+            f"{given!r} could be read as more than one of {_build_description(members)}, so this "
             "server will not choose; the fluent API takes such a value directly",
         )
     return answered[0] if answered else given
@@ -736,7 +739,7 @@ def _list_union_members(annotation: Any) -> list[Any]:
     return [annotation]
 
 
-def _build_type_names(members: Sequence[Any]) -> str:
+def _build_description(members: Sequence[Any]) -> str:
     return ", ".join(getattr(member, "__name__", str(member)) for member in members)
 
 
