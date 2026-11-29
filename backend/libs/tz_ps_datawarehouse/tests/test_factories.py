@@ -119,6 +119,15 @@ async def _count_other_connections(url: str) -> int:
         await engine.dispose()
 
 
+async def _count_once_closed(url: str) -> int:
+    # A server ends a backend a moment after its client closes the socket.
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5.0
+    while (count := await _count_other_connections(url)) and loop.time() < deadline:
+        await asyncio.sleep(0.05)
+    return count
+
+
 _OTHER_CONNECTIONS = (
     "SELECT count(*) FROM pg_stat_activity "
     "WHERE datname = current_database() AND pid <> pg_backend_pid()"
@@ -136,7 +145,7 @@ def test_stopping_a_postgresql_warehouse_closes_its_connections(postgresql_url: 
 
     # Assert
     assert held > 0
-    assert asyncio.run(_count_other_connections(postgresql_url)) == 0
+    assert asyncio.run(_count_once_closed(postgresql_url)) == 0
 
 
 def test_stopping_the_async_postgresql_form_closes_its_connections(postgresql_url: str) -> None:
@@ -151,7 +160,7 @@ def test_stopping_the_async_postgresql_form_closes_its_connections(postgresql_ur
 
     async def stop_then_count() -> int:
         await warehouse.stop()
-        return await _count_other_connections(postgresql_url)
+        return await _count_once_closed(postgresql_url)
 
     # Act
     counts = asyncio.run(_run_in_turn(create_then_count, stop_then_count))

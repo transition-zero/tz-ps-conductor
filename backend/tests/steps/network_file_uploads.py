@@ -6,7 +6,7 @@ import json
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,6 +35,7 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
+    get_evaluation_lock,
     get_import_executor,
     get_import_staging_space,
     get_import_store,
@@ -51,6 +52,8 @@ GARBAGE_FILE = "garbage.nc"
 UNNAMED_ROW_FILE = "unnamed-row.nc"
 NETWORK_NAME_BY_FILE = {"unnamed-network.nc": "", "named-network.nc": "elsewhere"}
 INVALID_VALUE_TYPE = "network-file-value-left-out"
+IMPORT_PROBLEM_REMEDY = "Correct the value in the file, then import it again."
+TIME_AXIS_REMEDY = "Write the file's time axis as one flat list of timesteps, then import it again."
 IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
 _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed", "cancelled")
@@ -165,6 +168,18 @@ def _build_names_the_same_once_stripped() -> pypsa.Network:
     return network
 
 
+def _build_numbers_for_buses() -> pypsa.Network:
+    network = pypsa.Network(name="numbers-for-buses")
+    network.set_snapshots(pd.date_range("2030-01-01", periods=3, freq="h"))  # type: ignore[arg-type]
+    network.add("Bus", ["b0", "b1"])
+    network.add("Link", "l0", bus0="b0", bus1="b1", p_nom=10.0)
+    links = network.components["links"].static
+    # A Link cannot be built without either bus, so both refusals fail the import.
+    links["bus0"] = [5]
+    links["bus1"] = [6]
+    return network
+
+
 def _build_multi_period() -> pypsa.Network:
     network = pypsa.Network(name="multi-period")
     network.add("Bus", "b0")
@@ -220,6 +235,7 @@ _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
     "text-in-a-series.nc": _build_text_in_a_series,
     "negative-capacity.nc": _build_negative_capacity,
     "multi-period.nc": _build_multi_period,
+    "numbers-for-buses.nc": _build_numbers_for_buses,
     "whitespace-in-a-name.nc": _build_whitespace_in_a_name,
     "names-the-same-once-stripped.nc": _build_names_the_same_once_stripped,
 }
@@ -504,7 +520,9 @@ def _() -> None:
 def _(held_imports: HeldImports) -> None:
     (import_id,) = held_imports.import_ids
     imports = NetworkImports(
-        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        projects=Project.build_factory(
+            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+        ),
         store=get_import_store(),
         staging=get_import_staging_space(),
         executor=held_imports,
@@ -692,13 +710,56 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert body["dropped_warnings"] == 0, body
 
 
+def build_location(located: Mapping[str, str | None]) -> str:
+    """The three fields as one dotted string, so a scenario can name a place in one word.
+    Written out here rather than taken from the server, so a wrong join fails a scenario."""
+    parts = (located["component_type"], located["name"], located["attribute"])
+    if parts[2] is not None:
+        return ".".join(part or "" for part in parts)
+    return ".".join(part for part in parts[:2] if part is not None)
+
+
 @then(
     parsers.parse('the import\'s only warning is located at "{location}" and names "{attribute}"')
 )
 def _(lifecycle_context: LifecycleContext, location: str, attribute: str) -> None:
     (warning,) = _body(lifecycle_context)["warnings"]
-    assert (warning["type"], warning["location"]) == (IMPORT_WARNING_TYPE, location), warning
+    assert (warning["type"], build_location(warning)) == (IMPORT_WARNING_TYPE, location), warning
     assert attribute in warning["message"], warning
+
+
+@then("the import's one problem names no place in the file")
+def _(lifecycle_context: LifecycleContext) -> None:
+    (problem,) = _body(lifecycle_context)["problems"]
+    assert (problem["component_type"], problem["name"], problem["attribute"]) == (
+        None,
+        None,
+        None,
+    ), problem
+
+
+@then(parsers.parse('the import\'s problems are located at "{locations}"'))
+def _(lifecycle_context: LifecycleContext, locations: str) -> None:
+    problems = _body(lifecycle_context)["problems"]
+    assert [build_location(problem) for problem in problems] == locations.split(", "), problems
+
+
+@then(parsers.parse('every problem says "{diagnosis}" and then how to write the time axis'))
+def _(lifecycle_context: LifecycleContext, diagnosis: str) -> None:
+    problems = _body(lifecycle_context)["problems"]
+    assert problems, problems
+    for problem in problems:
+        assert diagnosis in problem["message"], problem
+        assert problem["message"].endswith(TIME_AXIS_REMEDY), problem
+
+
+@then(parsers.parse('every problem says "{diagnosis}" and then what to do next'))
+def _(lifecycle_context: LifecycleContext, diagnosis: str) -> None:
+    problems = _body(lifecycle_context)["problems"]
+    assert problems, problems
+    for problem in problems:
+        assert diagnosis in problem["message"], problem
+        assert problem["message"].endswith(IMPORT_PROBLEM_REMEDY), problem
 
 
 @then(
@@ -709,7 +770,7 @@ def _(lifecycle_context: LifecycleContext, location: str, attribute: str) -> Non
 )
 def _(lifecycle_context: LifecycleContext, location: str, value: str, reason: str) -> None:
     (warning,) = _body(lifecycle_context)["warnings"]
-    assert (warning["type"], warning["location"]) == (INVALID_VALUE_TYPE, location), warning
+    assert (warning["type"], build_location(warning)) == (INVALID_VALUE_TYPE, location), warning
     assert value in warning["message"] and reason in warning["message"], warning
 
 
