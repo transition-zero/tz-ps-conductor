@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import sys
 from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
@@ -20,7 +21,20 @@ from tz_ps_http import workflow_forms, workflow_replay
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepNode, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
-from tz_ps_workflow import All, Branch, LoopBody, LoopInput, Not, Output, Var, Workflow
+from tz_ps_testing.workflow_runs import WIND_MW
+from tz_ps_workflow import (
+    All,
+    Branch,
+    Equal,
+    LoopBody,
+    LoopInput,
+    Not,
+    Output,
+    PassNumber,
+    Previous,
+    Var,
+    Workflow,
+)
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import LoopStep, StepCall
 from tz_ps_workflow.steps import (
@@ -29,11 +43,13 @@ from tz_ps_workflow.steps import (
     OnInfeasible,
     Scale,
     Set,
+    calculate,
     check_predicate,
     load,
     save,
     solve,
     update_component,
+    update_constraint,
 )
 
 pytestmark = pytest.mark.usefixtures("registered_frameworks")
@@ -99,6 +115,58 @@ def _build_every_marker() -> Workflow:
     )
 
 
+def _build_loop_arithmetic() -> Workflow:
+    """A loop test that reads the pass number, the pass before and their arithmetic, so the
+    form writes `$pass_number`, `$previous`, `$subtract`, `$divide` and `$abs`."""
+    wind = Output("wind-mw")
+    return (
+        Workflow("cut-gas")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("tolerance", float, default=0.01)
+        .add_step("load", load, Var("base"))
+        .add_loop_until(
+            "cut-loop",
+            max_passes=4,
+            body=(
+                LoopBody()
+                .add_step("solve", solve)
+                .add_step("wind-mw", calculate, Output("solve").network, expression=WIND_MW)
+                .set_finished_when(
+                    All(
+                        abs(wind - Previous(wind)) / Previous(wind) < Var("tolerance"),
+                        PassNumber() > 1,
+                    ),
+                    value=Output("solve").network,
+                )
+                .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(0.5))
+            ),
+        )
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _build_enum_variable() -> Workflow:
+    """A variable of an Enum a step module defines, compared with one of its members: the
+    form writes the member as its value, and the comparison carries no annotation."""
+    return (
+        Workflow("hold-gas")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("policy", OnInfeasible, default=OnInfeasible.CONTINUE)
+        .add_step("load", load, Var("base"))
+        .add_condition(
+            "is-continue",
+            Equal(Var("policy"), OnInfeasible.CONTINUE),
+            then=Branch().add_step(
+                "set", update_component, component_type="Generator", name="gas", p_max_pu=Set(1.0)
+            ),
+            otherwise=Branch().add_step(
+                "scale", update_component, component_type="Generator", name="gas", p_nom=Scale(0.5)
+            ),
+        )
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
 def _get_step_node(form: WorkflowForm, index: int) -> WorkflowStepNode:
     node = form.steps[index]
     assert isinstance(node, WorkflowStepNode)
@@ -123,7 +191,14 @@ def _replay(workflow: Workflow) -> WorkflowForm:
 
 
 @pytest.mark.parametrize(
-    "build", [_build_raise_gas, _build_every_marker], ids=["raise-gas", "every-marker"]
+    "build",
+    [
+        _build_raise_gas,
+        _build_every_marker,
+        _build_loop_arithmetic,
+        _build_enum_variable,
+    ],
+    ids=["raise-gas", "every-marker", "loop-arithmetic", "enum-variable"],
 )
 def test_a_form_replays_into_a_workflow_whose_form_is_equal(build: object) -> None:
     workflow = build()  # type: ignore[operator]
@@ -143,13 +218,8 @@ def _list_markers(value: object) -> set[str]:
 
 @pytest.mark.inspects_code
 def test_the_replay_knows_every_marker_the_form_can_write() -> None:
-    """The handover to a later milestone. Milestone 1c adds `$difference`,
-    `$relative_difference` and `$pass_number` to the form; this fails, naming each, until
-    the replay knows them.
-
-    The markers are read from `workflow_forms`'s own source rather than from a sample
-    workflow, so a marker no sample reaches is caught too.
-    """
+    """The markers are read from `workflow_forms`'s own source rather than from a sample
+    workflow, so a marker no sample reaches is caught too."""
     written = _list_written_markers()
 
     assert written - workflow_replay.KNOWN_MARKERS == set()
@@ -168,18 +238,44 @@ def _list_written_markers() -> set[str]:
     }
 
 
+@pytest.mark.inspects_code
 def test_the_replay_knows_every_node_kind_the_form_can_write() -> None:
-    kinds = {
-        get_args(node.model_fields["kind"].annotation)[0]
-        for node in (
-            workflow_forms.WorkflowStepNode,
-            workflow_forms.WorkflowConditionNode,
-            workflow_forms.WorkflowLoopUntilNode,
-            workflow_forms.WorkflowFinishedWhenNode,
-        )
+    """The kinds are read from the form's own discriminated union, so a node kind added
+    there fails this test by name until the replay dispatches on it."""
+    written = {
+        get_args(node.model_fields["kind"].annotation)[0] for node in get_args(_read_node_union())
     }
 
-    assert kinds == {"step", "condition", "loop_until", "finished_when"}
+    assert written - _list_replayed_kinds() == set()
+    assert written, "no node kind was found in the union, so this test proves nothing"
+
+
+def _read_node_union() -> Any:
+    """``WorkflowNode`` is the union, under the ``Annotated`` wrapper that carries its
+    discriminator."""
+    return get_args(workflow_forms.WorkflowNode)[0]
+
+
+def _list_replayed_kinds() -> set[str]:
+    """The kind of each node class ``_replay_node`` names in its match statement."""
+    source = Path(inspect.getfile(workflow_replay)).read_text(encoding="utf-8")
+    replay = next(
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.FunctionDef) and node.name == "_replay_node"
+    )
+    named = {
+        pattern.cls.id
+        for statement in ast.walk(replay)
+        if isinstance(statement, ast.MatchClass)
+        for pattern in [statement]
+        if isinstance(pattern.cls, ast.Name)
+    }
+    return {
+        get_args(getattr(workflow_forms, name).model_fields["kind"].annotation)[0]
+        for name in named
+        if hasattr(workflow_forms, name)
+    }
 
 
 def test_a_json_object_becomes_the_model_its_parameter_is_annotated_with() -> None:
@@ -402,6 +498,136 @@ def test_an_enum_name_two_step_modules_define_is_refused_rather_than_guessed() -
     workflow_replay._record_step_enum(found, Second)
     assert found["Mode"] is workflow_replay._AMBIGUOUS
 
-    catalog = workflow_replay._StepCatalog({}, found)
+    catalog = workflow_replay._StepCatalog({}, found, {})
     with pytest.raises(InvalidWorkflowError, match="more than one step module"):
         catalog.get_variable_type("Mode", "variables.0.type")
+
+
+def _find_condition(workflow: Workflow, step_id: str) -> Any:
+    return next(step for step in workflow._graph.steps if step.step_id == step_id)
+
+
+def test_a_comparison_operator_this_server_does_not_know_is_refused() -> None:
+    """The generator writes the operator into the module's text, so a string the document
+    chose would put code into a stored workflow. #817 says the HTTP API runs no code the
+    caller sends."""
+    form = build_workflow_form(_build_every_marker()._graph)
+    condition = form.steps[1]
+    assert isinstance(condition, workflow_forms.WorkflowConditionNode)
+    condition.condition = {
+        "$compare": {
+            "left": {"$var": "cut"},
+            "operator": "< 1 or print('INJECTED') or 0 <",
+            "right": 1.0,
+        }
+    }
+
+    with pytest.raises(InvalidWorkflowError, match="comparison operator") as refusal:
+        build_workflow(form)
+
+    assert refusal.value.location == "steps.1.condition"
+
+
+def test_a_whole_number_in_a_change_becomes_the_float_its_operand_takes() -> None:
+    """A JavaScript client writes 2.0 as 2. `Scale(2)` generates `Scale(2)`, so an unchanged
+    workflow would store a new hash."""
+    form = build_workflow_form(_build_every_marker()._graph)
+    condition = form.steps[1]
+    assert isinstance(condition, workflow_forms.WorkflowConditionNode)
+    node = condition.otherwise[0]
+    assert isinstance(node, WorkflowStepNode)
+    node.keywords = {**dict(node.keywords), "p_nom": {"$scale": 2}}  # type: ignore[arg-type]
+
+    replayed = build_workflow(form)
+
+    scaled = dict(_find_call(_find_condition(replayed, "is-gas").otherwise, "scale").keywords)
+    assert scaled["p_nom"] == Scale(2.0)
+    assert isinstance(scaled["p_nom"].value, float)
+
+
+def test_an_under_filled_joined_condition_is_refused_at_its_place() -> None:
+    """`All(...)` joins two conditions or more, and its own refusal belongs to the place in
+    the form, as a builder call's does."""
+    form = build_workflow_form(_build_every_marker()._graph)
+    condition = form.steps[1]
+    assert isinstance(condition, workflow_forms.WorkflowConditionNode)
+    condition.condition = {"$all": [{"$var": "is_short"}]}
+
+    with pytest.raises(InvalidWorkflowError) as refusal:
+        build_workflow(form)
+
+    assert refusal.value.location == "steps.1.condition"
+
+
+def test_a_key_beside_the_output_marker_is_refused_rather_than_dropped() -> None:
+    form = build_workflow_form(_build_raise_gas()._graph)
+    _get_step_node(form, 0).input = {"$output": "load", "attributes": ["a"], "extra": 1}
+
+    with pytest.raises(InvalidWorkflowError, match="neither"):
+        build_workflow(form)
+
+
+def test_a_key_beside_the_three_of_a_comparison_is_refused() -> None:
+    form = build_workflow_form(_build_every_marker()._graph)
+    condition = form.steps[1]
+    assert isinstance(condition, workflow_forms.WorkflowConditionNode)
+    condition.condition = {
+        "$compare": {"left": {"$var": "cut"}, "operator": "<", "right": 1.0, "junk": 1}
+    }
+
+    with pytest.raises(InvalidWorkflowError, match="nothing else"):
+        build_workflow(form)
+
+
+def test_a_dict_of_enum_values_reads_back_as_its_members() -> None:
+    """The form writes each member as its value, and a dict holding them needs the same
+    conversion a list of them does."""
+    converted = workflow_replay._build_conversion({"policy": "continue"}, dict[str, OnInfeasible])
+
+    assert converted.is_converted
+    assert converted.value == {"policy": OnInfeasible.CONTINUE}
+    assert not workflow_replay._holds_the_value(dict[str, OnInfeasible], {"policy": "continue"})
+
+
+def test_an_enum_member_compared_with_a_variable_reads_back_as_the_member() -> None:
+    """A comparison carries no annotation, and a plain Enum compares equal to neither its
+    own value nor another member, so the replayed condition would not hold."""
+    form = build_workflow_form(_build_enum_variable()._graph)
+
+    replayed = build_workflow(form)
+
+    condition = _find_condition(replayed, "is-continue").condition
+    assert condition.right is OnInfeasible.CONTINUE
+
+
+def test_a_document_nested_deeper_than_python_allows_is_refused() -> None:
+    """`json.loads` and the form model take it, and the builder's copy of the condition then
+    raises RecursionError, which would be a 500."""
+    form = build_workflow_form(_build_every_marker()._graph)
+    condition = form.steps[1]
+    assert isinstance(condition, workflow_forms.WorkflowConditionNode)
+    nested: JsonValue = {"$var": "is_short"}
+    for _ in range(sys.getrecursionlimit()):
+        nested = {"$not": nested}
+    condition.condition = nested
+
+    with pytest.raises((InvalidWorkflowError, RecursionError)):
+        build_workflow(form)
+
+
+def test_a_refusal_inside_a_branch_is_located_at_the_node_the_builder_refused() -> None:
+    """Decision 7 locates a refusal at the node whose builder call raised it, and the
+    builder checks a branch when the condition attaches it: the variables a branch step
+    reads belong to the workflow, which a loose ``Branch`` does not hold. So a refusal
+    inside a branch names the condition, not the step inside it."""
+    form = build_workflow_form(_build_every_marker()._graph)
+    condition = form.steps[1]
+    assert isinstance(condition, workflow_forms.WorkflowConditionNode)
+    node = condition.then[0]
+    assert isinstance(node, WorkflowStepNode)
+    node.keywords = {**dict(node.keywords), "name": {"$var": "absent"}}  # type: ignore[arg-type]
+
+    with pytest.raises(InvalidWorkflowError) as refusal:
+        build_workflow(form)
+
+    assert refusal.value.location == "steps.1"

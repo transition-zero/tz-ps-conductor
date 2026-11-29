@@ -439,8 +439,12 @@ refused and which are silently wrong.
   becomes a tuple where the annotation is a tuple, and a whole number becomes a `float`
   where the annotation is `float`. `@step` refuses a parameter with no annotation (#956,
   decision 21), so each parameter has one. A plain dict with a key that starts with `$` is
-  refused. An annotation that allows two conversions, such as `int | float` for the value
-  `20`, is refused with a message that names the parameter.
+  refused. A member of a union that holds the value as it stands wins, so `int | float`
+  keeps `20` as an integer, and an annotation under which two members would each *convert*
+  the value is refused with a message that names the parameter. A client in JavaScript
+  still writes `20.0` as `20`, so a save of an unchanged workflow whose parameter takes
+  either type changes its code; a parameter annotated `float` alone does not, because the
+  value is converted (owner, 2026-11-29).
 - **Option B: convert by the annotation, and take the first member of a union that accepts
   the value.** No save is refused, but the type then depends on the order of the union, and
   a read and a save of an unchanged workflow can change `20.0` to `20`.
@@ -549,7 +553,11 @@ The builder raises one typed error for each rule, about 25 of them.
 - **Option A: one 422 `invalid-workflow`, with one `LocatedError` for each refusal.** The
   `location` is the path in the JSON form, such as
   `body.workflow.steps.2.body.0.keywords.on_infeasible`. The translation stops at the first
-  refusal of the builder, because each builder call checks the whole graph.
+  refusal of the builder, because each builder call checks the whole graph. The location is
+  the node whose builder call raised, and a conversion of one argument names that argument.
+  A branch is checked when its condition attaches it, because the variables a branch step
+  reads belong to the workflow, so a refusal inside a branch names the condition and not
+  the step inside it (owner, 2026-11-29).
 - **Option B: one slug for each builder error.** About 25 new slugs, each a contract
   change, for one fact: the document is not a valid workflow.
 
