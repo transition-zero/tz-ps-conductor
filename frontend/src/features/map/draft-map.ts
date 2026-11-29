@@ -214,3 +214,32 @@ export function overlayMap(
 		removed: removed as DraftMap["removed"],
 	};
 }
+
+/**
+ * Between a drawn name and decision 5's selection key: a create's own name, the saved
+ * name otherwise. A key both a renamed saved component and a create hold selects the
+ * saved one, as the inspector does.
+ */
+export interface MapKeys {
+	keyOf: (section: MapSection, drawn: string) => string;
+	drawnOf: (section: MapSection, key: string) => string;
+}
+
+const same = (_: MapSection, name: string) => name;
+
+export const SAVED_KEYS: MapKeys = { keyOf: same, drawnOf: same };
+
+export function mapKeys(changes: DraftMap["changes"]): MapKeys {
+	const drawn = new Map<MapSection, Map<string, string>>();
+	for (const section of MAP_SECTIONS)
+		for (const [name, change] of changes[section])
+			if (change.key !== name) {
+				const each = drawn.get(section) ?? new Map<string, string>();
+				each.set(change.key, name);
+				drawn.set(section, each);
+			}
+	return {
+		keyOf: (section, name) => changes[section].get(name)?.key ?? name,
+		drawnOf: (section, key) => drawn.get(section)?.get(key) ?? key,
+	};
+}

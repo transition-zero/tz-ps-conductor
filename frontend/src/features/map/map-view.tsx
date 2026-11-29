@@ -9,6 +9,7 @@ import {
 	type MapKind,
 	type MapType,
 } from "@/features/map/constants";
+import type { MapKeys } from "@/features/map/draft-map";
 import { MapCanvas } from "@/features/map/map-canvas";
 import { MapControls, MapControlsZoom } from "@/features/map/map-controls";
 import { MapFilterChip } from "@/features/map/map-filter-chip";
@@ -36,8 +37,11 @@ import { ContextMenu, ContextMenuTrigger } from "@/ui/context-menu";
 
 const BASEMAP_ORIGIN = new URL(BASEMAP_STYLE.light).origin;
 
+const NO_MEMBERS: ReadonlySet<string> = new Set();
+
 export function MapView({
 	network,
+	keys,
 	project,
 	name,
 	version,
@@ -47,6 +51,7 @@ export function MapView({
 	onRefreshRetry,
 }: {
 	network: Network;
+	keys: MapKeys;
 	project: string;
 	name: string;
 	version: string;
@@ -80,10 +85,23 @@ export function MapView({
 	const [zoom, setZoom] = useState(0);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
+	const drawnSelection = useMemo(
+		() =>
+			selection && {
+				...selection,
+				name: keys.drawnOf(selection.type, selection.name),
+			},
+		[selection, keys],
+	);
+	const keyOf = (drawn: Selection): Selection => ({
+		...drawn,
+		name: keys.keyOf(drawn.type, drawn.name),
+	});
 	const split = useMapLayout((state) => state.split);
 	const type = useMapTable((state) => state.type);
-	const { bus, filtered, filterFade, setFilter } = useBusFilter(
+	const { bus, members, filterFade, setFilter } = useBusFilter(
 		network,
+		keys,
 		selected,
 		selection,
 	);
@@ -91,7 +109,7 @@ export function MapView({
 		network,
 		zoom,
 		hidden: kindsOff,
-		selection,
+		selection: drawnSelection,
 		filterFade,
 		tabType: split ? type : null,
 	});
@@ -115,7 +133,7 @@ export function MapView({
 	const pick = (next: Selection) =>
 		useInspector.getState().guard(() => {
 			const encoded = `${next.type}/${next.name}`;
-			if (bus !== null && !filtered?.get(next.type)?.has(next.name))
+			if (bus !== null && !members.get(next.type)?.has(next.name))
 				setFilter(null);
 			revealSelection(encoded, tableAt({ project, name, version: pinned }));
 			if (encoded !== selected) onSelect(encoded);
@@ -129,7 +147,8 @@ export function MapView({
 		onEmpty: () => {
 			if (selected !== undefined) onSelect(undefined);
 		},
-		onChoose: (next) => {
+		onChoose: (hit) => {
+			const next = keyOf(hit);
 			if (split) pick(next);
 			else if (`${next.type}/${next.name}` === selected && inspected())
 				onSelect(undefined);
@@ -150,17 +169,18 @@ export function MapView({
 		useMapLayout.setState({ split: true });
 	};
 	// A fly the prompt holds runs on the map drawn when it is confirmed.
-	const latest = useRef(network);
+	const latest = useRef({ network, keys });
 	useEffect(() => {
-		latest.current = network;
-	}, [network]);
+		latest.current = { network, keys };
+	}, [network, keys]);
 	const fly = (next: Selection) =>
 		useInspector.getState().guard(() => {
 			useInspector.getState().close();
 			onSelect(`${next.type}/${next.name}`);
-			const drawnNow = latest.current;
+			const { network: drawnNow, keys: keysNow } = latest.current;
+			const drawnName = keysNow.drawnOf(next.type, next.name);
 			const buses = new Set(
-				drawnNow.ports[next.type].find(({ name }) => name === next.name)?.buses,
+				drawnNow.ports[next.type].find(({ name }) => name === drawnName)?.buses,
 			);
 			const points = drawnNow.spots
 				.filter((spot) => spot.names.some((bus) => buses.has(bus)))
@@ -183,8 +203,8 @@ export function MapView({
 		});
 	const mapTable = (open: boolean) => (
 		<MapTable
-			count={(each) => filtered?.get(each)?.size ?? network.counts[each]}
-			rowsAt={filtered?.get(type) ?? null}
+			count={(each) => members.get(each)?.size ?? 0}
+			members={members.get(type) ?? NO_MEMBERS}
 			filter={bus}
 			chip={chip}
 			project={project}
@@ -286,16 +306,18 @@ export function MapView({
 					project={project}
 					name={name}
 					pinned={pinned}
-					onInspect={inspect}
-					onShowInTable={(bus) =>
+					onInspect={(hit) => inspect(keyOf(hit))}
+					onShowInTable={(hit) =>
 						useInspector.getState().guard(() => {
-							pick({ type: "buses", name: bus });
-							setFilter(bus);
+							const next = keyOf({ type: "buses", name: hit });
+							pick(next);
+							setFilter(next.name);
 							useMapLayout.setState({ split: true });
 						})
 					}
-					onSelect={(next) =>
+					onSelect={(hit) =>
 						useInspector.getState().guard(() => {
+							const next = keyOf(hit);
 							useInspector.getState().close();
 							if (split) pick(next);
 							else onSelect(`${next.type}/${next.name}`);

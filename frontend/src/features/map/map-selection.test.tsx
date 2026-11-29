@@ -23,6 +23,7 @@ import {
 	draftKey,
 	draftsSettled,
 	loadDraft,
+	writeDraft,
 } from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { HOVER_OPACITY } from "@/features/map/constants";
@@ -2917,7 +2918,7 @@ describe("the draft", () => {
 	const fieldOf = (control: HTMLElement) =>
 		control.closest<HTMLElement>('[data-slot="field"]') as HTMLElement;
 
-	test("the panel shows a drafted value, marked as changed, and says the map shows the saved version", async () => {
+	test("the panel shows a drafted value, marked as changed, and says nothing of the map", async () => {
 		// Arrange
 		seed([
 			{
@@ -2944,11 +2945,11 @@ describe("the draft", () => {
 		const extendable = panel.getByRole("switch", { name: /Extendable/ });
 		expect(fieldOf(extendable).querySelector("[data-drafted]")).toBeNull();
 		expect(
-			panel.getByText("The map shows the saved version until you save."),
-		).toBeVisible();
+			panel.queryByText("The map shows the saved version until you save."),
+		).toBeNull();
 	});
 
-	test("a rename elsewhere in the draft shows in the fields that name it, marked, with the note", async () => {
+	test("a rename elsewhere in the draft shows in the fields that name it, marked", async () => {
 		// Arrange
 		serveNetwork({
 			fields: {
@@ -2993,12 +2994,19 @@ describe("the draft", () => {
 		const bus = await panel.findByRole("textbox", { name: /Bus 0/ });
 		await waitFor(() => expect(bus).toHaveValue("North2"));
 		expect(fieldOf(bus).querySelector("[data-drafted]")).not.toBeNull();
-		expect(
-			panel.getByText("The map shows the saved version until you save."),
-		).toBeVisible();
 	});
 
-	function serveBus0Renamed() {
+	const RENAME_NORTH = {
+		op: "update",
+		type: "buses",
+		name: "North",
+		patch: { name: "North2" },
+		before: { name: "North" },
+	} as const;
+
+	// The map waits for the framework's types to draw a draft that renames, so a test
+	// of the panel's own wait drafts the rename once the map is drawn.
+	function serveBus0Renamed(seeded = true) {
 		serveNetwork({
 			fields: {
 				...FIELDS,
@@ -3023,20 +3031,12 @@ describe("the draft", () => {
 				lines: [{ component_type: "Line", name: "n-c", bus0: "North" }],
 			},
 		});
-		seed([
-			{
-				op: "update",
-				type: "buses",
-				name: "North",
-				patch: { name: "North2" },
-				before: { name: "North" },
-			},
-		]);
+		if (seeded) seed([RENAME_NORTH]);
 	}
 
 	test("a rename elsewhere in the draft shows in the fields that name it from their first draw, the fields waiting for the framework's types", async () => {
 		// Arrange
-		serveBus0Renamed();
+		serveBus0Renamed(false);
 		let release = () => {};
 		const held = new Promise<void>((resolve) => {
 			release = resolve;
@@ -3054,6 +3054,9 @@ describe("the draft", () => {
 		click("branch-lines", named("branches", "n-c"));
 		const panel = within(await inspector("n-c"));
 		await waitFor(() => expect(asked).toBe(true));
+		act(() => {
+			writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
+		});
 		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 
 		// Assert
@@ -3070,7 +3073,7 @@ describe("the draft", () => {
 
 	test("a failed read of the framework's types offers Try again, after which a field that names a renamed component shows the rename", async () => {
 		// Arrange
-		serveBus0Renamed();
+		serveBus0Renamed(false);
 		let failing = true;
 		server.use(
 			getListFrameworkComponentTypesMockHandler(() => {
@@ -3086,6 +3089,9 @@ describe("the draft", () => {
 		click("branch-lines", named("branches", "n-c"));
 		const panel = within(await inspector("n-c"));
 		const retry = await panel.findByRole("button", { name: "Try again" });
+		act(() => {
+			writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
+		});
 		failing = false;
 
 		// Act
@@ -3111,7 +3117,7 @@ describe("the draft", () => {
 		await openMap();
 
 		// Act
-		click("branch-lines", named("branches", "n-c"));
+		click("branch-lines", named("branches", "n-c new"));
 
 		// Assert
 		const panel = within(await inspector("n-c new"));
@@ -3137,11 +3143,11 @@ describe("the draft", () => {
 		// Assert
 		const panel = within(await inspector("n-c new"));
 		expect(panel.getByText("Saved as n-c")).toBeVisible();
-		expect(named("branches", "n-c")?.properties.selected).toBe(true);
+		expect(named("branches", "n-c new")?.properties.selected).toBe(true);
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
 
-	test("a component deleted in the draft says so and offers no Edit", async () => {
+	test("a component deleted in the draft says so from its address and offers no Edit", async () => {
 		// Arrange
 		seed([
 			{
@@ -3152,10 +3158,10 @@ describe("the draft", () => {
 				referrers: [],
 			},
 		]);
-		await openMap();
+		await openMap(`${NETWORK}/map?selected=lines/n-c`);
 
 		// Act
-		click("branch-lines", named("branches", "n-c"));
+		act(() => fireMapEvent("onLoad", {}));
 
 		// Assert
 		const panel = within(await inspector("n-c"));
@@ -3398,7 +3404,9 @@ describe("editing", () => {
 		).toBeVisible();
 		expect(panel.getByText("Saved as n-c")).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
-		expect(named("branches", "n-c")?.properties.selected).toBe(true);
+		await waitFor(() =>
+			expect(named("branches", "n-c new")?.properties.selected).toBe(true),
+		);
 	});
 
 	test("a rename and a field change applied together are one Undo step", async () => {

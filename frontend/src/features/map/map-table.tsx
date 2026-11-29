@@ -74,6 +74,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 type MapTableRow = {
 	type: MapType;
+	members: ReadonlySet<string>;
 	inspected: string | null;
 	container: RefObject<HTMLElement | null>;
 	onFly: (selection: Selection) => void;
@@ -96,14 +97,13 @@ const ROW_CLASSES = { "group/row": () => true };
 
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
-// A saved row is selected and flown to by its saved name; a row added in the draft,
-// struck or not, is not on the canvas, so it does not fly.
+// A row is selected and flown to by its key; one the canvas does not draw does not fly.
 function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
 	if (data === undefined || actions === null) return null;
 	const added = data.saved === undefined;
-	const name = added ? data.body.name : data.key;
+	const name = data.key;
 	const label = (
 		<span
 			className={cn("truncate", data.status === "deleted" && "line-through")}
@@ -113,7 +113,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	);
 	return (
 		<div className="relative flex h-full items-center">
-			{added ? (
+			{!actions.members.has(name) ? (
 				<span className="flex h-full min-w-0 flex-1 items-center px-2.5">
 					{label}
 				</span>
@@ -205,7 +205,7 @@ export function MapTable({
 	open,
 	type,
 	picked,
-	rowsAt,
+	members,
 	filter,
 	chip,
 	container,
@@ -223,7 +223,7 @@ export function MapTable({
 	open: boolean;
 	type: MapType;
 	picked: string | null;
-	rowsAt: ReadonlySet<string> | null;
+	members: ReadonlySet<string>;
 	filter: string | null;
 	chip: ReactNode;
 	container: RefObject<HTMLElement | null>;
@@ -376,17 +376,13 @@ export function MapTable({
 		() => ({ one: typeNounOne(type) ?? typeNoun(type), other: typeNoun(type) }),
 		[type, t],
 	);
-	const actions = { type, inspected, container, onFly, onInspect };
-	// The bus filter is on the saved network, so it keeps the saved rows at its bus
-	// and leaves out the rows the draft adds, struck or not.
+	const actions = { type, members, inspected, container, onFly, onInspect };
 	const listed = useMemo(
 		() =>
-			rowsAt === null
+			filter === null
 				? overlaid
-				: overlaid.filter(
-						(each) => each.saved !== undefined && rowsAt.has(each.key),
-					),
-		[overlaid, rowsAt],
+				: overlaid.filter((each) => members.has(each.key)),
+		[overlaid, filter, members],
 	);
 	if (
 		isApiNotFound(rows.error) &&
@@ -544,7 +540,7 @@ export function MapTable({
 									rowClasses={ROW_CLASSES}
 									noRows={
 										<p className="text-sm text-muted-foreground">
-											{(rowsAt !== null && noneAt[type]) || none[type]}
+											{(filter !== null && noneAt[type]) || none[type]}
 										</p>
 									}
 								/>

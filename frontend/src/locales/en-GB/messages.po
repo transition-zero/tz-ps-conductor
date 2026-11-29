@@ -7783,10 +7783,6 @@ msgstr "The loaded series"
 msgid "The map didn't refresh"
 msgstr "The map didn't refresh"
 
-#: src/features/inspector/component-inspector.tsx
-msgid "The map shows the saved version until you save."
-msgstr "The map shows the saved version until you save."
-
 #: src/features/runs/use-failure-words.ts
 msgid "The network cannot be solved as it stands."
 msgstr "The network cannot be solved as it stands."
