@@ -2,7 +2,6 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
 import { useInspector } from "@/features/inspector/use-inspector";
@@ -10,6 +9,7 @@ import { networkMapQueryOptions } from "@/features/map/map-reads";
 import { MapView } from "@/features/map/map-view";
 import { drawNetwork, type Network } from "@/features/map/network";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 
@@ -29,13 +29,7 @@ export function MapPage({
 	const { t, i18n } = useLingui();
 	// Asked at the version the tab draws, because an earlier version can name another
 	// framework, and the framework decides which empty state to draw.
-	const network = useQuery(
-		getGetNetworkQueryOptions(
-			project,
-			name,
-			version === undefined ? undefined : { version },
-		),
-	);
+	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	// A framework declaring no buses has nothing for a map to draw, which the read itself
 	// can only report as an unknown component type.
 	const types = useQuery({
