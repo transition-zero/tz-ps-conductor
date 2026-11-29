@@ -82,7 +82,10 @@ export const Route = createFileRoute(
 				versions.items.some((item) => item.version_id === network.version_id);
 			// A run that landed between the two reads leaves Current out of the list.
 			if (!holdsCurrent()) versions = await list();
-			if (!holdsCurrent()) return { checked: false };
+			// The draft can be picked only beside a listed Current, so its token is dropped
+			// without one.
+			if (!holdsCurrent() && search.to !== DRAFT_PICK)
+				return { checked: false };
 			if (search.to === DRAFT_PICK) await loadDraft(project, name);
 			pair = resolvePair(
 				search,

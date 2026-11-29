@@ -95,7 +95,8 @@ export function changesPair(
 }
 
 // The version a draft can be compared with: its base, while the whole draft rests on
-// Current, holds a change and `items` lists Current. Null when the draft cannot be picked.
+// Current, holds a change and `items` lists Current under an id other than the token.
+// Null when the draft cannot be picked.
 export function draftPickBase(
 	record: DraftRecord | undefined,
 	current: string | null | undefined,
@@ -103,6 +104,7 @@ export function draftPickBase(
 ): string | null {
 	return record !== undefined &&
 		current != null &&
+		current !== DRAFT_PICK &&
 		changeCount(record) > 0 &&
 		restsOn(record, current) &&
 		items.some((item) => item.version_id === current)
@@ -147,8 +149,6 @@ export function pairSearch({ from, to }: Pair) {
 	return { from: from ?? "", to: to ?? "" };
 }
 
-// The draft fills the whole pair with its base, and a saved pick while it is Compare
-// takes its place.
 export function pickVersion(
 	pair: Pair,
 	oldest: string | null,
@@ -305,12 +305,18 @@ export function railToDraft(
 }
 
 // The accent line joins A and B only along one lane: both on it, and every row
-// between them on it too.
+// between them on it too. The draft's own line carries its accent.
 export function accentSpan(
 	rows: readonly HistoryRow[],
 	pair: Pair,
 ): [number, number] | null {
-	if (pair.from === null || pair.to === null || pair.from === pair.to) {
+	if (
+		pair.from === null ||
+		pair.to === null ||
+		pair.from === pair.to ||
+		pair.to === DRAFT_PICK ||
+		pair.from === DRAFT_PICK
+	) {
 		return null;
 	}
 	const ends = [pair.from, pair.to].map((id) =>

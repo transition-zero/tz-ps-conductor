@@ -5872,8 +5872,8 @@ msgid "Open {name} {number}"
 msgstr "Open {name} {number}"
 
 #: src/features/history/compare-versions.tsx
-msgid "Open {name} {word}"
-msgstr "Open {name} {word}"
+msgid "Open {name} Draft"
+msgstr "Open {name} Draft"
 
 #: src/features/networks/networks-table.tsx
 msgid "Open buses"

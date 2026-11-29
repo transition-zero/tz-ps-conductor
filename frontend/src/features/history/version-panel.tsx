@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { linkOptions, useParams } from "@tanstack/react-router";
+import { linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { useId } from "react";
 import type { DraftRecord } from "@/features/drafts/record";
@@ -41,6 +41,8 @@ export interface PanelDraft {
 }
 
 export function VersionPanel({
+	project,
+	name,
 	items,
 	error,
 	onRetry,
@@ -49,6 +51,8 @@ export function VersionPanel({
 	onPick,
 	draft,
 }: {
+	project: string;
+	name: string;
 	items: readonly NetworkVersion[] | undefined;
 	error: unknown;
 	onRetry: () => void;
@@ -58,7 +62,6 @@ export function VersionPanel({
 	draft?: PanelDraft;
 }) {
 	const { t, i18n } = useLingui();
-	const { project = "", name = "" } = useParams({ strict: false });
 	const title = useId();
 	const history = buildHistory(items ?? [], current);
 	const joined = railToDraft(
