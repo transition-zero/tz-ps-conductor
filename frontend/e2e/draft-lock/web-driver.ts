@@ -27,10 +27,16 @@ const seriesCell = (page: Page, step: number, generator: string) =>
 const versionChip = (page: Page, name: RegExp) =>
 	page.getByRole("banner").getByRole("button", { name });
 
-const takeOverButton = (page: Page) =>
-	page.getByRole("button", { name: "Take over" });
+// The banner is a bare div, so it is found by holding exactly its two parts, which keeps
+// the Stale band's and Restore's own Take over out of reach.
+const readerBanner = (page: Page) =>
+	page.locator("div").filter({ hasText: /^Editing in another tabTake over$/ });
 
-const anotherTab = (page: Page) => page.getByText("Editing in another tab");
+const takeOverButton = (page: Page) =>
+	readerBanner(page).getByRole("button", { name: "Take over" });
+
+const anotherTab = (page: Page) =>
+	readerBanner(page).getByText("Editing in another tab");
 
 const flushFrames = (page: Page) =>
 	page.evaluate(
@@ -79,9 +85,39 @@ function recordSeriesValues() {
 	scan();
 }
 
+// Listens on the drafts' channel without ever posting to it.
+function recordDraftChannel() {
+	const log: { at: number; data: unknown }[] = [];
+	Object.defineProperty(window, "conductorChannelLog", { value: log });
+	new BroadcastChannel("conductor.drafts").addEventListener(
+		"message",
+		({ data }) => {
+			log.push({ at: performance.timeOrigin + performance.now(), data });
+		},
+	);
+}
+
+interface ChannelEntry {
+	at: number;
+	data: unknown;
+}
+
+const channelKind = (entry: ChannelEntry) =>
+	typeof entry.data === "object" && entry.data !== null
+		? (entry.data as { kind?: string }).kind
+		: undefined;
+
 interface Held {
 	arrived: Promise<void>;
 	release: () => void;
+}
+
+const HELD_ARRIVES_WITHIN_MS = 10_000;
+
+function rejectAfter(ms: number, message: string) {
+	return new Promise<never>((_, reject) =>
+		setTimeout(() => reject(new Error(message)), ms),
+	);
 }
 
 export class WebDriver implements DraftLockDriver {
@@ -114,6 +150,7 @@ export class WebDriver implements DraftLockDriver {
 			: this.fixture;
 		this.fixtureTaken = true;
 		await page.addInitScript(watchStaleDraft);
+		await page.addInitScript(recordDraftChannel);
 		this.pages.set(tab, page);
 		return page;
 	}
@@ -276,10 +313,10 @@ export class WebDriver implements DraftLockDriver {
 	async startsSavingVersion(tab: string) {
 		const page = await this.pageOf(tab);
 		await this.openSave(page);
-		await this.held.get(tab)?.arrived;
+		await this.heldRequestArrived(tab);
 	}
 
-	async holdsItsNextWrite(tab: string) {
+	private async holdsItsNext(tab: string, method: string, path: string) {
 		const page = await this.pageOf(tab);
 		let release = () => {};
 		let arrive = () => {};
@@ -292,9 +329,9 @@ export class WebDriver implements DraftLockDriver {
 		this.held.set(tab, { arrived, release });
 		let taken = false;
 		await page.route(
-			(url) => url.pathname.startsWith(this.api),
+			(url) => url.pathname === path,
 			async (route) => {
-				if (taken || route.request().method() === "GET")
+				if (taken || route.request().method() !== method)
 					return route.fallback();
 				taken = true;
 				arrive();
@@ -302,6 +339,26 @@ export class WebDriver implements DraftLockDriver {
 				return route.continue();
 			},
 		);
+	}
+
+	holdsItsNextSave(tab: string) {
+		return this.holdsItsNext(tab, "POST", `${this.api}/components:batch`);
+	}
+
+	holdsItsNextRename(tab: string) {
+		return this.holdsItsNext(tab, "PATCH", this.api);
+	}
+
+	private async heldRequestArrived(tab: string) {
+		const held = this.held.get(tab);
+		if (held === undefined) return;
+		await Promise.race([
+			held.arrived,
+			rejectAfter(
+				HELD_ARRIVES_WITHIN_MS,
+				`${tab} did not send the request it was to hold`,
+			),
+		]);
 	}
 
 	async letsItsHeldWriteFinish(tab: string) {
@@ -330,7 +387,8 @@ export class WebDriver implements DraftLockDriver {
 		const input = page.getByRole("heading", { level: 1 }).getByRole("textbox");
 		await input.fill(to);
 		await input.press("Enter");
-		await this.held.get(tab)?.arrived;
+		this.network = to;
+		await this.heldRequestArrived(tab);
 	}
 
 	async takesOver(tab: string) {
@@ -370,7 +428,7 @@ export class WebDriver implements DraftLockDriver {
 		await expect(
 			page
 				.getByRole("button", {
-					name: /^(Save version|Solve|Cancel solve)$/,
+					name: /^(Save version|Solve|Cancel solve|Re-apply on .+)$/,
 					disabled: false,
 				})
 				.first(),
@@ -388,6 +446,79 @@ export class WebDriver implements DraftLockDriver {
 		const page = await this.pageOf(tab);
 		await expect(anotherTab(page)).toBeVisible();
 		await expect(takeOverButton(page)).toBeVisible();
+	}
+
+	private channelLog(page: Page) {
+		return page.evaluate(() =>
+			(
+				window as unknown as {
+					conductorChannelLog: { at: number; data: unknown }[];
+				}
+			).conductorChannelLog.slice(),
+		);
+	}
+
+	async confirmAcknowledgedTakeOver(tab: string) {
+		const page = await this.pageOf(tab);
+		await expect
+			.poll(
+				async () =>
+					(await this.channelLog(page)).some(
+						(entry) => channelKind(entry) === "releasing",
+					),
+				{ message: `${tab} acknowledging a Take over` },
+			)
+			.toBe(true);
+	}
+
+	async confirmTakeOverSettled(tab: string) {
+		const page = await this.pageOf(tab);
+		await expect(takeOverButton(page)).toBeEnabled();
+	}
+
+	async confirmSaveAndCleanupCameBeforeLetGo(tab: string) {
+		const page = await this.pageOf(tab);
+		const key = `${this.spec?.project}/${this.network}`;
+		await expect
+			.poll(
+				async () =>
+					(await this.channelLog(page)).some(
+						(entry) => channelKind(entry) === "released",
+					),
+				{ message: `${tab} letting go of the lock` },
+			)
+			.toBe(true);
+		const savedTimes = () =>
+			page.evaluate(() =>
+				(
+					performance.getEntriesByType(
+						"resource",
+					) as PerformanceResourceTiming[]
+				)
+					.filter((entry) => entry.name.endsWith("/components:batch"))
+					.map((entry) => performance.timeOrigin + entry.responseEnd),
+			);
+		await expect
+			.poll(async () => (await savedTimes()).length, {
+				message: `${tab}'s save response`,
+			})
+			.toBeGreaterThan(0);
+		const [savedAt] = await savedTimes();
+		const log = await this.channelLog(page);
+		const letGoAt = log.find((entry) => channelKind(entry) === "released")?.at;
+		expect(savedAt, `${tab}'s save response`).toBeDefined();
+		expect(letGoAt, `${tab} letting go of the lock`).toBeDefined();
+		const cleanedAt = log.find(
+			(entry) => entry.data === key && entry.at > (savedAt ?? 0),
+		)?.at;
+		expect(cleanedAt, `${tab} clearing the saved draft`).toBeDefined();
+		expect(cleanedAt ?? 0, "the draft cleared after the save").toBeGreaterThan(
+			savedAt ?? 0,
+		);
+		expect(
+			letGoAt ?? 0,
+			"the lock let go after the draft cleared",
+		).toBeGreaterThan(cleanedAt ?? 0);
 	}
 
 	async confirmShowsCapacity(
@@ -421,6 +552,14 @@ export class WebDriver implements DraftLockDriver {
 				new RegExp(`^V${this.versionAtStart + afterSaves}, open versions$`),
 			),
 		).toBeVisible();
+	}
+
+	async confirmShowsStaleDraft(tab: string, changes: number) {
+		const page = await this.pageOf(tab);
+		const sits = changes === 1 ? "change sits" : "changes sit";
+		await expect(
+			page.getByRole("region", { name: "Stale draft" }),
+		).toContainText(`Your ${changes} ${sits} on v${this.versionAtStart}`);
 	}
 
 	async confirmNeverShowedStaleDraft(tab: string) {
@@ -468,6 +607,14 @@ export class WebDriver implements DraftLockDriver {
 			await expect(page.getByRole("button", { name, exact: true })).toHaveCount(
 				0,
 			);
+		await page.getByRole("button", { name: "Network menu" }).click();
+		await expect(
+			page.getByRole("menuitem", { name: "Make a copy…" }),
+		).toBeVisible();
+		await expect(
+			page.getByRole("menuitem", { name: "Discard draft" }),
+		).toHaveCount(0);
+		await page.keyboard.press("Escape");
 	}
 
 	async confirmCanSelectRows(tab: string, generator: string) {
@@ -518,8 +665,11 @@ export class WebDriver implements DraftLockDriver {
 	private async seen(page: Page) {
 		return page.evaluate(
 			() =>
-				(window as unknown as { conductorSeriesSeen: Record<string, number> })
-					.conductorSeriesSeen,
+				(
+					window as unknown as {
+						conductorSeriesSeen?: Record<string, number>;
+					}
+				).conductorSeriesSeen ?? {},
 		);
 	}
 
@@ -532,30 +682,34 @@ export class WebDriver implements DraftLockDriver {
 		const readerPage = await this.pageOf(reader);
 		const writerPage = await this.pageOf(writer);
 		const keys = values.map(String);
+		const missing = (shown: Record<string, number>) =>
+			keys.filter((key) => !(key in shown));
 		await expect
-			.poll(
-				async () => {
-					const shown = await this.seen(readerPage);
-					return keys.filter((key) => !(key in shown));
-				},
-				{
-					message: `the values the reader had not shown within ${within} ms`,
-					timeout: within,
-				},
-			)
+			.poll(async () => missing(await this.seen(readerPage)), {
+				message: `the values ${reader} had not shown`,
+				timeout: 3 * within,
+			})
 			.toEqual([]);
 		const [read, written] = await Promise.all([
 			this.seen(readerPage),
 			this.seen(writerPage),
 		]);
+		const unwritten = missing(written);
+		if (unwritten.length > 0)
+			throw new Error(`${writer} recorded no time for ${unwritten.join(", ")}`);
 		const lags = keys
-			.map((key) => Math.max(0, (read[key] ?? 0) - (written[key] ?? 0)))
+			.map((key) => (read[key] ?? 0) - (written[key] ?? 0))
 			.sort((a, b) => a - b);
 		const times = keys.map((key) => written[key] ?? 0);
-		return {
+		const refresh = {
 			typingMs: Math.max(...times) - Math.min(...times),
 			medianLagMs: lags[Math.floor(lags.length / 2)] ?? 0,
 			worstLagMs: lags.at(-1) ?? 0,
 		};
+		expect(
+			refresh.worstLagMs,
+			`the worst lag of ${reader} behind ${writer}, in ms`,
+		).toBeLessThanOrEqual(within);
+		return refresh;
 	}
 }

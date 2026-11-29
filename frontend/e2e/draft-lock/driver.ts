@@ -40,18 +40,23 @@ export interface DraftLockDriver {
 	startsTakingOver(tab: string): Promise<void>;
 	typesSeriesValues(tab: string, values: readonly number[]): Promise<void>;
 	startsRecordingSeriesValues(tab: string): Promise<void>;
-	holdsItsNextWrite(tab: string): Promise<void>;
+	holdsItsNextSave(tab: string): Promise<void>;
+	holdsItsNextRename(tab: string): Promise<void>;
 	startsSavingVersion(tab: string): Promise<void>;
 	letsItsHeldWriteFinish(tab: string): Promise<void>;
 
 	confirmIsWriter(tab: string): Promise<void>;
 	confirmIsReader(tab: string): Promise<void>;
+	confirmAcknowledgedTakeOver(tab: string): Promise<void>;
+	confirmTakeOverSettled(tab: string): Promise<void>;
+	confirmSaveAndCleanupCameBeforeLetGo(tab: string): Promise<void>;
 	confirmShowsCapacity(
 		tab: string,
 		shown: { generator: string; capacity: number },
 	): Promise<void>;
 	confirmShowsDraft(tab: string, changes: number): Promise<void>;
 	confirmShowsSavedVersion(tab: string, afterSaves: number): Promise<void>;
+	confirmShowsStaleDraft(tab: string, changes: number): Promise<void>;
 	confirmNeverShowedStaleDraft(tab: string): Promise<void>;
 	confirmAddGeneratorPanelClosed(tab: string): Promise<void>;
 	confirmCannotAddComponents(tab: string): Promise<void>;

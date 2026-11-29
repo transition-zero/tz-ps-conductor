@@ -10,8 +10,6 @@ test.use({
 	actionTimeout: 10_000,
 });
 
-const HOURS_IN_A_YEAR = 8_760;
-
 test("the first tab on a network writes, a second only reads, and an edit made in the first is read live in the second", async ({
 	page,
 	request,
@@ -39,6 +37,7 @@ async function aReaderOfADraft(dsl: Dsl) {
 	await first.opensGenerators();
 	await first.editsCapacity({ to: 1700 });
 	await second.opensGenerators();
+	await second.confirmIsReader();
 	await second.confirmShowsDraft({ changes: 1 });
 	return second;
 }
@@ -88,6 +87,7 @@ test("a reader's Solve is disabled while the writer's is enabled", async ({
 	await dsl.network.exists();
 	await first.opensOverview();
 	await second.opensOverview();
+	await second.confirmIsReader();
 
 	// Assert
 	await first.confirmSolveIs("enabled");
@@ -105,6 +105,7 @@ test("a reader's Cancel solve is disabled while the writer's is enabled", async 
 	await dsl.network.hasRunningSolve();
 	await first.opensOverview();
 	await second.opensOverview();
+	await second.confirmIsReader();
 
 	// Assert
 	await first.confirmCancelSolveIs("enabled");
@@ -121,34 +122,46 @@ test("a reader's network name does not open for renaming", async ({
 	await dsl.network.exists();
 	await first.opensOverview();
 	await second.opensOverview();
+	await second.confirmIsReader();
 
 	// Assert
 	await second.confirmCannotRenameNetwork();
 });
 
-test("Take over swaps the roles, closes the old writer's open panel and keeps its settled edit", async ({
+test("Take over swaps the roles, closes the old writer's open panel, and the new writer's edit joins the old one's in a stored draft", async ({
 	page,
 	request,
 }) => {
 	// Arrange
 	const dsl = createDsl(page, request);
-	const [first, second] = [dsl.tab("first"), dsl.tab("second")];
+	const [first, second, third] = [
+		dsl.tab("first"),
+		dsl.tab("second"),
+		dsl.tab("third"),
+	];
 	await dsl.network.exists();
 	await first.opensGenerators();
 	await second.opensGenerators();
 	await first.editsCapacity({ to: 1700 });
+	await second.confirmShowsCapacity({ capacity: 1700 });
+	await second.confirmShowsDraft({ changes: 1 });
 	await first.opensAddGeneratorPanel();
 
 	// Act
 	await second.takesOver();
+	await second.editsCapacity({ generator: "Z2 gas", to: 950 });
 
 	// Assert
 	await second.confirmIsWriter();
 	await first.confirmIsReader();
 	await first.confirmAddGeneratorPanelClosed();
-	await second.confirmShowsCapacity({ capacity: 1700 });
-	await first.confirmShowsCapacity({ capacity: 1700 });
 	await first.confirmCannotAddComponents();
+	await third.opensGenerators();
+	for (const each of [first, second, third]) {
+		await each.confirmShowsDraft({ changes: 2 });
+		await each.confirmShowsCapacity({ capacity: 1700 });
+		await each.confirmShowsCapacity({ generator: "Z2 gas", capacity: 950 });
+	}
 });
 
 test("a reader takes the lock back from the new writer, and the roles swap again", async ({
@@ -173,32 +186,8 @@ test("a reader takes the lock back from the new writer, and the roles swap again
 	await first.confirmShowsCapacity({ capacity: 1800 });
 });
 
-// Pins today's behaviour: a reader that is waiting takes the lock the moment its writer
-// goes, with no offer. Change this journey if a reader should be asked first.
-test("closing the writer's tab frees the lock, and the waiting reader takes it", async ({
-	page,
-	request,
-}) => {
-	// Arrange
-	const dsl = createDsl(page, request);
-	const [first, second] = [dsl.tab("first"), dsl.tab("second")];
-	await dsl.network.exists();
-	await first.opensGenerators();
-	await second.opensGenerators();
-	await first.editsCapacity({ to: 1700 });
-	await second.confirmIsReader();
-
-	// Act
-	await first.closes();
-
-	// Assert
-	await second.confirmIsWriter();
-	await second.confirmShowsCapacity({ capacity: 1700 });
-	await second.editsCapacity({ to: 1900 });
-	await second.confirmShowsDraft({ changes: 1 });
-});
-
-test("a save in the writer is followed by every reader, which show the new version, not the cleared draft as stale", async ({
+// The design allows offering the lock to the waiting reader; this pins the take.
+test("closing the writer's tab frees the lock, and the waiting reader takes it with the settled edit", async ({
 	page,
 	request,
 }) => {
@@ -212,34 +201,82 @@ test("a save in the writer is followed by every reader, which show the new versi
 	await dsl.network.exists();
 	await first.opensGenerators();
 	await second.opensGenerators();
-	await third.opensOverview();
 	await first.editsCapacity({ to: 1700 });
+	await second.confirmIsReader();
+	await second.confirmShowsCapacity({ capacity: 1700 });
 	await second.confirmShowsDraft({ changes: 1 });
+
+	// Act
+	await first.closes();
+	await second.confirmIsWriter();
+	await second.editsCapacity({ generator: "Z2 gas", to: 950 });
+
+	// Assert
+	await third.opensGenerators();
+	for (const each of [second, third]) {
+		await each.confirmShowsDraft({ changes: 2 });
+		await each.confirmShowsCapacity({ capacity: 1700 });
+		await each.confirmShowsCapacity({ generator: "Z2 gas", capacity: 950 });
+	}
+});
+
+test("a save in the writer is followed by every reader, which show the new version and its capacity, not the cleared draft as stale", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const dsl = createDsl(page, request);
+	const [first, second, third] = [
+		dsl.tab("first"),
+		dsl.tab("second"),
+		dsl.tab("third"),
+	];
+	const readers = [second, third];
+	await dsl.network.exists();
+	await first.opensGenerators();
+	await second.opensGenerators();
+	await third.opensGenerators();
+	await first.editsCapacity({ to: 1700 });
+	for (const each of readers) {
+		await each.confirmShowsDraft({ changes: 1 });
+		await each.confirmShowsCapacity({ capacity: 1700 });
+	}
 
 	// Act
 	await first.savesVersion();
 
 	// Assert
-	await second.confirmShowsSavedVersion({ afterSaves: 1 });
-	await third.confirmShowsSavedVersion({ afterSaves: 1 });
-	await second.confirmIsReader();
-	await third.confirmIsReader();
+	for (const each of readers) {
+		await each.confirmShowsCapacity({ capacity: 1700 });
+		await each.confirmShowsSavedVersion({ afterSaves: 1 });
+		await each.confirmIsReader();
+	}
 	await first.confirmIsWriter();
 	for (const each of [first, second, third])
 		await each.confirmNeverShowedStaleDraft();
 	await dsl.network.confirmSavedVersions(1);
 });
 
-test("a rename in the writer is followed by its reader, which stays a reader of the new name", async ({
+// A rename makes a version of its own, so the draft it carries to the new name is stale.
+test("a rename in the writer is followed by its reader, and the draft moves to the new name", async ({
 	page,
 	request,
 }) => {
 	// Arrange
 	const dsl = createDsl(page, request);
-	const [first, second] = [dsl.tab("first"), dsl.tab("second")];
+	const [first, second, third] = [
+		dsl.tab("first"),
+		dsl.tab("second"),
+		dsl.tab("third"),
+	];
 	await dsl.network.exists();
+	await first.opensGenerators();
+	await first.editsCapacity({ to: 1700 });
 	await first.opensOverview();
+	await first.confirmIsWriter();
 	await second.opensOverview();
+	await second.confirmIsReader();
+	await second.confirmShowsDraft({ changes: 1 });
 
 	// Act
 	await first.renamesNetwork({ to: "renamed" });
@@ -248,11 +285,13 @@ test("a rename in the writer is followed by its reader, which stays a reader of 
 	await second.confirmShowsNetworkName("renamed");
 	await second.confirmIsReader();
 	await first.confirmIsWriter();
+	await third.opensGenerators();
+	for (const each of [first, second, third])
+		await each.confirmShowsStaleDraft({ changes: 1 });
 });
 
-// Pins today's behaviour: a Take over of the old name lapses once the rename lands, and
-// the taker has to take over again. Change this journey if the taker should win.
-test("a Take over made while the writer's rename is still in flight lapses once the rename lands, leaving the taker a reader of the new name", async ({
+// The design allows the taker to win over a rename; this pins the lapse.
+test("a Take over made while the writer's rename is still in flight lapses once the rename lands, and a new click on the new name works", async ({
 	page,
 	request,
 }) => {
@@ -262,9 +301,12 @@ test("a Take over made while the writer's rename is still in flight lapses once 
 	await dsl.network.exists();
 	await first.opensOverview();
 	await second.opensOverview();
-	await first.holdsItsNextWrite();
+	await first.confirmIsWriter();
+	await second.confirmIsReader();
+	await first.holdsItsNextRename();
 	await first.startsRenamingNetwork({ to: "renamed" });
 	await second.startsTakingOver();
+	await first.confirmAcknowledgedTakeOver();
 
 	// Act
 	await first.letsItsHeldWriteFinish();
@@ -272,11 +314,15 @@ test("a Take over made while the writer's rename is still in flight lapses once 
 	// Assert
 	await first.confirmShowsNetworkName("renamed");
 	await second.confirmShowsNetworkName("renamed");
+	await second.confirmTakeOverSettled();
 	await first.confirmIsWriter();
 	await second.confirmIsReader();
+	await second.takesOver();
+	await second.confirmIsWriter();
+	await first.confirmIsReader();
 });
 
-test("a Take over made while the writer's save is still in flight waits for the save, which lands in full", async ({
+test("a Take over made while the writer's save is still in flight waits for the save and the draft's clearing before the lock is let go", async ({
 	page,
 	request,
 }) => {
@@ -288,16 +334,18 @@ test("a Take over made while the writer's save is still in flight waits for the 
 	await second.opensGenerators();
 	await first.editsCapacity({ to: 1700 });
 	await second.confirmShowsDraft({ changes: 1 });
-	await first.holdsItsNextWrite();
+	await first.holdsItsNextSave();
 	await first.startsSavingVersion();
+	await second.startsTakingOver();
+	await first.confirmAcknowledgedTakeOver();
 
 	// Act
-	await second.startsTakingOver();
 	await first.letsItsHeldWriteFinish();
 
 	// Assert
 	await second.confirmIsWriter();
 	await first.confirmIsReader();
+	await first.confirmSaveAndCleanupCameBeforeLetGo();
 	await second.confirmShowsSavedVersion({ afterSaves: 1 });
 	await first.confirmShowsSavedVersion({ afterSaves: 1 });
 	await first.confirmShowsCapacity({ capacity: 1700 });
@@ -313,14 +361,7 @@ test("a reader of a year-long series follows the writer's fast typing, and the l
 	test.setTimeout(120_000);
 	const dsl = createDsl(page, request);
 	const [first, second] = [dsl.tab("first"), dsl.tab("second")];
-	const wind = Array.from(
-		{ length: HOURS_IN_A_YEAR },
-		(_, at) => (at % 100) / 100,
-	);
-	await dsl.network.exists({
-		timesteps: HOURS_IN_A_YEAR,
-		generators: [{ name: "Z1 wind", capacity: 900, series: wind }],
-	});
+	await dsl.network.existsWithAYearLongSeries();
 	await first.opensSeries();
 	await second.opensSeries();
 	await first.confirmIsWriter();
@@ -338,7 +379,8 @@ test("a reader of a year-long series follows the writer's fast typing, and the l
 		values: typed,
 		within: 10_000,
 	});
-	const note = `typed ${typed.length} values on ${HOURS_IN_A_YEAR} steps in ${refresh.typingMs} ms; the reader lagged ${refresh.medianLagMs} ms at the median and ${refresh.worstLagMs} ms at worst`;
-	test.info().annotations.push({ type: "reader refresh", description: note });
-	console.log(note);
+	test.info().annotations.push({
+		type: "reader refresh",
+		description: `typed ${typed.length} values on a year of steps in ${refresh.typingMs} ms; the reader lagged ${refresh.medianLagMs} ms at the median and ${refresh.worstLagMs} ms at worst`,
+	});
 });

@@ -2,6 +2,7 @@ import { aliasesForScenario } from "./alias";
 import type { DraftLockDriver, GeneratorSpec, SeriesRefresh } from "./driver";
 
 const GENERATOR = "Z1 gas";
+const HOURS_IN_A_YEAR = 8_760;
 
 export type TabName = "first" | "second" | "third";
 
@@ -12,7 +13,10 @@ class NetworkDsl {
 	) {}
 
 	exists({
-		generators = [{ name: GENERATOR, capacity: 1600 }],
+		generators = [
+			{ name: GENERATOR, capacity: 1600 },
+			{ name: "Z2 gas", capacity: 900 },
+		],
 		timesteps = 2,
 	}: {
 		generators?: readonly GeneratorSpec[];
@@ -23,6 +27,22 @@ class NetworkDsl {
 			network: "zonal",
 			timesteps,
 			generators,
+		});
+	}
+
+	existsWithAYearLongSeries() {
+		return this.exists({
+			timesteps: HOURS_IN_A_YEAR,
+			generators: [
+				{
+					name: "Z1 wind",
+					capacity: 900,
+					series: Array.from(
+						{ length: HOURS_IN_A_YEAR },
+						(_, at) => (at % 100) / 100,
+					),
+				},
+			],
 		});
 	}
 
@@ -99,8 +119,12 @@ export class TabDsl {
 		return this.driver.startsRecordingSeriesValues(this.name);
 	}
 
-	holdsItsNextWrite() {
-		return this.driver.holdsItsNextWrite(this.name);
+	holdsItsNextSave() {
+		return this.driver.holdsItsNextSave(this.name);
+	}
+
+	holdsItsNextRename() {
+		return this.driver.holdsItsNextRename(this.name);
 	}
 
 	startsSavingVersion() {
@@ -119,6 +143,18 @@ export class TabDsl {
 		return this.driver.confirmIsReader(this.name);
 	}
 
+	confirmAcknowledgedTakeOver() {
+		return this.driver.confirmAcknowledgedTakeOver(this.name);
+	}
+
+	confirmTakeOverSettled() {
+		return this.driver.confirmTakeOverSettled(this.name);
+	}
+
+	confirmSaveAndCleanupCameBeforeLetGo() {
+		return this.driver.confirmSaveAndCleanupCameBeforeLetGo(this.name);
+	}
+
 	confirmShowsCapacity({
 		generator = GENERATOR,
 		capacity,
@@ -135,6 +171,10 @@ export class TabDsl {
 
 	confirmShowsSavedVersion({ afterSaves }: { afterSaves: number }) {
 		return this.driver.confirmShowsSavedVersion(this.name, afterSaves);
+	}
+
+	confirmShowsStaleDraft({ changes }: { changes: number }) {
+		return this.driver.confirmShowsStaleDraft(this.name, changes);
 	}
 
 	confirmNeverShowedStaleDraft() {
