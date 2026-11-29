@@ -1,6 +1,7 @@
 import {
 	type APIRequestContext,
 	expect,
+	type Locator,
 	type Page,
 	test,
 } from "@playwright/test";
@@ -15,21 +16,31 @@ const create = (
 
 async function networkWithTwoBuses(request: APIRequestContext) {
 	const project = `journey-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-	const posted = async (path: string, data: object) =>
-		expect(await request.post(path, { data })).toBeOK();
+	const posted = async (path: string, data: object) => {
+		const response = await request.post(path, { data });
+		await expect(response).toBeOK();
+		return response;
+	};
 	await posted("/api/projects", { name: project });
 	await posted(`/api/projects/${project}/networks`, {
 		name: "zonal",
 		framework: "PyPSA",
 	});
-	await posted(`/api/projects/${project}/networks/zonal/components:batch`, {
-		title: "Seed",
-		operations: [
-			create("buses", "North", { x: 10, y: 54 }),
-			create("buses", "South", { x: 11, y: 48 }),
-		],
-	});
-	return `/projects/${project}/networks/zonal`;
+	const seeded = await posted(
+		`/api/projects/${project}/networks/zonal/components:batch`,
+		{
+			title: "Seed",
+			operations: [
+				create("buses", "North", { x: 10, y: 54 }),
+				create("buses", "South", { x: 11, y: 48 }),
+			],
+		},
+	);
+	const { version_id: seed } = await seeded.json();
+	return {
+		network: `/projects/${project}/networks/zonal`,
+		seed: seed as string,
+	};
 }
 
 const tabs = (page: Page) => page.getByRole("navigation", { name: "Network" });
@@ -40,12 +51,19 @@ async function openAddPanel(page: Page, types: string) {
 	return page.getByRole("form", { name: `Add ${types}` });
 }
 
+// The panel closes once the draft write lands; a tab change before then asks to
+// discard the input.
+async function addToDraft(panel: Locator) {
+	await panel.getByRole("button", { name: "Add to draft" }).click();
+	await expect(panel).toBeHidden();
+}
+
 async function draftBus(page: Page, name: string, x: string, y: string) {
 	const panel = await openAddPanel(page, "buses");
 	await panel.getByRole("textbox", { name: "Name" }).fill(name);
 	await panel.getByRole("textbox", { name: "Longitude" }).fill(x);
 	await panel.getByRole("textbox", { name: "Latitude" }).fill(y);
-	await panel.getByRole("button", { name: "Add to draft" }).click();
+	await addToDraft(panel);
 }
 
 async function draftLine(
@@ -62,7 +80,50 @@ async function draftLine(
 	await panel.getByRole("combobox", { name: "To bus" }).fill(to);
 	await page.getByRole("option", { name: to, exact: true }).click();
 	await panel.getByRole("textbox", { name: "Thermal rating" }).fill(rating);
-	await panel.getByRole("button", { name: "Add to draft" }).click();
+	await addToDraft(panel);
+}
+
+// The Legend names a draft mark only for a type the canvas draws, so with one type
+// hidden it shows that the other type's mark reached the drawing.
+async function showOnlyOnMap(page: Page, shown: "Buses" | "Lines") {
+	const hidden = shown === "Buses" ? "Lines" : "Buses";
+	await page.getByRole("button", { name: "Show on map" }).click();
+	const popover = page.getByRole("dialog", { name: "Show on the map" });
+	await popover.getByRole("checkbox", { name: shown }).check();
+	await popover.getByRole("checkbox", { name: hidden }).uncheck();
+	await page.keyboard.press("Escape");
+	await page.getByRole("button", { name: "Legend" }).click();
+	const legend = page.getByRole("dialog", { name: "Legend" });
+	await expect(
+		legend.getByRole("heading", { name: "Your draft" }),
+	).toBeVisible();
+	await expect(
+		legend.getByRole("listitem", { name: "Added or changed in your draft" }),
+	).toBeVisible();
+	await page.keyboard.press("Escape");
+}
+
+async function expectDraftComparison(compare: Locator) {
+	await expect(compare.getByText("Compare · Draft")).toBeVisible();
+	await expect(
+		compare.getByRole("link", { name: "Open zonal Draft" }),
+	).toBeVisible();
+	const added = compare.getByRole("button", { name: "1 component added" });
+	await expect(added).toHaveCount(2);
+	for (const [index, type, name] of [
+		[0, "Buses", "East"],
+		[1, "Lines", "North-East"],
+	] as const) {
+		await expect(
+			compare.getByRole("heading", { name: type, level: 3 }),
+		).toBeVisible();
+		await added.nth(index).click();
+		await expect(
+			compare
+				.getByRole("table", { name: `${type} · Components added` })
+				.getByRole("rowheader", { name, exact: true }),
+		).toBeVisible();
+	}
 }
 
 test("a bus and a line drafted in Components show on the Map, and History compares the draft with the version it was made from", async ({
@@ -70,7 +131,7 @@ test("a bus and a line drafted in Components show on the Map, and History compar
 	request,
 }) => {
 	// Arrange
-	const network = await networkWithTwoBuses(request);
+	const { network, seed } = await networkWithTwoBuses(request);
 	await page.goto(`${network}/components/buses`);
 	await draftBus(page, "East", "14", "52");
 	await tabs(page).getByRole("link", { name: "Components" }).click();
@@ -84,49 +145,38 @@ test("a bus and a line drafted in Components show on the Map, and History compar
 	const table = page.getByRole("region", { name: "Component table" });
 	await page.getByRole("button", { name: "Split" }).click();
 	await expect(table.getByRole("button", { name: /^Buses/ })).toHaveText(
-		/Buses\s*3/,
+		/^Buses\s*3$/,
 	);
 	await expect(table.getByRole("button", { name: /^Lines/ })).toHaveText(
-		/Lines\s*1/,
+		/^Lines\s*1$/,
 	);
 	await expect(
 		table.getByRole("row", { name: /^East Added in your draft/ }),
 	).toBeVisible();
-	await page.getByRole("button", { name: "Legend" }).click();
-	const legend = page.getByRole("dialog", { name: "Legend" });
-	await expect(
-		legend.getByRole("heading", { name: "Your draft" }),
-	).toBeVisible();
-	await expect(
-		legend.getByRole("listitem", { name: "Added or changed in your draft" }),
-	).toBeVisible();
-	await page.keyboard.press("Escape");
+	await showOnlyOnMap(page, "Buses");
+	await showOnlyOnMap(page, "Lines");
 
 	// Act
 	await tabs(page).getByRole("link", { name: "History" }).click();
 	await page
-		.getByRole("button", { name: /^Draft, 2 unsaved changes, on v/ })
+		.getByRole("button", {
+			name: "Draft, 2 unsaved changes, on v2",
+			exact: true,
+		})
 		.click();
 
 	// Assert
 	const compare = page.getByRole("region", { name: "Compare versions" });
-	await expect(compare.getByText("Compare · Draft")).toBeVisible();
-	await expect(
-		compare.getByRole("link", { name: "Open zonal Draft" }),
-	).toBeVisible();
-	await expect(page).toHaveURL(/[?&]to=(~|%7E)draft(&|$)/);
-	for (const heading of ["Buses", "Lines"]) {
-		await expect(
-			compare.getByRole("heading", { name: heading, level: 3 }),
-		).toBeVisible();
-	}
-	await expect(
-		compare.getByRole("button", { name: "1 component added" }),
-	).toHaveCount(2);
+	await expect(page).toHaveURL(
+		(url) =>
+			url.searchParams.get("from") === seed &&
+			url.searchParams.get("to") === "~draft",
+	);
+	await expectDraftComparison(compare);
 
 	// Act
 	await page.reload();
 
 	// Assert
-	await expect(compare.getByText("Compare · Draft")).toBeVisible();
+	await expectDraftComparison(compare);
 });
