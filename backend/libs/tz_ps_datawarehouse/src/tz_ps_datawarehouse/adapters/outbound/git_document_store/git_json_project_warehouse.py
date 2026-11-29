@@ -15,7 +15,6 @@ see ``_reconcile_a_missing_mirror`` below, which runs after that adapter's own.
 from __future__ import annotations
 
 import logging
-from contextlib import suppress
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -57,7 +56,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectHasNetworksError,
     ProjectHasWorkflowsError,
     ProjectNotFoundError,
-    WorkflowNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
     ProjectWarehouse,
@@ -368,14 +366,25 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             while not self._delete_with_every_network_unless_a_rename_is_pending(name):
                 self._finish_every_pending_rename(name)
         else:
-            self._delete_without_networks(name)
+            while not self._delete_without_networks_unless_a_rename_is_pending(name):
+                self._finish_every_pending_rename(name)
         logger.info("deleted project %r", name)
 
-    def _delete_without_networks(self, name: str) -> None:
+    def _delete_without_networks_unless_a_rename_is_pending(self, name: str) -> bool:
+        """False, having deleted nothing, for a rename of ``name`` stopped since the caller
+        finished the pending ones, as the cascade below refuses one.
+
+        A rename moves the workflow documents before it moves the refs, so between the two
+        a listing sees networks through their refs and no workflow at all. Without this
+        check a project with workflows and no networks is deleted here, and the next
+        roll-forward drops the intent, leaving the moved workflows with no project.
+        """
         # See GitJsonNetworkWarehouse.delete: held across the whole of this so a
         # concurrent create/update cannot move current in between this deciding
         # what to remove and this removing it.
         with self._mirror.hold(name):
+            if _git.find_ref_sha(self._root, _git_rename.build_intent_ref(name)) is not None:
+                return False
             ref = self._get_current_ref(name)
             remaining = self._networks.list(name)
             if remaining:
@@ -390,6 +399,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             _git.delete_refs(
                 self._root, [ref, _git.build_project_mirror_ref(encode_project_segment(name))]
             )
+        return True
 
     def _get_current_ref(self, name: str) -> str:
         ref = GitJsonProjectWarehouse.build_project_current_ref(encode_project_segment(name))
@@ -412,22 +422,28 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
                 for key in self._network_mirror.list(name):
                     self._network_mirror.discard_network(key)
                 for record in self._workflows.list(name):
-                    with suppress(WorkflowNotFoundError):
-                        self._workflows.delete(record.key)
+                    self._workflows.delete_in_a_cascade(record.key)
                 self._mirror.discard_project(name)
                 _git.delete_refs(self._root, self._list_refs_naming(name))
                 self._index.delete_project(encode_project_segment(name))
         return True
 
     def _list_refs_naming(self, name: str) -> list[str]:
-        """Every ref the project and its networks hold, and every attempt ref and run values
-        ref naming one of their versions."""
+        """Every ref the project, its networks and its workflows hold, and every attempt ref
+        and run values ref naming one of their versions.
+
+        A workflow ref is listed here as well as deleted with its document, because a ref
+        can outlive one: a write that failed part way, or a move made under
+        ``NON_VERSIONED`` on the same root, leaves a ref no document names, and an add of
+        that name after the project is re-created would be refused.
+        """
         segment = encode_project_segment(name)
         attempts_prefix = GitJsonNetworkWarehouse.build_attempt_refs_prefix()
         listed = _git.list_refs(
             self._root,
             f"{GitJsonProjectWarehouse.build_projects_ref()}{segment}/",
             f"{GitJsonNetworkWarehouse.build_networks_ref()}{segment}/",
+            f"{GitJsonWorkflowWarehouse.build_workflows_ref()}{segment}/",
             attempts_prefix,
             _git.RUN_VALUES_REFS_PREFIX,
         )

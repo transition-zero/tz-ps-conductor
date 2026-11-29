@@ -111,14 +111,26 @@ class WorkflowChangedError(RuntimeError):
     """
 
     def __init__(self, key: WorkflowKey, expected: VersionId, found: VersionId) -> None:
-        super().__init__(
-            f"the workflow {key.name!r} of the project {key.project!r} changed after you "
-            f"opened version {expected!r}; it is now at version {found!r}. Reload it, and "
-            "make the edit again."
-        )
+        super().__init__(_build_workflow_changed_detail(key, expected, found))
         self.key = key
         self.expected = expected
         self.found = found
+
+
+def _build_workflow_changed_detail(key: WorkflowKey, expected: VersionId, found: VersionId) -> str:
+    """``VersionId.LATEST`` names no version a caller read, so the stale-version wording
+    would tell a person to reload a workflow nobody changed."""
+    if expected == VersionId.LATEST:
+        return (
+            f"a save of the workflow {key.name!r} of the project {key.project!r} must name the "
+            f"version it was read at, and {VersionId.LATEST!r} names none. Read the workflow "
+            "again, and pass the version id it answers."
+        )
+    return (
+        f"the workflow {key.name!r} of the project {key.project!r} changed after you "
+        f"opened version {expected!r}; it is now at version {found!r}. Reload it, and "
+        "make the edit again."
+    )
 
 
 class ProjectNotFoundError(KeyError):

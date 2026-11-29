@@ -630,8 +630,9 @@ readable. This matches what milestone 1b already does for the graph of a run
 - **Option A: a workflow counts as content of the project.** A rename moves its workflows.
   A delete without cascade refuses a project with workflows, with a new 409
   `project-has-workflows`. A cascade deletes them, and the code objects stay (#956,
-  decision 11). A file-backed backend deletes the code in the workflow directory with the
-  directory, which `docs/specs/2026-11-23-workflow-code-storage-design.md` settles.
+  decision 11). A file-backed backend deletes the code in the workflow directory with its
+  document, and the directory and its lock file stay, which
+  `docs/specs/2026-11-23-workflow-code-storage-design.md` settles.
 - **Option B: the same slug, `project-has-networks`, for both.** The slug then says the
   wrong thing for a project with only workflows, and a slug must not change later.
 
