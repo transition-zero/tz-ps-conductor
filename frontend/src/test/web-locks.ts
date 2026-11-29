@@ -18,6 +18,8 @@ const queues = new Map<string, Request[]>();
 let notices: (() => void)[] | undefined;
 // While set, a request is taken up only once it is released.
 let requests: (() => void)[] | undefined;
+// A hold made before a reset submits nothing into the next test's locks.
+let resets = 0;
 let tabs = 0;
 let thisTab = makeTab();
 
@@ -131,7 +133,10 @@ function makeTab(): { id: string; locks: LockManager } {
 				reject(options.signal.reason);
 				return;
 			}
-			const submit = () => take(asked, options, callback, resolve, reject);
+			const submit = () => {
+				if (options.signal?.aborted) reject(options.signal.reason);
+				else take(asked, options, callback, resolve, reject);
+			};
 			const asked: Request = {
 				tab: id,
 				name,
@@ -214,9 +219,12 @@ export function holdStolenNotices(): () => void {
 export function holdLockRequests(): () => void {
 	const waiting: (() => void)[] = [];
 	requests = waiting;
+	const begun = resets;
 	return () => {
 		if (requests === waiting) requests = undefined;
-		for (const submit of waiting.splice(0)) submit();
+		const submits = waiting.splice(0);
+		if (begun !== resets) return;
+		for (const submit of submits) submit();
 	};
 }
 
@@ -228,6 +236,7 @@ export function withoutWebLocks(): () => void {
 
 // A new tab each test, so a request left over from the last never answers this one.
 export function resetWebLocks(): void {
+	resets += 1;
 	held.clear();
 	queues.clear();
 	notices = undefined;

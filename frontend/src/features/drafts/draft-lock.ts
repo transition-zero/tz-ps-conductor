@@ -4,6 +4,7 @@ import {
 	draftAccess,
 	draftDecided,
 	draftKey,
+	draftsIdle,
 	draftsSettled,
 	dropUnstored,
 	onSuperseded,
@@ -57,8 +58,9 @@ interface Claim {
 	// After a refused fence: the claim waits for the lock again only while another tab
 	// holds it, or once a Take over or a release elsewhere starts it.
 	parked: boolean;
-	// The Take over requests a writer that is leaving answered, to say it let go to.
-	promised: string[];
+	// The Take over requests a writer that is leaving answered, to say it let go to, each
+	// with its taker's clientId.
+	promised: { id: string; from?: string }[];
 	// The release requests its own Take over posted.
 	asked: string[];
 	// Ends a Take over in progress; `asking` once it holds the Take over lock.
@@ -142,7 +144,7 @@ function heard(data: Message) {
 			const ids = data.ids ?? [];
 			if (claim.handing !== undefined && ids.includes(claim.handing.id))
 				claim.handing.cancelled = true;
-			claim.promised = claim.promised.filter((id) => !ids.includes(id));
+			claim.promised = claim.promised.filter(({ id }) => !ids.includes(id));
 			for (const id of ids) claim.awaiting.delete(id);
 			if (claim.yielding !== undefined && claim.yielding.to === data.from)
 				stopYielding(claim);
@@ -165,7 +167,7 @@ function heard(data: Message) {
 					});
 				} else if (claim.leaving) {
 					// It lets go once what it has in flight settles.
-					claim.promised.push(data.id);
+					claim.promised.push({ id: data.id, from: data.from });
 					post({ kind: "releasing", key: data.key, id: data.id });
 				} else if (claim.handing === undefined) {
 					void handOver(data.key, claim, data.id, data.from);
@@ -306,6 +308,32 @@ function lost(key: string, claim: Claim) {
 	queue(key, claim);
 }
 
+// A request ends in an AbortError when another tab steals its grant. Any other failure,
+// such as a lock manager this document may not use, fails again at once, so the tab
+// reads until a Take over asks again.
+function failed(key: string, claim: Claim, error: unknown) {
+	if (error instanceof DOMException && error.name === "AbortError") {
+		lost(key, claim);
+		return;
+	}
+	claim.release = undefined;
+	claim.handing = undefined;
+	if (claims.get(key) !== claim) return;
+	const { project, network } = claim;
+	const moved = draftAccess(project, network) === "writer";
+	setDraftAccess(project, network, "reader", true);
+	if (moved) closeDialogs(claim);
+	const dropped = dropUnstored(project, network);
+	toast.add({
+		id: MOVED,
+		title: t`This tab could not start editing the draft.`,
+		...(dropped > 0 && {
+			description: t`Edits this browser had not stored were not handed over.`,
+		}),
+		type: "warning",
+	});
+}
+
 // Waits for the lock, so a reader becomes the writer once the writer's tab closes. A
 // grant that comes while another tab takes over goes to that tab, if it waits too.
 function queue(key: string, claim: Claim) {
@@ -332,8 +360,9 @@ function queue(key: string, claim: Claim) {
 			}
 			return hold(key, claim, false);
 		})
-		.catch(() => {
-			if (!controller.signal.aborted) lost(key, claim);
+		.catch((error: unknown) => {
+			if (claim.queued === controller) claim.queued = undefined;
+			if (!controller.signal.aborted) failed(key, claim, error);
 		});
 }
 
@@ -352,7 +381,7 @@ function open(key: string, claim: Claim) {
 			becomeReader(claim);
 			queue(key, claim);
 		})
-		.catch(() => lost(key, claim));
+		.catch((error: unknown) => failed(key, claim, error));
 }
 
 function close(key: string, claim: Claim) {
@@ -365,7 +394,7 @@ function close(key: string, claim: Claim) {
 	if (claim.release !== undefined) {
 		claim.release();
 		claim.release = undefined;
-		for (const id of [...claim.promised.splice(0), ""])
+		for (const id of [...claim.promised.splice(0).map(({ id }) => id), ""])
 			post({ kind: "released", key, id });
 	}
 	setDraftAccess(claim.project, claim.network, undefined);
@@ -385,6 +414,9 @@ async function settled(key: string) {
 		await Promise.allSettled(work);
 	await draftsSettled();
 }
+
+// Nothing in flight here: no held work and no draft write.
+const idle = (key: string) => (held.get(key)?.size ?? 0) === 0 && draftsIdle();
 
 // Whether the tab whose clientId is `from` still holds the Take over lock; a request
 // from a build that sends none is taken as standing.
@@ -407,13 +439,17 @@ async function handOver(
 	const handing = { id, from, cancelled: false };
 	claim.handing = handing;
 	post({ kind: "releasing", key, id });
-	await settled(key);
-	if (!handing.cancelled && !(await takerAsks(key, handing.from)))
-		handing.cancelled = true;
+	// An edit begun while the taker is checked would be dropped on letting go.
+	do {
+		await settled(key);
+		if (!handing.cancelled && !(await takerAsks(key, handing.from)))
+			handing.cancelled = true;
+	} while (!handing.cancelled && !idle(key));
 	if (claim.handing === handing) claim.handing = undefined;
 	if (handing.cancelled) return;
 	// Leaving meanwhile: the leave lets go, and says so to this request too.
-	if (claim.leaving) claim.promised.push(handing.id);
+	if (claim.leaving)
+		claim.promised.push({ id: handing.id, from: handing.from });
 	else letGo(key, claim, grant, [handing.id]);
 }
 
@@ -517,8 +553,8 @@ function steal(
 					return decided();
 				return hold(key, claim, true, decided);
 			})
-			.catch(() => {
-				lost(key, claim);
+			.catch((error: unknown) => {
+				failed(key, claim, error);
 				decided();
 			});
 	});
@@ -599,12 +635,24 @@ export function claimDraft(project: string, network: string): () => void {
 		ours.taking?.abort();
 		ours.queued?.abort();
 		ours.queued = undefined;
-		void settled(key).then(() => {
+		void settled(key).then(async () => {
 			if (ours.users === 0 && claims.get(key) === ours) {
 				close(key, ours);
 				return;
 			}
-			const promised = ours.promised.splice(0);
+			// Back meanwhile: it lets go only to a taker that still asks, once idle.
+			while (ours.promised.length > 0) {
+				const asking = await Promise.all(
+					ours.promised.map(({ from }) => takerAsks(key, from)),
+				);
+				if (!asking.includes(true)) {
+					ours.promised = [];
+					return;
+				}
+				if (idle(key)) break;
+				await settled(key);
+			}
+			const promised = ours.promised.splice(0).map(({ id }) => id);
 			if (promised.length > 0) letGo(key, ours, ours.release, promised);
 		});
 	};
@@ -632,23 +680,27 @@ export async function takeOverDraft(
 	const taking = new AbortController();
 	claim.taking = taking;
 	claim.asked = [];
-	const from = await selfId(manager);
-	const before = await holderOf(manager, key);
-	const waited = new AbortController();
-	const stop = () => waited.abort();
-	taking.signal.addEventListener("abort", stop);
-	const timer = setTimeout(stop, TAKE_MS);
-	const take = async () => {
-		clearTimeout(timer);
-		claim.asking = true;
-		// A taker passes the lock on to the one before it until it asks itself.
-		stopYielding(claim);
-		// Another tab that became the writer while this one waited ends this Take over.
-		if ((await holderOf(manager, key)) !== before) return;
-		await negotiate(key, claim, manager, taking.signal, from);
-		await claim.deciding;
-	};
+	let from: string | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
+		from = await selfId(manager);
+		const before = await holderOf(manager, key);
+		// Left meanwhile: the unclaim aborted `taking` before anything listened.
+		if (taking.signal.aborted || claims.get(key) !== claim) return;
+		const waited = new AbortController();
+		const stop = () => waited.abort();
+		taking.signal.addEventListener("abort", stop);
+		timer = setTimeout(stop, TAKE_MS);
+		const take = async () => {
+			clearTimeout(timer);
+			claim.asking = true;
+			// A taker passes the lock on to the one before it until it asks itself.
+			stopYielding(claim);
+			// Another tab that became the writer while this one waited ends this Take over.
+			if ((await holderOf(manager, key)) !== before) return;
+			await negotiate(key, claim, manager, taking.signal, from);
+			await claim.deciding;
+		};
 		await manager
 			.request(takeName(key), { signal: waited.signal }, take)
 			.catch(() => {
@@ -753,7 +805,7 @@ export function subscribeSaved(
 
 // A write that finds a later grant's token fences again only where the lock manager
 // still shows this tab holding the lock.
-onSuperseded(async (key) => {
+onSuperseded(async (key, over) => {
 	const claim = claims.get(key);
 	const manager = locks();
 	const grant = claim?.release;
@@ -769,7 +821,7 @@ onSuperseded(async (key) => {
 		claim.network,
 		() => claim.release === grant && claims.get(key) === claim,
 		claim.grantedTime ?? Date.now(),
-		true,
+		over,
 	);
 });
 

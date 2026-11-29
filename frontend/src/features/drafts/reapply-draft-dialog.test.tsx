@@ -1800,7 +1800,7 @@ test("an Apply whose read of the network fails writes nothing, keeps the draft a
 	expect(await stored()).toMatchObject({ baseVersion: "v7", entries: [edit] });
 });
 
-test("a Re-apply after an edit the browser would not store keeps another tab's newer draft and this tab's edit", async () => {
+test("a Re-apply after an edit the browser would not store keeps another tab's newer draft, and drops the edit made over the older one", async () => {
 	// Arrange
 	storeDraft([RAISE_Z1]);
 	const { queryClient } = await open();
@@ -1838,6 +1838,11 @@ test("a Re-apply after an edit the browser would not store keeps another tab's n
 			"Your draft changed in another tab, so check it again.",
 		),
 	).toBeVisible();
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
 	expect(screen.queryByText("Re-applied on v4")).toBeNull();
 	expect(await stored()).toEqual(THEIRS);
 	await waitFor(() =>
@@ -1851,11 +1856,7 @@ test("a Re-apply after an edit the browser would not store keeps another tab's n
 		baseVersion: "v8",
 		entries: [
 			update("Z1 gas", { p_nom: 2000 }, { p_nom: 1800 }),
-			update(
-				"Z2 wind",
-				{ p_nom: 950, carrier: "wind" },
-				{ p_nom: 900, carrier: "solar" },
-			),
+			update("Z2 wind", { p_nom: 950 }, { p_nom: 900 }),
 		],
 	});
 });

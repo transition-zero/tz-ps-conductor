@@ -53,6 +53,8 @@ let epoch = 0;
 let readGate: Promise<void> | undefined;
 // While set, a put or delete answers only after it resolves.
 let writeGate: Promise<void> | undefined;
+// While set, a key listing answers only after it resolves.
+let keyGate: Promise<void> | undefined;
 // Requests waiting on a gate.
 const gated = new Set<object>();
 
@@ -243,10 +245,14 @@ function connect(name: string, named: Named) {
 						getAll: () =>
 							request(transaction, () => structuredClone([...store.values()])),
 						getAllKeys: (range?: FakeKeyRange) =>
-							request(transaction, () =>
-								[...store.keys()].filter(
-									(key) => range === undefined || range.includes(key),
-								),
+							request(
+								transaction,
+								() =>
+									[...store.keys()].filter(
+										(key) => range === undefined || range.includes(key),
+									),
+								false,
+								keyGate,
 							),
 						clear: () =>
 							writes.refuse
@@ -533,6 +539,21 @@ export function releaseIndexedDbWrites(): void {
 	releaseWrites();
 }
 
+let releaseKeys = () => {};
+
+// Holds every key listing, such as a fence's check, back until the returned release is
+// called, or the reset after the test.
+export function holdIndexedDbKeyLists(): () => void {
+	keyGate = new Promise<void>((resolve) => {
+		releaseKeys = () => {
+			keyGate = undefined;
+			releaseKeys = () => {};
+			resolve();
+		};
+	});
+	return releaseKeys;
+}
+
 export function refuseIndexedDbWrites(): () => void {
 	writes.refuse = true;
 	return () => {
@@ -576,6 +597,7 @@ export function indexedDbReads(): number {
 }
 
 export function clearIndexedDb(): void {
+	releaseKeys();
 	epoch += 1;
 	for (const named of databases.values()) {
 		named.held = undefined;

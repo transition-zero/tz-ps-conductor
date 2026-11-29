@@ -3,6 +3,7 @@ import {
 	anotherTab,
 	holdLockRequests,
 	holdStolenNotices,
+	resetWebLocks,
 	withoutWebLocks,
 } from "@/test/web-locks";
 
@@ -175,4 +176,45 @@ test("a held request is taken up only once released", async () => {
 	// Assert
 	expect(before).toBe(false);
 	expect(granted).toBe(true);
+});
+
+test("a held request aborted before its release is rejected, and never granted", async () => {
+	// Arrange
+	const release = holdLockRequests();
+	const controller = new AbortController();
+	let granted = false;
+	const asked = navigator.locks.request(
+		NAME,
+		{ signal: controller.signal },
+		() => {
+			granted = true;
+		},
+	);
+
+	// Act
+	controller.abort();
+	release();
+
+	// Assert
+	await expect(asked).rejects.toMatchObject({ name: "AbortError" });
+	expect(granted).toBe(false);
+	expect(await holders()).toEqual([]);
+});
+
+test("a hold from before a reset submits nothing once released", async () => {
+	// Arrange
+	const release = holdLockRequests();
+	let granted = false;
+	void navigator.locks.request(NAME, () => {
+		granted = true;
+	});
+	resetWebLocks();
+
+	// Act
+	release();
+	await new Promise((resolve) => setTimeout(resolve));
+
+	// Assert
+	expect(granted).toBe(false);
+	expect(await holders()).toEqual([]);
 });

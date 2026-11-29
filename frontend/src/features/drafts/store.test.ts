@@ -34,7 +34,9 @@ import {
 	readDraft,
 	readDraftRecord,
 	replaceDraft,
+	setDraftAccess,
 	subscribeDrafts,
+	takeDraftWrites,
 	undoEdit,
 	updateConstraints,
 	updateDraft,
@@ -51,6 +53,7 @@ import {
 	failIndexedDbOpens,
 	failIndexedDbReads,
 	heldIndexedDbRequests,
+	holdIndexedDbReads,
 	holdIndexedDbWrites,
 	indexedDbReads,
 	refusedIndexedDbWrites,
@@ -2707,4 +2710,70 @@ test("a series edit begun where the draft creates no such component applies noth
 		(storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as { series: unknown })
 			.series,
 	).toEqual({});
+});
+
+test("an edit the browser refused leaves the draft once another tab's announced write replaces what it was made on, and says so", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const allow = refuseIndexedDbWrites();
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G1, "p_nom", 20, undefined),
+	);
+	await draftsSettled();
+	allow();
+	const add = vi.spyOn(toast, "add");
+	const theirs = editField(emptyDraft("v7"), G2, "p_nom", 6, undefined);
+
+	// Act
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...theirs,
+		series: {},
+		stamp: "another tab",
+	});
+	tellThisTab();
+
+	// Assert
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(theirs));
+	expect(add).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: "Another tab changed this draft, so your change was not stored.",
+		}),
+	);
+});
+
+test("a Discard still waiting for the lock to answer is refused when the store resets", async () => {
+	// Arrange
+	setDraftAccess("p", "n", "pending");
+	const discarding = discardDraft("p", "n", draftRevision("p", "n"));
+
+	// Act
+	forgetLoadedDrafts();
+
+	// Assert
+	expect(await discarding).toBe("refused");
+	await draftsSettled();
+});
+
+test("a read begun as this tab takes a draft's lock is not kept once the store resets", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...edited,
+		series: {},
+		stamp: "another tab",
+	});
+	const reads = indexedDbReads();
+	const releaseRead = holdIndexedDbReads();
+	onTestFinished(releaseRead);
+	const taking = takeDraftWrites("p", "n", () => true, Date.now());
+	await waitFor(() => expect(indexedDbReads()).toBeGreaterThan(reads));
+
+	// Act
+	forgetLoadedDrafts();
+	releaseRead();
+	await taking;
+	await draftsSettled();
+
+	// Assert
+	expect(readDraftRecord("p", "n")).toBeUndefined();
 });
