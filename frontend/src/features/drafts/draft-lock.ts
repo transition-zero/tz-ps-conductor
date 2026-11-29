@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { endPopupEdit, hasPopupEdit } from "@/components/data-grid/editor";
 import {
 	draftAccess,
+	draftDecided,
 	draftKey,
 	draftsSettled,
 	dropUnstored,
@@ -548,27 +549,29 @@ export async function takeOverDraft(
 }
 
 /**
- * Runs `work`, such as a save, only in the network's writer, and not while it lets go
- * of the lock; the writer lets go only once the work it ran settles. Resolves undefined
- * for work it did not run.
+ * Runs `work`, such as a save, once the lock has answered, only where this tab is not
+ * the network's reader, and not while it lets go of the lock; the writer lets go only
+ * once the work it ran settles. Resolves undefined for work it did not run.
  */
-export function holdHandover<T>(
+export async function holdHandover<T>(
 	project: string,
 	network: string,
 	work: () => Promise<T>,
 ): Promise<T | undefined> {
 	const key = draftKey(project, network);
+	if (draftAccess(project, network) === "pending")
+		await draftDecided(project, network);
 	const role = draftAccess(project, network);
-	if (claims.get(key)?.relinquishing || (role && role !== "writer")) {
+	if (claims.get(key)?.relinquishing || role === "reader") {
 		toast.add({
 			id: MOVED,
 			title:
-				role === "writer"
-					? t`Editing moved to another tab.`
-					: t`Another tab is editing this draft.`,
+				role === "reader"
+					? t`Another tab is editing this draft.`
+					: t`Editing moved to another tab.`,
 			type: "info",
 		});
-		return Promise.resolve(undefined);
+		return undefined;
 	}
 	const started = work();
 	const works = held.get(key) ?? new Set();

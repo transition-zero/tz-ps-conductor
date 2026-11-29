@@ -1251,3 +1251,26 @@ test("a writer that leaves the network says it let the lock go", async () => {
 		),
 	);
 });
+
+test("a save started while the lock is still asked for waits for the answer, then runs", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const release = holdLockRequests();
+	onTestFinished(release);
+	claimDraft("p", "n");
+	const add = vi.spyOn(toast, "add");
+	const work = vi.fn(async () => "saved");
+
+	// Act
+	const started = holdHandover("p", "n", work);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const before = work.mock.calls.length;
+	release();
+
+	// Assert
+	expect(await started).toBe("saved");
+	expect(before).toBe(0);
+	expect(add).not.toHaveBeenCalledWith(
+		expect.objectContaining({ title: "Another tab is editing this draft." }),
+	);
+});

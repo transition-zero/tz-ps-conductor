@@ -2105,6 +2105,10 @@ export async function moveProjectDrafts(
 	);
 }
 
+// Resolves once the lock has decided whether this tab writes the draft.
+export const draftDecided = (project: string, network: string) =>
+	decided(draftKey(project, network));
+
 export const draftAccess = (
 	project: string,
 	network: string,
