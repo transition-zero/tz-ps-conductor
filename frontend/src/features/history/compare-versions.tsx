@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { getCompareNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import type { DraftRecord } from "@/features/drafts/record";
 import { CompareTable } from "@/features/history/compare-table";
 import {
@@ -230,7 +230,6 @@ export function CompareVersions({
 	newer: (() => void) | null;
 	older: (() => void) | null;
 	onClose?: () => void;
-	// The draft, while it is Compare.
 	draft?: DraftRecord;
 }) {
 	const { t, i18n } = useLingui();
@@ -281,6 +280,13 @@ export function CompareVersions({
 			return next;
 		});
 	const changes = shown === undefined ? 0 : countChanges(shown, sections);
+	// The registry holds back only a pair's first table: a draft's edit that brings a
+	// new type keeps the table in place while that type is described.
+	const drawn = useRef<string>(undefined);
+	const pairKey = JSON.stringify([pair.from, pair.to]);
+	const tabled =
+		shown !== undefined && (!registry.pending || drawn.current === pairKey);
+	if (tabled) drawn.current = pairKey;
 	return (
 		<Card
 			aria-labelledby={title}
@@ -418,8 +424,7 @@ export function CompareVersions({
 					onRetry={registry.retry}
 				/>
 			) : (
-				shown !== undefined &&
-				!registry.pending && (
+				tabled && (
 					<CompareTable
 						project={project}
 						name={name}

@@ -55,7 +55,8 @@ const renamesOf = (draft: Draft) =>
 	);
 
 // Each component's attributes whose series the draft writes, by type, then the draft's
-// name for it: a written series replaces the attribute's static value.
+// key for it (its saved name, or a create's name): a written series replaces the
+// attribute's static value.
 function seriesWrites(
 	record: DraftRecord,
 	draft: Draft,
@@ -75,8 +76,9 @@ function seriesWrites(
 /**
  * The types the draft renames; whether the base's series index is needed; and, once
  * the renamed types' references are known, the types whose saved rows the comparison
- * reads: those it renames, deletes from or writes series of, and those whose rows can
- * name a renamed component.
+ * reads: those it renames, deletes from or writes saved components' series of, and
+ * those whose rows can name a renamed component. A created component's series need
+ * neither read.
  */
 export function draftReads(record: DraftRecord): {
 	renamed: string[];
@@ -84,6 +86,8 @@ export function draftReads(record: DraftRecord): {
 	rows: (renamed: RenamedTypes) => string[];
 } {
 	const draft = componentPart(record) ?? NO_ENTRIES;
+	const saved = (type: string, name: string) =>
+		findEntry(draft, { type, name })?.op !== "create";
 	const renamed = [...new Set(renamesOf(draft).map(({ type }) => type))];
 	const removing = draft.entries.flatMap((entry) =>
 		entry.op !== "delete"
@@ -98,13 +102,17 @@ export function draftReads(record: DraftRecord): {
 		series:
 			renamed.length > 0 ||
 			removing.length > 0 ||
-			changedSeries(seriesPart(record)).length > 0,
+			changedSeries(seriesPart(record)).some(({ type, component }) =>
+				saved(type, component),
+			),
 		rows: (types) =>
 			[
 				...new Set([
 					...renamed,
 					...removing,
-					...seriesWrites(record, draft).keys(),
+					...[...seriesWrites(record, draft)].flatMap(([type, names]) =>
+						[...names.keys()].some((name) => saved(type, name)) ? [type] : [],
+					),
 					...[...types.values()].flatMap(({ incoming }) =>
 						incoming.map((field) => field.type),
 					),
@@ -256,6 +264,15 @@ function components(
 		for (const [type, names] of held)
 			for (const name of names.keys())
 				if (findEntry(draft, { type, name }) === undefined) edit(type, name);
+	// The server matches by name, so a name both removed and added is one changed.
+	for (const [type, names] of removed)
+		for (const [name, body] of names) {
+			const after = added.get(type)?.get(name);
+			if (after === undefined) continue;
+			names.delete(name);
+			added.get(type)?.delete(name);
+			at(changed, type).set(name, fieldChanges(body, after));
+		}
 	const types = new Set([
 		...added.keys(),
 		...removed.keys(),
@@ -389,9 +406,7 @@ function series(
 
 /**
  * The comparison the server would answer between the draft's base and the version a
- * Save of the draft writes, built from the draft and what `base` read. Both sides name
- * the base, which is Current, so Compare's links reach the live network, where the
- * draft is shown; the table shows Base's values unlinked.
+ * Save of the draft writes, built from the draft and what `base` read.
  */
 export function draftComparison(
 	record: DraftRecord,

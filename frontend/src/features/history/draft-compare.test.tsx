@@ -27,11 +27,13 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { draftComparison } from "@/features/history/draft-comparison";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -42,6 +44,7 @@ import { server } from "@/test/server";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const COMPARE_DRAFT = `${NETWORK}/versions?from=v7&to=~draft`;
+const API = `/api${NETWORK}`;
 
 let current: Network;
 let rows: Record<string, ComponentBody[]>;
@@ -722,4 +725,174 @@ test("a renamed component is added with its saved fields and the edits the draft
 	expect(compared.components.lines?.removed).toEqual([
 		{ name: "s-w", body: { bus0: "South", bus1: "West", s_nom: 100 } },
 	]);
+});
+
+function requested() {
+	const urls: URL[] = [];
+	const listener = ({ request }: { request: Request }) => {
+		urls.push(new URL(request.url));
+	};
+	server.events.on("request:start", listener);
+	onTestFinished(() => server.events.removeListener("request:start", listener));
+	return urls;
+}
+
+function tellThisTab(record: Record<string, unknown>) {
+	seed({ ...record, stamp: `another tab ${Math.random()}` });
+	const other = new BroadcastChannel("conductor.drafts");
+	other.postMessage(draftKey("gb", "zonal"));
+	other.close();
+}
+
+const ADD_EAST = {
+	op: "create",
+	type: "buses",
+	name: "East",
+	body: { x: 14, y: 52 },
+};
+
+const DELETE_G2 = {
+	op: "delete",
+	type: "generators",
+	name: "g2",
+	cascade: false,
+	referrers: [],
+};
+
+test("an edit that needs new reads keeps the table in place until they land, then updates it", async () => {
+	// Arrange
+	let release: () => void = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(async () => {
+			await gate;
+			return { version_id: "v7", series: held };
+		}),
+	);
+	seed({ entries: [ADD_EAST] });
+	const urls = requested();
+	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
+	expect(await table().findByText("1 change")).toBeVisible();
+	const heading = await table().findByRole("heading", {
+		level: 3,
+		name: "Buses",
+	});
+
+	// Act
+	tellThisTab({ entries: [ADD_EAST, DELETE_G2] });
+	await waitFor(() =>
+		expect(urls.some(({ pathname }) => pathname.endsWith("series:index"))).toBe(
+			true,
+		),
+	);
+
+	// Assert
+	expect(heading).toBeInTheDocument();
+	expect(table().getByText("1 change")).toBeVisible();
+	release();
+	expect(await table().findByText("3 changes")).toBeVisible();
+	expect(heading).toBeInTheDocument();
+});
+
+test("a draft another tab moves onto another base is never read at that base", async () => {
+	// Arrange
+	const urls = requested();
+	seed({ entries: [ADD_EAST, DELETE_G2] });
+	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
+	expect(await table().findByText("3 changes")).toBeVisible();
+	act(() => useSaveVersion.getState().setSaving(draftKey("gb", "zonal")));
+	onTestFinished(() => useSaveVersion.getState().setSaving(null));
+
+	// Act
+	tellThisTab({ baseVersion: "v8", entries: [ADD_EAST, DELETE_G2] });
+
+	// Assert
+	await waitFor(() =>
+		expect(urls.map(({ pathname }) => pathname)).toContain(
+			`${API}/versions/v8`,
+		),
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(
+		urls.filter((url) => url.searchParams.get("version") === "v8"),
+	).toEqual([]);
+	expect(table().queryByText("3 changes")).toBeNull();
+});
+
+test("a series drafted for a created component needs no read of the base's series or rows", async () => {
+	// Arrange
+	const urls = requested();
+	seed({
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "g9",
+				body: { bus: "West", p_nom: 5 },
+			},
+		],
+		series: { generators: { p_max_pu: { g9: { "0": "0.5" } } } },
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
+
+	// Assert
+	expect(await table().findByText("2 changes")).toBeVisible();
+	expect(
+		urls.filter(
+			({ pathname }) =>
+				pathname.endsWith("series:index") || pathname.includes("/components/"),
+		),
+	).toEqual([]);
+});
+
+test("a name the draft both removes and adds is one changed component, as the server matches by name", () => {
+	// Arrange
+	const record = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete" as const,
+				type: "buses",
+				name: "West",
+				cascade: false,
+				referrers: [],
+			},
+			{
+				op: "update" as const,
+				type: "buses",
+				name: "South",
+				patch: { name: "West" },
+				before: { name: "South" },
+			},
+		],
+		series: {},
+	};
+
+	// Act
+	const compared = draftComparison(record, {
+		version: version(7),
+		network: current,
+		series: {},
+		rows: new Map([["buses", rows.buses ?? []]]),
+		renamed: new Map([["buses", { componentType: "Bus", incoming: [] }]]),
+	});
+
+	// Assert
+	expect(compared.components.buses).toEqual({
+		added: [],
+		removed: [{ name: "South", body: { x: 3, y: 4 } }],
+		changed: [
+			{
+				name: "West",
+				fields: [
+					{ field: "x", from: 0, to: 3 },
+					{ field: "y", from: 0, to: 4 },
+				],
+			},
+		],
+	});
 });

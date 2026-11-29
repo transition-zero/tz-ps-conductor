@@ -7,19 +7,22 @@ import type {
 	ComponentPage,
 	ComponentTypeDescription,
 	NetworkVersion,
+	NetworkVersionComparison,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useMemo } from "react";
+import {
+	getGetFrameworkComponentTypeQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { useMemo, useRef } from "react";
 import {
 	componentSeriesQueryOptions,
-	componentTypeQueryOptions,
 	incomingFields,
 	referenceRowsQueryOptions,
 	typedFields,
 	typeTokens,
 } from "@/features/components/utils";
-import type { DraftRecord } from "@/features/drafts/record";
+import { type DraftRecord, restsOn } from "@/features/drafts/record";
 import {
 	draftComparison,
 	draftReads,
@@ -35,9 +38,10 @@ const datas = <T>(results: UseQueryResult<T>[]) => ({
 const once = { staleTime: "static" as const };
 
 /**
- * The draft compared with its base, built in the client from the draft and the base's
- * reads, and built again on each edit. Undefined while those are read or without a
- * draft to compare.
+ * The draft compared with `base`, built in the client from the draft and the base's
+ * reads, and built again on each edit. Nothing is read for a draft resting elsewhere.
+ * While an edit's new reads load, the last comparison on the same base stands.
+ * Undefined until the first is built.
  */
 export function useDraftComparison(
 	project: string,
@@ -45,11 +49,15 @@ export function useDraftComparison(
 	record: DraftRecord | undefined,
 	base: NetworkVersion | undefined,
 ) {
-	const version = record?.baseVersion ?? "";
-	const enabled = record !== undefined && base !== undefined;
+	const version = base?.version_id ?? "";
+	const drafted =
+		record !== undefined && base !== undefined && restsOn(record, version)
+			? record
+			: undefined;
+	const enabled = drafted !== undefined;
 	const reads = useMemo(
-		() => (record === undefined ? undefined : draftReads(record)),
-		[record],
+		() => (drafted === undefined ? undefined : draftReads(drafted)),
+		[drafted],
 	);
 	const network = useQuery({
 		...getGetNetworkQueryOptions(project, name, { version }),
@@ -71,7 +79,7 @@ export function useDraftComparison(
 	});
 	const descriptions = useQueries({
 		queries: renamedTokens.map((type) => ({
-			...componentTypeQueryOptions(framework, type),
+			...getGetFrameworkComponentTypeQueryOptions(framework, type),
 			enabled: renaming,
 		})),
 		combine: datas<ComponentTypeDescription>,
@@ -101,7 +109,7 @@ export function useDraftComparison(
 	// from another field, as a Shape's `idx` does.
 	const referring = useQueries({
 		queries: holders.map((type) => ({
-			...componentTypeQueryOptions(framework, type),
+			...getGetFrameworkComponentTypeQueryOptions(framework, type),
 			enabled: renaming,
 		})),
 		combine: datas<ComponentTypeDescription>,
@@ -168,7 +176,7 @@ export function useDraftComparison(
 	});
 	const comparison = useMemo(() => {
 		if (
-			record === undefined ||
+			drafted === undefined ||
 			base === undefined ||
 			network.data === undefined ||
 			(needsSeries && index.data === undefined) ||
@@ -177,7 +185,7 @@ export function useDraftComparison(
 			rows.data.includes(undefined)
 		)
 			return undefined;
-		return draftComparison(record, {
+		return draftComparison(drafted, {
 			version: base,
 			network: network.data,
 			series: needsSeries ? (index.data?.series ?? {}) : {},
@@ -187,7 +195,7 @@ export function useDraftComparison(
 			renamed,
 		});
 	}, [
-		record,
+		drafted,
 		base,
 		network.data,
 		needsSeries,
@@ -206,8 +214,16 @@ export function useDraftComparison(
 		...rows.results,
 	];
 	const failed = all.filter((read) => read.isError && read.data === undefined);
+	const last = useRef<{ base: string; comparison: NetworkVersionComparison }>(
+		undefined,
+	);
+	if (comparison !== undefined) last.current = { base: version, comparison };
 	return {
-		data: comparison,
+		data:
+			comparison ??
+			(enabled && last.current?.base === version
+				? last.current.comparison
+				: undefined),
 		error: failed[0]?.error ?? null,
 		retry: () => {
 			for (const read of failed) void read.refetch();
