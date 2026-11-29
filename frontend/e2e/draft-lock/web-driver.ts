@@ -697,25 +697,32 @@ export class WebDriver implements DraftLockDriver {
 			"Add a row",
 			"Add generator",
 			"More ways to add generators",
-		])
-			await expect(page.getByRole("button", { name }).first()).toBeVisible();
+		]) {
+			const button = page.getByRole("button", { name }).first();
+			await expect(button).toBeVisible();
+			await expect(button).toBeEnabled();
+		}
 	}
 
 	async confirmCanSaveOrDiscard(tab: string) {
 		const page = await this.pageOf(tab);
-		for (const name of ["Save version", "Save and solve", "Discard"])
-			await expect(
-				page.getByRole("button", { name, exact: true }).first(),
-			).toBeVisible();
+		for (const name of ["Save version", "Save and solve", "Discard"]) {
+			const button = page.getByRole("button", { name, exact: true }).first();
+			await expect(button).toBeVisible();
+			await expect(button).toBeEnabled();
+		}
 		await page.getByRole("button", { name: "Network menu" }).click();
-		await expect(
-			page.getByRole("menuitem", { name: "Discard draft" }),
-		).toBeVisible();
+		const discardDraft = page.getByRole("menuitem", { name: "Discard draft" });
+		await expect(discardDraft).toBeVisible();
+		await expect(discardDraft).toBeEnabled();
 		await page.keyboard.press("Escape");
 		await versionChip(page, /, open versions$/).click();
-		await expect(
-			page.getByRole("menuitem", { name: "Discard", exact: true }),
-		).toBeVisible();
+		const discard = page.getByRole("menuitem", {
+			name: "Discard",
+			exact: true,
+		});
+		await expect(discard).toBeVisible();
+		await expect(discard).toBeEnabled();
 		await expect(page.getByRole("menuitem", { name: "Take over" })).toHaveCount(
 			0,
 		);
@@ -726,15 +733,21 @@ export class WebDriver implements DraftLockDriver {
 		const page = await this.pageOf(tab);
 		const project = this.spec?.project;
 		await expect
-			.poll(() => page.evaluate(storedDraftKeys), {
-				message: `the drafts stored under ${this.network}`,
-			})
-			.toContain(`${project}/${this.network}`);
-		const keys = await page.evaluate(storedDraftKeys);
-		for (const former of this.formerNames)
-			expect(keys, `the draft left under ${former}`).not.toContain(
-				`${project}/${former}`,
-			);
+			.poll(
+				async () => {
+					const keys = await page.evaluate(storedDraftKeys);
+					expect(keys, `the drafts stored under ${this.network}`).toContain(
+						`${project}/${this.network}`,
+					);
+					for (const former of this.formerNames)
+						expect(keys, `the draft left under ${former}`).not.toContain(
+							`${project}/${former}`,
+						);
+					return true;
+				},
+				{ message: `the draft moved to ${this.network}` },
+			)
+			.toBe(true);
 	}
 
 	async confirmCanSelectRows(tab: string, generator: string) {
@@ -832,27 +845,27 @@ export class WebDriver implements DraftLockDriver {
 			if (found === undefined) throw new Error(`no time recorded for ${key}`);
 			return found.at;
 		};
-		const commits = values.map((_, step) => firstShown(written, step));
-		const renders = values.map((_, step) => firstShown(read, step));
-		const gaps = commits
+		const writerShown = values.map((_, step) => firstShown(written, step));
+		const readerShown = values.map((_, step) => firstShown(read, step));
+		const gaps = writerShown
 			.slice(1)
-			.map((at, index) => at - (commits[index] ?? 0));
+			.map((at, index) => at - (writerShown[index] ?? 0));
 		const widest = Math.max(...gaps);
 		if (widest > BURST_MAX_GAP_MS)
 			throw new Error(
 				`Workload failure: ${writer} left ${Math.round(widest)} ms between two edits, over the ${BURST_MAX_GAP_MS} ms a burst allows, so the lag measured after it means nothing.`,
 			);
-		const lags = renders
-			.map((shown, step) => shown - (commits[step] ?? 0))
+		const lags = readerShown
+			.map((shown, step) => shown - (writerShown[step] ?? 0))
 			.sort((a, b) => a - b);
 		expect(
-			renders[0] ?? 0,
-			`when ${reader} showed the first value, before ${writer} committed the last`,
-		).toBeLessThan(commits.at(-1) ?? 0);
+			readerShown[0] ?? 0,
+			`when ${reader} showed the first value, before ${writer} showed the last`,
+		).toBeLessThan(writerShown.at(-1) ?? 0);
 		const worst = lags.at(-1) ?? 0;
 		expect(
 			worst,
-			`the worst lag of ${reader} behind ${writer}, in ms`,
+			`the worst lag of ${reader} behind ${writer}'s own grid, in ms`,
 		).toBeLessThanOrEqual(within);
 		const median = (numbers: number[]) =>
 			Math.round(
@@ -860,7 +873,7 @@ export class WebDriver implements DraftLockDriver {
 			);
 		test.info().annotations.push({
 			type: "reader refresh",
-			description: `${values.length} values on a year of steps, one commit every ${median(gaps)} ms at the median and ${Math.round(widest)} ms at most (${Math.round((commits.at(-1) ?? 0) - (commits[0] ?? 0))} ms in all); the reader lagged ${median(lags)} ms at the median and ${Math.round(worst)} ms at worst`,
+			description: `${values.length} values on a year of steps, one edit shown every ${median(gaps)} ms at the median and ${Math.round(widest)} ms at most (${Math.round((writerShown.at(-1) ?? 0) - (writerShown[0] ?? 0))} ms in all); the reader lagged behind the writer's grid by ${median(lags)} ms at the median and ${Math.round(worst)} ms at worst`,
 		});
 	}
 }
