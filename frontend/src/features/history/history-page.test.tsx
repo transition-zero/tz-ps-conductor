@@ -26,6 +26,7 @@ import {
 import { HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -1564,8 +1565,6 @@ test("History loaded directly with an explicit from and to has no Back or Close"
 	expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
 });
 
-// The draft row
-
 const ADD_EAST = [
 	{ op: "create", type: "buses", name: "East", body: { x: 14, y: 52 } },
 	{
@@ -1575,6 +1574,8 @@ const ADD_EAST = [
 		body: { bus0: "North", bus1: "East", s_nom: 200 },
 	},
 ];
+
+const SERIES_EDIT = { buses: { x: { North: { "0": "5" } } } };
 
 function seedDraft(
 	record: Record<string, unknown> = {},
@@ -1595,14 +1596,27 @@ async function draftRow() {
 		.find((item) => within(item).queryByRole("img", { name: /^Draft/ }));
 }
 
-function railLines(item: HTMLElement, kind: "above" | "below") {
+function railLines(item: HTMLElement, kind: "above" | "below" | "join") {
 	return [...item.querySelectorAll(`line[data-line="${kind}"]`)].map((line) =>
 		line.getAttribute("data-lane"),
 	);
 }
 
-test("a draft on Current shows a Draft row above the newest version with the chip's count", async () => {
+function draftLaneOf(item: HTMLElement) {
+	return item.querySelector("svg")?.getAttribute("data-lane");
+}
+
+function withNumbers() {
+	server.use(
+		getGetNetworkVersionMockHandler(({ params }) =>
+			version(Number(String(params.versionId).slice(1))),
+		),
+	);
+}
+
+test("a draft on Current shows a Draft row above the newest version with its unsaved changes and base", async () => {
 	// Arrange
+	withNumbers();
 	seedDraft();
 
 	// Act
@@ -1613,7 +1627,45 @@ test("a draft on Current shows a Draft row above the newest version with the chi
 	const list = screen.getByRole("list", { name: "Versions" });
 	expect(within(list).getAllByRole("listitem")[0]).toBe(item);
 	expect(within(item).getByText("Draft")).toBeVisible();
-	expect(within(item).getByText("2 changes")).toBeVisible();
+	expect(within(item).getByText("2 unsaved changes")).toBeVisible();
+	expect(await within(item).findByText("on v7")).toBeVisible();
+});
+
+test("the draft row counts what the crumb chip counts, series edits included", async () => {
+	// Arrange
+	withNumbers();
+	seedDraft({ series: SERIES_EDIT });
+
+	// Act
+	await renderWithRouter({ initialLocation: HISTORY });
+
+	// Assert
+	const item = (await draftRow()) as HTMLElement;
+	expect(within(item).getByText("3 unsaved changes")).toBeVisible();
+	expect(
+		await screen.findByRole("button", { name: /^V7 · Draft · 3 changes/ }),
+	).toBeVisible();
+});
+
+test("a draft of 1,200 changes shows a compact count with the full one in its title", async () => {
+	// Arrange
+	seedDraft(
+		{},
+		Array.from({ length: 1200 }, (_, index) => ({
+			op: "create",
+			type: "buses",
+			name: `B${index}`,
+			body: { x: 1, y: 2 },
+		})),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: HISTORY });
+
+	// Assert
+	const item = (await draftRow()) as HTMLElement;
+	const count = within(item).getByText("1.2k unsaved changes");
+	expect(count).toHaveAttribute("title", "1,200 unsaved changes");
 });
 
 test("a draft with no changes shows no row", async () => {
@@ -1628,7 +1680,23 @@ test("a draft with no changes shows no row", async () => {
 	expect(await draftRow()).toBeUndefined();
 });
 
-test("a draft on Current joins Current's lane and takes no pick", async () => {
+test("a draft written in another tab makes the row appear", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: HISTORY });
+	await rows();
+	expect(await draftRow()).toBeUndefined();
+
+	// Act
+	seedDraft();
+	const other = new BroadcastChannel("conductor.drafts");
+	other.postMessage(draftKey("gb", "zonal"));
+	other.close();
+
+	// Assert
+	await waitFor(async () => expect(await draftRow()).toBeDefined());
+});
+
+test("a draft on Current joins Current's lane with the draft's dashed line and takes no pick", async () => {
 	// Arrange
 	seedDraft();
 	const { router } = await renderWithRouter({ initialLocation: HISTORY });
@@ -1641,18 +1709,25 @@ test("a draft on Current joins Current's lane and takes no pick", async () => {
 	// Assert
 	expect(railLines(item, "above")).toEqual([]);
 	expect(railLines(item, "below")).toEqual(["0"]);
-	expect(railLines(await row(7), "above")).toEqual(["0"]);
+	expect(item.querySelector("rect.fill-draft-mark")).not.toBeNull();
+	expect(
+		item.querySelector('line[data-line="below"].stroke-draft-mark'),
+	).not.toBeNull();
+	const current = await row(7);
+	expect(railLines(current, "above")).toEqual(["0"]);
+	expect(
+		current.querySelector('line[data-line="above"].stroke-draft-mark'),
+	).not.toBeNull();
+	expect(
+		current.querySelector('line[data-line="below"].stroke-draft-mark'),
+	).toBeNull();
 	expect(within(item).queryByRole("button")).toBeNull();
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
 });
 
 test("a stale draft shows Drafted on its base's number and no rail", async () => {
 	// Arrange
-	server.use(
-		getGetNetworkVersionMockHandler(({ params }) =>
-			version(Number(String(params.versionId).slice(1))),
-		),
-	);
+	withNumbers();
 	seedDraft({ baseVersion: "v5" });
 
 	// Act
@@ -1666,21 +1741,63 @@ test("a stale draft shows Drafted on its base's number and no rail", async () =>
 	expect(railLines(await row(7), "above")).toEqual([]);
 });
 
-test("a draft whose series rest on another version shows it needs Re-apply, unjoined", async () => {
+test.each([
+	["components on an earlier version, series on Current", "v5", "v7", "v7", 7],
+	["components on Current, series on an earlier version", "v7", "v6", "v8", 8],
+	["components and series on different earlier versions", "v5", "v6", "v7", 7],
+])(
+	"a draft with %s needs Re-apply and shows unjoined",
+	async (_, components, series, now, count) => {
+		// Arrange
+		versions = upTo(count);
+		current = { ...current, version_id: now };
+		seedDraft({
+			baseVersion: components,
+			seriesBaseVersion: series,
+			series: SERIES_EDIT,
+		});
+
+		// Act
+		await renderWithRouter({ initialLocation: HISTORY });
+
+		// Assert
+		const item = (await draftRow()) as HTMLElement;
+		expect(within(item).getByText("Needs Re-apply")).toBeVisible();
+		expect(within(item).queryByText(/^Drafted on/)).not.toBeInTheDocument();
+		expect(railLines(item, "below")).toEqual([]);
+		expect(railLines(await row(count), "above")).toEqual([]);
+	},
+);
+
+test("a draft whose base is not Current stays unjoined while its own save is in flight", async () => {
 	// Arrange
-	seedDraft({
-		seriesBaseVersion: "v5",
-		series: { buses: { x: { North: { "0": "5" } } } },
-	});
+	withNumbers();
+	versions = upTo(8);
+	current = { ...current, version_id: "v8" };
+	seedDraft({ baseVersion: "v7" });
+	useSaveVersion.setState({ saving: draftKey("gb", "zonal") });
 
 	// Act
 	await renderWithRouter({ initialLocation: HISTORY });
 
 	// Assert
 	const item = (await draftRow()) as HTMLElement;
-	expect(within(item).getByText("Needs Re-apply")).toBeVisible();
+	expect(await within(item).findByText("Drafted on v7")).toBeVisible();
 	expect(railLines(item, "below")).toEqual([]);
-	expect(railLines(await row(7), "above")).toEqual([]);
+	expect(railLines(await row(8), "above")).toEqual([]);
+});
+
+test("a draft draws no line down to a Current the list does not hold", async () => {
+	// Arrange
+	versions = upTo(6);
+	seedDraft();
+
+	// Act
+	await renderWithRouter({ initialLocation: HISTORY });
+
+	// Assert
+	const item = (await draftRow()) as HTMLElement;
+	expect(railLines(item, "below")).toEqual([]);
 });
 
 test("an overtaken run above Current leaves the draft row on top, its rail running down to Current's lane", async () => {
@@ -1710,13 +1827,94 @@ test("an overtaken run above Current leaves the draft row on top, its rail runni
 
 	// Assert
 	const item = (await draftRow()) as HTMLElement;
+	const list = screen.getByRole("list", { name: "Versions" });
+	expect(within(list).getAllByRole("listitem")[0]).toBe(item);
 	const overtaken = (await rows())[0] as HTMLElement;
 	const onCurrent = (await rows())[1] as HTMLElement;
 	const lane = laneOf(onCurrent) as string;
 	expect(lane).not.toBe("0");
-	expect(item.querySelector("svg")?.getAttribute("data-lane")).toBe(lane);
+	expect(draftLaneOf(item)).toBe(lane);
 	expect(railLines(item, "below")).toEqual([lane]);
 	expect(railLines(overtaken, "above")).toContain(lane);
 	expect(railLines(overtaken, "below")).toContain(lane);
 	expect(railLines(onCurrent, "above")).toContain(lane);
+});
+
+test("a run above Current on Current's own lane sends the draft down a fresh lane that joins Current", async () => {
+	// Arrange
+	const at = (day: number) => `2026-11-0${day}T10:00:00Z`;
+	versions = [
+		{
+			...version(1),
+			version_id: "c",
+			parent_version_id: null,
+			created_at: at(1),
+		},
+		{
+			...version(2),
+			version_id: "y",
+			parent_version_id: "unlisted",
+			created_at: at(2),
+			authoring_run_id: RUN_ID,
+		},
+	];
+	current = { ...current, version_id: "c" };
+	seedDraft({ baseVersion: "c" });
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	const item = (await draftRow()) as HTMLElement;
+	const [overtaken, onCurrent] = (await rows()) as [HTMLElement, HTMLElement];
+	expect(laneOf(overtaken)).toBe("0");
+	expect(laneOf(onCurrent)).toBe("0");
+	expect(draftLaneOf(item)).toBe("1");
+	expect(railLines(item, "below")).toEqual(["1"]);
+	expect(railLines(overtaken, "above")).toContain("1");
+	expect(railLines(overtaken, "below")).toContain("1");
+	expect(joinsOf(onCurrent)).toEqual(["1"]);
+	expect(railLines(onCurrent, "above")).not.toContain("1");
+});
+
+test("runs on a sibling of Current's lane leave the draft a fresh lane through them, joining Current", async () => {
+	// Arrange
+	const at = (day: number) => `2026-11-0${day}T10:00:00Z`;
+	const saved = (
+		id: string,
+		number: number,
+		parent: string | null,
+		day: number,
+	) => ({
+		...version(number),
+		version_id: id,
+		parent_version_id: parent,
+		created_at: at(day),
+		...(id === "a" || id === "b" ? { authoring_run_id: RUN_ID } : {}),
+	});
+	versions = [
+		saved("r", 1, null, 1),
+		saved("c", 2, "r", 2),
+		saved("x", 3, "r", 3),
+		saved("b", 4, "x", 4),
+		saved("a", 5, "x", 5),
+	];
+	current = { ...current, version_id: "c" };
+	seedDraft({ baseVersion: "c" });
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
+
+	// Assert
+	const item = (await draftRow()) as HTMLElement;
+	const [a, b, x, c] = (await rows()) as HTMLElement[];
+	const fresh = draftLaneOf(item) as string;
+	expect(laneOf(c as HTMLElement)).toBe(laneOf(b as HTMLElement));
+	expect(Number(fresh)).toBeGreaterThan(Number(laneOf(b as HTMLElement)));
+	for (const between of [a, b, x]) {
+		expect(railLines(between as HTMLElement, "above")).toContain(fresh);
+		expect(railLines(between as HTMLElement, "below")).toContain(fresh);
+	}
+	expect(joinsOf(c as HTMLElement)).toContain(fresh);
+	expect(railLines(c as HTMLElement, "above")).not.toContain(fresh);
 });

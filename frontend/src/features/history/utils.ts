@@ -217,28 +217,50 @@ export function buildHistory(
 	return { rows, laneCount };
 }
 
-// The lane of the version a draft rests on, and the rows with that lane's line carried
-// up through every row above it, so the draft row at the top joins it.
+export interface DraftRail {
+	// The lane the draft row sits on, and the lane count with it.
+	lane: number;
+	laneCount: number;
+	// The rows with the draft's line carried through every row above its base. A base
+	// that is not in the list leaves them as they were.
+	rows: readonly HistoryRow[];
+	// The index of the base's row, or -1.
+	base: number;
+}
+
+// The draft row sits above the first row. Its line runs down the base's own lane, or
+// down a lane of its own, joined into the base, when a row above the base uses that lane.
 export function railToDraft(
-	rows: readonly HistoryRow[],
+	{ rows, laneCount }: History,
 	baseId: string | null | undefined,
-): { lane: number; rows: readonly HistoryRow[] } {
-	const at = rows.findIndex((row) => row.version.version_id === baseId);
-	const base = rows[at];
-	if (base === undefined) return { lane: 0, rows };
-	const { lane } = base;
-	const joined = (lanes: number[]) =>
+): DraftRail {
+	const base = rows.findIndex((row) => row.version.version_id === baseId);
+	const target = rows[base];
+	if (target === undefined) return { lane: 0, laneCount, rows, base: -1 };
+	const taken = rows
+		.slice(0, base)
+		.some(
+			(row) =>
+				row.lane === target.lane ||
+				[row.above, row.below, row.joining].some((lanes) =>
+					lanes.includes(target.lane),
+				),
+		);
+	const lane = taken ? laneCount : target.lane;
+	const added = (lanes: number[]) =>
 		lanes.includes(lane) ? lanes : [...lanes, lane];
 	return {
 		lane,
+		laneCount: Math.max(laneCount, lane + 1),
+		base,
 		rows: rows.map((row, index) =>
-			index > at
+			index > base
 				? row
-				: {
-						...row,
-						above: joined(row.above),
-						below: index < at ? joined(row.below) : row.below,
-					},
+				: index < base
+					? { ...row, above: added(row.above), below: added(row.below) }
+					: taken
+						? { ...row, joining: added(row.joining) }
+						: { ...row, above: added(row.above) },
 		),
 	};
 }

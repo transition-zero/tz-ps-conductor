@@ -116,6 +116,9 @@ export interface RailLanes {
 	above: number[];
 	below: number[];
 	joining: number[];
+	// The lane a draft's dashed line runs down: above this row's dot, and below it too
+	// where `below` says so.
+	draft?: { lane: number; below: boolean };
 }
 
 function singleLane(top: boolean, bottom: boolean): RailLanes {
@@ -141,6 +144,7 @@ export function VersionHistoryRail({
 	height,
 	accentTop = false,
 	accentBottom = false,
+	draftMark = false,
 }: {
 	status: NetworkVersionStatus;
 	label: string;
@@ -150,14 +154,22 @@ export function VersionHistoryRail({
 	height: number;
 	accentTop?: boolean;
 	accentBottom?: boolean;
+	draftMark?: boolean;
 }) {
 	const cut = pick !== undefined ? 9 : ring !== undefined ? 8 : 0;
 	const middle = height / 2;
 	const own = laneX(lanes.lane);
-	const line = (accent: boolean) =>
-		accent
-			? { className: "stroke-brand", strokeWidth: 2 }
-			: { className: "stroke-border-strong", strokeWidth: 1.25 };
+	const line = (accent: boolean, drafted = false) =>
+		drafted
+			? {
+					className: "stroke-draft-mark",
+					strokeWidth: 1.25,
+					strokeDasharray: "3 2.5",
+				}
+			: accent
+				? { className: "stroke-brand", strokeWidth: 2 }
+				: { className: "stroke-border-strong", strokeWidth: 1.25 };
+	const drafted = lanes.draft?.lane;
 	return (
 		<svg
 			role="img"
@@ -177,7 +189,7 @@ export function VersionHistoryRail({
 					y1={0}
 					x2={laneX(lane)}
 					y2={lane === lanes.lane ? middle - cut : middle}
-					{...line(lane === lanes.lane && accentTop)}
+					{...line(lane === lanes.lane && accentTop, lane === drafted)}
 				/>
 			))}
 			{lanes.below.map((lane) => (
@@ -189,7 +201,10 @@ export function VersionHistoryRail({
 					y1={lane === lanes.lane ? middle + cut : middle}
 					x2={laneX(lane)}
 					y2={height}
-					{...line(lane === lanes.lane && accentBottom)}
+					{...line(
+						lane === lanes.lane && accentBottom,
+						lane === drafted && lanes.draft?.below === true,
+					)}
 				/>
 			))}
 			{lanes.joining.map((lane) => {
@@ -205,11 +220,20 @@ export function VersionHistoryRail({
 						y1={0}
 						x2={own - stop}
 						y2={middle - drop}
-						{...line(false)}
+						{...line(false, lane === drafted)}
 					/>
 				);
 			})}
-			{pick === undefined ? (
+			{draftMark ? (
+				<rect
+					x={own - 2}
+					y={middle - 7}
+					width={4}
+					height={14}
+					rx={2}
+					className="fill-draft-mark"
+				/>
+			) : pick === undefined ? (
 				<>
 					<circle
 						cx={own}

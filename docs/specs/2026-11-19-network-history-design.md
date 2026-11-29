@@ -65,9 +65,10 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 - **Cleared is not fresh:** once a pick changes, the URL always carries `from` and `to`, empty when unpicked, so a cleared page stays cleared on reload; only a URL with none of the three gets the default.
 - **The accent line** joins A and B along a lane only when both sit on the same lane with nothing between them on another lane; otherwise only the two tokens show.
 - **The draft slot** (decision 3) is an insertion point above the newest row; it takes no space until the network has a draft with changes.
-  - The row reads "Draft" and the count the crumb chip shows, with no time or author. It is not a button, and it has no actions.
-  - It sits at the top of the panel. Its rail joins Current's lane, running down through any overtaken rows above Current, only while the draft rests on Current.
-  - A draft on an earlier version reads "Drafted on vN" with no rail. A draft whose series rest on another version than its components reads "Needs Re-apply" with no rail.
+  - The row reads "Draft", "N unsaved changes" (the crumb chip's count) and "on vN", the version it rests on, with no time or author. Its rail has an amber bar and a dashed amber line down to the base.
+  - It sits at the top of the panel. The dashed line joins Current's lane, running down through any overtaken rows above Current, and takes a lane of its own, joined into Current, when a row above Current uses Current's lane. It joins only while the draft's components and series rest on Current.
+  - A draft on an earlier version reads "Drafted on vN" with no line. A draft whose series rest on another version than its components, whichever versions those are, reads "Needs Re-apply" with no line.
+  - It has no actions beyond picking, and picking lands with the comparison.
   - A reader sees the row too.
 
 ### From History to a version, and back to Current

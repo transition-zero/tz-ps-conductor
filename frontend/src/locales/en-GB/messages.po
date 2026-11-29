@@ -715,9 +715,13 @@ msgstr "{components} · {axis}, {from} to {to}"
 msgid "{components} · no time axis"
 msgstr "{components} · no time axis"
 
-#: src/features/drafts/utils.ts
+#: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {{compact} change} other {{compact} changes}}"
 msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
+
+#: src/features/history/draft-row.tsx
+msgid "{count, plural, one {{compact} unsaved change} other {{compact} unsaved changes}}"
+msgstr "{count, plural, one {{compact} unsaved change} other {{compact} unsaved changes}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"
@@ -765,7 +769,7 @@ msgid "{count, plural, one {# change to {words}} other {# changes to {words}}}"
 msgstr "{count, plural, one {# change to {words}} other {# changes to {words}}}"
 
 #: src/features/drafts/save-version-dialog.tsx
-#: src/features/drafts/utils.ts
+#: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {# change} other {# changes}}"
 msgstr "{count, plural, one {# change} other {# changes}}"
 
@@ -868,6 +872,10 @@ msgstr "{count, plural, one {# timestep, matched by label} other {# timesteps, m
 #: src/features/series/series-page.tsx
 msgid "{count, plural, one {# timestep} other {# timesteps}}"
 msgstr "{count, plural, one {# timestep} other {# timesteps}}"
+
+#: src/features/history/draft-row.tsx
+msgid "{count, plural, one {# unsaved change} other {# unsaved changes}}"
+msgstr "{count, plural, one {# unsaved change} other {# unsaved changes}}"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
@@ -3673,10 +3681,9 @@ msgstr "Draft discarded"
 msgid "Drafted on an earlier version"
 msgstr "Drafted on an earlier version"
 
-#. placeholder {0}: i18n.number(drafted)
 #: src/features/history/draft-row.tsx
-msgid "Drafted on v{0}"
-msgstr "Drafted on v{0}"
+msgid "Drafted on v{on}"
+msgstr "Drafted on v{on}"
 
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Drag {title}"
@@ -5816,6 +5823,10 @@ msgstr "On"
 #: src/features/map/map-legend.tsx
 msgid "On the map"
 msgstr "On the map"
+
+#: src/features/history/draft-row.tsx
+msgid "on v{on}"
+msgstr "on v{on}"
 
 #: src/features/series/series-page.tsx
 msgid "one column that fits the axis loads into the filtered component"

@@ -9,7 +9,6 @@ import {
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { type CSSProperties, type ReactNode, useEffect } from "react";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
-import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { changeCount } from "@/features/drafts/utils";
 import { CompareVersions } from "@/features/history/compare-versions";
 import {
@@ -54,7 +53,6 @@ export function HistoryPage({
 	const items = versions.data?.items;
 	const current = network.data?.version_id ?? undefined;
 	const record = useDraftRecord(project, name);
-	const stale = useStaleDraft(project, name);
 	const networkFailed = network.isError ? network.error : null;
 	const pinned = isPinned(search) && checked;
 	const pair = pinned
@@ -142,10 +140,10 @@ export function HistoryPage({
 								name,
 								record,
 								rests:
-									stale === undefined
-										? "current"
-										: record.baseVersion === stale.target
-											? "split"
+									record.seriesBaseVersion !== undefined
+										? "split"
+										: current === undefined || record.baseVersion === current
+											? "current"
 											: "earlier",
 							}
 				}

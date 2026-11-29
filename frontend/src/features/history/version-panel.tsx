@@ -56,12 +56,11 @@ export function VersionPanel({
 	const { t, i18n } = useLingui();
 	const title = useId();
 	const history = buildHistory(items ?? [], current);
-	const { laneCount } = history;
 	const joined = railToDraft(
-		history.rows,
+		history,
 		draft?.rests === "current" ? current : undefined,
 	);
-	const rows = joined.rows;
+	const { rows, laneCount } = joined;
 	const span = accentSpan(history.rows, pair);
 	const picks = [pair.from, pair.to].filter((id) => id !== null).length;
 
@@ -110,8 +109,11 @@ export function VersionPanel({
 										lane: joined.lane,
 										count: laneCount,
 										above: [],
-										below: draft.rests === "current" ? [joined.lane] : [],
+										below: joined.base === -1 ? [] : [joined.lane],
 										joining: [],
+										...(joined.base === -1
+											? {}
+											: { draft: { lane: joined.lane, below: true } }),
 									}}
 								/>
 							)}
@@ -141,6 +143,14 @@ export function VersionPanel({
 											above: row.above,
 											below: row.below,
 											joining: row.joining,
+											...(index > joined.base
+												? {}
+												: {
+														draft: {
+															lane: joined.lane,
+															below: index < joined.base,
+														},
+													}),
 										}}
 										note={notes.length === 0 ? undefined : notes.join(" · ")}
 										pick={
