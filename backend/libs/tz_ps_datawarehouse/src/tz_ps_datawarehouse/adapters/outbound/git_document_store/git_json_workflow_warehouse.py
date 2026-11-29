@@ -99,7 +99,7 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         )
         parent, committed = self._find_parent(ref, document)
         for count in range(committed, len(document.versions)):
-            parent = self._commit_version(ref, _read_up_to(document, count), parent)
+            parent = self._commit_version(ref, _build_document_up_to(document, count), parent)
 
     def _find_parent(self, ref: str, document: StoredWorkflowDocument) -> tuple[str | None, int]:
         """The commit the next one builds on, and how many of the document's versions the
@@ -112,15 +112,15 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         """
         tip = _git.find_ref_sha(self._root, ref)
         counts = {version.version_id: count for count, version in enumerate(document.versions, 1)}
-        for commit in self._walk_commits(tip):
+        for commit in self._iterate_commits(tip):
             committed = counts.get(self._read_committed_version_id(commit))
             if committed is not None:
-                self._point_ref_at(ref, tip, commit)
+                self._write_chosen_ref(ref, tip, commit)
                 return commit, committed
-        self._point_ref_at(ref, tip, None)
+        self._write_chosen_ref(ref, tip, None)
         return None, 0
 
-    def _walk_commits(self, tip: str | None) -> Iterator[str]:
+    def _iterate_commits(self, tip: str | None) -> Iterator[str]:
         """The ref's commits, newest first. The history is one straight line, so each
         commit has one parent at most."""
         commit = tip
@@ -138,7 +138,7 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
             )
         return document.current.version_id
 
-    def _point_ref_at(self, ref: str, tip: str | None, chosen: str | None) -> None:
+    def _write_chosen_ref(self, ref: str, tip: str | None, chosen: str | None) -> None:
         if chosen == tip:
             return
         if chosen is None:
@@ -193,7 +193,7 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         return _git.write_object(self._root, code.encode("utf-8"))
 
 
-def _read_up_to(document: StoredWorkflowDocument, count: int) -> StoredWorkflowDocument:
+def _build_document_up_to(document: StoredWorkflowDocument, count: int) -> StoredWorkflowDocument:
     """The document as it stood at the version with this count, so a version written while
     the root was ``NON_VERSIONED`` gets the commit it never had."""
     return document.model_copy(update={"versions": document.versions[: count + 1]})
