@@ -667,6 +667,40 @@ test("edits after a failed first read are refused over the draft found stored, w
 	});
 });
 
+test("an edit made while no read succeeds is kept over the draft a later load reads, and stored with the next write", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: SERIES,
+		stamp: "stored",
+	});
+	const stopReads = failIndexedDbReads();
+	await loadDraft("p", "n");
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	await draftsSettled();
+	stopReads();
+	await loadDraft("p", "n");
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		series: SERIES,
+		entries: [
+			...edited.entries,
+			expect.objectContaining({ name: "g2" }),
+			expect.objectContaining({ name: "g3" }),
+		],
+	});
+});
+
 // The page cannot order this: it needs the edit's read to fail between two microtasks.
 test("a Discard made while an earlier write's read fails waits for its own write", async () => {
 	// Arrange
@@ -1297,25 +1331,6 @@ test("a create made through updateDraft and renamed before either is stored keep
 			expect.objectContaining({ name: "g3" }),
 		],
 		series: windSeriesAt("Wind 2"),
-	});
-});
-
-test("a whole draft written before the stored draft is read keeps what was stored", async () => {
-	// Arrange
-	const theirs = editField(emptyDraft("v7"), G2, "p_nom", 6, undefined);
-	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
-		baseVersion: "v7",
-		entries: theirs.entries,
-		series: {},
-	});
-
-	// Act
-	writeDraft("p", "n", edited);
-	await draftsSettled();
-
-	// Assert
-	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
-		entries: [...edited.entries, ...theirs.entries],
 	});
 });
 

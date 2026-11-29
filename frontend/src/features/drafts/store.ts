@@ -8,7 +8,6 @@ import {
 	type EntryKey,
 	emptyDraft,
 	sameValue,
-	type UpdateEntry,
 } from "@/features/drafts/draft";
 import {
 	componentPart,
@@ -16,7 +15,6 @@ import {
 	type DraftRecord,
 	followCreates,
 	isDraftRecord,
-	type Renames,
 	recordOf,
 	rememberComponentPart,
 	renamesOf,
@@ -138,9 +136,10 @@ interface Operation {
 	reports?: boolean;
 	// The life the draft takes when this operation starts it.
 	life: string;
-	// The record this tab rested on when it was made, moved on by this tab's own writes.
-	// A governed draft takes it only over that record.
-	rests?: Stored;
+	// Whether this tab had read the stored draft when it was made: one made before is
+	// replayed over the record a later read finds, and any other is refused over another
+	// tab's write.
+	based: boolean;
 	// Whether its last run applied nothing for a conflict: read straight after the
 	// write's replay runs it, as a refresh before the commit runs it again.
 	conflicted?: () => boolean;
@@ -422,11 +421,6 @@ function lands(key: string, operation: Operation, stored: Stored): boolean {
 // governs this tab, and always without Web Locks.
 const checked = (key: string) => access.has(key) || !("locks" in navigator);
 
-const madeOn = (key: string, operation: Operation, stored: Stored) =>
-	!checked(key) ||
-	operation.rests === undefined ||
-	sameStored(operation.rests, stored);
-
 // The token a write must find stored, taken when the write is queued: null where this
 // tab holds no live grant of the draft. Undefined, so unchecked, without Web Locks, and
 // for a write `unclaimed` by design: a rename made where no claim governs the draft.
@@ -570,12 +564,12 @@ function rebase(key: string, stored: Stored): boolean {
 	);
 }
 
-// Takes out the changes not being written that rest on a record other than `stored`,
-// another tab's write, which a write would refuse, and the Undos of them. Returns
+// Takes out the changes not being written that were made over the record another tab's
+// write has just replaced, which a write would refuse, and the Undos of them. Returns
 // whether it took any.
-function dropStale(key: string, stored: Stored): boolean {
+function dropStale(key: string): boolean {
 	const stale = (logs.get(key) ?? []).filter(
-		(operation) => !operation.writing && !madeOn(key, operation, stored),
+		(operation) => !operation.writing && operation.based && checked(key),
 	);
 	if (stale.length === 0) return false;
 	const ids = new Set(stale.map(({ id }) => id));
@@ -596,7 +590,7 @@ function confirm(key: string, stored: Stored) {
 		return;
 	}
 	rebase(key, stored);
-	if (dropStale(key, stored)) warnSuperseded();
+	if (dropStale(key)) warnSuperseded();
 	refresh(key);
 }
 
@@ -663,7 +657,6 @@ function flush(key: string, healed = false): Promise<void> {
 	// A governed draft is written only by its writer, and only over the record this tab
 	// last read or wrote: a steal does not cancel the old writer's queued writes.
 	let fenced = false;
-	let superseded = false;
 	let replaced = false;
 	let replacedBy: string | undefined;
 	const fence = (stored: Stored | undefined) => {
@@ -694,8 +687,7 @@ function flush(key: string, healed = false): Promise<void> {
 		let discarded = false;
 		for (const operation of captured) {
 			operation.writing = true;
-			superseded ||= !madeOn(key, operation, stored);
-			if (lands(key, operation, stored) && madeOn(key, operation, stored)) {
+			if (lands(key, operation, stored)) {
 				const before = shown.record;
 				shown = step(shown, operation);
 				if (operation.conflicted?.()) outcomes.set(operation, "changed");
@@ -798,7 +790,6 @@ function flush(key: string, healed = false): Promise<void> {
 				return;
 			}
 			if (found === undefined) return;
-			if (superseded) warnSuperseded();
 			const before = bases.get(key);
 			const known = rests(before, found);
 			const quiet =
@@ -816,7 +807,6 @@ function flush(key: string, healed = false): Promise<void> {
 				),
 			);
 			if (written !== undefined) {
-				advance(key, found, written);
 				const landed = captured.filter((operation) => !outcomes.has(operation));
 				// This tab's draft before the edit holds only what it had read; over any
 				// other record, the Undo takes the edit out of what was written instead,
@@ -950,7 +940,7 @@ function fenceOff(
 		"changed",
 	);
 	if (found !== undefined && !rests(bases.get(key), found)) rebase(key, found);
-	if (found !== undefined) dropStale(key, found);
+	if (found !== undefined) dropStale(key);
 	refresh(key);
 	// Without `found`, this tab stopped writing the draft, and the lock says so.
 	if (found !== undefined) warnSuperseded();
@@ -973,26 +963,19 @@ function warnSuperseded() {
 	});
 }
 
-// Moves the operations that rested on `from` onto `to`, this tab's own write over it.
-function advance(key: string, from: Stored, to: Stored) {
-	for (const operation of logs.get(key) ?? []) {
-		if (sameStored(operation.rests, from)) operation.rests = to;
-	}
-}
-
 function write(key: string): Promise<void> {
 	return holdUnload(flush(key));
 }
 
 function append(
 	key: string,
-	operation: Omit<Operation, "id" | "life" | "writing">,
+	operation: Omit<Operation, "id" | "life" | "writing" | "based">,
 	life = freshToken(),
 ): Operation {
 	operations += 1;
 	const added = {
-		rests: bases.get(key),
 		...operation,
+		based: bases.has(key),
 		id: operations,
 		life,
 		writing: false,
@@ -1180,12 +1163,11 @@ export function readDraftRecord(
 function withComponents(
 	current: DraftRecord | undefined,
 	draft: Draft | undefined,
-	renames: Renames = renamesOf(current, draft),
 ): DraftRecord | undefined {
 	const next = followCreates(
 		current,
 		recordOf(draft, seriesPart(current), constraintPart(current)),
-		renames,
+		renamesOf(current, draft),
 	);
 	rememberComponentPart(next, draft);
 	return next;
@@ -1226,119 +1208,14 @@ function find(entries: Entries, entry: DraftEntry): DraftEntry | undefined {
 		: undefined;
 }
 
-// `current`'s update with the fields `to` changed from `from` set, and those it cleared
-// removed; undefined once no field is left.
-function merged(
-	from: DraftEntry | undefined,
-	to: UpdateEntry | undefined,
-	current: UpdateEntry,
-): UpdateEntry | undefined {
-	const was = from?.op === "update" ? from : undefined;
-	const patch = { ...current.patch };
-	const before = { ...current.before };
-	for (const field of Object.keys(was?.patch ?? {})) {
-		if (to === undefined || !Object.hasOwn(to.patch, field)) {
-			delete patch[field];
-			delete before[field];
-		}
-	}
-	for (const [field, value] of Object.entries(to?.patch ?? {})) {
-		if (
-			was === undefined ||
-			!Object.hasOwn(was.patch, field) ||
-			!sameValue(was.patch[field], value)
-		) {
-			patch[field] = value;
-			before[field] = to?.before[field];
-		}
-	}
-	return Object.keys(patch).length === 0
-		? undefined
-		: { ...current, patch, before };
-}
-
-// `to`'s changes from `from`, made over `current`. An entry `to` holds as `from` did
-// keeps `current`'s, and an entry of `current`'s that `to` did not change stays; an
-// update both changed takes `to`'s changes field by field. Where `to` changed an entry
-// to the name `current`'s holds, the entry falls back to the one `from` held, and is
-// dropped only when that name is taken too.
-function rebased(
-	from: Draft | undefined,
-	to: Draft | undefined,
-	current: Draft | undefined,
-): Draft | undefined {
-	if (current?.entries === from?.entries) return to;
-	const before = indexed(from?.entries);
-	const now = indexed(current?.entries);
-	const written = indexed(to?.entries);
-	const mine = (to?.entries ?? []).filter(
-		(entry) => find(before, entry) !== entry,
-	);
-	const named = new Set(mine.map(keyOf));
-	const entries: DraftEntry[] = [];
-	const keep = (entry: DraftEntry | undefined) => {
-		if (entry === undefined) return;
-		entries.push(entry);
-		named.add(keyOf(entry));
-	};
-	for (const entry of to?.entries ?? []) {
-		const theirs = find(now, entry);
-		if (mine.includes(entry)) {
-			keep(
-				entry.op === "update" && theirs?.op === "update"
-					? merged(find(before, entry), entry, theirs)
-					: entry,
-			);
-		} else if (theirs !== undefined && !named.has(keyOf(theirs))) {
-			keep(theirs);
-		} else if (theirs !== undefined && !named.has(keyOf(entry))) {
-			keep(entry);
-		}
-	}
-	for (const entry of current?.entries ?? []) {
-		const was = find(before, entry);
-		if (find(written, entry) !== undefined || named.has(keyOf(entry))) continue;
-		if (was === undefined) {
-			entries.push(entry);
-		} else if (entry.op === "update") {
-			const kept = merged(was, undefined, entry);
-			if (kept !== undefined) entries.push(kept);
-		}
-	}
-	if (to === undefined) {
-		return current === undefined || entries.length === 0
-			? undefined
-			: { baseVersion: current.baseVersion, entries };
-	}
-	const baseVersion =
-		to.baseVersion !== from?.baseVersion
-			? to.baseVersion
-			: (current?.baseVersion ?? to.baseVersion);
-	return { baseVersion, entries };
-}
-
-// A whole draft is the change from `from`, the record shown when it was written, and
-// each replay over a stored copy makes that change there.
-function rewriting(
-	from: DraftRecord | undefined,
-	draft: Draft | undefined,
-): Change {
-	const renames = renamesOf(from, draft);
-	return (current) =>
-		withComponents(
-			current,
-			rebased(componentPart(from), draft, componentPart(current)),
-			renames,
-		);
-}
-
 export function writeDraft(
 	project: string,
 	network: string,
 	draft: Draft | undefined,
 ): number | undefined {
-	const key = draftKey(project, network);
-	return change(key, rewriting(loaded.get(key)?.record, draft));
+	return change(draftKey(project, network), (current) =>
+		withComponents(current, draft),
+	);
 }
 
 // Each replay runs `edit` again, so a create it makes keeps the id its first run gave
@@ -1624,15 +1501,6 @@ export function updateConstraints(
 	);
 }
 
-// An axis not recorded, on the same version, is no conflict; two recorded must match.
-const axesAgree = (a?: AxisFingerprint, b?: AxisFingerprint) =>
-	a === undefined ||
-	b === undefined ||
-	(a.count === b.count &&
-		a.first === b.first &&
-		a.last === b.last &&
-		a.digest === b.digest);
-
 const createAt = (
 	record: DraftRecord | undefined,
 	type: string,
@@ -1669,9 +1537,8 @@ export const createBindingOf = (
 /**
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
  * each draft the edit is replayed over. `baseVersion` is the version the edit was made
- * on. Its first run binds it to the series' axis, and to the create of the component,
- * by id, where the draft creates it, else to there being none, or to `createId`, the
- * create the edit began on;
+ * on. Its first run binds it to the create of the component, by id, where the draft
+ * creates it, else to there being none, or to `createId`, the create the edit began on;
  * a `createId` of null binds it to a component the draft did not create, and a create
  * with no id is bound to a create with no id under its name.
  * A `conditional` edit is queued though it changes nothing in the draft this tab
@@ -1832,12 +1699,7 @@ export function updateSeriesAt(
 			return undefined;
 		}
 	}
-	let bound:
-		| {
-				axis?: AxisFingerprint;
-				createIds: readonly CreateBinding[];
-		  }
-		| undefined;
+	let bound: readonly CreateBinding[] | undefined;
 	// Why the last run applied nothing, and why the replay that decided the outcome did.
 	let refusal: SeriesRefusal | undefined;
 	let decided: SeriesRefusal | undefined;
@@ -1845,12 +1707,12 @@ export function updateSeriesAt(
 		key,
 		(current) => {
 			const part = partOf(current);
-			bound ??= { axis: part.baseAxis, createIds: early ?? idsIn(current) };
-			const resolved = resolveIn(current, bound.createIds);
+			bound ??= early ?? idsIn(current);
+			const resolved = resolveIn(current, bound);
 			refusal =
 				part.baseVersion !== baseVersion
 					? "version"
-					: !axesAgree(part.baseAxis, bound.axis) || otherAxis(part)
+					: otherAxis(part)
 						? "axis"
 						: resolved === undefined
 							? "gone"
@@ -2016,10 +1878,6 @@ function replayed(
 	const shown = log.reduce<Shown>(
 		(shown, operation) => {
 			if (!lands(key, operation, stored)) return shown;
-			if (!madeOn(key, operation, stored)) {
-				conflicted.push(operation);
-				return shown;
-			}
 			const next = step(shown, operation);
 			if (operation.conflicted?.()) conflicted.push(operation);
 			return next;
@@ -2113,7 +1971,6 @@ async function replaceOnce(
 	}
 	settle(key, (operation) => captured.includes(operation), "stored");
 	unbased.delete(key);
-	advance(key, found, written);
 	rebase(key, written);
 	refresh(key);
 	listen().postMessage(key);
@@ -2170,7 +2027,6 @@ async function moveDraftBetween(
 		dropped: Operation[];
 		moved?: Stored;
 		emptied?: boolean;
-		unmade?: boolean;
 	} = { captured: [], conflicted: [], dropped: [] };
 	let unreadable = false;
 	const grant = grantOf(source, unclaimed);
@@ -2203,15 +2059,11 @@ async function moveDraftBetween(
 							// the draft, the draft moves as stored, without this tab's changes.
 							const log = logs.get(source) ?? [];
 							const superseded =
-								access.has(source) &&
+								checked(source) &&
 								bases.has(source) &&
 								!rests(bases.get(source), found.source);
 							found.captured = superseded ? [] : [...log];
 							found.dropped = superseded ? [...log] : [];
-							const stored = found.source;
-							found.unmade = found.captured.some(
-								(operation) => !madeOn(source, operation, stored),
-							);
 							const { record, life, conflicted } = replayed(
 								source,
 								found.captured,
@@ -2261,7 +2113,7 @@ async function moveDraftBetween(
 			found.conflicted.includes(operation) || found.dropped.includes(operation),
 		"changed",
 	);
-	if (found.dropped.length > 0 || found.unmade) warnSuperseded();
+	if (found.dropped.length > 0) warnSuperseded();
 	if (!unclaimed) retired.add(source);
 	retired.delete(target);
 	if (found.moved === undefined && !found.emptied) {
