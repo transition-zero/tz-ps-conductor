@@ -1560,6 +1560,7 @@ const P_MAX_PU_OF_G1 = {
 	attribute: "p_max_pu",
 	component: "g1",
 };
+const P_MAX_PU_OF_G2 = { ...P_MAX_PU_OF_G1, component: "g2" };
 
 const withCells =
 	(cells: Record<string, string>) =>
@@ -2218,8 +2219,9 @@ test("a scalar write the replay leaves nothing of settles as a conflict", async 
 	});
 });
 
-test("a move that replays a series edit over another version settles that edit as a conflict", async () => {
+test("a move over another tab's draft written since this tab's read refuses this tab's unstored series edit, and moves that draft as stored", async () => {
 	// Arrange
+	const add = vi.spyOn(toast, "add");
 	const atV7 = { baseVersion: "v7", entries: edited.entries, series: {} };
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", { ...atV7, stamp: "a" });
 	await loadDraft("p", "n");
@@ -2235,9 +2237,10 @@ test("a move that replays a series edit over another version settles that edit a
 	);
 	await draftsSettled();
 	allow();
+	const theirs = editField(edited, G2, "p_nom", 6, undefined);
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		...atV7,
-		baseVersion: "v8",
+		entries: theirs.entries,
 		stamp: "b",
 	});
 
@@ -2248,8 +2251,103 @@ test("a move that replays a series edit over another version settles that edit a
 	expect(moved).toBe("moved");
 	expect(outcomes).toEqual(["refused", "changed"]);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n2")).toMatchObject({
-		baseVersion: "v8",
+		baseVersion: "v7",
+		entries: theirs.entries,
 		series: {},
+	});
+	expect(add).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: "Another tab changed this draft, so your change was not stored.",
+		}),
+	);
+});
+
+test("a move whose own read is the first to succeed refuses this tab's unstored edit over another tab's draft", async () => {
+	// Arrange
+	const add = vi.spyOn(toast, "add");
+	const stopReads = failIndexedDbReads();
+	await loadDraft("p", "n");
+	const outcomes: string[] = [];
+	updateDraft(
+		"p",
+		"n",
+		"v7",
+		(draft) => editField(draft, G3, "p_nom", 9, undefined),
+		(outcome) => outcomes.push(outcome),
+	);
+	await draftsSettled();
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...edited,
+		series: {},
+		stamp: "another tab",
+	});
+	const before = indexedDbReads();
+
+	// Act
+	const moving = moveDraft("p", "n", "n2");
+	// A timer at a time: the loads read one after the other, and the move's own read
+	// follows the second one's failure.
+	for (let turns = 0; indexedDbReads() < before + 2; turns += 1) {
+		if (turns === 100) throw new Error("The move's loads did not read");
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	}
+	stopReads();
+	const moved = await moving;
+
+	// Assert
+	expect(moved).toBe("moved");
+	expect(outcomes).toEqual(["refused", "changed"]);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n2")).toMatchObject({
+		entries: edited.entries,
+	});
+	expect(add).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: "Another tab changed this draft, so your change was not stored.",
+		}),
+	);
+});
+
+test("a series edit with no axis, made after one on axis A while no read succeeds, applies nothing over the draft a later load finds on axis B", async () => {
+	// Arrange
+	const axisA = { count: 2, first: "a", last: "b", digest: "x" };
+	const axisB = { count: 3, first: "a", last: "c", digest: "y" };
+	const theirs = { generators: { p_max_pu: { g1: { "0": "0.2" } } } };
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: theirs,
+		seriesBaseAxis: axisB,
+		stamp: "stored",
+	});
+	const stopReads = failIndexedDbReads();
+	await loadDraft("p", "n");
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_G2,
+		(part, at) => ({
+			...withCells({ "0": "0.5" })(part, at),
+			baseAxis: part.baseAxis ?? axisA,
+		}),
+		undefined,
+		{ axis: axisA },
+	);
+	updateSeries("p", "n", "v7", P_MAX_PU_OF_G1, withCells({ "1": "0.9" }));
+	await draftsSettled();
+	stopReads();
+	await loadDraft("p", "n");
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		series: theirs,
+		seriesBaseAxis: axisB,
 	});
 });
 

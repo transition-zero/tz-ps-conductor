@@ -137,7 +137,7 @@ interface Operation {
 	// The life the draft takes when this operation starts it.
 	life: string;
 	// Whether this tab had read the stored draft when it was made: one made before is
-	// replayed over the record a later read finds, and any other is refused over another
+	// replayed over the record a later load reads, and any other is refused over another
 	// tab's write.
 	based: boolean;
 	// Whether its last run applied nothing for a conflict: read straight after the
@@ -420,6 +420,19 @@ function lands(key: string, operation: Operation, stored: Stored): boolean {
 // Whether writes to the draft are checked against another tab's: where its lock
 // governs this tab, and always without Web Locks.
 const checked = (key: string) => access.has(key) || !("locks" in navigator);
+
+// Whether `stored` may be another tab's write since this tab last read the draft, which
+// its writes then refuse to replay over. Under a lock, a record this tab never managed
+// to read is not; without one, a stored record this tab never showed may be.
+function overAnother(key: string, stored: Stored): boolean {
+	const base = bases.get(key);
+	return (
+		checked(key) &&
+		(base !== undefined
+			? !rests(base, stored)
+			: !("locks" in navigator) && stored.present)
+	);
+}
 
 // The token a write must find stored, taken when the write is queued: null where this
 // tab holds no live grant of the draft. Undefined, so unchecked, without Web Locks, and
@@ -744,16 +757,7 @@ function flush(key: string, healed = false): Promise<void> {
 			const request = store.get(key);
 			request.onsuccess = () => {
 				const stored = storedOf(request.result);
-				// Under a lock, a record this tab never managed to read is not another tab's
-				// write since; without one, a stored record this tab never showed may be.
-				const base = bases.get(key);
-				if (
-					checked(key) &&
-					(base !== undefined
-						? !rests(base, stored)
-						: !("locks" in navigator) && stored.present)
-				)
-					fence(stored);
+				if (overAnother(key, stored)) fence(stored);
 				else proceed(store, stored);
 			};
 			return request;
@@ -1501,6 +1505,15 @@ export function updateConstraints(
 	);
 }
 
+// An axis not recorded, on the same version, is no conflict; two recorded must match.
+const axesAgree = (a?: AxisFingerprint, b?: AxisFingerprint) =>
+	a === undefined ||
+	b === undefined ||
+	(a.count === b.count &&
+		a.first === b.first &&
+		a.last === b.last &&
+		a.digest === b.digest);
+
 const createAt = (
 	record: DraftRecord | undefined,
 	type: string,
@@ -1537,8 +1550,9 @@ export const createBindingOf = (
 /**
  * As `updateDraft`, for the series at `address`, which `edit` is given as it stands in
  * each draft the edit is replayed over. `baseVersion` is the version the edit was made
- * on. Its first run binds it to the create of the component, by id, where the draft
- * creates it, else to there being none, or to `createId`, the create the edit began on;
+ * on. Its first run binds it to the series' axis, and to the create of the component,
+ * by id, where the draft creates it, else to there being none, or to `createId`, the
+ * create the edit began on;
  * a `createId` of null binds it to a component the draft did not create, and a create
  * with no id is bound to a create with no id under its name.
  * A `conditional` edit is queued though it changes nothing in the draft this tab
@@ -1699,7 +1713,12 @@ export function updateSeriesAt(
 			return undefined;
 		}
 	}
-	let bound: readonly CreateBinding[] | undefined;
+	let bound:
+		| {
+				axis?: AxisFingerprint;
+				createIds: readonly CreateBinding[];
+		  }
+		| undefined;
 	// Why the last run applied nothing, and why the replay that decided the outcome did.
 	let refusal: SeriesRefusal | undefined;
 	let decided: SeriesRefusal | undefined;
@@ -1707,12 +1726,12 @@ export function updateSeriesAt(
 		key,
 		(current) => {
 			const part = partOf(current);
-			bound ??= early ?? idsIn(current);
-			const resolved = resolveIn(current, bound);
+			bound ??= { axis: part.baseAxis, createIds: early ?? idsIn(current) };
+			const resolved = resolveIn(current, bound.createIds);
 			refusal =
 				part.baseVersion !== baseVersion
 					? "version"
-					: otherAxis(part)
+					: !axesAgree(part.baseAxis, bound.axis) || otherAxis(part)
 						? "axis"
 						: resolved === undefined
 							? "gone"
@@ -2005,7 +2024,7 @@ async function moveDraftBetween(
 	const source = draftKey(fromProject, from);
 	const target = draftKey(toProject, to);
 	// Where Web Locks exists a move needs this tab to hold the source's lock, as a claim
-	// or `holdNetwork` does; without it every tab moves drafts unchecked.
+	// or `holdNetwork` does.
 	const unclaimed = !access.has(source);
 	if (unclaimed && "locks" in navigator) return "refused";
 	if (!(await decided(source)) || refusedHere(source, undefined, unclaimed))
@@ -2058,10 +2077,7 @@ async function moveDraftBetween(
 							// As a write does: over another tab's write since this tab last read
 							// the draft, the draft moves as stored, without this tab's changes.
 							const log = logs.get(source) ?? [];
-							const superseded =
-								checked(source) &&
-								bases.has(source) &&
-								!rests(bases.get(source), found.source);
+							const superseded = overAnother(source, found.source);
 							found.captured = superseded ? [] : [...log];
 							found.dropped = superseded ? [...log] : [];
 							const { record, life, conflicted } = replayed(
