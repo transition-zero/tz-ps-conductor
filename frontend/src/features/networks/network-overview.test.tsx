@@ -54,8 +54,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { anotherTab } from "@/test/web-locks";
-import { toast } from "@/ui/toast";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -264,6 +263,23 @@ test("an earlier version's Overview reads that version and offers no actions and
 	expect(screen.queryByRole("textbox")).toBeNull();
 });
 
+test("a reader's Overview offers no rename and no description edit", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "zonal" }),
+	).toBeVisible();
+	await userEvent.click(header().getByText("zonal"));
+	expect(screen.queryByRole("textbox")).toBeNull();
+	expect(header().queryByRole("button")).toBeNull();
+});
+
 test("an unknown version's Overview draws Not found", async () => {
 	// Arrange
 	server.use(
@@ -397,30 +413,6 @@ test("a rename in place whose hold of the new name the browser will not fence is
 		"This browser could not reserve the name zonal-2030, so the network was not renamed. Try again.",
 	);
 	expect(sent).toEqual([]);
-});
-
-test("a rename in place in a tab that reads the draft is not sent, and the title says so", async () => {
-	// Arrange
-	const sent = updateSucceeds();
-	void anotherTab().locks.request(
-		"conductor.draft/gb/zonal",
-		() => new Promise<void>(() => {}),
-	);
-	await renderWithRouter({ initialLocation: NETWORK });
-	const add = vi.spyOn(toast, "add");
-
-	// Act
-	await renameTo("zonal-2030");
-
-	// Assert
-	expect(await header().findByRole("alert")).toHaveTextContent(
-		"Another tab is editing this draft.",
-	);
-	expect(sent).toEqual([]);
-	expect(screen.getByRole("textbox", { name: "Network name" })).toBeVisible();
-	expect(add).not.toHaveBeenCalledWith(
-		expect.objectContaining({ title: "Another tab is editing this draft." }),
-	);
 });
 
 test("renaming in place lands on the new name's URL", async () => {

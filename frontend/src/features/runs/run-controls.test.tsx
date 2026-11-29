@@ -40,6 +40,7 @@ import {
 	within,
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -50,6 +51,7 @@ vi.mock("@/features/drafts/constants", () => ({
 }));
 
 const NETWORK = "/projects/gb/networks/zonal";
+const LOCK = "conductor.draft/gb/zonal";
 const NOW = new Date("2026-11-11T12:00:00Z");
 
 let runs: Run[];
@@ -288,6 +290,34 @@ test("a network with no run shows Solve and a pill that reads Not run", async ()
 		"href",
 		`${NETWORK}/solve`,
 	);
+});
+
+test("a reader's Solve is disabled, beside Take over", async () => {
+	// Arrange
+	holdElsewhere(LOCK);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await screen.findByText("Editing in another tab");
+	expect(screen.getByRole("button", { name: "Take over" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Solve" })).toBeDisabled();
+});
+
+test("a reader's Cancel solve is disabled", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	holdElsewhere(LOCK);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await screen.findByText("Editing in another tab");
+	expect(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	).toBeDisabled();
 });
 
 test("an earlier version shows no pill and no Solve, and keeps the ⋯ menu", async () => {

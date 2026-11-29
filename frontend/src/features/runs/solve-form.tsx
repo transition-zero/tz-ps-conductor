@@ -23,6 +23,7 @@ import {
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
 import { RECENT_RUNS } from "@/features/runs/constants";
@@ -322,6 +323,7 @@ function OptionsForm({
 	// The save landed but the network moved on before the solve: nothing is left to try.
 	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
+	const reads = useDraftAccess() === "reader";
 
 	const optionsOf = (method: string) =>
 		methods.find((each) => each.name === method)?.options ?? [];
@@ -788,6 +790,7 @@ function OptionsForm({
 	// A POST left unanswered: Solve claims its run, which may be the repeat's.
 	const recovering = post.unconfirmed === true;
 	const cannotSolve =
+		reads ||
 		overtaken ||
 		draft?.stale === true ||
 		draft?.unsavable === true ||

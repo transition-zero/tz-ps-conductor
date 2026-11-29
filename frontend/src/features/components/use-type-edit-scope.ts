@@ -4,7 +4,7 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useSyncExternalStore } from "react";
 import type {
 	EditScope,
 	WriteUndo,
@@ -43,6 +43,7 @@ import {
 	sameValue,
 } from "@/features/drafts/draft";
 import {
+	draftAccess,
 	draftKey,
 	draftLife,
 	draftRevision,
@@ -64,9 +65,9 @@ const NO_ROWS: readonly ComponentBody[] = [];
 
 /**
  * The draft scope for one component type of a network. Undefined for an earlier
- * version, before `rows` are read, or while they are of a version the network has moved
- * past. `fields` are those the host shows; `rows`, the saved rows it shows and their
- * version.
+ * version, in a reader, before `rows` are read, or while they are of a version the
+ * network has moved past. `fields` are those the host shows; `rows`, the saved rows it
+ * shows and their version.
  */
 export function useTypeEditScope({
 	project,
@@ -88,6 +89,10 @@ export function useTypeEditScope({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
+	const reads = useSyncExternalStore(
+		subscribeDrafts,
+		() => draftAccess(project, name) === "reader",
+	);
 	const networkVersion = network.data?.version_id;
 	const { typeItems, componentType, description, tokens, incoming } =
 		useTypeReferences(framework, type);
@@ -108,7 +113,7 @@ export function useTypeEditScope({
 		})),
 	});
 	return useMemo((): EditScope | undefined => {
-		if (version !== undefined || base === undefined) return undefined;
+		if (version !== undefined || reads || base === undefined) return undefined;
 		// The rows are those of a version the network has moved past, such as one a save
 		// just wrote, until they are read again.
 		if (networkVersion !== undefined && networkVersion !== base)
@@ -696,6 +701,7 @@ export function useTypeEditScope({
 		};
 	}, [
 		version,
+		reads,
 		base,
 		networkVersion,
 		project,

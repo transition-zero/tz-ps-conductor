@@ -34,6 +34,8 @@ import {
 	type SeriesCells,
 } from "@/features/drafts/series-draft";
 import { createBindingOf, createIdOf } from "@/features/drafts/store";
+import { TakeOverButton } from "@/features/drafts/take-over-button";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { invalidCells } from "@/features/drafts/utils";
@@ -160,6 +162,8 @@ export function SeriesPanel({
 	const { t, i18n } = useLingui();
 	const output = field.is_output;
 	const readOnly = earlier || output;
+	const reads = useDraftAccess() === "reader";
+	const locked = readOnly || reads;
 	const component = row.key;
 	const typeName = useTypeName(
 		description.url_token,
@@ -196,7 +200,7 @@ export function SeriesPanel({
 		network,
 		readOnly ? version : undefined,
 	);
-	const writable = !readOnly && compatible && kept;
+	const writable = !locked && compatible && kept;
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
 
 	const createId = createIdOf(record, description.url_token, component);
@@ -222,7 +226,7 @@ export function SeriesPanel({
 	const name = row.body.name;
 	const networkFile = useNetworkFileDrop();
 	useWindowDropHandler(
-		readOnly || !writable
+		!writable
 			? undefined
 			: {
 					label: (
@@ -358,7 +362,7 @@ export function SeriesPanel({
 				glyph={description.display.glyph}
 				title={row.body.name}
 				subtitle={subtitle}
-				tag={readOnly && <Badge variant="outline">{t`Read-only`}</Badge>}
+				tag={locked && <Badge variant="outline">{t`Read-only`}</Badge>}
 				typeName={typeName}
 				headingId={headingId}
 				onClose={onClose}
@@ -381,15 +385,19 @@ export function SeriesPanel({
 								? t`Your draft holds this series on another time axis. Re-apply the draft to see it.`
 								: t`Your draft holds this series on another version. Re-apply the draft to see it.`}
 						</p>
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() =>
-								useReapplyDraft.getState().open({ project, name: network })
-							}
-						>
-							{t`Re-apply…`}
-						</Button>
+						{locked ? (
+							<TakeOverButton project={project} name={network} size="sm" />
+						) : (
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() =>
+									useReapplyDraft.getState().open({ project, name: network })
+								}
+							>
+								{t`Re-apply…`}
+							</Button>
+						)}
 					</div>
 				) : (
 					<SeriesPanelBody
@@ -408,15 +416,15 @@ export function SeriesPanel({
 						statistics={statistics}
 						chartSeries={chartSeries}
 						fileName={`${component}-${field.name}`}
-						readOnly={readOnly}
+						readOnly={locked}
 						earlier={earlier}
 						onLoad={openLoad}
 						onCopy={() => setCopyBound({ createId: binding })}
 						onRemove={
-							readOnly ? undefined : () => setRemoveBound({ createId: binding })
+							locked ? undefined : () => setRemoveBound({ createId: binding })
 						}
 						unavailable={
-							!readOnly && !writable
+							!locked && !writable
 								? kept
 									? t`Changes are off: the draft rests on another version or time axis. Save or discard the draft first.`
 									: t`Changes are off: the draft deletes this component.`
@@ -470,7 +478,7 @@ export function SeriesPanel({
 					createId={copyBound === undefined ? null : copyBound.createId}
 				/>
 			)}
-			{!readOnly && (
+			{!locked && (
 				<RemoveSeriesDialog
 					open={removeBound !== undefined}
 					onOpenChange={(open) =>
@@ -637,7 +645,9 @@ function SeriesPanelBody({
 					<span className="text-foreground-secondary text-sm">
 						{earlier
 							? t`An earlier version is read-only.`
-							: t`An output is read-only.`}
+							: field.is_output
+								? t`An output is read-only.`
+								: t`Another tab is editing this draft.`}
 					</span>
 				)}
 				{unavailable !== undefined && (

@@ -34,6 +34,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -206,6 +207,26 @@ async function openDialog() {
 	await dialog.findByLabelText("Objective");
 	return { user, dialog, queryClient };
 }
+
+test("a reader's Weightings row opens no editor", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	const listed = await facts();
+	await waitFor(() =>
+		expect(
+			listed
+				.getAllByRole("listitem")
+				.some((item) => item.textContent?.startsWith("Weightings")),
+		).toBe(true),
+	);
+	expect(listed.queryByRole("button", { name: /^Weightings/ })).toBeNull();
+});
 
 test("Weightings opens Edit snapshot weightings with a uniform weighting filled and a varying one kept as is", async () => {
 	// Act

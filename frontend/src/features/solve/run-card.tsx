@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useRef } from "react";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
@@ -145,6 +146,7 @@ function RunCardBody({
 	const { t, i18n } = useLingui();
 	const logSlot = useRef<HTMLDivElement>(null);
 	const failed = run.status === "failed";
+	const reads = useDraftAccess() === "reader";
 	return (
 		<>
 			<div className="flex flex-col gap-1">
@@ -166,6 +168,7 @@ function RunCardBody({
 						<Button
 							variant="outline"
 							size="sm"
+							disabled={reads}
 							onClick={() =>
 								useCancelSolve.getState().open({ project, name, runId: run.id })
 							}

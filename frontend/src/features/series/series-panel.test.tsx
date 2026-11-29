@@ -44,6 +44,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -534,6 +535,34 @@ test("a draft's edit to a saved series shows in its values and its statistics", 
 		await within(values).findByTestId(gridTestId.cell("0", "value")),
 	).toHaveTextContent("0.5");
 	expect(statistic(shown, "Mean")).toBe("0.65");
+});
+
+test("a reader's series shows the writer's draft, takes no edit and says why", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	storeDraft(EDITED);
+	holdElsewhere("conductor.draft/gb/zonal");
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await user.click(chip("Z2 wind"));
+
+	// Assert
+	const shown = await panel();
+	const values = await within(shown).findByRole("grid");
+	const first = await within(values).findByTestId(
+		gridTestId.cell("0", "value"),
+	);
+	expect(first).toHaveTextContent("0.5");
+	expect(within(shown).getByText("Read-only")).toBeVisible();
+	expect(
+		within(shown).getByText("Another tab is editing this draft."),
+	).toBeVisible();
+	expect(within(shown).queryByRole("button", { name: "Load CSV" })).toBeNull();
+	await user.dblClick(first);
+	expect(within(shown).queryByRole("textbox")).toBeNull();
 });
 
 test("an earlier version shows the saved values, whatever the draft edits", async () => {

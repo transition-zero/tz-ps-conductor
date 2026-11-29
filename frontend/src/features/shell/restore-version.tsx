@@ -10,7 +10,10 @@ import {
 	useRestoreNetworkVersion,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { announceSaved } from "@/features/drafts/draft-lock";
+import { draftAccess, subscribeDrafts } from "@/features/drafts/store";
+import { TakeOverButton } from "@/features/drafts/take-over-button";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -40,6 +43,11 @@ export function RestoreVersion({
 	const [open, setOpen] = useState(false);
 	const [problem, setProblem] = useState<string>();
 	const [busy, setBusy] = useState(false);
+	// Kept from the current version while this tab browses an earlier one.
+	const reads = useSyncExternalStore(
+		subscribeDrafts,
+		() => draftAccess(project, name) === "reader",
+	);
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const restoring = useQuery(
 		getGetNetworkVersionQueryOptions(project, name, version),
@@ -79,6 +87,7 @@ export function RestoreVersion({
 				versionId: version,
 				data: {},
 			});
+			announceSaved(project, name);
 			const latest = i18n.number(current.data?.version_number ?? 0);
 			toast.add({
 				title: t`Saved v${i18n.number(restored.version_number)}`,
@@ -129,7 +138,8 @@ export function RestoreVersion({
 				else close();
 			}}
 		>
-			<Button onClick={() => setOpen(true)}>
+			{reads && <TakeOverButton project={project} name={name} />}
+			<Button disabled={reads} onClick={() => setOpen(true)}>
 				<RotateCcwIcon />
 				{t`Restore this version…`}
 			</Button>

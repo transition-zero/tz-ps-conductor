@@ -28,6 +28,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -417,6 +418,22 @@ test("an earlier version's cells take no edit and offer no Add series", async ()
 	// Assert
 	expect(screen.queryByRole("textbox", { name: /^p_max_pu of G2/ })).toBeNull();
 	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
+});
+
+test("a reader's cells take no edit and offer no Add series or Import a sheet", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	holdElsewhere("conductor.draft/gb/zonal");
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await user.dblClick(cell(1, "G2"));
+
+	// Assert
+	expect(screen.queryByRole("textbox", { name: /^p_max_pu of G2/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add series/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Import a sheet" })).toBeNull();
 });
 
 test("an output's cells take no edit", async () => {

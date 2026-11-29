@@ -37,6 +37,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const SOLVE = "/projects/gb/networks/zonal/solve";
 const HIGHS: SolveOptionGroup = { slug: "highs", label: "HiGHS" };
@@ -253,6 +254,32 @@ test("the page is titled Solve and starts a run at once on the version shown, wi
 	expect(sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
 });
 
+test("a reader's page cannot solve", async () => {
+	// Arrange
+	runsAnswer(queued);
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	const { panel } = await openPage();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(panel.getByRole("button", { name: "Solve" })).toBeDisabled();
+});
+
+test("a reader's page cannot save and solve its draft", async () => {
+	// Arrange
+	storeDraft();
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	const { panel } = await openPage();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(await saveAndSolveOn(panel)).toBeDisabled();
+});
+
 test("the page solves the network's current version once a newer one is saved", async () => {
 	// Arrange
 	runsAnswer(queued);
@@ -449,6 +476,21 @@ test("a live run's card offers Cancel solve", async () => {
 	expect(
 		await screen.findByRole("dialog", { name: "Cancel solve" }),
 	).toBeVisible();
+});
+
+test("a reader's live run card cannot cancel it", async () => {
+	// Arrange
+	listed = [runOn("r1", "running", "id5")];
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await openPage();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(
+		runCard().getByRole("button", { name: "Cancel solve" }),
+	).toBeDisabled();
 });
 
 const edit = (name: string) => ({

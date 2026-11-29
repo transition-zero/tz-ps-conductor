@@ -1115,23 +1115,26 @@ export function holdUnload<T>(write: Promise<T>): Promise<T> {
 	return write;
 }
 
-function onMessage(event: MessageEvent) {
-	const key: unknown = event.data;
-	if (typeof key !== "string" || !loaded.has(key)) {
+async function reread(key: string): Promise<void> {
+	if (!loaded.has(key)) return;
+	const begun = generation;
+	const stored = await readStored(key);
+	if (begun !== generation) return;
+	if (stored === undefined) {
+		unread.add(key);
 		return;
 	}
-	const begun = generation;
-	void readStored(key).then((stored) => {
-		if (begun !== generation) {
-			return;
-		}
-		if (stored === undefined) {
-			unread.add(key);
-			return;
-		}
-		confirm(key, stored);
-	});
+	confirm(key, stored);
 }
+
+function onMessage(event: MessageEvent) {
+	const key: unknown = event.data;
+	if (typeof key === "string") void reread(key);
+}
+
+// Reads a loaded draft again, as another tab's notice of a write does.
+export const rereadDraft = (project: string, network: string): Promise<void> =>
+	reread(draftKey(project, network));
 
 export function subscribeDrafts(listener: () => void): () => void {
 	listeners.add(listener);

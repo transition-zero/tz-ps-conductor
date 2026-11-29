@@ -48,6 +48,7 @@ import {
 	seriesAt,
 } from "@/features/drafts/series-draft";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import {
@@ -305,19 +306,21 @@ export function SeriesPage({
 		rows.data !== undefined &&
 		rows.data.version_id !== network.data.version_id;
 	const readOnly = earlier || output || behind;
+	const reads = useDraftAccess() === "reader";
+	const locked = readOnly || reads;
 	// An insertion effect, as it runs before any child's effects: a change of version can
 	// take the grid away, and its open editor commits as it unmounts.
 	const shownAxis = useMemo(() => axisFingerprint(timesteps), [timesteps]);
 	const shown = useRef<ShownPage>({
 		version: rows.data?.version_id,
 		axis: shownAxis,
-		editable: !readOnly,
+		editable: !locked,
 	});
 	useInsertionEffect(() => {
 		shown.current = {
 			version: rows.data?.version_id,
 			axis: shownAxis,
-			editable: !readOnly,
+			editable: !locked,
 		};
 	});
 	// Bound to the version it opened on, as its cells' indices are.
@@ -427,7 +430,7 @@ export function SeriesPage({
 		index.data !== undefined &&
 		atRows.data !== undefined;
 	// A file on an editable page reaches Import a sheet, which says why one cannot fit.
-	const canImport = !readOnly && field !== undefined && loaded;
+	const canImport = !locked && field !== undefined && loaded;
 	// What the board takes as cell edits; a table it cannot take, or one pasted while no
 	// board shows, opens Import a sheet.
 	const boardPaste = useRef<((text: string) => boolean) | undefined>(undefined);
@@ -548,6 +551,7 @@ export function SeriesPage({
 				<span className="flex-1" />
 				{!earlier &&
 					!output &&
+					!reads &&
 					field !== undefined &&
 					rows.data !== undefined && (
 						<>
@@ -671,8 +675,8 @@ export function SeriesPage({
 					version={rows.data.version_id}
 					timesteps={timesteps}
 					saved={output ? outputSeries : savedSeries}
-					part={readOnly ? undefined : part}
-					editable={!readOnly}
+					part={locked ? undefined : part}
+					editable={!locked}
 					noun={noun}
 					run={output ? (atRows.data?.results_run_id ?? null) : null}
 					store={chartStore}
@@ -689,7 +693,7 @@ export function SeriesPage({
 			)}
 			{/* Above the board, which a change of the page's rows remounts or takes away,
 			    so a refusal of what it sets is still told. */}
-			{!earlier && !output && (
+			{!earlier && !output && !reads && (
 				<SetCellsDialog
 					cells={setting?.cells}
 					onClose={() => setSetting(undefined)}

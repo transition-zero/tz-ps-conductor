@@ -83,6 +83,7 @@ import { useConstraintResults } from "@/features/constraints/use-constraint-resu
 import { type Draft, type DraftRow, toBatch } from "@/features/drafts/draft";
 import { componentPart, constraintPart } from "@/features/drafts/record";
 import { draftKey, updateConstraints } from "@/features/drafts/store";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -728,8 +729,9 @@ export function CustomConstraints({
 			target === undefined ? focus : { rowId: target.key, colId: target.field },
 		[target, focus],
 	);
-	const base =
-		version === undefined ? (network.data?.version_id ?? undefined) : undefined;
+	const access = useDraftAccess();
+	const writes = access === "writer" || access === "pending";
+	const base = writes ? (network.data?.version_id ?? undefined) : undefined;
 	const components = componentPart(record);
 	const draftBase = record?.baseVersion;
 	// The check and Matches read what the draft rests on, its own base, with its
@@ -1580,7 +1582,7 @@ export function CustomConstraints({
 						<Download />
 						{t`Export`}
 					</Button>
-					{version === undefined && addButton}
+					{writes && addButton}
 				</TypeCardHeader>
 				{network.data !== undefined && (
 					<ResultsBanner

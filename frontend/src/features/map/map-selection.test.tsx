@@ -59,6 +59,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const SMALL = networkMap({
 	buses: [
@@ -3292,6 +3293,51 @@ describe("editing", () => {
 		await panel.findByRole("textbox", { name: /Nominal power/ });
 		expect(panel.getByText("An earlier version is read-only.")).toBeVisible();
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	test("a reader's panel has no Edit", async () => {
+		// Arrange
+		holdElsewhere("conductor.draft/gb/zonal");
+		await openMap();
+		await screen.findByText("Editing in another tab");
+
+		// Act
+		click("branch-lines", named("branches", "n-c"));
+
+		// Assert
+		const panel = within(await inspector("n-c"));
+		await panel.findByRole("textbox", { name: /Nominal power/ });
+		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	test("an Edit open when another tab takes the network over leaves edit mode", async () => {
+		// Arrange
+		await openMap();
+		const editing = await editLine();
+		const aside = within(editing);
+		await typePower(editing, "900");
+
+		// Act
+		await act(async () => {
+			void anotherTab()
+				.locks.request(
+					"conductor.draft/gb/zonal",
+					{ steal: true },
+					() => new Promise<void>(() => {}),
+				)
+				.catch(() => undefined);
+		});
+
+		// Assert
+		await waitFor(() =>
+			expect(aside.queryByRole("heading", { name: "Edit n-c" })).toBeNull(),
+		);
+		expect(aside.queryByRole("button", { name: "Edit" })).toBeNull();
+		click("buses", named("buses", "North"));
+		expect(await inspector("North")).toBeVisible();
+		expect(
+			screen.queryByRole("dialog", { name: "Discard your input?" }),
+		).toBeNull();
 	});
 
 	test("a field holding a series has Open in Edit, which opens that component's series on the Components tab", async () => {

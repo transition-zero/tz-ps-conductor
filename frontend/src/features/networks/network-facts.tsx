@@ -11,6 +11,7 @@ import type {
 import { getGetNetworkSnapshotWeightingsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type ReactNode, useState } from "react";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { EditTimeAxisDialog } from "@/features/networks/edit-time-axis-dialog";
 import { EditWeightingsDialog } from "@/features/networks/edit-weightings-dialog";
@@ -473,6 +474,8 @@ export function NetworkFacts({
 	const copiedFrom = versions.data?.items[0]?.copied_from;
 	const count = timesteps.length;
 	const [editingAxis, setEditingAxis] = useState(false);
+	const reads = useDraftAccess() === "reader";
+	const edits = version === undefined && !reads;
 	const [editingWeightings, setEditingWeightings] = useState(false);
 
 	return (
@@ -515,9 +518,7 @@ export function NetworkFacts({
 						icon={<CalendarClock className={ROW_ICON} />}
 						label={t`Snapshots`}
 						muted={count === 0}
-						onClick={
-							version === undefined ? () => setEditingAxis(true) : undefined
-						}
+						onClick={edits ? () => setEditingAxis(true) : undefined}
 						value={
 							count === 0 ? (
 								<span className="text-muted-foreground">{t`Not set`}</span>
@@ -546,11 +547,7 @@ export function NetworkFacts({
 						<WeightingsRow
 							network={network}
 							version={version}
-							onEdit={
-								version === undefined
-									? () => setEditingWeightings(true)
-									: undefined
-							}
+							onEdit={edits ? () => setEditingWeightings(true) : undefined}
 						/>
 					</>
 				)}
@@ -570,7 +567,7 @@ export function NetworkFacts({
 					/>
 				</li>
 			</ul>
-			{version === undefined && (
+			{edits && (
 				<>
 					<EditTimeAxisDialog
 						network={network}

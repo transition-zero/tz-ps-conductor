@@ -15,6 +15,7 @@ import {
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { changesLink, changesPair } from "@/features/history/utils";
@@ -87,6 +88,7 @@ export function NetworkMenu() {
 	const { t } = useLingui();
 	const { project = "", name = "" } = useParams({ strict: false });
 	const readOnly = useReadOnlyVersion();
+	const reads = useDraftAccess() === "reader";
 	const keepsHistory = keepsNetworkHistory(
 		useQuery(getGetCapabilitiesQueryOptions()).data,
 	);
@@ -170,7 +172,7 @@ export function NetworkMenu() {
 					<EllipsisIcon strokeWidth={1.75} />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-68">
-					{!readOnly && (
+					{!readOnly && !reads && (
 						<DropdownMenuItem onClick={() => void rename()}>
 							<PencilIcon />
 							{t`Rename…`}
@@ -203,7 +205,7 @@ export function NetworkMenu() {
 					{keepsHistory && (
 						<CompareVersionsItem project={project} name={name} />
 					)}
-					{!readOnly && (
+					{!readOnly && !reads && (
 						<>
 							<DropdownMenuSeparator />
 							{drafted && latest !== undefined && isInFlight(latest) && (

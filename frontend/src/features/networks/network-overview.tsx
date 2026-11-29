@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { useState } from "react";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { ConstraintsCard } from "@/features/networks/constraints-card";
 import { ImportedTile } from "@/features/networks/imported-tile";
 import { InstalledCapacity } from "@/features/networks/installed-capacity";
@@ -37,6 +38,7 @@ export function NetworkOverview({
 	const { data: network, error } = useQuery(
 		networkOverviewQueryOptions(project, name, version),
 	);
+	const access = useDraftAccess();
 	if (isApiNotFound(error)) throw notFound();
 	if (network === undefined) {
 		if (error) throw error;
@@ -47,7 +49,7 @@ export function NetworkOverview({
 			<OverviewHeader
 				key={`${project}/${headerKey}/${version ?? ""}`}
 				network={network}
-				readOnly={version !== undefined}
+				readOnly={access === "earlier" || access === "reader"}
 				onRenamed={(to) => setIdentity((was) => ({ ...was, renamedTo: to }))}
 			/>
 			<div className="flex flex-col items-start gap-4 lg:flex-row">

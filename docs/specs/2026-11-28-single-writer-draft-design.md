@@ -49,6 +49,16 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 - The writer keeps the new name's lock through the rename and the move. The claim that follows the rename adopts it. If no claim does within 10 s of the move, or the person has left the page, the lock is released.
 - After the move, an edit still made under the old name is refused with a notice, also where the draft stayed under the old name. A move that lands stores a mark in the `meta` store, so a tab that has not yet heard of the rename has its edit refused there too. A claim of a network made later under the old name clears the mark.
 
+## Reader state
+
+`useDraftAccess()` is the one source of the reader state (decision 13). A reader draws every surface as an earlier version does, but shows the draft:
+
+- **Draft edits:** `useTypeEditScope` is undefined in a reader, so the components grid, its panels, the map inspector and the map table take no edit. The Add menu, Add a row, the window drop, the series panel's and page's edits, Import a sheet and the custom constraints' Add, row menu and cells are gone, as on an earlier version. An open panel, inspector edit or sheet import closes when its tab becomes a reader.
+- **The draft's own controls:** the draft bar shows the banner (decision 3). The Stale band keeps its message, with Take over in place of Re-apply and Discard; the version chip's menu does the same. The ⋯ menu drops Rename, Discard draft, Cancel solve and Delete.
+- **Writes that are not drafts (decision 11):** the name and description do not open, Snapshots and Weightings open no dialog (an open one closes), Solve, Cancel solve and the Solve page's form are disabled, and Restore is disabled with Take over beside it. The banner offers Take over on the current version.
+- **Saves are broadcast (decision 12),** a restore's too. A reader re-reads the draft before it reads the new version, as the writer clears the saved draft before it says so, so the old draft never shows as stale.
+- **The network's pages mount once the lock is asked for,** or already held, as after a rename's hold, so a page's first write waits for the answer rather than being refused.
+
 ## Changes by package
 
 - `frontend/src/features/drafts/`:
@@ -92,11 +102,15 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 
 - A Take over that falls back to `steal` while the old writer is saving leaves the saved edits in the new writer's draft, on the old base, so it shows the Stale band.
 - Version skew: a tab built before sub-issue 1 takes no lock, and writes as before. The writer token and the stamp fence limit what it can overwrite.
-- The renames in the networks table and of a project, which no claim governs, and a restore, which tells no other tab, are sub-issue 2's.
+- The renames in the networks table and of a project, and a restore from a tab opened on an earlier version, which no claim governs, are sub-issue 2's second part.
 - A rename whose server answer takes longer than a writer has to settle before a Take over steals (30 s) can lose the lock mid-rename. The draft then stays under the old name, with the notice that says where it is.
 - The rename in the networks table still moves a draft that another tab's claim governs without the writer's checks (#2722).
 - Navigation to the new name slower than the 10 s a claim has to adopt the writer's hold can let a reader take the new name's lock first.
 - A rename of the new name made between a reader's last read of it and its page there subscribing is not followed; the reader stays on the name until it reads the network again.
 - Without Web Locks, a claim of a network made under a renamed one's old name whose clearing of the mark the browser refuses has each edit refused, with the notice, until the page is reloaded.
 - The meta store keeps one `writer/<draft key>/<token>` key for each network a tab has ever taken the lock of; none is deleted when its network goes.
-- The network layout claims the lock in an effect, so its children first render before the claim; until it is decided they draw no draft controls, and a write waits. Claiming before the children mount is sub-issue 2's.
+
+## What sub-issue 2's first part leaves to later parts
+
+- Take over drops the old writer's unapplied panel and inspector input, and closes its open dialogs; decision 4 has it commit open editors first. Only grid cell editors are committed.
+- The renames and the restore that no claim governs, above.

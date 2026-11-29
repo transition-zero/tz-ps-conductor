@@ -6,37 +6,60 @@ import {
 	getListNetworksQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useEffect, useEffectEvent, useState } from "react";
+import {
+	useEffect,
+	useEffectEvent,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import {
 	claimDraft,
 	subscribeRenamed,
 	subscribeSaved,
 } from "@/features/drafts/draft-lock";
-import { draftKey } from "@/features/drafts/store";
+import {
+	draftAccess,
+	draftKey,
+	rereadDraft,
+	subscribeDrafts,
+} from "@/features/drafts/store";
 import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { invalidatePath, removePath } from "@/lib/query-client";
 
 // For the network's layout: claims the draft's lock once the latest version is shown,
 // and keeps it while the tab browses earlier ones; reads the network again when another
-// tab saves a version of it, and follows a rename made in another tab.
+// tab saves a version of it, and follows a rename made in another tab. Returns whether
+// the layout's pages may mount: on the latest version, only once the lock is asked for
+// or already held, as a rename's is, since a write before then would be refused rather
+// than wait for the answer.
 export function useDraftLock(
 	project: string,
 	network: string,
 	latest: boolean,
-): void {
+): boolean {
 	const queryClient = useQueryClient();
 	const follow = useEffectEvent(useFollowRename());
 	const key = draftKey(project, network);
 	const [shown, setShown] = useState<string>();
 	if (latest && shown !== key) setShown(key);
 	const claiming = shown === key;
-	useEffect(
-		() => (claiming ? claimDraft(project, network) : undefined),
-		[claiming, project, network],
+	const [claimed, setClaimed] = useState<string>();
+	const held = useSyncExternalStore(
+		subscribeDrafts,
+		() => draftAccess(project, network) !== undefined,
 	);
+	useEffect(() => {
+		if (!claiming) return;
+		const unclaim = claimDraft(project, network);
+		setClaimed(draftKey(project, network));
+		return unclaim;
+	}, [claiming, project, network]);
 	useEffect(
 		() =>
-			subscribeSaved(project, network, () => {
+			subscribeSaved(project, network, async () => {
+				// The writer cleared the saved draft before it said so: a version read first
+				// would show the old draft as stale.
+				await rereadDraft(project, network);
 				void invalidatePath(
 					queryClient,
 					getGetNetworkQueryKey(project, network)[0],
@@ -106,4 +129,5 @@ export function useDraftLock(
 			}),
 		[queryClient, project, network],
 	);
+	return !latest || claimed === key || held;
 }

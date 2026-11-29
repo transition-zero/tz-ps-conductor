@@ -47,6 +47,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -247,6 +248,43 @@ async function openDialog(
 	if (ready) await dialog.findByRole("button", { name: "Cancel" });
 	return { user, dialog, queryClient, router };
 }
+
+test("a reader's Snapshots row opens no editor", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	const listed = await facts();
+	expect(await listed.findByText("24 snapshots")).toBeVisible();
+	expect(listed.queryByRole("button", { name: /^Snapshots/ })).toBeNull();
+});
+
+test("Edit time axis closes when another tab takes the network over", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	expect(dialog.getByRole("button", { name: "Cancel" })).toBeVisible();
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Edit time axis" })).toBeNull(),
+	);
+	expect(await screen.findByText("Editing in another tab")).toBeVisible();
+});
 
 test("Snapshots opens Edit time axis on the current axis, with Save off until it changes", async () => {
 	// Act

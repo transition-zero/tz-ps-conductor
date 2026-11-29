@@ -35,6 +35,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 const PAGE = `${NETWORK}/components/custom_constraints`;
@@ -560,6 +561,32 @@ test("an earlier version offers no Add, no row menu and no cell edits", async ()
 	// Assert
 	expect(
 		screen.queryByRole("button", { name: "Add constraint" }),
+	).not.toBeInTheDocument();
+	expect(
+		within(cell("gas_cap", "name")).queryByRole("button", {
+			name: "gas_cap row actions",
+		}),
+	).not.toBeInTheDocument();
+	fireEvent.doubleClick(cell("gas_cap", "description"));
+	expect(
+		screen.queryByRole("textbox", { name: "Description of gas_cap" }),
+	).not.toBeInTheDocument();
+});
+
+test("a reader offers no Add, no New constraint row, no row menu and no cell edits", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(
+		screen.queryByRole("button", { name: "Add constraint" }),
+	).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: "New constraint" }),
 	).not.toBeInTheDocument();
 	expect(
 		within(cell("gas_cap", "name")).queryByRole("button", {

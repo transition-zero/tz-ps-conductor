@@ -46,6 +46,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -202,6 +203,31 @@ const create = (name: string, body: object) => ({
 	type: "generators",
 	name,
 	body,
+});
+
+test("an Add panel closes when another tab takes the network over", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "Name", "G1");
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
+	);
+	expect(await screen.findByText("Editing in another tab")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /Discard/ })).toBeNull();
 });
 
 test("Add in a panel… adds each name to the draft with the fields it shares", async () => {

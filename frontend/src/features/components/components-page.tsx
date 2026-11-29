@@ -117,6 +117,7 @@ import {
 	readDraftRecord,
 } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { type BatchRefusal, sentCell, singular } from "@/features/drafts/utils";
@@ -322,6 +323,8 @@ export function ComponentsPageCard({
 		[],
 	);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
+	const access = useDraftAccess();
+	const writes = access !== "earlier" && access !== "reader";
 	const framework = network.data?.framework ?? "";
 	const networkVersion = network.data?.version_id;
 	const { typeItems, componentType, description, tokens, incoming } =
@@ -1246,7 +1249,8 @@ export function ComponentsPageCard({
 	// The open panel's last scope, kept while a refresh takes `editing` away, so the
 	// panel stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
-	const panelScope = panel === undefined ? undefined : (editing ?? heldScope);
+	const panelScope =
+		panel === undefined || !writes ? undefined : (editing ?? heldScope);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const carriers = useQuery({
 		...referenceRowsQueryOptions(project, name, "carriers", panelScope?.base),
@@ -1263,13 +1267,13 @@ export function ComponentsPageCard({
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {
 		setAskSeen(askedToAdd);
-		if (askedToAdd && panel === undefined && version === undefined) {
+		if (askedToAdd && panel === undefined && writes) {
 			openings.current += 1;
 			setPanel({ opened: openings.current });
 		}
 	}
 	useEffect(() => {
-		if (askedToAdd && version !== undefined) takeOff(["add"]);
+		if (askedToAdd && !writes) takeOff(["add"]);
 	});
 	const way = useAddWay((state) => state.way);
 	const [importing, setImporting] = useState(false);
@@ -1278,7 +1282,7 @@ export function ComponentsPageCard({
 	const canDrop = canImport && editing !== undefined;
 	const networkFile = useNetworkFileDrop();
 	useWindowDropHandler(
-		version !== undefined
+		!writes
 			? undefined
 			: {
 					label: (
@@ -1419,7 +1423,7 @@ export function ComponentsPageCard({
 						disabled={!showsGrid || statisticsWait}
 						onExport={exportCsv}
 					/>
-					{version === undefined && (
+					{writes && (
 						<AddMenu
 							ref={addTrigger}
 							noun={noun}
@@ -1522,7 +1526,7 @@ export function ComponentsPageCard({
 							</div>
 						}
 						foot={
-							version === undefined && editing !== undefined ? (
+							writes && editing !== undefined ? (
 								<AddRow onAdd={() => addRow(false)} />
 							) : undefined
 						}

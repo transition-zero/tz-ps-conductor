@@ -30,6 +30,7 @@ import { seriesPart } from "@/features/drafts/record";
 import { seriesAt, seriesPartAt } from "@/features/drafts/series-draft";
 import { readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { singular } from "@/features/drafts/utils";
 import {
@@ -213,6 +214,8 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	// The scope Edit last had, kept while a refresh takes `scope` away, so the form
 	// stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
+	const reads = useDraftAccess() === "reader";
+	if (reads && editRow !== undefined) setEditRow(undefined);
 	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const unsaved = useInspector((state) => state.unsaved);

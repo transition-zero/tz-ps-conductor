@@ -28,6 +28,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -209,6 +210,24 @@ test("an earlier version offers no .csv drop", async () => {
 	// Assert
 	await act(async () => {});
 	expect(screen.queryByText(/^Drop a CSV to import series/)).toBeNull();
+});
+
+test("a reader offers no .csv drop and takes no paste", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+	const { user } = await open();
+	await screen.findByText("Editing in another tab");
+	act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+	// Act
+	dragOver([SHEET]);
+	await user.paste(TIMED);
+
+	// Assert
+	await act(async () => {});
+	expect(screen.queryByText(/^Drop a CSV to import series/)).toBeNull();
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(await storedSeries()).toBeUndefined();
 });
 
 test("a timed table pasted on the page that fits the axis and names its components lands as cell edits", async () => {

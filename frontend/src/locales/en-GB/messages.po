@@ -2234,6 +2234,7 @@ msgstr "Another tab has a network named {to} open, so this one was not renamed."
 #: src/features/drafts/store.ts
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
+#: src/features/series/series-panel.tsx
 msgid "Another tab is editing this draft."
 msgstr "Another tab is editing this draft."
 
@@ -7504,7 +7505,8 @@ msgstr "System"
 msgid "Table"
 msgstr "Table"
 
-#: src/features/drafts/reader-banner.tsx
+#: src/features/drafts/take-over-button.tsx
+#: src/features/shell/crumbs.tsx
 msgid "Take over"
 msgstr "Take over"
 

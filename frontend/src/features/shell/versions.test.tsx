@@ -9,7 +9,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import {
 	renderWithRouter,
 	screen,
@@ -18,6 +18,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const TITLES = [
@@ -379,6 +380,43 @@ test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", asy
 	expect(sent).toEqual([{ ifMatch: '"id5"', title: undefined }]);
 	expect(router.state.location.pathname).toBe(NETWORK);
 	expect(await screen.findByText("V6")).toBeVisible();
+});
+
+test("a reader that opens an earlier version cannot restore it, and is offered Take over", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /Initial version/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	).toBeDisabled();
+	expect(screen.getByRole("button", { name: "Take over" })).toBeVisible();
+});
+
+test("a restore tells the network's other tabs a version was saved", async () => {
+	// Arrange
+	restoreSucceeds();
+	const heard: unknown[] = [];
+	const channel = new BroadcastChannel("conductor.drafts");
+	channel.onmessage = ({ data }) => heard.push(data);
+	onTestFinished(() => channel.close());
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" }),
+	);
 });
 
 test("the dialog closes as soon as the restore lands, before the network is read again", async () => {
