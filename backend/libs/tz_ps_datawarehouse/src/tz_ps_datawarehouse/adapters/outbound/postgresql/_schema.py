@@ -212,7 +212,7 @@ WORKFLOW_VERSION = Table(
     Column("title", Text, nullable=False),
     Column("description", Text, nullable=False, server_default=""),
     Column("created_at", DateTime(timezone=True), nullable=False),
-    # Names the module in the object store; the warehouse never reads the code itself.
+    # Names the module in the object store.
     Column("code_hash", Text, nullable=False),
     Column("parent_version_id", Text, nullable=True),
     Column("author", Text, nullable=True),

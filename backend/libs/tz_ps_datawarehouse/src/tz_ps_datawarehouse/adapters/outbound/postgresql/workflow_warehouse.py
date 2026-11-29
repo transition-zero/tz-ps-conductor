@@ -7,10 +7,8 @@ repeat writes equal bytes, so a retry is free and a run of a stored version shar
 save's object.
 
 A write moves the workflow's current version with one UPDATE whose WHERE clause carries
-the guard, as ``tz_ps_datawarehouse/CLAUDE.md`` asks of a SQL adapter, so no lock is
-needed and a save that lost the race changes no row. The version row is inserted after
-that UPDATE and in its transaction: only the writer that moved current can have taken the
-next version number.
+the guard, so no lock is needed and a save that lost the race changes no row. The version
+row is inserted after that UPDATE and in its transaction.
 """
 
 from __future__ import annotations
@@ -209,16 +207,17 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
     ) -> WorkflowRecord:
         async with self._engine.begin() as connection:
             held = await _read(connection, key)
+            wanted = held.current_version_id if version_id == VersionId.LATEST else version_id
             row = (
                 await connection.execute(
                     select(*_VERSION_COLUMNS).where(
                         WORKFLOW_VERSION.c.workflow_id == held.workflow_id,
-                        WORKFLOW_VERSION.c.version_id == version_id,
+                        WORKFLOW_VERSION.c.version_id == wanted,
                     )
                 )
             ).first()
             if row is None:
-                raise_logged(logger, VersionNotFoundError(key, version_id))
+                raise_logged(logger, VersionNotFoundError(key, VersionId(wanted)))
             restored = _build_version_info(row)
             # The one stored-text check, on the caller's title. It runs after the
             # version lookup so an absent version still reports itself first, and
@@ -228,6 +227,9 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
             if restored.version_id == held.current_version_id:
                 _validate_current(key, held, expected_version_id)
                 return _build_record(key, held, restored)
+            # Through the checked reader, so a restore cannot make current a version whose
+            # module the object store no longer holds.
+            await asyncio.to_thread(self._read_code, restored.code_hash)
             version = WorkflowVersionInfo(
                 version_id=_build_version_id(),
                 version_number=held.current_version_number + 1,
@@ -250,8 +252,8 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
         key = build_workflow_code_key(code_hash)
         try:
             stream = self._object_store.open_for_read_seekable(key)
-        except ObjectNotFoundError:
-            raise_logged(logger, CorruptRecordError(key))
+        except ObjectNotFoundError as missing:
+            raise_logged(logger, CorruptRecordError(key), missing)
         with stream:
             content = stream.read()
         # The hash goes first, so bytes that are not UTF-8 read as a changed module.

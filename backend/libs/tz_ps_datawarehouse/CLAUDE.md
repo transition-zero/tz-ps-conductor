@@ -24,11 +24,6 @@ storage rules other packages can break.
 
 ## Contracts and config
 
-- **`build_warehouse`, `build_async_warehouse` and `build_persistence` take
-  `WarehouseDependencies`,** in `factories.py` and in the `WarehouseBackend` protocol. A
-  backend that comes to need another collaborator takes it there, and no signature changes
-  again. The other factories still take the storage config, and the log cap where they read
-  one.
 - **A `Threaded…` wrapper runs each call whole in one worker thread,** so the per-record
   locks, which are held per thread, still hold. Never split a call across threads.
 - `EventLoopThread.run_until_complete` keeps asyncio's own name.

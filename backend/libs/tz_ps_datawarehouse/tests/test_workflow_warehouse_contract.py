@@ -3,7 +3,6 @@ what a WorkflowWarehouse answers."""
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -100,7 +99,7 @@ def test_only_one_of_two_overlapping_saves_of_one_version_appends(
     both_ready = Barrier(2)
 
     def save(title: str) -> WorkflowChangedError | None:
-        both_ready.wait()
+        both_ready.wait(timeout=_RACE_SECONDS)
         try:
             workflows.save(
                 _build_save(code=f"# {title}\nTARGET = 3\n", title=title),
@@ -115,7 +114,7 @@ def test_only_one_of_two_overlapping_saves_of_one_version_appends(
         refusals = [attempt.result() for attempt in attempts]
 
     assert sum(refusal is not None for refusal in refusals) == 1
-    assert len(workflows.list_versions(_KEY)) == 2
+    assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2]
 
 
 def test_a_save_that_names_a_stale_version_writes_nothing(workflows: WorkflowWarehouse) -> None:
@@ -282,6 +281,25 @@ def test_a_restore_answers_the_restored_version_s_code(workflows: WorkflowWareho
     )
 
     assert workflows.read_code(_KEY) == _FIRST_CODE
+
+
+def test_a_restore_of_the_latest_sentinel_answers_the_current_version(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """``VersionId.LATEST`` names the current version, as it does for ``get``, so the
+    restore has nothing to write."""
+    first = workflows.add(_build_save())
+    second = workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    restored = workflows.restore_version(
+        _KEY, VersionId.LATEST, expected_version_id=second.version.version_id
+    )
+
+    assert restored.version.version_id == second.version.version_id
+    assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2]
 
 
 def test_a_restore_of_the_current_version_writes_nothing(workflows: WorkflowWarehouse) -> None:
@@ -453,31 +471,6 @@ def test_code_holding_the_nul_character_is_refused(workflows: WorkflowWarehouse)
 
     with pytest.raises(ValidationError):
         WorkflowSave(key=_KEY, code="TARGET = 1\x00", title="First")
-
-
-def test_only_one_of_two_savers_that_read_the_same_version_wins(
-    workflows: WorkflowWarehouse,
-) -> None:
-    """The guard and the write are one step, so the loser writes nothing."""
-    first = workflows.add(_build_save())
-    barrier = threading.Barrier(2)
-
-    def save(marker: str) -> BaseException | None:
-        barrier.wait(timeout=_RACE_SECONDS)
-        try:
-            workflows.save(
-                _build_save(code=f"# {marker}\n", title=marker),
-                expected_version_id=first.version.version_id,
-            )
-        except BaseException as refusal:  # noqa: BLE001
-            return refusal
-        return None
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        refusals = [found.result() for found in [pool.submit(save, "b"), pool.submit(save, "c")]]
-
-    assert [type(found) for found in refusals].count(WorkflowChangedError) == 1
-    assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2]
 
 
 def test_list_and_get_agree_on_the_current_version(workflows: WorkflowWarehouse) -> None:
