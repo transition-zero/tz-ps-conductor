@@ -669,9 +669,12 @@ function flush(key: string, healed = false): Promise<void> {
 		captured = (logs.get(key) ?? []).filter((operation) => !operation.writing);
 		for (const operation of captured) operation.writing = true;
 	};
+	// The transaction found the old name retired: a claim that revives it meanwhile
+	// does not let this write land.
+	let marked = false;
 	const outcomes = new Map<Operation, WriteOutcome>();
 	const proceed = (store: IDBObjectStore, stored: Stored) => {
-		if (retired.has(key)) {
+		if (marked || retired.has(key)) {
 			fence(undefined);
 			return undefined;
 		}
@@ -725,7 +728,9 @@ function flush(key: string, healed = false): Promise<void> {
 		// write reaches `proceed`.
 		const mark = meta.getKey(retiredMark(key));
 		mark.onsuccess = () => {
-			if (mark.result !== undefined) retired.add(key);
+			if (mark.result === undefined) return;
+			marked = true;
+			retired.add(key);
 		};
 		return granted(
 			key,
@@ -786,7 +791,7 @@ function flush(key: string, healed = false): Promise<void> {
 				);
 			}
 			if (fenced) {
-				fenceOff(key, captured, found);
+				fenceOff(key, captured, found, marked || retired.has(key));
 				return;
 			}
 			if (found === undefined) return;
@@ -927,6 +932,7 @@ function fenceOff(
 	key: string,
 	captured: Operation[],
 	found: Stored | undefined,
+	renamed = retired.has(key),
 ) {
 	for (const operation of captured) operation.writing = false;
 	const ids = new Set(captured.map(({ id }) => id));
@@ -945,7 +951,7 @@ function fenceOff(
 	refresh(key);
 	// Without `found`, this tab stopped writing the draft, and the lock says so.
 	if (found !== undefined) warnSuperseded();
-	else if (retired.has(key)) warnRetired();
+	else if (renamed) warnRetired();
 }
 
 function warnRetired() {
@@ -2285,13 +2291,14 @@ export async function moveProjectDrafts(
 export const writerToken = (project: string, network: string) =>
 	tokens.get(draftKey(project, network));
 
-// Without Web Locks, a claim of a network made under a renamed one's old name: its
-// writes land there again.
+// A claim of a network made under a renamed one's old name, with no fence to clear the
+// mark: its writes land there again.
 export async function reviveDraft(
 	project: string,
 	network: string,
 ): Promise<void> {
 	const key = draftKey(project, network);
+	retired.delete(key);
 	await holdUnload(
 		runWrite<IDBValidKey | undefined>((_, meta) => {
 			const mark = meta.getKey(retiredMark(key));

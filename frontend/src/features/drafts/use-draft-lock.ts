@@ -48,14 +48,17 @@ export function useDraftLock(
 	useEffect(
 		() =>
 			subscribeRenamed(project, network, async (first) => {
-				// Renames heard while the follow reads, each from a name to the next, so a
-				// name renamed again meanwhile is not landed on.
+				// Renames heard while the follow reads, each name to the last name it was
+				// renamed to, so a name renamed again meanwhile, even one renamed back to,
+				// is not landed on.
 				const heard = new Map<string, string>();
+				const watched = new Set<string>();
 				const stops: (() => void)[] = [];
 				const watch = (name: string) => {
+					if (watched.has(name)) return;
+					watched.add(name);
 					stops.push(
 						subscribeRenamed(project, name, (next) => {
-							if (heard.has(name)) return;
 							heard.set(name, next);
 							watch(next);
 						}),

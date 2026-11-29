@@ -2507,7 +2507,11 @@ test("a rename over another tab's draft read since an edit this tab had not stor
 	const other = channelElsewhere();
 	onTestFinished(other.close);
 	other.post("p/n");
-	await new Promise((resolve) => setTimeout(resolve, 50));
+	await waitFor(() =>
+		expect(readDraft("p", "n")?.entries).toEqual(
+			expect.arrayContaining([...theirs.entries]),
+		),
+	);
 
 	// Act
 	await moveDraftOnRename("p", "n", "m", await reserved());
@@ -2778,4 +2782,147 @@ test("a rename's hold asked for while the lock decides, then cut short by a rese
 
 	// Assert
 	expect(await reserving).toBe("refused");
+});
+
+test("a reader granted the old name's lock as it hears of a rename lets the lock go, and does not become the writer", async () => {
+	// Arrange
+	const writer = writerElsewhere();
+	await claimed("reader");
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	writer.release();
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+
+	// Act
+	other.post({ kind: "renamed", key: "p/n", to: "m" });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	releaseWrites();
+	await draftsSettled();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Assert
+	expect(draftAccess("p", "n")).toBe("reader");
+	expect(await lockHolders()).toEqual([]);
+});
+
+test("a renamed network's claim that comes back while its close settles, still holding the old name's lock, takes edits again", async () => {
+	// Arrange
+	const unclaim = await claimed("writer");
+	await moveDraftOnRename("p", "n", "m", await reserved());
+	unclaim();
+
+	// Act
+	claimDraft("p", "n");
+	const outcome = await edit("g1", 20);
+
+	// Assert
+	expect(outcome).toBe("stored");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
+test("without Web Locks, a renamed network's claim that comes back while its close settles takes edits again", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const unclaim = await claimed("writer");
+	await moveDraftOnRename("p", "n", "m", await reserved());
+	unclaim();
+
+	// Act
+	claimDraft("p", "n");
+	const outcome = await edit("g1", 20);
+
+	// Assert
+	expect(outcome).toBe("stored");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
+test("a second rename onto a name this tab already holds for a rename is refused", async () => {
+	// Arrange
+	await claimed("writer");
+	await reserved();
+
+	// Act
+	const again = await reserveDraft("p", "n", "m");
+
+	// Assert
+	expect(again).toBe("refused");
+});
+
+test("a rename's hold stolen while it reads the new name's draft again leaves this tab no write to the new name", async () => {
+	// Arrange
+	await claimed("writer");
+	await loadDraft("p", "m");
+	const releaseReads = holdIndexedDbReads();
+	onTestFinished(releaseReads);
+	const reserving = reserveDraft("p", "n", "m");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+
+	// Act
+	void anotherTab().locks.request(
+		NEW_LOCK,
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	releaseReads();
+
+	// Assert
+	expect(await reserving).toBe("taken");
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(draftAccess("p", "m")).toBeUndefined();
+});
+
+test("a rename onto a name that already holds a draft refuses an edit still made under the old name", async () => {
+	// Arrange
+	await claimed("writer");
+	await edit("g1", 20);
+	const theirs = {
+		...editField(emptyDraft("v7"), G2, "p_nom", 9, undefined),
+		series: {},
+		stamp: "another tab",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/m", theirs);
+	await moveDraftOnRename("p", "n", "m", await reserved());
+
+	// Act
+	const outcome = await edit("g2", 40);
+
+	// Assert
+	expect(outcome).toBe("refused");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
+test("without Web Locks, an edit whose write found the old name retired stays refused when a claim of a network made under that name comes back", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const unclaim = await claimed("writer");
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	storeInIndexedDb("conductor", "meta", "retired/p/n", true);
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	const releaseReads = holdIndexedDbReads();
+	onTestFinished(releaseReads);
+	const writing = edit("g1", 20);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	other.post({ kind: "renamed", key: "p/n", to: "m" });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	unclaim();
+
+	// Act
+	claimDraft("p", "n");
+	releaseReads();
+
+	// Assert
+	expect(await writing).toBe("refused");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
 });

@@ -14,6 +14,7 @@ import {
 	unreserved,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
+import { holdUnload } from "@/features/drafts/store";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
@@ -67,27 +68,37 @@ export function NetworkMenu({
 			return t`Another tab has a network named ${to} open, so this one was not renamed.`;
 		if (reservation === "refused")
 			return t`This browser could not reserve the name ${to}, so the network was not renamed. Try again.`;
-		let renamed: string;
-		try {
-			renamed = (
-				await updateNetwork.mutateAsync({ project, name, data: { name: to } })
-			).name;
-		} catch (error) {
-			reservation.cancel();
-			void refresh();
-			return (
-				problemOf(error)?.detail ?? t`Could not rename the network. Try again.`
-			);
-		}
-		if (renamed !== to) reservation.cancel();
-		await moveDraftOnRename(
-			project,
-			name,
-			renamed,
-			renamed === to ? reservation : unreserved,
+		return holdUnload(
+			(async () => {
+				let renamed: string;
+				try {
+					renamed = (
+						await updateNetwork.mutateAsync({
+							project,
+							name,
+							data: { name: to },
+						})
+					).name;
+				} catch (error) {
+					reservation.cancel();
+					void refresh();
+					return (
+						problemOf(error)?.detail ??
+						t`Could not rename the network. Try again.`
+					);
+				}
+				if (renamed !== to) reservation.cancel();
+				await moveDraftOnRename(
+					project,
+					name,
+					renamed,
+					renamed === to ? reservation : unreserved,
+				);
+				toast.add({ title: t`Renamed to ${to}`, type: "success" });
+				void refresh();
+				return undefined;
+			})(),
 		);
-		toast.add({ title: t`Renamed to ${to}`, type: "success" });
-		void refresh();
 	};
 
 	const remove = async () => {

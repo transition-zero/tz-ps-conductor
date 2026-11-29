@@ -193,6 +193,39 @@ test("a rename holds its dialog open until the server accepts it, then renames t
 	expect(requests).toBe(1);
 });
 
+test("closing the tab while a rename from the menu is sent asks first", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getUpdateNetworkMockHandler(async () => {
+			sent = true;
+			await answered;
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	const section = await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	await userEvent.clear(dialog.getByLabelText("Name"));
+	await userEvent.type(dialog.getByLabelText("Name"), "base 2030{Enter}");
+	await waitFor(() => expect(sent).toBe(true));
+	const leaving = new Event("beforeunload", { cancelable: true });
+
+	// Act
+	window.dispatchEvent(leaving);
+
+	// Assert
+	expect(leaving.defaultPrevented).toBe(true);
+	answer();
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
+});
+
 test("a refused rename keeps its dialog, with the server's refusal on the field and the name typed", async () => {
 	// Arrange
 	server.use(

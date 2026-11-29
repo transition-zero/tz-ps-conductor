@@ -290,15 +290,53 @@ const lockHeld = async (name: string) =>
 		(each) => each.name === name,
 	);
 
+// The generated handler answers only 200, and a name the server no longer has must
+// answer 404, as the default handler's does.
+function readOfZonal2030Held() {
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let enter = () => {};
+	const entered = new Promise<void>((resolve) => {
+		enter = resolve;
+	});
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ params }) => {
+			if (params.name === "zonal-2030") {
+				enter();
+				await answered;
+			}
+			if (params.name !== current.name)
+				return problem(404, "/problems/network-not-found", "No such network.");
+			return HttpResponse.json(current);
+		}),
+	);
+	return { entered, answer };
+}
+
+// A channel opened after the page's hears a message after it does, as channels hear one
+// in the order they were opened.
+function heardElsewhere(key: string, to: string) {
+	const channel = new BroadcastChannel("conductor.drafts");
+	return new Promise<void>((resolve) => {
+		channel.onmessage = ({ data }) => {
+			if (data?.key !== key || data?.to !== to) return;
+			channel.close();
+			resolve();
+		};
+	});
+}
+
 test("a rename in place takes the new name's lock before it is sent", async () => {
 	// Arrange
 	let heldWhenSent: boolean | undefined;
 	server.use(
-		http.patch(`*${NETWORK}`, async ({ request }) => {
+		getUpdateNetworkMockHandler(async ({ request }) => {
 			heldWhenSent = await lockHeld(NEW_LOCK);
-			const data = (await request.json()) as NetworkUpdate;
+			const data = await request.json();
 			current = { ...current, ...data, version_id: "v3" };
-			return HttpResponse.json(current);
+			return current;
 		}),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -726,35 +764,25 @@ test("a reader that follows a rename renamed again while it reads lands on the l
 		"conductor.draft/gb/zonal",
 		() => new Promise<void>(() => {}),
 	);
-	let answer = () => {};
-	const answered = new Promise<void>((resolve) => {
-		answer = resolve;
-	});
-	server.use(
-		http.get("*/projects/:project/networks/:name", async ({ params }) => {
-			if (params.name === "zonal-2030") await answered;
-			if (params.name !== current.name)
-				return problem(404, "/problems/network-not-found", "No such network.");
-			return HttpResponse.json(current);
-		}),
-	);
+	const read = readOfZonal2030Held();
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByText("Great Britain in 20 zones.");
 	const other = new BroadcastChannel("conductor.drafts");
 	onTestFinished(() => other.close());
 	current = { ...current, name: "zonal-2030" };
 	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
-	await new Promise((resolve) => setTimeout(resolve, 50));
+	await read.entered;
 	current = { ...current, name: "zonal-2040", description: "Renamed twice." };
+	const heard = heardElsewhere("gb/zonal-2030", "zonal-2040");
 	other.postMessage({
 		kind: "renamed",
 		key: "gb/zonal-2030",
 		to: "zonal-2040",
 	});
-	await new Promise((resolve) => setTimeout(resolve, 20));
+	await heard;
 
 	// Act
-	await act(async () => answer());
+	await act(async () => read.answer());
 
 	// Assert
 	await waitFor(() =>
@@ -763,6 +791,46 @@ test("a reader that follows a rename renamed again while it reads lands on the l
 		),
 	);
 	expect(await screen.findByText("Renamed twice.")).toBeVisible();
+});
+
+test("a reader that follows a rename renamed away, back and away again while it reads lands on the latest name", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const read = readOfZonal2030Held();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	current = {
+		...current,
+		name: "zonal-2050",
+		description: "Renamed four times.",
+	};
+	const heard = heardElsewhere("gb/zonal-2030", "zonal-2050");
+	for (const [from, to] of [
+		["zonal-2030", "zonal-2040"],
+		["zonal-2040", "zonal-2030"],
+		["zonal-2030", "zonal-2050"],
+	])
+		other.postMessage({ kind: "renamed", key: `gb/${from}`, to });
+	await heard;
+
+	// Act
+	await act(async () => read.answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2050",
+		),
+	);
+	expect(await screen.findByText("Renamed four times.")).toBeVisible();
 });
 
 test("typing in the title after the lock refused a rename clears the refusal", async () => {

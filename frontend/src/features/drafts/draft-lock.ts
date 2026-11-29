@@ -303,7 +303,7 @@ function hold(
 		claim.release = release;
 		claim.parked = false;
 		const current = () =>
-			claim.release === release && claims.get(key) === claim;
+			claim.release === release && claims.get(key) === claim && !claim.renamed;
 		const fencing = takeDraftWrites(
 			claim.project,
 			claim.network,
@@ -346,6 +346,7 @@ function hold(
 					type: "warning",
 				});
 			} else {
+				if (claim.release === release) claim.release = undefined;
 				release();
 			}
 			claim.wake?.();
@@ -712,6 +713,10 @@ export function claimDraft(project: string, network: string): () => void {
 		// Back while its close still settles: it stays open, but a Take over it promised
 		// still stands.
 		claim.leaving = false;
+		// A network made since under the old name: with no fence to come, the claim
+		// clears the old name's retirement itself.
+		if (claim.renamed && (claim.release !== undefined || locks() === undefined))
+			void reviveDraft(project, network);
 		claim.renamed = false;
 		if (claim.release === undefined) queue(key, claim);
 	}
@@ -874,9 +879,10 @@ export const unreserved: Reserving = { cancel: () => {}, handOff: () => {} };
 /**
  * In the writer of the network's draft under its old name, takes the lock of the new
  * name a rename moves the draft to, so no other tab writes it first. "taken" where
- * another tab holds it, and "refused" where the browser will not fence it or the store
- * was reset before the lock decided: the network is then not renamed. No token where no
- * lock governs the move.
+ * another tab holds it, and "refused" where the browser will not fence it, the store
+ * was reset before the lock decided, or this tab still has the new name claimed or held
+ * for another rename: the network is then not renamed. No token where no lock governs
+ * the move.
  */
 export async function reserveDraft(
 	project: string,
@@ -886,13 +892,9 @@ export async function reserveDraft(
 	const manager = locks();
 	const key = draftKey(project, to);
 	if (!(await draftDecided(project, from))) return "refused";
-	if (
-		manager === undefined ||
-		draftAccess(project, from) !== "writer" ||
-		claims.has(key) ||
-		reserved.has(key)
-	)
+	if (manager === undefined || draftAccess(project, from) !== "writer")
 		return unreserved;
+	if (claims.has(key) || reserved.has(key)) return "refused";
 	let kept: Reserved | undefined;
 	return new Promise((answered) => {
 		manager
@@ -922,7 +924,7 @@ export async function reserveDraft(
 						() => reserved.get(key) === ours,
 						ours.grantedTime,
 					).then((fenced) => {
-						if (!fenced) {
+						if (!fenced || reserved.get(key) !== ours) {
 							ours.onLost();
 							release();
 							return answered("refused");
@@ -956,7 +958,11 @@ export async function reserveDraft(
 export function announceRenamed(project: string, from: string, to: string) {
 	const key = draftKey(project, from);
 	const claim = claims.get(key);
-	if (claim !== undefined) claim.renamed = true;
+	if (claim !== undefined) {
+		claim.renamed = true;
+		// Also where the draft stayed under the old name.
+		retireDraft(project, from);
+	}
 	post({ kind: "renamed", key, to });
 }
 
