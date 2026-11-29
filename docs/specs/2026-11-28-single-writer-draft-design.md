@@ -66,8 +66,9 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 - **Rename from the list** holds the old name's lock, fences the draft and takes the new name's lock (the rename's reservation), so the move is checked as a writer's.
 - **Delete, from the list or in bulk**, holds each network's lock; a network another tab has open is left, with a notice, and the rest are deleted. No tab is told, since none holds it.
 - **Quick look's Snapshots and Weightings**, and **Restore from an earlier version**, hold the lock while they write.
-- **A project rename** is refused while another tab has any network of the project open, as the rename would strand it. Otherwise it holds the lock of each network with a draft here while it renames and moves them.
-- **Unapplied input on Take over** (decision 4): a cell's editor is committed; a panel's, the inspector's, the header's and a constraint panel's input is dropped, and its dialog or panel closes. Apply is the person's confirmation of a form, which may be incomplete.
+- **A project rename** is refused while another tab has any network of the project open, as the rename would strand it: a tab on a network's pages holds the draft's lock, or, on an earlier version, a presence lock of its own (`conductor.present/<draft key>/<id>`). Otherwise it holds the lock of each network with a draft here while it renames, and moves only those drafts; with Web Locks, a move needs a held lock of its source.
+- **Take over during such a write**: the holding tab answers `releasing`, as a writer does, and `released` once the write settles, so the taker waits rather than steals. A write whose lock is stolen anyway is reported as it landed.
+- **Unapplied input on Take over** (decision 4), provisional until the owner decides: a cell's editor is committed; a panel's, the inspector's, the header's and a constraint panel's input is dropped, and its dialog or panel closes. Apply is the person's confirmation of a form, which may be incomplete.
 
 ## Changes by package
 
@@ -123,5 +124,6 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 ## What sub-issue 2 leaves to later parts
 
 - A tab that opens a network of a project while the project is renamed, between the check and the rename, is left on the old name.
-- A project's deletion does not check its networks' locks.
-- A tab open on an earlier version of a network deleted elsewhere learns of it only when it next reads the network.
+- A project's deletion does not check its networks' locks, and a network deleted from the list tells no tab: one open on an earlier version of it learns of it only when it next reads the network.
+- A rename from the list holds the new name's lock for the 10 s a claim has to adopt it, though no claim follows on the list.
+- `useRenameProject` reports a refusal it decided as a returned message, and the server's as a thrown error.

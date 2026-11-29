@@ -84,16 +84,30 @@ export function DeleteNetworksBar({
 			const optimistic = before.map(([key]) =>
 				queryClient.getQueryData<Page>(key),
 			);
+			const left = new Set<string>();
 			const settled = await Promise.allSettled(
 				chosen.map(async ({ project, name }) => {
 					const held = await holdNetwork(project, name, () =>
 						deleteNetwork.mutateAsync({ project, name }),
 					);
 					if (held.ran) return held.value;
-					toast.add({ title: held.why, type: "error" });
+					left.add(`${project}/${name}`);
 					throw new Error(held.why);
 				}),
 			);
+			if (left.size > 0) {
+				const names = chosen
+					.filter(({ project, name }) => left.has(`${project}/${name}`))
+					.map(({ name }) => name)
+					.join(", ");
+				toast.add({
+					title: plural(left.size, {
+						one: `${names} was left: another tab has it open.`,
+						other: `${names} were left: other tabs have them open.`,
+					}),
+					type: "warning",
+				});
+			}
 			const gone = chosen.filter((_, i) => settled[i]?.status === "fulfilled");
 			const refused = chosen.filter(
 				(_, i) => settled[i]?.status === "rejected",

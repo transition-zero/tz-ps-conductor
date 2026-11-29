@@ -1,9 +1,6 @@
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 
-/**
- * Whether this tab writes the network: it holds its lock, or the browser has no Web
- * Locks, where every tab writes.
- */
+// It holds the network's lock, or the browser has no Web Locks, where every tab writes.
 export function useWritesNetwork({
 	project,
 	name,

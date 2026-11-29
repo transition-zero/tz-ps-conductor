@@ -22,7 +22,7 @@ export function useRenameProject() {
 		to: string,
 		onFollow?: (name: string) => void,
 	): Promise<string | undefined> => {
-		const held = await holdProject(from, async () => {
+		const held = await holdProject(from, async (locked) => {
 			let saved: Awaited<ReturnType<typeof updateProject.mutateAsync>>;
 			try {
 				saved = await updateProject.mutateAsync({
@@ -34,7 +34,7 @@ export function useRenameProject() {
 				throw error;
 			}
 			queryClient.setQueryData(getGetProjectQueryKey(saved.name), saved);
-			await moveProjectDraftsOnRename(from, saved.name);
+			await moveProjectDraftsOnRename(from, saved.name, locked);
 			return saved;
 		});
 		if (!held.ran) return held.why;

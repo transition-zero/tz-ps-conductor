@@ -9,6 +9,7 @@ import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect, useEffectEvent, useState } from "react";
 import {
 	claimDraft,
+	markPresent,
 	subscribeRenamed,
 	subscribeSaved,
 } from "@/features/drafts/draft-lock";
@@ -17,12 +18,12 @@ import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { invalidatePath, removePath } from "@/lib/query-client";
 
-// For the network's layout: claims the draft's lock once the latest version is shown,
-// and keeps it while the tab browses earlier ones; reads the network again when another
-// tab saves a version of it, and follows a rename made in another tab. Returns whether
-// the layout's pages may mount: on the latest version, only once the lock is asked for
-// or already held, as a rename's is, since a write before then would be refused rather
-// than wait for the answer.
+// For the network's layout: marks the network open in this tab, claims the draft's
+// lock once the latest version is shown, and keeps it while the tab browses earlier
+// ones; reads the network again when another tab saves a version of it, and follows a
+// rename made in another tab. Returns whether the layout's pages may mount: on the
+// latest version, only once the lock is asked for or already held, as a rename's is,
+// since a write before then would be refused rather than wait for the answer.
 export function useDraftLock(
 	project: string,
 	network: string,
@@ -34,6 +35,7 @@ export function useDraftLock(
 	const [shown, setShown] = useState<string>();
 	if (latest && shown !== key) setShown(key);
 	const claiming = shown === key;
+	useEffect(() => markPresent(project, network), [project, network]);
 	const [claimed, setClaimed] = useState<string>();
 	const held = useDraftAccessOf({ project, name: network }) !== undefined;
 	useEffect(() => {

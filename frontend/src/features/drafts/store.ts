@@ -2147,9 +2147,10 @@ async function moveDraftBetween(
 ): Promise<"moved" | "kept" | "none" | "refused"> {
 	const source = draftKey(fromProject, from);
 	const target = draftKey(toProject, to);
-	// A rename where no claim governs the draft, as from the project's list, moves it
-	// unchecked.
+	// Where Web Locks exists a move needs this tab to hold the source's lock, as a claim
+	// or `holdNetwork` does; without it every tab moves drafts unchecked.
 	const unclaimed = !access.has(source);
+	if (unclaimed && "locks" in navigator) return "refused";
 	if (!(await decided(source)) || refusedHere(source, undefined, unclaimed))
 		return "refused";
 	await Promise.all([load(source), load(target)]);
@@ -2279,9 +2280,7 @@ async function moveDraftBetween(
 	return "moved";
 }
 
-// Moves every draft of the project's networks to the project's new name, each as
-// `moveDraft` does, and gives each network's outcome.
-/** The networks of the project with a draft stored here, or held by this tab. */
+/** The networks of the project with a draft stored here, or loaded in this tab. */
 export async function projectDrafts(project: string): Promise<string[]> {
 	const prefix = `${project}/`;
 	let stored: IDBValidKey[] = [];
@@ -2301,16 +2300,23 @@ export async function projectDrafts(project: string): Promise<string[]> {
 	];
 }
 
+// Moves every draft of the project's networks to the project's new name, each as
+// `moveDraft` does, and gives each network's outcome; with `held`, only those
+// networks', as the ones whose locks a rename holds.
 export async function moveProjectDrafts(
 	from: string,
 	to: string,
+	held?: ReadonlySet<string>,
 ): Promise<
 	{ network: string; moved: Awaited<ReturnType<typeof moveDraft>> }[]
 > {
 	return Promise.all(
 		(await projectDrafts(from)).map(async (network) => ({
 			network,
-			moved: await moveDraftBetween(from, network, to, network),
+			moved:
+				held === undefined || held.has(network)
+					? await moveDraftBetween(from, network, to, network)
+					: ("refused" as const),
 		})),
 	);
 }

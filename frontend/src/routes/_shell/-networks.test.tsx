@@ -549,19 +549,28 @@ test("a bulk delete leaves a network another tab has open, says so, and deletes 
 		}),
 	);
 	holdElsewhere("conductor.draft/gb/n003");
+	holdElsewhere("conductor.draft/gb/n004");
 	await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByText("1–50 of 120");
-	for (const name of ["n001", "n003", "n005"]) await tickRow(name);
+	for (const name of ["n001", "n003", "n004", "n005"]) await tickRow(name);
 
 	// Act
-	await confirmDelete(3);
+	await confirmDelete(4);
 
 	// Assert
-	expect(await screen.findByText("Another tab has n003 open.")).toBeVisible();
+	expect(
+		await screen.findByText("n003, n004 were left: other tabs have them open."),
+	).toBeVisible();
+	expect(screen.queryByText("Another tab has n003 open.")).toBeNull();
 	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
 	expect(deleted.sort()).toEqual(["n001", "n005"]);
 	await waitFor(() =>
-		expect(rowNames().slice(0, 3)).toEqual(["gb/n002", "gb/n003", "gb/n004"]),
+		expect(rowNames().slice(0, 4)).toEqual([
+			"gb/n002",
+			"gb/n003",
+			"gb/n004",
+			"gb/n006",
+		]),
 	);
 });
 

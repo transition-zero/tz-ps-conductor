@@ -77,6 +77,11 @@ msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other
 msgid "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
 msgstr "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
 
+#. placeholder {0}: left.size
+#: src/features/networks/delete-networks-bar.tsx
+msgid "{0, plural, one {{names} was left: another tab has it open.} other {{names} were left: other tabs have them open.}}"
+msgstr "{0, plural, one {{names} was left: another tab has it open.} other {{names} were left: other tabs have them open.}}"
+
 #. placeholder {0}: changed.length
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# {one} changed} other {# {other} changed}}"
@@ -8049,14 +8054,14 @@ msgstr "These versions hold the same inputs."
 msgid "This browser could not check the project's networks. Try again."
 msgstr "This browser could not check the project's networks. Try again."
 
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not reserve {network}, so nothing was renamed. Try again."
+msgstr "This browser could not reserve {network}, so nothing was renamed. Try again."
+
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
 msgid "This browser could not reserve the name {to}, so the network was not renamed. Try again."
 msgstr "This browser could not reserve the name {to}, so the network was not renamed. Try again."
-
-#: src/features/drafts/draft-lock.ts
-msgid "This browser could not start editing {network}. Try again."
-msgstr "This browser could not start editing {network}. Try again."
 
 #: src/features/visualisation/use-chart-lists.ts
 msgid "This browser did not save the change to the chart."

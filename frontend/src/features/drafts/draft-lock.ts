@@ -94,6 +94,9 @@ interface Reserved {
 }
 
 const lockName = (key: string) => `conductor.draft/${key}`;
+// Held by each tab on a network's pages, earlier versions included, under a name of
+// its own, so a project rename elsewhere sees every tab it would strand.
+const presenceName = (key: string) => `conductor.present/${key}`;
 // Held by a tab for the whole of its Take over, so two never take over at once.
 const takeName = (key: string) => `conductor.draft-take/${key}`;
 const freshId = () => Math.random().toString(36).slice(2);
@@ -101,6 +104,9 @@ const delay = (ms: number) =>
 	new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const claims = new Map<string, Claim>();
+// The Take over requests heard by each network `holdNetwork` holds with no claim,
+// answered `released` once its write settles.
+const holding = new Map<string, string[]>();
 const reserved = new Map<string, Reserved>();
 const answers = new Map<string, (kind: "releasing" | "released") => void>();
 const held = new Map<string, Set<Promise<unknown>>>();
@@ -207,7 +213,13 @@ function heard(data: Message) {
 			return;
 		}
 		case "release":
-			if (claim === undefined) return;
+			if (claim === undefined) {
+				const asked = holding.get(data.key);
+				if (asked === undefined) return;
+				asked.push(data.id);
+				post({ kind: "releasing", key: data.key, id: data.id });
+				return;
+			}
 			if (claim.release !== undefined) {
 				if (draftAccess(claim.project, claim.network) !== "writer") {
 					// Granted, still fencing: it answers once it writes, or has let go.
@@ -914,36 +926,55 @@ export async function holdNetwork<T>(
 			? { ran: false, why: writeRefusal(project, network) }
 			: { ran: true, value: done.value };
 	}
-	return manager.request(
-		lockName(key),
-		{ ifAvailable: true },
-		async (lock): Promise<Held<T>> => {
-			if (lock === null)
-				return { ran: false, why: t`Another tab has ${network} open.` };
+	const hold = async (lock: Lock | null): Promise<Held<T>> => {
+		if (lock === null)
+			return { ran: false, why: t`Another tab has ${network} open.` };
+		const asked: string[] = [];
+		holding.set(key, asked);
+		listen();
+		try {
 			if (!movesDraft) return { ran: true, value: await work() };
-			let holding = true;
+			let current = true;
 			const fenced = await takeDraftWrites(
 				project,
 				network,
-				() => holding,
+				() => current,
 				Date.now(),
 			);
 			if (!fenced) {
-				holding = false;
+				current = false;
 				return {
 					ran: false,
-					why: t`This browser could not start editing ${network}. Try again.`,
+					why: t`This browser could not reserve ${network}, so nothing was renamed. Try again.`,
 				};
 			}
 			setDraftAccess(project, network, "writer");
 			try {
 				return { ran: true, value: await work() };
 			} finally {
-				holding = false;
+				current = false;
 				if (!claims.has(key)) setDraftAccess(project, network, undefined);
 			}
-		},
-	);
+		} finally {
+			if (holding.get(key) === asked) holding.delete(key);
+			for (const id of asked) post({ kind: "released", key, id });
+		}
+	};
+	let running: Promise<Held<T>> | undefined;
+	try {
+		return await manager.request(
+			lockName(key),
+			{ ifAvailable: true },
+			(lock) => {
+				running = hold(lock);
+				return running;
+			},
+		);
+	} catch (error) {
+		// A steal ends the grant, not the work: its outcome is what landed.
+		if (running !== undefined) return running;
+		throw error;
+	}
 }
 
 /**
@@ -953,11 +984,15 @@ export async function holdNetwork<T>(
  */
 export async function holdProject<T>(
 	project: string,
-	work: () => Promise<T>,
+	work: (held: ReadonlySet<string>) => Promise<T>,
 ): Promise<Held<T>> {
 	const manager = locks();
-	if (manager === undefined) return { ran: true, value: await work() };
-	const prefix = lockName(`${project}/`);
+	if (manager === undefined)
+		return {
+			ran: true,
+			value: await work(new Set(await projectDrafts(project))),
+		};
+	const prefixes = [lockName(`${project}/`), presenceName(`${project}/`)];
 	try {
 		const [{ held = [], pending = [] }, here] = await Promise.all([
 			manager.query(),
@@ -965,7 +1000,9 @@ export async function holdProject<T>(
 		]);
 		if (
 			[...held, ...pending].some(
-				(each) => each.name?.startsWith(prefix) && each.clientId !== here,
+				(each) =>
+					prefixes.some((prefix) => each.name?.startsWith(prefix)) &&
+					each.clientId !== here,
 			)
 		)
 			return {
@@ -978,12 +1015,14 @@ export async function holdProject<T>(
 			why: t`This browser could not check the project's networks. Try again.`,
 		};
 	}
+	const networks = await projectDrafts(project);
 	const holdAll = async ([first, ...rest]: string[]): Promise<Held<T>> => {
-		if (first === undefined) return { ran: true, value: await work() };
+		if (first === undefined)
+			return { ran: true, value: await work(new Set(networks)) };
 		const held = await holdNetwork(project, first, () => holdAll(rest), true);
 		return held.ran ? held.value : held;
 	};
-	return holdAll(await projectDrafts(project));
+	return holdAll(networks);
 }
 
 // A rename's hold of the new name's lock, kept through the rename and the move: `token`
@@ -1083,6 +1122,31 @@ export async function reserveDraft(
 	});
 }
 
+/**
+ * For a network's pages: marks the network open in this tab while they are, for
+ * `holdProject` in another tab to see. Returns the unmark.
+ */
+export function markPresent(project: string, network: string): () => void {
+	const manager = locks();
+	if (manager === undefined) return () => {};
+	let gone = false;
+	let release = () => {};
+	void manager
+		.request(
+			`${presenceName(draftKey(project, network))}/${freshId()}`,
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+					if (gone) resolve();
+				}),
+		)
+		.catch(() => undefined);
+	return () => {
+		gone = true;
+		release();
+	};
+}
+
 export function announceRenamed(project: string, from: string, to: string) {
 	const key = draftKey(project, from);
 	const claim = claims.get(key);
@@ -1171,6 +1235,7 @@ export function forgetDraftLocks(): void {
 	}
 	claims.clear();
 	reserved.clear();
+	holding.clear();
 	answers.clear();
 	held.clear();
 	channel?.close();

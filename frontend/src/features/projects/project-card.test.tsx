@@ -227,6 +227,34 @@ test("a rename while another tab has one of the project's networks open is not s
 	expect(sent).toBe(0);
 });
 
+test("a rename while another tab has an earlier version of one of the project's networks open is not sent, and says so", async () => {
+	// Arrange
+	let sent = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			sent += 1;
+			return getGetProjectResponseMock({ name: "GB zonal", network_count: 2 });
+		}),
+	);
+	holdElsewhere(`conductor.present/${NAME}/zonal/elsewhere`);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "GB zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(`Another tab has a network of ${NAME} open.`),
+	).toBeVisible();
+	expect(sent).toBe(0);
+});
+
 test("a rename moves the project's drafts holding each network's lock", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey(NAME, "zonal"), {
@@ -268,6 +296,45 @@ test("a rename moves the project's drafts holding each network's lock", async ()
 	).toBeDefined();
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey(NAME, "zonal")),
+	).toBeUndefined();
+});
+
+test("a draft another tab stores while the project is renamed stays under the old name, unmoved", async () => {
+	// Arrange
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			storeInIndexedDb("conductor", DRAFT_STORE, draftKey(NAME, "late"), {
+				baseVersion: "v1",
+				entries: [],
+				series: {},
+			});
+			const renamed = getGetProjectResponseMock({
+				name: "GB zonal",
+				network_count: 2,
+			});
+			projects = [renamed];
+			return renamed;
+		}),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "GB zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(await screen.findByText("Renamed to GB zonal")).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey(NAME, "late")),
+	).toBeDefined();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("GB zonal", "late")),
 	).toBeUndefined();
 });
 

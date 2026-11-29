@@ -463,6 +463,13 @@ export function SeriesPage({
 	// The one component the filters leave, which a dropped column loads into.
 	const one = matched.length === 1 ? matched[0] : undefined;
 	const [loading, setLoading] = useState<File>();
+	const loadTarget = useRef<string | undefined>(undefined);
+	useInsertionEffect(() => {
+		loadTarget.current =
+			one === undefined || field === undefined
+				? undefined
+				: `${field.name}/${one.key}`;
+	});
 	if (reads && loading !== undefined) setLoading(undefined);
 	const closeLoad = useCallback(() => setLoading(undefined), []);
 	const refuseLoad = useCallback((file: File) => {
@@ -504,9 +511,18 @@ export function SeriesPage({
 							openSheet(only);
 							return;
 						}
+						// The read can outlast the page's editing, or the component it was for.
 						const demoted = demotions.current;
+						const at = shown.current;
+						const target = loadTarget.current;
 						void only.text().then((text) => {
-							if (!shown.current.editable || demotions.current !== demoted)
+							const now = shown.current;
+							if (
+								!now.editable ||
+								demotions.current !== demoted ||
+								now.version !== at.version ||
+								loadTarget.current !== target
+							)
 								return;
 							if (isOneColumn(text, axis)) setLoading(only);
 							else openSheet(only);

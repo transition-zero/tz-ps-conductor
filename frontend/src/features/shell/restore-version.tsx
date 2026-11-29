@@ -76,13 +76,20 @@ export function RestoreVersion({
 		try {
 			const held = await holdNetwork(project, name, send);
 			if (!held.ran) setProblem(held.why);
+			// After the hold, so this tab does not meet its own lock on the way.
+			else if (held.value)
+				void navigate({
+					to: "/projects/$project/networks/$name",
+					params: { project, name },
+				});
 		} finally {
 			setBusy(false);
 		}
 	};
 
+	// Resolves whether the version was restored.
 	const send = async () => {
-		if (restoring.data === undefined) return;
+		if (restoring.data === undefined) return false;
 		setProblem(undefined);
 		try {
 			const restored = await restore.mutateAsync({
@@ -99,14 +106,11 @@ export function RestoreVersion({
 				type: "success",
 			});
 			close();
-			void navigate({
-				to: "/projects/$project/networks/$name",
-				params: { project, name },
-			});
 			void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 			void queryClient.invalidateQueries({
 				queryKey: getListProjectsQueryKey(),
 			});
+			return true;
 		} catch (error) {
 			const refusal = problemOf(error);
 			const stale =
@@ -117,7 +121,7 @@ export function RestoreVersion({
 				setProblem(
 					refusal?.detail ?? t`Could not restore the version. Try again.`,
 				);
-				return;
+				return false;
 			}
 			await Promise.all([
 				queryClient.invalidateQueries({
@@ -130,6 +134,7 @@ export function RestoreVersion({
 			setProblem(
 				t`Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it.`,
 			);
+			return false;
 		}
 	};
 
