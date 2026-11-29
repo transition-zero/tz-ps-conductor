@@ -19,8 +19,11 @@ export async function moveDraftOnRename(
 	to: string,
 ): Promise<void> {
 	moveChartList(project, from, to);
+	// The new name's lock is another tab's: the draft stays under the old name.
 	const moved = await holdUnload(
-		reserveDraft(project, to).then(() => moveDraft(project, from, to)),
+		reserveDraft(project, from, to).then((reservation) =>
+			reservation === "taken" ? "refused" : moveDraft(project, from, to),
+		),
 	);
 	announceRenamed(project, from, to);
 	if (moved === "kept") {

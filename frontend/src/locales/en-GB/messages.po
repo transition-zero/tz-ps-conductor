@@ -2225,6 +2225,7 @@ msgstr "Another tab changed this draft, so your change was not stored."
 msgid "Another tab changed which components hold a series, so the change was not made."
 msgstr "Another tab changed which components hold a series, so the change was not made."
 
+#: src/features/drafts/draft-lock.ts
 #: src/features/drafts/store.ts
 msgid "Another tab is editing this draft."
 msgstr "Another tab is editing this draft."
@@ -8104,6 +8105,10 @@ msgstr "This server does not import {framework} files."
 #: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This tab could not start editing the draft."
+msgstr "This tab could not start editing the draft."
 
 #. placeholder {0}: i18n.number(values)
 #. placeholder {1}: i18n.number(IMPORT_CAP)

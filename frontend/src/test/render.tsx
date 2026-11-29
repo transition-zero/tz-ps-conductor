@@ -9,6 +9,7 @@ import {
 import { act, render as rtlRender } from "@testing-library/react";
 import type { ErrorInfo, ReactElement, ReactNode } from "react";
 import { onTestFinished } from "vitest";
+import { draftLocksDecided } from "@/features/drafts/draft-lock";
 import { i18n } from "@/i18n";
 import { createQueryClient } from "@/lib/query-client";
 import { getRouter } from "@/router";
@@ -92,6 +93,7 @@ export async function renderWithRouter({
 		{ onCaughtError },
 	);
 	await act(() => router.load());
+	await act(() => draftLocksDecided());
 
 	return { queryClient, router, ...result };
 }

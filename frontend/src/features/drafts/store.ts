@@ -50,8 +50,29 @@ const BLOCKED = "conductor.drafts.blocked";
 const UNDO_DROPPED = "conductor.drafts.undo-dropped";
 const ELSEWHERE = "conductor.drafts.elsewhere";
 
-// Where the meta store holds the token of the tab that last took a draft's lock.
-const fenceKey = (key: string) => `writer/${key}`;
+// The meta store holds a key per grant of a draft's lock, which names its token; the
+// latest is the token of the tab that took the lock last. A fence lists keys only, so
+// it reads no record.
+const fencePrefix = (key: string) => `writer/${key}@`;
+
+// A token's grant time: one granted later supersedes it.
+const grantedAt = (token: string) => Number(token.split(":")[0]) || 0;
+
+function latestToken(keys: IDBValidKey[], key: string): string | undefined {
+	const prefix = fencePrefix(key);
+	let latest: string | undefined;
+	for (const each of keys) {
+		if (typeof each !== "string" || !each.startsWith(prefix)) continue;
+		const token = each.slice(prefix.length);
+		if (
+			latest === undefined ||
+			grantedAt(token) > grantedAt(latest) ||
+			(grantedAt(token) === grantedAt(latest) && token > latest)
+		)
+			latest = token;
+	}
+	return latest;
+}
 
 // About 50 MB of a tab's memory as text cells, 16 MB as whole series.
 export const DRAFT_VALUE_CAP = 2_000_000;
@@ -219,18 +240,18 @@ function run<T>(
 		store: IDBObjectStore,
 		meta: IDBObjectStore,
 	) => IDBRequest<T> | undefined,
-	withMeta = false,
 ): Promise<T | undefined> {
 	const next = queue.then(async () => {
 		const db = await database();
 		return new Promise<T | undefined>((resolve, reject) => {
+			const writing = mode === "readwrite";
 			const transaction = db.transaction(
-				withMeta ? [DRAFT_STORE, META] : DRAFT_STORE,
+				writing ? [DRAFT_STORE, META] : DRAFT_STORE,
 				mode,
 			);
 			const request = act(
 				transaction.objectStore(DRAFT_STORE),
-				transaction.objectStore(withMeta ? META : DRAFT_STORE),
+				transaction.objectStore(writing ? META : DRAFT_STORE),
 			);
 			if (request === undefined) {
 				resolve(undefined);
@@ -357,18 +378,32 @@ const madeOn = (key: string, operation: Operation, stored: Stored) =>
 	operation.rests === undefined ||
 	sameStored(operation.rests, stored);
 
-// A governed draft's write lands only while the meta store holds this tab's token.
-function withToken(
+// The token a write must find stored, taken when the write is queued: undefined for a
+// draft no lock governs, null for one whose lock this tab holds no token of.
+type Grant = string | null | undefined;
+
+const grantOf = (key: string): Grant =>
+	access.has(key) && "locks" in navigator
+		? (tokens.get(key) ?? null)
+		: undefined;
+
+// Runs `go` only while this tab still writes the draft under the grant the write was
+// queued with; otherwise `refuse`.
+function granted(
 	key: string,
+	grant: Grant,
 	meta: IDBObjectStore,
 	go: () => IDBRequest | undefined,
 	refuse: () => void,
 ): IDBRequest | undefined {
-	const token = tokens.get(key);
-	if (token === undefined) return go();
-	const check = meta.get(fenceKey(key));
+	if (access.get(key) === "reader" || grant === null) {
+		refuse();
+		return undefined;
+	}
+	if (grant === undefined) return go();
+	const check = meta.getAllKeys();
 	check.onsuccess = () => {
-		if (check.result === token) go();
+		if (latestToken(check.result, key) === grant) go();
 		else refuse();
 	};
 	return check;
@@ -584,25 +619,19 @@ function flush(key: string): Promise<void> {
 			? store.delete(key)
 			: store.put({ ...record, stamp, life }, key);
 	};
-	const saved = run<unknown>(
-		"readwrite",
-		(store, meta) => {
-			if (!logs.get(key)?.some((operation) => !operation.writing)) {
-				return undefined;
-			}
-			if (refusedHere(key)) {
-				fence(undefined);
-				return undefined;
-			}
-			return withToken(
-				key,
-				meta,
-				() => attempt(store),
-				() => fence(undefined),
-			);
-		},
-		tokens.has(key),
-	);
+	const grant = grantOf(key);
+	const saved = run<unknown>("readwrite", (store, meta) => {
+		if (!logs.get(key)?.some((operation) => !operation.writing)) {
+			return undefined;
+		}
+		return granted(
+			key,
+			grant,
+			meta,
+			() => attempt(store),
+			() => fence(undefined),
+		);
+	});
 	function attempt(store: IDBObjectStore) {
 		const read = () => {
 			const request = store.get(key);
@@ -704,6 +733,11 @@ function flush(key: string): Promise<void> {
 		},
 		() => {
 			if (begun !== generation) return;
+			// Once this tab no longer writes the draft, a failed write is not tried again.
+			if (access.has(key) && access.get(key) !== "writer") {
+				fenceOff(key, logs.get(key) ?? [], undefined);
+				return;
+			}
 			const attempted =
 				found === undefined
 					? (logs.get(key) ?? []).filter(
@@ -1840,39 +1874,35 @@ export async function replaceDraft(
 	let captured: Operation[] = [];
 	let written: Stored | undefined;
 	let fenced = false;
-	const write = run<unknown>(
-		"readwrite",
-		(store, meta) =>
-			withToken(
-				key,
-				meta,
-				() => {
-					const read = store.get(key);
-					read.onsuccess = () => {
-						found = storedOf(read.result);
-						captured = [...(logs.get(key) ?? [])];
-						if (
-							!rests(bases.get(key), found) ||
-							loaded.get(key)?.record !== from
-						)
-							return;
-						const life = to === undefined ? undefined : loaded.get(key)?.life;
-						written = {
-							record: to,
-							stamp: to === undefined ? undefined : stamp,
-							present: to !== undefined,
-							life,
-						};
-						if (to === undefined) store.delete(key);
-						else store.put({ ...to, stamp, life }, key);
+	const grant = grantOf(key);
+	const write = run<unknown>("readwrite", (store, meta) =>
+		granted(
+			key,
+			grant,
+			meta,
+			() => {
+				const read = store.get(key);
+				read.onsuccess = () => {
+					found = storedOf(read.result);
+					captured = [...(logs.get(key) ?? [])];
+					if (!rests(bases.get(key), found) || loaded.get(key)?.record !== from)
+						return;
+					const life = to === undefined ? undefined : loaded.get(key)?.life;
+					written = {
+						record: to,
+						stamp: to === undefined ? undefined : stamp,
+						present: to !== undefined,
+						life,
 					};
-					return read;
-				},
-				() => {
-					fenced = true;
-				},
-			),
-		tokens.has(key),
+					if (to === undefined) store.delete(key);
+					else store.put({ ...to, stamp, life }, key);
+				};
+				return read;
+			},
+			() => {
+				fenced = true;
+			},
+		),
 	).then(
 		() => true,
 		() => false,
@@ -1936,51 +1966,59 @@ async function moveDraftBetween(
 		emptied?: boolean;
 	} = { captured: [], conflicted: [] };
 	let unreadable = false;
-	const write = run<unknown>(
-		"readwrite",
-		(store, meta) =>
-			withToken(
-				source,
-				meta,
-				() => {
-					const read = store.get(source);
-					read.onsuccess = () => {
-						found.source = storedOf(read.result);
-						if (found.source.present && found.source.record === undefined) {
-							unreadable = true;
-							return;
-						}
-						found.captured = [...(logs.get(source) ?? [])];
-						const { record, life, conflicted } = replayed(
-							source,
-							found.captured,
-							found.source,
-						);
-						found.conflicted = conflicted;
-						if (record === undefined) {
-							if (!found.source.present) return;
-							found.emptied = true;
-							store.delete(source);
-							return;
-						}
-						const held = store.get(target);
-						held.onsuccess = () => {
-							if (held.result !== undefined) {
-								found.held = storedOf(held.result);
+	const grant = grantOf(source);
+	const destination = tokens.get(target);
+	const refuse = () => {
+		unreadable = true;
+	};
+	const write = run<unknown>("readwrite", (store, meta) =>
+		granted(
+			source,
+			grant,
+			meta,
+			() =>
+				granted(
+					target,
+					destination,
+					meta,
+					() => {
+						const read = store.get(source);
+						read.onsuccess = () => {
+							found.source = storedOf(read.result);
+							if (found.source.present && found.source.record === undefined) {
+								unreadable = true;
 								return;
 							}
-							found.moved = { record, stamp, present: true, life };
-							store.put({ ...record, stamp, life }, target);
-							store.delete(source);
+							found.captured = [...(logs.get(source) ?? [])];
+							const { record, life, conflicted } = replayed(
+								source,
+								found.captured,
+								found.source,
+							);
+							found.conflicted = conflicted;
+							if (record === undefined) {
+								if (!found.source.present) return;
+								found.emptied = true;
+								store.delete(source);
+								return;
+							}
+							const held = store.get(target);
+							held.onsuccess = () => {
+								if (held.result !== undefined) {
+									found.held = storedOf(held.result);
+									return;
+								}
+								found.moved = { record, stamp, present: true, life };
+								store.put({ ...record, stamp, life }, target);
+								store.delete(source);
+							};
 						};
-					};
-					return read;
-				},
-				() => {
-					unreadable = true;
-				},
-			),
-		tokens.has(source),
+						return read;
+					},
+					refuse,
+				),
+			refuse,
+		),
 	).then(
 		() => true,
 		() => false,
@@ -2056,10 +2094,10 @@ export function setDraftAccess(
 	to: DraftAccess | undefined,
 ): void {
 	const key = draftKey(project, network);
+	if (to !== "writer") tokens.delete(key);
 	if (access.get(key) === to) return;
 	if (to === undefined) access.delete(key);
 	else access.set(key, to);
-	if (to !== "writer") tokens.delete(key);
 	bump(key);
 	notify();
 	if (to === "pending") return;
@@ -2068,50 +2106,62 @@ export function setDraftAccess(
 	for (const { act } of acts) act();
 }
 
-// For a tab the lock has just been granted to: writes a fresh token to the meta store,
-// which fences off the writes of any tab that held the lock before, and reads the
-// draft again in the same transaction where another tab has written it since. Resolves
-// false where the browser refuses it.
+// For a tab the lock has just been granted to: stores a fresh token in the meta store,
+// which fences off the writes of any tab that held the lock before, then reads the
+// draft again where another tab has written it since; until it has, the stamp fence
+// refuses a write over that tab's. Stores nothing once `current`
+// no longer holds, or where a later grant's token is stored. Resolves whether it
+// stored the token.
 export async function takeDraftWrites(
 	project: string,
 	network: string,
+	current: () => boolean,
 ): Promise<boolean> {
 	const key = draftKey(project, network);
 	await loading.get(key);
 	const begun = generation;
-	const token = freshToken();
-	let found: Stored | undefined;
-	const taken = run<IDBValidKey>(
-		"readwrite",
-		(store, meta) => {
-			const put = meta.put(token, fenceKey(key));
-			if (!loaded.has(key)) return put;
-			const read = () => {
-				const request = store.get(key);
-				request.onsuccess = () => {
-					found = storedOf(request.result);
-				};
-			};
-			const base = bases.get(key);
-			if (base?.stamp === undefined) {
-				read();
-				return put;
+	const token = `${Date.now()}:${freshToken()}`;
+	let stored = false;
+	const taken = run<IDBValidKey[]>("readwrite", (_, meta) => {
+		const held = meta.getAllKeys();
+		held.onsuccess = () => {
+			const latest = latestToken(held.result, key);
+			if (
+				!current() ||
+				(latest !== undefined && grantedAt(latest) > grantedAt(token))
+			)
+				return;
+			for (const each of held.result) {
+				if (typeof each === "string" && each.startsWith(fencePrefix(key)))
+					meta.delete(each);
 			}
-			const holding = store.index(STAMPS).getKey(base.stamp);
-			holding.onsuccess = () => {
-				if (holding.result !== key) read();
-			};
-			return put;
-		},
-		true,
-	).then(
-		() => true,
+			meta.put(true, `${fencePrefix(key)}${token}`);
+			stored = true;
+		};
+		return held;
+	}).then(
+		() => stored,
 		() => false,
 	);
-	if (!(await holdUnload(taken)) || begun !== generation) return false;
+	if (!(await holdUnload(taken)) || begun !== generation || !current())
+		return false;
 	tokens.set(key, token);
-	if (found !== undefined) confirm(key, found);
+	if (loaded.has(key)) void readAgain(key);
 	return true;
+}
+
+// Reads the draft again unless the store still holds this tab's last stamp.
+async function readAgain(key: string) {
+	const stamp = bases.get(key)?.stamp;
+	const holding =
+		stamp === undefined
+			? undefined
+			: await run<IDBValidKey | undefined>("readonly", (store) =>
+					store.index(STAMPS).getKey(stamp),
+				).catch(() => undefined);
+	if (holding === key) return;
+	const found = await readStored(key);
+	if (found !== undefined) confirm(key, found);
 }
 
 // Takes every change this tab has not yet stored out of the draft, for a tab that

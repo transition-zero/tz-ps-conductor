@@ -75,3 +75,10 @@ One tab edits a network's draft; any number of other tabs read it. A modeller ca
 | Readers follow a save to the new version | e2e: save in the writer; the reader shows the new version, with no Stale band |
 | Without Web Locks, conflicting writes are refused, not merged | Vitest, store with `navigator.locks` absent |
 | Sub-issue 4 changes no single-writer behaviour | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
+
+## What sub-issue 1 leaves to later parts
+
+- A Take over that falls back to `steal` while the old writer is saving leaves the saved edits in the new writer's draft, on the old base, so it shows the Stale band.
+- Version skew: a tab built before sub-issue 1 takes no lock, and writes as before. The writer token and the stamp fence limit what it can overwrite.
+- The renames in the networks table and of a project, which no claim governs, and a restore, which tells no other tab, are sub-issue 2's.
+- The meta store keeps one `writer/<draft key>@<token>` key for each network a tab has ever taken the lock of; none is deleted when its network goes.

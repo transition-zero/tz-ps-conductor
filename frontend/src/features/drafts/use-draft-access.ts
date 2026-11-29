@@ -13,5 +13,6 @@ export function useDraftAccess(): "writer" | "reader" | "pending" | "earlier" {
 		draftAccess(project, name),
 	);
 	if (version !== undefined) return "earlier";
-	return access ?? "writer";
+	// Before the layout's claim, the lock has not yet answered.
+	return access ?? ("locks" in navigator ? "pending" : "writer");
 }

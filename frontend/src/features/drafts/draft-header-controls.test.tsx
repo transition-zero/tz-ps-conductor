@@ -1669,7 +1669,10 @@ test("a Discard finishing after the page moved on does not close another network
 			params: { project: "gb", name: "other" },
 		}),
 	);
-	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	await userEvent.click(await chip());
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Discard" }),
+	);
 	await screen.findByRole("dialog", { name: "Discard the draft?" });
 
 	// Act
@@ -1689,14 +1692,22 @@ test("a Discard finishing after the page moved on does not close another network
 // Another tab that holds the network's lock, and answers a Take over by letting go.
 function writerElsewhere() {
 	const tab = anotherTab();
+	let letGo = () => {};
 	const held = tab.locks
-		.request(LOCK, () => new Promise<void>(() => {}))
+		.request(
+			LOCK,
+			() =>
+				new Promise<void>((resolve) => {
+					letGo = resolve;
+				}),
+		)
 		.catch((error: unknown) => error);
 	const channel = new BroadcastChannel("conductor.drafts");
 	channel.onmessage = ({ data }) => {
 		if (data?.kind !== "release" || data.key !== KEY) return;
 		channel.postMessage({ kind: "releasing", key: KEY, id: data.id });
 		channel.postMessage({ kind: "released", key: KEY, id: data.id });
+		letGo();
 	};
 	onTestFinished(() => channel.close());
 	return { held, channel };
@@ -1772,7 +1783,7 @@ test("Take over makes a reader the writer", async () => {
 	// Assert
 	expect(await screen.findByRole("button", { name: "Discard" })).toBeVisible();
 	expect(screen.queryByText("Editing in another tab")).toBeNull();
-	await expect(writer.held).resolves.toMatchObject({ name: "AbortError" });
+	await expect(writer.held).resolves.toBeUndefined();
 	edit("g2", "p_nom", 6);
 	await expectChip("V3 · Draft · 2 changes");
 });
@@ -1874,4 +1885,50 @@ test("the draft bar shows neither the writer's controls nor the banner until the
 	// Assert
 	expect(before).toEqual({ discard: null, banner: null });
 	expect(await screen.findByRole("button", { name: "Discard" })).toBeVisible();
+});
+
+test("moving to a network another tab edits never draws its writer's draft bar, the first render included", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "other"), {
+		baseVersion: "v7",
+		entries: [update("g1", "p_nom", 10, 20)],
+		series: {},
+	});
+	void anotherTab().locks.request(
+		"conductor.draft/gb/other",
+		() => new Promise<void>(() => {}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	let drawn = false;
+	const observer = new MutationObserver((records) => {
+		for (const { addedNodes } of records) {
+			for (const node of addedNodes) {
+				if (
+					node instanceof HTMLElement &&
+					[node, ...node.querySelectorAll("button")].some(
+						(each) =>
+							each.tagName === "BUTTON" && each.textContent === "Discard",
+					)
+				)
+					drawn = true;
+			}
+		}
+	});
+	observer.observe(document.body, { childList: true, subtree: true });
+	onTestFinished(() => observer.disconnect());
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components/$type",
+			params: { project: "gb", name: "other", type: "generators" },
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByText("Editing in another tab")).toBeVisible();
+	expect(drawn).toBe(false);
 });

@@ -9,6 +9,7 @@ import {
 	takeOverDraft,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
+import type { DraftRecord } from "@/features/drafts/record";
 import {
 	DRAFT_STORE,
 	discardDraft,
@@ -16,7 +17,10 @@ import {
 	draftRevision,
 	draftsSettled,
 	loadDraft,
+	moveDraft,
 	readDraft,
+	readDraftRecord,
+	replaceDraft,
 	updateDraft,
 	type WriteOutcome,
 	writeDraft,
@@ -30,6 +34,7 @@ import {
 	heldIndexedDbRequests,
 	holdIndexedDbReads,
 	holdIndexedDbWrites,
+	indexedDbKeys,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -42,7 +47,17 @@ import {
 import { toast } from "@/ui/toast";
 
 const LOCK = "conductor.draft/p/n";
-const FENCE = "writer/p/n";
+const FENCE = "writer/p/n@";
+const fenceAs = (token: string) =>
+	storeInIndexedDb("conductor", "meta", `${FENCE}${token}`, true);
+const latestFence = () =>
+	indexedDbKeys("conductor", "meta")
+		.filter((key): key is string => String(key).startsWith(FENCE))
+		.map((key) => key.slice(FENCE.length))
+		.sort((a, b) => Number(a.split(":")[0]) - Number(b.split(":")[0]))
+		.at(-1);
+// A token another tab wrote after this one's.
+const LATER = `${Date.now() + 3_600_000}:another tab`;
 const G1 = { type: "generators", name: "g1" };
 const G2 = { type: "generators", name: "g2" };
 const edited = editField(emptyDraft("v7"), G1, "p_nom", 20, undefined);
@@ -103,6 +118,11 @@ async function claimed(role: "writer" | "reader") {
 	const unclaim = claimDraft("p", "n");
 	await waitFor(() => expect(draftAccess("p", "n")).toBe(role));
 	return unclaim;
+}
+
+// Another tab that waits for the lock, as a taker does once it has asked.
+function takerWaiting() {
+	void anotherTab().locks.request(LOCK, () => new Promise<void>(() => {}));
 }
 
 const lockHolders = async () =>
@@ -249,15 +269,15 @@ test("taking over fences the stored draft against the old writer", async () => {
 		series: {},
 		stamp: "theirs",
 	});
-	const oldToken = "the old writer's";
-	storeInIndexedDb("conductor", "meta", FENCE, oldToken);
+	const oldToken = "1:the old writer";
+	fenceAs(oldToken);
 	const writer = writerElsewhere();
 	await claimed("reader");
 
 	// Act
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 	const taking = takeOverDraft("p", "n");
-	await vi.advanceTimersByTimeAsync(60_000);
+	await vi.advanceTimersByTimeAsync(6_000);
 	vi.useRealTimers();
 	await taking;
 
@@ -268,11 +288,11 @@ test("taking over fences the stored draft against the old writer", async () => {
 		entries: edited.entries,
 		stamp: "theirs",
 	});
-	expect(storedInIndexedDb("conductor", "meta", FENCE)).not.toBe(oldToken);
+	expect(latestFence()).not.toBe(oldToken);
 	expect(await edit("g2", 6)).toBe("stored");
 });
 
-test("taking over asks the writer to let go, and takes the lock once it has", async () => {
+test("taking over asks the writer to let go, and takes the lock once it has let go", async () => {
 	// Arrange
 	const writer = writerElsewhere();
 	await claimed("reader");
@@ -291,11 +311,12 @@ test("taking over asks the writer to let go, and takes the lock once it has", as
 	);
 	other.post({ kind: "releasing", key: "p/n", id: asked?.id });
 	other.post({ kind: "released", key: "p/n", id: asked?.id });
+	writer.release();
 	await taking;
 
 	// Assert
 	expect(draftAccess("p", "n")).toBe("writer");
-	await expect(writer.held).resolves.toMatchObject({ name: "AbortError" });
+	await expect(writer.held).resolves.toBeUndefined();
 	expect((await lockHolders()).map((each) => each.clientId)).not.toContain(
 		writer.tab.id,
 	);
@@ -322,6 +343,7 @@ test("taking over steals from a writer that does not answer", async () => {
 test("the writer lets go once its edits settle, then becomes a reader", async () => {
 	// Arrange
 	await claimed("writer");
+	takerWaiting();
 	const other = channelElsewhere();
 	const releaseWrites = holdIndexedDbWrites();
 	const writing = edit("g1", 20);
@@ -365,6 +387,7 @@ test("the writer lets go once its edits settle, then becomes a reader", async ()
 test("the writer lets go only once a held operation, such as a save, settles", async () => {
 	// Arrange
 	await claimed("writer");
+	takerWaiting();
 	const other = channelElsewhere();
 	let finish = () => {};
 	void holdHandover(
@@ -508,7 +531,7 @@ test("an old writer's late first write over an empty draft is refused once anoth
 	const release = holdStolenNotices();
 	onTestFinished(release);
 	await anotherTab().locks.request(LOCK, { steal: true }, () => {
-		storeInIndexedDb("conductor", "meta", FENCE, "the thief's");
+		fenceAs(LATER);
 	});
 
 	// Act
@@ -519,24 +542,14 @@ test("an old writer's late first write over an empty draft is refused once anoth
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
 });
 
-// Another tab that holds the network's lock, and asks for it again once stolen from.
-function writerThatComesBack() {
-	const tab = anotherTab();
-	const holdForever = () => new Promise<void>(() => {});
-	const held = tab.locks.request(LOCK, holdForever).catch((error: unknown) => {
-		void tab.locks.request(LOCK, holdForever);
-		return error;
-	});
-	return { tab, held };
-}
-
-test("a Take over whose fence the browser refuses leaves this tab a reader, with a notice", async () => {
+test("a Take over whose fence the browser refuses leaves this tab a reader, with a notice, until it hears a release", async () => {
 	// Arrange
-	const writer = writerThatComesBack();
+	const writer = writerElsewhere();
 	await claimed("reader");
 	const add = vi.spyOn(toast, "add");
 	const stop = abortIndexedDbCommits();
-	onTestFinished(stop);
+	const other = channelElsewhere();
+	onTestFinished(other.close);
 
 	// Act
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -544,6 +557,13 @@ test("a Take over whose fence the browser refuses leaves this tab a reader, with
 	await vi.advanceTimersByTimeAsync(6_000);
 	vi.useRealTimers();
 	await taking;
+	stop();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const afterRefusal = {
+		access: draftAccess("p", "n"),
+		holders: await lockHolders(),
+	};
+	other.post({ kind: "released", key: "p/n", id: "elsewhere" });
 
 	// Assert
 	await expect(writer.held).resolves.toMatchObject({ name: "AbortError" });
@@ -552,12 +572,8 @@ test("a Take over whose fence the browser refuses leaves this tab a reader, with
 			title: "Could not take over editing. Try again.",
 		}),
 	);
-	await waitFor(async () =>
-		expect((await lockHolders()).map((each) => each.clientId)).toEqual([
-			writer.tab.id,
-		]),
-	);
-	expect(draftAccess("p", "n")).toBe("reader");
+	expect(afterRefusal).toEqual({ access: "reader", holders: [] });
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
 });
 
 test("a second Take over waits for the first to finish, then asks the new writer", async () => {
@@ -636,6 +652,7 @@ test("a writer mid-save answers one Take over, and lets go to it once the save s
 test("no save starts while the writer is letting go", async () => {
 	// Arrange
 	await claimed("writer");
+	takerWaiting();
 	const other = channelElsewhere();
 	onTestFinished(other.close);
 	let finish = () => {};
@@ -837,4 +854,280 @@ test("a reader of a renamed network asks no more for the old name's lock", async
 	// Assert
 	expect(draftAccess("p", "n")).toBe("reader");
 	expect(await lockHolders()).toEqual([]);
+});
+
+test("a Re-apply queued behind held writes stores nothing once another tab steals the lock", async () => {
+	// Arrange
+	await claimed("writer");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const writing = edit("g1", 20);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	const replacing = replaceDraft(
+		"p",
+		"n",
+		readDraftRecord("p", "n") as DraftRecord,
+		undefined,
+	);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Act
+	void anotherTab().locks.request(LOCK, { steal: true }, () => {
+		fenceAs(LATER);
+		return new Promise(() => {});
+	});
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+	releaseWrites();
+
+	// Assert
+	expect(await writing).toBe("stored");
+	expect(await replacing).toBe("refused");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
+test("a move queued behind held writes stores nothing once another tab steals the lock", async () => {
+	// Arrange
+	await claimed("writer");
+	await loadDraft("p", "m");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const writing = edit("g1", 20);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	const moving = moveDraft("p", "n", "m");
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Act
+	void anotherTab().locks.request(LOCK, { steal: true }, () => {
+		fenceAs(LATER);
+		return new Promise(() => {});
+	});
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+	releaseWrites();
+
+	// Assert
+	expect(await writing).toBe("stored");
+	expect(await moving).toBe("refused");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/m")).toBeUndefined();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
+test("an edit made while a granted lock's fence is stored waits for it, and is stored", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	claimDraft("p", "n");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	const whileFencing = draftAccess("p", "n");
+
+	// Act
+	const editing = edit("g1", 20);
+	releaseWrites();
+
+	// Assert
+	expect(whileFencing).toBe("pending");
+	expect(await editing).toBe("stored");
+});
+
+test("a grant whose fence lands after another tab's steal leaves the new writer's token", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const releaseReads = holdIndexedDbReads();
+	onTestFinished(releaseReads);
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	claimDraft("p", "n");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+
+	// Act
+	await anotherTab().locks.request(LOCK, { steal: true }, () => {
+		fenceAs(LATER);
+	});
+	releaseReads();
+	releaseWrites();
+	await draftsSettled();
+
+	// Assert
+	expect(latestFence()).toBe(LATER);
+	await waitFor(() => expect(draftAccess("p", "n")).not.toBe("pending"));
+	expect(draftAccess("p", "n")).not.toBe("writer");
+});
+
+test("a reader starts no save, Re-apply or rename, and says why", async () => {
+	// Arrange
+	writerElsewhere();
+	await claimed("reader");
+	const add = vi.spyOn(toast, "add");
+	const work = vi.fn(async () => "saved");
+
+	// Act
+	const started = await holdHandover("p", "n", work);
+
+	// Assert
+	expect(started).toBeUndefined();
+	expect(work).not.toHaveBeenCalled();
+	expect(add).toHaveBeenCalledWith(
+		expect.objectContaining({ title: "Another tab is editing this draft." }),
+	);
+});
+
+test("a rename while another tab holds the new name's lock leaves the draft at its old key", async () => {
+	// Arrange
+	await claimed("writer");
+	await edit("g1", 20);
+	void anotherTab().locks.request(
+		"conductor.draft/p/m",
+		() => new Promise(() => {}),
+	);
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	const add = vi.spyOn(toast, "add");
+
+	// Act
+	await moveDraftOnRename("p", "n", "m");
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/m")).toBeUndefined();
+	expect(add).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: "This browser would not move your draft to m.",
+		}),
+	);
+	await waitFor(() =>
+		expect(other.heard).toContainEqual({
+			kind: "renamed",
+			key: "p/n",
+			to: "m",
+		}),
+	);
+});
+
+test("a Take over whose writer changes asks the new writer instead of stealing", async () => {
+	// Arrange
+	const first = writerElsewhere();
+	const next = anotherTab();
+	const nextHeld = next.locks
+		.request(LOCK, () => new Promise<void>(() => {}))
+		.catch((error: unknown) => error);
+	await claimed("reader");
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	void takeOverDraft("p", "n");
+	await vi.advanceTimersByTimeAsync(100);
+
+	// Act
+	first.tab.close();
+	await vi.advanceTimersByTimeAsync(6_000);
+	vi.useRealTimers();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			other.heard.filter(
+				(message) => (message as { kind?: string }).kind === "release",
+			),
+		).toHaveLength(2),
+	);
+	expect((await lockHolders()).map((each) => each.clientId)).toEqual([next.id]);
+	void nextHeld;
+});
+
+test("a Take over ends once this tab is granted the lock", async () => {
+	// Arrange
+	const writer = writerElsewhere();
+	await claimed("reader");
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const taking = takeOverDraft("p", "n");
+	await vi.advanceTimersByTimeAsync(100);
+
+	// Act
+	writer.tab.close();
+
+	// Assert
+	await taking;
+	vi.useRealTimers();
+	expect(draftAccess("p", "n")).toBe("writer");
+});
+
+test("a taker takes the Take over lock from a tab that holds it too long", async () => {
+	// Arrange
+	writerElsewhere();
+	void anotherTab()
+		.locks.request(
+			"conductor.draft-take/p/n",
+			() => new Promise<void>(() => {}),
+		)
+		.catch(() => undefined);
+	await claimed("reader");
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+
+	// Act
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	void takeOverDraft("p", "n");
+	await vi.advanceTimersByTimeAsync(60_000);
+	vi.useRealTimers();
+
+	// Assert
+	await waitFor(() =>
+		expect(other.heard).toContainEqual(
+			expect.objectContaining({ kind: "release", key: "p/n" }),
+		),
+	);
+});
+
+test("a taker still waiting for the Take over lock drops its Take over once another tab's completes", async () => {
+	// Arrange
+	writerElsewhere();
+	void anotherTab().locks.request(
+		"conductor.draft-take/p/n",
+		() => new Promise<void>(() => {}),
+	);
+	await claimed("reader");
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	const taking = takeOverDraft("p", "n");
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Act
+	other.post({ kind: "taken", key: "p/n" });
+
+	// Assert
+	await taking;
+	expect(draftAccess("p", "n")).toBe("reader");
+	expect(other.heard).not.toContainEqual(
+		expect.objectContaining({ kind: "release" }),
+	);
+});
+
+test("a write in flight when the lock is stolen, which the browser then refuses, leaves the draft", async () => {
+	// Arrange
+	await claimed("writer");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const stop = abortIndexedDbCommits();
+	onTestFinished(stop);
+	void edit("g1", 20);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+
+	// Act
+	void anotherTab().locks.request(
+		LOCK,
+		{ steal: true },
+		() => new Promise(() => {}),
+	);
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+	releaseWrites();
+	await draftsSettled();
+
+	// Assert
+	expect(readDraft("p", "n")).toBeUndefined();
 });

@@ -369,6 +369,10 @@ export function storedInIndexedDb(
 	return structuredClone(databases.get(name)?.stores.get(store)?.get(key));
 }
 
+export function indexedDbKeys(name: string, store: string): IDBValidKey[] {
+	return [...(databases.get(name)?.stores.get(store)?.keys() ?? [])];
+}
+
 // As a tab from an earlier build does, which never closes its connection for an
 // upgrade. Returns that tab's close.
 export function openInAnotherTab(name: string, version: number): () => void {

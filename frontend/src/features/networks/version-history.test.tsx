@@ -81,7 +81,7 @@ beforeEach(() => {
 			return asked === null ? current : { ...current, version_id: asked };
 		}),
 		getGetNetworkVersionMockHandler(({ params }) => {
-			sourceVersionReads += 1;
+			if (params.name === "Gone") sourceVersionReads += 1;
 			if (sourceVersionFails)
 				throw problem(404, "/problems/version-not-found", "No such version.");
 			return { ...version(3), version_id: String(params.versionId) };
