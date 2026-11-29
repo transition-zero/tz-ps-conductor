@@ -124,6 +124,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         # add under the record lock alone could land after the project record was removed.
         with project_lock(self._root, workflow.key.project):
             self._validate_project(workflow.key.project)
+            self._validate_no_rename_pending_from(workflow.key.project)
             path = self._build_path(workflow.key)
             with record_lock(path):
                 if path.exists():
@@ -192,6 +193,19 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
                 raise_logged(logger, WorkflowNotFoundError(key))
             self._delete_record(key, path)
 
+    def delete_in_a_cascade(self, key: WorkflowKey) -> None:
+        """The record, with no roll-forward of a stopped project rename, and no refusal for
+        a record another writer removed first.
+
+        A project cascade calls this while it holds the project lock and every network lock.
+        The roll-forward takes the project locks of both names, so running it here could take
+        one out of order and deadlock against a finisher that holds it.
+        """
+        path = self._build_path(key)
+        with record_lock(path):
+            if path.exists():
+                self._delete_record(key, path)
+
     def _delete_record(self, key: WorkflowKey, path: Path) -> None:
         """The document and the code, which this workflow's directory holds alone.
 
@@ -209,14 +223,17 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         # The project lock for the same reason add takes it: a cascade project delete that
         # listed the old name would otherwise leave the renamed workflow behind.
         with project_lock(self._root, key.project):
+            # The absent key before the new name, as the port says, and a pending rename of
+            # the project reads as absent: the roll-forward deletes the source record this
+            # move would write, as it deletes a save's version.
+            if not self.exists(key) or self._is_a_rename_pending_from(key.project):
+                raise_logged(logger, WorkflowNotFoundError(key))
             validate_storable_text(new_name)
             if new_name == key.name:
                 with self._get_lock(key):
                     document = self._read(key)
                     self._validate_current(document, expected_version_id)
                     return document.build_record(document.current)
-            if not self.exists(key):
-                raise_logged(logger, WorkflowNotFoundError(key))
             return self._rename_held(key, WorkflowKey(key.project, new_name), expected_version_id)
 
     def _rename_held(
@@ -398,6 +415,29 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             raise_logged(logger, VersionNotFoundError(document.key, version_id))
         return version
 
+    def read_every_record_to_move(self, project: str) -> Sequence[WorkflowRecord]:
+        """Every workflow of the project, with every module a move of it must copy read
+        through the checked reader.
+
+        A project rename calls this before it writes its intent, as it reads every network
+        payload first. A workflow a move cannot read would otherwise stop the rename half
+        way, and every later build of a warehouse on this root would raise where it tries
+        to finish it, so no call could clear the intent.
+        """
+        records = self.list(project)
+        for record in records:
+            document = self._read(record.key)
+            for code_hash in dict.fromkeys(version.code_hash for version in document.versions):
+                self._read_version_code(record.key, code_hash)
+        return records
+
+    def _validate_no_rename_pending_from(self, project: str) -> None:
+        """A stopped rename moves every record of the project, so a write under the old
+        name is one the roll-forward deletes. The project is the other name already, as far
+        as a write is concerned."""
+        if self._is_a_rename_pending_from(project):
+            raise_logged(logger, ProjectNotFoundError(project))
+
     def _validate_project(self, project: str) -> None:
         if not self._project_exists(project):
             raise_logged(logger, ProjectNotFoundError(project))
@@ -414,8 +454,8 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         The roll-forward outside the lock can be overtaken. A rename that stops after it
         wrote the destination leaves both documents, and a version appended to the source
         under this lock is one the roll-forward then deletes with that source. A project
-        lock is taken before a record lock, so the rename cannot be finished here, and
-        three callers build this adapter with a finisher that does nothing, so the call
+        lock is taken before a record lock, so the rename cannot be finished here, and an
+        adapter built for a roll-forward has a finisher that does nothing, so the call
         cannot wait for one either. The write is refused instead, with the error a write
         to the renamed project's old name gets once the move is finished.
         """

@@ -52,6 +52,10 @@ _REF_PREFIX: Final = f"{_git.REF_ROOT}/workflows"
 
 class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
     @classmethod
+    def build_workflows_ref(cls) -> str:
+        return f"{_REF_PREFIX}/"
+
+    @classmethod
     def build_current_ref(cls, project_segment: str, name_segment: str) -> str:
         return f"{_REF_PREFIX}/{project_segment}/{name_segment}/current"
 

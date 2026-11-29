@@ -419,3 +419,65 @@ def test_a_save_that_a_rename_overtakes_writes_no_version_and_refuses(
     assert isinstance(refusal, WorkflowNotFoundError)
     assert held == ["plan"]
     assert version_count == 1
+
+
+def test_a_project_cascade_delete_leaves_the_module_in_the_object_store(
+    postgresql_url: str,
+) -> None:
+    """A run of a stored workflow names the same object as the version it ran, so the
+    cascade takes the rows alone. The delete rule of #956, decision 11 sweeps an object
+    nothing names."""
+
+    async def run() -> tuple[bool, bytes]:
+        object_store = InMemoryObjectStore()
+        async with _open_engine(postgresql_url) as engine:
+            projects = PostgresqlProjectWarehouse(engine)
+            await projects.create(ProjectModel(name=_PROJECT))
+            workflows = PostgresqlWorkflowWarehouse(engine, object_store)
+            record = await workflows.add(_build_save())
+            await projects.delete(_PROJECT, cascade=True)
+            held = await workflows.exists(_KEY)
+        with object_store.open_for_read_seekable(
+            build_workflow_code_key(record.version.code_hash)
+        ) as stream:
+            return held, stream.read()
+
+    held, code = asyncio.run(run())
+
+    assert held is False
+    assert code.decode("utf-8") == _FIRST_CODE
+
+
+def test_a_rename_losing_to_a_destination_deleted_beside_it_reports_the_taken_name(
+    postgresql_url: str,
+) -> None:
+    """The guarded UPDATE matched no row because the project held the name. A delete of that
+    name committing before the refusal is read would otherwise report a version change
+    nobody made, naming the caller's own version as the one it changed to."""
+
+    async def run() -> BaseException | None:
+        async with _open_engine(postgresql_url) as engine:
+            await PostgresqlProjectWarehouse(engine).create(ProjectModel(name=_PROJECT))
+            object_store = InMemoryObjectStore()
+            workflows = PostgresqlWorkflowWarehouse(engine, object_store)
+            first = await workflows.add(_build_save())
+            taken = WorkflowKey(_PROJECT, "plan")
+            await workflows.add(WorkflowSave(key=taken, code=_SECOND_CODE, title="Plan"))
+            validate_the_rename = workflow_warehouse._validate_the_rename
+
+            async def delete_the_name_then_validate(*arguments: object) -> None:
+                await PostgresqlWorkflowWarehouse(engine, object_store).delete(taken)
+                await validate_the_rename(*arguments)  # type: ignore[arg-type]
+
+            workflow_warehouse._validate_the_rename = delete_the_name_then_validate  # type: ignore[assignment]
+            try:
+                await workflows.rename(
+                    _KEY, taken.name, expected_version_id=first.version.version_id
+                )
+            except BaseException as refusal:  # noqa: BLE001
+                return refusal
+            finally:
+                workflow_warehouse._validate_the_rename = validate_the_rename
+            return None
+
+    assert isinstance(asyncio.run(run()), WorkflowAlreadyExistsError)

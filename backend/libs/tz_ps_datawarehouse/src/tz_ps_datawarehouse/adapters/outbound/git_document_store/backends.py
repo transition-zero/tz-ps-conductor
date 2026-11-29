@@ -153,7 +153,7 @@ class GitBackend(_FileWarehouseBackend):
         )
         workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(
             root,
-            partial(_project_gate.has_json_project, root),
+            partial(_project_gate.has_git_project_record, root),
             networks.rename_every_pending_project,
         )
         projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks, workflows)

@@ -375,6 +375,11 @@ async def _validate_the_rename(
         raise_logged(logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)))
     if await _find_workflow_id(connection, held.project_id, key.name) is None:
         raise_logged(logger, WorkflowNotFoundError(key))
+    if await _read_current_version_id(connection, held.workflow_id) == expected:
+        # The name was taken when the UPDATE ran and is free again, because a delete of it
+        # committed between the two. The version is the one the caller named, so the taken
+        # name is what refused this move.
+        raise_logged(logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)))
     await _validate_current_version(connection, key, held.workflow_id, expected)
 
 
@@ -392,14 +397,18 @@ async def _validate_current_version(
     connection: AsyncConnection, key: WorkflowKey, workflow_id: int, expected: VersionId
 ) -> NoReturn:
     """The UPDATE matched no row, so the workflow moved on, or it was deleted meanwhile."""
-    found = (
+    found = await _read_current_version_id(connection, workflow_id)
+    if found is None:
+        raise_logged(logger, WorkflowNotFoundError(key))
+    raise_logged(logger, WorkflowChangedError(key, expected, VersionId(found)))
+
+
+async def _read_current_version_id(connection: AsyncConnection, workflow_id: int) -> str | None:
+    return (
         await connection.execute(
             select(WORKFLOW.c.current_version_id).where(WORKFLOW.c.workflow_id == workflow_id)
         )
     ).scalar()
-    if found is None:
-        raise_logged(logger, WorkflowNotFoundError(key))
-    raise_logged(logger, WorkflowChangedError(key, expected, VersionId(found)))
 
 
 async def _write_version(
