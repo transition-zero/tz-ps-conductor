@@ -966,13 +966,14 @@ export async function holdNetwork<T>(
 			why: t`Still saving ${network}. Try again.`,
 			reason: "busy",
 		};
+	const elsewhere = {
+		ran: false,
+		why: t`Another tab has ${network} open.`,
+		reason: "open",
+	} as const;
+	let stolen = false;
 	const hold = async (lock: Lock | null): Promise<Held<T>> => {
-		if (lock === null)
-			return {
-				ran: false,
-				why: t`Another tab has ${network} open.`,
-				reason: "open",
-			};
+		if (lock === null) return elsewhere;
 		const end = answerWhileHeld(key);
 		try {
 			if (!movesDraft) return { ran: true, value: await work() };
@@ -980,9 +981,10 @@ export async function holdNetwork<T>(
 			const fenced = await takeDraftWrites(
 				project,
 				network,
-				() => current,
+				() => current && !stolen,
 				Date.now(),
 			);
+			if (stolen) return elsewhere;
 			if (!fenced) {
 				current = false;
 				return {
@@ -1013,10 +1015,15 @@ export async function holdNetwork<T>(
 				return running;
 			},
 		);
-	} catch (error) {
+	} catch {
 		// A steal ends the grant, not the work: its outcome is what landed.
+		stolen = true;
 		if (running !== undefined) return running;
-		throw error;
+		return {
+			ran: false,
+			why: t`This browser could not check whether another tab has ${network} open. Try again.`,
+			reason: "other",
+		};
 	}
 }
 

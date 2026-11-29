@@ -8069,6 +8069,10 @@ msgid "This browser could not check the project's networks. Try again."
 msgstr "This browser could not check the project's networks. Try again."
 
 #: src/features/drafts/draft-lock.ts
+msgid "This browser could not check whether another tab has {network} open. Try again."
+msgstr "This browser could not check whether another tab has {network} open. Try again."
+
+#: src/features/drafts/draft-lock.ts
 msgid "This browser could not reserve {network}, so nothing was renamed. Try again."
 msgstr "This browser could not reserve {network}, so nothing was renamed. Try again."
 

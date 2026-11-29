@@ -3131,3 +3131,31 @@ test("a write held with no claim answers a Take over, though a claim this tab op
 		}),
 	);
 });
+
+test("a move held with no claim whose lock another tab steals while it fences is refused, and does not run", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const work = vi.fn(async () => "moved");
+	const held = holdNetwork("p", "n", work, true);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+
+	// Act
+	void anotherTab().locks.request(
+		LOCK,
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	releaseWrites();
+
+	// Assert
+	expect(await held).toEqual({
+		ran: false,
+		why: "Another tab has n open.",
+		reason: "open",
+	});
+	expect(work).not.toHaveBeenCalled();
+	expect(draftAccess("p", "n")).not.toBe("writer");
+});
