@@ -1,0 +1,197 @@
+import type {
+	ComponentBody,
+	NetworkMap,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	type Draft,
+	type DraftRow,
+	overlayRows,
+	type References,
+} from "@/features/drafts/draft";
+
+export type MapSection = Exclude<keyof NetworkMap, "version_id">;
+
+export type MapReferences = Readonly<Record<MapSection, References>>;
+
+/** `key` is the component's selection identity: its saved name, or a create's own name. */
+export interface MapChange {
+	status: "created" | "updated";
+	key: string;
+}
+
+/**
+ * `map` is the draft as Save would leave it, on `base`'s version. `changes` is keyed by
+ * the name `map` draws; `removed` holds the saved names of the saved components the
+ * draft deletes, to be found in `base`.
+ */
+export interface DraftMap {
+	map: NetworkMap;
+	base: NetworkMap;
+	changes: Readonly<Record<MapSection, ReadonlyMap<string, MapChange>>>;
+	removed: Readonly<Record<MapSection, readonly string[]>>;
+}
+
+type Kind = "number" | "text";
+
+const COLUMNS: {
+	[S in MapSection]: Record<
+		Exclude<keyof NetworkMap[S], "name" | "ports">,
+		Kind
+	>;
+} = {
+	buses: { x: "number", y: "number", carrier: "text", v_nom: "number" },
+	lines: { bus0: "text", bus1: "text", s_nom: "number", length: "number" },
+	transformers: { bus0: "text", bus1: "text", s_nom: "number" },
+	links: { bus0: "text", bus1: "text", carrier: "text", p_nom: "number" },
+	generators: { bus: "text", carrier: "text", p_nom: "number" },
+	loads: { bus: "text", p_set: "number" },
+	storage_units: { bus: "text", carrier: "text", p_nom: "number" },
+	stores: { bus: "text", carrier: "text", e_nom: "number" },
+	carriers: { color: "text", nice_name: "text" },
+};
+
+export const MAP_SECTIONS = Object.keys(COLUMNS) as MapSection[];
+
+const EXTRA_PORT = /^bus(?:[2-9]|[1-9]\d+)$/;
+
+type Section = {
+	name: string[];
+	ports?: Record<string, (string | null)[]>;
+} & Record<string, unknown>;
+
+const asNumber = (value: unknown) =>
+	typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const asText = (value: unknown) => (typeof value === "string" ? value : null);
+
+const asPort = (value: unknown) =>
+	typeof value === "string" && value !== "" ? value : null;
+
+// The order the map read answers names in, which `<` and `localeCompare` do not keep.
+function byCodePoint(a: string, b: string): number {
+	const length = Math.min(a.length, b.length);
+	for (let i = 0; i < length; i++) {
+		const x = a.codePointAt(i) ?? 0;
+		const y = b.codePointAt(i) ?? 0;
+		if (x !== y) return x - y;
+		if (x > 0xffff) i++;
+	}
+	return a.length - b.length;
+}
+
+const byPort = (a: string, b: string) =>
+	a.length - b.length || byCodePoint(a, b);
+
+function bodiesOf(
+	section: MapSection,
+	columns: Section,
+	componentType: string,
+): ComponentBody[] {
+	const attributes = Object.keys(COLUMNS[section]);
+	return columns.name.map((name, i) => {
+		const body: ComponentBody = { component_type: componentType, name };
+		for (const attribute of attributes)
+			body[attribute] = (columns[attribute] as unknown[])[i] ?? null;
+		for (const [port, values] of Object.entries(columns.ports ?? {})) {
+			const value = values[i];
+			if (value != null) body[port] = value;
+		}
+		return body;
+	});
+}
+
+function columnsOf(
+	section: MapSection,
+	bodies: readonly ComponentBody[],
+): Section {
+	const columns: Section = { name: bodies.map((body) => body.name) };
+	for (const [attribute, kind] of Object.entries(COLUMNS[section]))
+		columns[attribute] = bodies.map((body) =>
+			kind === "number" ? asNumber(body[attribute]) : asText(body[attribute]),
+		);
+	if (section !== "links") return columns;
+	const used = new Set(
+		bodies.flatMap((body) =>
+			Object.keys(body).filter(
+				(field) => EXTRA_PORT.test(field) && asPort(body[field]) !== null,
+			),
+		),
+	);
+	columns.ports = Object.fromEntries(
+		[...used]
+			.sort(byPort)
+			.map((port) => [port, bodies.map((body) => asPort(body[port]))]),
+	);
+	return columns;
+}
+
+function reached(draft: Draft): (section: MapSection) => boolean {
+	const types = new Set<string>();
+	let renames = false;
+	for (const entry of draft.entries) {
+		types.add(entry.type);
+		if (entry.op === "update" && "name" in entry.patch) renames = true;
+		if (entry.op === "delete" && entry.cascade)
+			for (const referrer of entry.referrers) types.add(referrer.type);
+	}
+	return (section) => renames || types.has(section);
+}
+
+function componentTypeOf(section: MapSection, references: References) {
+	for (const [componentType, token] of references.tokens)
+		if (token === section) return componentType;
+	return section;
+}
+
+export function overlayMap(
+	base: NetworkMap,
+	draft: Draft,
+	references: MapReferences,
+): DraftMap {
+	const reaches = reached(draft);
+	const map: Record<string, unknown> = { version_id: base.version_id };
+	const changes: Record<string, ReadonlyMap<string, MapChange>> = {};
+	const removed: Record<string, readonly string[]> = {};
+	for (const section of MAP_SECTIONS) {
+		const columns = base[section] as unknown as Section;
+		if (!reaches(section)) {
+			map[section] = columns;
+			changes[section] = new Map();
+			removed[section] = [];
+			continue;
+		}
+		const componentType = componentTypeOf(section, references[section]);
+		const rows = overlayRows(
+			draft,
+			section,
+			componentType,
+			bodiesOf(section, columns, componentType),
+			references[section],
+		);
+		const kept: DraftRow[] = [];
+		const changed = new Map<string, MapChange>();
+		const gone: string[] = [];
+		for (const row of rows) {
+			if (row.status === "deleted") {
+				if (row.saved !== undefined) gone.push(row.key);
+				continue;
+			}
+			kept.push(row);
+			if (row.status !== undefined)
+				changed.set(row.body.name, { status: row.status, key: row.key });
+		}
+		kept.sort((a, b) => byCodePoint(a.body.name, b.body.name));
+		map[section] = columnsOf(
+			section,
+			kept.map((row) => row.body),
+		);
+		changes[section] = changed;
+		removed[section] = gone;
+	}
+	return {
+		map: map as unknown as NetworkMap,
+		base,
+		changes: changes as DraftMap["changes"],
+		removed: removed as DraftMap["removed"],
+	};
+}
