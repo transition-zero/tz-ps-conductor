@@ -3,7 +3,11 @@ import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, type RefObject, useState } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
 import { LEGEND_CARRIERS, type MapKind } from "@/features/map/constants";
-import { type drawNetwork, drawsMarks } from "@/features/map/network";
+import {
+	type drawNetwork,
+	drawsGhosts,
+	drawsMarks,
+} from "@/features/map/network";
 import { StoreGlyph } from "@/features/map/store-glyph";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { Button } from "@/ui/button";
@@ -16,9 +20,11 @@ type Row = [Exclude<MapKind, "names">, string, string, ReactNode];
 
 export function MapLegend({
 	network,
+	hidden,
 	container,
 }: {
 	network: ReturnType<typeof drawNetwork>;
+	hidden: ReadonlySet<MapKind>;
 	container: RefObject<HTMLElement | null>;
 }) {
 	const { t, i18n } = useLingui();
@@ -134,16 +140,13 @@ export function MapLegend({
 		</svg>
 	);
 	const draft = [
-		drawsMarks(network) && {
+		drawsMarks(network, hidden) && {
 			key: "marked",
 			label: t`Added or changed`,
 			hint: t`Added or changed in your draft`,
 			icon: draftLine("stroke-warning"),
 		},
-		network.ghosts.buses.length +
-			network.ghosts.branches.length +
-			network.ghosts.markers.length >
-			0 && {
+		drawsGhosts(network, hidden) && {
 			key: "removed",
 			label: t`Removed`,
 			hint: t`Removed in your draft, drawn where it was saved`,

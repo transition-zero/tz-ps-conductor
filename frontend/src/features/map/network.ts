@@ -8,6 +8,7 @@ import {
 	GLYPH_PX,
 	MAP_TYPES,
 	MARKER_PX,
+	type MapKind,
 	type MapType,
 	PARALLEL_GAP_PX,
 	RING_PX,
@@ -174,16 +175,31 @@ export function lineEnds({ from, to }: Leg): [Position, Position] {
 	return from.id > to.id ? [to.at, from.at] : [from.at, to.at];
 }
 
-/** Whether the canvas draws a mark: a marked bus, branch or grouped component it plots. */
-export function drawsMarks(network: Network) {
+/** Whether the canvas draws a mark: a marked bus, branch or grouped component it shows. */
+export function drawsMarks(network: Network, hidden: ReadonlySet<MapKind>) {
 	const { marked } = network;
+	const shown = (type: MapType) => !hidden.has(type);
 	return (
-		[...marked.buses].some((name) => network.details.has(name)) ||
-		network.branches.some((branch) =>
-			marked[`${branch.type}s`].has(branch.name),
+		(shown("buses") &&
+			[...marked.buses].some((name) => network.details.has(name))) ||
+		network.branches.some(
+			(branch) =>
+				shown(`${branch.type}s`) && marked[`${branch.type}s`].has(branch.name),
 		) ||
-		[...network.members.values()].some((group) =>
-			group.members.some(({ name }) => marked[`${group.type}s`].has(name)),
+		[...network.members.values()].some(
+			(group) =>
+				shown(`${group.type}s`) &&
+				group.members.some(({ name }) => marked[`${group.type}s`].has(name)),
+		)
+	);
+}
+
+export function drawsGhosts(network: Network, hidden: ReadonlySet<MapKind>) {
+	const { ghosts } = network;
+	return (
+		(!hidden.has("buses") && ghosts.buses.length > 0) ||
+		[...ghosts.branches, ...ghosts.markers].some(
+			({ properties }) => !hidden.has(`${properties.type}s`),
 		)
 	);
 }

@@ -24,6 +24,7 @@ import {
 	loadDraft,
 	writeDraft,
 } from "@/features/drafts/store";
+import { DIM } from "@/features/map/constants";
 import { PYPSA } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -1300,7 +1301,7 @@ describe("marks and ghosts", () => {
 		expect(screen.queryByRole("complementary")).toBeNull();
 	});
 
-	test("a bus filter dims the ghosts with everything off its bus", async () => {
+	test("a bus filter dims the ghosts with everything off its bus, and so does a type's tab", async () => {
 		// Arrange
 		seed([remove("buses", "South", [{ type: "lines", name: "c-s" }])]);
 		await openMap();
@@ -1323,6 +1324,95 @@ describe("marks and ghosts", () => {
 			expect(ghosts(kind)[0]?.properties.fade).toBe(
 				named("buses", "Capital")?.properties.fade,
 			);
+
+		// Act
+		await userEvent.click(
+			screen.getAllByRole("button", { name: "Clear filter" })[0] as HTMLElement,
+		);
+		await userEvent.click(tab(/^Lines/));
+
+		// Assert
+		await waitFor(() =>
+			expect(ghosts("branches")[0]?.properties.fade).toBe(DIM.tab),
+		);
+		expect(ghosts("buses")[0]?.properties.fade).toBe(DIM.tab);
+	});
+
+	async function hide(...kinds: string[]) {
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Show on map" }),
+		);
+		const popover = within(
+			await screen.findByRole("dialog", { name: "Show on the map" }),
+		);
+		for (const kind of kinds)
+			await userEvent.click(popover.getByRole("checkbox", { name: kind }));
+		await userEvent.keyboard("{Escape}");
+	}
+
+	test("hiding lines hides their marks and ghosts, and the legend names neither", async () => {
+		// Arrange
+		seed([CHANGE_C_S, remove("lines", "n-c")]);
+		await openMap();
+		await waitFor(() => expect(ghostNames("branches")).toEqual(["n-c"]));
+
+		// Act
+		await hide("Lines");
+
+		// Assert
+		await waitFor(() => expect(ghosts("branches")).toEqual([]));
+		expect(names("branches")).toEqual([]);
+		expect(await draftRows()).toEqual([]);
+	});
+
+	test("hiding buses and generators hides their ghosts", async () => {
+		// Arrange
+		seed([
+			remove("buses", "South", [{ type: "lines", name: "c-s" }]),
+			remove("generators", "wind"),
+		]);
+		await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["South"]));
+		expect(ghosts("markers")).toHaveLength(1);
+
+		// Act
+		await hide("Buses", "Generators");
+
+		// Assert
+		await waitFor(() => expect(ghosts("buses")).toEqual([]));
+		expect(ghosts("markers")).toEqual([]);
+		expect(ghostNames("branches")).toEqual(["c-s"]);
+	});
+
+	test("a ghost bus at a bus left at its place is outlined a ring wider than it", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [
+						{ name: "North", x: 10, y: 54 },
+						{ name: "North battery", x: 10, y: 54 },
+						{ name: "Capital", x: 11, y: 51 },
+					],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		seed([remove("buses", "North battery")]);
+
+		// Act
+		await openMap();
+
+		// Assert
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["North battery"]));
+		const live = named("buses", "North");
+		const ghost = ghosts("buses")[0];
+		expect(ghost?.geometry.coordinates).toEqual(live?.geometry.coordinates);
+		const size = (id: string, properties: Record<string, unknown>) =>
+			Number(evaluate(style(id).layout["icon-size"], properties));
+		expect(size("ghost-buses", ghost?.properties ?? {})).toBeGreaterThan(
+			size("buses", live?.properties ?? {}),
+		);
 	});
 
 	test("a deleted generator leaves its marker's group, which selects the one left", async () => {
@@ -1563,7 +1653,7 @@ describe("marks and ghosts", () => {
 		expect(marked("branches")).toEqual([]);
 	});
 
-	test("Save keeps the marks and ghosts drawn until the saved version's map is", async () => {
+	test("Save keeps the marks and ghosts drawn until the saved version's map is loaded", async () => {
 		// Arrange
 		seed([...ADD_EAST, remove("lines", "c-s")]);
 		const { release } = serveSave();

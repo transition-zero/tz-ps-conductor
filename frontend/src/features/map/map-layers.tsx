@@ -304,7 +304,9 @@ export const MapLayers = memo(function MapLayers({
 					type="symbol"
 					layout={{
 						"icon-image": `node|${ink.muted}|outline`,
-						"icon-size": busSize,
+						"icon-size": grow(
+							({ size }) => (size * BUS_PX + 2 * RING_PX) / GLYPH_PX,
+						),
 						"icon-allow-overlap": true,
 						"icon-ignore-placement": true,
 					}}
