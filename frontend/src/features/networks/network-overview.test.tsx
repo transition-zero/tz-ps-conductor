@@ -53,6 +53,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { anotherTab, withoutWebLocks } from "@/test/web-locks";
+import { toast } from "@/ui/toast";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -288,6 +289,7 @@ test("a rename in place in a tab that reads the draft is not sent, and the title
 		() => new Promise<void>(() => {}),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
+	const add = vi.spyOn(toast, "add");
 
 	// Act
 	await renameTo("zonal-2030");
@@ -298,6 +300,9 @@ test("a rename in place in a tab that reads the draft is not sent, and the title
 	);
 	expect(sent).toEqual([]);
 	expect(screen.getByRole("textbox", { name: "Network name" })).toBeVisible();
+	expect(add).not.toHaveBeenCalledWith(
+		expect.objectContaining({ title: "Another tab is editing this draft." }),
+	);
 });
 
 test("a network this tab holds the draft lock of is not renamed in place, and the page says where to rename it", async () => {

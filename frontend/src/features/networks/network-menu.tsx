@@ -7,7 +7,11 @@ import {
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
-import { holdHandover, renameRefusal } from "@/features/drafts/draft-lock";
+import {
+	handoverRefusal,
+	holdHandover,
+	renameRefusal,
+} from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
@@ -44,11 +48,15 @@ export function NetworkMenu({
 	const { project, name } = network;
 
 	const rename = async (to: string) => {
-		const done = await holdHandover(project, name, async () => ({
-			refusal: await renameNow(to),
-		}));
+		const done = await holdHandover(
+			project,
+			name,
+			async () => ({ refusal: await renameNow(to) }),
+			false,
+		);
 		return done === undefined
-			? t`Another tab is editing this draft.`
+			? (handoverRefusal(project, name) ??
+					t`Another tab is editing this draft.`)
 			: done.refusal;
 	};
 

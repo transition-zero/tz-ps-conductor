@@ -18,7 +18,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { holdHandover, renameRefusal } from "@/features/drafts/draft-lock";
+import {
+	handoverRefusal,
+	holdHandover,
+	renameRefusal,
+} from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { nameRefusal } from "@/features/forms/names";
 import {
@@ -92,12 +96,18 @@ export function OverviewHeader({
 	};
 
 	const rename = async (to: string) => {
-		const done = await holdHandover(project, name, async () => {
-			await renameNow(to);
-			return true;
-		});
+		const done = await holdHandover(
+			project,
+			name,
+			async () => {
+				await renameNow(to);
+				return true;
+			},
+			false,
+		);
 		if (done !== undefined) return;
-		const refused = t`Another tab is editing this draft.`;
+		const refused =
+			handoverRefusal(project, name) ?? t`Another tab is editing this draft.`;
 		setHeld(refused);
 		throw new Error(refused);
 	};

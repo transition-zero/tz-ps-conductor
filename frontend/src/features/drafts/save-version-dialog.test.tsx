@@ -51,6 +51,7 @@ import { installMultipartFormData } from "@/test/multipart-form-data";
 import { queryObserversNotified } from "@/test/query";
 import {
 	act,
+	createEvent,
 	fireEvent,
 	renderWithRouter,
 	screen,
@@ -59,6 +60,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab } from "@/test/web-locks";
 import { toast } from "@/ui/toast";
 
 installMultipartFormData();
@@ -4386,6 +4388,77 @@ test("⌘S opens Save a new version while a cell's editor is open", async () => 
 	expect(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
 	).toBeVisible();
+});
+
+test("⌘S in a reader's cell editor leaves the key to the browser and opens nothing", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	await open();
+	await screen.findByText("Editing in another tab");
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
+	const save = createEvent.keyDown(typed, {
+		key: "s",
+		code: "KeyS",
+		metaKey: true,
+	});
+
+	// Act
+	fireEvent(typed, save);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(save.defaultPrevented).toBe(false);
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+});
+
+test("⌘S in a cell's editor opens nothing once another tab takes over while the edit settled", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toBeNull(),
+	);
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		{ steal: true },
+		() => new Promise<void>(() => {}),
+	);
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	release();
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
 });
 
 test("⌘S in a cell's editor opens nothing once a dialog opened while the edit settled", async () => {

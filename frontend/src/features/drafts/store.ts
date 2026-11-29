@@ -236,7 +236,6 @@ function database(): Promise<IDBDatabase> {
 	return attempt;
 }
 
-// As `run`, for a write, which is given the meta store.
 const runWrite = <T>(
 	act: (
 		store: IDBObjectStore,
@@ -326,13 +325,13 @@ function refusedHere(
 	}
 	if (role !== "reader") return false;
 	settle?.("refused");
-	toast.add({
-		id: ELSEWHERE,
-		title: blocked.has(key)
-			? t`This tab could not start editing the draft.`
-			: t`Another tab is editing this draft.`,
-		type: "warning",
-	});
+	// A tab whose own fence was refused has said so.
+	if (!blocked.has(key))
+		toast.add({
+			id: ELSEWHERE,
+			title: t`Another tab is editing this draft.`,
+			type: "warning",
+		});
 	return true;
 }
 
@@ -2155,7 +2154,6 @@ export async function moveProjectDrafts(
 	);
 }
 
-// Resolves once the lock has decided whether this tab writes the draft.
 export const draftDecided = (project: string, network: string) =>
 	decided(draftKey(project, network));
 
@@ -2201,6 +2199,9 @@ export async function takeDraftWrites(
 	network: string,
 	current: () => boolean,
 	grantedTime: number,
+	// For a tab the lock manager shows holding the lock: its token takes the place of
+	// any other, whatever its time.
+	force = false,
 ): Promise<boolean> {
 	const key = draftKey(project, network);
 	const token = `${grantedTime}:${freshToken()}`;
@@ -2214,7 +2215,10 @@ export async function takeDraftWrites(
 			// A later grant's token supersedes this one, unless its time is still to come,
 			// which only a clock that went back leaves.
 			const later = latest === undefined ? 0 : grantedAt(latest);
-			if (!current() || (grantedAt(token) < later && later <= Date.now()))
+			if (
+				!current() ||
+				(!force && grantedAt(token) < later && later <= Date.now())
+			)
 				return;
 			for (const each of held.result) meta.delete(each);
 			meta.put(true, `${fencePrefix(key)}${token}`);

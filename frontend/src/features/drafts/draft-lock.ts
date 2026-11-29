@@ -47,8 +47,13 @@ interface Claim {
 	queued?: AbortController;
 	// Leaving the network, until what it has in flight settles.
 	leaving: boolean;
-	// The Take over request it is handing over to; `cancelled` once its taker gave up.
-	handing?: { id: string; cancelled: boolean };
+	// The Take over request it is handing over to, `from` its taker; `cancelled` once
+	// that taker gave up.
+	handing?: { id: string; from?: string; cancelled: boolean };
+	// Take over requests heard while the tab still fences, answered once it writes.
+	awaiting: Set<string>;
+	// When the lock it holds was granted.
+	grantedTime?: number;
 	// After a refused fence: the claim waits for the lock again only while another tab
 	// holds it, or once a Take over or a release elsewhere starts it.
 	parked: boolean;
@@ -138,6 +143,7 @@ function heard(data: Message) {
 			if (claim.handing !== undefined && ids.includes(claim.handing.id))
 				claim.handing.cancelled = true;
 			claim.promised = claim.promised.filter((id) => !ids.includes(id));
+			for (const id of ids) claim.awaiting.delete(id);
 			if (claim.yielding !== undefined && claim.yielding.to === data.from)
 				stopYielding(claim);
 			return;
@@ -148,7 +154,9 @@ function heard(data: Message) {
 				if (draftAccess(claim.project, claim.network) !== "writer") {
 					// Granted, still fencing: it answers once it writes, or has let go.
 					const grant = claim.release;
+					claim.awaiting.add(data.id);
 					void claim.deciding?.then(() => {
+						if (!claim.awaiting.delete(data.id)) return;
 						if (
 							claim.release !== grant ||
 							draftAccess(claim.project, claim.network) === "writer"
@@ -160,7 +168,9 @@ function heard(data: Message) {
 					claim.promised.push(data.id);
 					post({ kind: "releasing", key: data.key, id: data.id });
 				} else if (claim.handing === undefined) {
-					void handOver(data.key, claim, data.id);
+					void handOver(data.key, claim, data.id, data.from);
+				} else {
+					void answerAgain(data.key, claim, data.id, data.from);
 				}
 			} else if (!claim.asking) {
 				const yielding = claim;
@@ -253,6 +263,7 @@ function hold(
 				: fencing
 		).then((fenced) => {
 			if (current() && fenced) {
+				claim.grantedTime = grantedTime;
 				setDraftAccess(claim.project, claim.network, "writer");
 				if (claim.asking) post({ kind: "taken", key });
 			} else if (current()) {
@@ -289,6 +300,7 @@ function hold(
 
 function lost(key: string, claim: Claim) {
 	claim.release = undefined;
+	claim.handing = undefined;
 	if (claims.get(key) !== claim) return;
 	becomeReader(claim);
 	queue(key, claim);
@@ -374,17 +386,53 @@ async function settled(key: string) {
 	await draftsSettled();
 }
 
-async function handOver(key: string, claim: Claim, id: string) {
+// Whether the tab whose clientId is `from` still holds the Take over lock; a request
+// from a build that sends none is taken as standing.
+async function takerAsks(key: string, from: string | undefined) {
+	const manager = locks();
+	if (from === undefined || manager === undefined) return true;
+	const { held = [] } = await manager.query();
+	return held.some(
+		(each) => each.name === takeName(key) && each.clientId === from,
+	);
+}
+
+async function handOver(
+	key: string,
+	claim: Claim,
+	id: string,
+	from: string | undefined,
+) {
 	const grant = claim.release;
-	const handing = { id, cancelled: false };
+	const handing = { id, from, cancelled: false };
 	claim.handing = handing;
 	post({ kind: "releasing", key, id });
 	await settled(key);
+	if (!handing.cancelled && !(await takerAsks(key, handing.from)))
+		handing.cancelled = true;
 	if (claim.handing === handing) claim.handing = undefined;
 	if (handing.cancelled) return;
 	// Leaving meanwhile: the leave lets go, and says so to this request too.
-	if (claim.leaving) claim.promised.push(id);
-	else letGo(key, claim, grant, [id]);
+	if (claim.leaving) claim.promised.push(handing.id);
+	else letGo(key, claim, grant, [handing.id]);
+}
+
+// A request heard while handing over takes the handover's place where its taker gave
+// up or closed.
+async function answerAgain(
+	key: string,
+	claim: Claim,
+	id: string,
+	from: string | undefined,
+) {
+	const handing = claim.handing;
+	if (handing === undefined) return;
+	if (!handing.cancelled && (await takerAsks(key, handing.from))) return;
+	if (claim.handing !== handing) return;
+	handing.id = id;
+	handing.from = from;
+	handing.cancelled = false;
+	post({ kind: "releasing", key, id });
 }
 
 // Lets go of `grant` to the Take over requests `ids`, and waits for the lock again.
@@ -400,6 +448,7 @@ function letGo(
 		claim.release !== grant
 	)
 		return;
+	claim.handing = undefined;
 	becomeReader(claim);
 	for (const id of ids) post({ kind: "released", key, id });
 	claim.release = undefined;
@@ -527,6 +576,7 @@ export function claimDraft(project: string, network: string): () => void {
 			parked: false,
 			promised: [],
 			asked: [],
+			awaiting: new Set(),
 			asking: false,
 		};
 		claims.set(key, claim);
@@ -617,30 +667,38 @@ export async function takeOverDraft(
 	}
 }
 
+// Why this tab may not start a save, Re-apply or rename of the network: it reads the
+// draft, or is letting go of its lock.
+export function handoverRefusal(
+	project: string,
+	network: string,
+): string | undefined {
+	const claim = claims.get(draftKey(project, network));
+	if (claim !== undefined && letting(claim))
+		return t`Another tab is taking over editing.`;
+	if (draftAccess(project, network) === "reader")
+		return t`Another tab is editing this draft.`;
+	return undefined;
+}
+
 /**
  * Runs `work`, such as a save, once the lock has answered, only where this tab is not
  * the network's reader, and not while it lets go of the lock; the writer lets go only
- * once the work it ran settles. Resolves undefined for work it did not run.
+ * once the work it ran settles. Resolves undefined for work it did not run, and says
+ * why unless `notify` is false, for a caller that shows `handoverRefusal` itself.
  */
 export async function holdHandover<T>(
 	project: string,
 	network: string,
 	work: () => Promise<T>,
+	notify = true,
 ): Promise<T | undefined> {
 	const key = draftKey(project, network);
 	if (draftAccess(project, network) === "pending")
 		await draftDecided(project, network);
-	const role = draftAccess(project, network);
-	const claim = claims.get(key);
-	if ((claim !== undefined && letting(claim)) || role === "reader") {
-		toast.add({
-			id: MOVED,
-			title:
-				role === "reader"
-					? t`Another tab is editing this draft.`
-					: t`Editing moved to another tab.`,
-			type: "info",
-		});
+	const refused = handoverRefusal(project, network);
+	if (refused !== undefined) {
+		if (notify) toast.add({ id: MOVED, title: refused, type: "info" });
 		return undefined;
 	}
 	const started = work();
@@ -710,7 +768,8 @@ onSuperseded(async (key) => {
 		claim.project,
 		claim.network,
 		() => claim.release === grant && claims.get(key) === claim,
-		Date.now(),
+		claim.grantedTime ?? Date.now(),
+		true,
 	);
 });
 

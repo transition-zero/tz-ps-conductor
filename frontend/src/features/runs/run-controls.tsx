@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useRef, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
-import { readDraftRecord } from "@/features/drafts/store";
+import { draftAccess, readDraftRecord } from "@/features/drafts/store";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
@@ -66,7 +66,11 @@ export function RunControls({
 	const writer = useDraftAccess() === "writer";
 	useSaveShortcut(
 		() => openSave(false),
-		() => writer && readDraftRecord(project, name) !== undefined,
+		() =>
+			writer &&
+			(draftAccess(project, name) ??
+				("locks" in navigator ? "pending" : "writer")) === "writer",
+		() => readDraftRecord(project, name) !== undefined,
 	);
 	return (
 		<>

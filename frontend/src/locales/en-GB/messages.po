@@ -2232,6 +2232,10 @@ msgstr "Another tab changed which components hold a series, so the change was no
 msgid "Another tab is editing this draft."
 msgstr "Another tab is editing this draft."
 
+#: src/features/drafts/draft-lock.ts
+msgid "Another tab is taking over editing."
+msgstr "Another tab is taking over editing."
+
 #: src/features/series/series-page-filters.tsx
 msgid "Any"
 msgstr "Any"
@@ -8117,7 +8121,6 @@ msgid "This tab could not start editing"
 msgstr "This tab could not start editing"
 
 #: src/features/drafts/draft-lock.ts
-#: src/features/drafts/store.ts
 msgid "This tab could not start editing the draft."
 msgstr "This tab could not start editing the draft."
 

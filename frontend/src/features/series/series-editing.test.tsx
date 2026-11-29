@@ -1353,7 +1353,9 @@ test("a menu Paste that writes over another tab's change selects what it pasted"
 	await user.click(within(menu).getByRole("menuitem", { name: /^Paste/ }));
 
 	// Assert
-	expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" }));
+	await waitFor(async () =>
+		expect(await storedCells()).toEqual(cellsOf({ "1": "0.4" })),
+	);
 	await waitFor(() =>
 		expect(valueCell(values, 1).classList.contains("data-grid-range")).toBe(
 			true,
