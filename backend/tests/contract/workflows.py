@@ -131,7 +131,7 @@ def test_a_save_whose_document_names_another_workflow_moves_it(client: TestClien
 def test_a_save_whose_document_name_the_fluent_api_refuses_answers_422_and_moves_nothing(
     client: TestClient,
 ) -> None:
-    """The build goes before the move, or the move's own name check raises unmapped."""
+    """A document the fluent API refuses answers 422 and the workflow keeps its name."""
     first = _create(client).json()["version"]["version_id"]
 
     answered = client.put(
@@ -290,21 +290,19 @@ def test_a_delete_of_a_project_with_workflows_answers_409_project_has_workflows(
 
 
 @pytest.mark.parametrize(
-    ("verb", "path", "body"),
+    "body",
     [
-        ("post", _WORKFLOWS, {"title": "A\x00B", "workflow": _FORM}),
-        ("post", _WORKFLOWS, {"title": "A", "description": "A\x00B", "workflow": _FORM}),
+        {"title": "A\x00B", "workflow": _FORM},
+        {"title": "A", "description": "A\x00B", "workflow": _FORM},
     ],
     ids=["title", "description"],
 )
 def test_a_create_whose_stored_text_holds_the_nul_character_answers_422(
-    client: TestClient, verb: str, path: str, body: dict[str, Any]
+    client: TestClient, body: dict[str, Any]
 ) -> None:
     """Every stored text is checked at the request, so a NUL never reaches the warehouse,
     where it would be a 500 from the model that stores it."""
-    del verb
-
-    answered = post(client, path, body)
+    answered = post(client, _WORKFLOWS, body)
 
     assert answered.status_code == 422, answered.text
 
@@ -344,8 +342,7 @@ def test_a_restore_of_code_that_no_longer_parses_answers_the_version_it_wrote(
 
 
 def test_a_document_whose_workflow_name_is_reserved_answers_422(client: TestClient) -> None:
-    """`Workflow(form.name)` runs outside the builder guard, so its name errors escaped as
-    an unmapped 500 rather than the located 422 every other refusal gives."""
+    """A workflow name the fluent API refuses answers one located 422 at the name."""
     body = _build_create()
     body["workflow"] = {**_FORM, "name": "class"}
 
@@ -391,3 +388,79 @@ def test_a_read_whose_graph_the_form_cannot_hold_answers_the_code(
     assert body["workflow"] is None
     assert "announce" in body["unreadable_reason"]
     assert body["code"].startswith("# raise_gas.py")
+
+
+def test_a_save_of_a_restored_pre_rename_version_keeps_the_name_it_was_read_under(
+    client: TestClient,
+) -> None:
+    """A restore copies the version's code as it stands, and that code names the workflow
+    the version was written under. A read that answered that name would make an unchanged
+    save move the whole history back to it."""
+    # Arrange: raise-gas, renamed to raise-gas-fast by a save of a document under that name.
+    first = _create(client).json()["version"]["version_id"]
+    moved = client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": {**_FORM, "name": _MOVED_NAME}},
+        headers={"If-Match": f'"{first}"'},
+    ).json()
+    restored = client.post(
+        f"{_MOVED}/versions/{first}:restore",
+        json={},
+        headers={"If-Match": f'"{moved["version"]["version_id"]}"'},
+    ).json()
+
+    # Act: the form the read answers, saved back unchanged.
+    answered = client.put(
+        _MOVED,
+        json={"title": "Again", "workflow": restored["workflow"]},
+        headers={"If-Match": f'"{restored["version"]["version_id"]}"'},
+    )
+
+    # Assert
+    assert answered.status_code == 200, answered.text
+    assert restored["workflow"]["name"] == _MOVED_NAME
+    assert answered.json()["name"] == _MOVED_NAME
+    assert get(client, _WORKFLOW).status_code == 404
+
+
+def test_two_if_match_fields_are_refused(client: TestClient) -> None:
+    """A scalar header dependency takes the first field, so a request whose first tag names
+    the current version would go through however many others it sent."""
+    first = _create(client).json()["version"]["version_id"]
+
+    answered = client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": _FORM},
+        headers=[("If-Match", f'"{first}"'), ("If-Match", '"other"')],
+    )
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/validation-failed")
+
+
+@pytest.mark.parametrize("version_id", ["@latest", "@previous"], ids=["latest", "previous"])
+def test_a_restore_of_a_reserved_version_id_is_refused_at_the_path(
+    client: TestClient, version_id: str
+) -> None:
+    """`VersionId` keeps the `@` tokens for its own sentinels. A file-backed adapter would
+    resolve `@latest` to the head and PostgreSQL would look it up as a literal."""
+    first = _create(client).json()["version"]["version_id"]
+
+    answered = client.post(
+        f"{_WORKFLOW}/versions/{version_id}:restore",
+        json={},
+        headers={"If-Match": f'"{first}"'},
+    )
+
+    assert answered.status_code == 422, answered.text
+
+
+def test_a_read_at_a_reserved_version_is_refused_and_an_empty_one_reads_the_current(
+    client: TestClient,
+) -> None:
+    current = _create(client).json()["version"]["version_id"]
+
+    assert get(client, f"{_WORKFLOW}?version=@latest").status_code == 422
+    answered = get(client, f"{_WORKFLOW}?version=")
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["version"]["version_id"] == current

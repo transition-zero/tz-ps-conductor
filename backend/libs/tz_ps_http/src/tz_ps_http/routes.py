@@ -239,7 +239,12 @@ from tz_ps_http.results import (
     build_outputs,
     find_objective,
 )
-from tz_ps_http.segments import parse_if_match, parse_project_segment
+from tz_ps_http.segments import (
+    WorkflowNameSegment,
+    parse_if_match,
+    parse_project_segment,
+    parse_version_query,
+)
 from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
 
 
@@ -297,10 +302,6 @@ def read_live_evaluation_limits() -> LiveEvaluationLimits:
 
 def read_check_releases() -> bool:
     return get_config(UpdatesConfig).check_releases
-
-
-def parse_version_query(version: str | None = Query(default=None)) -> VersionId | None:
-    return VersionId(version) if version else None
 
 
 RunnerDep = Annotated[Runner, Depends(get_runner_dependency)]
@@ -372,7 +373,6 @@ ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ExportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 StepKeyQuery = Annotated[schemas.StepKey, Query(alias="step")]
-WorkflowNameSegment = Annotated[str, Path(alias="name", min_length=1)]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]

@@ -101,12 +101,11 @@ components:
       name: name
       in: path
       required: true
-      schema: {type: string, minLength: 1}
+      schema: {type: string, minLength: 1, pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'}
       description: >-
-        Name of the workflow within its project, as the runs that name it give it and
-        list_workflows reports it. A workflow name matches
-        `[a-z][a-z0-9]*(-[a-z0-9]+)*`, because the generated module names its entry
-        function after it.
+        Name of the workflow within its project: the name a stored workflow is stored
+        under, and the name the runs of a workflow give it. The pattern holds because the
+        generated module names its entry function after the workflow.
     VersionId:
       name: version_id
       in: path
@@ -5178,17 +5177,18 @@ paths:
         still holds networks; delete each first with
         `DELETE /projects/{project}/networks/{name}` (`delete_network`).
 
-        With `cascade=true`, deletes every network of the project and then the
-        project. Runs that solved those networks keep their records, and their
-        results answer 409 `results-expired`. A file-backed warehouse deletes the
-        networks one at a time, so a cascade that fails part way can leave some of
-        them deleted; sending it again finishes the job.
+        With `cascade=true`, deletes every network and every stored workflow of the
+        project and then the project. The code objects of the workflows stay, because a run
+        of a stored version names the same object. Runs that solved those networks keep
+        their records, and their results answer 409 `results-expired`. A file-backed
+        warehouse deletes the records one at a time, so a cascade that fails part way can
+        leave some of them deleted; sending it again finishes the job.
       parameters:
         - name: cascade
           in: query
           required: false
           schema: {type: boolean, default: false}
-          description: Delete the project's networks with it.
+          description: Delete the project's networks and stored workflows with it.
       responses:
         '204':
           description: Deleted.
@@ -5199,8 +5199,8 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The project still holds networks and `cascade` is not true
-            (`project-has-networks`).
+            The project still holds networks (`project-has-networks`) or stored workflows
+            (`project-has-workflows`), and `cascade` is not true.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
