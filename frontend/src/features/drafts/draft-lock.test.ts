@@ -2763,3 +2763,19 @@ test("a rename notice that names no new name is ignored", async () => {
 	// Assert
 	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
 });
+
+test("a rename's hold asked for while the lock decides, then cut short by a reset of the store, is refused", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const release = holdLockRequests();
+	onTestFinished(release);
+	claimDraft("p", "n");
+	const reserving = reserveDraft("p", "n", "m");
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Act
+	forgetLoadedDrafts();
+
+	// Assert
+	expect(await reserving).toBe("refused");
+});

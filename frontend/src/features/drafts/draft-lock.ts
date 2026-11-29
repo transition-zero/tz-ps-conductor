@@ -874,8 +874,9 @@ export const unreserved: Reserving = { cancel: () => {}, handOff: () => {} };
 /**
  * In the writer of the network's draft under its old name, takes the lock of the new
  * name a rename moves the draft to, so no other tab writes it first. "taken" where
- * another tab holds it, and "refused" where the browser will not fence it: the network
- * is then not renamed. No token where no lock governs the move.
+ * another tab holds it, and "refused" where the browser will not fence it or the store
+ * was reset before the lock decided: the network is then not renamed. No token where no
+ * lock governs the move.
  */
 export async function reserveDraft(
 	project: string,
@@ -884,7 +885,7 @@ export async function reserveDraft(
 ): Promise<Reservation> {
 	const manager = locks();
 	const key = draftKey(project, to);
-	await draftDecided(project, from);
+	if (!(await draftDecided(project, from))) return "refused";
 	if (
 		manager === undefined ||
 		draftAccess(project, from) !== "writer" ||
