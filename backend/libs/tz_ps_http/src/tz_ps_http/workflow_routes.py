@@ -17,7 +17,7 @@ from collections.abc import Callable
 from enum import Enum
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Response, status
+from fastapi import APIRouter, Depends, Response, status
 from tz_ps_models import VersionId, WorkflowVersionInfo
 from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
 from tz_ps_workflow.errors import MalformedNameError, ReservedNameError, WorkflowError
@@ -28,25 +28,33 @@ from tz_ps_http.errors import (
     PreconditionRequiredError,
     UnconvertibleGraphError,
 )
-from tz_ps_http.segments import parse_if_match, parse_project_segment
+from tz_ps_http.segments import (
+    WorkflowNameSegment,
+    parse_if_match,
+    parse_project_segment,
+    parse_version_query,
+    parse_version_segment,
+)
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
 
 router = APIRouter()
 
-_ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 _IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
-WorkflowNameSegment = Annotated[str, Path(min_length=1)]
+_VersionSegment = Annotated[VersionId, Depends(parse_version_segment)]
+_VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 _TAGS: list[str | Enum] = ["workflows"]
 
 
-def build_project_workflows(project: str) -> ProjectWorkflows:
-    """A FastAPI dependency in its own function, so a test can override it."""
+def build_project_workflows(
+    project: Annotated[str, Depends(parse_project_segment)],
+) -> ProjectWorkflows:
+    """Raises ProjectNotFoundError for a project that does not exist, before the route
+    body runs. A test overrides this dependency to hand the routes its own warehouse."""
     return ProjectWorkflows.get(project)
 
 
-def _get_workflows(project: str) -> ProjectWorkflows:
-    return build_project_workflows(project)
+_Workflows = Annotated[ProjectWorkflows, Depends(build_project_workflows)]
 
 
 @router.post(
@@ -62,9 +70,8 @@ def _get_workflows(project: str) -> ProjectWorkflows:
     ),
 )
 def create_workflow(
-    project: _ProjectSegment, body: schemas.StoredWorkflowCreate, response: Response
+    workflows: _Workflows, body: schemas.StoredWorkflowCreate, response: Response
 ) -> schemas.StoredWorkflow:
-    workflows = _get_workflows(project)
     stored = _run_and_locate_name_refusals(
         lambda: workflows.add(
             build_workflow(body.workflow), title=body.title, description=body.description
@@ -90,13 +97,12 @@ def create_workflow(
     ),
 )
 def save_workflow(
-    project: _ProjectSegment,
+    workflows: _Workflows,
     name: WorkflowNameSegment,
     body: schemas.StoredWorkflowUpdate,
     response: Response,
     if_match: _IfMatch = None,
 ) -> schemas.StoredWorkflow:
-    workflows = _get_workflows(project)
     expected = _get_if_match(name, if_match)
     # The build goes before the move, so a document the fluent API refuses answers 422 and
     # moves nothing.
@@ -126,13 +132,12 @@ def save_workflow(
     ),
 )
 def get_workflow(
-    project: _ProjectSegment,
+    workflows: _Workflows,
     name: WorkflowNameSegment,
     response: Response,
-    version: str | None = None,
+    version: _VersionQuery = None,
 ) -> schemas.StoredWorkflow:
-    workflows = _get_workflows(project)
-    return _read(workflows, name, _build_version_id(version), response)
+    return _read(workflows, name, version or VersionId.LATEST, response)
 
 
 @router.get(
@@ -144,9 +149,9 @@ def get_workflow(
     description="Every version of the workflow, oldest first. The history is one straight line.",
 )
 def list_workflow_versions(
-    project: _ProjectSegment, name: WorkflowNameSegment
+    workflows: _Workflows, name: WorkflowNameSegment
 ) -> schemas.StoredWorkflowVersionPage:
-    held = _get_workflows(project).list_versions(name)
+    held = workflows.list_versions(name)
     return schemas.StoredWorkflowVersionPage(items=[_build_version(version) for version in held])
 
 
@@ -162,17 +167,16 @@ def list_workflow_versions(
     ),
 )
 def restore_workflow_version(
-    project: _ProjectSegment,
+    workflows: _Workflows,
     name: WorkflowNameSegment,
-    version_id: str,
+    version_id: _VersionSegment,
     body: schemas.StoredWorkflowRestore,
     response: Response,
     if_match: _IfMatch = None,
 ) -> schemas.StoredWorkflow:
-    workflows = _get_workflows(project)
     expected = _get_if_match(name, if_match)
     record = workflows.restore_version(
-        name, VersionId(version_id), expected_version_id=expected, title=body.title
+        name, version_id, expected_version_id=expected, title=body.title
     )
     return _read(workflows, record.key.name, record.version.version_id, response)
 
@@ -190,12 +194,11 @@ def restore_workflow_version(
     ),
 )
 def copy_workflow(
-    project: _ProjectSegment,
+    workflows: _Workflows,
     name: WorkflowNameSegment,
     body: schemas.StoredWorkflowCopy,
     response: Response,
 ) -> schemas.StoredWorkflow:
-    workflows = _get_workflows(project)
     stored = _copy_under_a_named_destination(workflows, name, body)
     return _build_answer(workflows, stored, response)
 
