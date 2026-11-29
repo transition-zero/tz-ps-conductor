@@ -154,6 +154,25 @@ describe("added components", () => {
 		expect(drawn.buses).toBe(2);
 	});
 
+	test("a created bus whose coordinates are numeric text draws", () => {
+		// Arrange
+		const { map } = overlay({
+			op: "create",
+			type: "buses",
+			name: "east",
+			id: "e1",
+			body: { x: "12", y: "51" },
+		});
+
+		// Act
+		const drawn = drawNetwork(map, FORMAT);
+
+		// Assert
+		expect(map.buses.x).toEqual([12, -2, -1]);
+		expect(drawn.hidden).toBe(0);
+		expect(drawn.buses).toBe(3);
+	});
+
 	test("a link the draft adds brings its extra ports", () => {
 		// Act
 		const { map } = overlay({
@@ -347,7 +366,7 @@ describe("renamed components", () => {
 		expect(map.generators.carrier).toEqual(["onwind"]);
 	});
 
-	test("a renamed load keeps the mean of its saved series", () => {
+	test("a renamed load keeps its saved p_set", () => {
 		// Act
 		const { map } = overlay({
 			op: "update",

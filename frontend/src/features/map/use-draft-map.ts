@@ -36,13 +36,17 @@ export type DraftMapRead =
 	| { status: "failed"; error: Error; retry: () => void }
 	| { status: "drafted"; data: DraftMap };
 
+// A refetch that fails keeps the data it would replace, which still serves.
+const failure = (query: { data: unknown; error: Error | null }) =>
+	query.data === undefined ? query.error : null;
+
 const combineDescriptions = (
 	results: UseQueryResult<ComponentTypeDescription>[],
 ) => ({
 	data: results.every((each) => each.data !== undefined)
 		? results.map((each) => each.data as ComponentTypeDescription)
 		: undefined,
-	error: results.find((each) => each.error !== null)?.error ?? null,
+	error: results.map(failure).find((error) => error !== null) ?? null,
 	retry: () => {
 		for (const each of results) if (each.error !== null) void each.refetch();
 	},
@@ -114,12 +118,12 @@ export function useDraftMap(
 		if (types.error !== null) void types.refetch();
 		descriptions.retry();
 	};
-	if (network.error !== null)
-		return { status: "failed", error: network.error, retry };
+	if (current != null && !rests) return { status: "stale" };
+	const unread = failure(network);
+	if (unread !== null) return { status: "failed", error: unread, retry };
 	if (current == null) return { status: "pending" };
-	if (!rests) return { status: "stale" };
 	const error =
-		map.error ?? (renames ? (types.error ?? descriptions.error) : null);
+		failure(map) ?? (renames ? (failure(types) ?? descriptions.error) : null);
 	if (error !== null) return { status: "failed", error, retry };
 	return data === undefined
 		? { status: "pending" }

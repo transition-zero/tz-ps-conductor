@@ -64,8 +64,12 @@ type Section = {
 	ports?: Record<string, (string | null)[]>;
 } & Record<string, unknown>;
 
-const asNumber = (value: unknown) =>
-	typeof value === "number" && Number.isFinite(value) ? value : null;
+// Save stores numeric text as the number it spells.
+function asNumber(value: unknown) {
+	const number =
+		typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+	return typeof number === "number" && Number.isFinite(number) ? number : null;
+}
 
 const asText = (value: unknown) => (typeof value === "string" ? value : null);
 
@@ -132,7 +136,7 @@ function columnsOf(
 	return columns;
 }
 
-/** Whether the draft renames a saved component: only then does an overlay need references. */
+/** An overlay needs references only for a draft that renames. */
 export const renamesSaved = (draft: Draft) =>
 	draft.entries.some((entry) => entry.op === "update" && "name" in entry.patch);
 

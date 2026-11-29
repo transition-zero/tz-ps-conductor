@@ -8,6 +8,7 @@ import {
 import { HttpResponse, http } from "msw";
 import type { ReactNode } from "react";
 import { expect, onTestFinished, test } from "vitest";
+import { componentTypeQueryOptions } from "@/features/components/utils";
 import { DRAFT_STORE, draftKey, loadDraft } from "@/features/drafts/store";
 import { useDraftMap } from "@/features/map/use-draft-map";
 import { problemOf } from "@/lib/errors";
@@ -261,10 +262,17 @@ test("a draft that renames nothing draws though a type cannot be described", asy
 	);
 
 	// Act
-	const { result } = await render();
+	const { client, result } = await render();
+	await waitFor(() =>
+		expect(
+			client.getQueryState(
+				componentTypeQueryOptions("pypsa", "transformers").queryKey,
+			)?.status,
+		).toBe("error"),
+	);
 
 	// Assert
-	await waitFor(() => expect(result.current.status).toBe("drafted"));
+	expect(result.current.status).toBe("drafted");
 	if (result.current.status !== "drafted") return;
 	expect(result.current.data.map.buses.x).toEqual([-2, 0]);
 });
@@ -304,4 +312,63 @@ test("a failed read is tried again", async () => {
 
 	// Assert
 	await waitFor(() => expect(result.current.status).toBe("drafted"));
+});
+
+const NETWORK_KEY = getGetNetworkQueryKey("gb", "zonal");
+
+async function failNetworkRefetch(client: QueryClient) {
+	server.use(http.get("*/projects/:project/networks/:name", unavailable));
+	await act(() => client.invalidateQueries({ queryKey: NETWORK_KEY }));
+	await waitFor(() =>
+		expect(client.getQueryState(NETWORK_KEY)?.status).toBe("error"),
+	);
+}
+
+test("a drawn draft stays drawn when the network's refetch fails", async () => {
+	// Arrange
+	arrange({ baseVersion: "v2", entries: [RENAME] });
+	const { client, result } = await render();
+	await waitFor(() => expect(result.current.status).toBe("drafted"));
+
+	// Act
+	await failNetworkRefetch(client);
+
+	// Assert
+	expect(result.current.status).toBe("drafted");
+});
+
+test("a stale draft stays stale when the network's refetch fails", async () => {
+	// Arrange
+	arrange({ baseVersion: "v1", entries: [RENAME] });
+	const { client, result } = await render();
+	await waitFor(() => expect(result.current).toEqual({ status: "stale" }));
+
+	// Act
+	await failNetworkRefetch(client);
+
+	// Assert
+	expect(result.current).toEqual({ status: "stale" });
+});
+
+test("a drawn rename stays drawn when a type's refetch fails", async () => {
+	// Arrange
+	arrange({ baseVersion: "v2", entries: [RENAME] });
+	const { client, result } = await render();
+	await waitFor(() => expect(result.current.status).toBe("drafted"));
+	const { queryKey } = componentTypeQueryOptions("pypsa", "transformers");
+	server.use(
+		http.get(
+			"*/frameworks/:framework/component-types/transformers",
+			unavailable,
+		),
+	);
+
+	// Act
+	await act(() => client.invalidateQueries({ queryKey }));
+	await waitFor(() =>
+		expect(client.getQueryState(queryKey)?.status).toBe("error"),
+	);
+
+	// Assert
+	expect(result.current.status).toBe("drafted");
 });
