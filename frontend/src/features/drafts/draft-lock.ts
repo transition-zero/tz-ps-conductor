@@ -9,6 +9,7 @@ import {
 	dropUnstored,
 	onSuperseded,
 	retireDraft,
+	reviveDraft,
 	setDraftAccess,
 	takeDraftWrites,
 	writerToken,
@@ -425,6 +426,7 @@ function open(key: string, claim: Claim) {
 	listen();
 	const manager = locks();
 	if (manager === undefined) {
+		void reviveDraft(claim.project, claim.network);
 		setDraftAccess(claim.project, claim.network, "writer");
 		return;
 	}
@@ -864,7 +866,8 @@ export interface Reserving {
 
 export type Reservation = "taken" | "refused" | Reserving;
 
-const unreserved: Reserving = { cancel: () => {}, handOff: () => {} };
+// A move no hold of the new name's lock governs.
+export const unreserved: Reserving = { cancel: () => {}, handOff: () => {} };
 
 /**
  * In the writer of the network's draft under its old name, takes the lock of the new
@@ -936,9 +939,13 @@ export async function reserveDraft(
 					});
 				});
 			})
-			.catch(() => {
+			.catch((error: unknown) => {
 				kept?.onLost();
-				answered("taken");
+				answered(
+					error instanceof DOMException && error.name === "AbortError"
+						? "taken"
+						: "refused",
+				);
 			});
 	});
 }

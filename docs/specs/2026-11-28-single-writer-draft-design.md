@@ -47,7 +47,7 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 - If another tab holds the new name's lock, the rename is not sent: "Another tab has a network named X open, so this one was not renamed."
 - If the browser will not store the new name's writer token, the rename is not sent either. A failure during the move itself still renames the network, and the draft stays under the old name with a notice.
 - The writer keeps the new name's lock through the rename and the move. The claim that follows the rename adopts it. If no claim does within 10 s of the move, or the person has left the page, the lock is released.
-- After the move, an edit still made under the old name is refused with a notice.
+- After the move, an edit still made under the old name is refused with a notice. The move stores a mark in the `meta` store, so a tab that has not yet heard of the rename has its edit refused there too. A claim of a network made later under the old name clears the mark.
 
 ## Changes by package
 
@@ -94,6 +94,7 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 - Version skew: a tab built before sub-issue 1 takes no lock, and writes as before. The writer token and the stamp fence limit what it can overwrite.
 - The renames in the networks table and of a project, which no claim governs, and a restore, which tells no other tab, are sub-issue 2's.
 - A rename whose server answer takes longer than a writer has to settle before a Take over steals (30 s) can lose the lock mid-rename. The draft then stays under the old name, with the notice that says where it is.
-- The rename in the networks table still moves a draft that a claim in this tab governs without the writer's checks (#2722).
+- The rename in the networks table still moves a draft that another tab's claim governs without the writer's checks (#2722).
+- Navigation to the new name slower than the 10 s a claim has to adopt the writer's hold can let a reader take the new name's lock first.
 - The meta store keeps one `writer/<draft key>/<token>` key for each network a tab has ever taken the lock of; none is deleted when its network goes.
 - The network layout claims the lock in an effect, so its children first render before the claim; until it is decided they draw no draft controls, and a write waits. Claiming before the children mount is sub-issue 2's.

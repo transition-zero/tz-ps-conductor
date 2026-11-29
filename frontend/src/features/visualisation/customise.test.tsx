@@ -424,7 +424,6 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-// As a rename does: it holds the new name before the server renames the network.
 async function renameDraft(from: string, to: string) {
 	const reservation = await reserveDraft("gb", from, to);
 	if (typeof reservation === "string") throw new Error(reservation);

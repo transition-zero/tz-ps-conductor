@@ -6,7 +6,7 @@ import {
 	getListNetworksQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import {
 	claimDraft,
 	subscribeRenamed,
@@ -25,9 +25,7 @@ export function useDraftLock(
 	latest: boolean,
 ): void {
 	const queryClient = useQueryClient();
-	const followRename = useFollowRename();
-	const follow = useRef(followRename);
-	follow.current = followRename;
+	const follow = useEffectEvent(useFollowRename());
 	const key = draftKey(project, network);
 	const [shown, setShown] = useState<string>();
 	if (latest && shown !== key) setShown(key);
@@ -49,27 +47,63 @@ export function useDraftLock(
 	);
 	useEffect(
 		() =>
-			subscribeRenamed(project, network, async (to) => {
-				await queryClient
-					.fetchQuery({
-						...getGetNetworkQueryOptions(project, to),
-						staleTime: 0,
-					})
-					.catch(() => undefined);
+			subscribeRenamed(project, network, async (first) => {
+				// Renames heard while the follow reads, each from a name to the next, so a
+				// name renamed again meanwhile is not landed on.
+				const heard = new Map<string, string>();
+				const stops: (() => void)[] = [];
+				const watch = (name: string) => {
+					stops.push(
+						subscribeRenamed(project, name, (next) => {
+							if (heard.has(name)) return;
+							heard.set(name, next);
+							watch(next);
+						}),
+					);
+				};
+				const latest = () => {
+					const passed = new Set<string>();
+					let name = first;
+					for (;;) {
+						const next = heard.get(name);
+						if (next === undefined || passed.has(name)) return name;
+						passed.add(name);
+						name = next;
+					}
+				};
+				watch(first);
+				let to = first;
+				try {
+					for (;;) {
+						to = latest();
+						await queryClient
+							.fetchQuery({
+								...getGetNetworkQueryOptions(project, to),
+								staleTime: 0,
+							})
+							.catch(() => undefined);
+						if (latest() === to) break;
+					}
+				} finally {
+					for (const stop of stops) stop();
+				}
 				for (const queryKey of [
 					getListAllNetworksQueryKey(),
 					getListNetworksQueryKey(project),
 					getListRunsQueryKey({ project, network: to }),
 				])
 					void queryClient.invalidateQueries({ queryKey });
-				await follow.current(
+				await follow(
 					{ to: NETWORK_OVERVIEW, params: { project, name: network } },
 					{ to: NETWORK_OVERVIEW, params: { project, name: to } },
 				);
-				removePath(queryClient, getGetNetworkQueryKey(project, network)[0]);
-				queryClient.removeQueries({
-					queryKey: getListRunsQueryKey({ project, network }),
-				});
+				for (const name of [network, ...heard.keys()]) {
+					if (name === to) continue;
+					removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+					queryClient.removeQueries({
+						queryKey: getListRunsQueryKey({ project, network: name }),
+					});
+				}
 			}),
 		[queryClient, project, network],
 	);

@@ -11,6 +11,7 @@ import {
 	handoverRefusal,
 	holdHandover,
 	reserveDraft,
+	unreserved,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
@@ -78,7 +79,13 @@ export function NetworkMenu({
 				problemOf(error)?.detail ?? t`Could not rename the network. Try again.`
 			);
 		}
-		await moveDraftOnRename(project, name, renamed, reservation);
+		if (renamed !== to) reservation.cancel();
+		await moveDraftOnRename(
+			project,
+			name,
+			renamed,
+			renamed === to ? reservation : unreserved,
+		);
 		toast.add({ title: t`Renamed to ${to}`, type: "success" });
 		void refresh();
 	};

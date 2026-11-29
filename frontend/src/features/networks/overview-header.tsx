@@ -22,6 +22,7 @@ import {
 	handoverRefusal,
 	holdHandover,
 	reserveDraft,
+	unreserved,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { holdUnload } from "@/features/drafts/store";
@@ -150,7 +151,13 @@ export function OverviewHeader({
 					saved,
 				);
 				setTyped(undefined);
-				await moveDraftOnRename(project, name, saved.name, reservation);
+				if (saved.name !== to) reservation.cancel();
+				await moveDraftOnRename(
+					project,
+					name,
+					saved.name,
+					saved.name === to ? reservation : unreserved,
+				);
 				return saved;
 			})(),
 		);
@@ -238,6 +245,7 @@ export function OverviewHeader({
 						}
 						onChange={(event) => {
 							title.dismiss();
+							setLockRefusal(undefined);
 							setTyped(event.target.value);
 						}}
 					/>

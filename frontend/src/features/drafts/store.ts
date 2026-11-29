@@ -55,6 +55,9 @@ const ELSEWHERE = "conductor.drafts.elsewhere";
 // latest is the token of the tab that took the lock last. A fence lists keys only, so
 // it reads no record. No name holds a "/", so one draft's keys never take in another's.
 const fencePrefix = (key: string) => `writer/${key}/`;
+// Stored in the meta store by a rename's move: every tab's write under the old name is
+// refused there, until a claim of a network made under that name takes its lock.
+const retiredMark = (key: string) => `retired/${key}`;
 const fenceRange = (key: string) =>
 	IDBKeyRange.bound(fencePrefix(key), `${fencePrefix(key)}\uffff`);
 
@@ -718,6 +721,12 @@ function flush(key: string, healed = false): Promise<void> {
 		if (!logs.get(key)?.some((operation) => !operation.writing)) {
 			return undefined;
 		}
+		// It answers before the requests that follow it in the transaction, so before the
+		// write reaches `proceed`.
+		const mark = meta.getKey(retiredMark(key));
+		mark.onsuccess = () => {
+			if (mark.result !== undefined) retired.add(key);
+		};
 		return granted(
 			key,
 			grant,
@@ -2152,6 +2161,10 @@ async function moveDraftBetween(
 					meta,
 					() => {
 						const read = store.get(source);
+						const retire = () => {
+							if (!unclaimed) meta.put(true, retiredMark(source));
+							meta.delete(retiredMark(target));
+						};
 						read.onsuccess = () => {
 							found.source = storedOf(read.result);
 							if (found.source.present && found.source.record === undefined) {
@@ -2178,6 +2191,7 @@ async function moveDraftBetween(
 							);
 							found.conflicted = conflicted;
 							if (record === undefined) {
+								retire();
 								if (!found.source.present) return;
 								found.emptied = true;
 								store.delete(source);
@@ -2192,6 +2206,7 @@ async function moveDraftBetween(
 								found.moved = { record, stamp, present: true, life };
 								store.put({ ...record, stamp, life }, target);
 								store.delete(source);
+								retire();
 							};
 						};
 						return read;
@@ -2269,6 +2284,24 @@ export async function moveProjectDrafts(
 
 export const writerToken = (project: string, network: string) =>
 	tokens.get(draftKey(project, network));
+
+// Without Web Locks, a claim of a network made under a renamed one's old name: its
+// writes land there again.
+export async function reviveDraft(
+	project: string,
+	network: string,
+): Promise<void> {
+	const key = draftKey(project, network);
+	await holdUnload(
+		runWrite<IDBValidKey | undefined>((_, meta) => {
+			const mark = meta.getKey(retiredMark(key));
+			mark.onsuccess = () => {
+				if (mark.result !== undefined) meta.delete(retiredMark(key));
+			};
+			return mark;
+		}),
+	).catch(() => undefined);
+}
 
 // A network another tab renamed: this tab stores no more edits under its old name.
 export function retireDraft(project: string, network: string): void {
@@ -2353,6 +2386,10 @@ export async function takeDraftWrites(
 				return;
 			for (const each of held.result) meta.delete(each);
 			meta.put(true, `${fencePrefix(key)}${token}`);
+			const mark = meta.getKey(retiredMark(key));
+			mark.onsuccess = () => {
+				if (mark.result !== undefined) meta.delete(retiredMark(key));
+			};
 			stored = true;
 		};
 		return held;

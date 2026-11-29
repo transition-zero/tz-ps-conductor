@@ -2672,3 +2672,78 @@ test("a writer that renamed its network away tells no one editing moved when a t
 		expect.objectContaining({ title: "Editing moved to another tab." }),
 	);
 });
+
+test("without Web Locks, a rename refuses the first edit of a tab that has not heard of it", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	await claimed("writer");
+	await moveDraftOnRename("p", "n", "m", await reserved());
+	forgetLoadedDrafts();
+
+	// Act
+	const outcome = await edit("g1", 20);
+
+	// Assert
+	expect(outcome).toBe("refused");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+});
+
+test("a network made under a renamed one's old name takes edits once claimed afresh", async () => {
+	// Arrange
+	const unclaim = await claimed("writer");
+	await moveDraftOnRename("p", "n", "m", await reserved());
+	unclaim();
+	await draftsSettled();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	claimDraft("p", "n");
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+
+	// Act
+	const outcome = await edit("g1", 20);
+
+	// Assert
+	expect(outcome).toBe("stored");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
+test("without Web Locks, a network made under a renamed one's old name takes edits once claimed afresh", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const unclaim = await claimed("writer");
+	await moveDraftOnRename("p", "n", "m", await reserved());
+	unclaim();
+	await draftsSettled();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	forgetLoadedDrafts();
+	claimDraft("p", "n");
+
+	// Act
+	const outcome = await edit("g1", 20);
+
+	// Assert
+	expect(outcome).toBe("stored");
+});
+
+test("a rename's hold the lock manager rejects other than by a steal is refused, not taken", async () => {
+	// Arrange
+	await claimed("writer");
+	const request = navigator.locks.request.bind(navigator.locks) as (
+		...args: unknown[]
+	) => Promise<unknown>;
+	vi.spyOn(navigator.locks, "request").mockImplementation(((
+		...args: unknown[]
+	) =>
+		args[0] === NEW_LOCK
+			? Promise.reject(new DOMException("Blocked", "SecurityError"))
+			: request(...args)) as typeof navigator.locks.request);
+
+	// Act
+	const reservation = await reserveDraft("p", "n", "m");
+
+	// Assert
+	expect(reservation).toBe("refused");
+});
