@@ -490,9 +490,12 @@ The principle of #817 is "fluent API first". `Project` is in `tz_ps_composer`, b
 `tz_ps_workflow`, so `Project` cannot return a `Workflow`.
 
 - **Option A: a `ProjectWorkflows` class in `tz_ps_workflow`.** `ProjectWorkflows.get(project)`
-  gives `add`, `save`, `open`, `read_code`, `list`, `list_versions`, `restore_version`
-  and `copy`. `open` answers a `StoredWorkflow` holding a `Workflow` and a
-  `WorkflowVersionInfo`. The read is `open`, not `get`, because `ProjectWorkflows.get`
+  gives `add`, `save`, `open`, `get_record`, `read_code`, `list`, `list_versions`,
+  `restore_version`, `rename` and `copy`. `open` answers a `StoredWorkflow` holding a
+  `Workflow` and a `WorkflowVersionInfo`, under the name the record is stored under, so a
+  save of that builder names the workflow it was read from. `get_record` answers the
+  version facts alone, which read whether or not the code still parses. `rename` moves one
+  workflow within its project, as the warehouse call of that name does. The read is `open`, not `get`, because `ProjectWorkflows.get`
   already names the project's workflows, as `Project.get` and `Project.get_network` are
   named apart. `restore_version` answers the `WorkflowRecord` alone and never parses the
   code: its write has already happened, so a step package that has gone since would
@@ -616,8 +619,8 @@ refuses the stored code.
 
 - **Option A: answer the code, and leave out the JSON form with a reason.** The body has
   `workflow: null` and `unreadable_reason`, the message of the parser's error. A save from
-  that read is still possible once the package is installed. In Python, `get` raises the
-  parser's error and `get_code` answers the text.
+  that read is still possible once the package is installed. In Python, `open` raises the
+  parser's error, and `read_code` and `get_record` answer the text and the version facts.
 - **Option B: refuse the read with 409 `workflow-unreadable`.** The modeller cannot then
   see the code of their own workflow until the package is back.
 
@@ -630,8 +633,9 @@ readable. This matches what milestone 1b already does for the graph of a run
 - **Option A: a workflow counts as content of the project.** A rename moves its workflows.
   A delete without cascade refuses a project with workflows, with a new 409
   `project-has-workflows`. A cascade deletes them, and the code objects stay (#956,
-  decision 11). A file-backed backend deletes the code in the workflow directory with the
-  directory, which `docs/specs/2026-11-23-workflow-code-storage-design.md` settles.
+  decision 11). A file-backed backend deletes the code in the workflow directory with its
+  document, and the directory and its lock file stay, which
+  `docs/specs/2026-11-23-workflow-code-storage-design.md` settles.
 - **Option B: the same slug, `project-has-networks`, for both.** The slug then says the
   wrong thing for a project with only workflows, and a slug must not change later.
 

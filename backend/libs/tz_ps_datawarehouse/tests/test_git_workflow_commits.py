@@ -3,6 +3,7 @@ well as the version history."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,7 @@ from tz_ps_models import ProjectModel, WorkflowKey, WorkflowSave, hash_workflow_
 _KEY = WorkflowKey("Demo", "raise-gas")
 _FIRST_CODE = "# raise-gas\nTARGET = 1\n"
 _SECOND_CODE = "# raise-gas\nTARGET = 2\n"
+_THIRD_CODE = "# raise-gas\nTARGET = 3\n"
 
 
 @pytest.fixture()
@@ -57,6 +59,31 @@ def _read_current_commit(root: Path) -> str:
 
 def _build_code_entry_name(code: str) -> str:
     return f"code/{hash_workflow_code(code)}.py"
+
+
+def _walk_commits(root: Path) -> list[str]:
+    """The ref's commits, oldest first."""
+    commits = []
+    commit: str | None = _read_current_commit(root)
+    while commit is not None:
+        commits.append(commit)
+        commit = _git.read_commit_metadata(root, commit).parent_sha
+    return list(reversed(commits))
+
+
+def _read_committed_version_ids(root: Path) -> list[str]:
+    return [
+        json.loads(_git.read_blob_at_path(root, commit, "workflow.json"))["versions"][-1][
+            "version_id"
+        ]
+        for commit in _walk_commits(root)
+    ]
+
+
+def _read_committed_version_numbers(root: Path) -> list[int]:
+    return [
+        _git.read_commit_metadata(root, commit).version_number for commit in _walk_commits(root)
+    ]
 
 
 def test_a_commit_carries_the_document_and_the_current_module(
@@ -142,6 +169,65 @@ def test_an_add_whose_document_write_fails_leaves_no_ref_to_block_a_retry(
     assert _git.find_ref_sha(tmp_path, ref) is None
     retried = workflows.add(_build_save())
     assert retried.version.version_number == 1
+
+
+def test_a_save_commits_every_version_written_while_the_root_was_non_versioned(
+    tmp_path: Path, workflows: GitJsonWorkflowWarehouse
+) -> None:
+    """A root switched to NON_VERSIONED and back holds a version the ref never saw. The
+    next save commits it first, so ``git log`` keeps one commit for each version."""
+    # Arrange
+    first = workflows.add(_build_save())
+    without_git = JsonWorkflowWarehouse(tmp_path, lambda project: True, lambda project: None)
+    second = without_git.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    # Act
+    third = workflows.save(
+        _build_save(code=_THIRD_CODE, title="Third"),
+        expected_version_id=second.version.version_id,
+    )
+
+    # Assert
+    assert _read_committed_version_numbers(tmp_path) == [1, 2, 3]
+    assert _read_committed_version_ids(tmp_path) == [
+        first.version.version_id,
+        second.version.version_id,
+        third.version.version_id,
+    ]
+
+
+def test_a_save_drops_a_commit_for_a_version_the_document_does_not_hold(
+    tmp_path: Path, workflows: GitJsonWorkflowWarehouse
+) -> None:
+    """A process killed between the commit and the document write leaves a commit for a
+    version no read answers. Without the repair the next save would give two commits
+    version 2."""
+    # Arrange: the document as it stood at version 1, with the ref at version 2's commit.
+    first = workflows.add(_build_save())
+    held = build_workflow_record_path(tmp_path, *_KEY).read_bytes()
+    workflows.save(
+        _build_save(code=_SECOND_CODE, title="Killed"),
+        expected_version_id=first.version.version_id,
+    )
+    killed = _read_current_commit(tmp_path)
+    build_workflow_record_path(tmp_path, *_KEY).write_bytes(held)
+
+    # Act
+    second = workflows.save(
+        _build_save(code=_THIRD_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    # Assert
+    assert _read_committed_version_numbers(tmp_path) == [1, 2]
+    assert _read_committed_version_ids(tmp_path) == [
+        first.version.version_id,
+        second.version.version_id,
+    ]
+    assert killed not in _walk_commits(tmp_path)
 
 
 def test_a_commit_refuses_a_module_on_disk_that_no_longer_hashes_to_its_name(

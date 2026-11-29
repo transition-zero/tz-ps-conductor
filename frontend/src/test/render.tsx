@@ -1,34 +1,56 @@
+import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import {
+	createBrowserHistory,
+	createMemoryHistory,
+	isNotFound,
+	RouterProvider,
+} from "@tanstack/react-router";
 import { act, render as rtlRender } from "@testing-library/react";
-import type { ReactElement, ReactNode } from "react";
-import { getRouter } from "#/router";
+import type { ErrorInfo, ReactElement, ReactNode } from "react";
+import { onTestFinished } from "vitest";
+import { i18n } from "@/i18n";
+import { createQueryClient } from "@/lib/query-client";
+import { getRouter } from "@/router";
+import { Toaster } from "@/ui/toast";
 
-// Retries would stall a test behind MSW's error responses rather than failing it.
-// staleTime matches the app's: at 0, a component mounting after a prefetch has
-// resolved refetches, and a test counting requests fails on a slow runner.
-function createTestQueryClient() {
-	return new QueryClient({
-		defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
-	});
-}
-
-function QueryWrapper({
+function Providers({
 	client,
 	children,
 }: {
 	client: QueryClient;
 	children: ReactNode;
 }) {
-	return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+	return (
+		<I18nProvider i18n={i18n}>
+			<QueryClientProvider client={client}>{children}</QueryClientProvider>
+		</I18nProvider>
+	);
+}
+
+const createTestQueryClient = () =>
+	new QueryClient({
+		defaultOptions: {
+			queries: {
+				...createQueryClient().getDefaultOptions().queries,
+				retry: false,
+			},
+		},
+	});
+
+// React logs every error a boundary catches, and the router throws its not-found to
+// draw the not-found page.
+function onCaughtError(error: unknown, { componentStack }: ErrorInfo) {
+	if (isNotFound(error)) return;
+	console.error(error, componentStack);
 }
 
 export function renderWithQuery(ui: ReactElement) {
 	const queryClient = createTestQueryClient();
 	const wrap = (element: ReactElement) => (
-		<QueryWrapper client={queryClient}>{element}</QueryWrapper>
+		<Providers client={queryClient}>{element}</Providers>
 	);
-	const result = rtlRender(wrap(ui));
+	const result = rtlRender(wrap(ui), { onCaughtError });
 	return {
 		queryClient,
 		...result,
@@ -36,24 +58,38 @@ export function renderWithQuery(ui: ReactElement) {
 	};
 }
 
-// The app's own router, so a screen test runs its route's loader, layout and error
-// handling under the app's pending and preload options. A feature test may not
-// import src/router.tsx itself.
+// The app's own router, so a screen test runs its route's loader and layout under the
+// app's options. A feature test may not import src/router.tsx itself.
+// `browser` runs on the window's history, whose Back and Forward a blocker can stop,
+// as the memory history's cannot.
 export async function renderWithRouter({
 	initialLocation,
+	browser = false,
 }: {
 	initialLocation: string;
+	browser?: boolean;
 }) {
 	const queryClient = createTestQueryClient();
-	const router = getRouter(
-		queryClient,
-		createMemoryHistory({ initialEntries: [initialLocation] }),
-	);
+	let history = createMemoryHistory({ initialEntries: [initialLocation] });
+	if (browser) {
+		const previous = window.history.state;
+		const previousUrl = window.location.href;
+		window.history.replaceState(null, "", initialLocation);
+		history = createBrowserHistory();
+		onTestFinished(() => {
+			history.destroy();
+			window.history.replaceState(previous, "", previousUrl);
+		});
+	}
+	const router = getRouter(queryClient, history);
 
 	const result = rtlRender(
-		<QueryClientProvider client={queryClient}>
-			<RouterProvider router={router} />
-		</QueryClientProvider>,
+		<Providers client={queryClient}>
+			<Toaster>
+				<RouterProvider router={router} />
+			</Toaster>
+		</Providers>,
+		{ onCaughtError },
 	);
 	await act(() => router.load());
 

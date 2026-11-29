@@ -445,12 +445,15 @@ def _move_the_mirror(
         mirror.save_project(project.old_stored)
     with _json_rename.hold_every_network_and_the_aliases(root, intent.old) as paths:
         payloads = _json_rename.read_network_payloads(paths)
+        # Before the intent, as the payloads are: a workflow a move cannot read would
+        # otherwise leave an intent every later build of a warehouse raises on.
+        workflows = build_git_workflows(root)
+        held = workflows.read_every_record_to_move(intent.old)
         _json_rename.write_intent(root, intent)
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(root, path, payload, intent.new)
         # Inside the intent, so a stop here is rolled forward with the networks.
-        workflows = build_git_workflows(root)
-        for record in workflows.list(intent.old):
+        for record in held:
             workflows.update_project(record.key, intent.new)
         mtime_ns = mirror.save_project(project.stored)
         old_path.unlink(missing_ok=True)

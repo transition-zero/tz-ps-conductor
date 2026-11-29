@@ -20,6 +20,7 @@ from tz_ps_conductor.dependencies import (
     build_logging_config,
     build_runner,
     clear_dependencies,
+    get_evaluation_lock,
     get_series_staging_space,
     get_warehouse,
     stop_runner,
@@ -54,13 +55,17 @@ def _store_pypsa_network(load: float) -> NetworkRef:
     model = NetworkModel.model_validate(network.model_dump())
     model.project_name = "acme"
     warehouse = get_warehouse()
-    Project.build_factory(warehouse, get_series_staging_space()).create("acme")
+    Project.build_factory(warehouse, get_series_staging_space(), get_evaluation_lock()).create(
+        "acme"
+    )
     version = warehouse.networks.add(model, "create network")
     return NetworkRef(project="acme", name=model.name, version_id=version.version_id)
 
 
 def _store_calliope_network() -> NetworkRef:
-    project = Project.build_factory(get_warehouse(), get_series_staging_space()).create("acme")
+    project = Project.build_factory(
+        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+    ).create("acme")
     network = Network.load_network_file("calliope", _CALLIOPE_FIXTURE)
     network.name = "example-1"
     version = project.save_network(network, title="import")
