@@ -27,6 +27,7 @@ import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
 	getGetRunResponseMock,
 	getListRunsMockHandler,
@@ -647,6 +648,76 @@ test("a reader that follows a rename reads the project's networks again", async 
 			state?.isInvalidated || (state?.dataUpdatedAt ?? 0) > (before[i] ?? 0),
 		).toBe(true);
 	});
+});
+
+test("a reader that follows a rename drops the old name's runs and reads the new name's", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: NETWORK,
+	});
+	await screen.findByText("Great Britain in 20 zones.");
+	const runsOf = (network: string) =>
+		getListRunsQueryKey({ project: "gb", network });
+	for (const network of ["zonal", "zonal-2030"])
+		await queryClient.fetchQuery({
+			queryKey: runsOf(network),
+			queryFn: () => page([]),
+		});
+	const before = queryClient.getQueryState(runsOf("zonal-2030"))?.dataUpdatedAt;
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+
+	// Act
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+	await waitFor(() =>
+		expect(queryClient.getQueryData(runsOf("zonal"))).toBeUndefined(),
+	);
+	const state = queryClient.getQueryState(runsOf("zonal-2030"));
+	expect(
+		state?.isInvalidated || (state?.dataUpdatedAt ?? 0) > (before ?? 0),
+	).toBe(true);
+});
+
+test("closing the tab while a rename in place is sent asks first", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			sent = true;
+			await answered;
+			current = { ...current, ...data, version_id: "v3" };
+			return current;
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+	await waitFor(() => expect(sent).toBe(true));
+	const leaving = new Event("beforeunload", { cancelable: true });
+
+	// Act
+	window.dispatchEvent(leaving);
+
+	// Assert
+	expect(leaving.defaultPrevented).toBe(true);
+	await act(async () => answer());
+	expect(await screen.findByText("Network renamed")).toBeVisible();
 });
 
 test("a rename saved by moving to another tab of the network lands on that tab under the new name", async () => {

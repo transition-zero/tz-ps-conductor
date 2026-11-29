@@ -174,8 +174,8 @@ const deciding = new Map<
 // The token this tab wrote to the meta store on taking a draft's lock: its writes land
 // only while the store still holds it.
 const tokens = new Map<string, string>();
-// Drafts this tab's claim moved to a new name: an edit still made under the old name,
-// as the page follows the rename, is refused rather than stored there again.
+// Drafts of networks renamed since this tab claimed them: an edit still made under the
+// old name, as the page follows the rename, is refused rather than stored there again.
 const retired = new Set<string>();
 let operations = 0;
 let stamped = 0;
@@ -333,11 +333,7 @@ function refusedHere(
 ): boolean {
 	if (retired.has(key)) {
 		settle?.("refused");
-		toast.add({
-			id: ELSEWHERE,
-			title: t`This network was renamed, so your change was not stored.`,
-			type: "warning",
-		});
+		warnRetired();
 		return true;
 	}
 	const role = access.get(key);
@@ -672,6 +668,10 @@ function flush(key: string, healed = false): Promise<void> {
 	};
 	const outcomes = new Map<Operation, WriteOutcome>();
 	const proceed = (store: IDBObjectStore, stored: Stored) => {
+		if (retired.has(key)) {
+			fence(undefined);
+			return undefined;
+		}
 		const base = bases.get(key);
 		// The same record as the base, which carries a life an emptied draft kept.
 		found = sameStored(base, stored)
@@ -936,6 +936,15 @@ function fenceOff(
 	refresh(key);
 	// Without `found`, this tab stopped writing the draft, and the lock says so.
 	if (found !== undefined) warnSuperseded();
+	else if (retired.has(key)) warnRetired();
+}
+
+function warnRetired() {
+	toast.add({
+		id: ELSEWHERE,
+		title: t`This network was renamed, so your change was not stored.`,
+		type: "warning",
+	});
 }
 
 function warnSuperseded() {
@@ -2210,12 +2219,12 @@ async function moveDraftBetween(
 		"changed",
 	);
 	if (found.dropped.length > 0 || found.unmade) warnSuperseded();
+	if (!unclaimed) retired.add(source);
+	retired.delete(target);
 	if (found.moved === undefined && !found.emptied) {
 		confirm(source, found.source);
 		return "none";
 	}
-	if (!unclaimed) retired.add(source);
-	retired.delete(target);
 	settle(source, (operation) => found.captured.includes(operation), "stored");
 	unbased.delete(source);
 	rebase(source, storedOf(undefined));
@@ -2261,6 +2270,11 @@ export async function moveProjectDrafts(
 export const writerToken = (project: string, network: string) =>
 	tokens.get(draftKey(project, network));
 
+// A network another tab renamed: this tab stores no more edits under its old name.
+export function retireDraft(project: string, network: string): void {
+	retired.add(draftKey(project, network));
+}
+
 export const draftDecided = (project: string, network: string) =>
 	decided(draftKey(project, network));
 
@@ -2281,7 +2295,8 @@ export function setDraftAccess(
 	stuck = false,
 ): void {
 	const key = draftKey(project, network);
-	if (to === undefined || !access.has(key)) retired.delete(key);
+	if ((to === "writer" || to === "pending") && access.get(key) !== to)
+		retired.delete(key);
 	if (to !== "writer") tokens.delete(key);
 	const wasStuck = blocked.has(key);
 	if (to === "reader" && stuck) blocked.add(key);

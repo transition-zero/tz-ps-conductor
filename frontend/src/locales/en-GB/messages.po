@@ -2227,8 +2227,8 @@ msgstr "Another tab changed which components hold a series, so the change was no
 
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
-msgid "Another tab has a network named {target} open, so this one was not renamed."
-msgstr "Another tab has a network named {target} open, so this one was not renamed."
+msgid "Another tab has a network named {to} open, so this one was not renamed."
+msgstr "Another tab has a network named {to} open, so this one was not renamed."
 
 #: src/features/drafts/draft-lock.ts
 #: src/features/drafts/store.ts
@@ -8027,8 +8027,8 @@ msgstr "These versions hold the same inputs."
 
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
-msgid "This browser could not reserve the name {target}, so the network was not renamed. Try again."
-msgstr "This browser could not reserve the name {target}, so the network was not renamed. Try again."
+msgid "This browser could not reserve the name {to}, so the network was not renamed. Try again."
+msgstr "This browser could not reserve the name {to}, so the network was not renamed. Try again."
 
 #: src/features/visualisation/use-chart-lists.ts
 msgid "This browser did not save the change to the chart."

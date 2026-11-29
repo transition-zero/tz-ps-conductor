@@ -5,6 +5,7 @@ import {
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect, useRef, useState } from "react";
 import {
 	claimDraft,
@@ -12,10 +13,8 @@ import {
 	subscribeSaved,
 } from "@/features/drafts/draft-lock";
 import { draftKey } from "@/features/drafts/store";
-import { useFollowRename } from "@/lib/follow-rename";
+import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { invalidatePath, removePath } from "@/lib/query-client";
-
-const OVERVIEW = "/projects/$project/networks/$name" as const;
 
 // For the network's layout: claims the draft's lock once the latest version is shown,
 // and keeps it while the tab browses earlier ones; reads the network again when another
@@ -60,13 +59,17 @@ export function useDraftLock(
 				for (const queryKey of [
 					getListAllNetworksQueryKey(),
 					getListNetworksQueryKey(project),
+					getListRunsQueryKey({ project, network: to }),
 				])
 					void queryClient.invalidateQueries({ queryKey });
 				await follow.current(
-					{ to: OVERVIEW, params: { project, name: network } },
-					{ to: OVERVIEW, params: { project, name: to } },
+					{ to: NETWORK_OVERVIEW, params: { project, name: network } },
+					{ to: NETWORK_OVERVIEW, params: { project, name: to } },
 				);
 				removePath(queryClient, getGetNetworkQueryKey(project, network)[0]);
+				queryClient.removeQueries({
+					queryKey: getListRunsQueryKey({ project, network }),
+				});
 			}),
 		[queryClient, project, network],
 	);

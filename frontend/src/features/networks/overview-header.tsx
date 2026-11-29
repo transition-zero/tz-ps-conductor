@@ -24,6 +24,7 @@ import {
 	reserveDraft,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
+import { holdUnload } from "@/features/drafts/store";
 import { nameRefusal } from "@/features/forms/names";
 import {
 	type Refusal,
@@ -31,7 +32,7 @@ import {
 } from "@/features/networks/use-guarded-edit";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
 import { isApiNotFound, problemOf } from "@/lib/errors";
-import { useFollowRename } from "@/lib/follow-rename";
+import { NETWORK_OVERVIEW, useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
@@ -122,38 +123,41 @@ export function OverviewHeader({
 			setTyped(to);
 			throw new Error(refused);
 		}
-		const target = to.trim();
-		const reservation = await reserveDraft(project, name, target);
+		const reservation = await reserveDraft(project, name, to);
 		if (reservation === "taken")
 			refuseHere(
-				t`Another tab has a network named ${target} open, so this one was not renamed.`,
+				t`Another tab has a network named ${to} open, so this one was not renamed.`,
 			);
 		if (reservation === "refused")
 			refuseHere(
-				t`This browser could not reserve the name ${target}, so the network was not renamed. Try again.`,
+				t`This browser could not reserve the name ${to}, so the network was not renamed. Try again.`,
 			);
 		setLockRefusal(undefined);
-		let renamed: Network;
-		try {
-			renamed = await title.save({ name: to }, (error) =>
-				refusalOf(error, t`Could not rename the network. Try again.`, to),
-			);
-		} catch (error) {
-			reservation.cancel();
-			throw error;
-		}
-		description.follow(renamed);
-		queryClient.setQueryData(
-			getGetNetworkQueryKey(project, renamed.name),
-			renamed,
+		const renamed = await holdUnload(
+			(async () => {
+				let saved: Network;
+				try {
+					saved = await title.save({ name: to }, (error) =>
+						refusalOf(error, t`Could not rename the network. Try again.`, to),
+					);
+				} catch (error) {
+					reservation.cancel();
+					throw error;
+				}
+				description.follow(saved);
+				queryClient.setQueryData(
+					getGetNetworkQueryKey(project, saved.name),
+					saved,
+				);
+				setTyped(undefined);
+				await moveDraftOnRename(project, name, saved.name, reservation);
+				return saved;
+			})(),
 		);
-		setTyped(undefined);
-		await moveDraftOnRename(project, name, renamed.name, reservation);
-		const overview = "/projects/$project/networks/$name" as const;
 		let followed = false;
 		await followRename(
-			{ to: overview, params: { project, name } },
-			{ to: overview, params: { project, name: renamed.name } },
+			{ to: NETWORK_OVERVIEW, params: { project, name } },
+			{ to: NETWORK_OVERVIEW, params: { project, name: renamed.name } },
 			() => {
 				followed = true;
 				onRenamed?.(renamed.name);

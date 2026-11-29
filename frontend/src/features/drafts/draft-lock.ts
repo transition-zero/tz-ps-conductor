@@ -8,6 +8,7 @@ import {
 	draftsSettled,
 	dropUnstored,
 	onSuperseded,
+	retireDraft,
 	setDraftAccess,
 	takeDraftWrites,
 	writerToken,
@@ -85,6 +86,7 @@ interface Claim {
 // A lock taken for a rename's new name, waiting for the claim that follows the rename.
 interface Reserved {
 	release: () => void;
+	grantedTime: number;
 	timer?: ReturnType<typeof setTimeout>;
 	onLost: () => void;
 }
@@ -172,6 +174,7 @@ function heard(data: Message) {
 			return;
 		case "renamed":
 			if (claim !== undefined) {
+				retireDraft(claim.project, claim.network);
 				claim.renamed = true;
 				claim.queued?.abort();
 				claim.queued = undefined;
@@ -430,6 +433,7 @@ function open(key: string, claim: Claim) {
 		reserved.delete(key);
 		clearTimeout(kept.timer);
 		claim.release = kept.release;
+		claim.grantedTime = kept.grantedTime;
 		kept.onLost = () => lost(key, claim);
 		setDraftAccess(claim.project, claim.network, "writer");
 		return;
@@ -554,7 +558,8 @@ function letGo(
 	if (
 		claims.get(key) !== claim ||
 		grant === undefined ||
-		claim.release !== grant
+		claim.release !== grant ||
+		claim.renamed
 	)
 		return;
 	claim.handing = undefined;
@@ -703,6 +708,7 @@ export function claimDraft(project: string, network: string): () => void {
 		// Back while its close still settles: it stays open, but a Take over it promised
 		// still stands.
 		claim.leaving = false;
+		claim.renamed = false;
 		if (claim.release === undefined) queue(key, claim);
 	}
 	claim.users += 1;
@@ -889,8 +895,11 @@ export async function reserveDraft(
 				return new Promise<void>((release) => {
 					const ours: Reserved = {
 						release,
+						grantedTime: Date.now(),
 						onLost: () => {
-							if (reserved.get(key) === ours) reserved.delete(key);
+							if (reserved.get(key) !== ours) return;
+							reserved.delete(key);
+							setDraftAccess(project, to, undefined);
 						},
 					};
 					kept = ours;
@@ -900,13 +909,12 @@ export async function reserveDraft(
 						ours.onLost();
 						clearTimeout(ours.timer);
 						release();
-						setDraftAccess(project, to, undefined);
 					};
 					void takeDraftWrites(
 						project,
 						to,
 						() => reserved.get(key) === ours,
-						Date.now(),
+						ours.grantedTime,
 					).then((fenced) => {
 						if (!fenced) {
 							ours.onLost();
@@ -936,7 +944,10 @@ export async function reserveDraft(
 }
 
 export function announceRenamed(project: string, from: string, to: string) {
-	post({ kind: "renamed", key: draftKey(project, from), to });
+	const key = draftKey(project, from);
+	const claim = claims.get(key);
+	if (claim !== undefined) claim.renamed = true;
+	post({ kind: "renamed", key, to });
 }
 
 export function announceSaved(project: string, network: string): void {
