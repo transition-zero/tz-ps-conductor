@@ -32,7 +32,7 @@ from tz_ps_http.segments import (
     WorkflowNameSegment,
     parse_if_match,
     parse_project_segment,
-    parse_version_query,
+    parse_stored_version_query,
     parse_version_segment,
 )
 from tz_ps_http.workflow_forms import WorkflowForm, build_workflow_form
@@ -42,7 +42,7 @@ router = APIRouter()
 
 _IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
 _VersionSegment = Annotated[VersionId, Depends(parse_version_segment)]
-_VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
+_VersionQuery = Annotated[VersionId | None, Depends(parse_stored_version_query)]
 _TAGS: list[str | Enum] = ["workflows"]
 
 

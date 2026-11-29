@@ -63,8 +63,19 @@ def parse_version_segment(
     return VersionId(version_id)
 
 
-def parse_version_query(
+def parse_version_query(version: Annotated[str | None, Query()] = None) -> VersionId | None:
+    """An empty value reads as the current version."""
+    return VersionId(version) if version else None
+
+
+def parse_stored_version_query(
     version: Annotated[str | None, Query(pattern=_STORED_VERSION_OR_NONE_PATTERN)] = None,
 ) -> VersionId | None:
-    """An empty value reads as the current version, which is what a network read does."""
-    return VersionId(version) if version else None
+    """As ``parse_version_query``, with a reserved token refused.
+
+    A stored workflow's version is read on every backend, and PostgreSQL looks ``@latest``
+    up as a literal where a file-backed adapter resolves it to the head. The pattern is on
+    this parser alone, because a network read's ``version`` is a published field of several
+    operations.
+    """
+    return parse_version_query(version)

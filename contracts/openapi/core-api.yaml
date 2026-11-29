@@ -9311,8 +9311,10 @@ paths:
         - name: version
           in: query
           required: false
-          schema: {type: string}
-          description: The version to read. Left out, the workflow's current version.
+          schema: {type: string, pattern: '^$|^[^@]'}
+          description: >-
+            The version to read. Left out or empty, the workflow's current version. A
+            value starting with `@` is refused, as it is on a network read.
       responses:
         '200':
           description: The workflow at that version.
@@ -9425,8 +9427,11 @@ paths:
       - name: version_id
         in: path
         required: true
-        schema: {type: string}
-        description: The version whose code the new version takes.
+        schema: {type: string, minLength: 1, pattern: '^[^@]'}
+        description: >-
+          The version whose code the new version takes. A value starting with `@` is
+          refused: `VersionId` keeps those tokens for its own sentinels, and no stored
+          version holds one.
     post:
       tags: [workflows]
       operationId: restore_workflow_version
