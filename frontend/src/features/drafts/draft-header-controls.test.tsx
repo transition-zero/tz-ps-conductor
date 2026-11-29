@@ -1911,3 +1911,21 @@ test("moving to a network another tab edits never draws its writer's draft bar, 
 	expect(await screen.findByText("Editing in another tab")).toBeVisible();
 	expect(drawn).toBe(false);
 });
+
+test("a tab whose fence the browser refuses says it could not start editing, not that another tab edits", async () => {
+	// Arrange
+	const stop = abortIndexedDbCommits();
+	onTestFinished(stop);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByText("This tab could not start editing"),
+	).toBeVisible();
+	expect(screen.queryByText("Editing in another tab")).toBeNull();
+	expect(screen.getByRole("button", { name: "Take over" })).toBeVisible();
+});

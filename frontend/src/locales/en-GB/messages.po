@@ -8110,7 +8110,12 @@ msgstr "This server does not import {framework} files."
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
+#: src/features/drafts/reader-banner.tsx
+msgid "This tab could not start editing"
+msgstr "This tab could not start editing"
+
 #: src/features/drafts/draft-lock.ts
+#: src/features/drafts/store.ts
 msgid "This tab could not start editing the draft."
 msgstr "This tab could not start editing the draft."
 

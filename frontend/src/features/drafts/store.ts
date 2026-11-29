@@ -160,6 +160,8 @@ const loading = new Map<string, Promise<void>>();
 const unread = new Set<string>();
 const revisions = new Map<string, number>();
 const access = new Map<string, DraftAccess>();
+// Readers whose own fence the browser refused, rather than readers of another tab's.
+const blocked = new Set<string>();
 // Changes that wait for the lock to decide whether this tab writes their draft.
 const deciding = new Map<string, { act: () => void; done: () => void }[]>();
 // The token this tab wrote to the meta store on taking a draft's lock: its writes land
@@ -236,6 +238,7 @@ function database(): Promise<IDBDatabase> {
 
 // A transaction is done only once it completes: a full disk usually shows as an abort
 // after the request has succeeded. Resolves to undefined when `act` makes no request.
+// `meta` only where `mode` writes.
 function run<T>(
 	mode: IDBTransactionMode,
 	act: (
@@ -253,7 +256,7 @@ function run<T>(
 			);
 			const request = act(
 				transaction.objectStore(DRAFT_STORE),
-				transaction.objectStore(writing ? META : DRAFT_STORE),
+				(writing ? transaction.objectStore(META) : undefined) as IDBObjectStore,
 			);
 			if (request === undefined) {
 				resolve(undefined);
@@ -317,7 +320,9 @@ function refusedHere(
 	settle?.("refused");
 	toast.add({
 		id: ELSEWHERE,
-		title: t`Another tab is editing this draft.`,
+		title: blocked.has(key)
+			? t`This tab could not start editing the draft.`
+			: t`Another tab is editing this draft.`,
 		type: "warning",
 	});
 	return true;
@@ -382,8 +387,12 @@ function lands(key: string, operation: Operation, stored: Stored): boolean {
 	);
 }
 
+// Whether writes to the draft are checked against another tab's: where its lock
+// governs this tab, and always without Web Locks.
+const checked = (key: string) => access.has(key) || !("locks" in navigator);
+
 const madeOn = (key: string, operation: Operation, stored: Stored) =>
-	!access.has(key) ||
+	!checked(key) ||
 	operation.rests === undefined ||
 	sameStored(operation.rests, stored);
 
@@ -417,8 +426,10 @@ function granted(
 	return check;
 }
 
-// Set by the lock: whether this tab, holding a draft's lock, has fenced it again.
+// Set by the lock: whether this tab, holding a draft's lock, has fenced it again. Writes
+// that find the same later token share one.
 let reclaim: ((key: string) => Promise<boolean>) | undefined;
+const refencing = new Map<string, Promise<boolean>>();
 
 export function onSuperseded(handler: (key: string) => Promise<boolean>) {
 	reclaim = handler;
@@ -658,7 +669,7 @@ function flush(key: string, healed = false): Promise<void> {
 			request.onsuccess = () => {
 				const stored = storedOf(request.result);
 				// A record this tab never managed to read is not another tab's write since.
-				if (access.has(key) && bases.has(key) && !rests(bases.get(key), stored))
+				if (checked(key) && bases.has(key) && !rests(bases.get(key), stored))
 					fence(stored);
 				else proceed(store, stored);
 			};
@@ -685,7 +696,12 @@ function flush(key: string, healed = false): Promise<void> {
 			if (begun !== generation) return;
 			if (fenced && replaced && !healed && reclaim !== undefined) {
 				for (const operation of captured) operation.writing = false;
-				return reclaim(key).then((again) =>
+				let again = refencing.get(key);
+				if (again === undefined) {
+					again = reclaim(key).finally(() => refencing.delete(key));
+					refencing.set(key, again);
+				}
+				return again.then((again) =>
 					again
 						? holdUnload(flush(key, true))
 						: fenceOff(key, captured, undefined),
@@ -1782,7 +1798,7 @@ export function undoEdit(
 	record: DraftRecord | undefined,
 ): void {
 	const key = draftKey(project, network);
-	if (refusedHere(key)) return;
+	if (access.get(key) === "pending" || refusedHere(key)) return;
 	const log = logs.get(key) ?? [];
 	const pending = log.find((each) => each.id === operation && !each.writing);
 	if (pending !== undefined) {
@@ -1944,6 +1960,7 @@ export async function replaceDraft(
 	}
 	settle(key, (operation) => captured.includes(operation), "stored");
 	unbased.delete(key);
+	advance(key, found, written);
 	rebase(key, written);
 	refresh(key);
 	listen().postMessage(key);
@@ -2109,20 +2126,28 @@ export async function moveProjectDrafts(
 export const draftDecided = (project: string, network: string) =>
 	decided(draftKey(project, network));
 
+export const draftStuck = (project: string, network: string) =>
+	blocked.has(draftKey(project, network));
+
 export const draftAccess = (
 	project: string,
 	network: string,
 ): DraftAccess | undefined => access.get(draftKey(project, network));
 
-// Undefined ends the lock's say over the draft.
+// Undefined ends the lock's say over the draft. A `stuck` reader is one whose own
+// fence the browser refused.
 export function setDraftAccess(
 	project: string,
 	network: string,
 	to: DraftAccess | undefined,
+	stuck = false,
 ): void {
 	const key = draftKey(project, network);
 	if (to !== "writer") tokens.delete(key);
-	if (access.get(key) === to) return;
+	const wasStuck = blocked.has(key);
+	if (to === "reader" && stuck) blocked.add(key);
+	else blocked.delete(key);
+	if (access.get(key) === to && wasStuck === blocked.has(key)) return;
 	if (to === undefined) access.delete(key);
 	else access.set(key, to);
 	bump(key);
@@ -2237,7 +2262,9 @@ export function forgetLoadedDrafts(): void {
 	loading.clear();
 	unread.clear();
 	access.clear();
+	blocked.clear();
 	tokens.clear();
+	refencing.clear();
 	for (const acts of deciding.values()) {
 		for (const { done } of acts) done();
 	}

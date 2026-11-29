@@ -47,9 +47,11 @@ interface Claim {
 	queued?: AbortController;
 	// Handing over or leaving: no save, Re-apply or rename starts.
 	relinquishing: boolean;
-	// After a refused fence: the claim waits for the lock again only once a Take over
-	// or a release elsewhere starts it.
+	// After a refused fence: the claim waits for the lock again only while another tab
+	// holds it, or once a Take over or a release elsewhere starts it.
 	parked: boolean;
+	// The Take over requests a writer that is leaving answered, to say it let go to.
+	promised: string[];
 	// Ends a Take over in progress; `asking` once it holds the Take over lock.
 	taking?: AbortController;
 	asking: boolean;
@@ -130,11 +132,15 @@ function heard(data: Message) {
 			if (claim === undefined) return;
 			if (
 				claim.release !== undefined &&
-				!claim.relinquishing &&
 				draftAccess(claim.project, claim.network) === "writer"
 			) {
-				void handOver(data.key, claim, data.id);
-			} else if (claim.taking === undefined) {
+				if (!claim.relinquishing) void handOver(data.key, claim, data.id);
+				else if (claim.users === 0) {
+					// Leaving: it lets go once what it has in flight settles.
+					claim.promised.push(data.id);
+					post({ kind: "releasing", key: data.key, id: data.id });
+				}
+			} else if (!claim.asking) {
 				const yielding = claim;
 				stopYielding(yielding);
 				yielding.yielding = {
@@ -183,9 +189,9 @@ function becomeReader(claim: Claim) {
 	const { project, network: name } = claim;
 	const moved = draftAccess(project, name) === "writer";
 	setDraftAccess(project, name, "reader");
-	if (!moved) return;
-	closeDialogs(claim);
+	if (moved) closeDialogs(claim);
 	const dropped = dropUnstored(project, name);
+	if (!moved && dropped === 0) return;
 	toast.add({
 		id: MOVED,
 		title: t`Editing moved to another tab.`,
@@ -199,7 +205,8 @@ function becomeReader(claim: Claim) {
 // Holds the lock just granted until it is released or stolen. The tab writes only once
 // its fence is stored, as a tab that held the lock before may still have writes queued.
 // A tab that stole waits for its fence only so long. A fence that is not stored leaves
-// the tab a reader that waits for the lock no more.
+// the tab parked: a reader that asks for the lock again only while another tab holds
+// it, since an empty queue would grant it straight back to a fence that fails again.
 function hold(
 	key: string,
 	claim: Claim,
@@ -225,16 +232,19 @@ function hold(
 		).then((fenced) => {
 			if (current() && fenced) {
 				setDraftAccess(claim.project, claim.network, "writer");
-				if (claim.taking !== undefined) post({ kind: "taken", key });
+				if (claim.asking) post({ kind: "taken", key });
 			} else if (current()) {
 				claim.release = undefined;
 				release();
 				claim.parked = true;
-				// Asks again later, not at once, as an empty queue would grant it straight back.
 				setTimeout(() => {
-					if (claim.parked && claims.get(key) === claim) queue(key, claim);
+					const manager = locks();
+					if (!claim.parked || claims.get(key) !== claim || !manager) return;
+					void holderOf(manager, key).then((holder) => {
+						if (holder !== undefined && claim.parked) queue(key, claim);
+					});
 				}, ANSWER_MS);
-				setDraftAccess(claim.project, claim.network, "reader");
+				setDraftAccess(claim.project, claim.network, "reader", true);
 				toast.add({
 					id: MOVED,
 					title: stolen
@@ -317,7 +327,8 @@ function close(key: string, claim: Claim) {
 	if (claim.release !== undefined) {
 		claim.release();
 		claim.release = undefined;
-		post({ kind: "released", key, id: "" });
+		for (const id of [...claim.promised.splice(0), ""])
+			post({ kind: "released", key, id });
 	}
 	setDraftAccess(claim.project, claim.network, undefined);
 }
@@ -469,10 +480,15 @@ export function claimDraft(project: string, network: string): () => void {
 			users: 0,
 			relinquishing: false,
 			parked: false,
+			promised: [],
 			asking: false,
 		};
 		claims.set(key, claim);
 		open(key, claim);
+	} else if (claim.users === 0) {
+		// Back while its close still settles: it stays open.
+		claim.relinquishing = false;
+		if (claim.release === undefined) queue(key, claim);
 	}
 	claim.users += 1;
 	const ours = claim;
@@ -514,7 +530,6 @@ export async function takeOverDraft(
 		return;
 	const taking = new AbortController();
 	claim.taking = taking;
-	stopYielding(claim);
 	const from = await selfId(manager);
 	const before = await holderOf(manager, key);
 	const waited = new AbortController();
@@ -524,6 +539,8 @@ export async function takeOverDraft(
 	const take = async () => {
 		clearTimeout(timer);
 		claim.asking = true;
+		// A taker passes the lock on to the one before it until it asks itself.
+		stopYielding(claim);
 		// Another tab that became the writer while this one waited ends this Take over.
 		if ((await holderOf(manager, key)) !== before) return;
 		await negotiate(key, claim, manager, taking.signal, from);
