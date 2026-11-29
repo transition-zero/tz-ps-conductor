@@ -47,7 +47,10 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
-import { heardElsewhere, takeOverElsewhere } from "@/test/other-tabs";
+import {
+	heardElsewhere as heardOnDrafts,
+	takeOverElsewhere,
+} from "@/test/other-tabs";
 import {
 	act,
 	renderWithRouter,
@@ -1552,7 +1555,7 @@ test("a new description is saved on the version it was opened at, and still show
 	const sent = updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
 	const reads = networkReads;
-	const heard = heardElsewhere();
+	const heard = heardOnDrafts();
 
 	// Act
 	await describeAs("Twenty zones, one day.");
