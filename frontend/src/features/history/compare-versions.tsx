@@ -5,6 +5,7 @@ import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { getCompareNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { type ReactNode, useId, useMemo, useState } from "react";
+import type { DraftRecord } from "@/features/drafts/record";
 import { CompareTable } from "@/features/history/compare-table";
 import {
 	COMPARE_BASE,
@@ -13,6 +14,7 @@ import {
 	DRAFT_PICK,
 } from "@/features/history/constants";
 import { useCompareFramework } from "@/features/history/use-compare-framework";
+import { useDraftComparison } from "@/features/history/use-draft-comparison";
 import {
 	countChanges,
 	type Pair,
@@ -213,6 +215,7 @@ export function CompareVersions({
 	newer,
 	older,
 	onClose,
+	draft,
 }: {
 	project: string;
 	name: string;
@@ -227,6 +230,8 @@ export function CompareVersions({
 	newer: (() => void) | null;
 	older: (() => void) | null;
 	onClose?: () => void;
+	// The draft, while it is Compare.
+	draft?: DraftRecord;
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
@@ -245,7 +250,21 @@ export function CompareVersions({
 		),
 		enabled: picked && !drafted,
 	});
-	const shown = picked ? comparison.data : undefined;
+	const drafting = useDraftComparison(
+		project,
+		name,
+		drafted ? draft : undefined,
+		find(pair.from),
+	);
+	const read = drafted
+		? {
+				data: drafting.data,
+				isError: drafting.error !== null,
+				error: drafting.error,
+				refetch: drafting.retry,
+			}
+		: comparison;
+	const shown = picked ? read.data : undefined;
 	const registry = useCompareFramework(project, name, shown);
 	const sections = useMemo(
 		() => (shown === undefined ? [] : sectionGroups(shown)),
@@ -259,10 +278,7 @@ export function CompareVersions({
 			if (!next.delete(key)) next.add(key);
 			return next;
 		});
-	const changes =
-		picked && comparison.data !== undefined
-			? countChanges(comparison.data, sections)
-			: 0;
+	const changes = shown === undefined ? 0 : countChanges(shown, sections);
 	return (
 		<Card
 			aria-labelledby={title}
@@ -270,7 +286,7 @@ export function CompareVersions({
 				!error &&
 				(loading ||
 					(picked &&
-						(comparison.isPending || (registry.pending && !registry.error))))
+						(shown === undefined || (registry.pending && !registry.error))))
 			}
 			className="min-h-105 min-w-0 flex-1"
 		>
@@ -373,13 +389,7 @@ export function CompareVersions({
 						</EmptyHeader>
 					</Empty>
 				)
-			) : drafted ? (
-				<Empty className="flex-none gap-1 py-16">
-					<EmptyHeader className="gap-1">
-						<EmptyDescription>{t`Comparing…`}</EmptyDescription>
-					</EmptyHeader>
-				</Empty>
-			) : isRetired(comparison.error) ? (
+			) : isRetired(read.error) ? (
 				<Empty className="flex-none gap-3 py-16">
 					<EmptyHeader className="gap-1">
 						<EmptyTitle className="font-semibold">
@@ -392,11 +402,11 @@ export function CompareVersions({
 						</Button>
 					</EmptyContent>
 				</Empty>
-			) : comparison.isError ? (
+			) : read.isError ? (
 				<CompareVersionsFailed
 					title={t`The comparison could not be read.`}
-					error={comparison.error}
-					onRetry={() => void comparison.refetch()}
+					error={read.error}
+					onRetry={() => void read.refetch()}
 				/>
 			) : registry.error ? (
 				<CompareVersionsFailed
