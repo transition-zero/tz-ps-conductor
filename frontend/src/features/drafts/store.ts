@@ -236,6 +236,14 @@ function database(): Promise<IDBDatabase> {
 	return attempt;
 }
 
+// As `run`, for a write, which is given the meta store.
+const runWrite = <T>(
+	act: (
+		store: IDBObjectStore,
+		meta: IDBObjectStore,
+	) => IDBRequest<T> | undefined,
+) => run<T>("readwrite", (store, meta) => act(store, meta as IDBObjectStore));
+
 // A transaction is done only once it completes: a full disk usually shows as an abort
 // after the request has succeeded. Resolves to undefined when `act` makes no request.
 // `meta` only where `mode` writes.
@@ -243,7 +251,7 @@ function run<T>(
 	mode: IDBTransactionMode,
 	act: (
 		store: IDBObjectStore,
-		meta: IDBObjectStore,
+		meta: IDBObjectStore | undefined,
 	) => IDBRequest<T> | undefined,
 ): Promise<T | undefined> {
 	const next = queue.then(async () => {
@@ -256,7 +264,7 @@ function run<T>(
 			);
 			const request = act(
 				transaction.objectStore(DRAFT_STORE),
-				(writing ? transaction.objectStore(META) : undefined) as IDBObjectStore,
+				writing ? transaction.objectStore(META) : undefined,
 			);
 			if (request === undefined) {
 				resolve(undefined);
@@ -433,6 +441,16 @@ const refencing = new Map<string, Promise<boolean>>();
 
 export function onSuperseded(handler: (key: string) => Promise<boolean>) {
 	reclaim = handler;
+}
+
+function fenceAgain(key: string): Promise<boolean> {
+	if (reclaim === undefined) return Promise.resolve(false);
+	let again = refencing.get(key);
+	if (again === undefined) {
+		again = reclaim(key).finally(() => refencing.delete(key));
+		refencing.set(key, again);
+	}
+	return again;
 }
 
 // An edit that leaves the draft empty keeps its life; only a Discard ends it.
@@ -648,7 +666,7 @@ function flush(key: string, healed = false): Promise<void> {
 			: store.put({ ...record, stamp, life }, key);
 	};
 	const grant = grantOf(key);
-	const saved = run<unknown>("readwrite", (store, meta) => {
+	const saved = runWrite<unknown>((store, meta) => {
 		if (!logs.get(key)?.some((operation) => !operation.writing)) {
 			return undefined;
 		}
@@ -668,8 +686,15 @@ function flush(key: string, healed = false): Promise<void> {
 			const request = store.get(key);
 			request.onsuccess = () => {
 				const stored = storedOf(request.result);
-				// A record this tab never managed to read is not another tab's write since.
-				if (checked(key) && bases.has(key) && !rests(bases.get(key), stored))
+				// Under a lock, a record this tab never managed to read is not another tab's
+				// write since; without one, a stored record this tab never showed may be.
+				const base = bases.get(key);
+				if (
+					checked(key) &&
+					(base !== undefined
+						? !rests(base, stored)
+						: !("locks" in navigator) && stored.present)
+				)
 					fence(stored);
 				else proceed(store, stored);
 			};
@@ -694,14 +719,9 @@ function flush(key: string, healed = false): Promise<void> {
 	return saved.then(
 		() => {
 			if (begun !== generation) return;
-			if (fenced && replaced && !healed && reclaim !== undefined) {
+			if (fenced && replaced && !healed) {
 				for (const operation of captured) operation.writing = false;
-				let again = refencing.get(key);
-				if (again === undefined) {
-					again = reclaim(key).finally(() => refencing.delete(key));
-					refencing.set(key, again);
-				}
-				return again.then((again) =>
+				return fenceAgain(key).then((again) =>
 					again
 						? holdUnload(flush(key, true))
 						: fenceOff(key, captured, undefined),
@@ -864,13 +884,8 @@ function fenceOff(
 	);
 	if (found !== undefined && !rests(bases.get(key), found)) rebase(key, found);
 	refresh(key);
+	// Without `found`, this tab stopped writing the draft, and the lock says so.
 	if (found !== undefined) warnSuperseded();
-	else
-		toast.add({
-			id: ELSEWHERE,
-			title: t`Another tab is editing this draft.`,
-			type: "warning",
-		});
 }
 
 function warnSuperseded() {
@@ -1900,11 +1915,23 @@ function replayed(
 // the stored record in the same transaction. Another tab's write since then becomes
 // the base, with this tab's unstored edits replayed over it, and nothing is written
 // ("changed"). A write the browser refuses changes nothing, here or stored.
-export async function replaceDraft(
+export function replaceDraft(
 	project: string,
 	network: string,
 	from: DraftRecord,
 	to: DraftRecord | undefined,
+): Promise<WriteOutcome> {
+	return replaceOnce(project, network, from, to, false);
+}
+
+// `healed` once this tab, finding a later grant's token, has fenced the draft again:
+// the retry checks the stored record and the draft it was planned on afresh.
+async function replaceOnce(
+	project: string,
+	network: string,
+	from: DraftRecord,
+	to: DraftRecord | undefined,
+	healed: boolean,
 ): Promise<WriteOutcome> {
 	const key = draftKey(project, network);
 	await decided(key);
@@ -1918,8 +1945,9 @@ export async function replaceDraft(
 	let captured: Operation[] = [];
 	let written: Stored | undefined;
 	let fenced = false;
+	let replaced = false;
 	const grant = grantOf(key);
-	const write = run<unknown>("readwrite", (store, meta) =>
+	const write = runWrite<unknown>((store, meta) =>
 		granted(
 			key,
 			grant,
@@ -1943,8 +1971,9 @@ export async function replaceDraft(
 				};
 				return read;
 			},
-			() => {
+			(outrun) => {
 				fenced = true;
+				replaced = outrun;
 			},
 		),
 	).then(
@@ -1952,6 +1981,10 @@ export async function replaceDraft(
 		() => false,
 	);
 	const stored = await holdUnload(write);
+	if (stored && begun === generation && fenced && replaced && !healed)
+		return (await fenceAgain(key))
+			? replaceOnce(project, network, from, to, true)
+			: "refused";
 	if (!stored || begun !== generation || fenced || found === undefined)
 		return "refused";
 	if (written === undefined) {
@@ -2018,7 +2051,7 @@ async function moveDraftBetween(
 	const refuse = () => {
 		unreadable = true;
 	};
-	const write = run<unknown>("readwrite", (store, meta) =>
+	const write = runWrite<unknown>((store, meta) =>
 		granted(
 			source,
 			grant,
@@ -2174,7 +2207,7 @@ export async function takeDraftWrites(
 	await loading.get(key);
 	const begun = generation;
 	let stored = false;
-	const taken = run<IDBValidKey[]>("readwrite", (_, meta) => {
+	const taken = runWrite<IDBValidKey[]>((_, meta) => {
 		const held = meta.getAllKeys(fenceRange(key));
 		held.onsuccess = () => {
 			const latest = latestToken(held.result, key);

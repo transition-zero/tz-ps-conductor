@@ -35,7 +35,7 @@ const MOVED = "conductor.drafts.moved";
 type Message =
 	| { kind: "release"; key: string; id: string; from?: string }
 	| { kind: "releasing" | "released"; key: string; id: string }
-	| { kind: "abandoned"; key: string; from?: string }
+	| { kind: "abandoned"; key: string; from?: string; ids?: string[] }
 	| { kind: "saved" | "taken"; key: string };
 
 interface Claim {
@@ -45,13 +45,17 @@ interface Claim {
 	// Ends the lock while this tab holds it.
 	release?: () => void;
 	queued?: AbortController;
-	// Handing over or leaving: no save, Re-apply or rename starts.
-	relinquishing: boolean;
+	// Leaving the network, until what it has in flight settles.
+	leaving: boolean;
+	// The Take over request it is handing over to; `cancelled` once its taker gave up.
+	handing?: { id: string; cancelled: boolean };
 	// After a refused fence: the claim waits for the lock again only while another tab
 	// holds it, or once a Take over or a release elsewhere starts it.
 	parked: boolean;
 	// The Take over requests a writer that is leaving answered, to say it let go to.
 	promised: string[];
+	// The release requests its own Take over posted.
+	asked: string[];
 	// Ends a Take over in progress; `asking` once it holds the Take over lock.
 	taking?: AbortController;
 	asking: boolean;
@@ -98,6 +102,10 @@ function selfId(manager: LockManager): Promise<string | undefined> {
 	return self;
 }
 
+// While leaving or handing over, no save, Re-apply or rename starts.
+const letting = (claim: Claim) =>
+	claim.leaving || claim.handing !== undefined || claim.promised.length > 0;
+
 const stopYielding = (claim: Claim) => {
 	clearTimeout(claim.yielding?.timer);
 	claim.yielding = undefined;
@@ -124,21 +132,35 @@ function heard(data: Message) {
 			stopYielding(claim);
 			if (!claim.asking) claim.taking?.abort();
 			return;
-		case "abandoned":
-			if (claim?.yielding !== undefined && claim.yielding.to === data.from)
+		case "abandoned": {
+			if (claim === undefined) return;
+			const ids = data.ids ?? [];
+			if (claim.handing !== undefined && ids.includes(claim.handing.id))
+				claim.handing.cancelled = true;
+			claim.promised = claim.promised.filter((id) => !ids.includes(id));
+			if (claim.yielding !== undefined && claim.yielding.to === data.from)
 				stopYielding(claim);
 			return;
+		}
 		case "release":
 			if (claim === undefined) return;
-			if (
-				claim.release !== undefined &&
-				draftAccess(claim.project, claim.network) === "writer"
-			) {
-				if (!claim.relinquishing) void handOver(data.key, claim, data.id);
-				else if (claim.users === 0) {
-					// Leaving: it lets go once what it has in flight settles.
+			if (claim.release !== undefined) {
+				if (draftAccess(claim.project, claim.network) !== "writer") {
+					// Granted, still fencing: it answers once it writes, or has let go.
+					const grant = claim.release;
+					void claim.deciding?.then(() => {
+						if (
+							claim.release !== grant ||
+							draftAccess(claim.project, claim.network) === "writer"
+						)
+							heard(data);
+					});
+				} else if (claim.leaving) {
+					// It lets go once what it has in flight settles.
 					claim.promised.push(data.id);
 					post({ kind: "releasing", key: data.key, id: data.id });
+				} else if (claim.handing === undefined) {
+					void handOver(data.key, claim, data.id);
 				}
 			} else if (!claim.asking) {
 				const yielding = claim;
@@ -237,6 +259,7 @@ function hold(
 				claim.release = undefined;
 				release();
 				claim.parked = true;
+				const dropped = dropUnstored(claim.project, claim.network);
 				setTimeout(() => {
 					const manager = locks();
 					if (!claim.parked || claims.get(key) !== claim || !manager) return;
@@ -250,6 +273,9 @@ function hold(
 					title: stolen
 						? t`Could not take over editing. Try again.`
 						: t`This tab could not start editing the draft.`,
+					...(dropped > 0 && {
+						description: t`Edits this browser had not stored were not handed over.`,
+					}),
 					type: "warning",
 				});
 			} else {
@@ -350,14 +376,32 @@ async function settled(key: string) {
 
 async function handOver(key: string, claim: Claim, id: string) {
 	const grant = claim.release;
-	claim.relinquishing = true;
+	const handing = { id, cancelled: false };
+	claim.handing = handing;
 	post({ kind: "releasing", key, id });
 	await settled(key);
-	// An unclaim while it settled leaves the claim leaving.
-	if (claim.users > 0) claim.relinquishing = false;
-	if (claims.get(key) !== claim || claim.release !== grant || !grant) return;
+	if (claim.handing === handing) claim.handing = undefined;
+	if (handing.cancelled) return;
+	// Leaving meanwhile: the leave lets go, and says so to this request too.
+	if (claim.leaving) claim.promised.push(id);
+	else letGo(key, claim, grant, [id]);
+}
+
+// Lets go of `grant` to the Take over requests `ids`, and waits for the lock again.
+function letGo(
+	key: string,
+	claim: Claim,
+	grant: (() => void) | undefined,
+	ids: string[],
+) {
+	if (
+		claims.get(key) !== claim ||
+		grant === undefined ||
+		claim.release !== grant
+	)
+		return;
 	becomeReader(claim);
-	post({ kind: "released", key, id });
+	for (const id of ids) post({ kind: "released", key, id });
 	claim.release = undefined;
 	grant();
 	queue(key, claim);
@@ -402,6 +446,7 @@ function ask(
 			if (kind === "released") done("released");
 			else timer = setTimeout(() => done("unanswered"), SETTLE_MS);
 		});
+		claim.asked.push(id);
 		post({ kind: "release", key, id, from });
 	});
 }
@@ -419,7 +464,7 @@ function steal(
 	return new Promise<void>((decided) => {
 		manager
 			.request(lockName(key), { steal: true }, () => {
-				if (claims.get(key) !== claim || claim.relinquishing || signal.aborted)
+				if (claims.get(key) !== claim || letting(claim) || signal.aborted)
 					return decided();
 				return hold(key, claim, true, decided);
 			})
@@ -458,7 +503,7 @@ async function negotiate(
 		}
 		if ((await holderOf(manager, key)) === holder) break;
 	}
-	if (ended() || claim.relinquishing) return;
+	if (ended() || letting(claim)) return;
 	claim.queued?.abort();
 	claim.queued = undefined;
 	await steal(key, claim, manager, signal);
@@ -478,16 +523,18 @@ export function claimDraft(project: string, network: string): () => void {
 			project,
 			network,
 			users: 0,
-			relinquishing: false,
+			leaving: false,
 			parked: false,
 			promised: [],
+			asked: [],
 			asking: false,
 		};
 		claims.set(key, claim);
 		open(key, claim);
 	} else if (claim.users === 0) {
-		// Back while its close still settles: it stays open.
-		claim.relinquishing = false;
+		// Back while its close still settles: it stays open, but a Take over it promised
+		// still stands.
+		claim.leaving = false;
 		if (claim.release === undefined) queue(key, claim);
 	}
 	claim.users += 1;
@@ -498,13 +545,17 @@ export function claimDraft(project: string, network: string): () => void {
 		unclaimed = true;
 		ours.users -= 1;
 		if (ours.users > 0) return;
-		ours.relinquishing = true;
+		ours.leaving = true;
 		ours.taking?.abort();
 		ours.queued?.abort();
 		ours.queued = undefined;
 		void settled(key).then(() => {
-			if (ours.users === 0 && claims.get(key) === ours) close(key, ours);
-			else ours.relinquishing = false;
+			if (ours.users === 0 && claims.get(key) === ours) {
+				close(key, ours);
+				return;
+			}
+			const promised = ours.promised.splice(0);
+			if (promised.length > 0) letGo(key, ours, ours.release, promised);
 		});
 	};
 }
@@ -530,6 +581,7 @@ export async function takeOverDraft(
 		return;
 	const taking = new AbortController();
 	claim.taking = taking;
+	claim.asked = [];
 	const from = await selfId(manager);
 	const before = await holderOf(manager, key);
 	const waited = new AbortController();
@@ -561,7 +613,7 @@ export async function takeOverDraft(
 		claim.asking = false;
 		if (claim.taking === taking) claim.taking = undefined;
 		if (draftAccess(project, network) !== "writer")
-			post({ kind: "abandoned", key, from });
+			post({ kind: "abandoned", key, from, ids: claim.asked.splice(0) });
 	}
 }
 
@@ -579,7 +631,8 @@ export async function holdHandover<T>(
 	if (draftAccess(project, network) === "pending")
 		await draftDecided(project, network);
 	const role = draftAccess(project, network);
-	if (claims.get(key)?.relinquishing || role === "reader") {
+	const claim = claims.get(key);
+	if ((claim !== undefined && letting(claim)) || role === "reader") {
 		toast.add({
 			id: MOVED,
 			title:

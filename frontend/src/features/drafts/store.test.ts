@@ -64,7 +64,6 @@ import { toast } from "@/ui/toast";
 const G1 = { type: "generators", name: "g1" };
 const G2 = { type: "generators", name: "g2" };
 const G3 = { type: "generators", name: "g3" };
-const G4 = { type: "generators", name: "g4" };
 const edited = editField(emptyDraft("v7"), G1, "p_nom", 20, undefined);
 const SERIES = { generators: { p_max_pu: { g1: { "0": "0.5" } } } };
 
@@ -634,7 +633,7 @@ test("a stored draft that could not be read is read again by the next load", asy
 	expect(readDraft("p", "n")).toEqual(edited);
 });
 
-test("an edit queued behind one that stores both parts keeps them when its own write fails", async () => {
+test("edits after a failed first read are refused over the draft found stored, which this tab then shows", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -644,54 +643,24 @@ test("an edit queued behind one that stores both parts keeps them when its own w
 	const stopReads = failIndexedDbReads();
 	await loadDraft("p", "n");
 	stopReads();
-	const release = holdIndexedDbWrites();
-	updateDraft("p", "n", "v7", (draft) =>
-		editField(draft, G2, "p_nom", 6, undefined),
-	);
-	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
-	updateDraft("p", "n", "v7", (draft) =>
-		editField(draft, G3, "p_nom", 9, undefined),
-	);
-	const failReads = failIndexedDbReads();
-	const stop = abortIndexedDbCommits();
-	release();
-	await draftsSettled();
-	failReads();
-	stop();
-	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
-		series: SERIES,
-		entries: [
-			expect.objectContaining({ name: "g1" }),
-			expect.objectContaining({ name: "g2" }),
-		],
-	});
-	expect(readDraftRecord("p", "n")?.entries).toEqual(
-		expect.arrayContaining([expect.objectContaining({ name: "g3" })]),
-	);
 
 	// Act
 	updateDraft("p", "n", "v7", (draft) =>
-		editField(draft, G4, "p_nom", 2, undefined),
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
 	);
 	await draftsSettled();
 
 	// Assert
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
 		series: SERIES,
-		entries: [
-			expect.objectContaining({ name: "g1" }),
-			expect.objectContaining({ name: "g2" }),
-			expect.objectContaining({ name: "g3" }),
-			expect.objectContaining({ name: "g4" }),
-		],
+		entries: edited.entries,
 	});
 	expect(readDraftRecord("p", "n")).toMatchObject({
 		series: SERIES,
-		entries: (
-			storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as {
-				entries: unknown[];
-			}
-		).entries,
+		entries: edited.entries,
 	});
 });
 

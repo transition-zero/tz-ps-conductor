@@ -31,6 +31,7 @@ import { useSaveVersion } from "@/features/drafts/use-save-version";
 import "@/i18n";
 import {
 	abortIndexedDbCommits,
+	failIndexedDbReads,
 	heldIndexedDbRequests,
 	holdIndexedDbReads,
 	holdIndexedDbWrites,
@@ -1517,4 +1518,199 @@ test("a reader that asked to take over first still passes the lock to the tab th
 		]),
 	);
 	expect(draftAccess("p", "n")).toBe("reader");
+});
+
+test("a writer that comes back after promising a Take over still lets go once its save settles", async () => {
+	// Arrange
+	const unclaim = await claimed("writer");
+	let finish = () => {};
+	void holdHandover(
+		"p",
+		"n",
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	unclaim();
+	takerWaiting();
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	other.post({ kind: "release", key: "p/n", id: "a" });
+	await waitFor(() =>
+		expect(other.heard).toContainEqual({
+			kind: "releasing",
+			key: "p/n",
+			id: "a",
+		}),
+	);
+
+	// Act
+	claimDraft("p", "n");
+	finish();
+
+	// Assert
+	await waitFor(() =>
+		expect(other.heard).toContainEqual({
+			kind: "released",
+			key: "p/n",
+			id: "a",
+		}),
+	);
+	expect(draftAccess("p", "n")).toBe("reader");
+});
+
+test("without Web Locks, an edit after a failed first read is refused over a draft another tab stored meanwhile", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const stopReads = failIndexedDbReads();
+	await loadDraft("p", "n");
+	stopReads();
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...edited,
+		series: {},
+		stamp: "another tab",
+	});
+
+	// Act
+	const outcome = await edit("g1", 30);
+
+	// Assert
+	expect(outcome).toBe("changed");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		stamp: "another tab",
+		entries: edited.entries,
+	});
+	expect(readDraft("p", "n")).toEqual(edited);
+});
+
+test("a Take over abandoned before the writer lets go leaves the writer as it was", async () => {
+	// Arrange
+	await claimed("writer");
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	let finish = () => {};
+	void holdHandover(
+		"p",
+		"n",
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	other.post({ kind: "release", key: "p/n", id: "a", from: "taker" });
+	await waitFor(() =>
+		expect(other.heard).toContainEqual(
+			expect.objectContaining({ kind: "releasing", id: "a" }),
+		),
+	);
+	const add = vi.spyOn(toast, "add");
+
+	// Act
+	other.post({ kind: "abandoned", key: "p/n", from: "taker", ids: ["a"] });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	finish();
+	await draftsSettled();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+
+	// Assert
+	expect(draftAccess("p", "n")).toBe("writer");
+	expect(other.heard).not.toContainEqual(
+		expect.objectContaining({ kind: "released" }),
+	);
+	expect(add).not.toHaveBeenCalled();
+});
+
+test("a tab asked to let go while it still fences answers once it writes", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	claimDraft("p", "n");
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	takerWaiting();
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+
+	// Act
+	other.post({ kind: "release", key: "p/n", id: "a" });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	releaseWrites();
+
+	// Assert
+	await waitFor(() =>
+		expect(other.heard).toContainEqual({
+			kind: "released",
+			key: "p/n",
+			id: "a",
+		}),
+	);
+	expect(draftAccess("p", "n")).toBe("reader");
+});
+
+test("a returning tab whose fence the browser refuses drops the edits it had not stored, and says so", async () => {
+	// Arrange
+	const unclaim = await claimed("writer");
+	const stop = abortIndexedDbCommits();
+	onTestFinished(stop);
+	await edit("g1", 20);
+	unclaim();
+	await waitFor(() => expect(draftAccess("p", "n")).toBeUndefined());
+	const add = vi.spyOn(toast, "add");
+
+	// Act
+	claimDraft("p", "n");
+
+	// Assert
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+	expect(readDraft("p", "n")).toBeUndefined();
+	expect(add).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: "This tab could not start editing the draft.",
+			description: "Edits this browser had not stored were not handed over.",
+		}),
+	);
+});
+
+test("a Re-apply that finds a later token fences again once, and is stored", async () => {
+	// Arrange
+	await claimed("writer");
+	await edit("g1", 20);
+	const ours = latestFence() as string;
+	fenceAs(`${Number(ours.split(":")[0]) + 1}:the tab before`);
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	const from = readDraftRecord("p", "n") as DraftRecord;
+
+	// Act
+	const outcome = await replaceDraft("p", "n", from, undefined);
+
+	// Assert
+	expect(outcome).toBe("stored");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+});
+
+test("a steal heard late shows one notice, though a write was refused before it", async () => {
+	// Arrange
+	await claimed("writer");
+	const release = holdStolenNotices();
+	onTestFinished(release);
+	await new Promise<void>((stolen) => {
+		void anotherTab().locks.request(LOCK, { steal: true }, () => {
+			fenceAs(LATER);
+			stolen();
+			return new Promise<void>(() => {});
+		});
+	});
+	const add = vi.spyOn(toast, "add");
+	await edit("g1", 20);
+
+	// Act
+	release();
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("reader"));
+
+	// Assert
+	expect(add.mock.calls.map(([options]) => options?.title)).toEqual([
+		"Editing moved to another tab.",
+	]);
 });

@@ -91,8 +91,16 @@ export function OverviewHeader({
 		return { message: problem?.detail ?? fallback };
 	};
 
-	const rename = (to: string) =>
-		holdHandover(project, name, () => renameNow(to));
+	const rename = async (to: string) => {
+		const done = await holdHandover(project, name, async () => {
+			await renameNow(to);
+			return true;
+		});
+		if (done !== undefined) return;
+		const refused = t`Another tab is editing this draft.`;
+		setHeld(refused);
+		throw new Error(refused);
+	};
 
 	const renameNow = async (to: string) => {
 		const refusedHere = renameRefusal(project, name);

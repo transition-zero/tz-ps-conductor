@@ -52,7 +52,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { withoutWebLocks } from "@/test/web-locks";
+import { anotherTab, withoutWebLocks } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -278,6 +278,26 @@ test("an unknown version's Overview draws Not found", async () => {
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
+});
+
+test("a rename in place in a tab that reads the draft is not sent, and the title says so", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await header().findByRole("alert")).toHaveTextContent(
+		"Another tab is editing this draft.",
+	);
+	expect(sent).toEqual([]);
+	expect(screen.getByRole("textbox", { name: "Network name" })).toBeVisible();
 });
 
 test("a network this tab holds the draft lock of is not renamed in place, and the page says where to rename it", async () => {

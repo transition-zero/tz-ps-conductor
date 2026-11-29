@@ -2227,6 +2227,8 @@ msgstr "Another tab changed which components hold a series, so the change was no
 
 #: src/features/drafts/draft-lock.ts
 #: src/features/drafts/store.ts
+#: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-header.tsx
 msgid "Another tab is editing this draft."
 msgstr "Another tab is editing this draft."
 

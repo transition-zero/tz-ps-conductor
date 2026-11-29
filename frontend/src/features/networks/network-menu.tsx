@@ -43,8 +43,14 @@ export function NetworkMenu({
 	const refresh = useRefreshLists();
 	const { project, name } = network;
 
-	const rename = (to: string) =>
-		holdHandover(project, name, () => renameNow(to));
+	const rename = async (to: string) => {
+		const done = await holdHandover(project, name, async () => ({
+			refusal: await renameNow(to),
+		}));
+		return done === undefined
+			? t`Another tab is editing this draft.`
+			: done.refusal;
+	};
 
 	const renameNow = async (to: string) => {
 		const held = renameRefusal(project, name);
