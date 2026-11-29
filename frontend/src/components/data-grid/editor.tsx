@@ -76,12 +76,32 @@ export const inGridPopup = (target: EventTarget | null) =>
 // first.
 const open = new Set<() => void>();
 const guards = new Set<() => boolean>();
+const closing = new Set<() => void>();
 export const hasPopupEdit = () => open.size > 0;
 export const endPopupEdit = (): boolean => {
 	for (const accepts of [...guards]) if (!accepts()) return false;
 	for (const stop of [...open]) stop();
 	return true;
 };
+
+/**
+ * Resolves once no popup editor is open, after the commits the editors make as they
+ * unmount. The grid ends an edit at once, but React unmounts the editor tasks later
+ * where a non-discrete event, such as a message from another tab, ended it.
+ */
+export const popupEditsEnded = (): Promise<void> =>
+	open.size === 0
+		? Promise.resolve()
+		: new Promise((resolve) => closing.add(resolve));
+
+// A microtask on, after the whole unmount, and after an effect that re-runs with a new
+// `stopEditing` has added it back.
+const tellClosed = () =>
+	queueMicrotask(() => {
+		if (open.size > 0) return;
+		for (const resolve of [...closing]) resolve();
+		closing.clear();
+	});
 
 // An editor that can refuse its text registers here; `accepts` shows why when it does.
 export function usePopupEditGuard(accepts: () => boolean) {
@@ -109,7 +129,10 @@ export function PopupEditor<TRow>({
 }: CustomCellEditorProps<TRow, unknown, EditorContext | undefined>) {
 	useEffect(() => {
 		open.add(stopEditing);
-		return () => void open.delete(stopEditing);
+		return () => {
+			open.delete(stopEditing);
+			tellClosed();
+		};
 	}, [stopEditing]);
 	const hidden = useHiddenOutOfView(api, node, column, eGridCell);
 	const Editor = (
