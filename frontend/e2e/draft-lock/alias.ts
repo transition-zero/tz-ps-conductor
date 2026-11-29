@@ -1,4 +1,6 @@
-const runId = Math.random().toString(36).slice(2, 6);
+import { randomUUID } from "node:crypto";
+
+const runId = randomUUID().slice(0, 8);
 let counter = 0;
 
 // One alias for a name within a scenario, unique across scenarios and runs, so a

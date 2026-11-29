@@ -377,6 +377,7 @@ test("a Take over made while the writer's save is still in flight waits for the 
 	await first.startsSavingVersion();
 	await second.startsTakingOver();
 	await first.confirmAcknowledgedTakeOver();
+	await second.confirmIsReader();
 
 	// Act
 	await first.letsItsHeldWriteFinish();
