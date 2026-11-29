@@ -47,6 +47,7 @@ const ROLES = {
 	"bus-kept": { hoverAs: "buses", aboveBubbles: true },
 	"bus-selection": { hoverAs: "buses", aboveBubbles: true },
 	"markers-kept": { hoverAs: "markers", aboveBubbles: true },
+	"marker-marks-kept": { aboveBubbles: true },
 	"marker-counts-kept": { hoverAs: "markers", aboveBubbles: true },
 	"marker-marks": {},
 	"marker-ring": {},

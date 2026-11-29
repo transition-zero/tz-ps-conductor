@@ -22,6 +22,7 @@ import {
 	type BranchSymbol,
 	branchSymbol,
 	type Leg,
+	lineEnds,
 	type Network,
 	project,
 	type Spot,
@@ -284,10 +285,7 @@ export function drawZoom(
 				);
 			continue;
 		}
-		const ends: [Position, Position] =
-			first.from.id > first.to.id
-				? [first.to.at, first.from.at]
-				: [first.from.at, first.to.at];
+		const ends = lineEnds(first);
 		lines.push(
 			feature(
 				{ type: "LineString", coordinates: ends },

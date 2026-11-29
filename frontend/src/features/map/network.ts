@@ -169,6 +169,25 @@ type Branch = {
 	legs: Leg[];
 };
 
+/** A line or transformer's ends in the order its offset is measured from. */
+export function lineEnds({ from, to }: Leg): [Position, Position] {
+	return from.id > to.id ? [to.at, from.at] : [from.at, to.at];
+}
+
+/** Whether the canvas draws a mark: a marked bus, branch or grouped component it plots. */
+export function drawsMarks(network: Network) {
+	const { marked } = network;
+	return (
+		[...marked.buses].some((name) => network.details.has(name)) ||
+		network.branches.some((branch) =>
+			marked[`${branch.type}s`].has(branch.name),
+		) ||
+		[...network.members.values()].some((group) =>
+			group.members.some(({ name }) => marked[`${group.type}s`].has(name)),
+		)
+	);
+}
+
 function sameSpot(a: Position, b: Position) {
 	return a[0] === b[0] && a[1] === b[1];
 }
@@ -548,10 +567,8 @@ const BRANCH_KIND: Partial<Record<MapType, Branch["type"]>> = {
 };
 
 /**
- * Marks what the draft adds or changes on `network`, the drawing of its map, and adds
- * what it deletes as ghosts at their geometry in `saved`, the drawing of its base. Ghosts
- * stay out of `spots` and `ports`, so nothing groups, counts, flies to or picks them,
- * but the bounds count them.
+ * Ghosts stay out of `spots`, `ports` and `members`, so nothing groups, counts, flies to
+ * or picks them, but the bounds count them.
  */
 export function drawDraft(
 	network: Network,
@@ -561,8 +578,10 @@ export function drawDraft(
 	const marked = byType(
 		(type): ReadonlySet<string> => new Set(draft.changes[type].keys()),
 	);
-	const removed = (type: MapType) => new Set(draft.removed[type]);
-	const buses = removed("buses");
+	const removed = byType(
+		(type): ReadonlySet<string> => new Set(draft.removed[type]),
+	);
+	const buses = removed.buses;
 	const ghosts: Ghosts = {
 		buses: saved.spots.flatMap((spot) => {
 			const name = spot.names.find((each) => buses.has(each));
@@ -574,7 +593,9 @@ export function drawDraft(
 			draft.removed[type].flatMap((name) => {
 				const branch = saved.branchOf.get(`${BRANCH_KIND[type] ?? ""} ${name}`);
 				if (branch === undefined) return [];
-				const legs = branch.legs.map(({ from, to }) => [from.at, to.at]);
+				const legs = branch.legs.map((leg) =>
+					branch.type === "link" ? [leg.from.at, leg.to.at] : lineEnds(leg),
+				);
 				const [leg] = legs;
 				return feature(
 					legs.length === 1 && leg !== undefined
@@ -590,7 +611,7 @@ export function drawDraft(
 			}),
 		),
 		markers: saved.markers.filter(({ properties }) => {
-			const gone = removed(`${properties.type}s`);
+			const gone = removed[`${properties.type}s`];
 			return (
 				saved.members
 					.get(properties.id)

@@ -2,12 +2,8 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, type RefObject, useState } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
-import {
-	LEGEND_CARRIERS,
-	MAP_TYPES,
-	type MapKind,
-} from "@/features/map/constants";
-import type { drawNetwork } from "@/features/map/network";
+import { LEGEND_CARRIERS, type MapKind } from "@/features/map/constants";
+import { type drawNetwork, drawsMarks } from "@/features/map/network";
 import { StoreGlyph } from "@/features/map/store-glyph";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { Button } from "@/ui/button";
@@ -138,7 +134,7 @@ export function MapLegend({
 		</svg>
 	);
 	const draft = [
-		MAP_TYPES.some((type) => network.marked[type].size > 0) && {
+		drawsMarks(network) && {
 			key: "marked",
 			label: t`Added or changed`,
 			hint: t`Added or changed in your draft`,

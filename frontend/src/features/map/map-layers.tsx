@@ -20,6 +20,7 @@ import {
 	HOVER_OPACITY,
 	LINK_DASH_PX,
 	MAP_FONT_BOLD,
+	MARKED_CASING_OPACITY,
 	MARKED_LINE_OPACITY,
 	RING_PX,
 	TRANSFORMER_PX,
@@ -52,7 +53,7 @@ const HIGHLIGHT_FADE: ExpressionSpecification = [
 	FADE,
 ];
 const NOT_SELECTED: ExpressionSpecification = ["!", SELECTED];
-const MARKED: ExpressionSpecification = ["get", "marked"];
+const MARKED: ExpressionSpecification = ["==", ["get", "marked"], true];
 const KEPT: ExpressionSpecification = ["get", "kept"];
 const NOT_KEPT: ExpressionSpecification = ["!", KEPT];
 const ON_TOP: ExpressionSpecification = ["any", KEPT, SELECTED];
@@ -174,8 +175,10 @@ export const MapLayers = memo(function MapLayers({
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 	};
-	const ringLayout = (color: string): SymbolLayerSpecification["layout"] => ({
-		"icon-image": `ring|${color}|outline|${ink.halo}`,
+	const ringLayout = (
+		image: string | ExpressionSpecification,
+	): SymbolLayerSpecification["layout"] => ({
+		"icon-image": image,
 		"icon-size": grow(({ size }) => [
 			"*",
 			size / GLYPH_PX,
@@ -185,6 +188,7 @@ export const MapLayers = memo(function MapLayers({
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 	});
+	const markRing = ringLayout(`ring|${ink.draft}|outline|${ink.halo}`);
 	const transformerLayout: SymbolLayerSpecification["layout"] = {
 		"icon-image": fill("transformer", ink.transformer),
 		"icon-size": TRANSFORMER_PX / GLYPH_PX,
@@ -311,10 +315,11 @@ export const MapLayers = memo(function MapLayers({
 				<Layer
 					id={LAYER["ghost-markers"]}
 					type="symbol"
-					layout={{
-						...markerLayout,
-						"icon-image": ["concat", ["get", "glyph"], `|${ink.muted}|outline`],
-					}}
+					layout={ringLayout([
+						"concat",
+						["get", "glyph"],
+						`|${ink.muted}|outline`,
+					])}
 					paint={{ "icon-opacity": ["*", GHOST_OPACITY, FADE] }}
 				/>
 			</Source>
@@ -447,8 +452,8 @@ export const MapLayers = memo(function MapLayers({
 				<Layer
 					id={LAYER["marker-marks"]}
 					type="symbol"
-					filter={["all", MARKED, NOT_SELECTED]}
-					layout={ringLayout(ink.draft)}
+					filter={["all", MARKED, NOT_SELECTED, NOT_KEPT]}
+					layout={markRing}
 					paint={{ "icon-opacity": FADE }}
 				/>
 				<Layer
@@ -496,8 +501,12 @@ export const MapLayers = memo(function MapLayers({
 				type="line"
 				filter={SELECTED}
 				paint={{
-					"line-color": ink.selected,
-					"line-opacity": ["*", 0.2, HIGHLIGHT_FADE],
+					"line-color": ["case", MARKED, ink.draft, ink.selected],
+					"line-opacity": [
+						"*",
+						["case", MARKED, MARKED_CASING_OPACITY, 0.2],
+						HIGHLIGHT_FADE,
+					],
 					"line-width": ["+", ["get", "width"], 2 * RING_PX],
 					"line-offset": ["get", "offsetInPixels"],
 				}}
@@ -521,8 +530,12 @@ export const MapLayers = memo(function MapLayers({
 				type="line"
 				filter={SELECTED}
 				paint={{
-					"line-color": ink.selected,
-					"line-opacity": ["*", 0.2, HIGHLIGHT_FADE],
+					"line-color": ["case", MARKED, ink.draft, ink.selected],
+					"line-opacity": [
+						"*",
+						["case", MARKED, MARKED_CASING_OPACITY, 0.2],
+						HIGHLIGHT_FADE,
+					],
 					"line-width": ["+", ["get", "width"], 2 * RING_PX],
 					"line-offset": ["get", "offsetInPixels"],
 				}}
@@ -632,6 +645,14 @@ export const MapLayers = memo(function MapLayers({
 				paint={{ "icon-opacity": FADE }}
 			/>
 			<Layer
+				id={LAYER["marker-marks-kept"]}
+				source="markers"
+				type="symbol"
+				filter={["all", MARKED, NOT_SELECTED, KEPT]}
+				layout={markRing}
+				paint={{ "icon-opacity": FADE }}
+			/>
+			<Layer
 				id={LAYER["marker-counts-kept"]}
 				source="markers"
 				type="symbol"
@@ -644,7 +665,12 @@ export const MapLayers = memo(function MapLayers({
 				source="markers"
 				type="symbol"
 				filter={SELECTED}
-				layout={ringLayout(ink.selected)}
+				layout={ringLayout([
+					"case",
+					MARKED,
+					`ring|${ink.selected}|outline|${ink.draft}`,
+					`ring|${ink.selected}|outline|${ink.halo}`,
+				])}
 				paint={{ "icon-opacity": HIGHLIGHT_FADE }}
 			/>
 		</>

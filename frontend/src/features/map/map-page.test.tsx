@@ -702,7 +702,7 @@ test("a change of theme draws the map in the stylesheet's dark type colours", as
 	});
 
 	// Assert
-	const MARKED = ["get", "marked"];
+	const MARKED = ["==", ["get", "marked"], true];
 	expect(light).toEqual({
 		bus: ["case", MARKED, "node|#b8860b|fill", "node|#475569|fill"],
 		transformer: "transformer|#b06a3e|fill",
