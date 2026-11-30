@@ -85,7 +85,7 @@ async function draftLine(
 
 // The Legend names a draft mark only for a type the canvas draws, so with one type
 // hidden it shows that the other type's mark reached the drawing.
-async function showOnlyOnMap(page: Page, shown: "Buses" | "Lines") {
+async function expectDraftMarkDrawn(page: Page, shown: "Buses" | "Lines") {
 	const hidden = shown === "Buses" ? "Lines" : "Buses";
 	await page.getByRole("button", { name: "Show on map" }).click();
 	const popover = page.getByRole("dialog", { name: "Show on the map" });
@@ -141,10 +141,10 @@ test("a bus and a line drafted in Components show on the Map, and History compar
 
 	// Act
 	await tabs(page).getByRole("link", { name: "Map" }).click();
+	await page.getByRole("button", { name: "Split" }).click();
 
 	// Assert
 	const table = page.getByRole("region", { name: "Component table" });
-	await page.getByRole("button", { name: "Split" }).click();
 	await expect(table.getByRole("button", { name: /^Buses/ })).toHaveText(
 		/^Buses\s*3$/,
 	);
@@ -154,8 +154,12 @@ test("a bus and a line drafted in Components show on the Map, and History compar
 	await expect(
 		table.getByRole("row", { name: /^East Added in your draft/ }),
 	).toBeVisible();
-	await showOnlyOnMap(page, "Buses");
-	await showOnlyOnMap(page, "Lines");
+	await table.getByRole("button", { name: /^Lines/ }).click();
+	await expect(
+		table.getByRole("row", { name: /^North-East Added in your draft/ }),
+	).toBeVisible();
+	await expectDraftMarkDrawn(page, "Buses");
+	await expectDraftMarkDrawn(page, "Lines");
 
 	// Act
 	await tabs(page).getByRole("link", { name: "History" }).click();
