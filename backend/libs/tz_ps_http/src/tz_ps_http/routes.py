@@ -1238,7 +1238,8 @@ def get_network_series(
     limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> Response:
     """Streamed: DuckDB writes the values as JSON text, so none becomes a Python float."""
-    read = projects.get(project).read_series(
+    holder = projects.get(project)
+    read = holder.read_series(
         name,
         version_id=version,
         url_tokens=component_type or (),
@@ -1248,7 +1249,9 @@ def get_network_series(
         limit=limit,
         staging_id=get_correlation_id(request),
     )
-    return _build_series_json_response(read, read.iterate_json())
+    return _build_series_json_response(
+        read, read.iterate_json(), immutable=_is_cacheable_for_good(holder, version)
+    )
 
 
 _IMMUTABLE = "private, max-age=31536000, immutable"
@@ -1296,14 +1299,17 @@ def get_network_series_index(
     attribute: Annotated[list[str] | None, Query()] = None,
     component: Annotated[list[str] | None, Query()] = None,
 ) -> schemas.NetworkSeriesIndex:
-    index = projects.get(project).get_series_index(
+    holder = projects.get(project)
+    index = holder.get_series_index(
         name,
         version_id=version,
         url_tokens=component_type or (),
         attributes=attribute or (),
         component_names=component or (),
     )
-    return _build_series_index_resource(index, response)
+    return _build_series_index_resource(
+        index, response, immutable=_is_cacheable_for_good(holder, version)
+    )
 
 
 def _build_series_index_resource(
@@ -1506,8 +1512,9 @@ def get_network_series_item(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> Response:
+    holder = projects.get(project)
     with _name_a_missing_path_type():
-        read = projects.get(project).read_series_item(
+        read = holder.read_series_item(
             name,
             SeriesItem(component_type, attribute, component_name),
             version_id=version,
@@ -1515,7 +1522,9 @@ def get_network_series_item(
             limit=limit,
             staging_id=get_correlation_id(request),
         )
-        return _build_series_json_response(read, read.iterate_item_json())
+        return _build_series_json_response(
+            read, read.iterate_item_json(), immutable=_is_cacheable_for_good(holder, version)
+        )
 
 
 @router.put(
