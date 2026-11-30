@@ -3,10 +3,16 @@ key values of their rows, and the plain-measure path that leaves the grouping to
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 
 import numpy as np
+from tz_ps_datawarehouse import ExpressionAggregate
+from tz_ps_expression_sql import (
+    AggregatePlan,
+    UnsupportedPart,
+    build_aggregate_plan,
+)
 from tz_ps_expressions import (
     COMPONENTS,
     Call,
@@ -82,11 +88,16 @@ _INHERITING_FRAMEWORKS = frozenset({CALLIOPE})
 reads its Tech's, which storage does not."""
 
 
+ReadAggregate = Callable[[AggregatePlan], ExpressionAggregate]
+"""What answers a plan over the stored values, which is the warehouse's compiled path."""
+
+
 def read_grouped_values(
     stored: NetworkDocument,
     values: VersionValues,
     query: ValueQuery,
     evaluation_lock: AbstractContextManager[object],
+    read_aggregate: ReadAggregate,
 ) -> GroupedValues:
     validate_value_query(query)
     record = stored.record
@@ -102,15 +113,24 @@ def read_grouped_values(
         )
     if not is_solved:
         values = values.build_without_results()
+    compiled = _find_aggregate_plan(expression, values, query)
     selection = _find_selection(expression)
-    measure = _find_plain_measure(expression, query, selection, record, shape)
-    if measure is None:
+    measure = (
+        None
+        if compiled is not None
+        else _find_plain_measure(expression, query, selection, record, shape)
+    )
+    if measure is None and compiled is None:
         validate_cell_count(_calculate_cell_count(expression, values, record))
     # A read by time step builds a component × time grid wherever it is grouped.
-    is_gridded = measure is None or _is_read_by_step(measure, query)
+    is_gridded = compiled is None and (measure is None or _is_read_by_step(measure, query))
     with evaluation_lock if is_gridded else nullcontext():
         try:
-            if measure is not None:
+            if compiled is not None:
+                groups, component_types, varies_over_time = _read_aggregate_groups(
+                    compiled, query, read_aggregate
+                )
+            elif measure is not None:
                 groups, component_types = _read_measure_groups(
                     measure, selection, values, query, record
                 )
@@ -137,6 +157,35 @@ def read_grouped_values(
         keys=groups.keys,
         series=groups.series,
     )
+
+
+def _find_aggregate_plan(
+    expression: Expression, values: VersionValues, query: ValueQuery
+) -> AggregatePlan | None:
+    """The plan that answers this request in storage, or None where the engine answers it.
+
+    Only a request for one number takes the compiled path: the formula states its own
+    reduction, nothing is grouped and no window narrows the time axis. Anything else needs
+    the grid, so it keeps the cell limit and the one-at-a-time lock.
+    """
+    if query.group_by or query.time != TimeWindow():
+        return None
+    plan = build_aggregate_plan(expression, values)
+    return None if isinstance(plan, UnsupportedPart) else plan
+
+
+def _read_aggregate_groups(
+    plan: AggregatePlan, query: ValueQuery, read_aggregate: ReadAggregate
+) -> tuple[Groups, tuple[str, ...], bool]:
+    """The one number storage worked out, grouped by the same code the engine's cells go
+    through, so the two paths cannot answer different shapes."""
+    answer = read_aggregate(plan)
+    cells = Cells(
+        np.full((1, 1), 0.0 if answer.value is None else answer.value),
+        np.full((1, 1), answer.is_held),
+        None,
+    )
+    return build_grouped_values(cells, {}, query), (), False
 
 
 def _calculate_groups(

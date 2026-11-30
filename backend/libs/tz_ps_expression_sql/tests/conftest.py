@@ -1,0 +1,328 @@
+"""One small solved version, held twice: as the numpy source the engine reads, and as the
+two tables a statement reads. A conformance test puts one formula through both."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+import pytest
+from tz_ps_expression_sql import (
+    ANSWER_COLUMN,
+    HELD_COLUMN,
+    AggregatePlan,
+    UnsupportedPart,
+    build_aggregate_plan,
+    build_aggregate_statement,
+)
+from tz_ps_expressions import (
+    DivisionByZeroError,
+    Measure,
+    calculate_derived_value,
+    parse_derived_value,
+)
+from tz_ps_models.expressions import AttributeFacts, AttributeKind, Cells, Quantity, Selection
+
+if TYPE_CHECKING:
+    import duckdb
+    import numpy.typing as npt
+
+GENERATORS = ("g0", "g1", "g2", "g3")
+
+CARRIER_BY_GENERATOR = {"g0": "gas", "g1": "coal", "g2": "wind", "g3": "wind"}
+
+TIMESTEPS = 4
+
+ENERGY_WEIGHTING = "generators"
+
+SNAPSHOT_WEIGHTINGS = {ENERGY_WEIGHTING: [1.0, 2.0, 1.0, 3.0], "objective": [2.0, 2.0, 2.0, 2.0]}
+
+OBJECTIVE = 4321.5
+
+FACTS = {
+    "Generator.p": AttributeFacts(AttributeKind.VARIABLE, True),
+    "Generator.p_nom": AttributeFacts(AttributeKind.VARIABLE, False),
+    "Generator.p_nom_opt": AttributeFacts(AttributeKind.RESULT, False),
+    "Generator.p_max_pu": AttributeFacts(AttributeKind.INPUT, True),
+    "Generator.efficiency": AttributeFacts(AttributeKind.INPUT, False),
+    "Generator.marginal_cost": AttributeFacts(AttributeKind.INPUT, False),
+    "Generator.carrier": AttributeFacts(AttributeKind.INPUT, False, "Carrier"),
+    "Carrier.co2_emissions": AttributeFacts(AttributeKind.INPUT, False),
+    "Generator.bus": AttributeFacts(AttributeKind.INPUT, False, "Bus"),
+    "Bus.marginal_price": AttributeFacts(AttributeKind.RESULT, True),
+    "Link.p": AttributeFacts(AttributeKind.VARIABLE, True),
+}
+
+# g1 holds no p series, g3 holds no efficiency and no p_nom_opt: each is a gap.
+SERIES: dict[tuple[str, str, str], list[float]] = {
+    ("Generator", "g0", "p"): [10.0, 30.0, 0.0, 5.0],
+    ("Generator", "g2", "p"): [0.0, 20.0, 7.5, 1.0],
+    ("Generator", "g3", "p"): [4.0, 4.0, 4.0, 4.0],
+    ("Generator", "g0", "p_max_pu"): [1.0, 1.0, 0.5, 1.0],
+    ("Generator", "g1", "p_max_pu"): [0.5, 1.0, 1.0, 1.0],
+    ("Generator", "g2", "p_max_pu"): [0.25, 0.5, 1.0, 1.0],
+}
+"""g3 holds no ``p_max_pu`` series: it takes the one number below at every timestep, which
+is how a framework default reaches a value that can vary over time."""
+
+CONSTANTS: dict[tuple[str, str, str], float] = {
+    ("Generator", "g3", "p_max_pu"): 0.8,
+    ("Generator", "g0", "efficiency"): 0.4,
+    ("Generator", "g1", "efficiency"): 0.0,
+    ("Generator", "g2", "efficiency"): 1.0,
+    ("Generator", "g0", "p_nom"): 100.0,
+    ("Generator", "g1", "p_nom"): 50.0,
+    ("Generator", "g0", "p_nom_opt"): 80.0,
+    ("Generator", "g1", "p_nom_opt"): 40.0,
+    ("Generator", "g2", "p_nom_opt"): 20.0,
+    ("Generator", "g0", "marginal_cost"): 50.0,
+    ("Generator", "g1", "marginal_cost"): 25.0,
+    ("Generator", "g2", "marginal_cost"): 0.0,
+    ("Generator", "g3", "marginal_cost"): 10.0,
+    ("Carrier", "gas", "co2_emissions"): 0.4,
+    ("Carrier", "coal", "co2_emissions"): 0.9,
+    ("Carrier", "wind", "co2_emissions"): 0.0,
+}
+
+# g3 holds no supply: a gap in a measure.
+MEASURES_OVER_TIME: dict[tuple[str, str], list[float]] = {
+    ("supply", "g0"): [12.0, 36.0, 0.0, 6.0],
+    ("supply", "g1"): [1.0, 2.0, 3.0, 4.0],
+    ("supply", "g2"): [0.0, 24.0, 9.0, 1.2],
+    ("opex", "g0"): [600.0, 1800.0, 0.0, 300.0],
+    ("opex", "g1"): [25.0, 50.0, 75.0, 100.0],
+}
+
+MEASURE_TOTALS: dict[tuple[str, str], float] = {
+    ("optimal_capacity", "g0"): 80.0,
+    ("optimal_capacity", "g1"): 40.0,
+    ("optimal_capacity", "g2"): 20.0,
+}
+
+
+class ConformanceSource:
+    """``ValueSource`` and ``AggregateFacts`` over the numbers above."""
+
+    @property
+    def timestep_count(self) -> int:
+        return TIMESTEPS
+
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return FACTS.get(f"{component_type}.{attribute}")
+
+    def has_network(self) -> bool:
+        return True
+
+    def list_matches(self, reference: Quantity | Selection) -> list[str]:
+        if reference.component_type == "Carrier":
+            return sorted(set(CARRIER_BY_GENERATOR.values()))
+        if reference.component_type == "Link":
+            return ["line"]
+        if reference.component_type == "Bus":
+            return ["north"]
+        named = next((held for held in reference.filters if held.key == "name"), None)
+        if named is not None:
+            return [name for name in GENERATORS if name in named.values]
+        return list(GENERATORS)
+
+    @property
+    def objective(self) -> float | None:
+        return OBJECTIVE
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return ENERGY_WEIGHTING
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        if name is None or name not in SNAPSHOT_WEIGHTINGS:
+            return np.ones(TIMESTEPS)
+        return np.asarray(SNAPSHOT_WEIGHTINGS[name], dtype=np.float64)
+
+    def read_values(
+        self,
+        component_type: str,
+        attribute: str,
+        names: Sequence[str | None],
+        is_over_time: bool,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+        width = TIMESTEPS if is_over_time else 1
+        values = np.zeros((len(names), width))
+        is_held = np.zeros((len(names), width), dtype=np.bool_)
+        for row, name in enumerate(names):
+            found = self._find_value(component_type, name, attribute, is_over_time)
+            if found is None:
+                continue
+            values[row] = found
+            is_held[row] = True
+        return values, is_held
+
+    def _find_value(
+        self, component_type: str, name: str | None, attribute: str, is_over_time: bool
+    ) -> list[float] | float | None:
+        """As ``VersionValues.read_values`` reads one: the series first, then the one
+        number the component holds, then the framework's default."""
+        if name is None:
+            return None
+        if is_over_time:
+            found = SERIES.get((component_type, name, attribute))
+            if found is not None:
+                return found
+        return CONSTANTS.get((component_type, name, attribute))
+
+    def read_references(
+        self, component_type: str, attribute: str, names: Sequence[str]
+    ) -> list[str | None]:
+        return [CARRIER_BY_GENERATOR.get(name) for name in names]
+
+    def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
+        names = self.list_matches(selection) if selection is not None else list(GENERATORS)
+        width = TIMESTEPS if measure.is_over_time else 1
+        values = np.zeros((len(names), width))
+        is_held = np.zeros((len(names), width), dtype=np.bool_)
+        for row, name in enumerate(names):
+            found = self._find_measure(measure, name)
+            if found is None:
+                continue
+            values[row] = found
+            is_held[row] = True
+        return Cells(
+            values, is_held, tuple(names), ("Generator",) * len(names), measure.is_over_time
+        )
+
+    def _find_measure(self, measure: Measure, name: str) -> list[float] | float | None:
+        if measure.is_over_time:
+            return MEASURES_OVER_TIME.get((measure.name, name))
+        return MEASURE_TOTALS.get((measure.name, name))
+
+
+def create_tables(connection: duckdb.DuckDBPyConnection) -> None:
+    """The two tables a statement reads, holding the same numbers as the source above."""
+    connection.execute(
+        "CREATE TABLE expression_series (component_type VARCHAR, component_name VARCHAR, "
+        "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
+    )
+    connection.execute(
+        "CREATE TABLE expression_measures (component_type VARCHAR, component_name VARCHAR, "
+        "name VARCHAR, timestep_index INTEGER, value DOUBLE)"
+    )
+    _insert(connection, "expression_series", _build_series_rows())
+    _insert(connection, "expression_measures", _build_measure_rows())
+
+
+def _insert(connection: duckdb.DuckDBPyConnection, table: str, rows: list[tuple[Any, ...]]) -> None:
+    if not rows:
+        return
+    connection.executemany(f"INSERT INTO {table} VALUES (?, ?, ?, ?, ?)", rows)
+
+
+def _build_series_rows() -> list[tuple[Any, ...]]:
+    return [
+        (component_type, name, attribute, step, value)
+        for (component_type, name, attribute), values in SERIES.items()
+        for step, value in enumerate(values)
+    ]
+
+
+def _build_measure_rows() -> list[tuple[Any, ...]]:
+    rows: list[tuple[Any, ...]] = [
+        ("Generator", name, measure, step, value)
+        for (measure, name), values in MEASURES_OVER_TIME.items()
+        for step, value in enumerate(values)
+    ]
+    rows.extend(
+        ("Generator", name, measure, None, value)
+        for (measure, name), value in MEASURE_TOTALS.items()
+    )
+    rows.extend(
+        ("Generator", name, measure, None, sum(values))
+        for (measure, name), values in MEASURES_OVER_TIME.items()
+    )
+    return rows
+
+
+FRAMEWORK = "pypsa"
+
+TOLERANCE = 1e-9
+
+
+@dataclass(frozen=True)
+class BothPaths:
+    """One version answered two ways. The engine is the reference implementation, so a
+    difference between the two is a fault in the statement."""
+
+    source: ConformanceSource
+    connection: duckdb.DuckDBPyConnection
+
+    def calculate_engine(self, text: str) -> tuple[float | None, bool]:
+        cells = calculate_derived_value(parse_derived_value(text), self.source, FRAMEWORK)
+        is_held = bool(cells.is_held[0, 0])
+        return (float(cells.values[0, 0]) if is_held else None), is_held
+
+    def read_statement(self, text: str) -> tuple[float | None, bool]:
+        """Raises DivisionByZeroError where a cell the statement aggregated divided by
+        zero, as the engine does, so the two refusals compare."""
+        plan = build_aggregate_plan(parse_derived_value(text), self.source)
+        assert not isinstance(plan, UnsupportedPart), plan
+        statement = build_aggregate_statement(plan)
+        row = self.connection.execute(statement.sql, list(statement.parameters)).fetchnumpy()
+        for divisor, column in zip(plan.divisors, statement.divisor_columns, strict=True):
+            if bool(row[column][0]):
+                raise DivisionByZeroError(divisor.position, divisor.end)
+        is_held = bool(row[HELD_COLUMN][0])
+        answer = np.asarray(row[ANSWER_COLUMN], dtype=np.float64)[0]
+        if not is_held or bool(np.isnan(answer)):
+            return None, is_held
+        return float(answer), is_held
+
+    def validate_same_answer(self, text: str) -> None:
+        """Raises AssertionError where the two paths disagree about ``text``."""
+        expected, expected_is_held = self.calculate_engine(text)
+        found, found_is_held = self.read_statement(text)
+        assert found_is_held == expected_is_held, text
+        if expected is None:
+            assert found is None, text
+            return
+        assert found is not None, text
+        assert found == pytest.approx(expected, rel=TOLERANCE, abs=TOLERANCE), text
+
+
+@pytest.fixture(name="source")
+def _source() -> ConformanceSource:
+    return ConformanceSource()
+
+
+@pytest.fixture(name="connection")
+def _connection() -> Iterator[duckdb.DuckDBPyConnection]:
+    import duckdb
+
+    with duckdb.connect() as connection:
+        create_tables(connection)
+        yield connection
+
+
+@pytest.fixture(name="build_plan")
+def _build_plan(source: ConformanceSource) -> Callable[[str], AggregatePlan | UnsupportedPart]:
+    return lambda text: build_aggregate_plan(parse_derived_value(text), source)
+
+
+@pytest.fixture(name="validate_same_answer")
+def _validate_same_answer(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> Callable[[str], None]:
+    return BothPaths(source, connection).validate_same_answer
+
+
+@pytest.fixture(name="calculate_engine")
+def _calculate_engine(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> Callable[[str], tuple[float | None, bool]]:
+    return BothPaths(source, connection).calculate_engine
+
+
+@pytest.fixture(name="read_statement")
+def _read_statement(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> Callable[[str], tuple[float | None, bool]]:
+    return BothPaths(source, connection).read_statement

@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -82,6 +83,9 @@ from tz_ps_datawarehouse.adapters.outbound._components_change import (
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
+    validate_no_zero_divisor,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
@@ -120,6 +124,9 @@ from tz_ps_datawarehouse.adapters.outbound._summaries import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
     _json_rename,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    read_expression_aggregate,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
     NetworkRenameIntent,
@@ -186,6 +193,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    ExpressionAggregate,
     InputsChange,
     NetworkWarehouse,
     SeriesChange,
@@ -803,6 +811,29 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
         return SeriesAggregates(at_key, found)
+
+    def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        """The record lock covers the query, because a save of this one version replaces
+        the partitions and the run values the query reads."""
+        with self._hold_existing_record(key) as path:
+            record = self._read_record(path)
+            if version_id is not None and version_id != record.version.version_id:
+                raise_logged(logger, VersionNotFoundError(key, version_id))
+            payload = StoredNetwork.payload_in(path)
+            name = find_run_values_name(payload)
+            answer = read_expression_aggregate(
+                plan,
+                self._build_document(payload, path),
+                self._build_stored_series(payload, path),
+                None if name is None else build_run_values_path(path, name),
+                self._limits,
+            )
+        validate_no_zero_divisor(plan, answer)
+        logger.debug("aggregated a formula over network %r (project %r)", key.name, key.project)
+        at_key = record if record.key == key else record.model_copy(update={"key": key})
+        return ExpressionAggregate(at_key, answer.value, answer.is_held)
 
     def write_output_series(
         self,

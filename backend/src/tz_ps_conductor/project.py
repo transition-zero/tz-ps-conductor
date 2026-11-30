@@ -646,8 +646,12 @@ class Project:
     ) -> GroupedValues:
         """``query.expression`` worked out on ``version_id``, by default the current version,
         then grouped and reduced over time as ``query`` says. A formula of inputs alone
-        answers on any version. A formula of one measure is grouped in storage; any other is
-        counted before it is read and worked out one at a time.
+        answers on any version.
+
+        A request for one number whose formula states its own reduction is worked out in
+        storage, with no cell limit and no lock, where ``tz_ps_expression_sql`` can compile
+        it. A formula of one measure is grouped in storage. Any other is counted before it
+        is read and worked out one at a time.
 
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,
@@ -659,7 +663,16 @@ class Project:
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
-        return read_grouped_values(stored, values, query, self._projects.evaluation_lock)
+        read_at = stored.record.version.version_id
+        return read_grouped_values(
+            stored,
+            values,
+            query,
+            self._projects.evaluation_lock,
+            lambda plan: self._warehouse.networks.read_expression_aggregate(
+                key, plan, version_id=read_at
+            ),
+        )
 
     def read_reference_preview(
         self,

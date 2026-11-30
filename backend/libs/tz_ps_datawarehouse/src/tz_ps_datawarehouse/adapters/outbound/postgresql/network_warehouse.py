@@ -14,6 +14,7 @@ from sqlalchemy import Row, Select, insert, select
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -51,6 +52,9 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
+    validate_no_zero_divisor,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -86,6 +90,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
     copy_series,
+    read_expression_aggregate,
     write_handover_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._deleted_networks import (
@@ -171,6 +176,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    ExpressionAggregate,
     InputsChange,
     SeriesChange,
     SeriesWriteResult,
@@ -530,6 +536,27 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         return await self._write_selected_series(
             key, target, version_id, selection, are_outputs=False
         )
+
+    async def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        """The arrays are unnested in the attached database, so none of a stored number
+        becomes a Python object. This warehouse keeps no measure, so a plan that names one
+        is refused rather than answered as a formula holding no cell."""
+        if any(leaf.is_measure for leaf in plan.stored):
+            raise_logged(logger, RunValuesNotKeptError(key))
+        rows = await self._read_version_without_series(key, version_id)
+        selected = [
+            row.row_id
+            for row in (*rows.list_series(are_outputs=False), *rows.list_series(are_outputs=True))
+            if _is_read_by(plan, _build_series_identity(row))
+        ]
+        answer = await asyncio.to_thread(
+            read_expression_aggregate, self._attachment, plan, selected
+        )
+        await self._validate_still_held(key, rows.found)
+        validate_no_zero_divisor(plan, answer)
+        return ExpressionAggregate(rows.build_record(key), answer.value, answer.is_held)
 
     async def write_output_series(
         self,
@@ -1240,3 +1267,14 @@ async def _create_first_version(
         .returning(*VERSION.c)
     )
     return (await connection.execute(statement)).one()
+
+
+def _is_read_by(plan: AggregatePlan, identity: SeriesIdentity) -> bool:
+    """Whether a plan's leaves could read this series, by the type and attribute each one
+    names. The statement filters again, so a wider answer here only reads more rows."""
+    return any(
+        not leaf.is_measure
+        and leaf.component_type.strip().lower() == identity.component_type.strip().lower()
+        and leaf.name == identity.attribute
+        for leaf in plan.stored
+    )

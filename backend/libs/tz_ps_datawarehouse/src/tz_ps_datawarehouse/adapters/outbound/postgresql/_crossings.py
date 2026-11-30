@@ -14,9 +14,19 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.engine import URL
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
+from tz_ps_expression_sql import (
+    MEASURES_TABLE,
+    SERIES_TABLE,
+    AggregatePlan,
+    build_aggregate_statement,
+)
 from tz_ps_models import SeriesIdentity
 from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
+    AggregateAnswer,
+    build_aggregate_answer,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
     validate_storable_series,
 )
@@ -176,6 +186,53 @@ def copy_series(
             f"COPY ({_build_series_rows_query(row_ids)}) "
             f"TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
         )
+
+
+def read_expression_aggregate(
+    attachment: PostgresqlAttachment, plan: AggregatePlan, row_ids: Sequence[int]
+) -> AggregateAnswer:
+    """One formula worked out over the arrays this version holds, by unnesting them in the
+    attached database, so none of a stored number becomes a Python object.
+
+    ``row_ids`` names every value row the plan's leaves could read. This warehouse keeps no
+    measure, so the measures table is there and empty, and a plan that names one holds no
+    cell.
+    """
+    statement = build_aggregate_statement(plan)
+    with _open_attached_without_parquet(attachment) as connection:
+        _create_expression_views(connection, row_ids)
+        found = connection.execute(statement.sql, list(statement.parameters)).fetchall()
+    return build_aggregate_answer(statement, found)
+
+
+def _create_expression_views(connection: duckdb.DuckDBPyConnection, row_ids: Sequence[int]) -> None:
+    rows = _build_series_rows_query(row_ids) if row_ids else _build_empty_series_query()
+    connection.execute(
+        f"CREATE VIEW {SERIES_TABLE} AS SELECT * FROM ({rows}) "
+        "WHERE value IS NOT NULL AND NOT isnan(value)"
+    )
+    connection.execute(
+        f"CREATE TABLE {MEASURES_TABLE} (component_type VARCHAR, component_name VARCHAR, "
+        "name VARCHAR, timestep_index INTEGER, value DOUBLE)"
+    )
+
+
+def _build_empty_series_query() -> str:
+    return (
+        "SELECT NULL::VARCHAR AS component_type, NULL::VARCHAR AS component_name, "
+        "NULL::VARCHAR AS attribute, NULL::INTEGER AS timestep_index, NULL::DOUBLE AS value "
+        "WHERE false"
+    )
+
+
+@contextmanager
+def _open_attached_without_parquet(
+    attachment: PostgresqlAttachment,
+) -> Iterator[duckdb.DuckDBPyConnection]:
+    with _open_connection(attachment.limits) as connection:
+        load_postgres(connection)
+        _add_database(connection, attachment)
+        yield connection
 
 
 def _build_series_rows_query(row_ids: Sequence[int]) -> str:

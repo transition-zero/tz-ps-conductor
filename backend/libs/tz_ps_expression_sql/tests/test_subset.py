@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import pytest
+from tz_ps_expression_sql import find_unsupported_part
+from tz_ps_expressions import parse_derived_value
+
+COMPILED = [
+    "sum(Generator.p)",
+    "min(Generator.p)",
+    "max(Generator.p_nom)",
+    "mean(Generator.p * 2)",
+    "sum(-Generator.p)",
+    "sum(supply(Generator))",
+    "sum(opex(Generator))",
+    "sum(supply(Generator[carrier = 'gas']))",
+    "sum(Generator.carrier.co2_emissions)",
+    "sum(abs(Generator.p))",
+    "sum(Generator.p / Generator.p_nom)",
+    "sum(where(Generator.efficiency > 0, Generator.p))",
+    "sum(where(not Generator.p > 0, Generator.p))",
+    "sum(where(Generator.p > 0 and Generator.p_nom > 0, Generator.p))",
+    "sum(where(Generator.p > 0 or Generator.p_nom > 0, Generator.p))",
+    "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
+    "* Generator.carrier.co2_emissions))",
+]
+
+REFUSED = [
+    ("Generator.p", "answers one number only"),
+    ("sum(Generator.p, over=components)", "over components"),
+    ("mean(Generator.p, over=time)", "over time"),
+    ("sum(Generator.p) + 1", "answers one number only"),
+    ("objective()", "answers one number only"),
+    ("count(Generator.p > 0)", "answers one number only"),
+    ("sum(count(Generator.p > 0))", "a count inside a formula"),
+    ("sum(sum(Generator.p))", "a sum inside a formula"),
+    ("sum(curtailment(Generator))", "curtailment is worked out from other values"),
+    ("sum(capacity_factor(Generator))", "capacity_factor is worked out from other values"),
+    ("sum(market_value(Generator))", "market_value is worked out from other values"),
+    ("mean(opex(Generator))", "a mean of opex, which charges a start-up once"),
+    ("mean(opex(Generator) / 2)", "a mean of opex, which charges a start-up once"),
+    ("sum(where(Generator.p > 0, Generator.p, 0))", "a where with its own otherwise value"),
+    ("sum(Generator.p / objective())", "objective is not compiled yet"),
+    ("sum(Generator.p / total_timestep_weight())", "total_timestep_weight is not compiled yet"),
+    ("sum(Generator['g0'].p)", "a reference naming one component"),
+    ("sum(where(Generator.p / 2 > 0, Generator.p))", "a division inside a condition"),
+    (
+        "sum(where(Generator.p and Generator.p_nom, Generator.p))",
+        "and, or and not join conditions alone",
+    ),
+    ("sum(supply(Generator) + Generator.p > 0)", "a condition answers no value"),
+]
+
+
+@pytest.mark.parametrize("text", COMPILED)
+def test_a_scalar_reduction_of_references_and_measures_is_compiled(text: str) -> None:
+    assert find_unsupported_part(parse_derived_value(text)) is None
+
+
+@pytest.mark.parametrize(("text", "reason"), REFUSED)
+def test_a_formula_outside_the_subset_names_what_stops_it(text: str, reason: str) -> None:
+    found = find_unsupported_part(parse_derived_value(text))
+
+    assert found is not None
+    assert reason in found.reason
+
+
+def test_the_refused_part_is_located_in_the_formula() -> None:
+    text = "sum(curtailment(Generator))"
+
+    found = find_unsupported_part(parse_derived_value(text))
+
+    assert found is not None
+    assert text[found.position : found.end] == "curtailment(Generator)"

@@ -100,6 +100,12 @@ class VersionValues:
     def lookup(self) -> ValueLookup:
         return self._lookup
 
+    @property
+    def timestep_count(self) -> int:
+        """The width of a value that varies over time, which a compiled aggregate needs to
+        lay the snapshot weighting out beside the values."""
+        return self._timestep_count
+
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         facts = self._lookup.find_attribute(component_type, attribute)
         if self._hides_results and facts is not None and facts.kind is AttributeKind.RESULT:

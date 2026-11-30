@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
 
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -81,6 +82,20 @@ def as_finite_aggregate(value: float | None) -> float | None:
     if value is None or not math.isfinite(value):
         return None
     return float(value)
+
+
+@dataclass(frozen=True)
+class ExpressionAggregate:
+    """One formula worked out where the version keeps its values.
+
+    ``value`` is None where the formula held no cell, which a ``max`` of nothing does and a
+    ``sum`` of nothing does not: a sum holds its answer whatever it summed, so it answers
+    ``0.0``. ``is_held`` says which of the two happened.
+    """
+
+    record: NetworkRecord
+    value: float | None
+    is_held: bool
 
 
 def _stop_nothing() -> None:
@@ -769,6 +784,29 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        """``plan`` worked out over one stored version's values, and that version's record,
+        read in one step.
+
+        An implementer runs the plan where the values sit, so none of a stored number
+        becomes a Python object and the cost does not grow with the network. It covers every
+        series the version holds, inline in its document or apart from it, and the measures a
+        run wrote.
+
+        The answer must equal what ``tz_ps_expressions`` would work out from the same values,
+        gaps, weightings and refusals included. ``tz_ps_expression_sql``'s conformance suite
+        is what holds the two together.
+
+        Raises NetworkNotFoundError if the network key does not exist,
+        VersionNotFoundError if ``version_id`` names no version of this network,
+        DivisionByZeroError where a division met a zero divisor among the cells it covered,
+        and RunValuesNotKeptError where the plan names a measure and ``keeps_run_values`` is
+        False.
+        """
+        ...
+
     def write_output_series(
         self,
         key: NetworkKey,
@@ -1156,6 +1194,10 @@ class AsyncNetworkWarehouse(Protocol):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> SeriesAggregates: ...
+
+    async def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate: ...
 
     async def write_output_series(
         self,

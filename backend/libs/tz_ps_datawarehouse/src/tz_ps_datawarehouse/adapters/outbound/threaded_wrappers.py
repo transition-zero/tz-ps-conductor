@@ -4,6 +4,7 @@ from asyncio import to_thread
 from collections.abc import Sequence
 from datetime import datetime
 
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -63,6 +64,7 @@ from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
 from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
+    ExpressionAggregate,
     NetworkWarehouse,
     ProjectWarehouse,
     SeriesChange,
@@ -229,6 +231,13 @@ class ThreadedNetworkWarehouse:
             aggregates,
             version_id=version_id,
             selection=selection,
+        )
+
+    async def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        return await to_thread(
+            self._networks.read_expression_aggregate, key, plan, version_id=version_id
         )
 
     async def write_output_series(

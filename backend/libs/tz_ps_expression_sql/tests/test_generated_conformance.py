@@ -1,0 +1,122 @@
+"""Formulas nobody thought of, built from the subset's own grammar and answered both ways.
+The table in test_conformance.py is the readable contract; this is the net under it."""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable
+
+import pytest
+from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, find_unsupported_part
+from tz_ps_expressions import ConstraintCheckError, DivisionByZeroError, parse_derived_value
+
+FORMULA_COUNT = 300
+
+SEED = 20261130
+
+LEAVES = (
+    "Generator.p",
+    "Generator.p_max_pu",
+    "Generator.p_nom",
+    "Generator.efficiency",
+    "Generator.marginal_cost",
+    "Generator.carrier.co2_emissions",
+    "supply(Generator)",
+    "opex(Generator)",
+    "optimal_capacity(Generator)",
+    "2",
+    "0.5",
+)
+
+OPERATORS = ("+", "-", "*", "/")
+
+CONDITIONS = (
+    "Generator.p > 5",
+    "Generator.efficiency > 0",
+    "Generator.marginal_cost > 0",
+    "Generator.p_max_pu > 0.4",
+    "supply(Generator) > 1",
+)
+
+REDUCTIONS = ("sum", "mean", "max", "min")
+
+_LEAF_CHANCE = 0.35
+
+_ABSOLUTE_CHANCE = 0.12
+
+_JOIN_CHANCE = 0.4
+
+_NOT_CHANCE = 0.2
+
+_WHERE_CHANCE = 0.5
+
+_DEPTH = 3
+
+
+def _build_value(choose: random.Random, depth: int) -> str:
+    if depth == 0 or choose.random() < _LEAF_CHANCE:
+        return choose.choice(LEAVES)
+    left = _build_value(choose, depth - 1)
+    if choose.random() < _ABSOLUTE_CHANCE:
+        return f"abs({left})"
+    return f"({left} {choose.choice(OPERATORS)} {_build_value(choose, depth - 1)})"
+
+
+def _build_condition(choose: random.Random) -> str:
+    first = choose.choice(CONDITIONS)
+    if choose.random() < _JOIN_CHANCE:
+        return f"({first} {choose.choice(('and', 'or'))} {choose.choice(CONDITIONS)})"
+    if choose.random() < _NOT_CHANCE:
+        return f"not {first}"
+    return first
+
+
+def _build_formula(choose: random.Random) -> str:
+    value = _build_value(choose, _DEPTH)
+    if choose.random() < _WHERE_CHANCE:
+        value = f"where({_build_condition(choose)}, {value})"
+    return f"{choose.choice(REDUCTIONS)}({value})"
+
+
+def _list_generated_formulas() -> list[str]:
+    choose = random.Random(SEED)
+    formulas: list[str] = []
+    while len(formulas) < FORMULA_COUNT:
+        text = _build_formula(choose)
+        if find_unsupported_part(parse_derived_value(text)) is None:
+            formulas.append(text)
+    return formulas
+
+
+GENERATED = _list_generated_formulas()
+
+
+@pytest.mark.parametrize("text", GENERATED, ids=range(len(GENERATED)))
+def test_a_generated_formula_answers_what_the_engine_answers(
+    text: str,
+    build_plan: Callable[[str], AggregatePlan | UnsupportedPart],
+    validate_same_answer: Callable[[str], None],
+    calculate_engine: Callable[[str], tuple[float | None, bool]],
+    read_statement: Callable[[str], tuple[float | None, bool]],
+) -> None:
+    plan = build_plan(text)
+    if isinstance(plan, UnsupportedPart):
+        pytest.skip(f"no plan answers {text}: {plan.reason}")
+    try:
+        calculate_engine(text)
+    except ConstraintCheckError:
+        pytest.skip(f"the language refuses {text}, so no caller reaches a plan for it")
+    except DivisionByZeroError:
+        with pytest.raises(DivisionByZeroError):
+            read_statement(text)
+        return
+
+    validate_same_answer(text)
+
+
+def test_the_generator_builds_a_formula_of_every_reduction() -> None:
+    assert {text.split("(", 1)[0] for text in GENERATED} == set(REDUCTIONS)
+
+
+def test_the_generator_builds_formulas_that_hold_a_where() -> None:
+    assert sum("where(" in text for text in GENERATED) > FORMULA_COUNT // 4

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
+from tz_ps_expression_sql import UnsupportedPart
 from tz_ps_expressions import calculate_derived_value
 from tz_ps_models import NetworkKey, ObjectKey, RunAttempt
 from tz_ps_models.expressions import Cells
@@ -358,6 +359,63 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
     # Assert
     assert measure.status_code == 200, measure.text
     _assert_problem(engine, 422, "query-too-large")
+
+
+def test_a_scalar_formula_is_worked_out_in_storage_and_not_counted_as_cells(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A formula that states its own reduction answers however many values it reads, and
+    the same formula without one still meets the limit."""
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+
+    # Act
+    compiled = _query(inputs, {"expression": f"sum({_AVAILABLE})"})
+    engine = _query(inputs, {"expression": _AVAILABLE})
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    _assert_problem(engine, 422, "query-too-large")
+
+
+def test_a_scalar_formula_answers_what_the_engine_answers(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One formula, both ways: storage works it out, then the engine does, and the two
+    answer the same number."""
+    # Arrange
+    body = {"expression": f"sum({_AVAILABLE})"}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query(inputs, body)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(inputs, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    assert engine.status_code == 200, engine.text
+    ((_, compiled_values),) = _series(compiled.json())
+    ((_, engine_values),) = _series(engine.json())
+    assert compiled_values == pytest.approx(engine_values)
+
+
+def test_a_scalar_formula_reads_no_series_into_memory(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def read_nothing(*_: object) -> None:
+        raise AssertionError("a series was read into memory")
+
+    monkeypatch.setattr(Project, "_read_result_series", read_nothing)
+
+    # Act
+    response = _query(inputs, {"expression": f"sum({_AVAILABLE})"})
+
+    # Assert
+    assert response.status_code == 200, response.text
 
 
 def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(
