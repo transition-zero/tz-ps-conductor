@@ -581,6 +581,26 @@ test("a network whose buses have no coordinates says so beside its counts, with 
 	expect(card.queryByRole("link", { name: "Open the map" })).toBeNull();
 });
 
+test("a network whose coordinates are not longitude and latitude says so beside its counts, with no map", async () => {
+	// Arrange
+	serveMap(
+		networkMap({ buses: [{ name: "Z10", x: 508272.65, y: 361092.57 }] }),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(
+		await card.findByText(
+			"This network's coordinates are not longitude and latitude",
+		),
+	).toBeVisible();
+	expect(card.getByText("5 buses · 1 branch")).toBeVisible();
+	expect(card.queryByTestId("map")).toBeNull();
+});
+
 for (const [status, type] of [
 	[500, "/problems/internal"],
 	[422, "/problems/unknown-component-type"],

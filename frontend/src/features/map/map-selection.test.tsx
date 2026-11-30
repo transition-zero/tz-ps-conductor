@@ -264,7 +264,7 @@ test("clicking a marker opens the inspector of its largest component", async () 
 	);
 
 	// Act
-	click("marker-counts", marker);
+	click("markers", marker);
 
 	// Assert
 	expect(await inspector("big wind")).toBeVisible();
@@ -2181,7 +2181,6 @@ test("the selection and its kept buses are drawn above the bubbles and their cou
 		"bus-selection",
 		"markers-kept",
 		"marker-marks-kept",
-		"marker-counts-kept",
 		"marker-ring",
 	];
 	for (const id of above) expect(order.indexOf(id)).toBeGreaterThan(top);
