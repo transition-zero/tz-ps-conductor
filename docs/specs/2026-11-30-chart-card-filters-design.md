@@ -198,6 +198,9 @@ field and one aggregate. Nothing else in the request or the answer changes.
 3. **Otherwise, rewrite the parsed formula.** Every reference to the filter's type gets
    one more selection condition, `name in (<matched names>)`. A selection the formula
    already holds is kept, and the two combine with "and".
+   - A reference that names one component, such as `Generator["g1"]`, is left as it
+     is. It stays a single value, so it still applies to every component the filter
+     keeps.
    - This edits the parsed tree, never the text.
    - The cell count, the "Too much data" check, the plain-measure path's
      `_read_measure_groups` and the grid read then all see only the matched components.
