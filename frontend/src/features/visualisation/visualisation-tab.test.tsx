@@ -913,13 +913,14 @@ test("a chart over time asks as modelled first, and steps down only once the ser
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			sent("Generator.p_max_pu")
-				.map(({ body }) => body.time?.bucket_starts?.length ?? body.time?.limit)
-				.sort((a, b) => (a ?? 0) - (b ?? 0)),
-		).toEqual([7, 30, 168, 720]),
-	);
+	const steps = (limit: number) =>
+		sent("Generator.p_max_pu")
+			.filter(({ body }) => body.time?.limit === limit)
+			.map(({ body }) => body.time?.bucket_starts?.length ?? limit);
+	await waitFor(() => {
+		expect(steps(168)).toEqual([168, 7]);
+		expect(steps(720)).toEqual([720, 30]);
+	});
 	expect(screen.queryByText("Too much data")).toBeNull();
 });
 
@@ -1016,6 +1017,40 @@ test("a chart whose first week holds no values opens on the whole period", async
 	expect(
 		within(chart).queryByRole("button", { name: "Reset zoom" }),
 	).toBeNull();
+});
+
+test("a chart moved back to As modelled from outside the card opens on its first week", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	const [settings] = useChartLists.getState().lists.gb?.zonal ?? [];
+	const at = (resolution: ChartSettings["resolution"]) =>
+		act(() =>
+			useChartLists.setState({
+				lists: {
+					gb: { zonal: [{ ...(settings as ChartSettings), resolution }] },
+				},
+			}),
+		);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	const dates = () =>
+		within(chart).getByRole("button", { name: /^Time window/ });
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
+	at("daily");
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
+
+	// Act
+	at("as-modelled");
+
+	// Assert
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
+	expect(
+		within(chart).getByRole("button", { name: "Reset zoom" }),
+	).toBeTruthy();
 });
 
 test("a chart over daily snapshots opens on the whole period", async () => {

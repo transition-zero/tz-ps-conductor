@@ -250,7 +250,7 @@ export function ChartCard({
 		answeredFor.current = identity;
 		answeredBy.current = asking;
 	}
-	// The whole period, for the overview strip; the same query until a zoom.
+	// The whole period, for the overview strip; the same query while the chart shows it.
 	const wholeRequest = request(null);
 	const whole = useQuery({
 		...valuesQueryOptions(project, name, network, wholeRequest),
@@ -311,6 +311,7 @@ export function ChartCard({
 	// A first week with no values opens on the whole period, where later snapshots may hold some.
 	if (
 		askedZoom === undefined &&
+		shownZoom === undefined &&
 		opening !== null &&
 		!query.isPlaceholderData &&
 		view?.empty &&
@@ -630,7 +631,7 @@ export function ChartCard({
 			<div className="flex min-w-0 flex-col gap-2 p-4">
 				{chart ? (
 					<Chart
-						key={resets}
+						key={`${resets}:${opening?.length}`}
 						initialWindow={shown}
 						type={settings.type}
 						title={title}
