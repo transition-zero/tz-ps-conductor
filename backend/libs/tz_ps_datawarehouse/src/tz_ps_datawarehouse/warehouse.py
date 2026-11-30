@@ -903,7 +903,7 @@ class NetworkWarehouse(Protocol):
         *,
         version_id: VersionId | None = None,
     ) -> list[ComponentKey]:
-        """Which of ``keys`` one stored version holds, in the order it holds them.
+        """Which of ``keys`` one stored version holds, in no order a caller may rely on.
 
         A caller about to write a component asks this about the components its references
         name. An implementer must build no ``ComponentModel`` and no document of its own:

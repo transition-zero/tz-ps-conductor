@@ -1415,8 +1415,7 @@ def _components_without_outputs(
     document's parameters list does not name at all.
 
     Each type is asked about an attribute name once, rather than once for each component
-    that holds it: a network of 43,788 components asks about some thirty names for each of
-    its nine types, where a question for each component asked 962,000 times.
+    that holds it.
     """
     if framework is None:
         return list(components)

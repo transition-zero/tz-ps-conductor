@@ -185,8 +185,7 @@ def is_kept_in_place(
     names the partitions that a write keeps.
 
     ``parent_parameters`` are the parent's parameters without its results, which is all of
-    the parent this reads: a parent whose components were cleaned too would cost a walk of
-    every one of them for an answer that never looks at a component.
+    the parent this reads.
     """
     held = _list_parquet_series_of(parent_parameters)
     if any(source in held for source in list_renamed_series(change).values()):

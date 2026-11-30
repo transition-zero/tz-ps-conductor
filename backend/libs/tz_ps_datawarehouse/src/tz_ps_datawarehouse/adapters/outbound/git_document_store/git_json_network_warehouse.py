@@ -1681,9 +1681,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
         """The commit's stored network document, with no partition extracted.
 
-        A copy of its top level, because the parse is shared: every caller that changes a
-        document replaces one of its keys, and that copy costs nothing beside the parse of
-        a network of tens of thousands of components.
+        A copy of its top level, because the parse is shared and a caller that changes a
+        document replaces one of its keys. What is under that top level refuses a change.
         """
         try:
             held = self._reads.read_document_at_path(commit_sha, f"{name_segment}.json")

@@ -16,7 +16,11 @@ error and HTTP resource rules other packages, or the contract, can break.
   check a network, or decide how much of one to read: a component write names
   `ComponentEdit`s and calls `Project.update_components_from_edits`. What stays here is the
   transport's own policy: the `If-Match` ordering, which refusal answers 412 against 422,
-  the problem pointers into the request, and the headers.
+  the problem pointers into the request, and the headers. **Two writes take the pair
+  `build_components_change_from_edits` and `update_components` instead**, because each names
+  its version from what the edits did: the multipart form writes series in the same version,
+  and a cascade delete titles the version with the count of dependents the change removed.
+  Neither applies an edit of its own.
 - **An edit route that still reads a network reads it with
   `Project.get_network_without_series_values`, never `get_network`,** so it loads no series
   value and its save writes only what it changed. Each series there is a stand-in of its

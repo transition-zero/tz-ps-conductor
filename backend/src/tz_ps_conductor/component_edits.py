@@ -157,7 +157,9 @@ def run_component_edits(
         components=tuple(run.components),
         removed=tuple(run.removed),
         written_by=dict(run.written_by),
-        warnings=list_edit_warnings(network, run.list_written_components(), run.list_removed()),
+        warnings=tuple(
+            list_edit_warnings(network, run.list_written_components(), run.list_removed())
+        ),
         run=run,
     )
 
@@ -393,7 +395,7 @@ class _ComponentEditRun:
                 )
 
     def _create(self, index: int, edit: ComponentEdit) -> ComponentModel:
-        if edit.new_name is not None and edit.new_name != edit.name:
+        if _has_another_name(edit):
             failure = AttributeFailure("name", "a create takes its name from the edit")
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {edit.component_type} {edit.name!r}: name", (failure,)
@@ -539,14 +541,14 @@ def locate_the_edits(
 
 def list_edit_warnings(
     network: Network, written: Sequence[ComponentModel], removed: Sequence[ComponentModel]
-) -> tuple[ComponentEditWarning, ...]:
-    return (
-        *_list_reference_warnings(network, written, removed),
-        *_list_capacity_warnings(written),
-    )
+) -> list[ComponentEditWarning]:
+    return [
+        *_iterate_reference_warnings(network, written, removed),
+        *_iterate_capacity_warnings(written),
+    ]
 
 
-def _list_reference_warnings(
+def _iterate_reference_warnings(
     network: Network, written: Sequence[ComponentModel], removed: Sequence[ComponentModel]
 ) -> Iterator[ComponentEditWarning]:
     """Only the advisory references of the components the write touched, and those that name
@@ -577,7 +579,7 @@ def _has_a_removed_target(
     )
 
 
-def _list_capacity_warnings(
+def _iterate_capacity_warnings(
     components: Sequence[ComponentModel],
 ) -> Iterator[ComponentEditWarning]:
     return (
@@ -598,6 +600,14 @@ def get_component(network: Network, component_type: str, component_name: str) ->
     raise ComponentNotFoundError(
         f"network {network.name!r} holds no {component_type} {component_name!r}"
     )
+
+
+def _has_another_name(edit: ComponentEdit) -> bool:
+    """A create whose name does not come from the edit alone. ``attributes`` carries a name a
+    caller sent to clear, which ``Network.add_component`` refuses with a bare ``TypeError``."""
+    if "name" in edit.attributes:
+        return True
+    return edit.new_name is not None and edit.new_name != edit.name
 
 
 def _build_patch(edit: ComponentEdit, held: ComponentModel) -> tuple[dict[str, Any], list[str]]:

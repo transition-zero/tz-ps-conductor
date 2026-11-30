@@ -2124,7 +2124,7 @@ def delete_component(
 ) -> schemas.ComponentWrite:
     holder = projects.get(project)
     read = _get_batch_read(holder, name)
-    _get_path_component_type(read.spellings, component_type)
+    declared = _get_path_component_type(read.spellings, component_type)
     # Before any refusal that depends on the network's content: a client that read an older
     # version may no longer see that refusal after re-reading.
     _validate_the_if_match_is_current(read.version_id, if_match)
@@ -2134,7 +2134,7 @@ def delete_component(
             [
                 ComponentEdit(
                     kind=ComponentEditKind.DELETE,
-                    component_type=component_type,
+                    component_type=declared.name,
                     name=component_name,
                     removes_dependents=cascade,
                 )
@@ -2568,10 +2568,19 @@ def _build_component_edit(
         kind=_EDIT_KIND_BY_OPERATION[operation.op],
         component_type=declared.name,
         name=operation.name,
-        attributes=dict(body.attributes),
+        attributes=_build_edit_attributes(body),
         new_name=body.name if "name" in body.model_fields_set else None,
         removes_dependents=operation.cascade,
     )
+
+
+def _build_edit_attributes(body: schemas.ComponentUpdate) -> dict[str, Any]:
+    """A ``name`` sent as ``null`` stays in the attributes, so the write refuses it as it
+    refuses any cleared name. ``new_name`` carries a rename and cannot carry that."""
+    attributes = dict(body.attributes)
+    if "name" in body.model_fields_set and body.name is None:
+        attributes["name"] = None
+    return attributes
 
 
 def _build_sent_constraints(batch: schemas.ComponentBatch) -> list[CustomConstraint] | None:

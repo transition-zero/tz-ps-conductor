@@ -139,6 +139,12 @@ class NetworkWithoutSeriesValues(Network):
     """Whether the version holds each component a reference of this network names, asked of
     storage once for each."""
 
+    @property
+    def holds_rules_over_every_component(self) -> bool:
+        """Whether this network's own checks read components a selection does not hold: a
+        constraint or a derived value steps to whatever components its expression names."""
+        return bool(self.constraints or self._model.derived_values)
+
     @classmethod
     def build_from_document(cls, stored: NetworkDocument) -> NetworkWithoutSeriesValues:
         """The record's key wins over the names the document holds, as a full load's
@@ -202,7 +208,7 @@ class NetworkWithoutSeriesValues(Network):
             *self._list_unresolved_references_held(),
         ]
 
-    def _list_held_targets(self, named: set[ComponentKey]) -> set[tuple[str, str]]:
+    def _build_held_targets(self, named: set[ComponentKey]) -> set[tuple[str, str]]:
         """Which of ``named`` the version holds, asked of storage once for each key.
 
         The answers are kept, so a warning read after a save asks storage nothing: it would
@@ -257,7 +263,7 @@ class NetworkWithoutSeriesValues(Network):
             for target in unresolved.target_types
             if target.strip()
         }
-        resolved = self._list_held_targets(named)
+        resolved = self._build_held_targets(named)
         return [
             unresolved
             for unresolved in walked

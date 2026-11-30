@@ -31,11 +31,12 @@ import tempfile
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, NoReturn
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -1135,9 +1136,7 @@ _LARGEST_CACHED_DOCUMENT = 4 * 1024 * 1024
 every smaller one out. At least eight documents of this size fit the budget."""
 
 PARSED_DOCUMENT_CACHE_BYTES = 32 * 1024 * 1024
-"""Per warehouse, counted in the JSON each held document was parsed from. One save reads
-the version it writes onto six times, and a network of 43,788 components parses in 0.083s,
-so the parse is most of what a save of one component costs without this."""
+"""Per warehouse, counted in the JSON each held document was parsed from."""
 
 
 class _ReadCache[Held]:
@@ -1267,9 +1266,38 @@ class CachedReads:
         return self._identity()
 
 
+def _raise_a_change_to_a_shared_document(*arguments: object, **named: object) -> NoReturn:
+    raise TypeError("a stored document is shared by every reader of its commit")
+
+
+class _SharedMapping(dict[str, Any]):
+    """A dict that refuses every change, so a reader cannot change what the next reader
+    gets. A ``dict`` subclass rather than a ``MappingProxyType``, because a write
+    serialises parts of a document it read and ``json.dumps`` takes a dict alone. A copy of
+    one is a plain dict, which a write that cuts or rebuilds a document then changes."""
+
+    __slots__ = ()
+
+    __setitem__ = _raise_a_change_to_a_shared_document
+    __delitem__ = _raise_a_change_to_a_shared_document
+    setdefault = _raise_a_change_to_a_shared_document
+    update = _raise_a_change_to_a_shared_document
+    pop = _raise_a_change_to_a_shared_document
+    popitem = _raise_a_change_to_a_shared_document
+    clear = _raise_a_change_to_a_shared_document
+
+    def __copy__(self) -> dict[str, Any]:
+        return dict(self)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> dict[str, Any]:
+        return {name: deepcopy(value, memo) for name, value in self.items()}
+
+
 def _parse_document_blob(root: Path, commit_sha: str, entry_name: str) -> ParsedDocument:
     content = _read_document_blob(root, commit_sha, entry_name)
-    parsed: Mapping[str, Any] = json.loads(content)
+    # Every object refuses a change, because readers share this parse: a component body a
+    # caller changed in place would reach every later reader of the same commit.
+    parsed: Mapping[str, Any] = json.loads(content, object_hook=_SharedMapping)
     return ParsedDocument(parsed, len(content))
 
 

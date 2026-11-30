@@ -181,9 +181,8 @@ class StoredNetwork:
 
     @classmethod
     def parse_created_at(cls, payload: Mapping[str, Any], path: Path) -> datetime:
-        """When the record was first written, from a payload a caller already read: the
-        document of a large network costs a parse of all of it, and a write that holds one
-        must not pay for a second."""
+        """When the record was first written, from a payload a caller already read, so a
+        write that holds one parses the record once."""
         try:
             return datetime.fromisoformat(payload["created_at"])
         except (KeyError, TypeError, ValueError) as unreadable:

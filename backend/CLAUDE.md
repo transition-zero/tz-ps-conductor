@@ -468,9 +468,7 @@ section keeps only what none of them states.
   write is replacing, so reading it would refuse a write for the state it is fixing. Do not
   check such a network with the model layer's walk alone.
 - **A caller that must know which components a stored version holds asks the warehouse**
-  (`NetworkWarehouse.list_held_component_keys`), which answers without building a component
-  or a document. A caller resolving the references of a component it is about to write asks
-  this about the components those references name.
+  (`NetworkWarehouse.list_held_component_keys`), never a read of the components themselves.
 - **A script or a notebook that changes components calls
   `Project.update_components_from_edits`, not `get_network` and `save`.** The command reads
   only the components its checks need, where a whole read parses every one of them twice,
@@ -481,16 +479,12 @@ section keeps only what none of them states.
   (`Project.update_components_from_edits`, and `build_components_change_from_edits` for a
   caller writing series in the same version). A transport builds a `ComponentEdit` for each
   change and reads the outcome; it does not read a network, apply an edit, or decide which
-  components the check needs. `ComponentEditRefusedError` carries the refusal and the edit
-  it belongs to, so a transport can report it against what its caller sent.
+  components the check needs.
 - **A batch of updates to one component type reads only the components it names; every
   other batch reads the whole network.** `Project` decides this, not its caller
-  (`find_components_to_edit`). A create is refused against every component's values, a
-  delete reads what required the component, and a rename moves every reference to it. So
-  does a batch that replaces the constraints, a framework whose own rules read the whole
-  model (`Framework.has_whole_network_rules`, answered by whether it overrides
-  `list_network_problems`), and a version that holds a constraint or a derived value, whose
-  expression reads whatever components it steps to.
+  (`Project._get_network_to_edit`, whose docstring lists each reason to read the whole
+  network). **A reason a version carries, rather than the edits, is confirmed against the
+  version the read answered,** because another write lands between the two reads.
 - **That short path narrows the rule above, and the owner has not ruled on the narrowing**
   (Claude, 2026-11-26). A batch of updates does not re-check the stored values of the
   components it does not write. The reference refusal is unchanged, and the scenario that

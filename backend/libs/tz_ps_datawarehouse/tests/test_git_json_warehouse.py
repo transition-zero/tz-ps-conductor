@@ -741,6 +741,23 @@ class TestRecords:
         # Assert
         assert warehouse.get_document(KEY).document["status"] != "a caller wrote this"
 
+    def test_a_caller_cannot_change_a_component_of_a_document_it_read(
+        self, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        """A top level of its own is not enough: the bodies under it are the shared parse."""
+        # Arrange
+        network = _network()
+        network.add_or_replace(_component("north"))
+        warehouse._create_the_first_version(network, title="v1")
+        held = warehouse.get_document(KEY).document["components"][0]
+
+        # Act
+        with pytest.raises(TypeError):
+            cast(dict[str, Any], held)["p_nom"] = 4321.0
+
+        # Assert
+        assert warehouse.get_document(KEY).document["components"][0] == held
+
     def test_list_summaries_covers_the_same_networks_as_list(
         self, warehouse: GitJsonNetworkWarehouse
     ) -> None:

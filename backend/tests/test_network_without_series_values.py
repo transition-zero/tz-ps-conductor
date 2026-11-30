@@ -41,10 +41,16 @@ from tz_ps_models import (
     VersionInfo,
 )
 from tz_ps_models.errors import InvalidNetworkValuesError
+from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
-from tz_ps_conductor.errors import ComponentsNotReadError, SeriesValuesNotReadError
+from tz_ps_conductor.errors import (
+    ComponentEditRefusedError,
+    ComponentsNotReadError,
+    SeriesValuesNotReadError,
+)
 
 _COUNT = 600
 
@@ -728,3 +734,107 @@ def test_a_target_type_of_only_spaces_is_unresolved_and_asks_storage_nothing(
 
     # Assert
     assert [each.location for each in unresolved] == ["Shape.blank_shape.idx"]
+
+
+def _count_the_reads(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    """How many reads of each kind a command made: the components it names, or every one."""
+    counts = {"selected": 0, "whole": 0}
+    selected = Project.get_components_to_edit
+    whole = Project.get_network_without_series_values
+
+    def count_the_selected_read(self: Project, *arguments: Any, **named: Any) -> Any:
+        counts["selected"] += 1
+        return selected(self, *arguments, **named)
+
+    def count_the_whole_read(self: Project, *arguments: Any, **named: Any) -> Any:
+        counts["whole"] += 1
+        return whole(self, *arguments, **named)
+
+    monkeypatch.setattr(Project, "get_components_to_edit", count_the_selected_read)
+    monkeypatch.setattr(Project, "get_network_without_series_values", count_the_whole_read)
+    return counts
+
+
+def _update_the_gas_generator() -> list[ComponentEdit]:
+    return [
+        ComponentEdit(
+            kind=ComponentEditKind.UPDATE,
+            component_type="Generator",
+            name="gas",
+            attributes={"p_nom": 120.0},
+        )
+    ]
+
+
+def test_a_batch_of_updates_reads_the_components_it_names(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    counts = _count_the_reads(monkeypatch)
+
+    # Act
+    project.update_components_from_edits("baseline", _update_the_gas_generator())
+
+    # Assert
+    assert counts == {"selected": 1, "whole": 0}
+
+
+def test_a_version_holding_a_derived_value_is_read_whole(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A derived value's expression steps to whatever components it names, as a constraint's
+    does."""
+    # Arrange
+    stored = _build_network()
+    stored.derived_values = (DerivedValue(name="fleet", expression="sum(Generator.p_nom)"),)
+    get_warehouse().networks.update(
+        NetworkKey(project="acme", name="baseline"), stored, "add a derived value"
+    )
+    counts = _count_the_reads(monkeypatch)
+
+    # Act
+    project.update_components_from_edits("baseline", _update_the_gas_generator())
+
+    # Assert
+    assert counts == {"selected": 0, "whole": 1}
+
+
+def test_a_framework_whose_own_rules_read_every_component_is_read_whole(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Calliope's rules read the whole model, so a caller holding part of one cannot answer
+    them."""
+    # Arrange
+    framework = get_framework_or_fallback(tz_ps_pypsa.FRAMEWORK_NAME)
+    monkeypatch.setattr(
+        type(framework), "has_whole_network_rules", property(lambda self: True), raising=True
+    )
+    counts = _count_the_reads(monkeypatch)
+
+    # Act
+    project.update_components_from_edits("baseline", _update_the_gas_generator())
+
+    # Assert
+    assert counts == {"selected": 0, "whole": 1}
+
+
+def test_an_edit_naming_a_type_no_framework_declares_is_read_whole(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole-network path refuses the edit, rather than a read of the named components
+    answering a refusal of its own."""
+    # Arrange
+    counts = _count_the_reads(monkeypatch)
+    edits = [
+        ComponentEdit(
+            kind=ComponentEditKind.UPDATE,
+            component_type="widgets",
+            name="gas",
+            attributes={"p_nom": 120.0},
+        )
+    ]
+
+    # Act / Assert
+    with pytest.raises(ComponentEditRefusedError, match="no component type 'widgets'"):
+        project.update_components_from_edits("baseline", edits)
+    assert counts == {"selected": 0, "whole": 1}

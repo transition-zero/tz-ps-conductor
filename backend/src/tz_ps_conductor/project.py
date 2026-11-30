@@ -599,7 +599,12 @@ class Project:
         if found is None:
             # The whole-network path refuses the edit that named a type no framework declares.
             return self.get_network_without_series_values(name)
-        return self.get_components_to_edit(name, found.name, wanted.names)
+        network = self.get_components_to_edit(name, found.name, wanted.names)
+        if network.holds_rules_over_every_component:
+            # A version written between the record read and this one. The record check above
+            # saves this read for a version that already held such a rule.
+            return self.get_network_without_series_values(name)
+        return network
 
     def get_components_to_edit(
         self,

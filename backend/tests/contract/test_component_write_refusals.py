@@ -1,0 +1,92 @@
+"""Which refusal a component write answers when two could apply.
+
+A batch names every operation's type before it applies any edit, and an item write compares
+``If-Match`` before any refusal that depends on the network's content. Both orders changed
+with the move of the write's work out of the routes, and each is pinned here.
+"""
+
+from __future__ import annotations
+
+from contextlib import ExitStack
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.steps.api_client import (
+    build_client_on,
+    components_url,
+    create_network,
+    create_project,
+    network_url,
+    post,
+)
+
+_BATCH = f"{network_url()}/components:batch"
+
+
+def _seed_a_generator_on_a_bus(client: TestClient) -> str:
+    create_project(client)
+    create_network(client)
+    post(client, components_url("carriers"), {"component_type": "Carrier", "name": "AC"})
+    post(
+        client,
+        components_url("buses"),
+        {"component_type": "Bus", "name": "zone_1", "carrier": "AC"},
+    )
+    written = post(
+        client,
+        components_url("generators"),
+        {"component_type": "Generator", "name": "gas", "bus": "zone_1", "p_nom": 100.0},
+    )
+    return str(written.headers["etag"])
+
+
+def test_a_batch_names_an_unknown_type_before_it_misses_a_component(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """The first operation names a component the network does not hold, and the second a type
+    no framework declares. The batch answers the type, because it names every operation's
+    type before it applies any edit."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        _seed_a_generator_on_a_bus(client)
+
+        # Act
+        answer = post(
+            client,
+            _BATCH,
+            {
+                "operations": [
+                    {"op": "update", "type": "buses", "name": "nowhere", "body": {"v_nom": 1.0}},
+                    {"op": "update", "type": "widgets", "name": "gas", "body": {}},
+                ]
+            },
+        )
+
+        # Assert
+        assert answer.status_code == 422, answer.text
+        assert answer.json()["errors"][0]["location"] == "operations[1].type"
+
+
+def test_a_delete_answers_a_stale_if_match_before_a_component_it_cannot_find(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """A client that read an older version may no longer see the component it asks to delete,
+    so the version it expects is answered first."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        stale = _seed_a_generator_on_a_bus(client)
+        moved = post(
+            client,
+            components_url("generators"),
+            {"component_type": "Generator", "name": "wind", "bus": "zone_1", "p_nom": 50.0},
+        )
+        assert moved.status_code == 201, moved.text
+
+        # Act
+        answer = client.delete(f"{components_url('buses')}/nowhere", headers={"If-Match": stale})
+
+        # Assert
+        assert answer.status_code == 412, answer.text
