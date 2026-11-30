@@ -39,7 +39,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -484,8 +484,28 @@ test("a cancel being sent cannot be confirmed again, and its dialog stays open u
 	expect(cancelled).toEqual(["r1"]);
 });
 
-test("the ⋯ menu lists the network's actions, with Move to project… and Export netCDF disabled", async () => {
+test("the ⋯ menu lists the network's actions, with Move to project… disabled", async () => {
 	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler({
+			...capabilities(),
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [
+					{
+						format: "pypsa-netcdf",
+						framework: "PyPSA",
+						title: "PyPSA NetCDF",
+						file_extension: ".nc",
+						can_import: true,
+						can_export: true,
+					},
+				],
+			},
+		}),
+	);
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Act
@@ -493,6 +513,7 @@ test("the ⋯ menu lists the network's actions, with Move to project… and Expo
 		await screen.findByRole("button", { name: "Network menu" }),
 	);
 	const menu = within(await screen.findByRole("menu"));
+	await menu.findByRole("menuitem", { name: /^Export as/ });
 	const items = menu.getAllByRole("menuitem");
 
 	// Assert
@@ -500,14 +521,14 @@ test("the ⋯ menu lists the network's actions, with Move to project… and Expo
 		"Rename…",
 		"Make a copy…",
 		"Move to project…Coming soon",
-		"Export netCDF",
+		"Export as PyPSA NetCDF.nc",
 		"Delete…",
 	]);
 	expect(items.map((item) => item.getAttribute("aria-disabled"))).toEqual([
 		null,
 		null,
 		"true",
-		"true",
+		null,
 		null,
 	]);
 });

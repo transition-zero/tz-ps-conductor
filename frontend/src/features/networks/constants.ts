@@ -92,5 +92,11 @@ export const NETWORKS_PAGE_SIZE = 50;
 // Failed reads in a row before the activity tray says it cannot check.
 export const CANT_CHECK_AFTER = 3;
 
+// How often a tray row that cannot be checked is polled again.
+export const LOST_POLL_MS = 30_000;
+
 // How long a finished import or solve stays in the activity tray.
 export const KEEP_FINISHED_MS = 24 * 60 * 60 * 1000;
+
+// An export is short and its tab waits to save the file, so it is polled more often than a solve.
+export const EXPORT_POLL_MS = 1_000;
