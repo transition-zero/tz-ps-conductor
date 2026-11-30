@@ -108,6 +108,7 @@ from tz_ps_models import (
     ValueShapeError,
     VersionId,
     VersionInfo,
+    WorkflowRecord,
     WorkflowRunRecord,
     list_incoming_references,
     list_negative_capacities,
@@ -127,6 +128,7 @@ from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
     NotGeneratedCodeError,
+    ProjectWorkflows,
     StepPackageBrokenError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
@@ -4521,13 +4523,18 @@ def list_workflow_runs(
     response_model=schemas.WorkflowPage,
     tags=["workflow-runs"],
     description=(
-        "Each workflow that a run of the project names, with its newest run, newest first. "
-        "The server stores no workflow, so a workflow is the name that its runs give it."
+        "Each workflow of the project: the ones the server stores and the ones a run names. "
+        "A workflow that a run names comes first, newest run first, and the stored "
+        "workflows that no run names follow by name. `version` is the current stored "
+        "version and is null for a workflow the server stores nothing of; `latest_run` is "
+        "null for a stored workflow that no run has started."
     ),
 )
 def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schemas.WorkflowPage:
     latest_runs = store.list(WorkflowRunFilter(project=project, is_latest_of_each_workflow=True))
-    return schemas.WorkflowPage(items=[_build_workflow(record) for record in latest_runs])
+    return schemas.WorkflowPage(
+        items=_build_workflow_list(_read_stored_workflows(project), latest_runs)
+    )
 
 
 @router.get(
@@ -4856,10 +4863,44 @@ def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowR
     )
 
 
-def _build_workflow(latest_run: WorkflowRunRecord) -> schemas.Workflow:
+def _read_stored_workflows(project: str) -> dict[str, WorkflowRecord]:
+    """The stored workflows by name, or none at all for a project the warehouse does not
+    hold: a run keeps the project name it started with, so this listing answers the runs of
+    a project that is gone."""
+    try:
+        return {record.key.name: record for record in ProjectWorkflows.get(project).list()}
+    except ProjectNotFoundError:
+        return {}
+
+
+def _build_workflow_list(
+    stored: dict[str, WorkflowRecord], latest_runs: Sequence[WorkflowRunRecord]
+) -> list[schemas.Workflow]:
+    """The run order first, so a client reading this listing before the server stored any
+    workflow still sees its items where they were."""
+    run_by_name = {_read_run_workflow_name(run): run for run in latest_runs}
+    listed = [_build_workflow(name, stored.get(name), run) for name, run in run_by_name.items()]
+    return listed + [
+        _build_workflow(name, stored[name], None)
+        for name in sorted(stored)
+        if name not in run_by_name
+    ]
+
+
+def _read_run_workflow_name(latest_run: WorkflowRunRecord) -> str:
     name = latest_run.request.workflow_name
     assert name is not None  # the filter keeps no run that names no workflow
-    return schemas.Workflow(name=name, latest_run=_build_workflow_run_resource(latest_run))
+    return name
+
+
+def _build_workflow(
+    name: str, stored: WorkflowRecord | None, latest_run: WorkflowRunRecord | None
+) -> schemas.Workflow:
+    return schemas.Workflow(
+        name=name,
+        version=None if stored is None else schemas.build_stored_workflow_version(stored.version),
+        latest_run=None if latest_run is None else _build_workflow_run_resource(latest_run),
+    )
 
 
 def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:

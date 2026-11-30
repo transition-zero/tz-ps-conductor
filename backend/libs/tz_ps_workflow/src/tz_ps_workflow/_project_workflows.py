@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from tz_ps_datawarehouse import WorkflowWarehouse
+from tz_ps_datawarehouse import WorkflowChangedError, WorkflowWarehouse
 from tz_ps_models import (
     VersionId,
     WorkflowCopiedFrom,
@@ -64,6 +64,7 @@ class ProjectWorkflows:
         title: str,
         expected_version_id: VersionId,
         description: str = "",
+        moved_from: str | None = None,
     ) -> StoredWorkflow:
         """Store a new version on top of ``expected_version_id``.
 
@@ -71,13 +72,23 @@ class ProjectWorkflows:
         (#1438, decision 8), so a builder renamed since it was opened names a workflow
         that does not exist, and this raises WorkflowNotFoundError.
 
+        ``moved_from`` is the name the workflow is stored under, where this save also moves
+        it there and then: the move and the version are one write, so a refused save leaves
+        the workflow under ``moved_from`` at the version the caller read. It raises
+        WorkflowAlreadyExistsError when the project holds the builder's name.
+
         Raises WorkflowChangedError when the workflow moved on, whose message tells the
         modeller to reload.
         """
         graph = workflow._graph
+        if moved_from is not None:
+            # The builder's name is the destination of the move, so it is a name a stored
+            # workflow is taking for the first time.
+            validate_stored_workflow_name(graph.name)
         record = self.warehouse.save(
             self._build_save(graph, title, description),
             expected_version_id=expected_version_id,
+            moved_from=moved_from,
         )
         return _build_stored(record, workflow.copy())
 
@@ -159,15 +170,22 @@ class ProjectWorkflows:
         to_name: str,
         version_id: VersionId = VersionId.LATEST,
         title: str | None = None,
+        expected_version_id: VersionId | None = None,
     ) -> StoredWorkflow:
         """Store ``version_id`` of ``name`` as the first version of ``to_name``.
 
         The copy's code holds its own name, so its hash differs from the source's
         (#1438, decision 8). Its first version records ``copied_from``, and takes the
         source version's title and description where the caller gives none.
+
+        ``expected_version_id`` is the version the caller read, and must be the version the
+        copy takes. A copy of the current version then takes the one the caller saw, rather
+        than one another writer saved since, and raises WorkflowChangedError when they
+        differ (#1438, decision 5).
         """
         key = self._build_key(name)
         source = self.warehouse.get(key, version_id=version_id)
+        _validate_the_source_version(key, source, expected_version_id)
         graph = replace(
             parse_generated_text(
                 self.warehouse.read_code(key, version_id=source.version.version_id)
@@ -198,6 +216,13 @@ class ProjectWorkflows:
 
     def _build_key(self, name: str) -> WorkflowKey:
         return WorkflowKey(self.project, name)
+
+
+def _validate_the_source_version(
+    key: WorkflowKey, source: WorkflowRecord, expected: VersionId | None
+) -> None:
+    if expected is not None and source.version.version_id != expected:
+        raise WorkflowChangedError(key, expected, source.version.version_id)
 
 
 def _validate_every_step_is_installed(graph: WorkflowGraph) -> None:

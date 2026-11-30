@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, cast, override
+from typing import Any, Final, Protocol, cast, override
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -131,6 +131,7 @@ from tz_ps_http.errors import (
     InvalidWorkflowError,
     PreconditionFailedError,
     PreconditionRequiredError,
+    UnreadableWorkflowError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
@@ -732,6 +733,9 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     PreconditionRequiredError: Problem(428, "precondition-required", "If-Match is required"),
     WorkflowNotFoundError: Problem(404, "workflow-not-found", "Workflow not found"),
     WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
+    UnreadableWorkflowError: Problem(
+        409, "workflow-unreadable", "The server cannot read the stored code of this workflow"
+    ),
     ProjectHasWorkflowsError: Problem(409, "project-has-workflows", "Project still has workflows"),
     InvalidWorkflowError: Problem(
         422,
@@ -1024,9 +1028,39 @@ def _set_openapi_description(app: FastAPI) -> None:
         # A route reading its body as it streams names its schema by hand, so none files it.
         schemas.update(build_streamed_body_schemas())
         _remove_validation_responses(document, silent_about_validation)
+        _require_the_if_match(document)
         return document
 
     app.openapi = openapi  # type: ignore[method-assign]
+
+
+_IF_MATCH_IS_REQUIRED: Final = frozenset({"save_workflow", "restore_workflow_version"})
+"""Each operation that answers 428 for a write with no ``If-Match``.
+
+FastAPI reads a parameter's ``required`` from its default, and a required header makes a
+request without it answer the framework's own 422. Decision 5 of #1438 asks for 428 with
+the remedy in it, so the route takes the header as optional and the document says what the
+route enforces.
+"""
+
+
+def _require_the_if_match(document: dict[str, Any]) -> None:
+    for operation in _list_every_operation(document):
+        if operation.get("operationId") not in _IF_MATCH_IS_REQUIRED:
+            continue
+        for parameter in operation.get("parameters", []):
+            if parameter.get("in") == "header" and parameter.get("name", "").lower() == "if-match":
+                parameter["required"] = True
+
+
+def _list_every_operation(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    for methods in document.get("paths", {}).values():
+        for method, operation in methods.items():
+            if method in _METHODS:
+                yield operation
+
+
+_METHODS: Final = frozenset({"get", "put", "post", "patch", "delete", "head", "options"})
 
 
 _ROUTERS = (router, workflow_router)

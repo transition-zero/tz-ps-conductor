@@ -52,7 +52,8 @@ storage rules other packages can break.
   takes both project locks sorted by path, then the old project's network locks sorted by
   path, then the alias lock, then one workflow record lock at a time. A workflow write
   takes the project lock and then its own record lock. Where two workflow record locks are
-  held, a rename of one workflow to another name, they go sorted by path. Anything that
+  held, a rename of one workflow to another name or a save that moves one there, they go
+  sorted by path. Anything that
   nests locks takes them in this order, the PostgreSQL row locks included.
 
 ## The git adapter

@@ -348,6 +348,37 @@ def _(conformance_context: ConformanceContext) -> None:
     assert not differing, f"contract and app describe query parameters differently: {differing}"
 
 
+@then("each header parameter both documents name is required by both or by neither")
+def _(conformance_context: ConformanceContext) -> None:
+    """A header the contract marks required and the app serves as optional lets a client
+    that was generated from the contract omit it and meet a refusal every time."""
+    contract, served = conformance_context.contract, conformance_context.served
+    differing = {
+        (contract["paths"][path][method]["operationId"], name): (documented[name], serving[name])
+        for path, method in _operations(contract).keys() & _operations(served).keys()
+        for documented, serving in [
+            (
+                _header_parameters(contract, path, method),
+                _header_parameters(served, path, method),
+            )
+        ]
+        for name in documented.keys() & serving.keys()
+        if documented[name] != serving[name]
+    }
+    assert not differing, f"contract and app require header parameters differently: {differing}"
+
+
+def _header_parameters(spec: dict[str, Any], path: str, method: str) -> dict[str, bool]:
+    operation = spec["paths"][path][method]
+    parameters = [*spec["paths"][path].get("parameters", []), *operation.get("parameters", [])]
+    resolved = [_resolve(spec, parameter) or {} for parameter in parameters]
+    return {
+        parameter["name"].lower(): bool(parameter.get("required"))
+        for parameter in resolved
+        if parameter.get("in") == "header"
+    }
+
+
 _FIELD_LIMITS = ("pattern", "minLength", "maxLength", "format", "enum")
 
 

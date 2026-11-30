@@ -54,6 +54,11 @@ def _create(client: TestClient, title: str = "First") -> Any:
     return answered
 
 
+def _copy(client: TestClient, body: dict[str, Any], *, if_match: str | None = None) -> Any:
+    headers = {} if if_match is None else {"If-Match": f'"{if_match}"'}
+    return client.post(f"{_WORKFLOW}:copy", json=body, headers=headers)
+
+
 def test_a_create_answers_201_with_the_version_and_an_etag(client: TestClient) -> None:
     answered = _create(client)
 
@@ -237,9 +242,9 @@ def test_a_restore_answers_a_new_version_holding_the_restored_code(
 def test_a_copy_answers_201_and_records_what_it_was_copied_from(client: TestClient) -> None:
     first = _create(client).json()["version"]["version_id"]
 
-    answered = post(client, f"{_WORKFLOW}:copy", {"name": "raise-gas-fast"})
+    answered = _copy(client, {"name": "raise-gas-fast"}, if_match=first)
 
-    assert answered.status_code == 201
+    assert answered.status_code == 201, answered.text
     body = answered.json()
     assert body["name"] == "raise-gas-fast"
     assert body["version"]["copied_from"] == {
@@ -256,9 +261,9 @@ def test_a_copy_onto_a_name_the_fluent_api_refuses_answers_422_at_the_name(
     """`ProjectWorkflows.copy` refuses the name with the workflow package's own error, and
     the problem mapping holds no entry for it, so the request answered 500 for a name the
     client sent."""
-    _create(client)
+    first = _create(client).json()["version"]["version_id"]
 
-    answered = post(client, f"{_WORKFLOW}:copy", {"name": "class"})
+    answered = _copy(client, {"name": "class"}, if_match=first)
 
     assert answered.status_code == 422, answered.text
     body = answered.json()
@@ -269,13 +274,93 @@ def test_a_copy_onto_a_name_the_fluent_api_refuses_answers_422_at_the_name(
 def test_a_copy_named_for_the_editors_own_route_answers_422_and_writes_nothing(
     client: TestClient,
 ) -> None:
-    _create(client)
+    first = _create(client).json()["version"]["version_id"]
 
-    answered = post(client, f"{_WORKFLOW}:copy", {"name": "new"})
+    answered = _copy(client, {"name": "new"}, if_match=first)
 
     assert answered.status_code == 422, answered.text
     assert answered.json()["detail"].endswith("choose another name")
     assert get(client, f"{_WORKFLOWS}/new").status_code == 404
+
+
+def test_a_copy_of_the_current_version_with_no_if_match_answers_428(client: TestClient) -> None:
+    """A copy that names no version takes the current one, so it carries the header: without
+    it the copy could take a version another person saved after the editor read the
+    workflow."""
+    _create(client)
+
+    answered = _copy(client, {"name": _MOVED_NAME})
+
+    assert answered.status_code == 428, answered.text
+    assert answered.json()["type"].endswith("/precondition-required")
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_copy_with_a_stale_if_match_answers_412_and_writes_nothing(
+    client: TestClient,
+) -> None:
+    first = _create(client).json()["version"]["version_id"]
+    put_with = client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": _FORM},
+        headers={"If-Match": f'"{first}"'},
+    )
+    assert put_with.status_code == 200, put_with.text
+
+    answered = _copy(client, {"name": _MOVED_NAME}, if_match=first)
+
+    assert answered.status_code == 412, answered.text
+    assert answered.json()["type"].endswith("/precondition-failed")
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_copy_of_a_named_version_takes_no_if_match(client: TestClient) -> None:
+    """The version to copy is in the body, so there is no current version to lose."""
+    first = _create(client).json()["version"]["version_id"]
+
+    answered = _copy(client, {"name": _MOVED_NAME, "version_id": first})
+
+    assert answered.status_code == 201, answered.text
+    assert answered.json()["version"]["copied_from"]["version_id"] == first
+
+
+def test_a_copy_of_code_that_no_longer_reads_back_answers_409_workflow_unreadable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A copy writes the source's code with its own name in it, so it has to read the code
+    back. A read of the same version answers the code and ``unreadable_reason`` instead
+    (decision 11 of #1438), so the copy cannot answer that way."""
+    # Arrange
+    first = _create(client).json()["version"]["version_id"]
+
+    def _refuse(_text: str) -> object:
+        raise NotGeneratedCodeError(1, 1, "its step package is gone")
+
+    monkeypatch.setattr("tz_ps_workflow._project_workflows.parse_generated_text", _refuse)
+
+    # Act
+    answered = _copy(client, {"name": _MOVED_NAME}, if_match=first)
+
+    # Assert
+    assert answered.status_code == 409, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/workflow-unreadable")
+    assert "step package" in body["detail"]
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_listing_holds_a_stored_workflow_that_no_run_names(client: TestClient) -> None:
+    """A workflow that was created and never run appeared in no listing, so no client could
+    find it over HTTP."""
+    _create(client)
+
+    listed = get(client, _WORKFLOWS)
+
+    assert listed.status_code == 200, listed.text
+    items = listed.json()["items"]
+    assert [item["name"] for item in items] == [_NAME]
+    assert items[0]["latest_run"] is None
+    assert items[0]["version"]["version_number"] == 1
 
 
 def test_a_delete_of_a_project_with_workflows_answers_409_project_has_workflows(

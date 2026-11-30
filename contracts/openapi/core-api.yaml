@@ -140,6 +140,18 @@ components:
         person edits a workflow at a time. A write that omits it answers 428, and one
         that names a version that is no longer current answers 412.
 
+    WorkflowCopyIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      schema: {type: string, pattern: '^"[!#-?A-~][!#-~]*"$'}
+      description: |
+        The workflow's `version_id` as a strong entity-tag, in double quotes, as the
+        `ETag` header and the body's `version.version_id` report it. It must name the
+        version the copy takes. A copy that names no `version_id` takes the current
+        version, so it carries the header and answers 428 without it; a copy that names a
+        `version_id` needs no header. A tag that is not the version the copy takes answers
+        412.
     IfMatch:
       name: If-Match
       in: header
@@ -4121,14 +4133,27 @@ components:
     Workflow:
       type: object
       description: >-
-        A workflow that a run of the project names. The server stores no workflow, so a
-        workflow is the name that its runs give it.
-      required: [name, latest_run]
+        One workflow of the project: one the server stores, one a run names, or both.
+      required: [name, version, latest_run]
       properties:
         name:
           type: string
-          description: The name of the workflow, as the notebook gave it.
-        latest_run: {$ref: '#/components/schemas/WorkflowRun'}
+          description: The name of the workflow.
+        version:
+          oneOf:
+            - $ref: '#/components/schemas/StoredWorkflowVersion'
+            - type: 'null'
+          description: >-
+            The current stored version, and null for a workflow the server stores no
+            version of: a run started from Python names its workflow, and the server
+            stores nothing of it.
+        latest_run:
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowRun'
+            - type: 'null'
+          description: >-
+            The newest run of the workflow, and null for a stored workflow that no run has
+            started.
 
     WorkflowPage:
       type: object
@@ -9244,15 +9269,17 @@ paths:
     get:
       tags: [workflow-runs]
       operationId: list_workflows
-      summary: List the workflows of a project, each with its latest run.
+      summary: List the workflows of a project, stored and run.
       description: |
-        Each workflow that a run of the project names, with its newest run, newest
-        first. A run that names no workflow is in no workflow. As for
-        list_workflow_runs, a name that the server holds no project for lists the
-        workflows of the runs that name it, and is not a 404.
+        Each workflow of the project: the ones the server stores and the ones a run of
+        the project names. A workflow that a run names comes first, newest run first,
+        and the stored workflows that no run names follow by name. A run that names no
+        workflow is in no workflow. As for list_workflow_runs, a name that the server
+        holds no project for lists the workflows of the runs that name it, and is not a
+        404; it stores no workflow, so every item of such a listing has a `latest_run`.
       responses:
         '200':
-          description: The workflows of the project, newest first.
+          description: The workflows of the project.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WorkflowPage'}
@@ -9345,9 +9372,10 @@ paths:
         at a time.
 
         A document that names another workflow renames this one. The move takes the whole
-        version history to the new name and writes no version of its own, the new version
-        sits on top of that history, and the old name then answers 404. `If-Match` still
-        names the version the editor read, under the old name.
+        version history to the new name, the new version sits on top of that history, and
+        the old name then answers 404. `If-Match` still names the version the editor read,
+        under the old name. The move and the new version are one write: a refused save
+        leaves the workflow under its old name at the version you read.
       parameters:
         - $ref: '#/components/parameters/RequiredIfMatch'
       requestBody:
@@ -9489,6 +9517,13 @@ paths:
         Stores a version of the workflow as the first version of a new one. The copy's
         code holds its own name, so its hash differs from the source's, and its first
         version records what it was copied from.
+
+        `If-Match` names the version the editor read, and must be the version the copy
+        takes. A copy that names no `version_id` takes the current version, so it carries
+        the header: without it the copy could take a version another person saved after the
+        editor read the workflow. A copy that names a `version_id` needs no header.
+      parameters:
+        - $ref: '#/components/parameters/WorkflowCopyIfMatch'
       requestBody:
         required: true
         content:
@@ -9510,12 +9545,30 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
-          description: The project already has a workflow of the new name (`workflow-exists`).
+          description: |
+            The project already has a workflow of the new name (`workflow-exists`), or the
+            stored code of the version to copy no longer reads back
+            (`workflow-unreadable`). A copy writes that code with its own name in it, so it
+            has to read it first; a read of the same version still answers the code.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The workflow is not at the version the `If-Match` names
+            (`precondition-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: A malformed body, or a name the grammar refuses.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '428':
+          description: |
+            The copy names no `version_id` and carries no `If-Match`
+            (`precondition-required`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
