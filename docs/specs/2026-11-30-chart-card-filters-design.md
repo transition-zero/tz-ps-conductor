@@ -9,7 +9,8 @@ options, saved with the card, sent with its request, and described in its title.
 - **Customise gets two tabs, Chart and Filters.** Chart holds today's options. Filters
   holds the card's filter rows.
 - **A filter is one row:** an attribute, then "is any of" or "is none of", then values
-  chosen in a searchable checklist. A yes/no attribute takes Yes | No instead.
+  chosen in a searchable checklist. A yes/no attribute takes Yes | No instead. A number
+  attribute takes a comparison ("is greater than", "is at most", …) and one number.
 - **Rows join with one "and" / "or" for the whole card.** Several values in one row
   always mean "any of these".
 - **Filters narrow the query itself,** on the server, so a filtered card reads fewer
@@ -18,8 +19,7 @@ options, saved with the card, sent with its request, and described in its title.
 - **The legend is unchanged.** It lists only what the filtered answer holds, and hiding
   an entry there stays temporary.
 
-Number filters (`p_nom > 100`), the rest of the design's advanced option, and picking
-buses on a map are out of scope.
+The rest of the design's advanced option and picking buses on a map are out of scope.
 
 ### The design
 
@@ -35,9 +35,11 @@ departure is listed under Decisions and this document wins.
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-filters-tab.png?raw=true" alt="Design: the Filters tab with two rows" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-value-picker.png?raw=true" alt="Design: the value picker" width="420"> |
 | The Filters tab: two rows joined by "and", the badge, the match line, and the title. The caption's "of 13" and "526 of 3,698" totals are not built (decision 12). | The value picker: search, Select all, Clear, counts that allow for the other rows, and Done. |
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-attribute-menu.png?raw=true" alt="Design: the attribute menu" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-or-mode.png?raw=true" alt="Design: or mode" width="420"> |
-| The attribute menu, grouped by the type's own fields and then "Through its bus". The "1,024 values" notes are not built (decision 15). | "Or" mode: the pill flipped, and the title in its "where …, or …" form. |
+| The attribute menu, grouped by the type's own fields and then "Through its bus", with number fields marked by their unit. The "1,024 values" notes are not built (decision 15). | "Or" mode: the pill flipped, and the title in its "where …, or …" form. |
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-titles.png?raw=true" alt="Design: title rules" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/app-customise-today.png?raw=true" alt="The app today: Customise over a half-width card" width="420"> |
-| The title rules. Column 1 is the one built. The "Every bus in 2 countries" row (decision 4) and the number rows (out of scope) are not built. | The app today: Customise is an overlay drawer, and it stays one (decision 1). The Filters tab joins its Chart options. |
+| The title rules. Column 1 is the one built. The "Every bus in 2 countries" row is not built (decision 4). | The app today: Customise is an overlay drawer, and it stays one (decision 1). The Filters tab joins its Chart options. |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-number-operators.png?raw=true" alt="Design: the number operator menu" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-number-rows.png?raw=true" alt="Design: number rows" width="420"> |
+| Number filters (decision 19): the operator menu of a number row. | A capacity range from two rows on `p_nom`, and `bus.v_nom` through the bus, each with its unit. |
 
 ## Decisions
 
@@ -99,6 +101,15 @@ Settled with the owner on 30 November 2026.
 17. **Two pull requests:** the backend and contract first, for a backend reviewer, then
     every frontend change in one PR.
 18. **No usage events.** Events for the Visualisation tab are a separate piece of work.
+19. **Number filters are in scope.**
+    - A number field takes "is greater than", "is at least", "is less than", "is at
+      most", "is equal to" or "is not equal to", and one number in the field's unit.
+    - Offered: the type's `int` and `float` input fields that hold one value per
+      component, and those through a reference (`bus.v_nom`).
+    - A number field can be used in several rows, so two rows make a range. Text and
+      yes/no fields stay one row each.
+    - Text fields keep "is any of" / "is none of"; "is equal to" would repeat them.
+    - A number row has no picker and no counts. The match line still counts it.
 
 ## The route
 
@@ -116,7 +127,9 @@ field and one aggregate. Nothing else in the request or the answer changes.
     "conditions": [
       { "key": "carrier", "operator": "in", "values": ["solar", "onwind"] },
       { "key": "bus.country", "operator": "not in", "values": ["DE"] },
-      { "key": "p_nom_extendable", "operator": "in", "values": ["true"] }
+      { "key": "p_nom_extendable", "operator": "in", "values": ["true"] },
+      { "key": "p_nom", "operator": ">", "values": ["100"] },
+      { "key": "bus.v_nom", "operator": "=", "values": ["380"] }
     ]
   }
 }
@@ -127,10 +140,12 @@ field and one aggregate. Nothing else in the request or the answer changes.
   that meets at least one.
 - **`key`** is one of the type's attributes, or one step through a reference
   (`bus.country`).
-- **`operator`** is `in` or `not in`. `not in` keeps a component that holds no value for
-  the key.
+- **`operator`** is `in` or `not in` for a text or yes/no key. `not in` keeps a
+  component that holds no value for the key. A number key takes `>`, `>=`, `<`, `<=`,
+  `=` or `!=`, which keep only components that hold a value.
 - **`values`** are written as the route writes a key's `values` in its answer. A client
-  can send back what a count answered, and a yes/no value needs no other type.
+  can send back what a count answered, and a yes/no value needs no other type. A
+  comparison holds exactly one value, a number written as text (`"100"`).
 - **An empty `conditions` list keeps every component.** That is how the match line
   counts its denominator.
 - **`aggregate: "count"`** answers how many matched components fall in each group, and
@@ -157,6 +172,8 @@ field and one aggregate. Nothing else in the request or the answer changes.
 
 **Errors.** No new problem type. Each of these is a 422 `validation-failed`:
 - a key the type does not hold, or a key with a second step;
+- a comparison on a text or yes/no key, `in` or `not in` on a number key, a comparison
+  without exactly one numeric value, or a key that can vary over time;
 - a `filter.component_type` the formula does not read;
 - `count` with neither an expression nor a filter.
 
@@ -168,6 +185,10 @@ field and one aggregate. Nothing else in the request or the answer changes.
      `bus.country` takes two reads: Generator's `bus`, then Bus's `country`.
    - It keeps the names whose value is in the condition's `values` as a `frozenset`.
      `not in` is every name minus those.
+   - **A comparison** goes through the PyPSA selection code that already compares
+     numbers (`_is_within` in `tz_ps_pypsa/network_lookup.py`): `list_matches` of a
+     one-filter selection gives its names. That code also refuses a key that varies over
+     time and a comparison on text.
    - `all` intersects the sets of the conditions, and `any` unites them.
 2. **A count stops here.** It groups the matched names by the keys and answers.
    - It reads only the key attributes and builds no grid, so it runs **outside
@@ -197,15 +218,21 @@ All of it is in `frontend/src/features/visualisation/`.
 ```ts
 filter: {
   match: "all" | "any";
-  conditions: { id: string; key: string; operator: "in" | "not in"; values: string[] }[];
+  conditions: {
+    id: string;
+    key: string;
+    operator: "in" | "not in" | ">" | ">=" | "<" | "<=" | "=" | "!=";
+    values: string[];
+  }[];
 };
 ```
 
 - The card list store (`use-chart-lists.ts`, key `conductor:chart-lists`) moves from
   version 2 to 3. Its `migrate` gives each saved card
   `{ match: "all", conditions: [] }`.
-- A row with no values is saved but is not **applied**. It is never sent, never counted
-  in the badge and never in the title.
+- A row with no values, or a number row whose box does not hold a number, is saved but
+  is not **applied**. It is never sent, never counted in the badge and never in the
+  title.
 - `valueQuery` sends `filter` only when a condition is applied. `component_type` is
   `settings.componentType`.
 - **What the other actions do to the filter:**
@@ -229,14 +256,20 @@ filter: {
   - "Clear all".
 - **A row has four controls:**
   - An attribute menu, grouped by the type's own fields and then "Through its <field>".
-    An attribute another row uses is disabled and marked "In use". Changing a row's
-    attribute empties its values.
+    A text or yes/no attribute another row uses is disabled and marked "In use"; a
+    number attribute never is. A number attribute is marked by its unit ("number ·
+    MW"). Changing a row's attribute empties its values.
   - An operator menu: "is any of" (Chart only these) or "is none of" (Chart everything
     except these).
   - A values field. It shows up to four chips and "+N more", or "Choose carriers…" in
     the warning tone while the row is empty, along with a note that the row is not
     applied.
   - Remove.
+- **A number row** is the attribute, an operator menu (is greater than >, is at least
+  ≥, is less than <, is at most ≤, is equal to =, is not equal to ≠; "is greater than"
+  first), and a number box with the field's unit after it. The box takes digits, one
+  decimal point and a leading minus; the value is sent as typed, less any commas. An
+  empty box shows "Not applied until you enter a number" in the warning tone.
 - **A yes/no row** is the attribute and a Yes | No toggle (`ui/toggle-group`), stored
   as `in ["true"]` or `in ["false"]`, in the route's own spelling.
 - **The value picker** is a popover anchored to the values field (`ui/popover`,
@@ -283,12 +316,16 @@ title is the base while the card is otherwise uncustomised.
 | Bus | "at …" | at 5 buses (decision 4) |
 | `bus.country` and other country fields | "in …" / "outside …", ISO codes as names through `Intl.DisplayNames` | in Germany and France |
 | Yes/no | "where <field> is yes/no" | where extendable is yes |
+| Number, one row | "with <field> over / at least / under / at most / of / other than <value unit>" | with capacity over 100 MW |
+| Number, a lower and an upper bound in "and" mode | "with <field> between <low> and <high>" | with capacity between 100 MW and 1 GW |
+| Number in MW | 1,000 MW and above in GW, to one decimal | 1 GW |
+| Two number clauses in a row | the second drops "with" and joins with "and" | with bus voltage of 380 kV and capacity over 100 MW |
 | Any other text field | "where <field> is …", joined with "or" | where control is PV or PQ |
 | "Or" mode | "where …, or …" | where carrier is nuclear, or extendable is yes |
 | Too long | truncated, whole on hover (`OverflowTooltip`, as today) | |
 
 - **Clause order:** carrier, then the type's other text fields, then bus, then fields
-  through a reference, then yes/no.
+  through a reference, then number fields, then yes/no.
 - **Joining clauses:** a clause starting "at", "in" or "outside" joins with a space, and
   any other with ", ".
 - **Value names:** a carrier is its `nice_name` in lower case, falling back to its
@@ -303,6 +340,7 @@ title is the base while the card is otherwise uncustomised.
   - "Filtered to 2 carriers and 2 countries".
   - "all but 2 carriers" for "is none of".
   - "Extendable: yes" for a yes/no row.
+  - "capacity over 100 MW" for a number row.
   - "Any of: …" in "or" mode.
 - It has no totals (decision 12).
 
@@ -315,7 +353,8 @@ title is the base while the card is otherwise uncustomised.
 
 ## Out of scope
 
-- Number filters, and the rest of Option B.
+- The rest of the design's advanced option, such as turning a filter off without
+  removing it.
 - Picking buses on a map.
 - Naming a whole country in a Bus filter's title.
 - Docking Customise beside the chart.
@@ -346,8 +385,9 @@ title is the base while the card is otherwise uncustomised.
 - **Contract:** `ValueQuery.filter` (`ValueFilter`, `FilterCondition`, `FilterMatch`),
   and `count` in the aggregate enum, in `contracts/openapi/core-api.yaml` and
   `tz_ps_models`.
-- **Server:** resolving names, counting outside the lock, rewriting the parsed formula,
-  and set membership for `name in` in the PyPSA selection evaluator.
+- **Server:** resolving names, comparisons through the PyPSA selection code, counting
+  outside the lock, rewriting the parsed formula, and set membership for `name in` in
+  the PyPSA selection evaluator.
 - **SDK:** regenerated.
 
 ### 2. Frontend: the Filters tab, counts and words
@@ -387,6 +427,8 @@ Everything under [The frontend](#the-frontend), in one PR.
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
 | `all`, `any`, `in`, `not in` and `bus.country` keep the right components | HTTP tests on a small network with known attributes |
+| Each comparison keeps the right components, on a field and through a reference (`bus.v_nom`) | HTTP tests |
+| A comparison on text, `in` on a number, a non-numeric value and a time-varying key answer 422 | HTTP tests |
 | A filtered chart answers the numbers of the same formula with a selection | HTTP test: `filter` against a hand-written `Generator[...]` selection |
 | A filter applies on the plain-measure path | HTTP test on a solved network |
 | A filter brings a formula under the cell limit | HTTP test with the limit lowered |
@@ -397,6 +439,7 @@ Everything under [The frontend](#the-frontend), in one PR.
 | A card sends the filter its rows describe, and leaves out empty rows | Component test on the handler's received body |
 | Rows, the and/or pill, the picker, Yes \| No, the badge and the dot behave as the design | Component tests on Customise |
 | The picker lists values at 0 and saved values the version lacks | Component test |
+| A number row sends its operator and number, repeats on one field, and is not applied while empty | Component tests on Customise |
 | The title reads as each row of the title table | Unit tests on `titleOf`, one per row |
 | Empty, too-large and several-types states | Component tests on the card |
 | No accessibility violations | axe in every component test file |
