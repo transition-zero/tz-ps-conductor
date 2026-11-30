@@ -24,8 +24,11 @@ type Edge = "from" | "to";
 const HOUR = 3_600_000;
 const dayOf = (time: number) => Math.floor(time / DAY) * DAY;
 const addMonths = (time: number, months: number) => {
-	const date = new Date(time);
-	return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1);
+	const from = new Date(time);
+	// Not Date.UTC, which reads a year from 0 to 99 as 1900 to 1999.
+	const date = new Date(0);
+	date.setUTCFullYear(from.getUTCFullYear(), from.getUTCMonth() + months, 1);
+	return date.getTime();
 };
 const monthOf = (time: number) => addMonths(time, 0);
 
@@ -93,14 +96,8 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 		const month = monthOf(date.getTime());
 		setMonths(([left, right]) =>
 			side === 0
-				? [
-						month,
-						month < right ? right : Math.min(lastMonth, addMonths(month, 1)),
-					]
-				: [
-						month > left ? left : Math.max(firstMonth, addMonths(month, -1)),
-						month,
-					],
+				? [month, month < right ? right : addMonths(month, 1)]
+				: [month > left ? left : addMonths(month, -1), month],
 		);
 	};
 
@@ -117,6 +114,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const pick = (date: Date) => {
 		const day = date.getTime();
 		if (picking === null) {
+			keep({});
 			setPicking(day);
 			return;
 		}
@@ -157,7 +155,12 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 		(edge === "from" ? onFrom : onTo)(value);
 	};
 	const field = (edge: Edge) => ({
-		value: draft[edge] ?? toInput(edge === "from" ? start : last),
+		value:
+			draft[edge] ??
+			toInput(
+				edge === "to" ? last : picking === null ? start : fromIndex(picking),
+			),
+		disabled: picking !== null,
 		onChange: (event: { target: { value: string } }) =>
 			keep({ ...pending.current, [edge]: event.target.value }),
 		onBlur: () => commit(edge),
@@ -184,13 +187,18 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const oneYear =
 		new Date(firstMonth).getUTCFullYear() ===
 		new Date(lastMonth).getUTCFullYear();
+	const apart = firstMonth < lastMonth;
 	const calendar = (side: 0 | 1) => (
 		<Calendar
 			mode="range"
 			timeZone="UTC"
 			captionLayout={oneYear ? "dropdown-months" : "dropdown"}
-			startMonth={new Date(firstMonth)}
-			endMonth={new Date(lastMonth)}
+			startMonth={
+				new Date(side === 1 && apart ? addMonths(firstMonth, 1) : firstMonth)
+			}
+			endMonth={
+				new Date(side === 0 && apart ? addMonths(lastMonth, -1) : lastMonth)
+			}
 			disabled={[
 				{ before: new Date(dayOf(timeAt(0))) },
 				{ after: new Date(dayOf(timeAt(count - 1))) },
@@ -204,6 +212,8 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 			onSelect={(_, day) => pick(day)}
 			labels={{
 				labelNav: () => (side === 0 ? t`From calendar` : t`To calendar`),
+				labelMonthDropdown: () => (side === 0 ? t`From month` : t`To month`),
+				labelYearDropdown: () => (side === 0 ? t`From year` : t`To year`),
 			}}
 		/>
 	);
@@ -220,6 +230,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 				<Input
 					id={id}
 					readOnly
+					tabIndex={-1}
 					value={day}
 					placeholder={t`Pick a day`}
 					className={cn("flex-1", !day && "border-ring ring-2 ring-ring/25")}

@@ -4321,12 +4321,20 @@ msgid "From calendar"
 msgstr "From calendar"
 
 #: src/components/chart/time-window.tsx
+msgid "From month"
+msgstr "From month"
+
+#: src/components/chart/time-window.tsx
 msgid "From time"
 msgstr "From time"
 
 #: src/features/networks/make-copy-dialog.tsx
 msgid "From version"
 msgstr "From version"
+
+#: src/components/chart/time-window.tsx
+msgid "From year"
+msgstr "From year"
 
 #: src/features/components/components-page.tsx
 #: src/features/map/map-controls.tsx
@@ -8340,6 +8348,10 @@ msgstr "To (inclusive)"
 msgid "To calendar"
 msgstr "To calendar"
 
+#: src/components/chart/time-window.tsx
+msgid "To month"
+msgstr "To month"
+
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel."
 msgstr "To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel."
@@ -8347,6 +8359,10 @@ msgstr "To pick up a chart, press Space or Enter. Move it with the arrow keys, t
 #: src/components/chart/time-window.tsx
 msgid "To time"
 msgstr "To time"
+
+#: src/components/chart/time-window.tsx
+msgid "To year"
+msgstr "To year"
 
 #: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"

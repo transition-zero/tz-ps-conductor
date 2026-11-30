@@ -132,7 +132,7 @@ function CalendarDayButton({
 			ref={ref}
 			variant="ghost"
 			size="icon"
-			data-selected={modifiers.selected && !modifiers.outside}
+			data-selected={modifiers.selected}
 			data-range-middle={modifiers.range_middle}
 			data-outside={modifiers.outside}
 			className={cn(

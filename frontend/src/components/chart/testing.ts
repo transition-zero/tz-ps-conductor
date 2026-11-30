@@ -117,10 +117,10 @@ function pickDay(value: string, side: 0 | 1) {
 			.queryAllByRole("button", { name })
 			.find((button) => !button.hasAttribute("disabled"));
 	if (!find()) {
-		const years = screen.queryAllByRole("combobox", { name: "Year" });
-		if (years[side]) fireEvent.change(years[side], { target: { value: year } });
-		const months = screen.getAllByRole("combobox", { name: "Month" });
-		fireEvent.change(months[side] as HTMLElement, {
+		const edge = side === 0 ? "From" : "To";
+		const years = screen.queryByRole("combobox", { name: `${edge} year` });
+		if (years) fireEvent.change(years, { target: { value: year } });
+		fireEvent.change(screen.getByRole("combobox", { name: `${edge} month` }), {
 			target: { value: String(Number(month) - 1) },
 		});
 	}

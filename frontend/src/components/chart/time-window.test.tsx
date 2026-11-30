@@ -60,7 +60,7 @@ const day = (name: string) =>
 		.find((button) => !button.hasAttribute("disabled")) as HTMLElement;
 const months = () =>
 	screen
-		.getAllByRole("combobox", { name: "Month" })
+		.getAllByRole("combobox", { name: / month$/ })
 		.map((select) => (select as HTMLSelectElement).value);
 const YEAR_2013 = stamps("2013-01-01T00:00", 365 * 24);
 
@@ -152,7 +152,7 @@ test("snapshots in one year offer a month menu and no year menu", async () => {
 
 	// Assert
 	expect(months()).toEqual(["0", "11"]);
-	expect(screen.queryByRole("combobox", { name: "Year" })).toBeNull();
+	expect(screen.queryByRole("combobox", { name: / year$/ })).toBeNull();
 });
 
 test("snapshots across two years offer a year menu of those years", async () => {
@@ -160,9 +160,8 @@ test("snapshots across two years offer a year menu of those years", async () => 
 	await openWindow(stamps("2013-06-01T00:00", 400, 24 * HOUR));
 
 	// Assert
-	const [left] = screen.getAllByRole("combobox", { name: "Year" });
 	expect(
-		within(left as HTMLElement)
+		within(screen.getByRole("combobox", { name: "From year" }))
 			.getAllByRole("option")
 			.map((option) => option.textContent),
 	).toEqual(["2013", "2014"]);
@@ -171,20 +170,66 @@ test("snapshots across two years offer a year menu of those years", async () => 
 test("each calendar moves on its own, and the right stays after the left", async () => {
 	// Arrange
 	await openWindow(YEAR_2013);
-	const [left, right] = screen.getAllByRole("combobox", { name: "Month" });
+	const left = screen.getByRole("combobox", { name: "From month" });
+	const right = screen.getByRole("combobox", { name: "To month" });
 
 	// Act
-	fireEvent.change(right as HTMLElement, { target: { value: "8" } });
+	fireEvent.change(right, { target: { value: "8" } });
 
 	// Assert
 	expect(months()).toEqual(["0", "8"]);
 
 	// Act
-	fireEvent.change(left as HTMLElement, { target: { value: "4" } });
-	fireEvent.change(right as HTMLElement, { target: { value: "2" } });
+	fireEvent.change(left, { target: { value: "4" } });
+	fireEvent.change(right, { target: { value: "4" } });
 
 	// Assert
-	expect(months()).toEqual(["1", "2"]);
+	expect(months()).toEqual(["3", "4"]);
+
+	// Act
+	fireEvent.change(left, { target: { value: "6" } });
+
+	// Assert
+	expect(months()).toEqual(["6", "7"]);
+});
+
+test("the left calendar stops before the last month and the right after the first", async () => {
+	// Act
+	await openWindow(YEAR_2013);
+
+	// Assert
+	const values = (name: string) =>
+		within(screen.getByRole("combobox", { name }))
+			.getAllByRole("option")
+			.filter((option) => !option.hasAttribute("disabled"))
+			.map((option) => option.getAttribute("value"));
+	expect(values("From month")).not.toContain("11");
+	expect(values("To month")).not.toContain("0");
+});
+
+test("two clicks on one day of daily snapshots keep six of them", async () => {
+	// Arrange
+	const store = await openWindow(stamps("2013-01-01T00:00", 20, 24 * HOUR));
+
+	// Act
+	setWindow("2013-01-20", "2013-01-20");
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 14, length: 6 });
+});
+
+test("while the end day is being picked, the times show the new start and are disabled", async () => {
+	// Arrange
+	await openWindow(YEAR_2013);
+	setWindow("2013-01-05T06:00", "2013-09-09");
+
+	// Act
+	await userEvent.click(day("3 January 2013"));
+
+	// Assert
+	expect(screen.getByLabelText("From time")).toHaveValue("00:00");
+	expect(screen.getByLabelText("From time")).toBeDisabled();
+	expect(screen.getByLabelText("To time")).toBeDisabled();
 });
 
 test("days outside the snapshots are disabled", async () => {
