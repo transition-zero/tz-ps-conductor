@@ -16,6 +16,7 @@ from tz_ps_datawarehouse import ComponentsChange, PutComponent, SeriesChange
 from tz_ps_datawarehouse.errors import VersionConflictError
 from tz_ps_models import (
     AttributeFailure,
+    ComponentChangeMark,
     ComponentKey,
     ComponentModel,
     CustomConstraint,
@@ -253,12 +254,29 @@ class _ComponentEditRun:
         self.components: list[Mapping[str, Any] | None] = []
         self.removed: list[ComponentKey] = []
         self.written_by: dict[tuple[str, str], int] = {}
-        self._loaded = _build_components_by_key(network)
+        self._marks_as_read: dict[tuple[str, str], ComponentChangeMark | None] = {}
 
     @property
     def has_changed(self) -> bool:
-        """Against the end state, so edits that undo each other change nothing."""
-        return _build_components_by_key(self._network) != self._loaded
+        """Whether the network now holds anything other than what the edits read.
+
+        Read from the components the edits touched, so a batch of one edit does not walk the
+        network. Each such component either moved, arrived or went, and the mark it was read
+        with says which. Edits that undo each other move nothing, so they answer False.
+        """
+        return any(self._has_moved(key) for key in self._marks_as_read)
+
+    def _has_moved(self, key: tuple[str, str]) -> bool:
+        held = self._network.find_component(*key)
+        mark = None if held is None else held.build_change_mark()
+        return mark != self._marks_as_read[key]
+
+    def _remember(self, component_type: str, name: str, held: ComponentModel | None) -> None:
+        """The mark the component under this name was read with, which the first edit to
+        touch the name records and no later edit replaces."""
+        self._marks_as_read.setdefault(
+            (component_type, name), None if held is None else held.build_change_mark()
+        )
 
     def run_edit(self, index: int, edit: ComponentEdit) -> None:
         declared = self._build_declared_edit(edit)
@@ -286,14 +304,13 @@ class _ComponentEditRun:
                     self._network.validate_no_required_referrers(component_type, component_name)
 
     def list_written_components(self) -> list[ComponentModel]:
-        """As the edits leave them: one written and then deleted, or left as loaded, is not
-        among them."""
+        """As the edits leave them: one written and then deleted, or left as it was read, is
+        not among them."""
         held = (self._network.find_component(*key) for key in self.written_by)
         return [
             component
             for component in held
-            if component is not None
-            and component != self._loaded.get((component.component_type, component.name))
+            if component is not None and self._has_moved((component.component_type, component.name))
         ]
 
     def list_removed(self) -> list[ComponentModel]:
@@ -301,7 +318,7 @@ class _ComponentEditRun:
         return [
             component
             for component in self._removed
-            if (component.component_type, component.name) in self._loaded
+            if self._marks_as_read.get((component.component_type, component.name)) is not None
         ]
 
     def build_components_change_replacing_series(
@@ -379,6 +396,11 @@ class _ComponentEditRun:
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {edit.component_type} {edit.name!r}: name", (failure,)
             )
+        self._remember(
+            edit.component_type,
+            edit.name,
+            self._network.find_component(edit.component_type, edit.name),
+        )
         with validate_component_numbers(
             self._network.model, edit.component_type, edit.name, edit.attributes
         ):
@@ -394,6 +416,15 @@ class _ComponentEditRun:
     def _update(self, index: int, edit: ComponentEdit) -> ComponentModel:
         held = get_component(self._network, edit.component_type, edit.name)
         component_type, held_name = held.component_type, held.name
+        self._remember(component_type, held_name, held)
+        if edit.new_name is not None:
+            # A rename leaves the name it was read under holding nothing, which is a change
+            # of its own: the name the edit gives may be one the batch has already freed.
+            self._remember(
+                component_type,
+                edit.new_name,
+                self._network.find_component(component_type, edit.new_name),
+            )
         named = _list_held_series_named(held, edit.attributes)
         if not self._defers_held_series:
             _validate_no_held_series_named(component_type, held_name, named)
@@ -437,6 +468,7 @@ class _ComponentEditRun:
             removed = [self._network.remove_component(held.component_type, held.name)]
         self._removed.extend(removed)
         for component in removed:
+            self._remember(component.component_type, component.name, component)
             for pending in self._list_values_set_of(component.component_type, component.name):
                 pending.component_name = None
             self.written_by.pop((component.component_type, component.name), None)
@@ -564,12 +596,6 @@ def get_component(network: Network, component_type: str, component_name: str) ->
     raise ComponentNotFoundError(
         f"network {network.name!r} holds no {component_type} {component_name!r}"
     )
-
-
-def _build_components_by_key(network: Network) -> dict[tuple[str, str], ComponentModel]:
-    return {
-        (component.component_type, component.name): component for component in network.components
-    }
 
 
 def _build_patch(edit: ComponentEdit, held: ComponentModel) -> tuple[dict[str, Any], list[str]]:
