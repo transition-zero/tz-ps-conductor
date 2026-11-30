@@ -1606,7 +1606,7 @@ test("the header names a statistic's own type before its answer arrives", async 
 	await act(async () => release());
 });
 
-test("a chart with no x axis colours by its first key rather than laying it along the axis", async () => {
+test("a chart with no x axis colours by its first key rather than laying it along the axis, and its table holds one row", async () => {
 	// Arrange
 	const expression = "Generator.p_nom";
 	respond = (body) =>
@@ -1664,6 +1664,22 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 	expect(
 		within(chart).getByRole("button", { name: "gas", pressed: true }),
 	).toBeTruthy();
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	const table = await within(chart).findByRole("table");
+	expect(
+		within(table)
+			.getAllByRole("columnheader")
+			.map((header) => header.textContent),
+	).toEqual(["gas", "wind"]);
+	const rows = within(table).getAllByRole("row");
+	expect(rows).toHaveLength(2);
+	expect(
+		within(rows[1] as HTMLElement)
+			.getAllByRole("cell")
+			.map((cell) => cell.textContent),
+	).toEqual(["5", "7"]);
 });
 
 test("before a solve no grouping a solve writes is offered, and a saved card grouped by one is left out", async () => {
