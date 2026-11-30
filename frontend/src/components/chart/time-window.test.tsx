@@ -16,7 +16,7 @@ import {
 	HEIGHT,
 	HOURS,
 	handles,
-	setDate,
+	setWindow,
 	stubPlotRect,
 	WIDTH,
 	WIND,
@@ -33,6 +33,36 @@ function renderChart(props: Partial<ChartProps> = {}) {
 	stubPlotRect(WIDTH, HEIGHT);
 	return render(<Chart {...CHART} {...props} />);
 }
+
+const HOUR = 3_600_000;
+
+function stamps(from: string, count: number, step = HOUR) {
+	const start = Date.parse(`${from}Z`);
+	return Array.from({ length: count }, (_, index) =>
+		new Date(start + index * step).toISOString().slice(0, 16).replace("T", " "),
+	);
+}
+
+async function openWindow(labels: readonly string[]) {
+	const store = createChartStore();
+	render(
+		<ChartStoreContext value={store}>
+			<ChartTimeWindow labels={labels} />
+		</ChartStoreContext>,
+	);
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+	return store;
+}
+
+const day = (name: string) =>
+	screen
+		.getAllByRole("button", { name: new RegExp(`, ${name}`) })
+		.find((button) => !button.hasAttribute("disabled")) as HTMLElement;
+const months = () =>
+	screen
+		.getAllByRole("combobox", { name: "Month" })
+		.map((select) => (select as HTMLSelectElement).value);
+const YEAR_2013 = stamps("2013-01-01T00:00", 365 * 24);
 
 test("the time window button shows the whole period's dates and no dot", () => {
 	// Act
@@ -51,8 +81,7 @@ test("From and To set the window, and the button shows it with a dot", async () 
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("To", "2011-01-02T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-02T11:00");
 
 	// Assert
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 2, length: 34 });
@@ -60,6 +89,118 @@ test("From and To set the window, and the button shows it with a dot", async () 
 	const button = screen.getByRole("button", { name: /^Time window/ });
 	expect(within(button).getByText("1 Jan – 2 Jan 2011")).toBeTruthy();
 	expect(button.querySelector('[data-slot="chart-window-set"]')).toBeTruthy();
+});
+
+test("two day clicks in different months set the window to those whole days", async () => {
+	// Arrange
+	const store = await openWindow(YEAR_2013);
+
+	// Act
+	setWindow("2013-01-05", "2013-09-09");
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 4 * 24, length: 248 * 24 });
+	expect(screen.getByLabelText("From")).toHaveValue("5 Jan 2013");
+	expect(screen.getByLabelText("To")).toHaveValue("9 Sept 2013");
+	expect(screen.getByText("248 days · 5,952 hours")).toBeInTheDocument();
+});
+
+test("a second day earlier than the first swaps them", async () => {
+	// Arrange
+	const store = await openWindow(YEAR_2013);
+
+	// Act
+	setWindow("2013-09-09", "2013-01-05");
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 4 * 24, length: 248 * 24 });
+});
+
+test("the first day click asks for the end day and applies nothing", async () => {
+	// Arrange
+	const store = await openWindow(YEAR_2013);
+
+	// Act
+	await userEvent.click(day("3 January 2013"));
+
+	// Assert
+	expect(screen.getByLabelText("From")).toHaveValue("3 Jan 2013");
+	expect(screen.getByLabelText("To")).toHaveValue("");
+	expect(screen.getByText("Now pick the end day.")).toBeInTheDocument();
+	expect(store.getState().window).toBeNull();
+});
+
+test("Escape between the two day clicks keeps the previous window", async () => {
+	// Arrange
+	const store = await openWindow(YEAR_2013);
+	setWindow("2013-01-05", "2013-09-09");
+	const before = store.getState().window;
+	await userEvent.click(day("3 January 2013"));
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Assert
+	expect(store.getState().window).toEqual(before);
+	expect(screen.getByLabelText("From")).toHaveValue("5 Jan 2013");
+});
+
+test("snapshots in one year offer a month menu and no year menu", async () => {
+	// Act
+	await openWindow(YEAR_2013);
+
+	// Assert
+	expect(months()).toEqual(["0", "11"]);
+	expect(screen.queryByRole("combobox", { name: "Year" })).toBeNull();
+});
+
+test("snapshots across two years offer a year menu of those years", async () => {
+	// Act
+	await openWindow(stamps("2013-06-01T00:00", 400, 24 * HOUR));
+
+	// Assert
+	const [left] = screen.getAllByRole("combobox", { name: "Year" });
+	expect(
+		within(left as HTMLElement)
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["2013", "2014"]);
+});
+
+test("each calendar moves on its own, and the right stays after the left", async () => {
+	// Arrange
+	await openWindow(YEAR_2013);
+	const [left, right] = screen.getAllByRole("combobox", { name: "Month" });
+
+	// Act
+	fireEvent.change(right as HTMLElement, { target: { value: "8" } });
+
+	// Assert
+	expect(months()).toEqual(["0", "8"]);
+
+	// Act
+	fireEvent.change(left as HTMLElement, { target: { value: "4" } });
+	fireEvent.change(right as HTMLElement, { target: { value: "2" } });
+
+	// Assert
+	expect(months()).toEqual(["1", "2"]);
+});
+
+test("days outside the snapshots are disabled", async () => {
+	// Act
+	await openWindow(stamps("2013-01-03T00:00", 30 * 24));
+
+	// Assert
+	expect(
+		screen.getAllByRole("button", { name: /, 2 January 2013/ })[0],
+	).toBeDisabled();
+	expect(
+		screen.getAllByRole("button", { name: /, 3 January 2013/ })[0],
+	).toBeEnabled();
+	expect(
+		screen.getAllByRole("button", { name: /, 2 February 2013/ })[0],
+	).toBeDisabled();
 });
 
 test("Whole period clears the window", async () => {
@@ -103,21 +244,21 @@ test("a chart over groups has no time window", () => {
 	expect(screen.queryAllByRole("slider")).toEqual([]);
 });
 
-test("a date being typed applies only once it is entered", async () => {
+test("a time being typed applies only once it is entered", async () => {
 	// Arrange
 	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
 	renderChart({ onWindowChange });
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
-	const from = screen.getByLabelText("From");
+	const from = screen.getByLabelText("From time");
 
 	// Act
-	fireEvent.change(from, { target: { value: "2011-01-01T03:00" } });
+	fireEvent.change(from, { target: { value: "03:00" } });
 
 	// Assert
 	expect(onWindowChange).not.toHaveBeenCalled();
 
 	// Act
-	fireEvent.change(from, { target: { value: "2011-01-01T05:00" } });
+	fireEvent.change(from, { target: { value: "05:00" } });
 	fireEvent.keyDown(from, { key: "Enter" });
 
 	// Assert
@@ -131,14 +272,10 @@ test("From and To keep at least six snapshots", async () => {
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("From", "2011-01-01T12:00");
-	setDate("To", "2011-01-01T12:00");
+	setWindow("2011-01-01T12:00", "2011-01-01T12:00");
 
 	// Assert
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 12, length: 6 });
-	expect(screen.getByLabelText("To").getAttribute("min")).toBe(
-		"2011-01-01T17:00",
-	);
 });
 
 test("labels out of order offer no time window button", () => {
@@ -163,8 +300,8 @@ test("a draft left in From or To goes when the popover closes", async () => {
 	renderChart({ onWindowChange });
 	const button = screen.getByRole("button", { name: /^Time window/ });
 	await userEvent.click(button);
-	fireEvent.change(screen.getByLabelText("To"), {
-		target: { value: "2011-01-01T11:00" },
+	fireEvent.change(screen.getByLabelText("To time"), {
+		target: { value: "11:00" },
 	});
 
 	// Act
@@ -172,10 +309,7 @@ test("a draft left in From or To goes when the popover closes", async () => {
 	await userEvent.click(button);
 
 	// Assert
-	expect(screen.getByLabelText("To")).toHaveProperty(
-		"value",
-		"2011-01-02T23:00",
-	);
+	expect(screen.getByLabelText("To time")).toHaveValue("23:00");
 	expect(onWindowChange).not.toHaveBeenCalled();
 });
 
@@ -184,8 +318,8 @@ test("a press outside the popover applies a draft before it closes", async () =>
 	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
 	renderChart({ onWindowChange });
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
-	fireEvent.change(screen.getByLabelText("To"), {
-		target: { value: "2011-01-01T11:00" },
+	fireEvent.change(screen.getByLabelText("To time"), {
+		target: { value: "11:00" },
 	});
 
 	// Act: a touch outside closes the popover before the input blurs.
@@ -197,7 +331,7 @@ test("a press outside the popover applies a draft before it closes", async () =>
 			.getByRole("button", { name: /^Time window/, hidden: true })
 			.getAttribute("aria-expanded"),
 	).toBe("false");
-	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 12 });
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 36 });
 });
 
 test("From and To keep the seconds of snapshots seconds apart", async () => {
@@ -209,20 +343,20 @@ test("From and To keep the seconds of snapshots seconds apart", async () => {
 	}));
 	renderChart({ positions: { kind: "time", snapshots }, onWindowChange });
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
-	const to = screen.getByLabelText("To");
+	const to = screen.getByLabelText("To time");
 
 	// Assert
-	expect(to).toHaveProperty("value", "2011-01-01T00:05:30");
+	expect(to).toHaveValue("00:05:30");
 	expect(to.getAttribute("step")).toBe("1");
 
 	// Act
-	setDate("To", "2011-01-01T00:04:30");
+	setWindow("2011-01-01T00:00:00", "2011-01-01T00:04:30");
 
 	// Assert
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 10 });
 });
 
-test("From and To take dates of daily snapshots with seconds", async () => {
+test("daily snapshots show their days, their size in days and no times", async () => {
 	// Arrange
 	const snapshots = Array.from({ length: 12 }, (_, index) => ({
 		index,
@@ -234,8 +368,11 @@ test("From and To take dates of daily snapshots with seconds", async () => {
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Assert
-	expect(screen.getByLabelText("From")).toHaveProperty("value", "2011-01-01");
-	expect(screen.getByLabelText("To")).toHaveProperty("value", "2011-01-12");
+	expect(screen.getByLabelText("From")).toHaveValue("1 Jan 2011");
+	expect(screen.getByLabelText("To")).toHaveValue("12 Jan 2011");
+	expect(screen.queryByLabelText("From time")).toBeNull();
+	expect(screen.queryByLabelText("To time")).toBeNull();
+	expect(screen.getByText("12 days")).toBeInTheDocument();
 });
 
 test("To in an hour the clocks repeat ends on its second run", async () => {
@@ -260,7 +397,7 @@ test("To in an hour the clocks repeat ends on its second run", async () => {
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("To", "2026-10-25T01:00");
+	setWindow("2026-10-24T22:00", "2026-10-25T01:00");
 
 	// Assert
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 9 });
@@ -280,7 +417,7 @@ test("a pie over time gives each entry's share of the window", async () => {
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("From", "2011-01-02T00:00");
+	setWindow("2011-01-02T00:00", "2011-01-02T23:00");
 
 	// Assert
 	expect(
@@ -309,8 +446,7 @@ test("a time window control placed beside a chart under one store sets the chart
 	await userEvent.click(triggers[0] as HTMLElement);
 
 	// Act
-	setDate("To", "2011-01-02T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-02T11:00");
 
 	// Assert
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 2, length: 34 });

@@ -308,7 +308,7 @@ msgstr "{0, plural, one {Unsaved edits to # series this import replaces} other {
 #. placeholder {0}: formatLabel(i18n, labelOf(start), { hour })
 #. placeholder {0}: formatLabel(i18n, labelOf(start), { year: !sameYear })
 #. placeholder {1}: formatLabel(i18n, labelOf(last))
-#. placeholder {1}: i18n.date( new Date(times[last] ?? 0), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC", }, )
+#. placeholder {1}: i18n.date( new Date(timeAt(last)), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC", }, )
 #: src/components/chart/time-window.tsx
 msgid "{0} – {1}"
 msgstr "{0} – {1}"
@@ -984,6 +984,10 @@ msgctxt "a date, then a time of day"
 msgid "{date} {time}"
 msgstr "{date} {time}"
 
+#: src/components/chart/time-window.tsx
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# day} other {# days}}"
+
 #: src/features/series/fit.ts
 msgid "{days, plural, one {every # day} other {every # days}}"
 msgstr "{days, plural, one {every # day} other {every # days}}"
@@ -991,6 +995,10 @@ msgstr "{days, plural, one {every # day} other {every # days}}"
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days}d ago"
+
+#: src/components/chart/time-window.tsx
+msgid "{daysText} · {hours, plural, one {# hour} other {# hours}}"
+msgstr "{daysText} · {hours, plural, one {# hour} other {# hours}}"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "{display} for {name}"
@@ -4308,6 +4316,14 @@ msgstr "Framework, snapshots and time axis come from the file."
 msgid "From"
 msgstr "From"
 
+#: src/components/chart/time-window.tsx
+msgid "From calendar"
+msgstr "From calendar"
+
+#: src/components/chart/time-window.tsx
+msgid "From time"
+msgstr "From time"
+
 #: src/features/networks/make-copy-dialog.tsx
 msgid "From version"
 msgstr "From version"
@@ -5198,6 +5214,10 @@ msgstr "Minimum"
 msgid "Model settings"
 msgstr "Model settings"
 
+#: src/ui/calendar.tsx
+msgid "Month"
+msgstr "Month"
+
 #: src/features/networks/time-axis/timesteps.ts
 #: src/features/visualisation/utils.ts
 msgid "monthly"
@@ -5207,6 +5227,10 @@ msgstr "monthly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Monthly"
 msgstr "Monthly"
+
+#: src/ui/calendar.tsx
+msgid "Months"
+msgstr "Months"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Months without day {day} use their last day."
@@ -5415,6 +5439,10 @@ msgstr "Newest versions"
 #: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
+
+#: src/ui/calendar.tsx
+msgid "Next month"
+msgstr "Next month"
 
 #: src/features/series/series-page.tsx
 msgid "Next page"
@@ -5830,6 +5858,10 @@ msgstr "Nothing to import. The file matches the table."
 msgid "Nothing was saved. Your draft is kept."
 msgstr "Nothing was saved. Your draft is kept."
 
+#: src/components/chart/time-window.tsx
+msgid "Now pick the end day."
+msgstr "Now pick the end day."
+
 #: src/features/networks/overview-header.tsx
 msgid "Now reads: {reads}"
 msgstr "Now reads: {reads}"
@@ -6120,6 +6152,10 @@ msgstr "Peak line loading"
 msgid "Pick a component and a value to start."
 msgstr "Pick a component and a value to start."
 
+#: src/components/chart/time-window.tsx
+msgid "Pick a day"
+msgstr "Pick a day"
+
 #: src/features/history/compare-versions.tsx
 msgid "Pick again"
 msgstr "Pick again"
@@ -6175,6 +6211,10 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/ui/calendar.tsx
+msgid "Previous month"
+msgstr "Previous month"
 
 #: src/features/series/series-page.tsx
 msgid "Previous page"
@@ -8296,9 +8336,17 @@ msgstr "To"
 msgid "To (inclusive)"
 msgstr "To (inclusive)"
 
+#: src/components/chart/time-window.tsx
+msgid "To calendar"
+msgstr "To calendar"
+
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel."
 msgstr "To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel."
+
+#: src/components/chart/time-window.tsx
+msgid "To time"
+msgstr "To time"
 
 #: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"
@@ -8857,6 +8905,10 @@ msgstr "Wrote inputs to"
 #: src/features/visualisation/customise.tsx
 msgid "X axis"
 msgstr "X axis"
+
+#: src/ui/calendar.tsx
+msgid "Year"
+msgstr "Year"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"

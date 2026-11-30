@@ -20,7 +20,7 @@ import {
 import axe from "axe-core";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { setDate, stubPlotRect } from "@/components/chart/testing";
+import { setWindow, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { axisFingerprint, removeSeries } from "@/features/drafts/series-draft";
 import {
@@ -766,8 +766,7 @@ test("a time window on the chart scrolls the values to its first step, and the w
 	await user.click(within(shown).getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("To", "2019-01-08T23:00");
-	setDate("From", "2019-01-08T00:00");
+	setWindow("2019-01-08T00:00", "2019-01-08T23:00");
 	await waitFor(() => expect(scrolled.at(-1) ?? 0).toBeGreaterThan(0));
 	const windowed = scrolled.length;
 	await user.click(screen.getByRole("button", { name: "Whole period" }));

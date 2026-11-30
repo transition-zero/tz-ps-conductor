@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useId, useMemo, useRef, useState } from "react";
 import { useChartStore } from "@/components/chart/store";
@@ -10,7 +11,9 @@ import {
 	spanWindow,
 	windowBounds,
 } from "@/components/chart/time";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { Calendar } from "@/ui/calendar";
 import { Field, FieldLabel } from "@/ui/field";
 import { CalendarRangeIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
@@ -18,12 +21,22 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
 type Edge = "from" | "to";
 
+const HOUR = 3_600_000;
+const dayOf = (time: number) => Math.floor(time / DAY) * DAY;
+const addMonths = (time: number, months: number) => {
+	const date = new Date(time);
+	return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1);
+};
+const monthOf = (time: number) => addMonths(time, 0);
+
 /** Renders nothing when the labels are not dates. */
 export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const { t, i18n } = useLingui();
 	const timeWindow = useChartStore((state) => state.window);
 	const zoom = useChartStore((state) => state.zoom);
 	const [open, setOpen] = useState(false);
+	const [months, setMonths] = useState<[number, number]>([0, 0]);
+	const [picking, setPicking] = useState<number | null>(null);
 	const [draft, setDraft] = useState<Partial<Record<Edge, string>>>({});
 	// Read by a blur, which can fire after the popover's close has cleared the draft.
 	const pending = useRef(draft);
@@ -37,18 +50,20 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	if (!times?.length) return null;
 
 	const count = times.length;
+	const timeAt = (position: number) => times[position] ?? 0;
 	const [start, end] = windowBounds(timeWindow, count);
 	const last = end - 1;
 	const fromMax = Math.max(0, last - MIN_ZOOM + 1);
 	const toMin = Math.min(count - 1, start + MIN_ZOOM - 1);
-	const hour = (snapshotStep(labels) ?? DAY) < DAY;
+	const step = snapshotStep(labels) ?? DAY;
+	const hour = step < DAY;
 	const labelOf = (position: number) => labels[position] ?? "";
 	const sameDay = labelOf(start).slice(0, 10) === labelOf(last).slice(0, 10);
 	const sameYear = labelOf(start).slice(0, 4) === labelOf(last).slice(0, 4);
 	const range = sameDay
 		? hour
 			? t`${formatLabel(i18n, labelOf(start), { hour })} – ${i18n.date(
-					new Date(times[last] ?? 0),
+					new Date(timeAt(last)),
 					{
 						hour: "2-digit",
 						minute: "2-digit",
@@ -59,37 +74,82 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 			: formatLabel(i18n, labelOf(start))
 		: t`${formatLabel(i18n, labelOf(start), { year: !sameYear })} – ${formatLabel(i18n, labelOf(last))}`;
 
+	const firstMonth = monthOf(timeAt(0));
+	const lastMonth = monthOf(timeAt(count - 1));
+	const openMonths = (): [number, number] => {
+		const right = Math.min(
+			lastMonth,
+			Math.max(monthOf(timeAt(last)), addMonths(monthOf(timeAt(start)), 1)),
+		);
+		return [
+			Math.max(
+				firstMonth,
+				Math.min(monthOf(timeAt(start)), addMonths(right, -1)),
+			),
+			right,
+		];
+	};
+	const move = (side: 0 | 1) => (date: Date) => {
+		const month = monthOf(date.getTime());
+		setMonths(([left, right]) =>
+			side === 0
+				? [
+						month,
+						month < right ? right : Math.min(lastMonth, addMonths(month, 1)),
+					]
+				: [
+						month > left ? left : Math.max(firstMonth, addMonths(month, -1)),
+						month,
+					],
+		);
+	};
+
+	const fromIndex = (at: number) => {
+		const from = times.findIndex((time) => time >= at);
+		return from < 0 ? count - 1 : from;
+	};
+	// The last match, so a wall-clock hour the clocks repeat ends on its second run.
+	const toIndex = (at: number) => {
+		let index = count - 1;
+		while (index >= 0 && timeAt(index) > at) index--;
+		return index;
+	};
+	const pick = (date: Date) => {
+		const day = date.getTime();
+		if (picking === null) {
+			setPicking(day);
+			return;
+		}
+		setPicking(null);
+		const [from, to] = picking <= day ? [picking, day] : [day, picking];
+		const final = Math.min(
+			count - 1,
+			Math.max(toIndex(to + DAY - 1), fromIndex(from) + MIN_ZOOM - 1),
+		);
+		const first = Math.max(0, Math.min(fromIndex(from), final - MIN_ZOOM + 1));
+		zoom(spanWindow(first, final + 1, count));
+	};
+
 	const seconds = times.some((time) => time % 60_000 !== 0);
+	const isoOf = (position: number) => new Date(timeAt(position)).toISOString();
 	const toInput = (position: number) =>
-		new Date(times[position] ?? 0)
-			.toISOString()
-			.slice(0, !hour ? 10 : seconds ? 19 : 16);
-	// A datetime-local value carries seconds only when its step asks for them.
-	const parse = (value: string) =>
+		isoOf(position).slice(11, seconds ? 19 : 16);
+	// A time value carries seconds only when its step asks for them.
+	const parse = (position: number, value: string) =>
 		Date.parse(
-			!hour
-				? `${value}T00:00Z`
-				: value.length > 16
-					? `${value}Z`
-					: `${value}:00Z`,
+			`${isoOf(position).slice(0, 10)}T${value}${value.length > 5 ? "" : ":00"}Z`,
 		);
 	const onFrom = (value: string) => {
-		const at = parse(value);
+		const at = parse(start, value);
 		if (Number.isNaN(at)) return;
-		const from = times.findIndex((time) => time >= at);
-		const first = Math.min(from < 0 ? count - 1 : from, fromMax);
-		zoom(spanWindow(first, end, count));
+		zoom(spanWindow(Math.min(fromIndex(at), fromMax), end, count));
 	};
 	const onTo = (value: string) => {
-		const at = parse(value) + (hour ? 0 : DAY - 1);
+		const at = parse(last, value);
 		if (Number.isNaN(at)) return;
-		// The last match, so a wall-clock hour the clocks repeat ends on its second run.
-		let last = count - 1;
-		while (last >= 0 && (times[last] ?? 0) > at) last--;
-		const final = Math.max(last, toMin);
-		zoom(spanWindow(start, final + 1, count));
+		zoom(spanWindow(start, Math.max(toIndex(at), toMin) + 1, count));
 	};
-	// A date input fires a change per typed digit, so a value applies once it is left.
+	// A time input fires a change per typed digit, so a value applies once it is left.
 	const commit = (edge: Edge) => {
 		const { [edge]: value, ...rest } = pending.current;
 		if (value === undefined) return;
@@ -105,7 +165,77 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 			if (event.key === "Enter") commit(edge);
 		},
 	});
-	const type = hour ? "datetime-local" : "date";
+
+	const dateOf = (time: number) =>
+		i18n.date(new Date(time), {
+			day: "numeric",
+			month: "short",
+			year: "numeric",
+			timeZone: "UTC",
+		});
+	const fromDay = picking ?? dayOf(timeAt(start));
+	const toDay = dayOf(timeAt(last));
+	const days = Math.round((toDay - fromDay) / DAY) + 1;
+	const hours = Math.round((timeAt(last) - timeAt(start) + step) / HOUR);
+	const daysText = plural(days, { one: "# day", other: "# days" });
+	const size = hour
+		? t`${daysText} · ${plural(hours, { one: "# hour", other: "# hours" })}`
+		: daysText;
+	const oneYear =
+		new Date(firstMonth).getUTCFullYear() ===
+		new Date(lastMonth).getUTCFullYear();
+	const calendar = (side: 0 | 1) => (
+		<Calendar
+			mode="range"
+			timeZone="UTC"
+			captionLayout={oneYear ? "dropdown-months" : "dropdown"}
+			startMonth={new Date(firstMonth)}
+			endMonth={new Date(lastMonth)}
+			disabled={[
+				{ before: new Date(dayOf(timeAt(0))) },
+				{ after: new Date(dayOf(timeAt(count - 1))) },
+			]}
+			month={new Date(months[side])}
+			onMonthChange={move(side)}
+			selected={{
+				from: new Date(fromDay),
+				to: picking === null ? new Date(toDay) : undefined,
+			}}
+			onSelect={(_, day) => pick(day)}
+			labels={{
+				labelNav: () => (side === 0 ? t`From calendar` : t`To calendar`),
+			}}
+		/>
+	);
+	const edge = (
+		id: string,
+		label: string,
+		timeLabel: string,
+		day: string,
+		time: Edge,
+	) => (
+		<Field>
+			<FieldLabel htmlFor={id}>{label}</FieldLabel>
+			<div className="flex gap-2">
+				<Input
+					id={id}
+					readOnly
+					value={day}
+					placeholder={t`Pick a day`}
+					className={cn("flex-1", !day && "border-ring ring-2 ring-ring/25")}
+				/>
+				{hour && (
+					<Input
+						type="time"
+						aria-label={timeLabel}
+						step={seconds ? 1 : undefined}
+						className="w-24 [&::-webkit-calendar-picker-indicator]:hidden"
+						{...field(time)}
+					/>
+				)}
+			</div>
+		</Field>
+	);
 
 	return (
 		<Popover
@@ -116,7 +246,9 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 					commit("from");
 					commit("to");
 				}
+				if (next) setMonths(openMonths());
 				setOpen(next);
+				setPicking(null);
 				keep({});
 			}}
 		>
@@ -139,33 +271,26 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 			<PopoverContent
 				align="end"
 				aria-label={t`Time window`}
-				className="w-65 gap-0 p-0"
+				className="w-auto gap-0 p-0"
 			>
-				<div className="flex flex-col gap-2 p-3">
-					<Field>
-						<FieldLabel htmlFor={fromId}>{t`From`}</FieldLabel>
-						<Input
-							id={fromId}
-							type={type}
-							step={seconds ? 1 : undefined}
-							min={toInput(0)}
-							max={toInput(fromMax)}
-							{...field("from")}
-						/>
-					</Field>
-					<Field>
-						<FieldLabel htmlFor={toId}>{t`To`}</FieldLabel>
-						<Input
-							id={toId}
-							type={type}
-							step={seconds ? 1 : undefined}
-							min={toInput(toMin)}
-							max={toInput(count - 1)}
-							{...field("to")}
-						/>
-					</Field>
+				<div className="flex">
+					{calendar(0)}
+					{calendar(1)}
 				</div>
-				<div className="flex justify-end border-t px-3 py-2">
+				<div className="grid grid-cols-2 gap-6 border-t p-3">
+					{edge(fromId, t`From`, t`From time`, dateOf(fromDay), "from")}
+					{edge(
+						toId,
+						t`To`,
+						t`To time`,
+						picking === null ? dateOf(toDay) : "",
+						"to",
+					)}
+				</div>
+				<div className="flex items-center justify-between gap-3 border-t px-3 py-2">
+					<span aria-live="polite" className="text-muted-foreground">
+						{picking === null ? size : t`Now pick the end day.`}
+					</span>
 					<Button
 						variant="ghost"
 						size="sm"
