@@ -5,10 +5,12 @@ import {
 	CANT_CHECK_AFTER,
 	KEEP_FINISHED_MS,
 } from "@/features/networks/constants";
+import { ExportTrayRow } from "@/features/networks/export-tray-row";
 import {
 	ImportTrayRow,
 	UploadingRow,
 } from "@/features/networks/import-tray-row";
+import { useExportTray } from "@/features/networks/use-export-tray";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import { useImportTray } from "@/features/networks/use-import-tray";
 import { isFinished } from "@/features/networks/utils";
@@ -36,6 +38,8 @@ export function ActivityTray() {
 	const setOpen = useImportTray((state) => state.setOpen);
 	const imports = useImportTray((state) => state.entries);
 	const clearImports = useImportTray((state) => state.clearFinished);
+	const exports = useExportTray((state) => state.entries);
+	const clearExports = useExportTray((state) => state.clearFinished);
 	const dismissed = useDismissedRuns((state) => state.ids);
 	const dismissRuns = useDismissedRuns((state) => state.dismiss);
 	const sweepDismissed = useDismissedRuns((state) => state.sweep);
@@ -78,6 +82,15 @@ export function ActivityTray() {
 				? (entry.finished_at ?? entry.submitted_at)
 				: undefined,
 			row: <ImportTrayRow entry={entry} />,
+		})),
+		...exports.map((entry) => ({
+			id: entry.id,
+			status: entry.status,
+			submitted_at: entry.submitted_at,
+			finished_at: isFinished(entry.status)
+				? (entry.finished_at ?? entry.submitted_at)
+				: undefined,
+			row: <ExportTrayRow entry={entry} />,
 		})),
 		...runs.map((run) => ({
 			id: run.id,
@@ -127,6 +140,7 @@ export function ActivityTray() {
 
 	const clearFinished = () => {
 		clearImports();
+		clearExports();
 		dismissRuns(
 			runs
 				.filter(
@@ -194,7 +208,7 @@ export function ActivityTray() {
 						<CircleCheckIcon className="mb-2 size-6 text-foreground-faint" />
 						<span className="font-medium">{t`Nothing running`}</span>
 						<span className="max-w-65 text-xs text-muted-foreground">
-							{t`Imports and solves show here while they run, whichever network you are in.`}
+							{t`Imports, exports and solves show here while they run, whichever network you are in.`}
 						</span>
 					</div>
 				) : (

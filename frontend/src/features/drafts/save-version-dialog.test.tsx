@@ -402,7 +402,9 @@ test("Save version sends one batch and clears the draft", async () => {
 		},
 	]);
 	expect(
-		await screen.findByRole("button", { name: "V4, open versions" }),
+		await screen.findByRole("button", {
+			name: "V4 · A version, open versions",
+		}),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
@@ -468,7 +470,9 @@ test("a description is sent once added, and Keep editing sends nothing", async (
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "V4, open versions" }),
+		await screen.findByRole("button", {
+			name: "V4 · A version, open versions",
+		}),
 	).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -1514,7 +1518,9 @@ test("a later save that lands takes away a refusal of a cell it did not send", a
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: "V4, open versions" }),
+		await screen.findByRole("button", {
+			name: "V4 · A version, open versions",
+		}),
 	).toBeVisible();
 	expect(within(carrier()).queryByTitle("No carrier nuclear.")).toBeNull();
 });
@@ -2532,7 +2538,9 @@ test("a draft holding series saves them with its components, and its series part
 		series: { generators: { p_max_pu: { "Z2 wind": [0.5, 0.9, 0.8] } } },
 	});
 	expect(
-		await screen.findByRole("button", { name: "V4, open versions" }),
+		await screen.findByRole("button", {
+			name: "V4 · A version, open versions",
+		}),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });
@@ -2585,7 +2593,9 @@ test("a draft of series alone is saved through the series route", async () => {
 	});
 	expect(batches).toEqual([]);
 	expect(
-		await screen.findByRole("button", { name: "V4, open versions" }),
+		await screen.findByRole("button", {
+			name: "V4 · A version, open versions",
+		}),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });
@@ -2671,7 +2681,9 @@ test("a series the draft removes is sent as null, beside another's edit, and the
 		generators: { p_max_pu: { "Z1 gas": null, "Z2 wind": [0.5, 0.9, 0.8] } },
 	});
 	expect(
-		await screen.findByRole("button", { name: "V4, open versions" }),
+		await screen.findByRole("button", {
+			name: "V4 · A version, open versions",
+		}),
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });

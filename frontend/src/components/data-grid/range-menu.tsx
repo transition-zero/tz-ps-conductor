@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import {
 	type ReactElement,
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useRef,
@@ -9,6 +10,7 @@ import {
 import { onMac } from "@/components/data-grid/cell-range";
 import type { PasteTarget } from "@/components/data-grid/paste";
 import type { CellRange } from "@/components/data-grid/use-cell-range";
+import { PopupContainer } from "@/components/popup-container";
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -83,6 +85,7 @@ export function RangeMenu({
 	onCopy: () => void;
 }) {
 	const { t } = useLingui();
+	const container = useContext(PopupContainer);
 	// Held from the menu's opening until it has closed, so its items keep their state
 	// through its exit, and the page's groups are built only while it is open.
 	const [held, setHeld] = useState<Held>();
@@ -202,7 +205,12 @@ export function RangeMenu({
 			}}
 		>
 			<ContextMenuTrigger render={area} />
-			<ContextMenuContent className="min-w-56" side="inline-end" sideOffset={0}>
+			<ContextMenuContent
+				container={container}
+				className="min-w-56"
+				side="inline-end"
+				sideOffset={0}
+			>
 				<ScrollArea className="min-h-0">
 					{shown
 						.filter((group) => group.length > 0)
