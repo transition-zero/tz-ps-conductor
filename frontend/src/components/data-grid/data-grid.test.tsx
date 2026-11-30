@@ -942,6 +942,44 @@ test("a grid with a foot watches the header of the grid that returns after its e
 	});
 });
 
+test("a grid with a foot keeps room for its message when a filter hides every row, and shrinks to its header with no rows", async () => {
+	// Arrange
+	vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+		function (this: HTMLElement) {
+			return this.classList.contains("ag-header") ? 30 : 0;
+		},
+	);
+	onTestFinished(() => {
+		vi.restoreAllMocks();
+	});
+	const grid = (rows: Plant[]) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={rows}
+			rowFilter={() => false}
+			foot={<span>Foot</span>}
+		/>
+	);
+	const heightOf = () =>
+		screen
+			.getByRole("grid", { name: "Plants" })
+			.closest<HTMLElement>('[style*="flex: 0 1 auto"]')?.style.height;
+
+	// Act
+	const { rerender } = render(grid(PLANTS));
+
+	// Assert
+	await waitFor(() => expect(heightOf()).toBe("270px"));
+
+	// Act
+	rerender(grid([]));
+
+	// Assert
+	await waitFor(() => expect(heightOf()).toBe("30px"));
+});
+
 function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
 	const edit = useContext(PlantEdit);
 	const input = useRef<HTMLInputElement>(null);

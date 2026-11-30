@@ -490,8 +490,10 @@ test("while Save lands, the Split table, its count and the inspector keep the dr
 	await waitFor(() => expect(east).toHaveAttribute("aria-selected", "true"));
 
 	// Act
-	within(east).getByRole("button", { name: "East row actions" }).focus();
-	await userEvent.keyboard("{Enter}");
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: within(east).getAllByRole("gridcell")[0] as HTMLElement,
+	});
 	await userEvent.click(
 		within(await screen.findByRole("menu")).getByRole("menuitem", {
 			name: "Open in inspector",
@@ -647,7 +649,7 @@ describe("selection", () => {
 		// Assert
 		expect(router.state.location.search).toEqual({ selected: "buses/North" });
 		expect(
-			await screen.findByRole("complementary", { name: "N2" }),
+			await screen.findByRole("complementary", { name: "Edit N2" }),
 		).toBeVisible();
 		expect(named("buses", "N2")?.properties.selected).toBe(true);
 	});

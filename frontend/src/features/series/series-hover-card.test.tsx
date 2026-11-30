@@ -151,6 +151,22 @@ test("a chip hovered for 350 ms opens a card with its name, figures and chart, a
 	expect((await axe.run(shown)).violations).toEqual([]);
 });
 
+test("in Full view, the card opens inside it", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(screen.getByRole("button", { name: "Full view" }));
+	const full = screen.getByRole("dialog", { name: "Generators, full view" });
+
+	// Act
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+
+	// Assert
+	expect(full).toContainElement(await screen.findByText("Click to open"));
+});
+
 test("no read is sent before the card opens", async () => {
 	// Arrange
 	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -690,7 +706,7 @@ test("Add series waits for the discard of unsaved panel input, and writes nothin
 	);
 	const form = await screen.findByRole("form", { name: /^Add generators/ });
 	await user.type(
-		within(form).getByLabelText("P nom", { exact: false, selector: "input" }),
+		within(form).getByLabelText("p_nom", { exact: false, selector: "input" }),
 		"50",
 	);
 
@@ -820,7 +836,7 @@ async function addPanelWithInput(user: ReturnType<typeof userEvent.setup>) {
 	);
 	const form = await screen.findByRole("form", { name: /^Add generators/ });
 	await user.type(
-		within(form).getByLabelText("P nom", { exact: false, selector: "input" }),
+		within(form).getByLabelText("p_nom", { exact: false, selector: "input" }),
 		"50",
 	);
 	return form;
@@ -847,7 +863,7 @@ test("an Add series write that settles after another panel was opened does not r
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z1 gas" })).toBeNull();
 	expect(
-		within(form).getByLabelText("P nom", { exact: false, selector: "input" }),
+		within(form).getByLabelText("p_nom", { exact: false, selector: "input" }),
 	).toHaveValue("50");
 });
 

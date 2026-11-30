@@ -701,12 +701,10 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 	expect(
 		within(expression()).getByTitle("Expected an expression."),
 	).toBeVisible();
-	await user.click(
-		within(screen.getByTestId(gridTestId.cell("c1", "name"))).getByRole(
-			"button",
-			{ name: "coal_out row actions" },
-		),
-	);
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: screen.getByTestId(gridTestId.cell("c1", "name")),
+	});
 	await user.click(await screen.findByRole("menuitem", { name: "Edit…" }));
 	fireEvent.change(
 		within(

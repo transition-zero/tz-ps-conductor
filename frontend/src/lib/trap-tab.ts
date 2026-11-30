@@ -1,9 +1,10 @@
-import type { KeyboardEvent } from "react";
-
 const FOCUSABLE =
 	'a[href], button:not([disabled]), input:not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
-export function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
+export function trapTab(
+	root: HTMLElement,
+	event: Pick<KeyboardEvent, "shiftKey" | "preventDefault">,
+) {
 	const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
 		(element) =>
 			element.tabIndex >= 0 &&

@@ -95,7 +95,9 @@ for (const [width, folded] of [
 				name: "Network High wind 2030, switch network",
 			}),
 		).toHaveText("High wind 2030");
-		const badge = bar(page).getByText("V1", { exact: true });
+		const badge = bar(page)
+			.getByRole("button", { name: /^V1 · .+, open versions$/ })
+			.getByText(/^V1 · /);
 		await expect(badge).toBeVisible();
 		expect(
 			await badge.evaluate(

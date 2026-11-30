@@ -16,6 +16,7 @@ import type {
 	DataGridCellProps,
 	DataGridColumn,
 	DataGridHandle,
+	DataGridMenuItem,
 } from "@/components/data-grid";
 import { TooltipButton } from "@/components/tooltip-button";
 import { ColumnChooser } from "@/features/components/column-chooser";
@@ -57,18 +58,9 @@ import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu";
-import {
-	EllipsisIcon,
 	ExternalLinkIcon,
 	PanelBottomCloseIcon,
 	PanelBottomOpenIcon,
-	PanelRightCloseIcon,
-	PanelRightIcon,
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
@@ -77,10 +69,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 type MapTableRow = {
 	type: MapType;
 	flies: ReadonlySet<string>;
-	inspected: string | null;
-	container: RefObject<HTMLElement | null>;
 	onFly: (selection: Selection, id: string | undefined) => void;
-	onInspect: (selection: Selection) => void;
 };
 
 const RowActions = createContext<MapTableRow | null>(null);
@@ -132,59 +121,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 			{data.status !== "deleted" && data.changed.includes("name") && (
 				<DraftMark label={t`Edited in your draft`} />
 			)}
-			<MapTableActions name={data.body.name} selectionKey={name} />
 		</div>
-	);
-}
-
-function MapTableActions({
-	name,
-	selectionKey,
-}: {
-	name: string;
-	selectionKey: string;
-}) {
-	const { t } = useLingui();
-	const actions = useContext(RowActions);
-	if (actions === null) return null;
-	const selection = { type: actions.type, name: selectionKey };
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				render={
-					<TooltipButton
-						variant="ghost"
-						size="icon-xs"
-						label={t`Row actions`}
-						aria-label={t`${name} row actions`}
-						side="left"
-						container={actions.container}
-						className="me-1 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
-					/>
-				}
-			>
-				<EllipsisIcon />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent
-				align="end"
-				className="w-50"
-				container={actions.container}
-			>
-				{actions.inspected === selectionKey ? (
-					<DropdownMenuItem
-						onClick={() => useInspector.getState().target?.onClose()}
-					>
-						<PanelRightCloseIcon />
-						{t`Close inspector`}
-					</DropdownMenuItem>
-				) : (
-					<DropdownMenuItem onClick={() => actions.onInspect(selection)}>
-						<PanelRightIcon />
-						{t`Open in inspector`}
-					</DropdownMenuItem>
-				)}
-			</DropdownMenuContent>
-		</DropdownMenu>
 	);
 }
 
@@ -393,7 +330,30 @@ export function MapTable({
 		() => ({ one: typeNounOne(type) ?? typeNoun(type), other: typeNoun(type) }),
 		[type, t],
 	);
-	const actions = { type, flies, inspected, container, onFly, onInspect };
+	const actions = { type, flies, onFly };
+	const rowMenuItems = useCallback(
+		(row: DraftRow): DataGridMenuItem[] => {
+			const name = row.key;
+			if (inspected === name)
+				return [
+					{
+						label: t`Close inspector`,
+						onSelect: () => useInspector.getState().target?.onClose(),
+					},
+				];
+			const editable =
+				editing !== undefined &&
+				row.status !== "created" &&
+				row.status !== "deleted";
+			return [
+				{
+					label: editable ? t`Edit…` : t`Open in inspector`,
+					onSelect: () => onInspect({ type, name }),
+				},
+			];
+		},
+		[inspected, editing, type, onInspect, t],
+	);
 	const listed = useMemo(
 		() =>
 			filter === null
@@ -549,6 +509,7 @@ export function MapTable({
 									series={series}
 									identity={IDENTITY}
 									editing={editing}
+									rowMenuItems={rowMenuItems}
 									noun={noun}
 									selectOnArrival={picked}
 									scrollTo={reveal}
