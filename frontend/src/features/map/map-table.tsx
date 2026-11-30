@@ -79,7 +79,7 @@ type MapTableRow = {
 	flies: ReadonlySet<string>;
 	inspected: string | null;
 	container: RefObject<HTMLElement | null>;
-	onFly: (selection: Selection) => void;
+	onFly: (selection: Selection, id: string | undefined) => void;
 	onInspect: (selection: Selection) => void;
 };
 
@@ -123,7 +123,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 					variant="link"
 					size="xs"
 					className="h-full min-w-0 flex-1 justify-start rounded-none px-2.5 text-foreground"
-					onClick={() => actions.onFly({ type: actions.type, name })}
+					onClick={() => actions.onFly({ type: actions.type, name }, data.id)}
 				>
 					{label}
 				</Button>
@@ -240,7 +240,8 @@ export function MapTable({
 	onType: (type: MapType) => void;
 	onOpen: () => void;
 	onClose: () => void;
-	onFly: (selection: Selection) => void;
+	// A draft create's id, so a fly the prompt holds can check the row still names it.
+	onFly: (selection: Selection, id: string | undefined) => void;
 	onInspect: (selection: Selection) => void;
 }) {
 	const { t, i18n } = useLingui();

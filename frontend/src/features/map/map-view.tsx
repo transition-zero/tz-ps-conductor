@@ -180,7 +180,7 @@ export function MapView({
 	useEffect(() => {
 		latest.current = { network, keys, struck };
 	}, [network, keys, struck]);
-	const fly = (next: Selection) =>
+	const fly = (next: Selection, id: string | undefined) =>
 		useInspector.getState().guard(() => {
 			const {
 				network: drawnNow,
@@ -193,6 +193,7 @@ export function MapView({
 			);
 			if (
 				port === undefined ||
+				keysNow.createId(next.type, port.name) !== id ||
 				struckNow?.get(next.type)?.has(port.name) ||
 				!hasPlace(drawnNow, next.type, port)
 			)

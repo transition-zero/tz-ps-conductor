@@ -360,10 +360,12 @@ test("a rename made mid-visit whose types cannot be read keeps the map, with Ret
 });
 
 // The batch writes v3, whose map answers once `release` is called, and fails to
-// while `failing` is set.
+// while `failing` is set. Once v3 is written, the network's read fails while
+// `failingNetwork` is set.
 function serveSave() {
 	let current = "v2";
 	let failing = false;
+	let failingNetwork = false;
 	let release: () => void = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -377,14 +379,15 @@ function serveSave() {
 		],
 	});
 	server.use(
-		getGetNetworkMockHandler(({ params }) =>
-			getGetNetworkResponseMock({
+		getGetNetworkMockHandler(({ params }) => {
+			if (failingNetwork && current === "v3") throw unavailable();
+			return getGetNetworkResponseMock({
 				name: String(params.name),
 				version_id: current,
 				framework: "pypsa",
 				timesteps: ["2030-01-01T00:00", "2030-01-01T01:00"],
-			}),
-		),
+			});
+		}),
 		getGetNetworkMapMockHandler(async ({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			mapReads.push(version);
@@ -406,6 +409,9 @@ function serveSave() {
 		release,
 		failReads: (fail: boolean) => {
 			failing = fail;
+		},
+		failNetworkReads: (fail: boolean) => {
+			failingNetwork = fail;
 		},
 	};
 }
@@ -525,6 +531,24 @@ test("a failed read of the saved version's map keeps the draft drawn with Retry,
 	await waitFor(() => expect(names("branches")).not.toContain("n-e"));
 	expect(names("buses")).toContain("East");
 	expect(mapDouble.mounts).toBe(1);
+});
+
+test("a failed read of the network after Save still draws the saved version", async () => {
+	// Arrange
+	seed(ADD_EAST);
+	const { release, failNetworkReads } = serveSave();
+	release();
+	failNetworkReads(true);
+	await openMap();
+	await waitFor(() => expect(names("buses")).toContain("East"));
+
+	// Act
+	await saveVersion();
+
+	// Assert
+	await waitFor(() => expect(names("branches")).not.toContain("n-e"));
+	expect(names("buses")).toContain("East");
+	expect(mapReads).toContain("v3");
 });
 
 test("clearing the only plotted bus's coordinates keeps the canvas, and clearing the draft redraws it without refitting", async () => {
@@ -1360,6 +1384,29 @@ describe("marks and ghosts", () => {
 		expect(ghosts("branches")[0]?.properties.fade).toBe(1);
 	});
 
+	test("the Buses tab dims every ghost but a bus's, and leaves every live bus lit", async () => {
+		// Arrange
+		seed([
+			remove("buses", "South", [{ type: "lines", name: "c-s" }]),
+			remove("generators", "wind"),
+		]);
+		await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["South"]));
+
+		// Act
+		await userEvent.click(tab(/^Buses/));
+
+		// Assert
+		await waitFor(() =>
+			expect(ghosts("branches")[0]?.properties.fade).toBe(DIM.tab),
+		);
+		expect(ghosts("markers")[0]?.properties.fade).toBe(DIM.tab);
+		expect(ghosts("buses")[0]?.properties.fade).toBe(1);
+		expect(features("buses").map((each) => each.properties.fade)).toEqual([
+			1, 1,
+		]);
+	});
+
 	async function hide(...kinds: string[]) {
 		await userEvent.click(
 			await screen.findByRole("button", { name: "Show on map" }),
@@ -1458,6 +1505,50 @@ describe("marks and ghosts", () => {
 		// Assert
 		await waitFor(() => expect(ghosts("markers")).toHaveLength(2));
 		expect(ghostNames("buses")).toEqual(["Gone"]);
+	});
+
+	test("ghost markers of deleted buses near each other draw only where the saved map drew their spots in full", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [
+						{ name: "North", x: 4, y: 54 },
+						{ name: "Gone", x: 10, y: 54 },
+						{ name: "Went", x: 10.01, y: 54 },
+					],
+					generators: [
+						{ name: "wind", bus: "Gone", carrier: "wind", p_nom: 100 },
+						{ name: "sun", bus: "Went", carrier: "solar", p_nom: 50 },
+					],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		seed([
+			remove("buses", "Gone", [{ type: "generators", name: "wind" }]),
+			remove("buses", "Went", [{ type: "generators", name: "sun" }]),
+		]);
+		const zoom = (to: number) =>
+			act(() => fireMapEvent("onZoom", { viewState: { zoom: to } }));
+		await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["Gone", "Went"]));
+
+		for (const to of [8, 11]) {
+			// Act
+			zoom(to);
+			await act(() => delay(20));
+
+			// Assert
+			expect(ghosts("markers")).toEqual([]);
+			expect(ghostNames("buses")).toEqual(["Gone", "Went"]);
+		}
+
+		// Act
+		zoom(14);
+
+		// Assert
+		await waitFor(() => expect(ghosts("markers")).toHaveLength(2));
 	});
 
 	test("a ghost bus at a bus left at its place is outlined a ring wider than it", async () => {
