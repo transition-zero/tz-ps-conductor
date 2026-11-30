@@ -1593,10 +1593,7 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 							has_other: false,
 						},
 					],
-					series: [
-						{ groups: [0], values: [5], negative: null },
-						{ groups: [1], values: [7], negative: null },
-					],
+					series: [{ groups: [], values: [5, 7], negative: null }],
 				}
 			: answer(body);
 	act(() =>
