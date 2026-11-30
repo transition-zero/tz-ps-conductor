@@ -51,7 +51,13 @@ from tz_ps_datawarehouse import (
     WorkflowRunFilter,
     WorkflowRunStore,
 )
-from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
+from tz_ps_expressions import (
+    Figure,
+    Measure,
+    list_framework_built_ins,
+    list_framework_figures,
+    list_framework_measures,
+)
 from tz_ps_models import (
     RESULTS_RUN_ID,
     UNASSIGNED_PROJECT_TOKEN,
@@ -3868,6 +3874,40 @@ def get_framework_measures(
     )
     etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
+    "/frameworks/{framework}/figures",
+    operation_id="get_framework_figures",
+    response_model=schemas.FrameworkFigures,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The headline figures a network of this framework carries, each with the unit its "
+        "value is in, whether a solve's results are needed to work it out, and the key it "
+        "is grouped by. A version's own value for each is in the `metadata` of every body "
+        "that answers a network, under `figure:<name>`."
+    ),
+)
+def get_framework_figures(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.FrameworkFigures | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.FrameworkFigures(
+        figures=[_build_figure_description(held) for held in list_framework_figures(found.name)]
+    )
+    etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+def _build_figure_description(figure: Figure) -> schemas.FigureDescription:
+    return schemas.FigureDescription(
+        name=figure.name,
+        expression=figure.expression,
+        unit=figure.unit,
+        is_result_figure=figure.is_result_figure,
+        group_by=figure.group_by,
+    )
 
 
 def _build_measure_description(measure: Measure, framework: str) -> schemas.MeasureDescription:

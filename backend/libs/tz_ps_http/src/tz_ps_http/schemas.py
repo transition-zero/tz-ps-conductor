@@ -847,6 +847,18 @@ class FrameworkMeasures(BaseModel):
     built_ins: list[MeasureDescription]
 
 
+class FigureDescription(BaseModel):
+    name: str
+    expression: str
+    unit: str
+    is_result_figure: bool
+    group_by: str | None
+
+
+class FrameworkFigures(BaseModel):
+    figures: list[FigureDescription]
+
+
 class FrameworkPage(BaseModel):
     items: list[Framework]
 

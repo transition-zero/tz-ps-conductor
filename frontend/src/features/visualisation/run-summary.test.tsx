@@ -8,6 +8,7 @@ import {
 	getGetNetworkResponseMock,
 	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkFiguresMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import axe from "axe-core";
@@ -311,4 +312,69 @@ test("a run that cannot be read says so, with Try again, and the formula figures
 	// Assert
 	expect(await screen.findByText("Succeeded")).toBeInTheDocument();
 	expect(screen.queryByText("The store is down.")).not.toBeInTheDocument();
+});
+
+test("the tiles are the figures the server declares, not a list the app holds", async () => {
+	// Arrange
+	server.use(
+		getGetFrameworkFiguresMockHandler({
+			figures: [
+				{
+					name: "curtailment",
+					expression: CURTAILMENT,
+					unit: "MWh",
+					is_result_figure: true,
+					group_by: null,
+				},
+			],
+		}),
+	);
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Curtailment")).toHaveTextContent("1,204 MWh"),
+	);
+	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
+	expect(
+		screen.queryByRole("figure", { name: "Peak line loading" }),
+	).toBeNull();
+	expect(bodies).toEqual([{ expression: CURTAILMENT, group_by: [] }]);
+});
+
+test("a grouped figure and an input figure draw no tile here", async () => {
+	// Arrange
+	server.use(
+		getGetFrameworkFiguresMockHandler({
+			figures: [
+				{
+					name: "curtailment",
+					expression: CURTAILMENT,
+					unit: "MWh",
+					is_result_figure: false,
+					group_by: null,
+				},
+				{
+					name: "co2_emissions",
+					expression: CO2,
+					unit: "t",
+					is_result_figure: true,
+					group_by: "carrier",
+				},
+			],
+		}),
+	);
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),
+	);
+	expect(screen.queryByRole("figure", { name: "Curtailment" })).toBeNull();
+	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
+	expect(bodies).toEqual([]);
 });

@@ -2723,7 +2723,7 @@ msgstr "Close the solver logs"
 msgid "Close toast"
 msgstr "Close toast"
 
-#: src/features/visualisation/run-summary.tsx
+#: src/features/visualisation/constants.ts
 msgid "CO₂"
 msgstr "CO₂"
 
@@ -3352,7 +3352,7 @@ msgid "Current version"
 msgstr "Current version"
 
 #: src/features/components/use-statistic-fields.ts
-#: src/features/visualisation/run-summary.tsx
+#: src/features/visualisation/constants.ts
 msgid "Curtailment"
 msgstr "Curtailment"
 
@@ -6112,7 +6112,7 @@ msgstr "Paste"
 msgid "Peak"
 msgstr "Peak"
 
-#: src/features/visualisation/run-summary.tsx
+#: src/features/visualisation/constants.ts
 msgid "Peak line loading"
 msgstr "Peak line loading"
 

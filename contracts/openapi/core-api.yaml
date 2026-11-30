@@ -2876,6 +2876,46 @@ components:
             The built-ins worked out from those measures, then `total_timestep_weight` and
             `objective`, which read one number for the whole run.
 
+    FrameworkFigures:
+      type: object
+      required: [figures]
+      properties:
+        figures:
+          type: array
+          items: {$ref: '#/components/schemas/FigureDescription'}
+          description: The figures the framework carries, in the order they are declared.
+
+    FigureDescription:
+      type: object
+      required: [name, expression, unit, is_result_figure, group_by]
+      properties:
+        name:
+          type: string
+          description: |
+            Names the figure's value in a version's `metadata`, under `figure:<name>`.
+            A client holds its own words for the figure under this name.
+        expression:
+          type: string
+          description: |
+            The formula that works the figure out, in the expression language a derived
+            value is written in. It says what the number means, and a client may send it
+            to `values:query` to chart it.
+        unit:
+          type: string
+          description: |
+            The unit the value is in. A value is never converted, so a client scales it
+            for display: a figure in `p.u.` shows as a percentage.
+        is_result_figure:
+          type: boolean
+          description: |
+            Whether working the figure out reads what only a successful solve gives. A
+            version that holds no results therefore carries no value for one of these.
+        group_by:
+          type: [string, 'null']
+          description: |
+            The key the figure's rows are grouped by, or null for a figure that answers
+            one number.
+
     MeasureDescription:
       type: object
       required: [name, arguments, description, unit, dimensions, component_types]
@@ -8655,6 +8695,47 @@ paths:
               schema: {$ref: '#/components/schemas/FrameworkMeasures'}
         '304':
           description: The measures named by If-None-Match are still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: This deployment has installed no framework of that name (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/figures:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: get_framework_figures
+      summary: Read the headline figures a network of this framework carries.
+      description: |
+        Each figure a network of this framework carries, with the unit its value is in,
+        whether a solve's results are needed to work it out, and the key it is grouped
+        by. A figure is one named number the write that produced the data worked out and
+        stored, so a client reads it rather than asking for a calculation. A version's
+        own value for each is in the `metadata` of every body that answers a network,
+        under the key `figure:<name>`. Empty for a framework that carries none.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The framework's figures.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: A digest of the framework's `revision` and the body, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FrameworkFigures'}
+        '304':
+          description: The figures named by If-None-Match are still current.
           headers:
             ETag:
               schema: {type: string}

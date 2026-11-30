@@ -36,6 +36,13 @@ from tz_ps_expressions.errors import (
     DivisionByZeroError,
 )
 from tz_ps_expressions.evaluation import ValueSource, calculate_derived_value
+from tz_ps_expressions.figures import (
+    FIGURES,
+    MAX_FIGURE_ROWS,
+    Figure,
+    find_figure,
+    list_framework_figures,
+)
 from tz_ps_expressions.measures import (
     BUILT_INS,
     MEASURES,
@@ -59,8 +66,13 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "BUILT_INS",
+    "FIGURES",
+    "MAX_FIGURE_ROWS",
     "MEASURES",
+    "Figure",
     "find_built_in",
+    "find_figure",
+    "list_framework_figures",
     "Measure",
     "find_measure",
     "list_framework_built_ins",

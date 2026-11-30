@@ -3,7 +3,10 @@ import {
 	getGetComponentColumnsMockHandler,
 	getListComponentsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/components/components.msw";
-import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	Capabilities,
+	FrameworkFigures,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSnapshotWeightingsMockHandler,
@@ -18,6 +21,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkFiguresMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
@@ -47,10 +51,61 @@ export function capabilities({ mcp = false } = {}): Capabilities {
 	};
 }
 
+// The figures a PyPSA deployment declares, as the server declares them. A test that
+// draws a tile reads these, so they stay in step with the backend registry.
+export function figures(): FrameworkFigures {
+	return {
+		figures: [
+			{
+				name: "co2_emissions",
+				expression:
+					"sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))",
+				unit: "t",
+				is_result_figure: true,
+				group_by: null,
+			},
+			{
+				name: "curtailment",
+				expression: "sum(curtailment(Generator))",
+				unit: "MWh",
+				is_result_figure: true,
+				group_by: null,
+			},
+			{
+				name: "peak_line_loading",
+				expression:
+					"max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
+				unit: "p.u.",
+				is_result_figure: true,
+				group_by: null,
+			},
+			{
+				name: "installed_generator_capacity_by_carrier",
+				expression: "sum(Generator.p_nom)",
+				unit: "MW",
+				is_result_figure: false,
+				group_by: "carrier",
+			},
+			{
+				name: "installed_storage_capacity_by_carrier",
+				expression: "sum(StorageUnit.p_nom)",
+				unit: "MW",
+				is_result_figure: false,
+				group_by: "carrier",
+			},
+		],
+	};
+}
+
 // What the shell and a network's pages read beside a test's subject. A test that
 // asserts on one of these overrides it with server.use(...).
 export const server = setupServer(
 	getGetCapabilitiesMockHandler(capabilities()),
+	getGetFrameworkFiguresMockHandler(({ params }) =>
+		String(params.framework).toLowerCase() === "pypsa"
+			? figures()
+			: { figures: [] },
+	),
 	getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
 	getGetFrameworkMockHandler(({ params }) => ({
 		name: String(params.framework),

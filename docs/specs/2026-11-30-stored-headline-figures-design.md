@@ -1,0 +1,389 @@
+# A headline figure is stored by the write that produces it
+
+The epic is #2801, and it holds the problem, the measurements and decisions 1 to 11. This
+document holds the design those decisions imply, and settles the decisions the epic left
+to the build. Read the epic first: this document does not repeat its measurements.
+
+## Goal and scope
+
+A **figure** is one named expression the app shows as a headline number. The write that
+produces the data the expression reads also works the figure out and stores it beside the
+version. A page then reads one small value in a body it already asks for, instead of
+starting a calculation.
+
+- **In:**
+  - the figure type and one registry of figures, declared in code;
+  - an **input figure**, which reads no result, worked out when a version is written;
+  - a **result figure**, worked out when a run's version is written;
+  - one hook on the warehouse's write methods that both kinds reach;
+  - where a figure is stored, and how a version written before the figure existed gains it;
+  - the readers: the four tiles on the Visualisation tab, and the installed capacity on
+    the Network overview.
+- **Out:**
+  - **a per-component figure, and the Map's read.** Decision 11 of the epic is open, and
+    the epic records that its one reader may be removed. The section "What this leaves to
+    later" sizes it;
+  - **figures a user defines.** Every figure here is declared in code;
+  - **a change to the expression language's syntax or meaning;**
+  - **the `values:query` route,** which the charts keep using as they do today;
+  - **the 25,000,000 cell limit for the charts.** This work takes the figures off that
+    path; it does not move the limit.
+
+## Words used here
+
+| Word | Means |
+| --- | --- |
+| figure | one named expression the app shows as a headline number |
+| input figure | a figure that reads no result, so any version's write can work it out |
+| result figure | a figure that reads what only a successful solve gives |
+| scalar figure | a figure whose answer is one number |
+| grouped figure | a figure whose answer is one number for each value of one key |
+| held cell | a cell the expression had a value for, as against a gap |
+| not worked out | a stored marker saying the write refused the figure for its size |
+
+## The decisions the epic settled
+
+Decisions 1 to 10 are the epic's, and this document applies them without reopening them.
+In short:
+
+1. The write that produces the data works the figure out.
+2. Every write path works the figure out again.
+3. The expression engine works it out. #2800 is the named optimisation, not taken now.
+4. A figure lives in the version's metadata.
+5. A version stored before the figure shows a dash, until a durable pass fills it.
+6. A hash of the expression ties a figure to its definition.
+7. The answer and the stored figure carry the count of held cells.
+8. A figure answers one number, or a small grouped answer.
+9. The hook sits in the warehouse's write methods.
+10. A write above the cell limit stores "not worked out".
+
+Decision 11, where a per-component figure lives, stays open, and this work leaves that
+part out.
+
+## The decisions this document settles
+
+### 12. A stored figure is one metadata key, holding a JSON object as a string
+
+`NetworkModel.metadata` is `dict[str, MetadataValue]`, and `MetadataValue` is
+`bool | int | float | str`. One figure carries four things: its number, the count of held
+cells, the hash of its expression, and whether the write worked it out at all. A grouped
+figure carries one number for each key value as well. So one figure needs more than one
+scalar.
+
+- **Option A: one metadata key for each part,** such as `figure:co2_emissions:value` and
+  `figure:co2_emissions:held_cells`. Every value stays a scalar, and a reader needs no
+  parse. A grouped figure then needs a key for each row, with the key value inside the
+  key name, so a carrier named `a:b` collides with the key shape.
+- **Option B: one metadata key for each figure,** `figure:<name>`, holding a JSON object
+  as a string. One key for each figure, whatever the figure's shape, and a key value never
+  reaches a key name.
+- **Option C: a field of its own on the version,** typed properly. The cleanest shape, and
+  the most expensive: it is a contract change on every route that answers a network, plus a
+  revision on SQLite and on PostgreSQL. Decision 4 chose the metadata because every
+  warehouse keeps that document already.
+
+**Settled: B.** The repository already spells a non-scalar metadata value as JSON text, for
+exactly this reason: `PF_NOT_CONVERGED` holds a JSON array because "Metadata holds only
+scalars, and a label may hold a comma". A figure has the same problem and takes the same
+answer. The HTTP contract already types a metadata value as a string, a number or a
+boolean, so no contract change is needed for the values.
+
+The key is `figure:<name>`, which follows the prefixed metadata keys a solver already
+writes (`constraint_dual:<name>`). `build_figure_key(name)` builds it, and nothing else
+spells it.
+
+The stored object is:
+
+```json
+{"value": 1234.5, "held_cells": 8760, "hash": "9f86d0...", "rows": null}
+```
+
+- `value` is the number, or `null` for a figure the write did not work out.
+- `held_cells` counts the cells the expression had a value for. `0` with a `value` of `0`
+  is an empty sum, which decision 7 exists to tell from a true zero.
+- `hash` is the digest of decision 13.
+- `rows` is `null` for a scalar figure, and an object of key value to number for a grouped
+  figure.
+
+A figure the write refused for its size stores `value: null` and `held_cells: 0`, with its
+hash. That is the "not worked out" marker of decision 10: the hash says which definition
+was refused, so the filling job knows the figure is still wanted.
+
+### 13. The hash is the SHA-256 of the expression text, in hex
+
+No prefix, and not truncated. The repository has one hash convention already, the
+workflow code hash, which is "the SHA-256 of the generated text, in hex, with no `sha256:`
+prefix". A figure takes the same. `Figure.hash_expression()` is the one implementation.
+
+A stored figure whose hash does not match the registry's reads as absent. A release that
+reworded nothing therefore re-reads nothing.
+
+### 14. The frontend learns a figure from a framework read
+
+`GET /api/frameworks/{framework}/figures` answers each figure that framework provides: its
+name, its unit, and whether it reads a result. It sits beside
+`GET /api/frameworks/{framework}/measures`, which already publishes the vocabulary of the
+expression language for one framework, and it answers an `ETag` of `Framework.revision` as
+that read does.
+
+Rejected: adding the figures to the measures read, which would make one response hold two
+unrelated kinds of thing; and leaving the list in the frontend, which would keep a figure's
+identity in two places and is the problem this work removes.
+
+### 15. A figure's label stays in the frontend
+
+The server sends the name and the unit. The frontend maps the name to a Lingui message, so
+the text a user reads stays translatable. The frontend rule is that every user-facing
+string goes through Lingui, and text the backend writes is shown as received; a figure's
+label is a word the app chose, not a sentence the server composed, so it belongs to the
+frontend.
+
+The server therefore carries no `description` for a figure. The expression is the server's;
+the words are the frontend's.
+
+### 16. The held cell count is stored from the first write, and reaches a tile later
+
+Decision 7 puts the count in the answer and in the stored figure. The engine already holds
+it: `Cells.is_held` is a boolean grid beside the values. Counting it at the write costs
+nothing, and storing it from the start means the stored form never changes mid-stack.
+
+So part 2 stores `held_cells`, and part 5 carries it through the `values:query` answer and
+draws it in the tiles. A figure stored by part 2 and read by part 4 therefore needs no
+rewrite when part 5 lands.
+
+### 17. Installed capacity by carrier is two grouped figures, one for each component type
+
+The Network overview sums `p_nom` over generators and over storage units, grouped by
+carrier. One expression cannot do that. The engine aligns the two sides of an operation by
+component name, so `sum(Generator.p_nom + StorageUnit.p_nom)` is refused: "The two sides
+share no component." A sum of two sums, `sum(Generator.p_nom) + sum(StorageUnit.p_nom)`,
+is accepted, but it answers one number and cannot be grouped by carrier, because the
+grouping is outside the formula.
+
+So the registry declares two grouped figures,
+`installed_generator_capacity_by_carrier` and `installed_storage_capacity_by_carrier`, each
+`sum(X.p_nom)` grouped by `carrier`. The overview adds the two by carrier, which is what
+its `sumByCarrier` does in the browser today, over one row for each carrier instead of one
+row for each component.
+
+Rejected: extending the language so a formula can read two component types, which is a
+change to the language's meaning and is out of scope; and storing the total alone, which
+would leave the overview reading every component to draw its bar, so part 4 would do
+nothing.
+
+### 18. A grouped figure holds at most 64 rows, and the rest are summed into one
+
+A grouped figure's rows go in the version's metadata, which every network read answers, so
+the row count must be bounded. 64 is the cap. A network with more key values than that
+stores the 63 largest rows by absolute value, and one further row under the key `null`
+holding the sum of every other row.
+
+The reader draws the largest rows and a remainder, which is what the overview already
+draws: it shows five carriers and "N more". So the cap matches what the screen shows, and
+the figure's total stays exact whatever the cap drops.
+
+`MAX_FIGURE_ROWS` names the number, beside the figure type.
+
+### 19. The registry lives in `tz_ps_expressions.figures`
+
+The hook sits in the warehouse's write methods, so the registry must sit at or below
+`tz_ps_datawarehouse`. `tz_ps_expressions` already holds the framework-keyed vocabulary of
+the language, in `measures.py`, with the same shape: a frozen dataclass for each declared
+thing, a tuple of them, `find_x(name)` and `list_framework_x(framework)`. A figure takes
+that shape.
+
+`tz_ps_models` would be lower still, but a figure is an expression before it is a domain
+object, and nothing below `tz_ps_expressions` can parse one.
+
+### 20. The warehouse builds its own value source
+
+Decision 9 puts the hook in the warehouse, and `VersionValues` lives in the conductor,
+above it. So the warehouse cannot reuse it.
+
+`tz_ps_datawarehouse._figures` builds a `ValueSource` over the document the write is about
+to store and the series it holds. It reads the same two things `VersionValues` reads, the
+stored document and the parquet, through the warehouse's own readers, which is why it can
+sit this low.
+
+## The figure registry
+
+```python
+@dataclass(frozen=True)
+class Figure:
+    name: str
+    expression: str
+    unit: str
+    frameworks: frozenset[str]
+    is_result_figure: bool
+    group_by: str | None = None
+```
+
+`name` names the stored value and reaches a client, so it is a contract: a change to it
+makes every stored figure of the old name unreadable, and the filling job writes the new
+name on every version.
+
+`unit` is the unit the expression's own answer is in. A value is never converted, as a
+measure's is not; a client scales it for display, so the peak line loading figure is
+`p.u.` and a tile shows a percentage.
+
+`group_by` is `None` for a scalar figure, and the one key a grouped figure groups by.
+
+The figures PyPSA provides:
+
+| Name | Expression | Unit | Reads a result | Grouped by |
+| --- | --- | --- | --- | --- |
+| `co2_emissions` | `sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))` | `t` | yes | |
+| `curtailment` | `sum(curtailment(Generator))` | `MWh` | yes | |
+| `peak_line_loading` | `max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))` | `p.u.` | yes | |
+| `installed_generator_capacity_by_carrier` | `sum(Generator.p_nom)` | `MW` | no | `carrier` |
+| `installed_storage_capacity_by_carrier` | `sum(StorageUnit.p_nom)` | `MW` | no | `carrier` |
+
+The objective is not a figure. The solver writes it, it is already one field of the version
+metadata, and it is the one headline number that works at every size today.
+
+## The hook
+
+Every version of a network is written by one of four methods of `NetworkWarehouse`: `add`,
+`update`, `write_series` and `update_run_values`. `update` takes its content as one union
+of ten forms, and that union is the switch.
+
+Each write asks which figures it can fill:
+
+- a write that carries a successful solve's results fills every figure;
+- every other write fills the input figures alone, because a result figure's value would
+  then read an input where a result is meant;
+- a write that drops the parent's results drops every result figure, so a version never
+  reports the previous solve's figure as its own.
+
+That last rule falls out of the contract: every form but a `SolveResult` with a handover,
+and a `DerivedValuesChange`, drops the parent's outputs. A `DerivedValuesChange` keeps
+them, so it keeps the parent's result figures too.
+
+The write then, for each figure it can fill:
+
+1. applies the existing cell count check, and stores "not worked out" above the limit;
+2. works the figure out through the engine, over a value source built on the document it is
+   about to store;
+3. puts the stored object of decision 12 into that document's metadata.
+
+A figure the engine refuses, for a division by zero or any other refusal, stores "not
+worked out" with the reason logged. A refusal must never fail the write: a save that
+produced good data is not a fault because a headline number could not be worked out.
+
+### Decision 2's optimisation, which this work does not take
+
+A write can often prove that a figure cannot have moved, and skip it. The epic records the
+reads that would decide it: `iterate_references` over the parsed expression gives a
+figure's read set, a `ComponentsChange` names the components it changes, a `SeriesChange`
+names the series it writes, and a `DerivedValuesChange` changes no number at all.
+
+This work builds the simple form, which works every figure out on every write path that can
+fill it. Take the optimisation when a save's time shows it. Size: about 120 lines in
+`tz_ps_datawarehouse._figures`, plus its tests.
+
+## The filling job
+
+A version that holds no figure, or holds one marked "not worked out", needs one. A
+migration cannot do it: the git and JSON warehouses keep no versions in a database, working
+a figure out needs the engine over each version's document and its series, and a revision
+runs before the service serves.
+
+So the shape is the one the tree already has for this problem,
+`write_missing_measures_durably`: a durable job that pages through versions, works each one
+out in a solve-sized process, records what it could not do, and does not try again until
+the marker moves. For a figure the marker is decision 6's hash, not `APPLICATION_VERSION`.
+
+A failure is recorded against the version and the figure, so a figure that cannot be worked
+out is not tried again while its expression stays as it is. `MeasureFailure` and
+`record_measure_failures` are the pattern, and a figure failure takes the same shape.
+
+## The readers
+
+**The four tiles on the Visualisation tab** read `network.metadata`, which every route that
+answers a network already carries, and the figure list from the framework read of decision
+14. A tile starts no calculation, so it leaves the client queue and never meets the cell
+limit or the evaluation lock. A tile with no stored figure shows a dash and a reason, and
+the reason says that the figure is not worked out yet, never that the network holds no
+data.
+
+**Peak line loading draws no tile when the network holds no Line components.** A `max` of
+no rows is a gap, so that network shows a dash for ever today. The component counts the
+network body already carries say whether to draw it.
+
+**The Network overview's installed capacity** adds the two grouped figures of decision 17
+by carrier, and reads no components. It keeps the carrier colours it reads from the carrier
+components, which is a small read it needs for the colours whatever the numbers come from.
+
+## Changes by package
+
+### `tz_ps_expressions`
+
+`figures.py`: the `Figure` type, `FIGURES`, `find_figure`, `list_framework_figures`,
+`MAX_FIGURE_ROWS`.
+
+### `tz_ps_datawarehouse`
+
+`_figures.py`: `build_figure_key`, the stored object's codec, the value source over a
+document being written, and `write_figures`, which the write methods call. Each backend's
+write path calls it at the one place it builds the document it stores.
+
+### `tz_ps_conductor`
+
+The filling job's steps, beside `measures_backfill.py`. `value_queries.py` carries the
+held cell count into the answer.
+
+### `tz_ps_http`
+
+The framework figures read, and the held cell count on the values answer.
+
+### `contracts/openapi`
+
+The framework figures read, and `held_cells` on the values answer. The metadata values
+need no change: the contract already types one as a string.
+
+### `frontend`
+
+The tiles read the stored figures and the framework figure list. The Network overview's
+installed capacity reads the two grouped figures. The three tile expressions leave
+`features/visualisation/constants.ts`; the chart presets of the same name keep their own
+copies, because a preset is a separate feature.
+
+## Test plan
+
+- Each declared figure's expression parses, reduces to one number, and names only what its
+  framework declares. A misspelt name in the registry fails the suite rather than reaching
+  a tile as a dash.
+- The warehouse contract suite asserts, on every backend, that each write path leaves every
+  figure answering for the version it sits on: an edit of one generator's `p_nom` moves the
+  installed capacity figure, a series write moves a figure that reads that series, and a
+  `DerivedValuesChange` keeps the parent's result figures.
+- A figure above the cell limit stores "not worked out", and the write still succeeds.
+- A figure whose expression moves reads as absent.
+- An empty sum stores `held_cells: 0`, and a true zero stores a count above zero.
+- A grouped figure above the row cap keeps the largest rows and sums the rest, and its
+  total is unchanged.
+- The filling job fills a version written before the figure existed, and records a failure
+  it cannot work out.
+- A memory bound on the write, in the shape of
+  `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py`, so a figure cannot make the
+  write hold a grid for each value.
+
+## What this leaves to later
+
+- **The per-component figure and the Map's read,** the epic's part 6. Decision 11 of the
+  epic is open, and the epic records that the Map's only reader of a stored mean is three
+  tooltip rows, which may go. Size: about 350 lines, plus the contract tests on each
+  backend.
+- **#2800, the compiled aggregate.** Decision 3's optimisation, with a design of its own.
+  This work does not wait for it. The CO₂ figure above about 2,600 generators does: the
+  measure read inside a larger formula runs out of DuckDB memory, in the write and in the
+  filling job alike. Until #2800 lands, that figure stores "not worked out" on a network of
+  that size.
+- **Decision 2's read-set comparison,** sized in the hook's section above.
+- **The measures of a version on PostgreSQL,** which #2794 covers, and which the CO₂ figure
+  needs on that backend.
+- **A figure a user defines per network.** A saved derived value is already a per-network
+  expression, so the route exists. It brings back the question decision 5 answers: a figure
+  added today has no value on any version stored yesterday.
+- **Raising or removing the cell limit for the charts,** which #2800 would make possible for
+  a small answer but does not do.
