@@ -1360,10 +1360,28 @@ test("an empty tab under the filter keeps its headers with Add a row under them"
 	await userEvent.click(tab(/^Loads/));
 
 	// Assert
+	const table = within(screen.getByRole("region", { name: "Component table" }));
 	expect(
-		await screen.findByRole("button", { name: "Add a row" }),
+		await table.findByRole("columnheader", { name: /^name/ }),
 	).toBeVisible();
-	expect(screen.getAllByRole("columnheader").length).toBeGreaterThan(0);
+	expect(await table.findByRole("button", { name: "Add a row" })).toBeVisible();
+	expect(table.queryByText(/^No /)).toBeNull();
+});
+
+test("an empty tab on an earlier version shows no empty message", async () => {
+	// Arrange
+	await openMap(`${NETWORK}/versions/v1/map`);
+	await showNorthInTable();
+
+	// Act
+	await userEvent.click(tab(/^Loads/));
+
+	// Assert
+	const table = within(screen.getByRole("region", { name: "Component table" }));
+	expect(
+		await table.findByRole("columnheader", { name: /^name/ }),
+	).toBeVisible();
+	expect(table.queryByText(/^No /)).toBeNull();
 });
 
 test("Select bus outside the filter clears it", async () => {
@@ -1659,6 +1677,7 @@ describe("the draft", () => {
 
 		// Assert
 		expect(screen.queryByRole("textbox")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
 	});
 
 	test("a value edited in Full view is saved from its bar", async () => {
@@ -2206,6 +2225,7 @@ describe("the draft", () => {
 		);
 		await userEvent.click(tab(/^Generators/));
 		await cell("wind", "name");
+		expect(chipOf().getByText("North bus")).toBeInTheDocument();
 
 		// Act
 		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
@@ -2213,6 +2233,9 @@ describe("the draft", () => {
 		// Assert
 		expect(await cell("New generator 1", "name")).toBeInTheDocument();
 		expect(screen.queryByText("North bus")).toBeNull();
+		await waitFor(async () =>
+			expect(await cell("New generator 1", "name")).toHaveFocus(),
+		);
 	});
 
 	test("an earlier version's table has no Add a row", async () => {

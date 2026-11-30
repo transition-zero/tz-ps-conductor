@@ -201,7 +201,7 @@ These are the states and behaviours the design does not draw, or draws different
 - **The inspector is read-only on an earlier version:** no edit controls and no Delete. On the latest version, it edits through Edit and Apply to draft.
 - **Empty and failure states** use frontend-next's `Empty` component (`frontend-next/src/ui/empty.tsx`), in the design's spacing:
   - **No buses:** "This network has no buses". Read-only wording; no Add bus.
-  - **No plausible coordinates:** "This network's buses have no coordinates".
+  - **No plausible coordinates:** no bus has x or y set, or only (0, 0): "This network's buses have no coordinates". Some bus has x or y set but none can be placed as longitude and latitude: "This network's coordinates are not longitude and latitude".
   - **Some buses missing coordinates:** a "n buses not shown" notice over the map.
   - **Tiles fail:** after the style or its tiles fail, the network draws on a plain background with a "Map tiles didn't load · Retry" pill.
   - **No WebGL2:** a device that cannot draw the map shows its own message, with no Retry.

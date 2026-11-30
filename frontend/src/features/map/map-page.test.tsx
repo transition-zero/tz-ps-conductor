@@ -325,25 +325,31 @@ test("a network whose buses all lack coordinates says so instead of drawing a ma
 	expect(screen.queryByTestId("map")).toBeNull();
 });
 
-test("a network whose coordinates are not longitude and latitude says so instead of drawing a map", async () => {
-	// Arrange
-	serveMap(
-		networkMap({
-			buses: [{ name: "a" }, { name: "Z10", x: 508272.65, y: 361092.57 }],
-		}),
-	);
+test.each([
+	["both axes out of range", { x: 508272.65, y: 361092.57 }],
+	["one axis set and the other missing", { x: 508272.65, y: null }],
+])(
+	"a network whose coordinates are not longitude and latitude (%s) says so instead of drawing a map",
+	async (_, coordinates) => {
+		// Arrange
+		serveMap(
+			networkMap({
+				buses: [{ name: "a" }, { name: "Z10", ...coordinates }],
+			}),
+		);
 
-	// Act
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+		// Act
+		await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Assert
-	expect(
-		await screen.findByText(
-			"This network's coordinates are not longitude and latitude",
-		),
-	).toBeVisible();
-	expect(screen.queryByTestId("map")).toBeNull();
-});
+		// Assert
+		expect(
+			await screen.findByText(
+				"This network's coordinates are not longitude and latitude",
+			),
+		).toBeVisible();
+		expect(screen.queryByTestId("map")).toBeNull();
+	},
+);
 
 test("a framework without a map says maps are for PyPSA networks, with the server's detail", async () => {
 	// Arrange

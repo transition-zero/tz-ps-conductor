@@ -75,7 +75,8 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
    - **The card fetches; the canvas is lazy.** The Overview's loader does not prefetch `/map`, and `MapCanvas` comes in through `React.lazy`, so the Overview's route chunk holds no MapLibre code. A 380px skeleton, "Loading the map", holds the space until both are ready.
    - **When there is no map, text replaces it:**
      - no buses: "No buses yet." and "Add one in Components.", not a link, and no `/map` request;
-     - buses but none with plausible coordinates: "This network's buses have no coordinates" and the counts line;
+     - buses but none with plausible coordinates and no bus has x or y set, or only (0, 0): "This network's buses have no coordinates" and the counts line;
+     - some bus has x or y set but none can be placed as longitude and latitude: "This network's coordinates are not longitude and latitude" and the counts line;
      - a 422 `map-not-supported`, a failed `/map` request, a map chunk that fails to load, or no WebGL: the counts line alone, with no error.
    - **A basemap that fails before the map loads leaves blank ground** (`BASEMAP_FALLBACK`), and the network is still drawn (owner, #2489).
    - **A compact network can open as one bubble.** The fit stops at `FIT_MAX_ZOOM` (8) and bubbles form up to `CLUSTER_MAX_ZOOM` (9), so buses a few km apart gather rather than pile up (owner, #2489).

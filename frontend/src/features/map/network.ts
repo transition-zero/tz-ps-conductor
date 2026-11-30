@@ -74,12 +74,11 @@ export function isPlausible(x: number | null, y: number | null) {
 	);
 }
 
+/** Whether any bus has x or y set; (0, 0) is PyPSA's unset default, and a missing axis counts as 0. */
 export function hasCoordinates(map: NetworkMap) {
-	return map.buses.name.some((_, i) => {
-		const x = map.buses.x[i] ?? null;
-		const y = map.buses.y[i] ?? null;
-		return x !== null && y !== null && !(x === 0 && y === 0);
-	});
+	return map.buses.name.some(
+		(_, i) => (map.buses.x[i] ?? 0) !== 0 || (map.buses.y[i] ?? 0) !== 0,
+	);
 }
 
 export type BranchSymbol = {
