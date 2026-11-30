@@ -168,9 +168,7 @@ field and one aggregate. Nothing else in the request or the answer changes.
   "varies_over_time": false, "component_types": ["Generator"], "aggregate": "count",
   "time": null,
   "keys": [{ "by": "carrier", "values": ["solar", "onwind", "CCGT"], "total": 3, "has_other": false }],
-  "series": [{ "groups": [0], "values": [263], "negative": null },
-             { "groups": [1], "values": [263], "negative": null },
-             { "groups": [2], "values": [41],  "negative": null }] }
+  "series": [{ "groups": [], "values": [263, 263, 41], "negative": null }] }
 ```
 
 **Errors.** No new problem type. Each of these is a 422 `validation-failed`:
