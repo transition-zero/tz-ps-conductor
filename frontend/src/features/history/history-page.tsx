@@ -248,6 +248,7 @@ export function HistoryPage({
 				older={stepTo(steps[at + 1])}
 				onClose={close}
 				draft={pair.to === DRAFT_PICK ? record : undefined}
+				draftPickable={draftBase !== null}
 			/>
 		</HistoryPageFrame>
 	);

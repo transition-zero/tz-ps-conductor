@@ -144,7 +144,7 @@ export function MapLegend({
 			key: "marked",
 			label: t`Added or changed`,
 			hint: t`Added or changed in your draft`,
-			icon: draftLine("stroke-warning"),
+			icon: draftLine("stroke-draft-mark"),
 		},
 		drawsGhosts(network, hidden) && {
 			key: "removed",

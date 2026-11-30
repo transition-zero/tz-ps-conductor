@@ -1757,6 +1757,40 @@ test("a draft on Current joins Current's lane with the draft's dashed line", asy
 	expect(within(item).queryByRole("img")).toBeNull();
 });
 
+test("a network with one version and a draft on it lists the draft to pick against that version", async () => {
+	// Arrange
+	versions = upTo(1);
+	current = { ...current, version_id: "v1" };
+	seedDraft({ baseVersion: "v1" });
+
+	// Act
+	await renderWithRouter({ initialLocation: HISTORY });
+	const item = (await draftRow()) as HTMLElement;
+
+	// Assert
+	expect(await screen.findByText("Pick two versions to compare")).toBeVisible();
+	expect(screen.queryByText("This network has one version")).toBeNull();
+	await userEvent.click(within(item).getByRole("button"));
+	expect(await screen.findByText("Compare · Draft")).toBeVisible();
+	expect(
+		readout("Base").getByRole("link", { name: "Open zonal v1" }),
+	).toBeVisible();
+});
+
+test("a network with one version and a draft not on it still says it has one version", async () => {
+	// Arrange
+	versions = upTo(1);
+	current = { ...current, version_id: "v1" };
+	seedDraft({ baseVersion: "v0" });
+
+	// Act
+	await renderWithRouter({ initialLocation: HISTORY });
+
+	// Assert
+	await draftRow();
+	expect(await screen.findByText("This network has one version")).toBeVisible();
+});
+
 test("a stale draft shows Drafted on its base's number and no rail", async () => {
 	// Arrange
 	withNumbers();
