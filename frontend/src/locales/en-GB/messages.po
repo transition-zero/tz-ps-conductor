@@ -7867,6 +7867,10 @@ msgstr "The file's 29 Feb {year} is left out, since {shifted} has no 29 February
 msgid "The file's first time, {start}, is matched to the network's first, keeping the time between them."
 msgstr "The file's first time, {start}, is matched to the network's first, keeping the time between them."
 
+#: src/features/visualisation/run-summary.tsx
+msgid "The highest flow on any line in any snapshot, as a share of that line's optimised capacity. 100% means a line ran full."
+msgstr "The highest flow on any line in any snapshot, as a share of that line's optimised capacity. 100% means a line ran full."
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
@@ -8324,6 +8328,18 @@ msgstr "Top {top} of {total} {noun}, by {by}"
 #: src/components/chart/readout.tsx
 msgid "Total"
 msgstr "Total"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Total CO₂ emissions: the fuel each generator burns, its output divided by its efficiency, times its carrier's emissions per MWh of fuel, summed over every generator and snapshot."
+msgstr "Total CO₂ emissions: the fuel each generator burns, its output divided by its efficiency, times its carrier's emissions per MWh of fuel, summed over every generator and snapshot."
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Total curtailment: the energy generators could have produced from what was available to them but did not, summed over every generator and snapshot."
+msgstr "Total curtailment: the energy generators could have produced from what was available to them but did not, summed over every generator and snapshot."
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Total system cost: the value the solver minimised, every investment and operating cost of the network over the modelled period."
+msgstr "Total system cost: the value the solver minimised, every investment and operating cost of the network over the modelled period."
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"

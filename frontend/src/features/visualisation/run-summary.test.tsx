@@ -312,3 +312,20 @@ test("a run that cannot be read says so, with Try again, and the formula figures
 	expect(await screen.findByText("Succeeded")).toBeInTheDocument();
 	expect(screen.queryByText("The store is down.")).not.toBeInTheDocument();
 });
+
+test("each figure's ⓘ says what the figure is", async () => {
+	// Arrange
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "About Objective" }),
+	);
+
+	// Assert
+	expect(await screen.findByText(/^Total system cost/)).toBeInTheDocument();
+	for (const label of ["CO₂", "Curtailment", "Peak line loading"])
+		expect(
+			screen.getByRole("button", { name: `About ${label}` }),
+		).toBeInTheDocument();
+});
