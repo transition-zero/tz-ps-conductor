@@ -229,9 +229,11 @@ export type Ghosts = {
 		}
 	>[];
 	markers: Feature<Point, Marker>[];
+	/** The saved map's spots, whose layout decides where a ghost marker draws. */
+	spots: readonly Spot[];
 };
 
-const NO_GHOSTS: Ghosts = { buses: [], branches: [], markers: [] };
+const NO_GHOSTS: Ghosts = { buses: [], branches: [], markers: [], spots: [] };
 
 function byType<T>(of: (type: MapType) => T) {
 	const each = {} as Record<MapType, T>;
@@ -634,6 +636,7 @@ export function drawDraft(
 					?.members.some(({ name }) => gone.has(name)) ?? false
 			);
 		}),
+		spots: saved.spots,
 	};
 	let bounds = network.bounds;
 	const reach = ([x, y]: Position) => {

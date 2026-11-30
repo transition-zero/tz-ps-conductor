@@ -41,7 +41,10 @@ export type Fade = {
 type SpotPoint = { id: string; buses: number; mw: number };
 type Gathered = { buses: number; mw: number };
 
-export function clusterIndex(network: Network, keep: ReadonlySet<string>) {
+export function clusterIndex(
+	{ spots }: { spots: readonly Spot[] },
+	keep: ReadonlySet<string>,
+) {
 	return new Supercluster<SpotPoint, Gathered>({
 		radius: CLUSTER_RADIUS_PX,
 		maxZoom: CLUSTER_MAX_ZOOM,
@@ -51,7 +54,7 @@ export function clusterIndex(network: Network, keep: ReadonlySet<string>) {
 			sum.mw += mw;
 		},
 	}).load(
-		network.spots
+		spots
 			.filter((spot) => !spot.names.some((name) => keep.has(name)))
 			.map((spot) =>
 				feature(
@@ -75,8 +78,68 @@ export type Bubble = {
 
 export type End = { key: string; at: Position };
 
+function pixelsAt(zoom: number) {
+	const scale = (512 * 2 ** zoom) / (2 * Math.PI);
+	return (at: Position): Position => {
+		const [x, y] = project(at);
+		return [x * scale, y * scale];
+	};
+}
+
+function fullSpots(
+	lone: readonly Spot[],
+	bubbleAts: readonly Position[],
+	zoom: number,
+	keep: ReadonlySet<string>,
+) {
+	const pixels = pixelsAt(zoom);
+	const full = new Set(lone.map((spot) => spot.id));
+	const lonePixels = lone.map((spot) => pixels(spot.at));
+	const near = new KDBush(lonePixels.length + bubbleAts.length);
+	for (const [x, y] of [...lonePixels, ...bubbleAts.map(pixels)])
+		near.add(x, y);
+	near.finish();
+	lonePixels.forEach(([x, y], i) => {
+		const spot = lone[i];
+		if (
+			spot &&
+			!spot.names.some((name) => keep.has(name)) &&
+			near.within(x, y, FULL_SPACING_PX).length > 1
+		)
+			full.delete(spot.id);
+	});
+	return full;
+}
+
+function fullSpotsOf(
+	spots: readonly Spot[],
+	zoom: number,
+	index: ReturnType<typeof clusterIndex>,
+	keep: ReadonlySet<string>,
+) {
+	const gathered = new Set<string>();
+	const bubbleAts: Position[] = [];
+	for (const point of index.getClusters([-180, -90, 180, 90], zoom)) {
+		const { properties } = point;
+		if (!("cluster" in properties)) continue;
+		bubbleAts.push(point.geometry.coordinates as Position);
+		for (const leaf of index.getLeaves(
+			properties.cluster_id,
+			Number.POSITIVE_INFINITY,
+		))
+			gathered.add(leaf.properties.id);
+	}
+	return fullSpots(
+		spots.filter((spot) => !gathered.has(spot.id)),
+		bubbleAts,
+		zoom,
+		keep,
+	);
+}
+
 let drawings = 0;
 
+/** `ghostIndex` clusters `network.ghosts.spots`; without it every ghost marker draws. */
 export function drawZoom(
 	network: Network,
 	zoom: number,
@@ -85,6 +148,7 @@ export function drawZoom(
 	selected: Selection | null = null,
 	faded: Fade | null = null,
 	keep: ReadonlySet<string> = new Set(),
+	ghostIndex: ReturnType<typeof clusterIndex> | null = null,
 ) {
 	const spotFade = (spot: Spot | undefined) =>
 		faded === null || spot?.names.some((name) => faded.lit.has(name))
@@ -151,51 +215,19 @@ export function drawZoom(
 	}
 
 	const lone = network.spots.filter((spot) => !gathered.has(spot.id));
-	const scale = (512 * 2 ** zoom) / (2 * Math.PI);
-	const pixels = (at: Position): Position => {
-		const [x, y] = project(at);
-		return [x * scale, y * scale];
-	};
-	const full = new Set(lone.map((spot) => spot.id));
-	if (index !== null) {
-		const lonePixels = lone.map((spot) => pixels(spot.at));
-		const near = new KDBush(lonePixels.length + bubbles.length);
-		for (const [x, y] of [
-			...lonePixels,
-			...bubbles.map((bubble) => pixels(bubble.geometry.coordinates)),
-		])
-			near.add(x, y);
-		near.finish();
-		lonePixels.forEach(([x, y], i) => {
-			const spot = lone[i];
-			if (
-				spot &&
-				!spot.names.some((name) => keep.has(name)) &&
-				near.within(x, y, FULL_SPACING_PX).length > 1
-			)
-				full.delete(spot.id);
-		});
-	}
-
-	let liveAt: Map<string, Spot> | undefined;
-	let crowd: KDBush | undefined;
-	const fullAt = (at: Position) => {
-		liveAt ??= new Map(lone.map((spot) => [spot.at.join(","), spot]));
-		const live = liveAt.get(at.join(","));
-		if (live !== undefined) return full.has(live.id);
-		if (index === null || network.spots.length === 0) return true;
-		if (crowd === undefined) {
-			const taken = [
-				...network.spots.map((spot) => pixels(spot.at)),
-				...bubbles.map((bubble) => pixels(bubble.geometry.coordinates)),
-			];
-			crowd = new KDBush(taken.length);
-			for (const [x, y] of taken) crowd.add(x, y);
-			crowd.finish();
-		}
-		const [x, y] = pixels(at);
-		return crowd.within(x, y, FULL_SPACING_PX).length === 0;
-	};
+	const full =
+		index === null
+			? new Set(lone.map((spot) => spot.id))
+			: fullSpots(
+					lone,
+					bubbles.map((bubble) => bubble.geometry.coordinates),
+					zoom,
+					keep,
+				);
+	const ghostFull =
+		ghostIndex === null
+			? null
+			: fullSpotsOf(network.ghosts.spots, zoom, ghostIndex, keep);
 
 	const endOf = (spot: Spot): End => {
 		const end = gathered.get(spot.id) ?? {
@@ -461,8 +493,9 @@ export function drawZoom(
 		),
 		ghostMarkers: ghostly(
 			network.ghosts.markers.filter(
-				({ properties, geometry }) =>
-					!hidden.has(`${properties.type}s`) && fullAt(geometry.coordinates),
+				({ properties }) =>
+					!hidden.has(`${properties.type}s`) &&
+					(ghostFull === null || ghostFull.has(properties.bus)),
 			),
 			({ type }) => `${type}s`,
 		),

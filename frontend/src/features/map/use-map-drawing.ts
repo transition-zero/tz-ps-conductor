@@ -24,9 +24,14 @@ export function useMapDrawing({
 		[network, selection],
 	);
 	const index = useMemo(() => clusterIndex(network, keep), [network, keep]);
+	const { ghosts } = network;
+	const ghostIndex = useMemo(
+		() => (ghosts.markers.length === 0 ? null : clusterIndex(ghosts, keep)),
+		[ghosts, keep],
+	);
 	const tabFade = useMemo(
 		() =>
-			tabType !== null && tabType !== "buses"
+			tabType !== null
 				? {
 						lit: new Set(network.ports[tabType].flatMap(({ buses }) => buses)),
 						fade: DIM.tab,
@@ -38,8 +43,9 @@ export function useMapDrawing({
 	);
 	const fade = filterFade ?? tabFade;
 	const drawn = useMemo(
-		() => drawZoom(network, zoom, index, hidden, selection, fade, keep),
-		[network, zoom, index, hidden, selection, fade, keep],
+		() =>
+			drawZoom(network, zoom, index, hidden, selection, fade, keep, ghostIndex),
+		[network, zoom, index, hidden, selection, fade, keep, ghostIndex],
 	);
 	return { index, drawn };
 }
