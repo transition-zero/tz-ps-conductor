@@ -41,8 +41,10 @@ import {
 	type CustomiseCatalogue,
 } from "@/features/visualisation/customise";
 import {
+	appliedConditions,
 	type ChartFilter,
 	filterCaption,
+	isFilterable,
 } from "@/features/visualisation/filters";
 import {
 	resetChart,
@@ -77,8 +79,10 @@ import {
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu";
 import {
 	FunnelIcon,
+	FunnelXIcon,
 	Maximize2Icon,
 	Minimize2Icon,
+	PlusIcon,
 	SlidersHorizontal,
 	Table2Icon,
 } from "@/ui/icons";
@@ -206,6 +210,7 @@ export function ChartCard({
 	const [shown, setShown] = useState<ChartWindow | null>(null);
 	const [resets, setResets] = useState(0);
 	const customiseRef = useRef<HTMLButtonElement>(null);
+	const [filtersAsked, setFiltersAsked] = useState(0);
 	const noSnapshots = overTime && period.length === 0;
 	const ready =
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
@@ -362,6 +367,12 @@ export function ChartCard({
 		settings.value && captionOf(i18n, settings, settings.value, resolution);
 	const filtered = filterCaption(i18n, settings, words);
 	const problem = problemOf(error);
+	const filterable = isFilterable(settings);
+	const typeNoun = typeLabel(
+		catalogue.types.find(
+			({ component_type }) => component_type === settings.componentType,
+		)?.url_token ?? settings.componentType,
+	).toLocaleLowerCase();
 	let state: ReactNode = null;
 	if (settings.value === null)
 		state = (
@@ -384,6 +395,32 @@ export function ChartCard({
 				{t`This network has no snapshots.`}
 			</ChartCardState>
 		);
+	else if (
+		view?.empty &&
+		error === null &&
+		appliedConditions(sending).length > 0
+	)
+		state = (
+			<ChartCardState
+				title={t`No ${typeNoun} match these filters`}
+				action={
+					current && (
+						<Button
+							variant="ghost"
+							onClick={() => {
+								startOver();
+								updateChart(network, id, {
+									filter: { ...settings.filter, conditions: [] },
+								});
+							}}
+						>
+							<FunnelXIcon />
+							{t`Clear filters`}
+						</Button>
+					)
+				}
+			/>
+		);
 	else if (view?.empty && error === null)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
@@ -392,9 +429,27 @@ export function ChartCard({
 		);
 	else if (problem?.type === "/problems/query-too-large")
 		state = (
-			<ChartCardState title={t`Too much data`}>
+			<ChartCardState
+				title={t`Too much data`}
+				action={
+					filterable &&
+					current && (
+						<Button
+							variant="ghost"
+							onClick={() => setFiltersAsked((n) => n + 1)}
+						>
+							<PlusIcon />
+							{t`Add a filter`}
+						</Button>
+					)
+				}
+			>
 				<p>{problem.detail}</p>
-				<p>{t`Narrow the formula with a selection.`}</p>
+				<p>
+					{filterable
+						? t`Narrow it with a filter.`
+						: t`Narrow the formula with a selection.`}
+				</p>
 			</ChartCardState>
 		);
 	else if (problem?.type === "/problems/invalid-derived-values")
@@ -558,6 +613,7 @@ export function ChartCard({
 						defaultOpen={defaultOpen}
 						triggerRef={customiseRef}
 						folded={folded}
+						filtersAsked={filtersAsked}
 					/>
 					<Tooltip disabled={!folded}>
 						<TooltipTrigger

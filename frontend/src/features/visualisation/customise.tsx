@@ -145,6 +145,8 @@ export interface CustomiseProps {
 	triggerRef?: RefObject<HTMLButtonElement | null>;
 	// The card is too narrow for the trigger's label, so its tooltip names it.
 	folded?: boolean;
+	// Each change opens Customise on the Filters tab.
+	filtersAsked?: number;
 }
 
 const NONE = "";
@@ -196,6 +198,14 @@ export function Customise(props: CustomiseProps) {
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
 	const solved = network.results_run_id != null;
 	const [open, setOpen] = useState(props.defaultOpen ?? false);
+	const asked = props.filtersAsked ?? 0;
+	const [seen, setSeen] = useState(asked);
+	const [onFilters, setOnFilters] = useState(false);
+	if (asked !== seen) {
+		setSeen(asked);
+		setOnFilters(true);
+		setOpen(true);
+	}
 	const onApplyFormula = (expression: string, named: string) => {
 		const text = oneLine(expression);
 		const name = named.trim() || text;
@@ -239,7 +249,12 @@ export function Customise(props: CustomiseProps) {
 		<CustomiseDrawer
 			{...props}
 			open={open}
-			onOpenChange={setOpen}
+			onOpenChange={(next) => {
+				if (next) setOnFilters(false);
+				setOpen(next);
+			}}
+			tab={onFilters ? "filters" : "chart"}
+			fresh={seen}
 			onApplyFormula={readOnly ? undefined : onApplyFormula}
 			refusal={refusal}
 		/>
@@ -249,9 +264,12 @@ export function Customise(props: CustomiseProps) {
 function CustomiseDrawer({
 	open,
 	onOpenChange,
+	fresh,
 	folded = false,
 	...props
 }: CustomiseOptionsProps & {
+	// Changes when Add a filter opens the drawer, which starts the form afresh.
+	fresh: number;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
@@ -319,7 +337,7 @@ function CustomiseDrawer({
 					popup.current?.querySelector<HTMLElement>("[role=combobox]") ?? true
 				}
 			>
-				<CustomiseOptions key={opens} {...props} />
+				<CustomiseOptions key={`${opens}:${fresh}`} {...props} />
 			</DrawerContent>
 		</Drawer>
 	);
@@ -336,6 +354,7 @@ const givenName = (formula: Formula) =>
 		: "";
 
 interface CustomiseOptionsProps extends CustomiseProps {
+	tab: "chart" | "filters";
 	// Undefined on an earlier version, whose formula is only read.
 	onApplyFormula?: (expression: string, name: string) => void;
 	refusal: (expression: string) => string | undefined;
@@ -343,6 +362,7 @@ interface CustomiseOptionsProps extends CustomiseProps {
 
 function CustomiseOptions({
 	settings,
+	tab,
 	catalogue,
 	carriers,
 	network,
@@ -515,7 +535,7 @@ function CustomiseOptions({
 					<XIcon />
 				</DrawerClose>
 			</DrawerHeader>
-			<Tabs defaultValue="chart" className="min-h-0 flex-1 gap-0">
+			<Tabs defaultValue={tab} className="min-h-0 flex-1 gap-0">
 				<TabsList
 					variant="line"
 					className="w-full justify-start gap-4 border-b px-4"
