@@ -45,6 +45,19 @@ class HeldSeries(NamedTuple):
 
 
 @dataclass(frozen=True)
+class SeriesSummary:
+    """``minimum``, ``maximum``, ``mean`` and ``total`` count only the finite values, and
+    are None when the series holds none."""
+
+    length: int
+    non_finite_count: int
+    minimum: float | None
+    maximum: float | None
+    mean: float | None
+    total: float | None
+
+
+@dataclass(frozen=True)
 class SeriesIndex:
     """The input series, or the output series, one version holds, read from its document
     alone."""

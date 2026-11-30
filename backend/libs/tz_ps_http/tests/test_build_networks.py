@@ -246,7 +246,20 @@ def test_every_tool_declares_its_annotations_and_output_shape(tools: dict[str, T
         for name, tool in tools.items()
         if tool.annotations is not None and tool.annotations.read_only_hint
     }
-    assert read_only == {"list_networks", "list_projects", "get_network", "get_import"}
+    assert read_only == {
+        "list_networks",
+        "list_projects",
+        "get_network",
+        "get_import",
+        "list_versions",
+        "compare_versions",
+        "list_components",
+        "summarise_series",
+    }
+    for name in ("remove_components", "restore_version"):
+        annotations = tools[name].annotations
+        assert annotations is not None
+        assert annotations.destructive_hint, name
 
 
 def test_a_file_name_is_read_from_the_import_folder(

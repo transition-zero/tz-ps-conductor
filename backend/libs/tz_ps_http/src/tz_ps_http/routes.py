@@ -104,7 +104,6 @@ from tz_ps_models import (
     TimeWindow,
     UnknownComponentTypeError,
     UnknownFrameworkError,
-    ValueKind,
     ValueQuery,
     ValueShapeError,
     VersionId,
@@ -200,8 +199,10 @@ from tz_ps_conductor.version_comparison import (
 from tz_ps_http import schemas
 from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.component_checks import (
+    get_held_component,
     validate_component_name,
     validate_component_numbers,
+    validate_no_held_series_named,
     validate_no_series,
 )
 from tz_ps_http.config import HttpServerConfig
@@ -2160,7 +2161,7 @@ def delete_component(
 ) -> schemas.ComponentWrite:
     network = _get_network_without_series_values(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    held = _get_component(
+    held = get_held_component(
         network, _get_path_component_type(spellings, component_type), component_name
     )
     _refuse_a_stale_if_match(network, if_match)
@@ -2261,7 +2262,7 @@ def get_component_referrers(
 ) -> schemas.ComponentReferrers:
     no_series = _get_network_no_series(project, name, projects, version)
     spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
-    held = _get_component(
+    held = get_held_component(
         no_series, spellings.get_component_type_by_url_token(component_type), component_name
     )
     referrers = [
@@ -2709,8 +2710,8 @@ class _ComponentEdits:
     def _update(
         self, declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
     ) -> ComponentModel:
-        held = _get_component(self._network, declared, component_name)
-        _validate_no_held_series_named(held, body.attributes)
+        held = get_held_component(self._network, declared, component_name)
+        validate_no_held_series_named(held, body.attributes)
         changed, cleared = _split_merge_patch(body, held)
         with validate_component_numbers(self._network, declared, held.name, body.attributes):
             return self._network.update_component(
@@ -2720,7 +2721,7 @@ class _ComponentEdits:
     def _delete(
         self, index: int, declared: ComponentType, component_name: str, *, cascade: bool
     ) -> None:
-        held = _get_component(self._network, declared, component_name)
+        held = get_held_component(self._network, declared, component_name)
         if cascade:
             removed = self._network.remove_component_and_dependents(held.component_type, held.name)
         else:
@@ -3682,26 +3683,6 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
         )
 
 
-def _validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> None:
-    """A component body never shows a series, so a client naming an attribute that
-    holds one cannot know it would replace or clear it."""
-    failures = tuple(
-        AttributeFailure(
-            attribute, "holds a series; change or remove it with PATCH on the network's series"
-        )
-        for attribute in attributes
-        if (parameter := held.find_parameter(attribute)) is not None
-        and parameter.value_kind is ValueKind.SERIES
-    )
-    if failures:
-        raise InvalidComponentAttributesError(
-            f"invalid attributes for {held.component_type} {held.name!r}: "
-            + ", ".join(failure.attribute for failure in failures)
-            + " hold a series",
-            failures,
-        )
-
-
 def _split_merge_patch(
     patch: schemas.ComponentUpdate, held: ComponentModel
 ) -> tuple[dict[str, Any], list[str]]:
@@ -3712,19 +3693,6 @@ def _split_merge_patch(
     changed = {attribute: value for attribute, value in named.items() if value is not None}
     cleared = [attribute for attribute, value in named.items() if value is None]
     return changed, cleared
-
-
-def _get_component(
-    network: Network | NetworkNoSeries, declared: ComponentType, component_name: str
-) -> ComponentModel:
-    """Matched among the type's components rather than by key, so a component stored
-    under another casing of the type is found, as the listing finds it."""
-    for component in network.list_components(declared.name):
-        if component.name == component_name:
-            return component
-    raise ComponentNotFoundError(
-        f"network {network.name!r} holds no {declared.name} {component_name!r}"
-    )
 
 
 def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> None:

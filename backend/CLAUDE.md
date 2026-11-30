@@ -1246,6 +1246,9 @@ above and stand as they are.
 - **An HTTP route function is named by its `operation_id`.**
   `contracts/openapi/core-api.yaml` publishes that name, so the table does not reach it. A
   `list_...` route answering a page envelope rather than a `list` is correct.
+- **An MCP tool function is named by the tool name it publishes.** An MCP client calls
+  `slice_timesteps`, `compare_versions` or `restore_version` by that name, so the table
+  does not reach a function under `@server.tool`.
 - **The composition root keeps `build_x()` and `get_x()`.** `build_x` reads the config and
   `get_x` builds the dependency rather than raising (memoised, but for the two staging
   spaces, under **Reaching a dependency**), and only

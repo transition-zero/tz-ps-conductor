@@ -9,7 +9,13 @@ from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from tz_ps_models import NetworkRecord, SeriesIdentity, SeriesSelection, VersionId
+from tz_ps_models import (
+    NetworkRecord,
+    SeriesIdentity,
+    SeriesSelection,
+    SeriesSummary,
+    VersionId,
+)
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
@@ -146,6 +152,35 @@ class NetworkSeriesRead:
                 mean if mean is not None and math.isfinite(mean) else None
             )
             for component_type, name, attribute, mean in rows
+        }
+
+    def read_summaries(self) -> dict[SeriesIdentity, SeriesSummary]:
+        """Each series' statistics over its whole length, whatever the window. No value
+        becomes a Python float but the five each series answers."""
+        import duckdb
+        from tz_ps_duckdb_filesystem import SERIES_URL
+
+        try:
+            with duckdb.connect() as connection:
+                _open_staged_series(connection, self)
+                rows = connection.execute(
+                    f"""
+                    SELECT component_type, component_name, attribute,
+                        count(*),
+                        count(*) FILTER (WHERE NOT isfinite(value)),
+                        min(value) FILTER (WHERE isfinite(value)),
+                        max(value) FILTER (WHERE isfinite(value)),
+                        avg(value) FILTER (WHERE isfinite(value)),
+                        sum(value) FILTER (WHERE isfinite(value))
+                    FROM read_parquet('{SERIES_URL}')
+                    GROUP BY ALL
+                    """
+                ).fetchall()
+        finally:
+            self.discard()
+        return {
+            SeriesIdentity(component_type, name, attribute): SeriesSummary(*statistics)
+            for component_type, name, attribute, *statistics in rows
         }
 
     def discard(self) -> None:

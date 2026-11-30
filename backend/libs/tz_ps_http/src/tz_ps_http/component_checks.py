@@ -7,10 +7,10 @@ from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from typing import Any
 
-from tz_ps_models import AttributeFailure, ComponentType
+from tz_ps_models import AttributeFailure, ComponentModel, ComponentType, NetworkNoSeries, ValueKind
 
 from tz_ps_conductor import Network
-from tz_ps_conductor.errors import InvalidComponentAttributesError
+from tz_ps_conductor.errors import ComponentNotFoundError, InvalidComponentAttributesError
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_http.errors import ComponentNameReservedError
 
@@ -33,6 +33,39 @@ def validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
     if failures:
         raise InvalidComponentAttributesError(
             f"invalid attributes for {described}: "
+            + ", ".join(failure.attribute for failure in failures)
+            + " hold a series",
+            failures,
+        )
+
+
+def get_held_component(
+    network: Network | NetworkNoSeries, declared: ComponentType, component_name: str
+) -> ComponentModel:
+    """Matched among the type's components rather than by key, so a component stored
+    under another casing of the type is found, as the listing finds it."""
+    for component in network.list_components(declared.name):
+        if component.name == component_name:
+            return component
+    raise ComponentNotFoundError(
+        f"network {network.name!r} holds no {declared.name} {component_name!r}"
+    )
+
+
+def validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> None:
+    """A component body never shows a series, so a client naming an attribute that
+    holds one cannot know it would replace or clear it."""
+    failures = tuple(
+        AttributeFailure(
+            attribute, "holds a series; change or remove it with PATCH on the network's series"
+        )
+        for attribute in attributes
+        if (parameter := held.find_parameter(attribute)) is not None
+        and parameter.value_kind is ValueKind.SERIES
+    )
+    if failures:
+        raise InvalidComponentAttributesError(
+            f"invalid attributes for {held.component_type} {held.name!r}: "
             + ", ".join(failure.attribute for failure in failures)
             + " hold a series",
             failures,

@@ -245,6 +245,7 @@ from tz_ps_models.series_table import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    SeriesSummary,
     SolvedSeriesFile,
 )
 from tz_ps_models.snapshot_weightings import PartYearInvestment
@@ -478,6 +479,7 @@ __all__ = [
     "SeriesIdentity",
     "SeriesIndex",
     "SeriesSelection",
+    "SeriesSummary",
     "SolvedSeriesFile",
     "ObjectKey",
     "Outcome",

@@ -1,0 +1,497 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import anyio
+import pytest
+import tz_ps_pypsa
+from mcp import Client
+from mcp.types import CallToolResult, TextContent
+from tz_ps_http.mcp import McpSettings, build_mcp_server
+from tz_ps_models import ComponentKey
+
+from tz_ps_conductor import Network, Project
+
+CallTool = Callable[..., CallToolResult]
+_NETWORK = {"project": "iberia", "network": "zonal"}
+
+
+def _text(result: CallToolResult) -> str:
+    return " ".join(block.text for block in result.content if isinstance(block, TextContent))
+
+
+def _content(result: CallToolResult) -> Any:
+    assert not result.is_error, _text(result)
+    return result.structured_content
+
+
+@pytest.fixture
+def held_network() -> Project:
+    built = Network(name="zonal", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.timesteps = ["t1", "t2", "t3"]
+    built.add_component("Bus", "madrid")
+    built.add_component("Bus", "lisbon")
+    built.add_component("Load", "demand", bus="madrid")
+    built.add_component("Generator", "solar", bus="madrid", p_nom=100.0)
+    built.add_component("Generator", "wind", bus="lisbon", p_nom=50.0)
+    owner = Project.create("iberia")
+    owner.save_network(built, title="create network")
+    return owner
+
+
+def _version_numbers(owner: Project) -> list[int]:
+    return [version.version_number for version in owner.list_versions("zonal")]
+
+
+def test_three_changes_in_one_call_make_one_version(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    saved = _content(
+        call_tool(
+            "update_components",
+            {
+                **_NETWORK,
+                "components": [
+                    {"type": "Generator", "name": "solar", "attributes": {"p_nom": 120.0}},
+                    {"type": "generators", "name": "wind", "attributes": {"p_nom": 80.0}},
+                    {"type": "Bus", "name": "lisbon", "attributes": {"v_nom": 400.0}},
+                ],
+            },
+        )
+    )
+
+    # Assert
+    assert saved["created"] is True
+    assert _version_numbers(held_network) == [1, 2]
+    listed = _content(call_tool("list_versions", _NETWORK))
+    first, second = (version["version_id"] for version in listed["versions"])
+    assert second == saved["version_id"]
+    difference = _content(
+        call_tool(
+            "compare_versions",
+            {**_NETWORK, "from_version_id": first, "to_version_id": second},
+        )
+    )
+    changed = {
+        (token, component["name"])
+        for token, compared in difference["components"].items()
+        for component in compared["changed"]
+    }
+    assert changed == {("generators", "solar"), ("generators", "wind"), ("buses", "lisbon")}
+
+
+def test_a_stale_expected_version_is_refused_naming_the_current_version(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    read = _content(call_tool("get_network", _NETWORK))["version_id"]
+    edited_in_the_ui = held_network.get_network_without_series_values("zonal")
+    edited_in_the_ui.update_component("Generator", "solar", set={"p_nom": 90.0})
+    current = edited_in_the_ui.save(title="edit in the UI").version_id
+
+    # Act
+    result = call_tool(
+        "update_components",
+        {
+            **_NETWORK,
+            "components": [{"type": "Generator", "name": "wind", "attributes": {"p_nom": 1.0}}],
+            "expected_version_id": read,
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert str(current) in _text(result)
+    assert _version_numbers(held_network) == [1, 2]
+
+
+def test_remove_components_refuses_a_bus_a_load_requires_unless_it_cascades(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    bus = {"type": "Bus", "name": "madrid"}
+
+    # Act
+    refused = call_tool("remove_components", {**_NETWORK, "components": [bus]})
+    removed = _content(
+        call_tool("remove_components", {**_NETWORK, "components": [bus], "cascade": True})
+    )
+
+    # Assert
+    assert refused.is_error
+    assert {(gone["type"], gone["name"]) for gone in removed["removed"]} == {
+        ("buses", "madrid"),
+        ("loads", "demand"),
+        ("generators", "solar"),
+    }
+    assert _version_numbers(held_network) == [1, 2]
+
+
+def test_restore_version_saves_the_earlier_content_on_top(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    first = _content(call_tool("get_network", _NETWORK))["version_id"]
+    _content(
+        call_tool(
+            "remove_components",
+            {**_NETWORK, "components": [{"type": "Generator", "name": "wind"}]},
+        )
+    )
+
+    # Act
+    restored = _content(call_tool("restore_version", {**_NETWORK, "version_id": first}))
+
+    # Assert
+    assert _version_numbers(held_network) == [1, 2, 3]
+    record = held_network.get_network_record("zonal")
+    assert record.version.version_id == restored["version_id"]
+    assert record.version.restored_from == first
+    assert record.component_counts["Generator"] == 2
+
+
+def test_update_components_refuses_an_attribute_that_holds_a_series(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _content(
+        call_tool(
+            "write_series",
+            {
+                **_NETWORK,
+                "series": [
+                    {
+                        "type": "Load",
+                        "attribute": "p_set",
+                        "component": "demand",
+                        "values": [1.0, 2.0, 3.0],
+                    }
+                ],
+            },
+        )
+    )
+
+    # Act
+    result = call_tool(
+        "update_components",
+        {
+            **_NETWORK,
+            "components": [{"type": "Load", "name": "demand", "attributes": {"p_set": 5.0}}],
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "hold a series" in _text(result)
+
+
+def test_slice_timesteps_keeps_only_the_labels_named(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    sliced = _content(call_tool("slice_timesteps", {**_NETWORK, "keep": ["t1", "t3"]}))
+
+    # Assert
+    assert sliced["created"] is True
+    assert held_network.get_network_record("zonal").timesteps == ("t1", "t3")
+
+
+def test_update_constraints_replaces_the_list(call_tool: CallTool, held_network: Project) -> None:
+    # Arrange
+    constraint = {"name": "solar_cap", "expression": "sum(Generator.p_nom) <= 500"}
+
+    # Act
+    saved = _content(call_tool("update_constraints", {**_NETWORK, "constraints": [constraint]}))
+    unchanged = _content(call_tool("update_constraints", {**_NETWORK, "constraints": [constraint]}))
+
+    # Assert
+    assert saved["created"] is True
+    assert unchanged["created"] is False
+    held = held_network.get_network_without_series_values("zonal").constraints
+    assert [held_constraint.name for held_constraint in held] == ["solar_cap"]
+
+
+def test_list_components_reads_the_values_an_edit_will_change(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _content(
+        call_tool(
+            "write_series",
+            {
+                **_NETWORK,
+                "series": [
+                    {
+                        "type": "Load",
+                        "attribute": "p_set",
+                        "component": "demand",
+                        "values": [1.0, 2.0, 3.0],
+                    }
+                ],
+            },
+        )
+    )
+
+    # Act
+    loads = _content(call_tool("list_components", {**_NETWORK, "type": "Load"}))
+    generators = _content(call_tool("list_components", {**_NETWORK, "type": "generators"}))
+
+    # Assert
+    assert loads["version_id"] == str(held_network.get_network_record("zonal").version.version_id)
+    [demand] = loads["components"]
+    assert demand["bus"] == "madrid"
+    assert demand["series_lengths"] == {"p_set": 3}
+    assert "p_set" not in demand
+    assert {component["name"]: component["p_nom"] for component in generators["components"]} == {
+        "solar": 100.0,
+        "wind": 50.0,
+    }
+
+
+def test_list_components_pages_the_names_a_prefix_keeps(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    first = _content(call_tool("list_components", {**_NETWORK, "type": "Generator", "limit": 1}))
+    second = _content(
+        call_tool("list_components", {**_NETWORK, "type": "Generator", "limit": 1, "offset": 1})
+    )
+    kept = _content(
+        call_tool("list_components", {**_NETWORK, "type": "Generator", "name_prefix": "W"})
+    )
+
+    # Assert
+    assert (first["total"], second["total"]) == (2, 2)
+    assert [component["name"] for component in first["components"]] == ["solar"]
+    assert [component["name"] for component in second["components"]] == ["wind"]
+    assert [component["name"] for component in kept["components"]] == ["wind"]
+    assert kept["total"] == 1
+
+
+def test_list_components_refuses_a_page_over_its_limit(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    result = call_tool("list_components", {**_NETWORK, "type": "Bus", "limit": 201})
+
+    # Assert
+    assert result.is_error
+
+
+def _write_series(
+    call_tool: CallTool, type_name: str, attribute: str, component: str, values: list[Any]
+) -> None:
+    _content(
+        call_tool(
+            "write_series",
+            {
+                **_NETWORK,
+                "series": [
+                    {
+                        "type": type_name,
+                        "attribute": attribute,
+                        "component": component,
+                        "values": values,
+                    }
+                ],
+            },
+        )
+    )
+
+
+def _held_generator(owner: Project, name: str) -> Any:
+    held = owner.get_network("zonal").model.find_component(ComponentKey(name, "Generator"))
+    assert held is not None
+    return held
+
+
+def test_copy_component_values_copies_a_static_value_and_a_series_as_one_version(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _write_series(call_tool, "Generator", "p_max_pu", "solar", [0.1, 0.5, 0.9])
+    _content(
+        call_tool(
+            "update_components",
+            {
+                **_NETWORK,
+                "components": [
+                    {"type": "Generator", "name": "solar", "attributes": {"marginal_cost": 7.0}}
+                ],
+            },
+        )
+    )
+
+    # Act
+    copied = _content(
+        call_tool(
+            "copy_component_values",
+            {
+                **_NETWORK,
+                "source": {"type": "Generator", "name": "solar"},
+                "targets": [{"type": "generators", "name": "wind"}],
+                "attributes": ["p_nom", "marginal_cost", "p_max_pu"],
+            },
+        )
+    )
+
+    # Assert
+    assert copied["created"] is True
+    assert _version_numbers(held_network) == [1, 2, 3, 4]
+    wind = _held_generator(held_network, "wind")
+    assert wind.p_nom == 100.0
+    assert wind.marginal_cost == 7.0
+    assert list(wind.p_max_pu) == [0.1, 0.5, 0.9]
+
+
+def test_copy_component_values_clears_what_the_source_leaves_unset(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _content(
+        call_tool(
+            "update_components",
+            {
+                **_NETWORK,
+                "components": [
+                    {"type": "Generator", "name": "wind", "attributes": {"efficiency": 0.4}}
+                ],
+            },
+        )
+    )
+
+    # Act
+    _content(
+        call_tool(
+            "copy_component_values",
+            {
+                **_NETWORK,
+                "source": {"type": "Generator", "name": "solar"},
+                "targets": [{"type": "Generator", "name": "wind"}],
+                "attributes": ["efficiency"],
+            },
+        )
+    )
+
+    # Assert
+    listed = _content(
+        call_tool("list_components", {**_NETWORK, "type": "Generator", "name_prefix": "wind"})
+    )
+    [wind] = listed["components"]
+    assert "efficiency" not in wind
+
+
+def test_copy_component_values_replaces_a_target_series_with_the_source_constant(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _write_series(call_tool, "Generator", "p_max_pu", "wind", [0.2, 0.3, 0.4])
+    _content(
+        call_tool(
+            "update_components",
+            {
+                **_NETWORK,
+                "components": [
+                    {"type": "Generator", "name": "solar", "attributes": {"p_max_pu": 0.8}}
+                ],
+            },
+        )
+    )
+
+    # Act
+    _content(
+        call_tool(
+            "copy_component_values",
+            {
+                **_NETWORK,
+                "source": {"type": "Generator", "name": "solar"},
+                "targets": [{"type": "Generator", "name": "wind"}],
+                "attributes": ["p_max_pu"],
+            },
+        )
+    )
+
+    # Assert
+    listed = _content(
+        call_tool("list_components", {**_NETWORK, "type": "Generator", "name_prefix": "wind"})
+    )
+    [wind] = listed["components"]
+    assert wind["p_max_pu"] == 0.8
+    assert wind["series_lengths"] == {}
+    assert _held_generator(held_network, "wind").p_max_pu == 0.8
+
+
+def test_summarise_series_answers_each_series_statistics_without_its_values(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _write_series(call_tool, "Generator", "p_max_pu", "solar", [0.1, 0.5, 0.9])
+    _write_series(call_tool, "Load", "p_set", "demand", [1.0, 2.0, "NaN"])
+
+    # Act
+    everything = _content(call_tool("summarise_series", _NETWORK))
+    generators = _content(call_tool("summarise_series", {**_NETWORK, "types": ["Generator"]}))
+    first = _content(call_tool("summarise_series", {**_NETWORK, "limit": 1}))
+
+    # Assert
+    by_component = {entry["component"]: entry for entry in everything["series"]}
+    assert everything["total"] == 2
+    assert by_component["solar"] == {
+        "type": "generators",
+        "attribute": "p_max_pu",
+        "component": "solar",
+        "length": 3,
+        "non_finite_count": 0,
+        "minimum": 0.1,
+        "maximum": 0.9,
+        "mean": pytest.approx(0.5),
+        "total": pytest.approx(1.5),
+    }
+    assert by_component["demand"]["non_finite_count"] == 1
+    assert by_component["demand"]["mean"] == pytest.approx(1.5)
+    assert [entry["component"] for entry in generators["series"]] == ["solar"]
+    assert (first["total"], len(first["series"])) == (2, 1)
+
+
+def test_summarise_series_on_a_network_with_no_series_answers_none(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    summarised = _content(call_tool("summarise_series", _NETWORK))
+
+    # Assert
+    assert (summarised["total"], summarised["series"]) == (0, [])
+
+
+def test_the_instructions_name_the_types_the_ui_keeps_under_advanced_fields(
+    mcp_settings: McpSettings,
+) -> None:
+    # Arrange
+    async def read() -> str:
+        async with Client(build_mcp_server(mcp_settings)) as client:
+            return client.instructions or ""
+
+    # Act
+    instructions = anyio.run(read)
+
+    # Assert
+    pypsa = instructions.split("Under Advanced fields: PyPSA: ")[1].split(";")[0]
+    listed = pypsa.split(", ")
+    assert "LineType (under Line)" in listed
+    assert "TransformerType (under Transformer)" in listed
+    assert "Line" not in listed
+    assert "ask the user which they mean" in instructions
+
+
+def test_list_components_says_whether_the_ui_lists_the_type_under_advanced_fields(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    line_types = _content(call_tool("list_components", {**_NETWORK, "type": "LineType"}))
+    buses = _content(call_tool("list_components", {**_NETWORK, "type": "Bus"}))
+
+    # Assert
+    assert (line_types["advanced"], line_types["listed_under"]) == (True, "lines")
+    assert (buses["advanced"], buses["listed_under"]) == (False, None)
