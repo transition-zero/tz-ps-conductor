@@ -438,6 +438,29 @@ class TestAuthoringTheVersionASolveProduced:
         assert [component.name for component in read.components] == ["gas"]
         assert _series_of(warehouse, info.version_id, "p") == (5.0, 6.0)
 
+    def test_a_publish_that_takes_several_staging_batches_keeps_every_series(
+        self, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A budget of one value puts each series in a batch of its own, so this publish
+        runs the staging statement three times instead of once."""
+        # Arrange
+        monkeypatch.setattr(
+            "tz_ps_datawarehouse.adapters.outbound.postgresql._crossings.STAGED_VALUE_BATCH", 1
+        )
+        series: dict[SeriesIdentity, tuple[float, ...]] = {
+            GAS_P: (5.0, 6.0),
+            GAS_MAX: (0.5, 0.6),
+            GAS_MIN: (0.1, 0.2),
+        }
+
+        # Act
+        info = _publish(warehouse, _solved_handover(series))
+
+        # Assert
+        assert _series_of(warehouse, info.version_id, "p") == (5.0, 6.0)
+        assert _series_of(warehouse, info.version_id, "p_max_pu") == (0.5, 0.6)
+        assert _series_of(warehouse, info.version_id, "p_min_pu") == (0.1, 0.2)
+
     def test_an_input_the_handover_also_supplies_is_held_once(self, warehouse: Warehouse) -> None:
         # Act
         info = _publish(warehouse, _solved_handover({GAS_MAX: (0.5, 0.6)}))

@@ -7,7 +7,7 @@ transaction moves them from there."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -22,6 +22,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
+    _create_wanted_table,
     _open_connection,
 )
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
@@ -36,11 +37,28 @@ ATTACHED = "pg"
 
 _LIBPQ_DRIVER = "postgresql"
 
-_STAGE_SERIES = f"""
+STAGED_VALUE_BATCH = 20_000_000
+"""The values one staging statement builds lists for.
+
+``list(value ORDER BY timestep_index)`` holds every value of every series it groups, and
+it does not spill, so the whole parquet in one statement passes the memory limit. Each
+statement reads the parquet again, so a smaller batch costs another scan.
+"""
+
+_STAGED_BATCH = "staged_batch"
+
+_IDENTITY_COLUMNS = SeriesIdentity._fields
+
+
+def _build_stage_series_query(table: str) -> str:
+    """``table`` names the batch of series this statement stages, and nothing else is
+    read, so the lists it builds hold one batch of values."""
+    return f"""
 INSERT INTO {ATTACHED}.staging_value (staging_key, component_type, component_name, attribute,
                                      "values")
 SELECT ?, component_type, component_name, attribute, list(value ORDER BY timestep_index)
 FROM read_parquet({encode_sql_literal(SERIES_URL)})
+SEMI JOIN {table} USING ({", ".join(_IDENTITY_COLUMNS)})
 GROUP BY component_type, component_name, attribute
 """
 
@@ -77,13 +95,50 @@ def write_staged_series(
     lengths = ParquetSeriesReader(parquet, attachment.limits).read_lengths()
     validate_storable_series(lengths)
     with _open_attached(attachment, parquet) as connection:
+        batches = _create_batch_tables(connection, build_staged_batches(lengths))
         connection.execute("BEGIN")
         connection.execute(
             f"DELETE FROM {ATTACHED}.staging_value WHERE staging_key = ?", [staging_key]
         )
-        connection.execute(_STAGE_SERIES, [staging_key])
+        for table in batches:
+            connection.execute(_build_stage_series_query(table), [staging_key])
         connection.execute("COMMIT")
     return lengths
+
+
+def _create_batch_tables(
+    connection: duckdb.DuckDBPyConnection, batches: Sequence[Sequence[SeriesIdentity]]
+) -> list[str]:
+    """Before the transaction opens, because DuckDB lets one transaction write to one
+    attached database, and these tables are not in the PostgreSQL one."""
+    tables = []
+    for position, batch in enumerate(batches):
+        table = f"{_STAGED_BATCH}_{position}"
+        _create_wanted_table(connection, batch, table)
+        tables.append(table)
+    return tables
+
+
+def build_staged_batches(
+    lengths: Mapping[SeriesIdentity, int],
+) -> list[tuple[SeriesIdentity, ...]]:
+    """The series of ``lengths`` in batches of at most ``STAGED_VALUE_BATCH`` values.
+
+    A series longer than the batch on its own takes a batch of its own, because a series
+    is the smallest thing one statement can stage.
+    """
+    batches: list[tuple[SeriesIdentity, ...]] = []
+    held: list[SeriesIdentity] = []
+    values = 0
+    for identity in sorted(lengths):
+        if held and values + lengths[identity] > STAGED_VALUE_BATCH:
+            batches.append(tuple(held))
+            held, values = [], 0
+        held.append(identity)
+        values += lengths[identity]
+    if held:
+        batches.append(tuple(held))
+    return batches
 
 
 def write_handover_objects(

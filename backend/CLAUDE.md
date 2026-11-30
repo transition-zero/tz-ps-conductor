@@ -854,21 +854,21 @@ DuckDB binds that solver alone.
 - **Every `COPY ... TO` through the bridge carries `PARQUET_COPY_OPTIONS`**
   (`tz_ps_duckdb_filesystem`), in whichever package writes it. Without it a retried
   attempt fails with an IO error.
-- **The solve's connection caps `threads` from its memory limit**
-  (`tz_ps_solver_support._duckdb.calculate_thread_count`). DuckDB takes the machine's
-  count by itself, and the handover write holds each finished row group until its turn in
-  the query's row order, a buffer that does not spill, so each thread of a wide machine
-  gets too little of a fixed limit to finish a large write. A wide machine then fails a
-  write a narrow one completes.
-- **Do not carry that cap, or `preserve_insertion_order=false`, onto the warehouse's
-  connections.** Both make the handover write stream, and both break the PostgreSQL
-  staging statement (`postgresql._crossings._STAGE_SERIES`), which groups a whole parquet
-  into one list for each series: the cap leaves its aggregate fewer partitions, each too
-  large for the limit, and the order setting interleaves the series so that more lists are
-  live at once. `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py` fails either
-  way. Correctness is not the problem, because every reader joins on the series identity
-  and puts each value at the place its timestep index names. `_STAGE_SERIES` must stage
-  one series at a time, or in parts, before either setting can reach the warehouse.
+- **Every connection over a bridge filesystem applies `build_connection_settings`**
+  (`tz_ps_duckdb_filesystem`), in whichever package opens it, so a solve and a publish
+  carry the same settings over the same parquet. It holds the memory limit, the spill
+  directory and `preserve_insertion_order=false`. Without the last one the parquet writer
+  holds each finished row group until its turn in the query's row order, a buffer that
+  does not spill, so a wide machine fails a write a narrow one completes.
+- **A statement over one of these objects must not group the whole object.** The rows of
+  a series are interleaved with every other series', so a `GROUP BY` over the object holds
+  state for every series at once, and a `list()` of the values does not spill.
+  `postgresql._crossings` stages `STAGED_VALUE_BATCH` values at a time for this reason, and
+  `test_warehouse_memory.py` holds the cost. Reading is safe at any size: every reader
+  joins on the series identity and puts each value at the place its timestep index names.
+- **Do not cap `threads` to make a write fit its limit.** It works, and it is DuckDB's own
+  first suggestion, but it leaves a grouped aggregate fewer partitions, each then too large
+  for the limit, which fails the PostgreSQL staging write.
 
 #### The handover
 
