@@ -31,6 +31,7 @@ import {
 import {
 	NETWORK,
 	networkMap,
+	openMap,
 	serveMap,
 	serveNetwork,
 } from "@/test/network-map";
@@ -3272,4 +3273,17 @@ test("a branch's and a link's hover band sit on their offset strokes", async () 
 	expect(offset("branch-hits")).toEqual(offset("branch-lines"));
 	expect(offset("link-hits")).toEqual(offset("link-lines"));
 	expect(offset("branch-lines")).toEqual(["get", "offsetInPixels"]);
+});
+
+test("the map's pane never scrolls, so a tooltip that sticks out cannot add a scrollbar that resizes the map", async () => {
+	// Arrange
+	serveMap(networkMap({ buses: [{ name: "North", x: 10, y: 54 }] }));
+
+	// Act
+	await openMap();
+
+	// Assert
+	const scroller = document.getElementById("map-pane")?.firstElementChild;
+	expect(scroller).toBeInstanceOf(HTMLElement);
+	expect((scroller as HTMLElement).style.overflow).toBe("hidden");
 });
