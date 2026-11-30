@@ -7,6 +7,7 @@ import {
 	CLUSTER_RADIUS_PX,
 	FULL_SPACING_PX,
 	type MapKind,
+	type MapType,
 	MERGED_PX,
 } from "@/features/map/constants";
 import {
@@ -29,7 +30,13 @@ import {
 } from "@/features/map/network";
 import type { Selection } from "@/features/map/selection";
 
-export type Fade = { lit: ReadonlySet<string>; fade: number; edges: boolean };
+export type Fade = {
+	lit: ReadonlySet<string>;
+	fade: number;
+	edges: boolean;
+	/** A type tab's type, whose ghosts this fade leaves at full strength. */
+	tab?: MapType;
+};
 
 type SpotPoint = { id: string; buses: number; mw: number };
 type Gathered = { buses: number; mw: number };
@@ -169,6 +176,26 @@ export function drawZoom(
 				full.delete(spot.id);
 		});
 	}
+
+	let liveAt: Map<string, Spot> | undefined;
+	let crowd: KDBush | undefined;
+	const fullAt = (at: Position) => {
+		liveAt ??= new Map(lone.map((spot) => [spot.at.join(","), spot]));
+		const live = liveAt.get(at.join(","));
+		if (live !== undefined) return full.has(live.id);
+		if (index === null || network.spots.length === 0) return true;
+		if (crowd === undefined) {
+			const taken = [
+				...network.spots.map((spot) => pixels(spot.at)),
+				...bubbles.map((bubble) => pixels(bubble.geometry.coordinates)),
+			];
+			crowd = new KDBush(taken.length);
+			for (const [x, y] of taken) crowd.add(x, y);
+			crowd.finish();
+		}
+		const [x, y] = pixels(at);
+		return crowd.within(x, y, FULL_SPACING_PX).length === 0;
+	};
 
 	const endOf = (spot: Spot): End => {
 		const end = gathered.get(spot.id) ?? {
@@ -336,10 +363,19 @@ export function drawZoom(
 		collection(
 			features.map((f) => feature(f.geometry, { ...f.properties, drawing })),
 		);
-	const ghostly = <G, P>(features: Feature<G, P>[]) =>
+	const ghostly = <G, P>(
+		features: Feature<G, P>[],
+		typeOf: (properties: P) => MapType,
+	) =>
 		collection(
 			features.map((f) =>
-				feature(f.geometry, { ...f.properties, fade: faded?.fade ?? 1 }),
+				feature(f.geometry, {
+					...f.properties,
+					fade:
+						faded === null || faded.tab === typeOf(f.properties)
+							? 1
+							: faded.fade,
+				}),
 			),
 		);
 	return {
@@ -413,16 +449,22 @@ export function drawZoom(
 					};
 				}),
 		),
-		ghostBuses: ghostly(hidden.has("buses") ? [] : network.ghosts.buses),
+		ghostBuses: ghostly(
+			hidden.has("buses") ? [] : network.ghosts.buses,
+			() => "buses",
+		),
 		ghostBranches: ghostly(
 			network.ghosts.branches.filter(
 				({ properties }) => !hidden.has(`${properties.type}s`),
 			),
+			({ type }) => `${type}s`,
 		),
 		ghostMarkers: ghostly(
 			network.ghosts.markers.filter(
-				({ properties }) => !hidden.has(`${properties.type}s`),
+				({ properties, geometry }) =>
+					!hidden.has(`${properties.type}s`) && fullAt(geometry.coordinates),
 			),
+			({ type }) => `${type}s`,
 		),
 	};
 }
