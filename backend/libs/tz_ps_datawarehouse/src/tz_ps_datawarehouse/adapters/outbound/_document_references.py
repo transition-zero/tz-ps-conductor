@@ -18,16 +18,21 @@ from tz_ps_models.references import (
     ComponentReferenceRule,
     ComponentReferenceRules,
     UnresolvedReference,
+    build_component_reference_rules,
     normalise_type_name,
 )
 
 _TYPE = "component_type"
 _NAME = "name"
+_FRAMEWORK_NAME = "framework_name"
 
 
 def list_unresolved_references(
-    document: Mapping[str, Any], rules: ComponentReferenceRules, strength: ReferenceStrength | None
+    document: Mapping[str, Any], strength: ReferenceStrength | None
 ) -> list[UnresolvedReference]:
+    rules = build_component_reference_rules(str(document.get(_FRAMEWORK_NAME, "")))
+    if rules.is_empty:
+        return []
     bodies = _list_bodies(document)
     held = {(normalise_type_name(body[_TYPE]), body[_NAME]) for body in bodies}
     return sorted(

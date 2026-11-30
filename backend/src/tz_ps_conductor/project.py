@@ -31,7 +31,6 @@ from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
     ComponentKey,
-    ComponentReferenceRules,
     ComponentSelection,
     ConstraintCheck,
     ConstraintProblem,
@@ -427,7 +426,6 @@ class Project:
     def list_unresolved_references(
         self,
         name: str,
-        rules: ComponentReferenceRules,
         *,
         version_id: VersionId | None = None,
         strength: ReferenceStrength | None = None,
@@ -436,7 +434,6 @@ class Project:
         storage rather than from a parsed network. Raises what ``get_network`` raises."""
         return self._warehouse.networks.list_unresolved_references(
             NetworkKey(project=self.name, name=name),
-            rules,
             version_id=version_id,
             strength=strength,
         )

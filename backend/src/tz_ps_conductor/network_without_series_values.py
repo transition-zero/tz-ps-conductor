@@ -183,9 +183,6 @@ class NetworkWithoutSeriesValues(Network):
             return None
         read = self._version_info
         assert read is not None
-        rules = self._model.build_reference_rules()
-        if rules.is_empty:
-            return []
         held = {
             _build_match(component.component_type, component.name)
             for component in self._model.components
@@ -193,7 +190,6 @@ class NetworkWithoutSeriesValues(Network):
         with self._validate_the_version_was_not_replaced():
             stored = self.project.list_unresolved_references(
                 self.name,
-                rules,
                 version_id=read.version_id,
                 strength=ReferenceStrength.REQUIRED,
             )

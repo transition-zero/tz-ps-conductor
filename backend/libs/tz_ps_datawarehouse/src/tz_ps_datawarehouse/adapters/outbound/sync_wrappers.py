@@ -6,7 +6,6 @@ from datetime import datetime
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
-    ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -289,15 +288,12 @@ class SyncNetworkWarehouse:
     def list_unresolved_references(
         self,
         key: NetworkKey,
-        rules: ComponentReferenceRules,
         *,
         version_id: VersionId | None = None,
         strength: ReferenceStrength | None = None,
     ) -> list[UnresolvedReference]:
         return self._loop_thread.run_until_complete(
-            self._networks.list_unresolved_references(
-                key, rules, version_id=version_id, strength=strength
-            )
+            self._networks.list_unresolved_references(key, version_id=version_id, strength=strength)
         )
 
     def list_run_value_names(

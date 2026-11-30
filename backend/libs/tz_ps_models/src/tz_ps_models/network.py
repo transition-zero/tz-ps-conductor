@@ -59,9 +59,8 @@ from tz_ps_models.float_array import FloatArray, normalise_metadata_value, seria
 from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
 from tz_ps_models.references import (
-    ComponentReferenceRules,
     UnresolvedReference,
-    build_component_reference_rules,
+    build_standard_type_names,
     list_unresolved_references,
 )
 from tz_ps_models.run_result import OBJECTIVE
@@ -720,30 +719,9 @@ class NetworkModel(NamedModel):
         return list_unresolved_references(
             self._components.values() if components is None else components,
             framework.component_types,
-            self._build_standard_type_names(),
+            build_standard_type_names(framework),
             resolved_by=self._components.values(),
         )
-
-    def build_reference_rules(self) -> ComponentReferenceRules:
-        """What a storage question about references takes: every attribute this network's
-        framework declares that can name a component, and the catalogue names a value may
-        name instead. A framework nothing registers declares nothing, so it answers no
-        rule."""
-        if not Framework.is_registered(self.framework_name):
-            return build_component_reference_rules((), {})
-        return build_component_reference_rules(
-            self.framework.component_types, self._build_standard_type_names()
-        )
-
-    def _build_standard_type_names(self) -> dict[str, list[str]]:
-        framework = self.framework
-        return {
-            component_type.name: [
-                standard_type.name
-                for standard_type in framework.list_standard_types(component_type.name)
-            ]
-            for component_type in framework.component_types
-        }
 
     def validate_values(
         self, unresolved_references: Sequence[UnresolvedReference] | None = None

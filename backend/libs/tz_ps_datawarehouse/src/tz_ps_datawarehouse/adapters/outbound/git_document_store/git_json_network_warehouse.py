@@ -41,7 +41,6 @@ from pydantic import ValidationError
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
-    ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
     FloatArray,
@@ -1404,13 +1403,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def list_unresolved_references(
         self,
         key: NetworkKey,
-        rules: ComponentReferenceRules,
         *,
         version_id: VersionId | None = None,
         strength: ReferenceStrength | None = None,
     ) -> list[UnresolvedReference]:
         document = self._read_document_mapping(key, version_id)
-        found = _document_references.list_unresolved_references(document, rules, strength)
+        found = _document_references.list_unresolved_references(document, strength)
         logger.debug(
             "read %d unresolved reference(s) of network %r (project %r)",
             len(found),

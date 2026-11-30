@@ -47,7 +47,7 @@ from tz_ps_models import (
     build_column_document,
 )
 from tz_ps_models.parameter import ReferenceStrength
-from tz_ps_models.references import UnresolvedReference
+from tz_ps_models.references import UnresolvedReference, build_component_reference_rules
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -743,7 +743,6 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def list_unresolved_references(
         self,
         key: NetworkKey,
-        rules: ComponentReferenceRules,
         *,
         version_id: VersionId | None = None,
         strength: ReferenceStrength | None = None,
@@ -751,6 +750,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
+            rules = build_component_reference_rules(found.row.framework_name)
             if rules.is_empty:
                 return []
             await connection.execute(text(_references.FORCE_CUSTOM_PLAN))

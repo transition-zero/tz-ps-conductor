@@ -7,7 +7,6 @@ from datetime import datetime
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
-    ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -260,7 +259,6 @@ class ThreadedNetworkWarehouse:
     async def list_unresolved_references(
         self,
         key: NetworkKey,
-        rules: ComponentReferenceRules,
         *,
         version_id: VersionId | None = None,
         strength: ReferenceStrength | None = None,
@@ -268,7 +266,6 @@ class ThreadedNetworkWarehouse:
         return await to_thread(
             self._networks.list_unresolved_references,
             key,
-            rules,
             version_id=version_id,
             strength=strength,
         )

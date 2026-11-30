@@ -32,7 +32,6 @@ from tz_ps_models import (
     ColumnSelection,
     ComponentKey,
     ComponentModel,
-    ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
     CustomConstraint,
@@ -822,20 +821,17 @@ class NetworkWarehouse(Protocol):
     def list_unresolved_references(
         self,
         key: NetworkKey,
-        rules: ComponentReferenceRules,
         *,
         version_id: VersionId | None = None,
         strength: ReferenceStrength | None = None,
     ) -> list[UnresolvedReference]:
         """Every reference of every component one stored version holds that names no
-        component it holds, by the rules given, sorted. With ``strength``, only the
-        references of that strength.
+        component it holds, sorted. With ``strength``, only the references of that strength.
 
-        The warehouse holds no framework, so ``rules`` carries every attribute that can
-        name a component, and the catalogue names a value may name instead
-        (``build_component_reference_rules``). An implementer must not build a ``NetworkModel``: a
-        backend that stores components as rows answers with one query, and a backend that
-        stores a document reads that document's component bodies.
+        An implementer reads which attributes can name a component from the version's own
+        framework name (``build_component_reference_rules``), and must not build a
+        ``NetworkModel``: a backend that stores components as rows answers with one query,
+        and a backend that stores a document reads that document's component bodies.
 
         The answer is what ``NetworkModel.list_unresolved_references`` answers for the same
         version, so a caller holding one component can refuse what a caller holding the
@@ -1160,7 +1156,6 @@ class AsyncNetworkWarehouse(Protocol):
     async def list_unresolved_references(
         self,
         key: NetworkKey,
-        rules: ComponentReferenceRules,
         *,
         version_id: VersionId | None = None,
         strength: ReferenceStrength | None = None,

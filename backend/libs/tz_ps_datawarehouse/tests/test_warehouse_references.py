@@ -7,20 +7,19 @@ holding the whole network refuses.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, override
 
 import pytest
 from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse
 from tz_ps_datawarehouse.errors import NetworkNotFoundError
 from tz_ps_models import (
     ComponentModel,
-    ComponentReferenceRules,
+    Framework,
     NetworkKey,
     NetworkModel,
     ProjectModel,
-    build_component_reference_rules,
 )
-from tz_ps_models.component import ComponentType, PortFamily
+from tz_ps_models.component import ComponentType, PortFamily, StandardType
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import (
     FieldReference,
@@ -69,10 +68,12 @@ _NAMES_THE_CHOSEN_TYPE_AND_A_CARRIER = FieldReference(
 )
 
 
-def _field(name: str, references: FieldReference | None = None) -> ParameterType:
+def _field(
+    name: str, references: FieldReference | None = None, framework: str = "test_fw"
+) -> ParameterType:
     return ParameterType(
         name=name,
-        framework_name="test_fw",
+        framework_name=framework,
         value_type=ValueType.STRING,
         display_name=name,
         is_output_field=False,
@@ -82,11 +83,14 @@ def _field(name: str, references: FieldReference | None = None) -> ParameterType
 
 
 def _type(
-    name: str, *fields: ParameterType, families: tuple[PortFamily, ...] = ()
+    name: str,
+    *fields: ParameterType,
+    families: tuple[PortFamily, ...] = (),
+    framework: str = "test_fw",
 ) -> ComponentType:
     return ComponentType(
         name=name,
-        framework_name="test_fw",
+        framework_name=framework,
         url_token=f"{name.lower()}s",
         parameter_types=fields,
         port_families=families,
@@ -244,9 +248,56 @@ HELD_COMPONENTS = (
 )
 
 
-@pytest.fixture()
-def rules() -> ComponentReferenceRules:
-    return build_component_reference_rules(DECLARED, STANDARD_TYPES)
+class _ReferenceFramework(Framework):
+    """Declares every type the held components use, under the name those networks store."""
+
+    def __init__(self, name: str, declared: tuple[ComponentType, ...]) -> None:
+        self._name = name
+        self._declared = declared
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def component_types(self) -> tuple[ComponentType, ...]:
+        return self._declared
+
+    @override
+    def list_standard_types(self, component_type: str) -> tuple[StandardType, ...]:
+        self.get_component_type(component_type)
+        return tuple(
+            StandardType(name=name, values={}) for name in STANDARD_TYPES.get(component_type, ())
+        )
+
+    def build_component(self, data: dict[str, Any]) -> ComponentModel:
+        return ComponentModel(**data)
+
+    def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
+        raise NotImplementedError
+
+
+CHOSEN_TYPE_FRAMEWORK = "chosen_fw"
+"""Its one reference takes its target type from another field, so it declares no rule with a
+target type of its own. Bus and Line declare no reference at all."""
+
+CHOSEN_TYPE_DECLARED = (
+    _type(
+        "Shape",
+        _field("component", framework=CHOSEN_TYPE_FRAMEWORK),
+        _field("idx", _NAMES_THE_CHOSEN_TYPE, framework=CHOSEN_TYPE_FRAMEWORK),
+        framework=CHOSEN_TYPE_FRAMEWORK,
+    ),
+    _type("Bus", framework=CHOSEN_TYPE_FRAMEWORK),
+    _type("Line", framework=CHOSEN_TYPE_FRAMEWORK),
+)
+
+
+@pytest.fixture(autouse=True)
+def frameworks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
+    Framework.register(_ReferenceFramework("test_fw", DECLARED))
+    Framework.register(_ReferenceFramework(CHOSEN_TYPE_FRAMEWORK, CHOSEN_TYPE_DECLARED))
 
 
 @pytest.fixture()
@@ -259,11 +310,9 @@ def warehouse(networks: NetworkWarehouse, projects: ProjectWarehouse) -> Network
     return networks
 
 
-def test_the_warehouse_answers_what_the_model_layer_answers(
-    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
-) -> None:
+def test_the_warehouse_answers_what_the_model_layer_answers(warehouse: NetworkWarehouse) -> None:
     # Act
-    stored = warehouse.list_unresolved_references(KEY, rules)
+    stored = warehouse.list_unresolved_references(KEY)
 
     # Assert
     assert stored == list_unresolved_references(HELD_COMPONENTS, DECLARED, STANDARD_TYPES)
@@ -283,26 +332,24 @@ def test_the_warehouse_answers_what_the_model_layer_answers(
 
 
 def test_an_attribute_its_type_declares_is_not_read_as_a_grown_one(
-    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+    warehouse: NetworkWarehouse,
 ) -> None:
     """``Port.bus2`` is declared with no reference, and a family pattern matches it too. The
     model layer answers the declared field, so ``bus2="void"`` names nothing to check, while
     ``bus3="void"`` is a grown attribute and does."""
     # Act
-    stored = warehouse.list_unresolved_references(KEY, rules)
+    stored = warehouse.list_unresolved_references(KEY)
 
     # Assert
     held = [each.location for each in stored if each.component_type == "Port"]
     assert held == ["Port.joint.bus3"]
 
 
-def test_the_first_family_that_matches_an_attribute_answers_it(
-    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
-) -> None:
+def test_the_first_family_that_matches_an_attribute_answers_it(warehouse: NetworkWarehouse) -> None:
     """Two families match ``bus3``. The model layer takes the first, so the answer names a
     Bus and not a Carrier."""
     # Act
-    stored = warehouse.list_unresolved_references(KEY, rules)
+    stored = warehouse.list_unresolved_references(KEY)
 
     # Assert
     grown = [each for each in stored if each.location == "Port.joint.bus3"]
@@ -310,13 +357,13 @@ def test_the_first_family_that_matches_an_attribute_answers_it(
 
 
 def test_an_attribute_a_family_grows_names_the_type_another_field_chose(
-    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+    warehouse: NetworkWarehouse,
 ) -> None:
     """``Rig.port2`` is grown by a family whose reference names no type of its own and takes
     one from the component's ``component`` field. The rule holds the family's pattern, so a
     backend that matched the attribute by name would answer nothing."""
     # Act
-    stored = warehouse.list_unresolved_references(KEY, rules)
+    stored = warehouse.list_unresolved_references(KEY)
 
     # Assert
     grown = [each for each in stored if each.component_type == "Rig"]
@@ -324,13 +371,13 @@ def test_an_attribute_a_family_grows_names_the_type_another_field_chose(
 
 
 def test_a_reference_naming_a_field_and_a_type_answers_the_chosen_type_alone(
-    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+    warehouse: NetworkWarehouse,
 ) -> None:
     """Both of `Dual`'s references name a `type_from_field` and a `Carrier` beside it. The
     field holds the one target type, so the Carrier is dead: a reader that answered it too
     would report a reference that resolves, and would report an unresolved one twice."""
     # Act
-    stored = warehouse.list_unresolved_references(KEY, rules)
+    stored = warehouse.list_unresolved_references(KEY)
 
     # Assert
     held = [(each.location, each.target_types) for each in stored if each.component_type == "Dual"]
@@ -338,23 +385,23 @@ def test_a_reference_naming_a_field_and_a_type_answers_the_chosen_type_alone(
 
 
 def test_the_identity_a_stored_body_carries_is_not_read_as_a_reference(
-    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+    warehouse: NetworkWarehouse,
 ) -> None:
     """``Broad`` grows every lowercase attribute, and a stored body also holds ``name`` and
     ``component_type``. A component's metadata holds neither, so the model layer checks
     neither."""
     # Act
-    stored = warehouse.list_unresolved_references(KEY, rules)
+    stored = warehouse.list_unresolved_references(KEY)
 
     # Assert
     assert [each.attribute for each in stored if each.component_type == "Broad"] == ["feed"]
 
 
 def test_only_the_required_references_are_answered_for_a_strength(
-    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+    warehouse: NetworkWarehouse,
 ) -> None:
     # Act
-    stored = warehouse.list_unresolved_references(KEY, rules, strength=ReferenceStrength.REQUIRED)
+    stored = warehouse.list_unresolved_references(KEY, strength=ReferenceStrength.REQUIRED)
 
     # Assert
     assert [each.location for each in stored] == [
@@ -370,7 +417,7 @@ def test_only_the_required_references_are_answered_for_a_strength(
 
 
 def test_a_network_whose_references_all_resolve_answers_none(
-    networks: NetworkWarehouse, projects: ProjectWarehouse, rules: ComponentReferenceRules
+    networks: NetworkWarehouse, projects: ProjectWarehouse
 ) -> None:
     # Arrange
     projects.create(ProjectModel(name=KEY.project))
@@ -380,36 +427,53 @@ def test_a_network_whose_references_all_resolve_answers_none(
     networks.add(network, "create network")
 
     # Act / Assert
-    assert networks.list_unresolved_references(KEY, rules) == []
+    assert networks.list_unresolved_references(KEY) == []
 
 
-def test_a_question_about_a_network_nothing_holds_is_refused(
-    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
-) -> None:
-    """The port promises the not-found errors, so the version is resolved before any rule is
-    read: a caller passing rules that name nothing must not read as an empty answer."""
+def test_a_question_about_a_network_nothing_holds_is_refused(warehouse: NetworkWarehouse) -> None:
+    """The port promises the not-found errors, so the version is resolved before its
+    framework's rules are read."""
     # Arrange
     absent = NetworkKey(project=KEY.project, name="no-such-network")
-    empty = build_component_reference_rules((), {})
 
     # Act / Assert
     with pytest.raises(NetworkNotFoundError):
-        warehouse.list_unresolved_references(absent, rules)
-    with pytest.raises(NetworkNotFoundError):
-        warehouse.list_unresolved_references(absent, empty)
+        warehouse.list_unresolved_references(absent)
 
 
-def test_a_rule_set_of_chosen_types_alone_is_answered(warehouse: NetworkWarehouse) -> None:
+def test_a_network_of_a_framework_nothing_registers_answers_none(
+    warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deployment without the framework declares no reference, so no save of such a network
+    is refused at one."""
+    # Arrange
+    monkeypatch.setattr("tz_ps_models.framework._frameworks", {})
+
+    # Act / Assert
+    assert warehouse.list_unresolved_references(KEY) == []
+
+
+def test_a_rule_set_of_chosen_types_alone_is_answered(
+    networks: NetworkWarehouse, projects: ProjectWarehouse
+) -> None:
     """A rule whose target type comes from another field names no type of its own, so the
     query over fixed targets has no rule to read. It must be skipped: a rule table of no
     rows is a ``VALUES ()``, which PostgreSQL refuses."""
     # Arrange
-    chosen_only = build_component_reference_rules(
-        (_type("Shape", _field("component"), _field("idx", _NAMES_THE_CHOSEN_TYPE)),), {}
+    projects.create(ProjectModel(name=KEY.project))
+    network = NetworkModel(
+        project_name=KEY.project, name=KEY.name, framework_name=CHOSEN_TYPE_FRAMEWORK
     )
+    for component in (
+        _component("Bus", "north"),
+        _component("Shape", "on_bus", component="Bus", idx="north"),
+        _component("Shape", "on_line", component="Line", idx="north"),
+    ):
+        network.add_or_replace(component)
+    networks.add(network, "create network")
 
     # Act
-    stored = warehouse.list_unresolved_references(KEY, chosen_only)
+    stored = networks.list_unresolved_references(KEY)
 
     # Assert
     assert [each.location for each in stored] == ["Shape.on_line.idx"]

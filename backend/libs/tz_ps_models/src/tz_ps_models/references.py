@@ -9,6 +9,7 @@ from tz_ps_models.component import (
     ComponentReferences,
     ComponentType,
 )
+from tz_ps_models.framework import Framework
 from tz_ps_models.parameter import FieldReference, ReferenceKind, ReferenceStrength
 from tz_ps_models.values import MetadataValue
 
@@ -346,12 +347,35 @@ class ComponentReferenceRules(NamedTuple):
         return not self.named and not self.grown
 
 
-def build_component_reference_rules(
+def build_component_reference_rules(framework_name: str) -> ComponentReferenceRules:
+    """Every attribute the named framework declares that can name a component, and the
+    catalogue names a value may name instead.
+
+    A framework nothing registers declares nothing, so it answers no rule, and a stored
+    network of that framework is then checked against no reference at all.
+    """
+    if not Framework.is_registered(framework_name):
+        return _build_rules_from_types((), {})
+    framework = Framework.get(framework_name)
+    return _build_rules_from_types(framework.component_types, build_standard_type_names(framework))
+
+
+def build_standard_type_names(framework: Framework) -> dict[str, list[str]]:
+    """The names of each declared type's catalogue entries, by type name, which an
+    ``also_catalogue`` reference may name instead of a component."""
+    return {
+        component_type.name: [
+            standard_type.name
+            for standard_type in framework.list_standard_types(component_type.name)
+        ]
+        for component_type in framework.component_types
+    }
+
+
+def _build_rules_from_types(
     declared: Iterable[ComponentType], standard_types: Mapping[str, Iterable[str]]
 ) -> ComponentReferenceRules:
-    """The rules a caller passes to a warehouse with a question about references.
-
-    A reference with no strength is left out, because no caller asks about one. A port
+    """A reference with no strength is left out, because no caller asks about one. A port
     family is kept whether or not it names a component: a reader takes the first family
     whose pattern matches an attribute, and a family that names nothing leaves that
     attribute unchecked.
