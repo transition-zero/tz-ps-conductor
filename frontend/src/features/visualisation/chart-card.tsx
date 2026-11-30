@@ -211,6 +211,12 @@ export function ChartCard({
 		[overTime, settings.resolution, period],
 	);
 	const opening = emptyWeek === shape ? null : firstWeek;
+	// A change from outside the card asks for a zoom the answer held had covered.
+	const [askedShape, setAskedShape] = useState(shape);
+	if (askedShape !== shape) {
+		setAskedShape(shape);
+		if (askedZoom === undefined && shownZoom !== undefined) setAsked(shownZoom);
+	}
 	const asked = askedZoom === undefined ? opening : askedZoom;
 	const shown = shownZoom === undefined ? opening : shownZoom;
 	const [caps, setCaps] = useState<{
@@ -629,6 +635,7 @@ export function ChartCard({
 			<div className="flex min-w-0 flex-col gap-2 p-4">
 				{chart ? (
 					<Chart
+						// The chart reads its window only when it mounts.
 						key={`${resets}:${opening?.length}`}
 						initialWindow={shown}
 						type={settings.type}

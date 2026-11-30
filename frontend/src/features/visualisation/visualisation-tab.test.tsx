@@ -1060,6 +1060,69 @@ test("a chart changed from outside after an empty first week tries the first wee
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
 });
 
+test("a zoom stays on a chart changed from outside after an empty first week", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	respond = (body) => {
+		const answered = answer(body);
+		return body.time?.limit === 168
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+	const [settings] = useChartLists.getState().lists.gb?.zonal ?? [];
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	const dates = () =>
+		within(chart).getByRole("button", { name: /^Time window/ });
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
+	await userEvent.click(dates());
+	setDate("To", "2011-01-12T00:00");
+	setDate("From", "2011-01-10T00:00");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(dates()).toHaveTextContent("10 Jan – 12 Jan 2011"),
+	);
+	await delay(400);
+
+	// Act
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: [{ ...(settings as ChartSettings), aggregate: "sum" }],
+				},
+			},
+		}),
+	);
+
+	// Assert
+	const summed = () =>
+		sent("Generator.p_max_pu")
+			.filter(({ body }) => body.aggregate === "sum")
+			.map(({ body }) => body.time);
+	await waitFor(() =>
+		expect(summed()).toContainEqual({ offset: 216, limit: 49 }),
+	);
+	expect(summed()).not.toContainEqual({ offset: 0, limit: 168 });
+	await waitFor(() =>
+		expect(dates()).toHaveTextContent("10 Jan – 12 Jan 2011"),
+	);
+	expect(within(chart).queryByText("Nothing to chart")).toBeNull();
+	expect(
+		within(chart).getByRole("button", { name: "Reset zoom" }),
+	).toBeTruthy();
+});
+
 test("a chart moved back to As modelled from outside the card opens on its first week", async () => {
 	// Arrange
 	asModelled(
