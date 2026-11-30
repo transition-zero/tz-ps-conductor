@@ -54,6 +54,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
 from tz_ps_testing.rss_growth import PeakRssSampler
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 _WARM_UP = NetworkKey(project="acme", name="warm_up")
 
@@ -449,7 +450,7 @@ def _build_measured_call(
 def main(
     storage: StorageConfig, series_count: int, timestep_count: int, call: MeasuredCall
 ) -> None:
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
     measured = _build_measured_call(warehouse, storage, series_count, timestep_count, call)
     gc.collect()
     sampler = PeakRssSampler()

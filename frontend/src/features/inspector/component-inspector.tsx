@@ -142,11 +142,11 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const record = useDraftRecord(
 		target.project,
 		target.name,
-		target.pinned === undefined,
+		target.pinned === undefined && target.held === undefined,
 	);
 	// The draft's series count only on the version shown.
 	const part = seriesPartAt(
-		seriesPart(record),
+		seriesPart(target.held ?? record),
 		series.data?.version_id ?? "",
 		undefined,
 	);
@@ -155,11 +155,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			withSeries(saved, draftOnlySeries(saved, part, target.type, undefined)),
 		[saved, part, target.type],
 	);
-	const draft = useDraft(
+	const live = useDraft(
 		target.project,
 		target.name,
-		target.pinned === undefined,
+		target.pinned === undefined && target.held === undefined,
 	);
+	const draft = target.held ?? live;
 	const componentType = description.data?.component_type;
 	const colours = useMemo(
 		() => carrierColours(draft, carriers.data?.items ?? []),
@@ -239,6 +240,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	// The form seeds once, so it waits for the framework's types its references need.
 	const editable =
 		target.pinned === undefined &&
+		target.held === undefined &&
 		stale === undefined &&
 		upToDate &&
 		typeItems !== undefined &&
@@ -272,13 +274,14 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	}
 	const unsaved = useInspector((state) => state.unsaved);
 	// With nothing typed, the form follows its component: it goes when the component
-	// does, opens at an earlier version or the draft goes stale, and seeds again when
-	// the draft or a new version changes it, as Undo does.
+	// does, opens at an earlier version, a Save holds it or the draft goes stale, and
+	// seeds again when the draft or a new version changes it, as Undo does.
 	if (
 		editRow !== undefined &&
 		!unsaved &&
 		(row === undefined ||
 			target.pinned !== undefined ||
+			target.held !== undefined ||
 			stale !== undefined ||
 			row.status === "created" ||
 			row.status === "deleted" ||
@@ -343,11 +346,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		body: children,
 	});
 	const draftCues = (each: DraftRow) => {
-		const notes =
-			each.status === "created" ||
-			(each.status === undefined && each.changed.length === 0)
-				? []
-				: [t`The map shows the saved version until you save.`];
+		const notes: string[] = [];
 		const removed = new Set(
 			fields
 				.map((field) => field.name)

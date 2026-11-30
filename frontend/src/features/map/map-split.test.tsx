@@ -28,6 +28,7 @@ import {
 	draftKey,
 	draftsSettled,
 	loadDraft,
+	writeDraft,
 } from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
@@ -1541,6 +1542,14 @@ test("Show in table from Map view opens the Buses tab with the bus's row highlig
 });
 
 describe("the draft", () => {
+	const RENAME_NORTH = {
+		op: "update",
+		type: "buses",
+		name: "North",
+		patch: { name: "North2" },
+		before: { name: "North" },
+	} as const;
+
 	const seed = (entries: unknown[]) =>
 		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 			baseVersion: "v2",
@@ -1916,7 +1925,7 @@ describe("the draft", () => {
 		).toBeVisible();
 	});
 
-	test("an unfiltered table shows a row added in the draft, whose name does not fly and whose right-click menu opens it view only", async () => {
+	test("an unfiltered table shows a row added in the draft, whose name flies the map to its bus and whose right-click menu opens it view only", async () => {
 		// Arrange
 		seed([
 			{
@@ -1931,13 +1940,18 @@ describe("the draft", () => {
 		const added = await row("Generators", /^G9/);
 
 		// Act
-		await userEvent.click(within(added).getByText("G9"));
+		await userEvent.click(within(added).getByRole("button", { name: "G9" }));
 
 		// Assert
-		expect(within(added).queryByRole("button", { name: "G9" })).toBeNull();
 		expect(added.querySelector("[data-drafted]")).not.toBeNull();
-		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
-		expect(tab(/^Generators/)).toHaveTextContent("Generators1");
+		expect(mapDouble.ref.fitBounds).toHaveBeenCalledExactlyOnceWith(
+			[
+				[10, 54],
+				[10, 54],
+			],
+			expect.anything(),
+		);
+		expect(tab(/^Generators/)).toHaveTextContent("Generators2");
 
 		// Act
 		const menu = await rightClickName(added);
@@ -1959,7 +1973,7 @@ describe("the draft", () => {
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
 
-	test("a bus filter shows the saved rows at that bus with their draft values, and leaves out added rows", async () => {
+	test("a bus filter shows the rows at that bus with their draft values, added rows among them", async () => {
 		// Arrange
 		seed([
 			{
@@ -1991,12 +2005,8 @@ describe("the draft", () => {
 		await waitFor(async () =>
 			expect(await cell("wind", "p_nom")).toHaveTextContent("120"),
 		);
-		expect(tab(/^Generators/)).toHaveTextContent("Generators1");
-		expect(
-			within(screen.getByRole("grid", { name: "Generators" })).queryByText(
-				"G9",
-			),
-		).toBeNull();
+		expect(tab(/^Generators/)).toHaveTextContent("Generators2");
+		expect(await row("Generators", /^G9/)).toBeInTheDocument();
 	});
 
 	test("a row the draft renames shows its draft name, marked, and flies and selects by its saved name", async () => {
@@ -2233,8 +2243,16 @@ describe("the draft", () => {
 			ports: PORTS,
 		});
 		let failing = true;
+		let asked = false;
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		onTestFinished(release);
 		server.use(
-			getListFrameworkComponentTypesMockHandler(() => {
+			getListFrameworkComponentTypesMockHandler(async () => {
+				asked = true;
+				await held;
 				if (failing)
 					throw HttpResponse.json(
 						{ type: "about:blank", title: "Boom", status: 500 },
@@ -2243,17 +2261,15 @@ describe("the draft", () => {
 				return { items: PYPSA };
 			}),
 		);
-		seed([
-			{
-				op: "update",
-				type: "buses",
-				name: "North",
-				patch: { name: "North2" },
-				before: { name: "North" },
-			},
-		]);
+		// The map waits for the framework's types to draw a draft that renames, so the
+		// rename is drafted once it is drawn, while the read is held.
 		await openSplit();
 		await userEvent.click(tab(/^Generators/));
+		await waitFor(() => expect(asked).toBe(true));
+		act(() => {
+			writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
+		});
+		release();
 		const retry = await screen.findByRole("button", { name: "Try again" });
 		failing = false;
 
@@ -2301,18 +2317,12 @@ describe("the draft", () => {
 				return { items: PYPSA };
 			}),
 		);
-		seed([
-			{
-				op: "update",
-				type: "buses",
-				name: "North",
-				patch: { name: "North2" },
-				before: { name: "North" },
-			},
-		]);
 		await openSplit();
 		await userEvent.click(tab(/^Generators/));
 		await waitFor(() => expect(asked).toBe(true));
+		act(() => {
+			writeDraft("gb", "zonal", { baseVersion: "v2", entries: [RENAME_NORTH] });
+		});
 		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 
 		// Assert
