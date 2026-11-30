@@ -99,10 +99,12 @@ export function useRangeWrites({
 	onEditRow,
 	onDuplicateRow,
 	onDeleteRows,
+	onRestoreRow,
 }: {
 	onEditRow?: (row: DraftRow) => void;
 	onDuplicateRow?: (row: DraftRow) => void;
 	onDeleteRows?: (rows: DraftRow[]) => void;
+	onRestoreRow?: (row: DraftRow) => void;
 	editing: EditScope | undefined;
 	rows: readonly DraftRow[];
 	fields: readonly FieldDescription[];
@@ -338,24 +340,26 @@ export function useRangeWrites({
 			const { one: item, other: items } = noun;
 			const only =
 				range.rowIds.length === 1
-					? rows.find(
-							(row) => row.key === range.rowIds[0] && row.status !== "deleted",
-						)
+					? rows.find((row) => row.key === range.rowIds[0])
 					: undefined;
-			return [
-				...(only === undefined ||
-				onEditRow === undefined ||
-				onDuplicateRow === undefined
+			const rowItems =
+				only === undefined
 					? []
-					: [
-							[
-								{ label: t`Edit…`, onSelect: () => onEditRow(only) },
-								{
-									label: t`Duplicate…`,
-									onSelect: () => onDuplicateRow(only),
-								},
-							],
-						]),
+					: only.status === "deleted"
+						? onRestoreRow === undefined
+							? []
+							: [{ label: t`Restore row`, onSelect: () => onRestoreRow(only) }]
+						: onEditRow === undefined || onDuplicateRow === undefined
+							? []
+							: [
+									{ label: t`Edit…`, onSelect: () => onEditRow(only) },
+									{
+										label: t`Duplicate…`,
+										onSelect: () => onDuplicateRow(only),
+									},
+								];
+			return [
+				...(rowItems.length === 0 ? [] : [rowItems]),
 				[
 					{
 						label: t`Set selected cells…`,

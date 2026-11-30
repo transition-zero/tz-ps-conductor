@@ -3,6 +3,7 @@ import { DiscardDraftDialog } from "@/features/drafts/discard-draft-dialog";
 import { ReapplyDraftDialog } from "@/features/drafts/reapply-draft-dialog";
 import { SaveVersionDialog } from "@/features/drafts/save-version-dialog";
 import { ComponentInspector } from "@/features/inspector/component-inspector";
+import { ExportTrackers } from "@/features/networks/export-trackers";
 import { MakeCopyDialog } from "@/features/networks/make-copy-dialog";
 import { NewNetworkDialog } from "@/features/networks/new-network-dialog";
 import { NewProjectDialog } from "@/features/projects/new-project-dialog";
@@ -26,11 +27,13 @@ export const Route = createFileRoute("/_shell")({
 			<ProjectMenuDialogs />
 			<ComponentInspector />
 			<CancelSolve />
+			<ExportTrackers />
 		</ShellFrame>
 	),
 	notFoundComponent: () => (
 		<ShellFrame>
 			<ShellNotFound />
+			<ExportTrackers />
 			<NewNetworkDialog />
 			<NewProjectDialog />
 		</ShellFrame>

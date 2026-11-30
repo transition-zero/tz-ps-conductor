@@ -3,7 +3,7 @@ import type {
 	ComponentTypeDescription,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import { FormPanel } from "@/features/component-panel/form-panel";
 import { GroupedFields } from "@/features/component-panel/grouped-fields";
 import { PanelControl } from "@/features/component-panel/panel-control";
@@ -13,6 +13,7 @@ import {
 	panelFields,
 } from "@/features/component-panel/panel-fields";
 import { PanelHeader } from "@/features/component-panel/panel-header";
+import { PanelNotes } from "@/features/component-panel/panel-notes";
 import { PanelRow } from "@/features/component-panel/panel-row";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
 import { useTypeName } from "@/features/component-panel/use-type-name";
@@ -26,7 +27,6 @@ import {
 	type TypeSeries,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
-import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
 export type PanelMode =
@@ -38,10 +38,16 @@ export type PanelMode =
 			savedAs?: string;
 			// The fields whose series the draft removes.
 			removed?: ReadonlySet<string>;
-			onEdit?: () => void;
 	  }
 	| { kind: "add"; source?: DraftRow }
-	| { kind: "edit"; row: DraftRow }
+	| {
+			kind: "edit";
+			row: DraftRow;
+			notes?: readonly string[];
+			savedAs?: string;
+			// The fields marked as changed in the draft.
+			drafted?: ReadonlySet<string>;
+	  }
 	// A host's own loading, failed or missing state for the component `name` of the
 	// type `type`, shown in the body.
 	| { kind: "status"; type: string; name: string; body: ReactNode };
@@ -64,6 +70,8 @@ export interface ComponentPanelProps {
 	bodyKey?: string;
 	bodyRef?: (node: HTMLElement | null) => void;
 	footer?: ReactNode;
+	allGroups?: ReadonlySet<string>;
+	onAllGroupsChange?: (group: string, all: boolean) => void;
 	// The rest are add and edit's.
 	editing?: EditScope;
 	// The time axis a series loaded here runs along; undefined where none can be.
@@ -86,6 +94,9 @@ export interface ComponentPanelProps {
 	onDone?: () => void;
 	// Cancel, Close and Escape; the host asks first when the panel holds input.
 	onCancel?: () => void;
+	// The form is how the panel always shows: it has no Cancel, and takes no focus as it
+	// mounts, which a reseed does unasked.
+	standing?: boolean;
 }
 
 const NO_COLUMNS: ReadonlySet<string> = new Set();
@@ -104,9 +115,9 @@ export function ComponentPanel(props: ComponentPanelProps) {
 		bodyKey,
 		bodyRef,
 		footer,
+		allGroups,
+		onAllGroupsChange,
 	} = props;
-	const { t } = useLingui();
-	const [all, setAll] = useState(false);
 	const typeName = useTypeName(
 		mode.kind === "status" ? mode.type : (description?.url_token ?? ""),
 		description?.component_type,
@@ -146,8 +157,8 @@ export function ComponentPanel(props: ComponentPanelProps) {
 				series={series}
 				shownColumns={shownColumns}
 				colours={colours}
-				all={all}
-				onShowAll={() => setAll(true)}
+				allGroups={allGroups}
+				onAllGroupsChange={onAllGroupsChange}
 			/>
 		);
 	return (
@@ -169,18 +180,6 @@ export function ComponentPanel(props: ComponentPanelProps) {
 			{footer !== undefined && (
 				<div className="shrink-0 border-t px-5 py-3">{footer}</div>
 			)}
-			{mode.kind === "view" && mode.onEdit !== undefined && (
-				<div className="flex shrink-0 justify-end border-t px-5 py-3">
-					<Button
-						type="button"
-						variant="outline"
-						size="lg"
-						onClick={mode.onEdit}
-					>
-						{t`Edit`}
-					</Button>
-				</div>
-			)}
 		</>
 	);
 }
@@ -194,8 +193,8 @@ function ViewBody({
 	series,
 	shownColumns,
 	colours,
-	all,
-	onShowAll,
+	allGroups,
+	onAllGroupsChange,
 }: {
 	row: DraftRow;
 	notes: readonly string[] | undefined;
@@ -205,8 +204,8 @@ function ViewBody({
 	series: TypeSeries;
 	shownColumns: ReadonlySet<string>;
 	colours: ReadonlyMap<string, string | null> | undefined;
-	all: boolean;
-	onShowAll: () => void;
+	allGroups: ReadonlySet<string> | undefined;
+	onAllGroupsChange: ((group: string, all: boolean) => void) | undefined;
 }) {
 	const { t } = useLingui();
 	const shown = useShownValue();
@@ -276,21 +275,15 @@ function ViewBody({
 	};
 	return (
 		<div className="pb-20">
-			{notes !== undefined && notes.length > 0 && (
-				<div className="flex flex-col gap-1 border-b px-4 py-3 text-foreground-secondary text-xs">
-					{notes.map((note) => (
-						<p key={note}>{note}</p>
-					))}
-				</div>
-			)}
+			<PanelNotes notes={notes} />
 			<GroupedFields
 				listed={listed}
 				renderField={renderField}
 				isSet={({ field }) =>
 					!hasNoValue(field, row.body[field.name]) || held.has(field.name)
 				}
-				all={all}
-				onShowAll={onShowAll}
+				allGroups={allGroups}
+				onAllGroupsChange={onAllGroupsChange}
 			/>
 		</div>
 	);

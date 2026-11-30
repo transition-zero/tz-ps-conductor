@@ -22,6 +22,7 @@ import {
 	type DataGridColumn,
 	type DataGridColumnGroup,
 	type DataGridHandle,
+	type DataGridMenuItem,
 	type DataGridProps,
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
@@ -29,7 +30,6 @@ import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
 import { FieldEditor } from "@/features/components/field-editor";
 import { NameEditor } from "@/features/components/name-editor";
-import { RowMenu, type RowMenuActions } from "@/features/components/row-menu";
 import {
 	type EditScope,
 	EditScopeContext,
@@ -106,12 +106,14 @@ export interface ComponentGridProps
 	onShownTickedChange?: (keys: string[]) => void;
 	// Names a type in the range menu's messages; a grid that edits nothing has none.
 	noun?: TypeNoun;
-	// The range menu's Edit… and Duplicate…, on a range of one row, and the row menu's.
+	// The range menu's Edit… and Duplicate…, and a deleted row's Restore row, on a range
+	// of one row.
 	onEditRow?: (row: DraftRow) => void;
 	onDuplicateRow?: (row: DraftRow) => void;
-	// The range menu's and the row menu's Delete, and a deleted row's Restore.
 	onDeleteRows?: (rows: DraftRow[]) => void;
 	onRestoreRow?: (row: DraftRow) => void;
+	// The range menu's first items on a range of one row, on any version.
+	rowMenuItems?: (row: DraftRow) => DataGridMenuItem[];
 	// The name a live row's required reference holds when the draft deletes it.
 	deletedReference?: DeletedReference;
 	focusCell?: { rowId: string; colId: string };
@@ -338,8 +340,8 @@ function SeriesChip({
 
 const NO_OUTPUTS: OutputValues = {};
 
-// Room for a name of about 12 characters beside a note such as "Not applied" and the row
-// menu; at the usual 160 the note leaves the name a letter or two.
+// Room for a name beside a note such as "Not applied"; at the usual 160 the note leaves
+// the name a letter or two.
 const NOTED_NAME_WIDTH = 270;
 
 const isNumeric = (field: FieldDescription) =>
@@ -583,6 +585,7 @@ export function ComponentGrid({
 	onDuplicateRow,
 	onDeleteRows,
 	onRestoreRow,
+	rowMenuItems,
 	deletedReference,
 	focusCell,
 	onFocusCellUsed,
@@ -641,6 +644,7 @@ export function ComponentGrid({
 		onEditRow,
 		onDuplicateRow,
 		onDeleteRows,
+		onRestoreRow,
 	});
 	const onSelectionChange = useMemo(
 		() =>
@@ -703,26 +707,6 @@ export function ComponentGrid({
 	// Stays true once the grid has edited, so an editor open when it stops keeps its
 	// definition; a cell is editable only while `scope` holds a scope.
 	const editable = editorScope !== undefined;
-	const actions = useRef<RowMenuActions | undefined>(undefined);
-	// Only while the grid edits: the inert scope runs nothing a menu would offer.
-	const rowMenu =
-		editing !== undefined &&
-		onEditRow !== undefined &&
-		onDuplicateRow !== undefined &&
-		onRestoreRow !== undefined;
-	useLayoutEffect(() => {
-		actions.current =
-			onEditRow && onDuplicateRow && onRestoreRow
-				? {
-						onEdit: onEditRow,
-						onDuplicate: onDuplicateRow,
-						...(onDeleteRows && {
-							onDelete: (row: DraftRow) => onDeleteRows([row]),
-						}),
-						onRestore: onRestoreRow,
-					}
-				: undefined;
-	}, [onEditRow, onDuplicateRow, onDeleteRows, onRestoreRow]);
 	const openSeries = useRef(onOpenSeries);
 	useLayoutEffect(() => {
 		openSeries.current = onOpenSeries;
@@ -733,12 +717,21 @@ export function ComponentGrid({
 	}, [onAddSeries]);
 	const menuItems = useMemo(() => {
 		const range = writes?.menuItems;
-		if (range === undefined) return undefined;
+		if (range === undefined && rowMenuItems === undefined) return undefined;
 		return (cells: CellRange) => {
-			const groups = range(cells);
 			const [rowId] = cells.rowIds;
 			const [colId] = cells.colIds;
 			const row = rows.find((each) => each.key === rowId);
+			const own =
+				rowMenuItems === undefined ||
+				row === undefined ||
+				cells.rowIds.length !== 1
+					? []
+					: rowMenuItems(row);
+			const groups = [
+				...(own.length === 0 ? [] : [own]),
+				...(range?.(cells) ?? []),
+			];
 			const field = fields.find((each) => each.name === colId);
 			if (
 				onAddSeries === undefined ||
@@ -760,7 +753,7 @@ export function ComponentGrid({
 				],
 			];
 		};
-	}, [writes, rows, fields, series, onAddSeries, t]);
+	}, [writes, rows, fields, series, onAddSeries, rowMenuItems, t]);
 	const opensSeries = onOpenSeries !== undefined;
 	const addsSeries = onAddSeries !== undefined;
 	const noted = useMemo(
@@ -1019,6 +1012,7 @@ export function ComponentGrid({
 				equals: () => false,
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
+				nameAtStart: true,
 				hide: !visible.has(field.name),
 				initialWidth: columnWidth(field, series, counted > 0),
 				minWidth: headerWidth(field, counted > 0),
@@ -1081,14 +1075,12 @@ export function ComponentGrid({
 						valueGetter: ({ data }) => data?.body.name,
 						cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 							if (data === undefined) return null;
-							const menu = rowMenu && <RowMenu row={data} actions={actions} />;
 							return (
 								<span className="flex w-full min-w-0 items-center gap-1">
 									<span className="min-w-0 flex-1">
 										<NameCell data={data} refusals={refusals} />
 									</span>
 									{nameNote?.(data)}
-									{menu}
 								</span>
 							);
 						},
@@ -1120,7 +1112,6 @@ export function ComponentGrid({
 		t,
 		i18n,
 		editable,
-		rowMenu,
 		refusals,
 		beside,
 		nameNote,

@@ -161,7 +161,7 @@ export function ImportQueue({
 						</>
 					)}
 				</div>
-				<ScrollArea className="max-h-72">
+				<ScrollArea className="flex max-h-72 min-h-0 flex-col">
 					<ul className="contain-inline-size">
 						{rows.map((row, i) => (
 							<ImportQueueRow

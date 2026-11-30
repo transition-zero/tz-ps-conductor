@@ -28,10 +28,10 @@ import {
 	type PastedCell,
 } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { AddRow } from "@/features/components/add-row";
 import { DraftMark } from "@/features/components/draft-mark";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
-import { RowMenu, type RowMenuActions } from "@/features/components/row-menu";
 import { SkippedList } from "@/features/components/skipped-list";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 import {
@@ -99,7 +99,6 @@ import { Card } from "@/ui/card";
 import {
 	ChevronDownIcon,
 	ChevronRightIcon,
-	CopyIcon,
 	Download,
 	PlusIcon,
 	Trash2Icon,
@@ -328,14 +327,6 @@ interface Written {
 	step: number | undefined;
 }
 
-function Key({ name }: { name: string }) {
-	return (
-		<span className="font-mono text-xs font-normal text-foreground-faint">
-			{name}
-		</span>
-	);
-}
-
 const asText = (value: unknown) => (typeof value === "string" ? value : "");
 
 // The corner mark and, while the grid edits, the Revert of a cell the draft changes.
@@ -452,10 +443,7 @@ function OpenCells({ row }: { row: GridRow }) {
 	);
 }
 
-function NameCell({
-	data,
-	menu,
-}: DataGridCellProps<GridRow> & { menu: ReactNode }) {
+function NameCell({ data }: DataGridCellProps<GridRow>) {
 	const { t } = useLingui();
 	if (data === undefined) return null;
 	if (data.line !== undefined) return <LineName line={data.line} />;
@@ -482,7 +470,6 @@ function NameCell({
 					</Changed>
 				)}
 			</span>
-			{menu}
 		</span>
 	);
 }
@@ -915,18 +902,6 @@ export function CustomConstraints({
 	useLayoutEffect(() => {
 		clash.current = (row) => clashOf(part, row);
 	});
-	const actions = useRef<RowMenuActions | undefined>(undefined);
-	useLayoutEffect(() => {
-		actions.current = editable
-			? {
-					onEdit: (row) => openRow("edit", row),
-					onDuplicate: (row) => openRow("add", row),
-					onDelete: (row) => remove([row]),
-					onRestore: (row) =>
-						void write((part) => restoreConstraint(part, row)),
-				}
-			: undefined;
-	});
 	const lower = t({
 		message: "custom constraints",
 		context: "inside a sentence",
@@ -936,20 +911,10 @@ export function CustomConstraints({
 			{
 				colId: "name",
 				headerName: t`Name`,
-				headerEnd: <Key name="name" />,
 				exportHeader: "name",
 				valueGetter: ({ data }) => data?.body.name,
 				cellRenderer: (props: DataGridCellProps<GridRow>) => (
-					<RefusedName
-						{...props}
-						menu={
-							editable &&
-							props.data !== undefined &&
-							isConstraint(props.data) && (
-								<RowMenu row={props.data} actions={actions} />
-							)
-						}
-					/>
+					<RefusedName {...props} />
 				),
 				exportValue: (row) => {
 					if (row.line === undefined) return asText(row.body.name);
@@ -986,7 +951,6 @@ export function CustomConstraints({
 			{
 				colId: "expression",
 				headerName: t`Expression`,
-				headerEnd: <Key name="expression" />,
 				exportHeader: "expression",
 				valueGetter: ({ data }) => data?.body.expression,
 				cellRenderer: (props: DataGridCellProps<GridRow>) =>
@@ -1014,7 +978,6 @@ export function CustomConstraints({
 			{
 				colId: "description",
 				headerName: t`Description`,
-				headerEnd: <Key name="description" />,
 				exportHeader: "description",
 				valueGetter: ({ data }) => asText(data?.body.description),
 				cellRenderer: (props: DataGridCellProps<GridRow>) =>
@@ -1044,7 +1007,6 @@ export function CustomConstraints({
 								dual: t`Dual`,
 								binding: t`Binding`,
 							}[field],
-							headerEnd: <Key name={field} />,
 							exportHeader: field,
 							valueGetter: ({ data }) => {
 								const result = data?.result;
@@ -1364,14 +1326,24 @@ export function CustomConstraints({
 						return row === undefined || isDeleted(row) ? [] : [row];
 					});
 		return [
-			...(only === undefined || isDeleted(only)
+			...(only === undefined
 				? []
-				: [
-						[
-							{ label: t`Edit…`, onSelect: () => openRow("edit", only) },
-							{ label: t`Duplicate…`, onSelect: () => openRow("add", only) },
-						],
-					]),
+				: isDeleted(only)
+					? [
+							[
+								{
+									label: t`Restore row`,
+									onSelect: () =>
+										void write((part) => restoreConstraint(part, only)),
+								},
+							],
+						]
+					: [
+							[
+								{ label: t`Edit…`, onSelect: () => openRow("edit", only) },
+								{ label: t`Duplicate…`, onSelect: () => openRow("add", only) },
+							],
+						]),
 			[
 				...(reverted.length === 0
 					? []
@@ -1644,35 +1616,19 @@ export function CustomConstraints({
 										onPaste,
 										menuItems,
 									})}
-									noRows={
-										<div className="flex flex-col items-center gap-3 px-6 py-14">
-											<p className="text-center font-medium text-foreground">
-												{t`No custom constraints`}
-											</p>
-											{editable && (
-												<span style={{ pointerEvents: "auto" }}>
-													{addButton}
-												</span>
-											)}
-										</div>
+									noRows={editable ? undefined : null}
+									foot={
+										editable ? (
+											<AddRow
+												label={t`Add a constraint`}
+												onAdd={() => openPanel({ mode: "add" })}
+											/>
+										) : undefined
 									}
 								/>
 							</OpeningContext>
 						</EditingContext>
 					</RefusalsContext>
-				)}
-				{editable && network.data !== undefined && (
-					<div className="shrink-0 border-t px-2 py-1">
-						<Button
-							variant="ghost"
-							size="sm"
-							onClick={() => openPanel({ mode: "add" })}
-							className="text-foreground-secondary"
-						>
-							<PlusIcon />
-							{t`New constraint`}
-						</Button>
-					</div>
 				)}
 				{editable && (
 					<SelectionBar
@@ -1682,16 +1638,6 @@ export function CustomConstraints({
 							grid.current?.focus();
 						}}
 					>
-						<SelectionBarAction
-							disabled={tickedRows.length !== 1}
-							onClick={() => {
-								const [only] = tickedRows;
-								if (only !== undefined) openRow("add", only);
-							}}
-						>
-							<CopyIcon />
-							{t`Duplicate`}
-						</SelectionBarAction>
 						<SelectionBarAction
 							variant="destructive"
 							onClick={() => remove(tickedRows)}
