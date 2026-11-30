@@ -704,14 +704,14 @@ test("a change of theme draws the map in the stylesheet's dark type colours", as
 	// Assert
 	const MARKED = ["==", ["get", "marked"], true];
 	expect(light).toEqual({
-		bus: ["case", MARKED, "node|#b8860b|fill", "node|#475569|fill"],
+		bus: ["case", MARKED, "node|rgb(161 118 13)|fill", "node|#475569|fill"],
 		transformer: "transformer|#b06a3e|fill",
-		link: ["case", MARKED, "#b8860b", "#1f8a80"],
+		link: ["case", MARKED, "rgb(161 118 13)", "#1f8a80"],
 	});
 	expect(layout("buses")["icon-image"]).toEqual([
 		"case",
 		MARKED,
-		"node|#fe8348|fill",
+		"node|rgb(253 148 98)|fill",
 		"node|#94a3b8|fill",
 	]);
 	expect(layout("transformer-symbols")["icon-image"]).toBe(
@@ -720,7 +720,7 @@ test("a change of theme draws the map in the stylesheet's dark type colours", as
 	expect(paint("link-lines")["line-color"]).toEqual([
 		"case",
 		MARKED,
-		"#fe8348",
+		"rgb(253 148 98)",
 		"#3fb5a9",
 	]);
 });
