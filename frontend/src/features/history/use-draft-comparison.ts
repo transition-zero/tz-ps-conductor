@@ -14,7 +14,7 @@ import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useMemo, useRef } from "react";
+import { useMemo, useState } from "react";
 import {
 	componentSeriesQueryOptions,
 	incomingFields,
@@ -215,18 +215,17 @@ export function useDraftComparison(
 		...rows.results,
 	];
 	const failed = all.filter((read) => read.isError && read.data === undefined);
-	const last = useRef<{ base: string; comparison: NetworkVersionComparison }>(
-		undefined,
-	);
-	if (!enabled) last.current = undefined;
-	else if (comparison !== undefined)
-		last.current = { base: version, comparison };
+	const [last, setLast] = useState<{
+		base: string;
+		comparison: NetworkVersionComparison;
+	}>();
+	if (!enabled && last !== undefined) setLast(undefined);
+	else if (comparison !== undefined && last?.comparison !== comparison)
+		setLast({ base: version, comparison });
 	return {
 		data:
 			comparison ??
-			(enabled && last.current?.base === version
-				? last.current.comparison
-				: undefined),
+			(enabled && last?.base === version ? last.comparison : undefined),
 		error: failed[0]?.error ?? null,
 		retry: () => {
 			for (const read of failed) void read.refetch();

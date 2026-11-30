@@ -779,6 +779,14 @@ const DELETE_G2 = {
 	referrers: [],
 };
 
+const UPDATE_G1 = {
+	op: "update",
+	type: "generators",
+	name: "g1",
+	patch: { p_nom: 60 },
+	before: { p_nom: 50 },
+};
+
 test("an edit that needs new reads keeps the table in place until they land, then updates it", async () => {
 	// Arrange
 	let release: () => void = () => {};
@@ -962,10 +970,11 @@ test("a draft picked again waits for its own comparison, not the one shown befor
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ from: "v7", to: "" }),
 	);
-	tellThisTab({ entries: [DELETE_G2] });
+	tellThisTab({ entries: [DELETE_G2, UPDATE_G1] });
 	await waitFor(async () =>
-		expect(await draftButton()).toHaveAccessibleName(/1 unsaved change/),
+		expect(await draftButton()).toHaveAccessibleName(/2 unsaved changes/),
 	);
+	const urls = requested();
 
 	// Act
 	await userEvent.click(await draftButton());
@@ -974,12 +983,64 @@ test("a draft picked again waits for its own comparison, not the one shown befor
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ from: "v7", to: "~draft" }),
 	);
+	await waitFor(() =>
+		expect(urls.some(({ pathname }) => pathname.endsWith("series:index"))).toBe(
+			true,
+		),
+	);
 	expect(table().queryByText("1 change")).toBeNull();
 	expect(
 		table().queryByRole("heading", { level: 3, name: "Buses" }),
 	).toBeNull();
 	release();
-	expect(await table().findByText("2 changes")).toBeVisible();
+	expect(await table().findByText("3 changes")).toBeVisible();
+});
+
+test("a draft picked again holds its first table until a type it newly brings is described", async () => {
+	// Arrange
+	let release: () => void = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+			if (params.type === "generators") await gate;
+			return description(String(params.type));
+		}),
+	);
+	seed({ entries: [ADD_EAST] });
+	const { router } = await renderWithRouter({
+		initialLocation: COMPARE_DRAFT,
+	});
+	expect(
+		await table().findByRole("heading", { level: 3, name: "Buses" }),
+	).toBeVisible();
+	await userEvent.click(await draftButton());
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ from: "v7", to: "" }),
+	);
+	tellThisTab({ entries: [ADD_EAST, UPDATE_G1] });
+	await waitFor(async () =>
+		expect(await draftButton()).toHaveAccessibleName(/2 unsaved changes/),
+	);
+	const urls = requested();
+
+	// Act
+	await userEvent.click(await draftButton());
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			urls.some(({ pathname }) =>
+				pathname.endsWith("/component-types/generators"),
+			),
+		).toBe(true),
+	);
+	expect(table().queryAllByRole("heading", { level: 3 })).toEqual([]);
+	release();
+	expect(
+		await table().findByRole("heading", { level: 3, name: "Generators" }),
+	).toBeVisible();
 });
 
 test("a Base curve's points are read out though the value is not a link", async () => {

@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { getCompareNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import type { DraftRecord } from "@/features/drafts/record";
 import { CompareTable } from "@/features/history/compare-table";
 import {
@@ -282,13 +282,15 @@ export function CompareVersions({
 			return next;
 		});
 	const changes = shown === undefined ? 0 : countChanges(shown, sections);
-	// The registry holds back only a pair's first table: a draft's edit that brings a
+	// The registry holds back only a pick's first table: a draft's edit that brings a
 	// new type keeps the table in place while that type is described.
-	const drawn = useRef<string>(undefined);
+	const [drawn, setDrawn] = useState<string>();
 	const pairKey = JSON.stringify([pair.from, pair.to]);
 	const tabled =
-		shown !== undefined && (!registry.pending || drawn.current === pairKey);
-	if (tabled) drawn.current = pairKey;
+		shown !== undefined && (!registry.pending || drawn === pairKey);
+	const failed = !!error || read.isError || !!registry.error;
+	const nextDrawn = tabled && !failed ? pairKey : picked ? drawn : undefined;
+	if (nextDrawn !== drawn) setDrawn(nextDrawn);
 	return (
 		<Card
 			aria-labelledby={title}
