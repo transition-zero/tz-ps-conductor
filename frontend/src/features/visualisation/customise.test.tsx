@@ -470,6 +470,7 @@ test("before a solve the Value list holds inputs only, and Time and the grouping
 		"Carrier",
 		"Bus",
 		"Each component",
+		"None",
 	]);
 	expect(await selectOptions(popover, "Colour by")).toEqual([
 		"None",
@@ -599,6 +600,7 @@ test("a formula spanning types says Several types and offers Component type", as
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Component type",
 		"Each component",
+		"None",
 	]);
 });
 
@@ -920,6 +922,27 @@ test("a pie offers and sends its X axis alone", async () => {
 	);
 });
 
+test("an X axis of None sends the colour alone, for one stacked column", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await choose(popover, "X axis", "None");
+	await choose(popover, "Chart type", "Stacked column");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({
+				group_by: ["carrier"],
+				limits: { carrier: { count: 12, other: true } },
+			}),
+		),
+	);
+	expect(await card("p_nom, coloured by carrier")).toBeTruthy();
+});
+
 test("a pie sends its smaller slices as one Other slice until Others is turned off", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1004,6 +1027,7 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Bus 0",
 		"Each component",
+		"None",
 	]);
 });
 
@@ -1033,6 +1057,34 @@ test("a custom statistic that sums over components is sent ungrouped", async () 
 	);
 	expect(await selectOptions(popover, "X axis")).toEqual(["None"]);
 	expect(await selectOptions(popover, "Colour by")).toEqual(["None"]);
+});
+
+test("leaving a summed value for one with groupings puts Each component back on the X axis", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Total capacity",
+				expression: "sum(Generator.p_nom, over=components)",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Total capacity/);
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/p_nom\)/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({ group_by: ["component"] }),
+		),
+	);
 });
 
 test("a failed Show all keeps the way back to the largest 20", async () => {
@@ -1502,6 +1554,7 @@ test("the groupings follow the types the answer names", async () => {
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Bus 0",
 		"Each component",
+		"None",
 	]);
 });
 
@@ -1552,11 +1605,11 @@ test("the header names a statistic's own type before its answer arrives", async 
 	await act(async () => release());
 });
 
-test("a chart with no x axis colours by its first key rather than laying it along the axis", async () => {
+test("a chart with no x axis colours by its first key rather than laying it along the axis, and its table holds one row", async () => {
 	// Arrange
-	const expression = "sum(Generator.p_nom, over=components)";
+	const expression = "Generator.p_nom";
 	respond = (body) =>
-		body.expression === expression
+		body.expression === expression && body.group_by?.join() === "carrier"
 			? {
 					...answer(body),
 					keys: [
@@ -1567,10 +1620,7 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 							has_other: false,
 						},
 					],
-					series: [
-						{ groups: [0], values: [5], negative: null },
-						{ groups: [1], values: [7], negative: null },
-					],
+					series: [{ groups: [], values: [5, 7], negative: null }],
 				}
 			: answer(body);
 	act(() =>
@@ -1613,6 +1663,22 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 	expect(
 		within(chart).getByRole("button", { name: "gas", pressed: true }),
 	).toBeTruthy();
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	const table = await within(chart).findByRole("table");
+	expect(
+		within(table)
+			.getAllByRole("columnheader")
+			.map((header) => header.textContent),
+	).toEqual(["gas", "wind"]);
+	const rows = within(table).getAllByRole("row");
+	expect(rows).toHaveLength(2);
+	expect(
+		within(rows[1] as HTMLElement)
+			.getAllByRole("cell")
+			.map((cell) => cell.textContent),
+	).toEqual(["5", "7"]);
 });
 
 test("before a solve no grouping a solve writes is offered, and a saved card grouped by one is left out", async () => {
@@ -1705,6 +1771,7 @@ test("a statistic with a measure of no stated type groups by Each component alon
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Time",
 		"Each component",
+		"None",
 	]);
 	await act(async () => release());
 });

@@ -212,6 +212,32 @@ export interface ChartView {
 	empty: boolean;
 }
 
+// With no X axis the first key still runs along each series' values; give each of its
+// groups a series of its own, so that every key is read from `groups`.
+function laidOut(
+	answer: GroupedValues,
+	settings: ChartSettings,
+): GroupedValues {
+	if (settings.x !== "" || answer.keys.length === 0) return answer;
+	return {
+		...answer,
+		series: answer.series.flatMap((series) =>
+			series.values.flatMap((value, at) => {
+				const negative = series.negative?.[at] ?? null;
+				return value === null && negative === null
+					? []
+					: [
+							{
+								groups: [at, ...series.groups],
+								values: [value],
+								negative: series.negative ? [negative] : null,
+							},
+						];
+			}),
+		),
+	};
+}
+
 // The answer's keys by role; over time or with no X axis, no key is the X axis.
 function keyRoles(answer: GroupedValues, settings: ChartSettings) {
 	const grouped = settings.x !== "time" && settings.x !== "";
@@ -274,11 +300,12 @@ const BARS = new Set<ChartSettings["type"]>([
  */
 export function chartView(
 	i18n: I18n,
-	answer: GroupedValues,
+	given: GroupedValues,
 	settings: ChartSettings,
 	period: readonly string[],
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
 ): ChartView {
+	const answer = laidOut(given, settings);
 	const overTime = settings.x === "time";
 	const {
 		along,
@@ -436,12 +463,13 @@ export interface DataTable {
 /** Rows whose bucket overlaps the window, none left all empty, values net of `negative`. */
 export function dataTable(
 	i18n: I18n,
-	answer: GroupedValues,
+	given: GroupedValues,
 	settings: ChartSettings,
 	period: readonly string[],
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
 	window: ChartWindow | null = null,
 ): DataTable {
+	const answer = laidOut(given, settings);
 	const { along, colour, facet, index } = keyRoles(answer, settings);
 	const time = answer.time;
 	const starts = time?.starts;
