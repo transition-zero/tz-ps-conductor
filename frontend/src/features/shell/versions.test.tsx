@@ -19,6 +19,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const TITLES = [
@@ -629,4 +630,40 @@ test("while the capability read is pending the History tab, version list and Res
 	expect(
 		screen.getByRole("button", { name: "Restore this version…" }),
 	).toBeVisible();
+});
+
+test("a restore sends version_restored once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	restoreSucceeds();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/id1/map`,
+	});
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Restore this version…" }),
+	);
+	const dialog = within(await screen.findByRole("dialog"));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	expect(await screen.findByText("Saved v6")).toBeVisible();
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(track.mock.calls).toEqual([["version_restored"]]);
+});
+
+test("a restore refused as stale sends no version_restored", async () => {
+	// Arrange
+	const track = startUserpilot();
+	refuseOnce("/problems/precondition-failed", 412);
+	const dialog = await openRestore();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Restore" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(track).not.toHaveBeenCalled();
 });

@@ -8,6 +8,7 @@ import {
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { create } from "zustand";
 import { nextNewName } from "@/features/forms/names";
+import { trackRefusedUpload } from "@/features/networks/track-refused-upload";
 import {
 	rememberUpload,
 	useImportTray,
@@ -28,6 +29,7 @@ export type QueuedFile = {
 
 export type QueueJob = {
 	project: string;
+	framework: string;
 	format: string;
 	names: Map<File, string>;
 	queryClient: QueryClient;
@@ -171,12 +173,23 @@ export const useImportQueue = create<ImportQueue>((set, get) => {
 				if (row === undefined || get().stopping) break;
 				patch(row.file, { status: "uploading" });
 				try {
-					const accepted = await upload(job, row, row.name ?? stemOf(row.file));
+					const accepted = await upload(
+						job,
+						row,
+						row.name ?? stemOf(row.file),
+					).catch((error: unknown) => {
+						trackRefusedUpload(job.framework, error);
+						throw error;
+					});
 					job.queryClient.setQueryData(
 						getGetImportQueryKey(accepted.id),
 						accepted,
 					);
-					rememberUpload(accepted.id, { file: row.file, format: job.format });
+					rememberUpload(accepted.id, {
+						file: row.file,
+						format: job.format,
+						framework: job.framework,
+					});
 					useImportTray.getState().track(accepted);
 					sentNames.push(accepted.name);
 					patch(row.file, { status: "sent", name: accepted.name });
