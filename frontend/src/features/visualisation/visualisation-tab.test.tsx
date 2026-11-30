@@ -2260,6 +2260,30 @@ test("Reset to preset is in the menu of a changed default only, and a duplicate 
 	expect(titles()[0]).toBe("Installed capacity by carrier");
 });
 
+test("Reset to preset is in the menu of a default whose only change is a filter, and clears it", async () => {
+	// Arrange
+	updateChart(
+		{ project: "gb", name: "zonal", framework: "pypsa" },
+		"installed-capacity",
+		{
+			filter: {
+				match: "all",
+				conditions: [
+					{ id: "a", key: "carrier", operator: "in", values: ["x"] },
+				],
+			},
+		},
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+
+	// Act
+	await choose("Installed capacity by carrier for x", "Reset to preset");
+
+	// Assert
+	expect(titles()[0]).toBe("Installed capacity by carrier");
+});
+
 test("Duplicate, Move up, Move down and Half width change the list, and the change survives a reload", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });

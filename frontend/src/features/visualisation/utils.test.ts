@@ -567,6 +567,20 @@ const DESCRIPTIONS: ComponentTypeDescription[] = [
 		referenced_by: [],
 	},
 	{
+		component_type: "Line",
+		url_token: "lines",
+		display: getGetFrameworkComponentTypeResponseMock().display,
+		fields: [
+			{
+				...field("bus0", { value_type: "string" }),
+				display_name: "From bus",
+				references: reference("Bus"),
+			},
+		],
+		port_families: [],
+		referenced_by: [],
+	},
+	{
 		component_type: "Bus",
 		url_token: "buses",
 		display: getGetFrameworkComponentTypeResponseMock().display,
@@ -598,8 +612,10 @@ function reference(type: string): FieldDescription["references"] {
 	};
 }
 
+type Rows = [string, FilterOperator, ...(string | null)[]][];
+
 function filtered(
-	rows: [string, FilterOperator, ...string[]][],
+	rows: Rows,
 	match: ChartSettings["filter"]["match"] = "all",
 	changes: Partial<ChartSettings> = {},
 ) {
@@ -619,7 +635,7 @@ function filtered(
 
 const title = (settings: ChartSettings) => titleOf(i18n, settings, WORDS);
 
-test.each<[string, [string, FilterOperator, ...string[]][], string]>([
+test.each<[string, Rows, string]>([
 	[
 		"one to three values are named, joined with and",
 		[["carrier", "in", "solar", "onwind"]],
@@ -769,56 +785,51 @@ test("the title: a customised card writes its own title before the clauses", () 
 	expect(written).toBe("p_nom by carrier for solar");
 });
 
-test.each<
+test.each<[string, Rows, ChartSettings["filter"]["match"], string | undefined]>(
 	[
-		string,
-		[string, FilterOperator, ...string[]][],
-		ChartSettings["filter"]["match"],
-		string | undefined,
-	]
->([
-	[
-		"counts what each row keeps",
 		[
-			["carrier", "in", "solar", "onwind"],
-			["bus.country", "in", "DE", "FR"],
+			"counts what each row keeps",
+			[
+				["carrier", "in", "solar", "onwind"],
+				["bus.country", "in", "DE", "FR"],
+			],
+			"all",
+			"Filtered to 2 carriers and 2 countries",
 		],
-		"all",
-		"Filtered to 2 carriers and 2 countries",
-	],
-	[
-		"says all but for is none of",
-		[["carrier", "not in", "coal", "lignite"]],
-		"all",
-		"Filtered to all but 2 carriers",
-	],
-	[
-		"names a yes/no field and its answer",
-		[["p_nom_extendable", "in", "True"]],
-		"all",
-		"Filtered to P nom extendable: yes",
-	],
-	[
-		"says a number row's comparison",
 		[
-			["carrier", "in", "solar"],
-			["p_nom", ">", "100"],
-			["p_nom", "<=", "1000"],
+			"says all but for is none of",
+			[["carrier", "not in", "coal", "lignite"]],
+			"all",
+			"Filtered to all but 2 carriers",
 		],
-		"all",
-		"Filtered to 1 carrier, p nom over 100 MW and p nom at most 1 GW",
-	],
-	[
-		"reads Any of in or mode",
 		[
-			["carrier", "in", "solar", "onwind"],
-			["bus.country", "in", "DE"],
+			"names a yes/no field and its answer",
+			[["p_nom_extendable", "in", "True"]],
+			"all",
+			"Filtered to P nom extendable: yes",
 		],
-		"any",
-		"Any of: 2 carriers and 1 country",
+		[
+			"says a number row's comparison",
+			[
+				["carrier", "in", "solar"],
+				["p_nom", ">", "100"],
+				["p_nom", "<=", "1000"],
+			],
+			"all",
+			"Filtered to 1 carrier, p nom over 100 MW and p nom at most 1 GW",
+		],
+		[
+			"reads Any of in or mode",
+			[
+				["carrier", "in", "solar", "onwind"],
+				["bus.country", "in", "DE"],
+			],
+			"any",
+			"Any of: 2 carriers and 1 country",
+		],
+		["is left out with no row applied", [["carrier", "in"]], "all", undefined],
 	],
-	["is left out with no row applied", [["carrier", "in"]], "all", undefined],
-])("the caption's filter line %s", (_, rows, match, expected) => {
+)("the caption's filter line %s", (_, rows, match, expected) => {
 	// Act
 	const line = filterCaption(i18n, filtered(rows, match), WORDS);
 
@@ -866,4 +877,158 @@ test("filters do not make a preset customised", () => {
 
 	// Assert
 	expect(customised).toBe(false);
+});
+
+test.each<[string, Rows, string]>([
+	[
+		"a bus field of any name counts buses",
+		[["bus0", "in", "a", "b"]],
+		"Line capacity at 2 buses",
+	],
+	["one bus is a bus", [["bus0", "in", "a"]], "Line capacity at 1 bus"],
+])("the title: %s", (_, rows, expected) => {
+	// Act
+	const written = title(filtered(rows, "all", line()));
+
+	// Assert
+	expect(written).toBe(expected);
+});
+
+function line(): Partial<ChartSettings> {
+	const { id: _, ...rest } = preset("line-capacity");
+	return rest;
+}
+
+test("the caption counts buses by a bus field of any name", () => {
+	// Act
+	const caption = filterCaption(
+		i18n,
+		filtered([["bus0", "not in", "a", "b"]], "all", line()),
+		WORDS,
+	);
+
+	// Assert
+	expect(caption).toBe("Filtered to all but 2 buses");
+});
+
+test.each<[string, Rows, string]>([
+	[
+		"a bus row counts its buses",
+		[
+			["carrier", "in", "nuclear"],
+			["bus", "in", "b1", "b2"],
+		],
+		"Installed capacity by carrier where carrier is nuclear, or at 2 buses",
+	],
+	[
+		"is none of names up to two left out",
+		[
+			["carrier", "not in", "coal", "lignite"],
+			["p_nom_extendable", "in", "True"],
+		],
+		"Installed capacity by carrier where carrier is not coal or lignite, or p nom extendable is yes",
+	],
+	[
+		"is none of counts three left out or more",
+		[
+			["carrier", "not in", "coal", "lignite", "oil"],
+			["p_nom_extendable", "in", "True"],
+		],
+		"Installed capacity by carrier where carrier is not one of 3 carriers, or p nom extendable is yes",
+	],
+	[
+		"a number row says is before its comparison",
+		[
+			["p_nom", ">", "100"],
+			["p_nom_extendable", "in", "True"],
+		],
+		"Installed capacity by carrier where p nom is over 100 MW, or p nom extendable is yes",
+	],
+])("the title in or mode: %s", (_, rows, expected) => {
+	// Act
+	const written = title(filtered(rows, "any"));
+
+	// Assert
+	expect(written).toBe(expected);
+});
+
+test("a card that is not one component type keeps its rows but applies none", () => {
+	// Arrange
+	const settings = filtered([["carrier", "in", "solar"]], "all", {
+		componentType: "StorageUnit",
+		value: {
+			id: "measure:optimal_energy_capacity()",
+			name: "Optimal energy capacity",
+			expression: "optimal_energy_capacity()",
+			unit: null,
+		},
+	});
+
+	// Act
+	const query = valueQuery(settings);
+	const written = title(settings);
+	const caption = filterCaption(i18n, settings, WORDS);
+
+	// Assert
+	expect(query).not.toHaveProperty("filter");
+	expect(written).not.toContain("solar");
+	expect(caption).toBeUndefined();
+});
+
+test("a row can keep the components with no value", () => {
+	// Arrange
+	const settings = filtered([["carrier", "in", null]]);
+
+	// Act
+	const query = valueQuery(settings);
+	const written = title(settings);
+
+	// Assert
+	expect(query.filter?.conditions).toEqual([
+		{ key: "carrier", operator: "in", values: [null] },
+	]);
+	expect(written).toBe("Installed capacity by carrier for no value");
+});
+
+test.each([
+	["a number too large to be finite", `1${"0".repeat(309)}`],
+	["a comma that is not a thousands separator", "1,5"],
+])("a number row is not applied with %s", (_, typed) => {
+	// Act
+	const query = valueQuery(filtered([["p_nom", ">", typed]]));
+
+	// Assert
+	expect(query).not.toHaveProperty("filter");
+});
+
+test("a number row sends thousands separators away and keeps its decimals", () => {
+	// Act
+	const query = valueQuery(filtered([["p_nom", ">", "1,000.5"]]));
+
+	// Assert
+	expect(query.filter?.conditions?.[0]?.values).toEqual(["1000.5"]);
+});
+
+test("the title keeps a small number's precision", () => {
+	// Act
+	const written = title(filtered([["p_nom", ">", "0.0001"]]));
+
+	// Assert
+	expect(written).toBe(
+		"Installed capacity by carrier with p nom over 0.0001 MW",
+	);
+});
+
+test("a measure of one type applies the card's rows", () => {
+	// Arrange
+	const settings = {
+		...preset("generation-share"),
+		filter: filtered([["carrier", "in", "solar"]]).filter,
+	};
+
+	// Act
+	const query = valueQuery(settings);
+
+	// Assert
+	expect(query.filter?.component_type).toBe("Generator");
 });

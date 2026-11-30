@@ -288,7 +288,10 @@ export const PRESET_TITLES: ReadonlyMap<string, MessageDescriptor> = new Map(
 	PYPSA.map(({ id, title }) => [id, title]),
 );
 
-export const NO_FILTER: ChartFilter = { match: "all", conditions: [] };
+export const NO_FILTER: ChartFilter = Object.freeze({
+	match: "all",
+	conditions: Object.freeze([]),
+});
 
 export const DEFAULT_CHARTS: readonly (ChartSettings & { value: Formula })[] =
 	PYPSA.map(({ title: _, ...preset }) => ({

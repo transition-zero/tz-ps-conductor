@@ -742,6 +742,7 @@ msgstr "{count, plural, one {# {one}} other {# {other}}}"
 
 #: src/features/map/map-page.tsx
 #: src/features/networks/network-card.tsx
+#: src/features/visualisation/filters.ts
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
 
@@ -1251,6 +1252,10 @@ msgstr "{label} could not be read"
 #: src/features/expressions/use-local-check.ts
 msgid "{label} has no component type {quoted}."
 msgstr "{label} has no component type {quoted}."
+
+#: src/features/visualisation/filters.ts
+msgid "{label} is {compared}"
+msgstr "{label} is {compared}"
 
 #: src/features/visualisation/filters.ts
 msgid "{label} is {named}"
@@ -2503,10 +2508,6 @@ msgstr "Bus"
 #: src/features/map/show-on-map.tsx
 msgid "Bus names"
 msgstr "Bus names"
-
-#: src/features/visualisation/filters.ts
-msgid "buses"
-msgstr "buses"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -5785,6 +5786,10 @@ msgstr "No transformers yet."
 #: src/features/series/copy-series-dialog.tsx
 msgid "No unit into {unit}"
 msgstr "No unit into {unit}"
+
+#: src/features/visualisation/filters.ts
+msgid "no value"
+msgstr "no value"
 
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."

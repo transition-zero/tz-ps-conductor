@@ -1,25 +1,28 @@
 import type { I18n, MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+import { msg, plural } from "@lingui/core/macro";
 import type {
 	ComponentTypeDescription,
 	FilterConditionOperator,
 	ValueFilter,
 } from "@tz-ps-conductor/sdk/generated/model";
-import type { ChartSettings } from "@/features/visualisation/utils";
+import { type ChartSettings, typesRead } from "@/features/visualisation/utils";
 
 export type FilterOperator = FilterConditionOperator;
 
-/** A saved filter row; `values` hold one number, as typed, for a comparison. */
+/**
+ * A saved filter row. A comparison's `values` hold one number, as typed; a membership
+ * row's null is the components with no value.
+ */
 export interface ChartFilterCondition {
-	id: string;
-	key: string;
-	operator: FilterOperator;
-	values: string[];
+	readonly id: string;
+	readonly key: string;
+	readonly operator: FilterOperator;
+	readonly values: readonly (string | null)[];
 }
 
 export interface ChartFilter {
-	match: "all" | "any";
-	conditions: ChartFilterCondition[];
+	readonly match: "all" | "any";
+	readonly conditions: readonly ChartFilterCondition[];
 }
 
 /** What the words need beyond the card: field names and units, and carrier names. */
@@ -37,12 +40,18 @@ const COMPARISONS = new Set<FilterOperator>([...LOWER, ...UPPER, "=", "!="]);
 export const isComparison = (operator: FilterOperator) =>
 	COMPARISONS.has(operator);
 
-// The box takes digits, one decimal point and a leading minus; commas are dropped.
-const typedNumber = (text: string | undefined) => {
-	const number = text?.replaceAll(",", "");
-	return number !== undefined && /^-?(\d+\.?\d*|\.\d+)$/.test(number)
-		? number
-		: undefined;
+// The box takes digits, one decimal point and a leading minus.
+// shortcut: a comma is read only as a thousands separator, which a decimal-comma
+// locale writes otherwise; read the locale's separators once the app offers one.
+const typedNumber = (text: string | null | undefined) => {
+	if (
+		text == null ||
+		!/^-?(\d{1,3}(,\d{3})+|\d+)?(\.\d*)?$/.test(text) ||
+		!/\d/.test(text)
+	)
+		return undefined;
+	const number = text.replaceAll(",", "");
+	return Number.isFinite(Number(number)) ? number : undefined;
 };
 
 /** Whether a row narrows the chart: a value chosen, or a number in its box. */
@@ -51,12 +60,19 @@ export const isApplied = ({ operator, values }: ChartFilterCondition) =>
 		? typedNumber(values[0]) !== undefined
 		: values.length > 0;
 
-export const appliedConditions = (filter: ChartFilter) =>
-	filter.conditions.filter(isApplied);
+/** Whether the card's value reads its one component type, which a filter needs. */
+export function isFilterable({ value, componentType }: ChartSettings) {
+	const read = value ? typesRead(value.expression) : [];
+	return read.length === 1 && read[0] === componentType;
+}
+
+/** The rows the card applies: none on a card that is not one component type. */
+export const appliedConditions = (settings: ChartSettings) =>
+	isFilterable(settings) ? settings.filter.conditions.filter(isApplied) : [];
 
 /** The request's `filter`, or undefined while no row is applied. */
 export function valueFilter(settings: ChartSettings): ValueFilter | undefined {
-	const applied = appliedConditions(settings.filter);
+	const applied = appliedConditions(settings);
 	if (applied.length === 0) return undefined;
 	return {
 		component_type: settings.componentType,
@@ -64,7 +80,9 @@ export function valueFilter(settings: ChartSettings): ValueFilter | undefined {
 		conditions: applied.map(({ key, operator, values }) => ({
 			key,
 			operator,
-			values: isComparison(operator) ? [typedNumber(values[0]) ?? ""] : values,
+			values: isComparison(operator)
+				? [typedNumber(values[0]) ?? ""]
+				: [...values],
 		})),
 	};
 }
@@ -89,7 +107,6 @@ interface Row {
 }
 
 const PLURALS: Readonly<Record<string, MessageDescriptor>> = {
-	bus: msg`buses`,
 	country: msg`countries`,
 };
 
@@ -97,7 +114,7 @@ function rowsOf(settings: ChartSettings, { descriptions }: FilterWords) {
 	const fieldsOf = (type: string | undefined) =>
 		descriptions.find(({ component_type }) => component_type === type)
 			?.fields ?? [];
-	const rows = appliedConditions(settings.filter).map((condition): Row => {
+	const rows = appliedConditions(settings).map((condition): Row => {
 		const [first = "", step] = condition.key.split(".");
 		const own = fieldsOf(settings.componentType).find(
 			({ name }) => name === first,
@@ -147,13 +164,25 @@ function joined(i18n: I18n, items: readonly string[], or = false) {
 
 function counted(i18n: I18n, row: Row) {
 	const count = row.condition.values.length;
+	if (row.kind === "bus")
+		return i18n._(
+			msg({ message: plural(count, { one: "# bus", other: "# buses" }) }),
+		);
 	const number = i18n.number(count);
 	const own = PLURALS[row.noun];
+	// shortcut: a field's own plural is its name plus "s" in any language, as the
+	// registry gives no plural; ask the registry for one when the app is translated.
 	const noun = count === 1 ? row.noun : own ? i18n._(own) : `${row.noun}s`;
 	return i18n._(msg`${number} ${noun}`);
 }
 
-function valueName(i18n: I18n, row: Row, words: FilterWords, value: string) {
+function valueName(
+	i18n: I18n,
+	row: Row,
+	words: FilterWords,
+	value: string | null,
+) {
+	if (value === null) return i18n._(msg`no value`);
 	if (row.kind === "carrier")
 		return (words.carriers.get(value)?.label ?? value).toLocaleLowerCase();
 	if (row.kind === "bool")
@@ -181,13 +210,13 @@ function values(
 			);
 }
 
-function amount(i18n: I18n, row: Row, text: string | undefined) {
+function amount(i18n: I18n, row: Row, text: string | null | undefined) {
 	const number = Number(typedNumber(text));
 	if (row.unit === "MW" && Math.abs(number) >= 1000) {
 		const gigawatts = i18n.number(number / 1000, { maximumFractionDigits: 1 });
 		return i18n._(msg`${gigawatts} GW`);
 	}
-	const value = i18n.number(number);
+	const value = i18n.number(number, { maximumFractionDigits: 20 });
 	const unit = row.unit;
 	return unit === null ? value : i18n._(msg`${value} ${unit}`);
 }
@@ -226,16 +255,21 @@ function numberPhrases(i18n: I18n, rows: readonly Row[]) {
 	});
 }
 
-// "carrier is nuclear", one row in "or" mode.
 function either(i18n: I18n, row: Row, words: FilterWords) {
 	const label = row.label.toLocaleLowerCase();
 	if (row.kind === "number") {
 		const compared = comparison(i18n, row);
-		return i18n._(msg`${label} ${compared}`);
+		return i18n._(msg`${label} is ${compared}`);
 	}
-	const named = values(i18n, row, words, 3, true);
-	const many = row.condition.values.length > 3;
-	if (row.condition.operator === "not in")
+	const out = row.condition.operator === "not in";
+	if (row.kind === "bus") {
+		const buses = counted(i18n, row);
+		return out ? i18n._(msg`excluding ${buses}`) : i18n._(msg`at ${buses}`);
+	}
+	const most = out ? 2 : 3;
+	const named = values(i18n, row, words, most, true);
+	const many = row.condition.values.length > most;
+	if (out)
 		return many
 			? i18n._(msg`${label} is not one of ${named}`)
 			: i18n._(msg`${label} is not ${named}`);
@@ -244,7 +278,6 @@ function either(i18n: I18n, row: Row, words: FilterWords) {
 		: i18n._(msg`${label} is ${named}`);
 }
 
-// One clause in "and" mode; `comma` when it joins the title with ", ".
 function clause(
 	i18n: I18n,
 	row: Row,
@@ -282,7 +315,7 @@ function clause(
 /**
  * The clauses a card's applied rows add to its title, in the epic's order.
  *
- * @example filterTitle(i18n, "Capacity", settings, words) // "Capacity for solar in Germany"
+ * @example filterTitle(i18n, "Capacity", settings, words) // "Capacity for solar in DE"
  */
 export function filterTitle(
 	i18n: I18n,

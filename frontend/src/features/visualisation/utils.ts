@@ -650,12 +650,14 @@ export function isCustomised(settings: ChartSettings): boolean {
 	);
 }
 
-/** Whether Reset to preset changes a default chart: its options, or its long x axis. */
+/** Whether Reset to preset changes a default chart: its options, its long x axis, or its filter rows. */
 export function canReset(settings: ChartSettings): boolean {
 	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
 	return (
 		preset !== undefined &&
-		(isCustomised(settings) || settings.xLimit !== preset.xLimit)
+		(isCustomised(settings) ||
+			settings.xLimit !== preset.xLimit ||
+			settings.filter.conditions.length > 0)
 	);
 }
 

@@ -140,3 +140,19 @@ test("a change of component type clears a card's filter, and other changes keep 
 	expect(kept).toEqual(SOLAR);
 	expect(card(0)?.filter).toEqual({ match: "all", conditions: [] });
 });
+
+test("a blank card's filter cannot be changed in place", async () => {
+	// Arrange
+	const { addChart, useChartLists } = await filteredCard();
+	const id = addChart(OWNER);
+	const blank = useChartLists
+		.getState()
+		.lists.gb?.zonal?.find((chart) => chart.id === id);
+
+	// Act
+	const change = () =>
+		(blank?.filter.conditions as unknown[] | undefined)?.push(SOLAR);
+
+	// Assert
+	expect(change).toThrow(TypeError);
+});
