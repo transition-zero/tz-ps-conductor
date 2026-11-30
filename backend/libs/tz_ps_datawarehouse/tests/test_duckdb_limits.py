@@ -19,8 +19,6 @@ def test_the_settings_carry_the_budget_and_the_temp_directory(tmp_path: Path) ->
 
 
 def test_a_publish_writes_rows_in_any_order(tmp_path: Path) -> None:
-    """A publish writes a version's series with one COPY, as a solve writes its handover,
-    so it meets the same buffer that does not spill."""
     found = dict(DuckdbLimits.build_default(tmp_path).settings)
 
     assert found["preserve_insertion_order"] == "false"

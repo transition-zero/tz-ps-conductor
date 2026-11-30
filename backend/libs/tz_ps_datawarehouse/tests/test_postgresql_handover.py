@@ -33,7 +33,10 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql import (
     network_warehouse as postgresql_network_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
-from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_datawarehouse.duckdb_limits import (
+    DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES,
+    DuckdbLimits,
+)
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentKey,
@@ -441,11 +444,12 @@ class TestAuthoringTheVersionASolveProduced:
     def test_a_publish_that_takes_several_staging_batches_keeps_every_series(
         self, warehouse: Warehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A budget of one value puts each series in a batch of its own, so this publish
-        runs the staging statement three times instead of once."""
+        """A cost of one value for every byte puts each series in a batch of its own, so
+        this publish runs the staging statement three times instead of once."""
         # Arrange
         monkeypatch.setattr(
-            "tz_ps_datawarehouse.adapters.outbound.postgresql._crossings.STAGED_VALUE_BATCH", 1
+            "tz_ps_datawarehouse.adapters.outbound.postgresql._crossings.BYTES_PER_STAGED_VALUE",
+            DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES,
         )
         series: dict[SeriesIdentity, tuple[float, ...]] = {
             GAS_P: (5.0, 6.0),

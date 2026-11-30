@@ -38,9 +38,6 @@ def test_a_connection_applies_the_spill_directory(tmp_path: Path) -> None:
 
 
 def test_a_connection_writes_rows_in_any_order(tmp_path: Path) -> None:
-    """On DuckDB's default the parquet writer holds each finished row group until its turn
-    in the query's row order, and that buffer does not spill, so a wide machine passes the
-    budget on a write a narrow one completes."""
     with open_connection(_handover(), _limits(tmp_path)) as connection:
         found = connection.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
 

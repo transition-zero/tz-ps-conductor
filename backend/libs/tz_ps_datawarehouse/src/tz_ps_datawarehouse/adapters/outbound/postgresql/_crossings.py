@@ -37,12 +37,19 @@ ATTACHED = "pg"
 
 _LIBPQ_DRIVER = "postgresql"
 
-STAGED_VALUE_BATCH = 20_000_000
-"""The values one staging statement builds lists for.
+BYTES_PER_STAGED_VALUE = 256
+"""What one value costs the staging statement, with headroom over what it was measured at.
 
 ``list(value ORDER BY timestep_index)`` holds every value of every series it groups, and
-it does not spill, so the whole parquet in one statement passes the memory limit. Each
-statement reads the parquet again, so a smaller batch costs another scan.
+an ordered aggregate does not spill, so a batch too large passes the memory limit however
+many threads it runs on. Each statement reads the parquet again, so a batch too small
+costs another scan.
+
+Measured on DuckDB 1.5.6, on the hardest layout, a parquet whose rows run timestep before
+series, which is what a streamed write can leave. The largest batch that finished was
+8,322,000 values under 1 GiB (129 bytes for each value) and 1,314,000 under 256 MiB
+(204 bytes). The cost for each value rises as the limit falls, so this figure covers the
+small end, and the derived batch finished at 256 MiB, at 1 GiB and at 4 GiB.
 """
 
 _STAGED_BATCH = "staged_batch"
@@ -94,8 +101,9 @@ def write_staged_series(
     Raises MisindexedSeriesError or UnstorableSeriesError before anything is staged."""
     lengths = ParquetSeriesReader(parquet, attachment.limits).read_lengths()
     validate_storable_series(lengths)
+    batch_values = calculate_staged_batch_values(attachment.limits.memory_limit_bytes)
     with _open_attached(attachment, parquet) as connection:
-        batches = _create_batch_tables(connection, build_staged_batches(lengths))
+        batches = _create_batch_tables(connection, build_staged_batches(lengths, batch_values))
         connection.execute("BEGIN")
         connection.execute(
             f"DELETE FROM {ATTACHED}.staging_value WHERE staging_key = ?", [staging_key]
@@ -119,10 +127,15 @@ def _create_batch_tables(
     return tables
 
 
+def calculate_staged_batch_values(memory_limit_bytes: int) -> int:
+    """How many values one staging statement may build lists for, under this limit."""
+    return max(1, memory_limit_bytes // BYTES_PER_STAGED_VALUE)
+
+
 def build_staged_batches(
-    lengths: Mapping[SeriesIdentity, int],
+    lengths: Mapping[SeriesIdentity, int], batch_values: int
 ) -> list[tuple[SeriesIdentity, ...]]:
-    """The series of ``lengths`` in batches of at most ``STAGED_VALUE_BATCH`` values.
+    """The series of ``lengths`` in batches of at most ``batch_values`` values.
 
     A series longer than the batch on its own takes a batch of its own, because a series
     is the smallest thing one statement can stage.
@@ -131,7 +144,7 @@ def build_staged_batches(
     held: list[SeriesIdentity] = []
     values = 0
     for identity in sorted(lengths):
-        if held and values + lengths[identity] > STAGED_VALUE_BATCH:
+        if held and values + lengths[identity] > batch_values:
             batches.append(tuple(held))
             held, values = [], 0
         held.append(identity)

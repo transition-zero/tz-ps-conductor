@@ -1,5 +1,3 @@
-"""The settings a connection over a filesystem here carries."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -10,8 +8,6 @@ GIB = 1024**3
 
 
 def test_the_settings_turn_insertion_order_off(tmp_path: Path) -> None:
-    """Without this the parquet writer holds each finished row group until its turn in the
-    query's row order, and that buffer does not spill."""
     found = dict(build_connection_settings(GIB, tmp_path))
 
     assert found["preserve_insertion_order"] == "false"
