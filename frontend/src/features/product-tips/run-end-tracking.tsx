@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import { useEffect } from "react";
-import { runEndProperties } from "./run-outcome";
+import { claimRunEnd, runEndProperties } from "./run-outcome";
 import { track } from "./track";
 
 const IN_FLIGHT = new Set(["queued", "running"]);
@@ -47,7 +47,7 @@ export function RunEndTracking() {
 					continue;
 				}
 				ended.add(run.id);
-				if (flying.delete(run.id)) {
+				if (flying.delete(run.id) && claimRunEnd(queryClient, run.id)) {
 					track("run_ended", runEndProperties(run));
 				}
 			}

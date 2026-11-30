@@ -73,7 +73,7 @@ export function track<E extends UsageEventName>(
 ): void {
 	try {
 		const userpilot = window.userpilot;
-		if (!userpilot?.initialized) {
+		if (userpilot?.initialized !== 1) {
 			return;
 		}
 		const checked = validated(event, properties);

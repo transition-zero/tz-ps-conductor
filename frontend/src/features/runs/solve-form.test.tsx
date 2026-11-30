@@ -1576,6 +1576,44 @@ test("a run a lost solve started, seen live by the runs read anyway, is claimed 
 	]);
 });
 
+test("a lost solve's run seen ending by a poll before the retry claims it sends run_ended once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", async () => {
+			await answered;
+			return HttpResponse.error();
+		}),
+	);
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	listed = [solved("r1", "id5", { status: "running", failure_reason: null })];
+	await act(() => opened.refetchQueries());
+	listed = [solved("r1", "id5", { failure_reason: null })];
+	await act(() => opened.refetchQueries());
+	answer();
+	await dialog.findByRole("alert");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
+	await settle();
+	const tracked = (name: string) =>
+		track.mock.calls.filter(([event]) => event === name);
+	expect(tracked("run_started")).toHaveLength(1);
+	expect(tracked("run_ended")).toEqual([
+		["run_ended", { outcome: "succeeded" }],
+	]);
+});
+
 test("a solve answered with a run that already failed sends run_started, then run_ended once", async () => {
 	// Arrange
 	const track = startUserpilot();

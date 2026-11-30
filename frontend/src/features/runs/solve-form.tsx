@@ -29,7 +29,10 @@ import {
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
-import { runEndProperties } from "@/features/product-tips/run-outcome";
+import {
+	claimRunEnd,
+	runEndProperties,
+} from "@/features/product-tips/run-outcome";
 import { track } from "@/features/product-tips/track";
 import { RECENT_RUNS } from "@/features/runs/constants";
 import { ItemsSelect } from "@/features/runs/items-select";
@@ -375,7 +378,8 @@ function OptionsForm({
 				saved_first: post.savedFirst === true ? "yes" : "no",
 			});
 			// The run subscriber sends nothing for a run first seen finished.
-			if (!isInFlight(run)) track("run_ended", runEndProperties(run));
+			if (!isInFlight(run) && claimRunEnd(queryClient, run.id))
+				track("run_ended", runEndProperties(run));
 		}
 		(saveFirst?.onSolved ?? onStarted)();
 	};

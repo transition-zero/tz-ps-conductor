@@ -5008,7 +5008,7 @@ test("a save the server finds unchanged sends no version_saved", async () => {
 	expect(track).not.toHaveBeenCalled();
 });
 
-test("a save refused as stale sends version_save_refused for each kind it held", async () => {
+test("a save refused as stale sends one version_save_refused listing each kind it held", async () => {
 	// Arrange
 	const track = startUserpilot();
 	storeDraft([EDIT]);
@@ -5033,8 +5033,7 @@ test("a save refused as stale sends version_save_refused for each kind it held",
 	await expectReapply();
 	await settle();
 	expect(track.mock.calls).toEqual([
-		["version_save_refused", { what: "components", reason: "stale" }],
-		["version_save_refused", { what: "series", reason: "stale" }],
+		["version_save_refused", { what: "components,series", reason: "stale" }],
 	]);
 });
 
@@ -5426,11 +5425,7 @@ test("a refusal whose type list cannot be read sends the kinds the save held", a
 	expect(track.mock.calls).toEqual([
 		[
 			"version_save_refused",
-			{ what: "components", reason: "invalid-component-attributes" },
-		],
-		[
-			"version_save_refused",
-			{ what: "series", reason: "invalid-component-attributes" },
+			{ what: "components,series", reason: "invalid-component-attributes" },
 		],
 	]);
 });

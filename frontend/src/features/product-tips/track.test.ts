@@ -14,7 +14,8 @@ function notStartedUserpilot() {
 		anonymous: vi.fn(),
 		reload: vi.fn(),
 		track: send,
-		initialized: undefined,
+		// The loader script's value until the SDK starts.
+		initialized: -1,
 	};
 	return send;
 }
@@ -73,9 +74,13 @@ test("each closed value of an event is sent", () => {
 	track("network_edited", { what: "weightings" });
 	track("run_started", { framework: "pypsa", saved_first: "yes" });
 	track("network_imported", { framework: "pypsa", outcome: "cancelled" });
+	track("version_save_refused", {
+		what: "components,series,constraints",
+		reason: "stale",
+	});
 
 	// Assert
-	expect(send).toHaveBeenCalledTimes(5);
+	expect(send).toHaveBeenCalledTimes(6);
 });
 
 test("a property that is a name or text, not a token or a number, is never sent", () => {
@@ -87,6 +92,8 @@ test("a property that is a name or text, not a token or a number, is never sent"
 	track("results_exported", { what: "grid", table: "gen_1; name=Solar" });
 	// @ts-expect-error a closed value only
 	track("version_save_refused", { what: "Iberia", reason: "stale" });
+	// @ts-expect-error the kinds in their fixed order only
+	track("version_save_refused", { what: "series,components", reason: "stale" });
 	// @ts-expect-error a closed value of another event
 	track("project_created", { source: "copy" });
 	// @ts-expect-error a closed value of another event

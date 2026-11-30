@@ -35,19 +35,23 @@ Every value is a number, a lower-case token or a value from a closed list. No na
 | `networks_deleted` | `count` | single or bulk |
 | `network_edited` | `what`: `time_axis` \| `time_axis_slice` \| `weightings`, `timesteps?` | |
 | `version_saved` | `components_added`, `components_edited`, `components_deleted`, `component_types`, `series_changed`, `constraints` (all counts) | once per save that makes a version; never for an empty save |
-| `version_save_refused` | `what`: `components` \| `series` \| `constraints`, `reason` | |
+| `version_save_refused` | `what`: the kinds refused, comma-separated in the order `components`, `series`, `constraints` (such as `components` or `components,constraints`), `reason` | once per refusal (Decision 6) |
 | `draft_discarded` | — | |
 | `run_started` | `framework`, `saved_first`: `yes` \| `no` | once per run |
 | `run_cancelled` | — | |
 | `run_ended` | `outcome`, `reason?` | once per run id; also sent, after `run_started`, for a run the submit answers already finished (such as `failed` with `no_solver_found`) |
 | `results_exported` | `what`: `grid` \| `grid_selection` \| `constraints` \| `constraint_results` \| `series`, `table?` (the component type lower-cased, or `type.attribute` for `series`; on `grid`, `grid_selection` and `series` only) | any of the six exports (Decision 9) |
 | `run_log_downloaded` | — | |
-| `versions_compared` | — | the compare query succeeds |
+| `versions_compared` | — | each time a pair is shown with its comparison |
 | `version_restored` | — | |
 
 `component_types` is the distinct types changed, series included; on a sheet import it is the distinct types of the series changed, and the other counts are 0.
 
 `series_changed` is the server's changed list on the series route and the sheet import, and the series sent on the multipart batch route, which returns no changed list.
+
+Decision 6 is amended: a refusal sends one `version_save_refused` listing every kind it refused, not one event per kind. The SDK sends the first event of a name at once, then holds later ones for a second and drops any further event of that name sent before they go, so one event per kind lost kinds.
+
+The SDK records a page view only when the URL changes, so a page view is one per route pattern: a move between two pages of one pattern, such as from one project to another, sends no new view.
 
 ## Why this is not trivial
 
@@ -101,7 +105,7 @@ Each event test:
 
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
-| With a token on `/`, the SDK loads anonymously with autocapture off, and each move reports the route pattern, never the path | `ProductTips` rendered in the router: script added, `reload` called with `/projects/$project` |
+| With a token on `/`, the SDK loads anonymously with autocapture off, and each move to another pattern reports the route pattern, never the path | `ProductTips` rendered in the router: script added, `reload` called with `/projects/$project` |
 | No start on a route with path params or search text; a move to one waits for the start; if the start fails, the move is held until `stop()` succeeds | `ProductTips` with a fake bridge, at `/projects?search=x` and `/projects/a` |
 | Back to a page with a name or search text while Userpilot is starting calls `stop()` before the move goes ahead | `ProductTips` on the browser history, going back to `/projects/Iberia%202035` and `/projects?search=Iberia` |
 | An event with a property outside its closed list or token shape is dropped | `track` called with a bad value: spy not called |

@@ -141,7 +141,7 @@ export function ImportNetworkPanelTrackers() {
 		));
 }
 
-// Polls an import the tray lists, and reports how it ends unless the dialog shows it.
+// Polls an import the tray lists, and shows how it ends unless the dialog shows it.
 function TrackedImport({
 	entry,
 	watched,

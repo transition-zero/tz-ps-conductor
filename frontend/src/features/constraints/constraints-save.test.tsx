@@ -1096,7 +1096,7 @@ test("a save of component and constraint changes sends version_saved counting th
 	});
 });
 
-test("a save refused at a component and a constraint sends version_save_refused for each", async () => {
+test("a save refused at a component and a constraint sends one version_save_refused listing both", async () => {
 	// Arrange
 	const track = startUserpilot();
 	storeDraft([RAISE_Z1], [ADD_COAL]);
@@ -1132,11 +1132,10 @@ test("a save refused at a component and a constraint sends version_save_refused 
 	expect(track.mock.calls).toEqual([
 		[
 			"version_save_refused",
-			{ what: "components", reason: "invalid-component-attributes" },
-		],
-		[
-			"version_save_refused",
-			{ what: "constraints", reason: "invalid-component-attributes" },
+			{
+				what: "components,constraints",
+				reason: "invalid-component-attributes",
+			},
 		],
 	]);
 });

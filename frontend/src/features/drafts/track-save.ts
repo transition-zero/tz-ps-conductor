@@ -10,9 +10,9 @@ import type { UsageEvents } from "@/features/product-tips/events";
 import { problemSlug } from "@/features/product-tips/problem-slug";
 import { track } from "@/features/product-tips/track";
 
-type SaveKind = UsageEvents["version_save_refused"]["what"];
+const KINDS = ["components", "series", "constraints"] as const;
 
-const KINDS: readonly SaveKind[] = ["components", "series", "constraints"];
+type SaveKind = (typeof KINDS)[number];
 
 interface SaveParts {
 	draft: Draft | undefined;
@@ -85,7 +85,12 @@ export function sentKinds(parts: SaveParts): SaveKind[] {
 }
 
 export function trackSaveRefused(kinds: readonly SaveKind[], reason: string) {
-	for (const what of kinds) track("version_save_refused", { what, reason });
+	const what = KINDS.filter((kind) => kinds.includes(kind)).join(",");
+	if (what === "") return;
+	track("version_save_refused", {
+		what: what as UsageEvents["version_save_refused"]["what"],
+		reason,
+	});
 }
 
 /** The kinds the server refused cells of; every kind sent when it names none. */

@@ -13,7 +13,17 @@ const PROJECT_SOURCES = ["dialog", "new_network"] as const;
 const NETWORK_SOURCES = ["blank", "copy"] as const;
 const IMPORT_OUTCOMES = ["succeeded", "failed", "cancelled"] as const;
 const NETWORK_EDITS = ["time_axis", "time_axis_slice", "weightings"] as const;
-const SAVE_KINDS = ["components", "series", "constraints"] as const;
+// Every non-empty set of the save's kinds, in this order. One refusal sends one event:
+// Userpilot drops an event whose name is already waiting to be sent.
+const SAVE_KINDS = [
+	"components",
+	"series",
+	"constraints",
+	"components,series",
+	"components,constraints",
+	"series,constraints",
+	"components,series,constraints",
+] as const;
 const EXPORTS = [
 	"grid",
 	"grid_selection",

@@ -29,9 +29,10 @@ export function ProductTips() {
 	const page = useMatches({
 		select: (matches) => matches.at(-1)?.fullPath.replace(/(.)\/$/, "$1"),
 	});
-	// Each committed move, even within one pattern, is a page view. Read from the match,
-	// not `resolvedLocation`, which changes a render apart from `page` and would report
-	// the old pattern again.
+	// Each committed move calls `reload`, though the SDK records no view for a URL equal
+	// to the last, so a move within one pattern sends none. Read from the match, not
+	// `resolvedLocation`, which changes a render apart from `page` and would report the
+	// old pattern again.
 	const visit = useMatches({
 		select: (matches) => {
 			const last = matches.at(-1);

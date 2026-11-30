@@ -133,7 +133,7 @@ export function reportImportEnd(imported: NetworkImport) {
 type ImportTray = {
 	entries: TrayEntry[];
 	open: boolean;
-	// The import the dialog is showing; the dialog, not the tray, reports how it ends.
+	// The import the dialog is showing; the dialog, not the tray, shows how it ends.
 	watching?: string;
 	// Failed imports whose Import as is uploading, so it cannot start twice.
 	retrying: string[];

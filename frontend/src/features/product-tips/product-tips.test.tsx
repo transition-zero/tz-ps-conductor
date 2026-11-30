@@ -28,12 +28,18 @@ function inDesktopApp(token: string | undefined) {
 	return { tell: (next: string | undefined) => act(() => tell(next)), stop };
 }
 
+// As the real loader: `initialized` is -1 until the SDK starts, and `reload` records no
+// view for a URL equal to the last one it recorded.
 async function loadSdk() {
+	const views: string[] = [];
 	const userpilot = {
 		anonymous: vi.fn(),
-		reload: vi.fn(),
+		reload: vi.fn(({ url }: { url: string }) => {
+			if (views.at(-1) !== url) views.push(url);
+		}),
 		track: vi.fn(),
-		initialized: undefined as unknown,
+		initialized: -1,
+		views,
 	};
 	await waitFor(() => expect(sdkScripts()).toHaveLength(1));
 	window.userpilot = userpilot;
@@ -135,30 +141,27 @@ test.each([
 	},
 );
 
-test("tells Userpilot of each move, even between two pages of one pattern", async () => {
+test("Userpilot records one view per pattern, so a move between two pages of one pattern records none", async () => {
 	// Arrange
 	inDesktopApp("NX-test");
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const userpilot = await startSdk();
-	await waitFor(() => expect(userpilot.reload).toHaveBeenCalledOnce());
+	await act(() => router.navigate(IBERIA));
+	await waitFor(() =>
+		expect(userpilot.views).toEqual(["/", "/projects/$project"]),
+	);
 
 	// Act
-	await act(() => router.navigate(IBERIA));
 	await act(() =>
 		router.navigate({ ...IBERIA, params: { project: "Baltic 2040" } }),
 	);
 
 	// Assert
-	await waitFor(() =>
-		expect(userpilot.reload.mock.calls).toEqual([
-			[{ url: "/" }],
-			[{ url: "/projects/$project" }],
-			[{ url: "/projects/$project" }],
-		]),
-	);
+	await waitFor(() => expect(userpilot.reload).toHaveBeenCalledTimes(3));
+	expect(userpilot.views).toEqual(["/", "/projects/$project"]);
 });
 
-test("tells Userpilot of a move that changes only the search text", async () => {
+test("a move that changes only the search text records no view", async () => {
 	// Arrange
 	inDesktopApp("NX-test");
 	const { router } = await renderWithRouter({ initialLocation: "/" });
@@ -170,13 +173,8 @@ test("tells Userpilot of a move that changes only the search text", async () => 
 	await act(() => router.navigate({ ...IBERIA, search: { search: "solar" } }));
 
 	// Assert
-	await waitFor(() =>
-		expect(userpilot.reload.mock.calls).toEqual([
-			[{ url: "/" }],
-			[{ url: "/projects/$project" }],
-			[{ url: "/projects/$project" }],
-		]),
-	);
+	await waitFor(() => expect(userpilot.reload).toHaveBeenCalledTimes(3));
+	expect(userpilot.views).toEqual(["/", "/projects/$project"]);
 });
 
 test("a move to a page with neither a name nor search text goes ahead while Userpilot is starting", async () => {
