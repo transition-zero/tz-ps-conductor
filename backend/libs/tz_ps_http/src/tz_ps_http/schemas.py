@@ -4,7 +4,7 @@ import math
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
@@ -32,6 +32,7 @@ from tz_ps_models import (
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
+    FilterMatch,
     ImportFailureReason,
     ImportPhase,
     ImportStatus,
@@ -1509,16 +1510,33 @@ class GroupLimit(BaseModel):
     other: bool = False
 
 
+class FilterCondition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: Annotated[str, Field(min_length=1)]
+    operator: Literal["in", "not in", ">", ">=", "<", "<=", "=", "!="]
+    values: list[str]
+
+
+class ValueFilter(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    component_type: Annotated[str, Field(min_length=1)]
+    match: FilterMatch = FilterMatch.ALL
+    conditions: list[FilterCondition] = []
+
+
 class ValueQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    expression: Annotated[str, Field(min_length=1)]
+    expression: Annotated[str, Field(min_length=1)] = ""
     group_by: Annotated[list[Annotated[str, Field(min_length=1)]], Field(max_length=3)] = []
     aggregate: Aggregate = Aggregate.SUM
     over_time: OverTime | None = None
     time: TimeWindow | None = None
     limits: dict[str, GroupLimit] = {}
     split_by_sign: bool = False
+    filter: ValueFilter | None = None
 
 
 class ReducedTime(BaseModel):

@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { TimeWindow } from './timeWindow.ts';
+import type { ValueFilter } from './valueFilter.ts';
 import type { ValueQueryAggregate } from './valueQueryAggregate.ts';
 import type { ValueQueryLimits } from './valueQueryLimits.ts';
 import type { ValueQueryOverTime } from './valueQueryOverTime.ts';
@@ -67,17 +68,17 @@ import type { ValueQueryOverTime } from './valueQueryOverTime.ts';
  */
 export interface ValueQuery {
   /**
-     * A formula in the expression language, such as `Generator.p_nom` or `supply(Generator)`.
+     * A formula in the expression language, such as `Generator.p_nom` or `supply(Generator)`. Required, but for `aggregate: count` with a `filter`, which then counts the filter's components.
      * @minLength 1
      */
-  expression: string;
+  expression?: string;
   /**
      * Up to three different keys, in order. `time` may be the first only, and only on a formula that varies over time. Empty answers one number.
      * @maxItems 3
      * @items.minLength 1
      */
   group_by?: string[];
-  /** How the components of one group combine inside each time step. */
+  /** How the components of one group combine inside each time step. `count` answers how many components fall in each group, with `unit` null; it takes no `time` key, window or `split_by_sign`. */
   aggregate?: ValueQueryAggregate;
   /** How time steps reduce, inside a bucket or over the whole window, weighted as the expression language weights a `sum` or a `mean` over time. Left out: `sum` for an energy and `mean` for anything else. */
   over_time?: ValueQueryOverTime;
@@ -87,4 +88,6 @@ export interface ValueQuery {
   limits?: ValueQueryLimits;
   /** With `aggregate: sum`, answer the positive and the negative contributions apart, summed inside each time step before time reduces. */
   split_by_sign?: boolean;
+  /** Keeps only the components of one type its conditions match. Every reference the formula makes to that type reads only those, beside any selection it holds. */
+  filter?: ValueFilter | null;
 }

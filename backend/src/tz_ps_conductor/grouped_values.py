@@ -67,6 +67,12 @@ def validate_value_query(query: ValueQuery) -> None:
         )
     if query.split_by_sign and query.aggregate is not Aggregate.SUM:
         raise InvalidValueQueryError("split_by_sign", "split_by_sign needs aggregate sum")
+    if query.aggregate is not Aggregate.COUNT:
+        if not query.expression:
+            raise InvalidValueQueryError("expression", "only a count of a filter needs no formula")
+        return
+    if not query.expression and query.filter is None:
+        raise InvalidValueQueryError("aggregate", "a count needs a formula or a filter")
 
 
 def validate_cell_count(count: int) -> None:

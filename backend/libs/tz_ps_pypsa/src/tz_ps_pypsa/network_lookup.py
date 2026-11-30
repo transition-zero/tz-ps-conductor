@@ -43,6 +43,7 @@ _COMPARISONS = frozenset(
     }
 )
 _NEGATIONS = frozenset({FilterOperator.NOT_EQUAL, FilterOperator.NOT_IN})
+_MEMBERSHIPS = frozenset({FilterOperator.IN, FilterOperator.NOT_IN})
 
 
 @dataclass(frozen=True)
@@ -118,10 +119,20 @@ class NetworkLookup:
 
     def build_selection(self, component_type: str, filters: tuple[Filter, ...]) -> _Matches:
         held = list(self.iterate_active(component_type))
+        named = {
+            id(wanted): frozenset(wanted.values)
+            for wanted in filters
+            if wanted.key == NAME_KEY and wanted.step is None and wanted.operator in _MEMBERSHIPS
+        }
         names = frozenset(
             component.name
             for component in held
-            if all(self._is_admitted(component, wanted) for wanted in filters)
+            if all(
+                self._is_admitted(component, wanted)
+                if id(wanted) not in named
+                else (component.name in named[id(wanted)]) is (wanted.operator is FilterOperator.IN)
+                for wanted in filters
+            )
         )
         return _Matches(names, len(held))
 

@@ -69,6 +69,8 @@ from tz_ps_models import (
     Dimension,
     FailureReason,
     FieldReference,
+    FilterCondition,
+    FilterOperator,
     Framework,
     GroupLimit,
     HeldSeries,
@@ -109,6 +111,7 @@ from tz_ps_models import (
     TimeWindow,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    ValueFilter,
     ValueKind,
     ValueQuery,
     ValueShapeError,
@@ -1099,6 +1102,16 @@ def query_network_values(
         ),
         limits={key: GroupLimit(held.count, held.other) for key, held in body.limits.items()},
         split_by_sign=body.split_by_sign,
+        filter=None
+        if body.filter is None
+        else ValueFilter(
+            body.filter.component_type,
+            body.filter.match,
+            tuple(
+                FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
+                for held in body.filter.conditions
+            ),
+        ),
     )
     grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
     _set_etag(response, grouped.version_id)

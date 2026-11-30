@@ -5,16 +5,22 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import replace
 
 import numpy as np
 from tz_ps_expressions import (
     COMPONENTS,
     Call,
+    Comparison,
     ConstraintCheckError,
     ConstraintSyntaxError,
     DivisionByZeroError,
     Expression,
+    LogicalNot,
+    LogicalOperation,
     Measure,
+    Negation,
+    Operation,
     Shape,
     build_derived_shape,
     calculate_derived_value,
@@ -33,6 +39,9 @@ from tz_ps_models import (
     TIME_KEY,
     Aggregate,
     ConstraintProblem,
+    FilterCondition,
+    FilterMatch,
+    GroupedSeries,
     NetworkDocument,
     NetworkRecord,
     OverTime,
@@ -40,11 +49,14 @@ from tz_ps_models import (
     ReducedTime,
     RunValuesQuery,
     TimeWindow,
+    ValueFilter,
     ValueQuery,
     ValueType,
 )
 from tz_ps_models.expressions import (
     Cells,
+    Filter,
+    FilterOperator,
     ProblemSeverity,
     Quantity,
     Selection,
@@ -75,6 +87,12 @@ from tz_ps_conductor.grouped_values import (
 
 _BUS_KEY = "bus"
 
+_NAME_KEY = "name"
+
+_NUMBERS = frozenset({ValueType.FLOAT, ValueType.INT})
+
+_MEMBERSHIPS = frozenset({FilterOperator.IN, FilterOperator.NOT_IN})
+
 _IDENTITY_KEYS = (COMPONENT_KEY, COMPONENT_TYPE_KEY)
 
 _INHERITING_FRAMEWORKS = frozenset({CALLIOPE})
@@ -91,7 +109,12 @@ def read_grouped_values(
     validate_value_query(query)
     record = stored.record
     framework = record.framework_name
+    kept = None if query.filter is None else _read_kept_names(query.filter, values, framework)
+    if not query.expression and query.filter is not None and kept is not None:
+        return _build_filter_count(query.filter.component_type, kept, values, query, record)
     expression, shape = _parse_checked(query.expression, values, framework)
+    if query.filter is not None and kept is not None:
+        expression = _add_name_filter(expression, query.filter.component_type, kept)
     is_solved = values.is_solved
     if not is_solved and _has_result_read(expression, values, framework):
         raise NetworkNotSolvedError(
@@ -123,13 +146,17 @@ def read_grouped_values(
             # Its traceback's frames hold the grid, which must go before the lock does.
             raise refusal.with_traceback(None)  # noqa: B904
     run_id = record.metadata.get(RESULTS_RUN_ID)
+    is_count = query.aggregate is Aggregate.COUNT
     return GroupedValues(
         version_id=record.version.version_id,
         results_run_id=run_id
-        if isinstance(run_id, str) and is_solved and has_result_reference(expression, values)
+        if isinstance(run_id, str)
+        and is_solved
+        and not is_count
+        and has_result_reference(expression, values)
         else None,
         expression=query.expression,
-        unit=_find_unit(expression, values, framework),
+        unit=None if is_count else _find_unit(expression, values, framework),
         varies_over_time=varies_over_time,
         component_types=component_types,
         aggregate=query.aggregate,
@@ -145,9 +172,160 @@ def _calculate_groups(
     """The groups, the types and whether the formula varies over time. The grid goes when
     this returns, so a caller holding the evaluation lock holds one grid at most."""
     cells = _calculate_cells(expression, values, framework)
+    types = tuple(sorted(set(cells.component_types)))
+    if query.aggregate is Aggregate.COUNT:
+        counted = _build_count_groups(
+            cells.components or (), cells.component_types, values, query, framework
+        )
+        return counted, types, False
     keys = {key: _build_key_values(key, cells, values, framework) for key in _list_keys(query)}
     groups = build_grouped_values(cells, keys, query)
-    return groups, tuple(sorted(set(cells.component_types))), cells.has_time
+    return groups, types, cells.has_time
+
+
+def _build_filter_count(
+    component_type: str,
+    names: frozenset[str],
+    values: VersionValues,
+    query: ValueQuery,
+    record: NetworkRecord,
+) -> GroupedValues:
+    """Reads only the keys and builds no grid, so it takes no evaluation lock."""
+    matched = tuple(sorted(names))
+    groups = _build_count_groups(
+        matched, (component_type,) * len(matched), values, query, record.framework_name
+    )
+    return GroupedValues(
+        version_id=record.version.version_id,
+        results_run_id=None,
+        expression="",
+        unit=None,
+        varies_over_time=False,
+        component_types=(component_type,) if matched else (),
+        aggregate=query.aggregate,
+        time=None,
+        keys=groups.keys,
+        series=groups.series,
+    )
+
+
+def _build_count_groups(
+    names: tuple[str, ...],
+    component_types: tuple[str, ...],
+    values: VersionValues,
+    query: ValueQuery,
+    framework: str,
+) -> Groups:
+    rows = len(names)
+    ones = Cells(np.ones((rows, 1)), np.ones((rows, 1), dtype=np.bool_), names, component_types)
+    keys = {key: _build_key_values(key, ones, values, framework) for key in _list_keys(query)}
+    groups = build_grouped_values(ones, keys, replace(query, aggregate=Aggregate.SUM))
+    if rows or keys:
+        return groups
+    return groups._replace(series=(GroupedSeries((), (0.0,)),))
+
+
+def _read_kept_names(
+    value_filter: ValueFilter, values: VersionValues, framework: str
+) -> frozenset[str]:
+    """The names of the components of the filter's type that it keeps."""
+    component_type = value_filter.component_type
+    if get_framework_or_fallback(framework).find_component_type(component_type) is None:
+        raise InvalidValueQueryError(
+            "filter.component_type", f"the network has no component type {component_type!r}"
+        )
+    every = frozenset(values.list_matches(Selection(component_type, (), 0, end=0)))
+    matched = [
+        _read_condition_matches(
+            component_type, condition, f"filter.conditions.{index}", values, framework
+        )
+        for index, condition in enumerate(value_filter.conditions)
+    ]
+    if not matched:
+        return every
+    if value_filter.match is FilterMatch.ALL:
+        return every.intersection(*matched)
+    return frozenset[str]().union(*matched)
+
+
+def _read_condition_matches(
+    component_type: str,
+    condition: FilterCondition,
+    field: str,
+    values: VersionValues,
+    framework: str,
+) -> frozenset[str]:
+    attribute, _, step = condition.key.partition(".")
+    owner: str | None = component_type
+    facts = values.find_attribute(component_type, attribute)
+    if step:
+        owner = None if facts is None else facts.references
+        facts = None if owner is None else values.find_attribute(owner, step)
+    parameter = None if owner is None else _find_parameter(owner, step or attribute, framework)
+    if facts is None or facts.is_over_time or (parameter is not None and parameter.is_output_field):
+        raise InvalidValueQueryError(
+            f"{field}.key",
+            f"{component_type} components hold no {condition.key!r} as one input value; a key "
+            "is an attribute or one step through a reference",
+        )
+    is_number = parameter is not None and parameter.value_type in _NUMBERS
+    if (condition.operator in _MEMBERSHIPS) is is_number:
+        raise InvalidValueQueryError(
+            f"{field}.operator",
+            "a number key takes a comparison, and a text or yes/no key 'in' or 'not in'",
+        )
+    if is_number and not _is_one_number(condition.values):
+        raise InvalidValueQueryError(f"{field}.values", "a comparison takes exactly one number")
+
+    held = Filter(attribute, condition.values, 0, condition.operator, step or None, end=0)
+    return frozenset(values.list_matches(Selection(component_type, (held,), 0, end=0)))
+
+
+def _is_one_number(held: Sequence[str]) -> bool:
+    if len(held) != 1:
+        return False
+    try:
+        float(held[0])
+    except ValueError:
+        return False
+    return True
+
+
+def _add_name_filter(
+    expression: Expression, component_type: str, names: frozenset[str]
+) -> Expression:
+    """The formula with every reference to ``component_type`` kept to ``names``, beside any
+    selection it holds."""
+    if not any(
+        reference.component_type == component_type for reference in iterate_references(expression)
+    ):
+        raise InvalidValueQueryError(
+            "filter.component_type", f"the formula reads no {component_type}"
+        )
+    kept = Filter(_NAME_KEY, tuple(sorted(names)), 0, FilterOperator.IN, end=0)
+    return _add_filter(expression, component_type, kept)
+
+
+def _add_filter(node: Expression, component_type: str, kept: Filter) -> Expression:
+    match node:
+        case Quantity() | Selection() if node.component_type == component_type:
+            return replace(node, filters=(*node.filters, kept))
+        case Negation() | LogicalNot():
+            return replace(node, operand=_add_filter(node.operand, component_type, kept))
+        case Operation() | Comparison() | LogicalOperation():
+            return replace(
+                node,
+                left=_add_filter(node.left, component_type, kept),
+                right=_add_filter(node.right, component_type, kept),
+            )
+        case Call():
+            return replace(
+                node,
+                arguments=tuple(
+                    _add_filter(argument, component_type, kept) for argument in node.arguments
+                ),
+            )
+    return node
 
 
 def _parse_checked(text: str, values: VersionValues, framework: str) -> tuple[Expression, Shape]:

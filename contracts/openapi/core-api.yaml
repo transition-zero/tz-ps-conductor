@@ -1509,7 +1509,6 @@ components:
     ValueQuery:
       type: object
       additionalProperties: false
-      required: [expression]
       description: |
         A formula, and how to group it. Components combine first, inside each time
         step; time reduces second. A key in `group_by` is `time`, `component` (the
@@ -1523,7 +1522,8 @@ components:
           minLength: 1
           description: >-
             A formula in the expression language, such as `Generator.p_nom` or
-            `supply(Generator)`.
+            `supply(Generator)`. Required, but for `aggregate: count` with a
+            `filter`, which then counts the filter's components.
         group_by:
           type: array
           items: {type: string, minLength: 1}
@@ -1534,9 +1534,12 @@ components:
             only on a formula that varies over time. Empty answers one number.
         aggregate:
           type: string
-          enum: [sum, mean, max, min]
+          enum: [sum, mean, max, min, count]
           default: sum
-          description: How the components of one group combine inside each time step.
+          description: >-
+            How the components of one group combine inside each time step. `count`
+            answers how many components fall in each group, with `unit` null; it
+            takes no `time` key, window or `split_by_sign`.
         over_time:
           anyOf:
             - {type: string, enum: [sum, mean]}
@@ -1567,6 +1570,62 @@ components:
           description: >-
             With `aggregate: sum`, answer the positive and the negative
             contributions apart, summed inside each time step before time reduces.
+        filter:
+          oneOf:
+            - $ref: '#/components/schemas/ValueFilter'
+            - type: 'null'
+          default: null
+          description: >-
+            Keeps only the components of one type its conditions match. Every
+            reference the formula makes to that type reads only those, beside any
+            selection it holds.
+
+    ValueFilter:
+      type: object
+      additionalProperties: false
+      required: [component_type]
+      properties:
+        component_type:
+          type: string
+          minLength: 1
+          description: The type the conditions describe, which the formula must read.
+        match:
+          type: string
+          enum: [all, any]
+          default: all
+          description: >-
+            `all` keeps a component that meets every condition, `any` one that meets
+            at least one.
+        conditions:
+          type: array
+          items: {$ref: '#/components/schemas/FilterCondition'}
+          default: []
+          description: Empty keeps every component of the type.
+
+    FilterCondition:
+      type: object
+      additionalProperties: false
+      required: [key, operator, values]
+      properties:
+        key:
+          type: string
+          minLength: 1
+          description: >-
+            An input attribute that holds one value, or one step through a
+            reference, such as `bus.country`.
+        operator:
+          type: string
+          enum: [in, not in, '>', '>=', '<', '<=', '=', '!=']
+          description: >-
+            `in` or `not in` for a text or yes/no key; `not in` also keeps a component
+            that holds no value. A comparison for a number key, which keeps only
+            components that hold a value.
+        values:
+          type: array
+          items: {type: string}
+          description: >-
+            Spelt as a group key's `values` are. A comparison holds exactly one
+            number, written as text (`"100"`).
 
     TimeWindow:
       type: object
@@ -1639,7 +1698,7 @@ components:
           description: The component types the formula's components are of, sorted.
         aggregate:
           type: string
-          enum: [sum, mean, max, min]
+          enum: [sum, mean, max, min, count]
         time:
           oneOf:
             - $ref: '#/components/schemas/ReducedTime'
@@ -6283,7 +6342,8 @@ paths:
             The expression language refuses the formula
             (`/problems/invalid-derived-values`, with its message and position), the
             body is not valid (`/problems/validation-failed`), such as a key the
-            components do not hold or `time` on a value that does not vary over time,
+            components do not hold, `time` on a value that does not vary over time,
+            or a filter condition its key's type refuses,
             or the formula or its answer is too large (`/problems/query-too-large`):
             narrow it with a selection, fewer keys or a shorter window.
           content:
