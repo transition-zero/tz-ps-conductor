@@ -61,6 +61,12 @@ from tz_ps_expressions.problems import (
     list_quantity_match_counts,
     list_syntax_problems,
 )
+from tz_ps_expressions.version_values import (
+    RunValuesReader,
+    SeriesReader,
+    VersionValues,
+    build_version_values,
+)
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
@@ -98,7 +104,11 @@ __all__ = [
     "Sense",
     "Shape",
     "TIME",
+    "RunValuesReader",
+    "SeriesReader",
     "ValueSource",
+    "VersionValues",
+    "build_version_values",
     "build_constraint_shape",
     "build_derived_shape",
     "calculate_derived_value",

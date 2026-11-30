@@ -264,15 +264,54 @@ that shape.
 `tz_ps_models` would be lower still, but a figure is an expression before it is a domain
 object, and nothing below `tz_ps_expressions` can parse one.
 
-### 20. The warehouse builds its own value source
+### 20. The evaluation seam moves below the warehouse, rather than being written twice
 
-Decision 9 puts the hook in the warehouse, and `VersionValues` lives in the conductor,
-above it. So the warehouse cannot reuse it.
+Decision 9 puts the hook in the warehouse's write methods. `VersionValues`, the
+`ValueSource` the engine reads a stored version through, lived in the conductor, above the
+warehouse, so the warehouse could not reach it.
 
-`tz_ps_datawarehouse._figures` builds a `ValueSource` over the document the write is about
-to store and the series it holds. It reads the same two things `VersionValues` reads, the
-stored document and the parquet, through the warehouse's own readers, which is why it can
-sit this low.
+- **Option A: the warehouse builds a `ValueSource` of its own** over the document it is
+  about to store. No change to the conductor, and about 150 lines of the engine's reading
+  rules written a second time: the attribute fallback, the series lookup by lowercased
+  type, the measure read, the weightings and the objective. Decision 3 keeps one
+  implementation of a figure for exactly this reason, so a second one here would give the
+  same question two answers.
+- **Option B: move `VersionValues` down to `tz_ps_expressions`,** and let both the request
+  path and the write read the one implementation.
+- **Option C: inject a figure writer into the warehouse from the composition root.** The
+  conductor would implement it. It cannot work: `tz_ps_runner` publishes a run's version
+  without reaching the conductor, because the runner sits below it, so a result figure
+  would need a second mechanism. This is the reason decision 9 rejected the conductor
+  wrapping each write.
+
+**Settled: B.** `VersionValues` needs only `tz_ps_models` and `tz_ps_expressions`; its
+module's imports of the warehouse and of the conductor all belong to the conductor-level
+builders beside it, and none of them to the class. So the move is a move, not a rewrite.
+
+`tz_ps_expressions.version_values` holds `VersionValues`, `build_version_values` and the
+two reader types. `tz_ps_conductor.derived_value_results` keeps the builders that need a
+conductor type: `build_network_values` over a `NetworkModel` and a handover's run values,
+`read_staged_series` over a staged parquet, `build_derived_value_results` and
+`build_reference_preview`.
+
+### 21. Two findings that shape the hook
+
+**The engine reduces a scalar figure on its own.** `calculate_derived_value` over
+`sum(Generator.p_nom)` answers a 1 by 1 grid holding the number, so the hook needs the
+engine and not the grouping code that `values:query` uses after it. A grouped figure does
+need that grouping, which is why the grouped figures land after the scalar ones.
+
+**A version that holds no successful solve must hide its results first.** The request path
+calls `VersionValues.build_without_results()` when the version is not solved, so a variable
+such as a capacity reads its input rather than the solved value the version does not hold.
+Without that call the same expression answers 0 with every cell marked held, which is a
+wrong number and not a gap. The hook makes the same call.
+
+**The held cell count comes from the operand, not from the answer.** A `sum` marks its
+answer held whatever it summed, so `sum(StorageUnit.p_nom)` on a network with no storage
+units answers 0 with `is_held` True. Counting the reduced grid would therefore always give
+1. The count is the held cells of the grid the reduction consumed, which is what decision 7
+needs to tell an empty sum from a true zero.
 
 ## The figure registry
 
@@ -399,11 +438,23 @@ components, which is a small read it needs for the colours whatever the numbers 
 `figures.py`: the `Figure` type, `FIGURES`, `find_figure`, `list_framework_figures`,
 `MAX_FIGURE_ROWS`.
 
+### `tz_ps_expressions`
+
+`version_values.py`: the `ValueSource` over a stored version, moved down by decision 20.
+
 ### `tz_ps_datawarehouse`
 
-`_figures.py`: `build_figure_key`, the stored object's codec, the value source over a
-document being written, and `write_figures`, which the write methods call. Each backend's
-write path calls it at the one place it builds the document it stores.
+`_figures.py`: `build_figure_key`, the stored object's codec, and `build_figure_metadata`,
+which works out each figure the write can fill over the document it is about to store.
+
+Each backend's write path calls it at the one place every version of that backend passes
+through: `_write_version` in the git and JSON warehouses, where `_Save.document` is the
+document about to be committed and `_Save.reader` and `_Save.carried_from` hold the
+parquet; and the save in the PostgreSQL warehouse, which holds rows rather than a document.
+
+A grouped figure also needs the key values its rows are grouped by, which
+`value_queries._build_key_values` works out in the conductor today. That moves down with
+the grouped figures, after the scalar ones.
 
 ### `tz_ps_conductor`
 

@@ -14,6 +14,7 @@ from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expressions import calculate_derived_value
+from tz_ps_expressions.version_values import VersionValues
 from tz_ps_models import NetworkKey, ObjectKey, RunAttempt
 from tz_ps_models.expressions import Cells
 from tz_ps_ports import NetworkHandover
@@ -37,7 +38,6 @@ from tests.steps.api_client import (
 )
 from tz_ps_conductor import Network, Project, grouped_values, value_queries
 from tz_ps_conductor.dependencies import get_evaluation_lock, get_warehouse
-from tz_ps_conductor.derived_value_results import VersionValues
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")

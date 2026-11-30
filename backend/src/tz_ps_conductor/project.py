@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     Warehouse,
 )
+from tz_ps_expressions import VersionValues, build_version_values
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -92,10 +93,8 @@ from tz_ps_conductor.dependencies import (
     get_warehouse,
 )
 from tz_ps_conductor.derived_value_results import (
-    VersionValues,
     build_derived_value_results,
     build_reference_preview,
-    build_version_values,
     read_staged_series,
 )
 from tz_ps_conductor.errors import (

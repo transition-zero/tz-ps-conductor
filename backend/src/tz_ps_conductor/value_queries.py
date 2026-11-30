@@ -16,6 +16,7 @@ from tz_ps_expressions import (
     Expression,
     Measure,
     Shape,
+    VersionValues,
     build_derived_shape,
     calculate_derived_value,
     find_built_in,
@@ -54,7 +55,6 @@ from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import GroupedValues
 from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
-from tz_ps_conductor.derived_value_results import VersionValues
 from tz_ps_conductor.errors import (
     ConductorError,
     InvalidFormulaError,
