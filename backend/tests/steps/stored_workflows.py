@@ -242,9 +242,17 @@ def _(lifecycle_context: LifecycleContext, name: str, project: str) -> None:
 
 
 @when(parsers.parse('"{name}" in project "{project}" is copied as "{to_name}"'))
-def _(lifecycle_context: LifecycleContext, name: str, project: str, to_name: str) -> None:
+def _(
+    lifecycle_context: LifecycleContext,
+    stored_workflow_context: StoredWorkflowContext,
+    name: str,
+    project: str,
+    to_name: str,
+) -> None:
     lifecycle_context.response = _client(lifecycle_context).post(
-        f"{_workflows_url(project)}/{name}:copy", json={"name": to_name}
+        f"{_workflows_url(project)}/{name}:copy",
+        json={"name": to_name},
+        headers={"If-Match": f'"{stored_workflow_context.current_version_id}"'},
     )
 
 
