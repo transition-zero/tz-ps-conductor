@@ -123,6 +123,19 @@ class NetworkSeriesRead:
         finally:
             self.discard()
 
+    def holds_series(self) -> bool:
+        """Whether the staging holds a row at all. A read of one series asks this instead
+        of reading the stored document again to find out whether that series is there."""
+        import duckdb
+        from tz_ps_duckdb_filesystem import SERIES_URL
+
+        with duckdb.connect() as connection:
+            _open_staged_series(connection, self)
+            found = connection.execute(
+                f"SELECT 1 FROM read_parquet('{SERIES_URL}') LIMIT 1"
+            ).fetchone()
+        return found is not None
+
     def read_means(self) -> dict[SeriesIdentity, float | None]:
         """The mean of each series over its whole length, whatever the window, and None
         for one whose mean is not a finite number."""
