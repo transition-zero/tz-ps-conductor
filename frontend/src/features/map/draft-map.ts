@@ -214,3 +214,64 @@ export function overlayMap(
 		removed: removed as DraftMap["removed"],
 	};
 }
+
+/**
+ * Between a drawn name and the selection key: a create's own name, the saved name
+ * otherwise. A key both a renamed saved component and a create hold selects the saved
+ * one, as the inspector does. `drawnOf` is undefined for a key that is another
+ * component's drawn name.
+ */
+export interface MapKeys {
+	keyOf: (section: MapSection, drawn: string) => string;
+	drawnOf: (section: MapSection, key: string) => string | undefined;
+	created: (section: MapSection, drawn: string) => boolean;
+}
+
+const same = (_: MapSection, name: string) => name;
+
+export const SAVED_KEYS: MapKeys = {
+	keyOf: same,
+	drawnOf: same,
+	created: () => false,
+};
+
+export function mapKeys(changes: DraftMap["changes"]): MapKeys {
+	const drawn = new Map<MapSection, Map<string, string>>();
+	for (const section of MAP_SECTIONS)
+		for (const [name, change] of changes[section])
+			if (change.key !== name) {
+				const each = drawn.get(section) ?? new Map<string, string>();
+				each.set(change.key, name);
+				drawn.set(section, each);
+			}
+	return {
+		keyOf: (section, name) => changes[section].get(name)?.key ?? name,
+		drawnOf: (section, key) => {
+			const name = drawn.get(section)?.get(key);
+			if (name !== undefined) return name;
+			const change = changes[section].get(key);
+			return change === undefined || change.key === key ? key : undefined;
+		},
+		created: (section, name) =>
+			changes[section].get(name)?.status === "created",
+	};
+}
+
+/** By type, the saved names a draft deletes, cascades included. */
+export type Struck = ReadonlyMap<string, ReadonlySet<string>>;
+
+export function struckBy(draft: Draft): Struck {
+	const struck = new Map<string, Set<string>>();
+	const add = (type: string, name: string) => {
+		const each = struck.get(type) ?? new Set<string>();
+		each.add(name);
+		struck.set(type, each);
+	};
+	for (const entry of draft.entries) {
+		if (entry.op !== "delete") continue;
+		add(entry.type, entry.name);
+		if (entry.cascade)
+			for (const referrer of entry.referrers) add(referrer.type, referrer.name);
+	}
+	return struck;
+}

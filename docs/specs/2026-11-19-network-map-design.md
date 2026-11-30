@@ -115,11 +115,17 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
 
 ### Editing in the inspector
 
-The canvas still draws the saved version. The inspector and the Split table show the draft.
+On the latest version the canvas draws the draft, as the inspector and the Split table show it (`docs/specs/2026-11-29-draft-on-map-and-history-design.md`):
+- Components the draft adds, renames or changes draw as Save would leave them, and deleted ones draw only as ghosts. Series edits are ignored: a marker sized from a series keeps the saved mean.
+- Buses, lines, links and markers the draft adds or changes carry the draft mark, in the Split table's draft-mark colour: a bus or line drawn in it, a marker ringed in it. Selected, a marked line keeps a casing in it and a marked marker's selection ring a border in it. A row changed only by a rename's cascade is not marked. Clusters and merged lines carry no mark.
+- Components the draft deletes draw as ghosts at their saved geometry, even where the draft moved a bus at one end: muted outlines and dotted lines at half opacity, in their own layers below the network. Ghost buses and lines draw at every zoom; a ghost marker draws only where its saved spot would draw in full, not where it would be a bubble or a dot. A line's ghost keeps the side of a parallel pair its saved line drew on, and a bus's or marker's ghost is outlined a ring wider than its saved glyph, so it shows around a bus or marker left at that place. Show on map hides a type's ghosts with its features. Ghosts take no part in clustering, grouping, counts, flying, hover or selection, and fade with everything else under a bus filter. A type's tab fades every ghost but its own type's. A component the draft both adds and deletes leaves none. The camera's fit counts ghosts, so a draft that deletes every bus still draws the canvas.
+- An edit redraws the canvas without moving the camera, even one that leaves nothing plotted, and so does a Discard that leaves the same version with nothing plotted. While the draft's map is worked out, after a Re-apply or a first rename while the framework's types are read, the last drawing stays. Save keeps the draft's drawing, and the Split table and inspector keep the draft it draws, until the saved version's map arrives; a failed read of that map shows "The map didn't refresh" and Retry.
+- A draft that does not rest on the current version, its series part included, draws the saved current map until it is re-applied.
+- A draft that renames needs the framework's types. When they cannot be read, the page offers Try again; once a map is drawn, it stays with "The map didn't refresh" and Retry.
+- Selection, `?selected=` and the Split table key a component added in the draft by its draft name, and every other component by its saved name. A renamed component draws under its new name and selects by its saved name; its new name selects nothing.
 
 **View mode shows the draft** (latest version only):
 - A changed cell carries the draft's changed-cell mark.
-- When the row has draft changes, the panel says "The map shows the saved version until you save." This includes changes that follow a rename.
 - A renamed component shows "Saved as" with its saved name.
 - A component deleted in the draft shows "Deleted in the draft".
 - A component added in the draft shows "Added in the draft; edit it in Components". It opens view-only.
@@ -142,7 +148,7 @@ The canvas still draws the saved version. The inspector and the Split table show
 Split docks the component table under the map. Its tabs, in order, are Buses, Lines, Links, Transformers, Generators, Loads, Storage units and Stores, each with its count.
 
 - **Resizing:** drag the handle between 56 px and 75% of the window. The map keeps at least 160 px, and the 75% cap gives way on a window too short for both. Releasing below 180 px closes it back to Map, and a double-click resets the height.
-- **Rows:** the grid is the Components page's, with the map's name cell and ⋯ in front. It shows the draft, with the Components tab's marks. The bus filter and the counts use the saved network, and added rows show only when the table is unfiltered. A row is keyed by its saved name. An added row does not fly the map and opens view-only. It opens on the type's default columns, and Columns shows or hides any; the choice is the one the Components page keeps for that type. A field held as a series reads its step count.
+- **Rows:** the grid is the Components page's, with the map's name cell and ⋯ in front. It shows the draft, with the Components tab's marks. The bus filter and the counts use the drawn network, keyed as selection is, so a row the draft adds or renames counts and lists under the filter, and the filter follows a rename of its bus. A row added in a stale draft is neither counted nor listed under the filter, even when a saved component shares its name, and a struck row is not listed under the filter. A row flies the map only when it has a plotted place: a bus or marker at a bus with coordinates, and a branch when its first end and another end are plotted, even at one spot. A struck row, a row added in a stale draft and a bus without coordinates do not fly, and a fly confirmed after a redraw took the row's place away, or after the draft struck the row, does nothing. An added row opens view-only. It opens on the type's default columns, and Columns shows or hides any; the choice is the one the Components page keeps for that type. A field held as a series reads its step count.
 - **Switching to Split** with the Map | Split toggle refits the map to the network once the pane has shrunk. Show in table keeps the camera on its bus.
 - **The name cell:** clicking it flies the map to the bus, or fits a line's or link's ends. No other cell does anything until the editing epic.
 - **The ⋯ menu:** each row has one, holding **Open in inspector**. It reads **Close inspector** while that row's inspector is the one open.
@@ -166,6 +172,7 @@ Split docks the component table under the map. Its tabs, in order, are Buses, Li
 - **Legend:** lists only the types the network has, with counts:
   - on the map: Bus, Line, Link and Transformer;
   - at each bus: Generator, Load, Storage unit and Store;
+  - your draft: "Added or changed" when the canvas draws a marked component of a shown type, and "Removed" when it draws a ghost of one;
   - the carriers by capacity, with the first six shown and a "Show all" that adds search;
   - one line: "Bubble = nearby buses, sized by installed MW".
 - **Full view:** the map fills the window under a slim bar with the breadcrumb and Exit. Esc also exits.

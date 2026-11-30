@@ -132,11 +132,11 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const record = useDraftRecord(
 		target.project,
 		target.name,
-		target.pinned === undefined,
+		target.pinned === undefined && target.held === undefined,
 	);
 	// The draft's series count only on the version shown.
 	const part = seriesPartAt(
-		seriesPart(record),
+		seriesPart(target.held ?? record),
 		series.data?.version_id ?? "",
 		undefined,
 	);
@@ -145,11 +145,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			withSeries(saved, draftOnlySeries(saved, part, target.type, undefined)),
 		[saved, part, target.type],
 	);
-	const draft = useDraft(
+	const live = useDraft(
 		target.project,
 		target.name,
-		target.pinned === undefined,
+		target.pinned === undefined && target.held === undefined,
 	);
+	const draft = target.held ?? live;
 	const componentType = description.data?.component_type;
 	const colours = useMemo(
 		() => carrierColours(draft, carriers.data?.items ?? []),
@@ -316,16 +317,13 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		);
 	} else {
 		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
-		const notes =
-			row.status === "created" ||
-			(row.status === undefined && row.changed.length === 0)
-				? []
-				: [t`The map shows the saved version until you save.`];
+		const notes: string[] = [];
 		if (row.status === "deleted") notes.push(t`Deleted in the draft`);
 		if (row.status === "created")
 			notes.push(t`Added in the draft; edit it in Components`);
 		const editable =
 			target.pinned === undefined &&
+			target.held === undefined &&
 			upToDate &&
 			row.status !== "created" &&
 			row.status !== "deleted";

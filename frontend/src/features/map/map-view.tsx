@@ -1,6 +1,7 @@
 import type { ErrorEvent, MapRef } from "@vis.gl/react-maplibre";
 import type { AJAXError } from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { DraftRecord } from "@/features/drafts/record";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_STYLE,
@@ -9,6 +10,7 @@ import {
 	type MapKind,
 	type MapType,
 } from "@/features/map/constants";
+import type { MapKeys, Struck } from "@/features/map/draft-map";
 import { MapCanvas } from "@/features/map/map-canvas";
 import { MapControls, MapControlsZoom } from "@/features/map/map-controls";
 import { MapFilterChip } from "@/features/map/map-filter-chip";
@@ -17,7 +19,7 @@ import { MapPane } from "@/features/map/map-pane";
 import { MapStatus, MapStatusNoWebGL } from "@/features/map/map-status";
 import { MapTable } from "@/features/map/map-table";
 import { MapTooltip } from "@/features/map/map-tooltip";
-import type { Network } from "@/features/map/network";
+import { hasPlace, type Network } from "@/features/map/network";
 import {
 	parseSelected,
 	revealSelection,
@@ -30,14 +32,19 @@ import { useMapInspect } from "@/features/map/use-map-inspect";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { useMapPointer } from "@/features/map/use-map-pointer";
 import { useMapTable } from "@/features/map/use-map-table";
-import { fitPadding } from "@/features/map/utils";
+import { fitPadding, holdsKey } from "@/features/map/utils";
 import { cn } from "@/lib/utils";
 import { ContextMenu, ContextMenuTrigger } from "@/ui/context-menu";
 
 const BASEMAP_ORIGIN = new URL(BASEMAP_STYLE.light).origin;
 
+const NO_MEMBERS: ReadonlySet<string> = new Set();
+
 export function MapView({
 	network,
+	keys,
+	struck,
+	held,
 	project,
 	name,
 	version,
@@ -47,6 +54,9 @@ export function MapView({
 	onRefreshRetry,
 }: {
 	network: Network;
+	keys: MapKeys;
+	struck?: Struck;
+	held?: DraftRecord;
 	project: string;
 	name: string;
 	version: string;
@@ -80,10 +90,21 @@ export function MapView({
 	const [zoom, setZoom] = useState(0);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const selection = useMemo(() => parseSelected(selected), [selected]);
+	const drawnSelection = useMemo(() => {
+		if (selection === null) return null;
+		const drawn = keys.drawnOf(selection.type, selection.name);
+		return drawn === undefined ? null : { ...selection, name: drawn };
+	}, [selection, keys]);
+	const keyOf = (drawn: Selection): Selection => ({
+		...drawn,
+		name: keys.keyOf(drawn.type, drawn.name),
+	});
 	const split = useMapLayout((state) => state.split);
 	const type = useMapTable((state) => state.type);
-	const { bus, filtered, filterFade, setFilter } = useBusFilter(
+	const { bus, counts, members, flies, filterFade, setFilter } = useBusFilter(
 		network,
+		keys,
+		struck,
 		selected,
 		selection,
 	);
@@ -91,7 +112,7 @@ export function MapView({
 		network,
 		zoom,
 		hidden: kindsOff,
-		selection,
+		selection: drawnSelection,
 		filterFade,
 		tabType: split ? type : null,
 	});
@@ -101,6 +122,7 @@ export function MapView({
 			name,
 			version,
 			pinned,
+			held,
 			selected,
 			section,
 			onSelect,
@@ -115,7 +137,10 @@ export function MapView({
 	const pick = (next: Selection) =>
 		useInspector.getState().guard(() => {
 			const encoded = `${next.type}/${next.name}`;
-			if (bus !== null && !filtered?.get(next.type)?.has(next.name))
+			if (
+				bus !== null &&
+				!holdsKey(members?.get(next.type) ?? NO_MEMBERS, next.name)
+			)
 				setFilter(null);
 			revealSelection(encoded, tableAt({ project, name, version: pinned }));
 			if (encoded !== selected) onSelect(encoded);
@@ -129,7 +154,8 @@ export function MapView({
 		onEmpty: () => {
 			if (selected !== undefined) onSelect(undefined);
 		},
-		onChoose: (next) => {
+		onChoose: (hit) => {
+			const next = keyOf(hit);
 			if (split) pick(next);
 			else if (`${next.type}/${next.name}` === selected && inspected())
 				onSelect(undefined);
@@ -150,18 +176,30 @@ export function MapView({
 		useMapLayout.setState({ split: true });
 	};
 	// A fly the prompt holds runs on the map drawn when it is confirmed.
-	const latest = useRef(network);
+	const latest = useRef({ network, keys, struck });
 	useEffect(() => {
-		latest.current = network;
-	}, [network]);
+		latest.current = { network, keys, struck };
+	}, [network, keys, struck]);
 	const fly = (next: Selection) =>
 		useInspector.getState().guard(() => {
+			const {
+				network: drawnNow,
+				keys: keysNow,
+				struck: struckNow,
+			} = latest.current;
+			const drawnName = keysNow.drawnOf(next.type, next.name);
+			const port = drawnNow.ports[next.type].find(
+				({ name }) => name === drawnName,
+			);
+			if (
+				port === undefined ||
+				struckNow?.get(next.type)?.has(port.name) ||
+				!hasPlace(drawnNow, next.type, port)
+			)
+				return;
 			useInspector.getState().close();
 			onSelect(`${next.type}/${next.name}`);
-			const drawnNow = latest.current;
-			const buses = new Set(
-				drawnNow.ports[next.type].find(({ name }) => name === next.name)?.buses,
-			);
+			const buses = new Set(port.buses);
 			const points = drawnNow.spots
 				.filter((spot) => spot.names.some((bus) => buses.has(bus)))
 				.map((spot) => spot.at);
@@ -183,8 +221,10 @@ export function MapView({
 		});
 	const mapTable = (open: boolean) => (
 		<MapTable
-			count={(each) => filtered?.get(each)?.size ?? network.counts[each]}
-			rowsAt={filtered?.get(type) ?? null}
+			count={counts}
+			members={members?.get(type) ?? NO_MEMBERS}
+			flies={flies.get(type) ?? NO_MEMBERS}
+			held={held}
 			filter={bus}
 			chip={chip}
 			project={project}
@@ -286,16 +326,18 @@ export function MapView({
 					project={project}
 					name={name}
 					pinned={pinned}
-					onInspect={inspect}
-					onShowInTable={(bus) =>
+					onInspect={(hit) => inspect(keyOf(hit))}
+					onShowInTable={(hit) =>
 						useInspector.getState().guard(() => {
-							pick({ type: "buses", name: bus });
-							setFilter(bus);
+							const next = keyOf({ type: "buses", name: hit });
+							pick(next);
+							setFilter(next.name);
 							useMapLayout.setState({ split: true });
 						})
 					}
-					onSelect={(next) =>
+					onSelect={(hit) =>
 						useInspector.getState().guard(() => {
+							const next = keyOf(hit);
 							useInspector.getState().close();
 							if (split) pick(next);
 							else onSelect(`${next.type}/${next.name}`);
