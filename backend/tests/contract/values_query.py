@@ -19,8 +19,10 @@ from tz_ps_models import (
     FilterCondition,
     NetworkKey,
     ObjectKey,
+    Parameter,
     RunAttempt,
     ValueFilter,
+    ValueKind,
     ValueQuery,
 )
 from tz_ps_models.expressions import Cells, FilterOperator
@@ -954,7 +956,9 @@ def filterable(client: TestClient) -> TestClient:
     return client
 
 
-def _filter(*conditions: tuple[str, str, list[str]], match: str = "all") -> dict[str, Any]:
+def _filter(
+    *conditions: tuple[str, str, Sequence[str | None]], match: str = "all"
+) -> dict[str, Any]:
     return {
         "component_type": "Generator",
         "match": match,
@@ -1009,6 +1013,20 @@ def _filter(*conditions: tuple[str, str, list[str]], match: str = "all") -> dict
         pytest.param(_filter(("bus.v_nom", "=", ["380"])), ["g1", "g2"], id="equal-via-bus"),
         pytest.param(
             _filter(("bus.v_nom", "!=", ["380"])), ["g3", "g4", "g5"], id="not-equal-via-bus"
+        ),
+        pytest.param(_filter(("carrier", "in", [None])), ["g5"], id="in-null-keeps-no-value"),
+        pytest.param(
+            _filter(("carrier", "in", ["gas", None])), ["g1", "g5"], id="in-a-value-or-null"
+        ),
+        pytest.param(
+            _filter(("carrier", "not in", [None])),
+            ["g1", "g2", "g3", "g4"],
+            id="not-in-null-drops-no-value",
+        ),
+        pytest.param(
+            _filter(("p_nom_max", ">", ["100"])),
+            ["g1", "g2", "g3", "g4", "g5"],
+            id="a-number-default-compares-as-a-number",
         ),
         pytest.param(
             _filter(("carrier.co2_emissions", "!=", ["1"])),
@@ -1239,6 +1257,11 @@ def test_a_count_of_a_filter_is_read_outside_the_evaluation_lock(filterable: Tes
             id="a-comparison-of-text",
         ),
         pytest.param(
+            {"filter": _filter(("p_nom", ">", [None]))},
+            "body.filter.conditions.0.values",
+            id="a-comparison-with-null",
+        ),
+        pytest.param(
             {"filter": _filter(("p_nom", "!=", ["NaN"]))},
             "body.filter.conditions.0.values",
             id="a-comparison-with-nan",
@@ -1304,6 +1327,16 @@ def test_a_filter_the_network_refuses_answers_validation_failed_at_the_field(
             },
             "body.group_by",
             id="a-key-the-type-does-not-hold-when-nothing-is-kept",
+        ),
+        pytest.param(
+            {
+                "aggregate": "count",
+                "expression": "Generator.p_nom",
+                "filter": _filter(("carrier", "in", ["coal"])),
+                "group_by": ["not_a_field"],
+            },
+            "body.group_by",
+            id="a-key-the-formula-does-not-hold-when-nothing-is-kept",
         ),
         pytest.param(
             {"aggregate": "count", "filter": _filter(), "over_time": "sum"},
@@ -1493,3 +1526,43 @@ def test_an_operator_a_number_key_cannot_take_is_refused_at_the_operator(
 
     # Assert
     assert refused.value.field == "filter.conditions.0.operator"
+
+
+def test_a_count_of_a_formula_counts_only_the_components_that_hold_a_value(
+    filterable: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filterable,
+        {"aggregate": "count", "expression": "where(Generator.p_nom > 15, Generator.p_nom)"},
+    )
+
+    # Assert
+    assert _series(answer) == [([], [3.0])]
+
+
+def test_a_number_held_as_a_constant_is_compared_as_its_value(client: TestClient) -> None:
+    # Arrange
+    network = Network(name=NETWORK, framework="pypsa")
+    network.add_component("Bus", "b1")
+    network.add_component("Generator", "constant", bus="b1")
+    network.add_component("Generator", "static", bus="b1", p_nom=50.0)
+    held = network.find_component("Generator", "constant")
+    assert held is not None
+    held.set_parameter(
+        Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(1000.0,))
+    )
+    Project.create(PROJECT).save_network(network, title="inputs")
+
+    # Act
+    answer = _answer(
+        client,
+        {
+            "expression": "Generator.p_nom",
+            "group_by": ["component"],
+            "filter": _filter(("p_nom", ">", ["100"])),
+        },
+    )
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["constant"]

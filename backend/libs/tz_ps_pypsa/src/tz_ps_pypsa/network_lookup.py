@@ -188,7 +188,7 @@ class NetworkLookup:
         attribute = wanted.key
         if declared is not None:
             attribute = build_filter_attributes(declared).get(wanted.key, wanted.key)
-        held = self.read(component, attribute)
+        held = self._read_comparable(component, attribute)
         if wanted.step is None:
             return held
         target_type = _find_target(
@@ -199,7 +199,20 @@ class NetworkLookup:
             if target_type is None or held is None
             else self.find_component(target_type, str(held))
         )
-        return None if target is None else self.read(target, wanted.step)
+        return None if target is None else self._read_comparable(target, wanted.step)
+
+    def _read_comparable(self, component: ComponentModel, attribute: str) -> object:
+        """As ``read_value`` reads it: a constant held as a parameter is its value, and a
+        number's default written as text, such as ``"Infinity"``, is a number."""
+        stored = component.find_value(attribute)
+        if isinstance(stored, float):
+            return stored
+        held = self.read(component, attribute)
+        declared = _find_type(component.component_type)
+        found = None if declared is None else declared.find_parameter_type(attribute)
+        if isinstance(held, str) and found is not None and found.value_type in _NUMBERS:
+            return float(held)
+        return held
 
 
 def _is_equal(held: object, value: str) -> bool:

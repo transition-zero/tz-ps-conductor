@@ -1515,7 +1515,7 @@ class FilterCondition(BaseModel):
 
     key: Annotated[str, Field(min_length=1)]
     operator: Literal["in", "not in", ">", ">=", "<", "<=", "=", "!="]
-    values: list[str]
+    values: list[str | None]
 
 
 class ValueFilter(BaseModel):

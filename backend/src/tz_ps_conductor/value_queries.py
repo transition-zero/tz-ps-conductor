@@ -130,7 +130,7 @@ def read_grouped_values(
     expression, shape = _parse_checked(query.expression, values, framework)
     if query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
-        expression = _add_name_filter(expression, query.filter.component_type, kept)
+        expression = _build_filtered_expression(expression, query.filter.component_type, kept)
     is_solved = values.is_solved
     if not is_solved and _has_result_read(expression, values, framework):
         raise NetworkNotSolvedError(
@@ -192,10 +192,19 @@ def _calculate_groups(
     if query.aggregate is Aggregate.COUNT:
         if cells.components is None:
             raise InvalidValueQueryError("aggregate", "the formula has no components to count")
-        counted = _build_count_groups(
-            cells.components, cells.component_types, values, query, framework
+        held = cells.is_held.any(axis=1).tolist()
+        names = tuple(name for name, is_held in zip(cells.components, held, strict=True) if is_held)
+        if not names:
+            read = tuple(
+                dict.fromkeys(found.component_type for found in iterate_references(expression))
+            )
+            for key in _list_keys(query):
+                _validate_key(key, read, values, framework)
+        kinds = tuple(
+            kind for kind, is_held in zip(cells.component_types, held, strict=True) if is_held
         )
-        return counted, types, False
+        counted = _build_count_groups(names, kinds, values, query, framework)
+        return counted, tuple(sorted(set(kinds))), False
     keys = {key: _build_key_values(key, cells, values, framework) for key in _list_keys(query)}
     groups = build_grouped_values(cells, keys, query)
     return groups, types, cells.has_time
@@ -298,15 +307,20 @@ def _read_condition_matches(
         held = Filter(found.attribute, wanted, 0, operator, found.step, end=0)
         return frozenset(values.list_matches(Selection(component_type, (held,), 0, end=0)))
 
-    matched = read_matches(condition.operator, condition.values)
+    named = tuple(value for value in condition.values if value is not None)
+    matched = read_matches(condition.operator, named)
     if condition.operator is FilterOperator.NOT_EQUAL:
         # The selection keeps a component that holds no value as unequal.
         matched &= read_matches(FilterOperator.GREATER_EQUAL, ("-inf",))
+    if None in condition.values:
+        # `like "*"` keeps every component that holds a value, of any kind.
+        unheld = read_matches(FilterOperator.NOT_IN, ()) - read_matches(FilterOperator.LIKE, ("*",))
+        matched = matched | unheld if condition.operator is FilterOperator.IN else matched - unheld
     return matched
 
 
-def _is_one_number(held: Sequence[str]) -> bool:
-    if len(held) != 1:
+def _is_one_number(held: Sequence[str | None]) -> bool:
+    if len(held) != 1 or held[0] is None:
         return False
     try:
         return math.isfinite(float(held[0]))
@@ -337,7 +351,7 @@ def _find_key(component_type: str, key: str, values: VersionValues, framework: s
     return _Key(owner, attribute, step, stepped, _find_parameter(owner, step, framework))
 
 
-def _add_name_filter(
+def _build_filtered_expression(
     expression: Expression, component_type: str, names: frozenset[str]
 ) -> Expression:
     """Keeps ``names`` beside any selection a reference holds."""
@@ -348,10 +362,10 @@ def _add_name_filter(
             "filter.component_type", f"the formula reads no {component_type}"
         )
     kept = Filter(_NAME_KEY, tuple(sorted(names)), 0, FilterOperator.IN, end=0)
-    return _add_filter(expression, component_type, kept)
+    return _build_with_filter(expression, component_type, kept)
 
 
-def _add_filter(node: Expression, component_type: str, kept: Filter) -> Expression:
+def _build_with_filter(node: Expression, component_type: str, kept: Filter) -> Expression:
     match node:
         case Quantity() | Selection() if node.component_type == component_type:
             # A reference to one named component stays a single value, so it still
@@ -360,18 +374,19 @@ def _add_filter(node: Expression, component_type: str, kept: Filter) -> Expressi
                 return node
             return replace(node, filters=(*node.filters, kept))
         case Negation() | LogicalNot():
-            return replace(node, operand=_add_filter(node.operand, component_type, kept))
+            return replace(node, operand=_build_with_filter(node.operand, component_type, kept))
         case Operation() | Comparison() | LogicalOperation():
             return replace(
                 node,
-                left=_add_filter(node.left, component_type, kept),
-                right=_add_filter(node.right, component_type, kept),
+                left=_build_with_filter(node.left, component_type, kept),
+                right=_build_with_filter(node.right, component_type, kept),
             )
         case Call():
             return replace(
                 node,
                 arguments=tuple(
-                    _add_filter(argument, component_type, kept) for argument in node.arguments
+                    _build_with_filter(argument, component_type, kept)
+                    for argument in node.arguments
                 ),
             )
     return node

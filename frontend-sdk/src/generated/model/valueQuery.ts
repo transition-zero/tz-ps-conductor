@@ -89,6 +89,6 @@ export interface ValueQuery {
   limits?: ValueQueryLimits;
   /** With `aggregate: sum`, answer the positive and the negative contributions apart, summed inside each time step before time reduces. */
   split_by_sign?: boolean;
-  /** Keeps only the components of one type its conditions match. Every reference the formula makes to that type reads only those, beside any selection it holds. */
+  /** Keeps only the components of one type its conditions match. Every reference the formula makes to that type reads only those, beside any selection it holds, but for a reference that names one component, such as `Generator["g1"]`, which stays a single value. */
   filter?: ValueFilter | null;
 }

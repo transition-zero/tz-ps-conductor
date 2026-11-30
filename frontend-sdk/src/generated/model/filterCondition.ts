@@ -62,6 +62,6 @@ export interface FilterCondition {
   key: string;
   /** `in` or `not in` for a text or yes/no key; `not in` also keeps a component that holds no value. A comparison for a number key, which keeps only components that hold a value. */
   operator: FilterConditionOperator;
-  /** Spelt as a group key's `values` are. A comparison holds exactly one number, written as text (`"100"`). */
-  values: string[];
+  /** Spelt as a group key's `values` are, so null is the group of components that hold no value: `in` keeps them and `not in` drops them. A comparison holds exactly one number, written as text (`"100"`). */
+  values: (string | null)[];
 }

@@ -1579,7 +1579,8 @@ components:
           description: >-
             Keeps only the components of one type its conditions match. Every
             reference the formula makes to that type reads only those, beside any
-            selection it holds.
+            selection it holds, but for a reference that names one component, such
+            as `Generator["g1"]`, which stays a single value.
 
     ValueFilter:
       type: object
@@ -1623,10 +1624,11 @@ components:
             components that hold a value.
         values:
           type: array
-          items: {type: string}
+          items: {type: [string, 'null']}
           description: >-
-            Spelt as a group key's `values` are. A comparison holds exactly one
-            number, written as text (`"100"`).
+            Spelt as a group key's `values` are, so null is the group of components
+            that hold no value: `in` keeps them and `not in` drops them. A comparison
+            holds exactly one number, written as text (`"100"`).
 
     TimeWindow:
       type: object

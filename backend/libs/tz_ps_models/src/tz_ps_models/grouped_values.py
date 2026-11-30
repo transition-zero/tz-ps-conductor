@@ -50,7 +50,7 @@ class FilterCondition:
 
     key: str
     operator: FilterOperator
-    values: tuple[str, ...]
+    values: tuple[str | None, ...]
 
 
 @dataclass(frozen=True)
