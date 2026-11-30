@@ -1484,6 +1484,50 @@ describe("marks and ghosts", () => {
 		expect(ghostNames("buses")).toEqual(["Gone"]);
 	});
 
+	test("ghost markers of deleted buses near each other draw only where the saved map drew their spots in full", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [
+						{ name: "North", x: 4, y: 54 },
+						{ name: "Gone", x: 10, y: 54 },
+						{ name: "Went", x: 10.01, y: 54 },
+					],
+					generators: [
+						{ name: "wind", bus: "Gone", carrier: "wind", p_nom: 100 },
+						{ name: "sun", bus: "Went", carrier: "solar", p_nom: 50 },
+					],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		seed([
+			remove("buses", "Gone", [{ type: "generators", name: "wind" }]),
+			remove("buses", "Went", [{ type: "generators", name: "sun" }]),
+		]);
+		const zoom = (to: number) =>
+			act(() => fireMapEvent("onZoom", { viewState: { zoom: to } }));
+		await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["Gone", "Went"]));
+
+		for (const to of [8, 11]) {
+			// Act
+			zoom(to);
+			await act(() => delay(20));
+
+			// Assert
+			expect(ghosts("markers")).toEqual([]);
+			expect(ghostNames("buses")).toEqual(["Gone", "Went"]);
+		}
+
+		// Act
+		zoom(14);
+
+		// Assert
+		await waitFor(() => expect(ghosts("markers")).toHaveLength(2));
+	});
+
 	test("a ghost bus at a bus left at its place is outlined a ring wider than it", async () => {
 		// Arrange
 		server.use(
