@@ -1105,25 +1105,37 @@ test.each<[string, Rows, string, string]>([
 	expect(said).toEqual([written, caption]);
 });
 
-test.each<[ChartSettings["filter"]["match"], string]>([
-	["all", "Line capacity from bus at 2 buses, to bus at 3 buses"],
-	["any", "Line capacity where from bus at 2 buses, or to bus at 3 buses"],
-])("two bus rows in %s mode each say which end they are", (match, expected) => {
-	// Act
-	const written = title(
-		filtered(
+test.each<[ChartSettings["filter"]["match"], string, string]>([
+	[
+		"all",
+		"Line capacity from bus at 2 buses, to bus at 3 buses",
+		"Filtered to from bus at 2 buses and to bus at 3 buses",
+	],
+	[
+		"any",
+		"Line capacity where from bus at 2 buses, or to bus at 3 buses",
+		"Any of: from bus at 2 buses and to bus at 3 buses",
+	],
+])(
+	"two bus rows in %s mode each say which end they are",
+	(match, written, caption) => {
+		// Arrange
+		const settings = filtered(
 			[
 				["bus0", "in", "a", "b"],
 				["bus1", "in", "c", "d", "e"],
 			],
 			match,
 			line(),
-		),
-	);
+		);
 
-	// Assert
-	expect(written).toBe(expected);
-});
+		// Act
+		const said = [title(settings), filterCaption(i18n, settings, WORDS)];
+
+		// Assert
+		expect(said).toEqual([written, caption]);
+	},
+);
 
 test("the title keeps a tiny number from reading as 0", () => {
 	// Act

@@ -494,6 +494,7 @@ export function filterCaption(
 			const answer = values(i18n, row, words, 2, true);
 			return i18n._(msg`${label}: ${answer}`);
 		}
+		if (row.kind === "bus" && row.labelled) return buses(i18n, row, true);
 		const count = counted(i18n, row);
 		if (row.condition.operator === "in") return count;
 		const one = singular(i18n, row);
