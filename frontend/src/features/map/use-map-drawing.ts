@@ -31,6 +31,7 @@ export function useMapDrawing({
 						lit: new Set(network.ports[tabType].flatMap(({ buses }) => buses)),
 						fade: DIM.tab,
 						edges: false,
+						tab: tabType,
 					}
 				: null,
 		[network, tabType],
