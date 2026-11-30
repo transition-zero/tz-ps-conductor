@@ -650,7 +650,10 @@ export function isCustomised(settings: ChartSettings): boolean {
 	);
 }
 
-/** Whether Reset to preset changes a default chart: its options, its long x axis, or its filter rows. */
+/**
+ * Whether Reset to preset changes a default chart: its options, its long x axis, or its
+ * filter rows.
+ */
 export function canReset(settings: ChartSettings): boolean {
 	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
 	return (
@@ -665,7 +668,7 @@ export function canReset(settings: ChartSettings): boolean {
  * A card's title: a default chart's own until it is customised, then written from the
  * options; then a clause for each filter row applied.
  *
- * @example titleOf(i18n, dispatchPerBus) // "p over time, coloured by carrier, per bus"
+ * @example titleOf(i18n, dispatchPerBus, words) // "p over time, coloured by carrier, per bus"
  */
 export function titleOf(
 	i18n: I18n,

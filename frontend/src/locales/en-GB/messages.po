@@ -1040,6 +1040,10 @@ msgstr "{empty, plural, one {# timestep has an empty value in the file, so it is
 msgid "{empty, plural, one {# timestep has an empty value in the source network, so it is filled the same way.} other {# timesteps have empty values in the source network, so they are filled the same way.}}"
 msgstr "{empty, plural, one {# timestep has an empty value in the source network, so it is filled the same way.} other {# timesteps have empty values in the source network, so they are filled the same way.}}"
 
+#: src/features/visualisation/filters.ts
+msgid "{end} {text}"
+msgstr "{end} {text}"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{entryName}.{field} names {dangling}, which is not in {on}."
 msgstr "{entryName}.{field} names {dangling}, which is not in {on}."
@@ -1253,29 +1257,37 @@ msgstr "{label} between {from} and {to}"
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
 
+#: src/features/visualisation/filters.ts
+msgid "{label} has a value"
+msgstr "{label} has a value"
+
 #: src/features/expressions/use-local-check.ts
 msgid "{label} has no component type {quoted}."
 msgstr "{label} has no component type {quoted}."
+
+#: src/features/visualisation/filters.ts
+msgid "{label} has no value"
+msgstr "{label} has no value"
 
 #: src/features/visualisation/filters.ts
 msgid "{label} is {compared}"
 msgstr "{label} is {compared}"
 
 #: src/features/visualisation/filters.ts
-msgid "{label} is {named}"
-msgstr "{label} is {named}"
+msgid "{label} is {names}"
+msgstr "{label} is {names}"
 
 #: src/features/visualisation/filters.ts
-msgid "{label} is not {named}"
-msgstr "{label} is not {named}"
+msgid "{label} is not {names}"
+msgstr "{label} is not {names}"
 
 #: src/features/visualisation/filters.ts
-msgid "{label} is not one of {named}"
-msgstr "{label} is not one of {named}"
+msgid "{label} is not one of {names}"
+msgstr "{label} is not one of {names}"
 
 #: src/features/visualisation/filters.ts
-msgid "{label} is one of {named}"
-msgstr "{label} is one of {named}"
+msgid "{label} is one of {names}"
+msgstr "{label} is one of {names}"
 
 #: src/features/components/utils.ts
 msgid "{label} is required."
@@ -5812,10 +5824,6 @@ msgstr "No transformers yet."
 #: src/features/series/copy-series-dialog.tsx
 msgid "No unit into {unit}"
 msgstr "No unit into {unit}"
-
-#: src/features/visualisation/filters.ts
-msgid "no value"
-msgstr "no value"
 
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."

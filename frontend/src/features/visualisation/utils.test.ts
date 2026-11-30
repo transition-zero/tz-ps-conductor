@@ -828,7 +828,7 @@ test.each<[string, Rows, ChartSettings["filter"]["match"], string | undefined]>(
 				["bus.country", "in", "DE"],
 			],
 			"any",
-			"Any of: 2 carriers and 1 country",
+			"Any of: 2 carriers and 1 bus country",
 		],
 		["is left out with no row applied", [["carrier", "in"]], "all", undefined],
 	],
@@ -990,7 +990,7 @@ test("a row can keep the components with no value", () => {
 	expect(query.filter?.conditions).toEqual([
 		{ key: "carrier", operator: "in", values: [null] },
 	]);
-	expect(written).toBe("Installed capacity by carrier for no value");
+	expect(written).toBe("Installed capacity by carrier for no carrier");
 });
 
 test.each([
@@ -1039,6 +1039,7 @@ test("a measure of one type applies the card's rows", () => {
 test.each<[string, string]>([
 	["one named component", 'Generator["g1"].p_nom'],
 	["one component named by its name", 'Generator[name="g1"].p_nom'],
+	["one named component, after a space", 'Generator ["g1"].p_nom'],
 ])("a formula that reads only %s applies no row", (_, expression) => {
 	// Arrange
 	const settings = filtered([["carrier", "in", "solar"]], "all", {
@@ -1133,3 +1134,76 @@ test("the title keeps a tiny number from reading as 0", () => {
 		"Installed capacity by carrier with p nom over 0.000000000000000000001 MW",
 	);
 });
+
+test.each<[string, ChartSettings["filter"]["match"], string, string]>([
+	[
+		"and",
+		"all",
+		"Line capacity from bus in DE, to bus in FR",
+		"Filtered to 1 from bus country and 1 to bus country",
+	],
+	[
+		"or",
+		"any",
+		"Line capacity where from bus country is DE, or to bus country is FR",
+		"Any of: 1 from bus country and 1 to bus country",
+	],
+])(
+	"in %s mode, rows through two ends to one field say which end they are",
+	(_, match, written, caption) => {
+		// Arrange
+		const settings = filtered(
+			[
+				["bus0.country", "in", "DE"],
+				["bus1.country", "in", "FR"],
+			],
+			match,
+			line(),
+		);
+
+		// Act
+		const said = [title(settings), filterCaption(i18n, settings, WORDS)];
+
+		// Assert
+		expect(said).toEqual([written, caption]);
+	},
+);
+
+test("one row in or mode reads as a row in and mode", () => {
+	// Arrange
+	const settings = filtered([["carrier", "in", "solar"]], "any");
+
+	// Act
+	const said = [title(settings), filterCaption(i18n, settings, WORDS)];
+
+	// Assert
+	expect(said).toEqual([
+		"Installed capacity by carrier for solar",
+		"Filtered to 1 carrier",
+	]);
+});
+
+test.each<[string, string, string]>([
+	[
+		"carrier",
+		"Installed capacity by carrier for no carrier",
+		"Filtered to no carrier",
+	],
+	[
+		"control",
+		"Installed capacity by carrier where control has no value",
+		"Filtered to no control",
+	],
+])(
+	"a %s row of no value alone says so in the title and the caption",
+	(key, written, caption) => {
+		// Arrange
+		const settings = filtered([[key, "in", null]]);
+
+		// Act
+		const said = [title(settings), filterCaption(i18n, settings, WORDS)];
+
+		// Assert
+		expect(said).toEqual([written, caption]);
+	},
+);

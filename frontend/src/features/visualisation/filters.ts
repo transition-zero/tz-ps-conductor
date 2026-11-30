@@ -1,9 +1,15 @@
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import {
-	type NamedReference,
-	namedReferences,
-} from "@tz-ps-conductor/sdk/expressions/names";
+	buildSelection,
+	isOneName,
+} from "@tz-ps-conductor/sdk/expressions/check";
+import {
+	type ConstraintContext,
+	ExpressionParser,
+	FactorContext,
+} from "@tz-ps-conductor/sdk/expressions/generated/ExpressionParser";
+import { tokenStream } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type {
 	ComponentTypeDescription,
 	FilterConditionOperator,
@@ -65,12 +71,24 @@ export const isApplied = ({ operator, values }: ChartFilterCondition) =>
 		? typedNumber(values[0]) !== undefined
 		: values.length > 0;
 
-// `Type["g1"]` or `Type[name="g1"]`, which the server leaves unfiltered.
-const ONE_NAME =
-	/^\[\s*(?:("|')(?:\\.|(?!\1).)*\1|name\s*=\s*(?:("|')(?:\\.|(?!\2).)*\2|[\w.-]+))\s*\]/;
+type Tree = ConstraintContext["children"][number];
 
-const namesOne = (expression: string, { type }: NamedReference) =>
-	ONE_NAME.test([...expression].slice(type.end).join(""));
+// A reference that names one component, as `Type["g1"]`, the server leaves unfiltered.
+function narrows(expression: string, type: string) {
+	const parser = new ExpressionParser(tokenStream(expression));
+	parser.removeErrorListeners();
+	const visit = (node: Tree): boolean => {
+		if (node instanceof FactorContext && node.arguments() === null) {
+			const reference = node.reference();
+			if (reference !== null && node.head()?.getText() === type) {
+				const selection = reference.selection();
+				return selection === null || !isOneName(buildSelection(selection));
+			}
+		}
+		return ((node as { children?: Tree[] }).children ?? []).some(visit);
+	};
+	return visit(parser.constraint());
+}
 
 /**
  * Whether the card's value reads its one component type, through at least one reference
@@ -82,11 +100,7 @@ export function isFilterable({ value, componentType }: ChartSettings) {
 	return (
 		read.length === 1 &&
 		read[0] === componentType &&
-		namedReferences(value.expression).some(
-			(reference) =>
-				reference.type.name === componentType &&
-				!namesOne(value.expression, reference),
-		)
+		narrows(value.expression, componentType)
 	);
 }
 
@@ -130,7 +144,9 @@ interface Row {
 	noun: string;
 	unit: string | null;
 	country: boolean;
-	// A bus row that says which bus field it is, as one of several.
+	// The field a row reads through, as "from bus", or "".
+	reference: string;
+	// A row that says which bus field, or which end, it is.
 	labelled: boolean;
 }
 
@@ -138,6 +154,7 @@ const PLURALS: Readonly<Record<string, MessageDescriptor>> = {
 	country: msg`countries`,
 };
 
+// `or` only with two rows or more: one row in "or" mode reads as in "and" mode.
 function rowsOf(settings: ChartSettings, { descriptions }: FilterWords) {
 	const fieldsOf = (type: string | undefined) =>
 		descriptions.find(({ component_type }) => component_type === type)
@@ -176,15 +193,35 @@ function rowsOf(settings: ChartSettings, { descriptions }: FilterWords) {
 			noun: name,
 			unit: leaf?.unit ?? null,
 			country: (step ?? first) === "country",
+			reference:
+				step === undefined
+					? ""
+					: (own?.display_name ?? first).toLocaleLowerCase(),
 			labelled: false,
 		};
 	});
-	const several = rows.filter(({ kind }) => kind === "bus").length > 1;
-	return ORDER.flatMap((kind) =>
-		rows
-			.filter((row) => row.kind === kind)
-			.map((row) => ({ ...row, labelled: several && kind === "bus" })),
-	);
+	const or = settings.filter.match === "any" && rows.length > 1;
+	const buses = rows.filter(({ kind }) => kind === "bus").length;
+	const leaf = (row: Row) => row.condition.key.split(".")[1];
+	const labelled = (row: Row) =>
+		row.kind === "bus"
+			? or || buses > 1
+			: row.reference !== "" &&
+				(or ||
+					rows.some(
+						(other) =>
+							other !== row &&
+							other.reference !== "" &&
+							leaf(other) === leaf(row),
+					));
+	return {
+		or,
+		rows: ORDER.flatMap((kind) =>
+			rows
+				.filter((row) => row.kind === kind)
+				.map((row) => ({ ...row, labelled: labelled(row) })),
+		),
+	};
 }
 
 function joined(i18n: I18n, items: readonly string[], or = false) {
@@ -202,13 +239,16 @@ const singular = (i18n: I18n, row: Row) =>
 const named = (row: Row) =>
 	row.condition.values.filter((value) => value !== null).length;
 
-// "2 buses", then "or no bus" (or "and no bus" for "is none of") for a null value.
+// "2 buses", then "or no bus" (or "and no bus" for "is none of") for a null value. A
+// labelled row through a reference says its end: "1 from bus country".
 function counted(i18n: I18n, row: Row) {
 	const count = named(row);
 	const own = PLURALS[row.noun];
 	// shortcut: a field's own plural is its name plus "s" in any language, as the
 	// registry gives no plural; ask the registry for one when the app is translated.
-	const noun = count === 1 ? row.noun : own ? i18n._(own) : `${row.noun}s`;
+	const plain = count === 1 ? row.noun : own ? i18n._(own) : `${row.noun}s`;
+	const end = row.labelled ? row.reference : "";
+	const noun = end === "" ? plain : `${end} ${plain}`;
 	const number = i18n.number(count);
 	const some =
 		row.kind === "bus"
@@ -217,7 +257,7 @@ function counted(i18n: I18n, row: Row) {
 				)
 			: i18n._(msg`${number} ${noun}`);
 	if (!row.condition.values.includes(null)) return some;
-	const one = singular(i18n, row);
+	const one = end === "" ? singular(i18n, row) : `${end} ${row.noun}`;
 	const none = i18n._(msg`no ${one}`);
 	if (count === 0) return none;
 	return row.condition.operator === "not in"
@@ -247,7 +287,10 @@ function valueName(
 	words: FilterWords,
 	value: string | null,
 ) {
-	if (value === null) return i18n._(msg`no value`);
+	if (value === null) {
+		const one = singular(i18n, row);
+		return i18n._(msg`no ${one}`);
+	}
 	if (row.kind === "carrier")
 		return (words.carriers.get(value)?.label ?? value).toLocaleLowerCase();
 	if (row.kind === "bool")
@@ -327,16 +370,20 @@ function either(i18n: I18n, row: Row, words: FilterWords) {
 	}
 	if (row.kind === "bus") return buses(i18n, row, true);
 	const out = row.condition.operator === "not in";
+	if (named(row) === 0)
+		return out
+			? i18n._(msg`${label} has a value`)
+			: i18n._(msg`${label} has no value`);
 	const most = out ? 2 : 3;
-	const named = values(i18n, row, words, most, true);
+	const names = values(i18n, row, words, most, true);
 	const many = row.condition.values.length > most;
 	if (out)
 		return many
-			? i18n._(msg`${label} is not one of ${named}`)
-			: i18n._(msg`${label} is not ${named}`);
+			? i18n._(msg`${label} is not one of ${names}`)
+			: i18n._(msg`${label} is not ${names}`);
 	return many
-		? i18n._(msg`${label} is one of ${named}`)
-		: i18n._(msg`${label} is ${named}`);
+		? i18n._(msg`${label} is one of ${names}`)
+		: i18n._(msg`${label} is ${names}`);
 }
 
 // `comma`: "after" joins with ", " unless it is the first clause; `where` makes the
@@ -367,10 +414,13 @@ function clause(
 		};
 	if (row.country) {
 		const places = values(i18n, row, words, out ? 2 : 3);
-		return {
-			text: out ? i18n._(msg`outside ${places}`) : i18n._(msg`in ${places}`),
-			comma: "never",
-		};
+		const text = out
+			? i18n._(msg`outside ${places}`)
+			: i18n._(msg`in ${places}`);
+		const end = row.reference;
+		return row.labelled
+			? { text: i18n._(msg`${end} ${text}`), comma: "after" }
+			: { text, comma: "never" };
 	}
 	if (row.kind === "carrier" || out) {
 		const named = values(i18n, row, words, out ? 2 : 3);
@@ -393,9 +443,9 @@ export function filterTitle(
 	settings: ChartSettings,
 	words: FilterWords,
 ): string {
-	const rows = rowsOf(settings, words);
+	const { rows, or } = rowsOf(settings, words);
 	if (rows.length === 0) return base;
-	if (settings.filter.match === "any") {
+	if (or) {
 		const clauses = rows.map((row) => either(i18n, row, words));
 		const all = clauses.reduce((held, each) =>
 			i18n._(msg`${held}, or ${each}`),
@@ -431,7 +481,7 @@ export function filterCaption(
 	settings: ChartSettings,
 	words: FilterWords,
 ): string | undefined {
-	const rows = rowsOf(settings, words);
+	const { rows, or } = rowsOf(settings, words);
 	if (rows.length === 0) return undefined;
 	const parts = rows.map((row) => {
 		if (row.kind === "number") {
@@ -452,7 +502,5 @@ export function filterCaption(
 			: i18n._(msg`all but ${count}`);
 	});
 	const list = joined(i18n, parts);
-	return settings.filter.match === "any"
-		? i18n._(msg`Any of: ${list}`)
-		: i18n._(msg`Filtered to ${list}`);
+	return or ? i18n._(msg`Any of: ${list}`) : i18n._(msg`Filtered to ${list}`);
 }
