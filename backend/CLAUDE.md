@@ -1076,6 +1076,7 @@ test skips it (owner, 2026-10-23).
 | `cancel_` | Ask running work to stop | raises when absent | ending a process-wide resource, which is `stop_` |
 | `run_` | Carry out work in this process to its end, and answer its result | raises when the work it names is absent | scheduling work off the caller's thread, which is `submit_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
+| `locate_` | Wrap a block, and re-raise a refusal it raises against the place that refusal belongs to | a block that raises nothing passes through | a check that decides whether to raise, which is `validate_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 

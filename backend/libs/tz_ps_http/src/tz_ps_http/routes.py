@@ -1060,7 +1060,7 @@ def _build_draft_network(
     spellings = ComponentTypeSpellings.build_for_framework(
         holder.get_network_record(name, version_id=version_id).framework_name
     )
-    with _refuse_the_batch(None, version_id):
+    with _locate_the_batch_refusal(None, version_id):
         return holder.build_draft_network(
             name,
             _build_component_edits(draft.operations, spellings),
@@ -2054,7 +2054,7 @@ def create_component(
     read = _get_batch_read(holder, name)
     declared = _get_path_component_type(read.spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
-    with _validate_if_match(if_match), _refuse_the_edit_itself():
+    with _validate_if_match(if_match), _locate_the_item_refusal():
         outcome = holder.update_components_from_edits(
             name,
             [
@@ -2125,8 +2125,8 @@ def delete_component(
     _get_path_component_type(read.spellings, component_type)
     # Before any refusal that depends on the network's content: a client that read an older
     # version may no longer see that refusal after re-reading.
-    _refuse_a_stale_version(read.version_id, if_match)
-    with _validate_if_match(if_match), _refuse_the_edit_itself():
+    _validate_the_if_match_is_current(read.version_id, if_match)
+    with _validate_if_match(if_match), _locate_the_item_refusal():
         applied = holder.build_components_change_from_edits(
             name,
             [
@@ -2174,7 +2174,7 @@ def _build_write_of_the_removed(
 
 
 @contextmanager
-def _refuse_the_edit_itself() -> Iterator[None]:
+def _locate_the_item_refusal() -> Iterator[None]:
     """An item route answers the refusal of its one edit as it answers any other error."""
     try:
         yield
@@ -2352,7 +2352,7 @@ def edit_components(
     read = _get_batch_read(holder, name)
     with (
         _validate_if_match(if_match),
-        _refuse_the_batch(
+        _locate_the_batch_refusal(
             if_match, read.version_id, replaces_constraints=batch.constraints is not None
         ),
     ):
@@ -2384,7 +2384,7 @@ def _write_batch_form(
         # A form with no series is the batch route's write, so it writes as that route does.
         with (
             _validate_if_match(if_match),
-            _refuse_the_batch(
+            _locate_the_batch_refusal(
                 if_match, read.version_id, replaces_constraints=batch.constraints is not None
             ),
         ):
@@ -2399,7 +2399,7 @@ def _write_batch_form(
         return outcome.version_id, _build_batch_write(outcome, read.spellings, outcome.version_id)
     with (
         _validate_if_match(if_match),
-        _refuse_the_batch(
+        _locate_the_batch_refusal(
             if_match,
             read.version_id,
             replaces_constraints=batch.constraints is not None,
@@ -2572,7 +2572,7 @@ before it could send constraints."""
 
 
 @contextmanager
-def _refuse_the_batch(
+def _locate_the_batch_refusal(
     if_match: VersionId | None,
     read_version_id: VersionId,
     *,
@@ -2616,7 +2616,9 @@ def _build_batch_refusal(
     if isinstance(cause, InvalidNetworkValuesError):
         if stale is not None and isinstance(cause, stale_wins_over):
             return PreconditionFailedError(stale, str(read))
-        return BatchRefusedError(cause, relocated=_relocate_problems(cause, refused.written_by))
+        return BatchRefusedError(
+            cause, relocated=_build_relocated_problems(cause, refused.written_by)
+        )
     if isinstance(cause, (InvalidConstraintsError, ConstraintsNotSupportedError)):
         # A batch that does not send constraints reads the version's own and refuses them as
         # it always has, whatever If-Match says.
@@ -2633,7 +2635,7 @@ def _build_batch_refusal(
     return BatchRefusedError(cause, operation=f"operations[{refused.edit_index}]", field=field)
 
 
-def _relocate_problems(
+def _build_relocated_problems(
     refused: InvalidNetworkValuesError, written_by: Mapping[tuple[str, str], int]
 ) -> dict[str, str]:
     """A problem held by a component no operation wrote keeps its own location.
@@ -3681,16 +3683,10 @@ def _get_component(
     )
 
 
-def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> None:
-    """Raise 412 when `If-Match` names another version. Call this before any refusal that
-    depends on the network's content: a client that read an older version may no longer
-    see that refusal after re-reading."""
-    _refuse_a_stale_version(VersionId(_get_version_id(network)), if_match)
-
-
-def _refuse_a_stale_version(read: VersionId, if_match: VersionId | None) -> None:
-    """As ``_refuse_a_stale_if_match``, for a route that holds the version it read rather
-    than the network."""
+def _validate_the_if_match_is_current(read: VersionId, if_match: VersionId | None) -> None:
+    """Raise 412 when `If-Match` names another version than ``read``. Call this before any
+    refusal that depends on the network's content: a client that read an older version may
+    no longer see that refusal after re-reading."""
     if if_match is not None and if_match != read:
         raise PreconditionFailedError(if_match, read)
 
@@ -4098,7 +4094,7 @@ def create_run(
     if_match: IfMatch = None,
 ) -> schemas.Run:
     network = _get_network_without_series_values(project, name, projects)
-    _refuse_a_stale_if_match(network, if_match)
+    _validate_the_if_match_is_current(VersionId(_get_version_id(network)), if_match)
     asked = body or schemas.RunCreate()
     submitted = network.solve(
         method=asked.method,

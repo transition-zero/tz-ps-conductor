@@ -99,7 +99,7 @@ class ComponentEditOutcome:
 
 
 @dataclass(frozen=True)
-class AppliedComponentEdits:
+class EditedNetwork:
     """Edits applied to a network held in memory, which nothing has written."""
 
     network: NetworkWithoutSeriesValues
@@ -112,24 +112,24 @@ class AppliedComponentEdits:
     warnings: tuple[ComponentEditWarning, ...]
 
 
-def apply_component_edits(
+def run_component_edits(
     network: NetworkWithoutSeriesValues,
     edits: Sequence[ComponentEdit],
     constraints: Sequence[CustomConstraint] | None = None,
-) -> AppliedComponentEdits:
+) -> EditedNetwork:
     """Apply every edit, then replace the constraints, changing nothing in storage.
 
     Nothing is applied unless every edit applies: an edit that is refused raises before the
     next one is read.
     """
     read_version_id = get_read_version_id(network)
-    run = ComponentEditRun(network)
+    run = _ComponentEditRun(network)
     for index, edit in enumerate(edits):
-        with refuse_the_edit(index, read_version_id):
-            run.apply(index, edit)
+        with locate_the_edit(index, read_version_id):
+            run.run_edit(index, edit)
     run.validate_no_required_referrers()
     is_constraints_changed = _set_constraints(network, constraints)
-    return AppliedComponentEdits(
+    return EditedNetwork(
         network,
         read_version_id=read_version_id,
         is_changed=is_constraints_changed or run.has_changed,
@@ -210,7 +210,7 @@ class ComponentEditsToWrite:
     warnings: tuple[ComponentEditWarning, ...]
 
 
-class ComponentEditRun:
+class _ComponentEditRun:
     """Applies edits to a network held in memory, which nothing saves until every edit has
     applied."""
 
@@ -223,15 +223,15 @@ class ComponentEditRun:
         self.components: list[Mapping[str, Any] | None] = []
         self.removed: list[ComponentKey] = []
         self.written_by: dict[tuple[str, str], int] = {}
-        self._loaded = _index_components(network)
+        self._loaded = _build_components_by_key(network)
 
     @property
     def has_changed(self) -> bool:
         """Against the end state, so edits that undo each other change nothing."""
-        return _index_components(self._network) != self._loaded
+        return _build_components_by_key(self._network) != self._loaded
 
-    def apply(self, index: int, edit: ComponentEdit) -> None:
-        declared = self._declare(edit)
+    def run_edit(self, index: int, edit: ComponentEdit) -> None:
+        declared = self._build_declared_edit(edit)
         if declared.kind is ComponentEditKind.DELETE:
             self._delete(index, declared)
             self.components.append(None)
@@ -243,7 +243,7 @@ class ComponentEditRun:
         self.written_by[(component.component_type, component.name)] = index
         self.components.append(component.serialize_write_body())
 
-    def _declare(self, edit: ComponentEdit) -> ComponentEdit:
+    def _build_declared_edit(self, edit: ComponentEdit) -> ComponentEdit:
         """The same edit, naming the type as its framework declares it."""
         found = self._spellings.get_component_type_by_any_spelling(edit.component_type)
         return replace(edit, component_type=found.name)
@@ -252,7 +252,7 @@ class ComponentEditRun:
         """Against the end state, so a bus deleted with what requires it passes."""
         for index, component_type, component_name in self._deleted:
             if self._network.find_component(component_type, component_name) is None:
-                with refuse_the_edit(index, self._read_version_id):
+                with locate_the_edit(index, self._read_version_id):
                     self._network.validate_no_required_referrers(component_type, component_name)
 
     def list_written_components(self) -> list[ComponentModel]:
@@ -288,7 +288,7 @@ class ComponentEditRun:
     def _update(self, edit: ComponentEdit) -> ComponentModel:
         held = get_component(self._network, edit.component_type, edit.name)
         _validate_no_held_series_named(held, edit.attributes)
-        changed, cleared = _split_the_patch(edit, held)
+        changed, cleared = _build_patch(edit, held)
         with _validate_numeric_attributes(self._network, edit, held.name):
             return self._network.update_component(
                 held.component_type, held.name, set=changed, clear=cleared
@@ -310,7 +310,7 @@ class ComponentEditRun:
 
 
 @contextmanager
-def refuse_the_edit(index: int, read_version_id: VersionId) -> Iterator[None]:
+def locate_the_edit(index: int, read_version_id: VersionId) -> Iterator[None]:
     """Names the edit that a refusal belongs to, so a caller can report it against the edit
     it sent."""
     try:
@@ -322,7 +322,7 @@ def refuse_the_edit(index: int, read_version_id: VersionId) -> Iterator[None]:
 
 
 @contextmanager
-def refuse_the_edits(
+def locate_the_edits(
     read_version_id: VersionId, written_by: Mapping[tuple[str, str], int]
 ) -> Iterator[None]:
     """For a refusal that belongs to the network rather than to one edit: ``written_by``
@@ -362,12 +362,12 @@ def _list_reference_warnings(
         if unresolved.strength is ReferenceStrength.ADVISORY
         and (
             (unresolved.component_type, unresolved.name) in held
-            or _names_a_removed_component(unresolved, gone)
+            or _has_a_removed_target(unresolved, gone)
         )
     )
 
 
-def _names_a_removed_component(
+def _has_a_removed_target(
     unresolved: UnresolvedReference, gone: Collection[tuple[str, str]]
 ) -> bool:
     return any(
@@ -398,13 +398,13 @@ def get_component(network: Network, component_type: str, component_name: str) ->
     )
 
 
-def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
+def _build_components_by_key(network: Network) -> dict[tuple[str, str], ComponentModel]:
     return {
         (component.component_type, component.name): component for component in network.components
     }
 
 
-def _split_the_patch(edit: ComponentEdit, held: ComponentModel) -> tuple[dict[str, Any], list[str]]:
+def _build_patch(edit: ComponentEdit, held: ComponentModel) -> tuple[dict[str, Any], list[str]]:
     """A ``new_name`` other than the held one is passed on as a change, which renames."""
     named = dict(edit.attributes)
     if edit.new_name is not None and edit.new_name != held.name:

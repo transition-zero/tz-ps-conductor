@@ -78,14 +78,14 @@ from tz_ps_models.snapshot_weightings import (
 from tz_ps_models.values import find_unmatched_timestep
 
 from tz_ps_conductor.component_edits import (
-    AppliedComponentEdits,
     ComponentEdit,
     ComponentEditOutcome,
     ComponentEditsToWrite,
-    apply_component_edits,
+    EditedNetwork,
     build_default_title,
     find_components_to_edit,
-    refuse_the_edits,
+    locate_the_edits,
+    run_component_edits,
 )
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
@@ -431,10 +431,10 @@ class Project:
         Raises ComponentEditRefusedError for a refusal, which carries the refusal itself and
         the edit it belongs to, and what ``get_network`` raises for the read.
         """
-        applied = self._apply_component_edits(name, edits, constraints)
+        applied = self._run_component_edits(name, edits, constraints)
         if not applied.is_changed:
             return self._build_edit_outcome(applied, applied.read_version_id)
-        with refuse_the_edits(applied.read_version_id, applied.written_by):
+        with locate_the_edits(applied.read_version_id, applied.written_by):
             self._validate_the_read_version_is_current(
                 name, applied, constraints, expected_version_id
             )
@@ -450,7 +450,7 @@ class Project:
 
     def _build_edits_guard(
         self,
-        applied: AppliedComponentEdits,
+        applied: EditedNetwork,
         constraints: Sequence[CustomConstraint] | None,
         expected_version_id: VersionId | None,
     ) -> VersionId | None:
@@ -464,7 +464,7 @@ class Project:
     def _validate_the_read_version_is_current(
         self,
         name: str,
-        applied: AppliedComponentEdits,
+        applied: EditedNetwork,
         constraints: Sequence[CustomConstraint] | None,
         expected_version_id: VersionId | None,
     ) -> None:
@@ -495,9 +495,9 @@ class Project:
         and the batch that saves it sends the ones the editor holds.
         """
         network = self.get_network_without_series_values(name, version_id=version_id)
-        applied = apply_component_edits(network, edits)
+        applied = run_component_edits(network, edits)
         if applied.is_changed:
-            with refuse_the_edits(applied.read_version_id, applied.written_by):
+            with locate_the_edits(applied.read_version_id, applied.written_by):
                 network.validate(constraints=False)
         return network
 
@@ -510,8 +510,8 @@ class Project:
     ) -> ComponentEditsToWrite:
         """Apply every edit and check them as a save does, for a caller that writes them with
         a series change through ``write_series``. Writes nothing itself."""
-        applied = self._apply_component_edits(name, edits, constraints)
-        with refuse_the_edits(applied.read_version_id, applied.written_by):
+        applied = self._run_component_edits(name, edits, constraints)
+        with locate_the_edits(applied.read_version_id, applied.written_by):
             change = applied.network.build_components_change()
         return ComponentEditsToWrite(
             change=change,
@@ -522,14 +522,14 @@ class Project:
             warnings=applied.warnings,
         )
 
-    def _apply_component_edits(
+    def _run_component_edits(
         self,
         name: str,
         edits: Sequence[ComponentEdit],
         constraints: Sequence[CustomConstraint] | None,
-    ) -> AppliedComponentEdits:
+    ) -> EditedNetwork:
         network = self._get_network_to_edit(name, edits, constraints)
-        return apply_component_edits(network, edits, constraints)
+        return run_component_edits(network, edits, constraints)
 
     def _get_network_to_edit(
         self,
@@ -595,7 +595,7 @@ class Project:
         return network
 
     def _build_edit_outcome(
-        self, applied: AppliedComponentEdits, version_id: VersionId
+        self, applied: EditedNetwork, version_id: VersionId
     ) -> ComponentEditOutcome:
         return ComponentEditOutcome(
             version_id=version_id,

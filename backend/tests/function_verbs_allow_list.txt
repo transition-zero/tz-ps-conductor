@@ -168,17 +168,11 @@ tz_ps_http.multipart:_FilePartReader.on_headers_finished
 tz_ps_http.multipart:_FilePartReader.on_part_begin
 tz_ps_http.multipart:_FilePartReader.on_part_data
 tz_ps_http.multipart:_FilePartReader.on_part_end
-tz_ps_http.routes:_ComponentEdits.apply
 tz_ps_http.routes:_count_components_by_url_token
 tz_ps_http.routes:_describe_series_item
-tz_ps_http.routes:_index_components
-tz_ps_http.routes:_locate_network_values_problems
-tz_ps_http.routes:_locate_operation
 tz_ps_http.routes:_name_a_missing_path_type
-tz_ps_http.routes:_refuse_a_stale_if_match
 tz_ps_http.routes:_refuse_a_stale_read_before_a_refusal
 tz_ps_http.routes:_respond_unless_unchanged
-tz_ps_http.routes:_split_merge_patch
 tz_ps_local_objectstore.local_object_store:LocalObjectStore.exists
 tz_ps_models.component:ComponentModel._drop_output_extras
 tz_ps_models.component:ComponentModel._drop_output_parameters
