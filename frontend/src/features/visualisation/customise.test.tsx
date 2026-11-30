@@ -1060,6 +1060,34 @@ test("a custom statistic that sums over components is sent ungrouped", async () 
 	expect(await selectOptions(popover, "Colour by")).toEqual(["None"]);
 });
 
+test("leaving a summed value for one with groupings puts Each component back on the X axis", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Total capacity",
+				expression: "sum(Generator.p_nom, over=components)",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Total capacity/);
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/p_nom\)/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({ group_by: ["component"] }),
+		),
+	);
+});
+
 test("a failed Show all keeps the way back to the largest 20", async () => {
 	// Arrange
 	respond = (body) => {
@@ -1580,9 +1608,9 @@ test("the header names a statistic's own type before its answer arrives", async 
 
 test("a chart with no x axis colours by its first key rather than laying it along the axis", async () => {
 	// Arrange
-	const expression = "sum(Generator.p_nom, over=components)";
+	const expression = "Generator.p_nom";
 	respond = (body) =>
-		body.expression === expression
+		body.expression === expression && body.group_by?.join() === "carrier"
 			? {
 					...answer(body),
 					keys: [

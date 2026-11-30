@@ -110,7 +110,7 @@ A drawer on the right, 426px wide and not modal, so the chart stays in view and 
 | --- | --- |
 | Component | The component types this network has components of |
 | Value | Every numeric attribute of the type, as "Label (key) · unit", under its group, searchable; with results, output attributes and the framework's measures too; then a **Calculated** group of preset formulas, the network's **custom statistics**, and **Write a formula…** |
-| X axis | Time (when the value varies over time), a grouping such as Carrier or Bus, or Each component |
+| X axis | Time (when the value varies over time), a grouping such as Carrier or Bus, Each component, or None for one position (not on a Pie, whose slices are its X axis) |
 | Colour by | None, or a grouping not on the X axis |
 | Facet by | None, or a grouping not used by X or Colour |
 | Aggregation | Sum, Average, Maximum, Minimum |

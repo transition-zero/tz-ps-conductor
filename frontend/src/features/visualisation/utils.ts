@@ -222,11 +222,18 @@ function laidOut(
 	return {
 		...answer,
 		series: answer.series.flatMap((series) =>
-			series.values.map((value, at) => ({
-				groups: [at, ...series.groups],
-				values: [value],
-				negative: series.negative ? [series.negative[at] ?? null] : null,
-			})),
+			series.values.flatMap((value, at) => {
+				const negative = series.negative?.[at] ?? null;
+				return value === null && negative === null
+					? []
+					: [
+							{
+								groups: [at, ...series.groups],
+								values: [value],
+								negative: series.negative ? [negative] : null,
+							},
+						];
+			}),
 		),
 	};
 }

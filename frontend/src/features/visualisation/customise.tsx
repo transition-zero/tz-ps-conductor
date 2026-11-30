@@ -160,7 +160,9 @@ function valueChange(
 	const offered = asPie
 		? groupings
 		: [...(choice.shape.time ? ["time"] : []), ...groupings, NONE];
-	const nextX = offered.includes(x)
+	// None was forced on a summed value, so a value with groupings goes back to one.
+	const keeps = offered.includes(x) && (x !== NONE || groups.size === 0);
+	const nextX = keeps
 		? x
 		: groups.has("component")
 			? "component"
