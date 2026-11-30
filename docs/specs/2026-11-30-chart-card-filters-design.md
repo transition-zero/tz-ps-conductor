@@ -254,6 +254,8 @@ filter: {
     whole card.
   - "Add filter".
   - "Clear all".
+- **Every menu and the value picker opens over the rows,** anchored to its control
+  (`ui/dropdown-menu`, `ui/popover`). None pushes the rows below it down.
 - **A row has four controls:**
   - An attribute menu, grouped by the type's own fields and then "Through its <field>".
     A text or yes/no attribute another row uses is disabled and marked "In use"; a
@@ -265,9 +267,9 @@ filter: {
     the warning tone while the row is empty, along with a note that the row is not
     applied.
   - Remove.
-- **A number row** is the attribute, an operator menu (is greater than >, is at least
-  ≥, is less than <, is at most ≤, is equal to =, is not equal to ≠; "is greater than"
-  first), and a number box with the field's unit after it. The box takes digits, one
+- **A number row** is the attribute, an operator menu with one line per operator and
+  its symbol on the right (is greater than >, is at least ≥, is less than <, is at most
+  ≤, is equal to =, is not equal to ≠; "is greater than" first), and a number box with the field's unit after it. The box takes digits, one
   decimal point and a leading minus; the value is sent as typed, less any commas. An
   empty box shows "Not applied until you enter a number" in the warning tone.
 - **A yes/no row** is the attribute and a Yes | No toggle (`ui/toggle-group`), stored
