@@ -97,6 +97,17 @@ _NUMBERS = frozenset({ValueType.FLOAT, ValueType.INT})
 
 _MEMBERSHIPS = frozenset({FilterOperator.IN, FilterOperator.NOT_IN})
 
+_COMPARISONS = frozenset(
+    {
+        FilterOperator.EQUAL,
+        FilterOperator.NOT_EQUAL,
+        FilterOperator.LESS,
+        FilterOperator.LESS_EQUAL,
+        FilterOperator.GREATER,
+        FilterOperator.GREATER_EQUAL,
+    }
+)
+
 _IDENTITY_KEYS = (COMPONENT_KEY, COMPONENT_TYPE_KEY)
 
 _INHERITING_FRAMEWORKS = frozenset({CALLIOPE})
@@ -176,7 +187,7 @@ def _calculate_groups(
 ) -> tuple[Groups, tuple[str, ...], bool]:
     """The groups, the types and whether the formula varies over time. The grid goes when
     this returns, so a caller holding the evaluation lock holds one grid at most."""
-    cells = _calculate_cells(expression, values, framework)
+    cells = _calculate_cells(expression, values, framework, query.filter is not None)
     types = tuple(sorted(set(cells.component_types)))
     if query.aggregate is Aggregate.COUNT:
         if cells.components is None:
@@ -198,6 +209,8 @@ def _build_filter_count(
     record: NetworkRecord,
 ) -> GroupedValues:
     """Reads only the keys and builds no grid, so it takes no evaluation lock."""
+    for key in _list_keys(query):
+        _validate_key(key, (component_type,), values, record.framework_name)
     matched = tuple(sorted(names))
     groups = _build_count_groups(
         matched, (component_type,) * len(matched), values, query, record.framework_name
@@ -240,7 +253,6 @@ def _read_kept_names(
         raise InvalidValueQueryError(
             "filter.component_type", f"the network has no component type {component_type!r}"
         )
-    every = frozenset(values.list_matches(Selection(component_type, (), 0, end=0)))
     matched = [
         _read_condition_matches(
             component_type, condition, f"filter.conditions.{index}", values, framework
@@ -248,9 +260,9 @@ def _read_kept_names(
         for index, condition in enumerate(value_filter.conditions)
     ]
     if not matched:
-        return every
+        return frozenset(values.list_matches(Selection(component_type, (), 0, end=0)))
     if value_filter.match is FilterMatch.ALL:
-        return every.intersection(*matched)
+        return frozenset[str].intersection(*matched)
     return frozenset[str]().union(*matched)
 
 
@@ -274,7 +286,7 @@ def _read_condition_matches(
             "is an attribute or one step through a reference",
         )
     is_number = parameter is not None and parameter.value_type in _NUMBERS
-    if (condition.operator in _MEMBERSHIPS) is is_number:
+    if condition.operator not in (_COMPARISONS if is_number else _MEMBERSHIPS):
         raise InvalidValueQueryError(
             f"{field}.operator",
             "a number key takes a comparison, and a text or yes/no key 'in' or 'not in'",
@@ -311,7 +323,6 @@ class _Key(NamedTuple):
 
 
 def _find_key(component_type: str, key: str, values: VersionValues, framework: str) -> _Key | None:
-    """A key is an attribute, or one step through a reference, as ``bus.country``."""
     attribute, dot, step = key.partition(".")
     facts = values.find_attribute(component_type, attribute)
     if not dot:
@@ -408,9 +419,15 @@ def _find_parameter(component_type: str, attribute: str, framework: str) -> Para
     return None if declared is None else declared.find_parameter_type(attribute)
 
 
-def _calculate_cells(expression: Expression, values: VersionValues, framework: str) -> Cells:
+def _calculate_cells(
+    expression: Expression, values: VersionValues, framework: str, is_filtered: bool
+) -> Cells:
+    """A filter can leave two sides of the formula no component in common, which answers
+    no row rather than refusing the formula the check already passed."""
     try:
-        return calculate_derived_value(expression, values, framework)
+        return calculate_derived_value(
+            expression, values, framework, allows_empty_alignment=is_filtered
+        )
     except DivisionByZeroError as refusal:
         raise _build_refusal(refusal) from refusal
 

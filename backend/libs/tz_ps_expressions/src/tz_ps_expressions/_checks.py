@@ -66,6 +66,7 @@ class _Rules:
     lookup: ExpressionLookup
     derived_on: str | None = None
     """The framework a derived value is read on, or None for a constraint."""
+    allows_empty_alignment: bool = False
 
 
 def build_constraint_shape(parsed: ParsedConstraint, lookup: ExpressionLookup) -> Shape:
@@ -79,12 +80,21 @@ def build_constraint_shape(parsed: ParsedConstraint, lookup: ExpressionLookup) -
     return _build_combined(left, right, parsed.sense_position, parsed.sense_end).shape
 
 
-def build_derived_shape(expression: Expression, lookup: ExpressionLookup, framework: str) -> Shape:
+def build_derived_shape(
+    expression: Expression,
+    lookup: ExpressionLookup,
+    framework: str,
+    *,
+    allows_empty_alignment: bool = False,
+) -> Shape:
     """The shape of a derived value on ``framework``, by the rules of a constraint's shape.
     It reads results and the measures ``framework`` provides, and multiplies or divides
     anything, since it is evaluated after the solve. Raises ``ConstraintCheckError`` at the
-    first construct it refuses."""
-    checked = _build_checked_value(expression, _Rules(lookup, framework))
+    first construct it refuses. ``allows_empty_alignment`` answers no row, rather than
+    refusing, where two sides share no component."""
+    checked = _build_checked_value(
+        expression, _Rules(lookup, framework, allows_empty_alignment=allows_empty_alignment)
+    )
     if checked.hours not in (None, 0, 1):
         raise _build_error("hours_result", find_start(expression), expression.end)
     return checked.shape
@@ -131,13 +141,20 @@ def _build_checked_condition(node: Condition, rules: _Rules) -> _Checked:
                 position,
                 node.operator_end,
             )
-            checked = _build_combined(left_checked, right_checked, position, node.operator_end)
+            checked = _build_combined(
+                left_checked,
+                right_checked,
+                position,
+                node.operator_end,
+                rules.allows_empty_alignment,
+            )
         case LogicalOperation(operator=operator, left=left, right=right, position=position):
             checked = _build_combined(
                 _build_checked_test(left, rules, operator),
                 _build_checked_test(right, rules, operator),
                 position,
                 node.operator_end,
+                rules.allows_empty_alignment,
             )
         case LogicalNot(operand=operand):
             checked = _build_checked_test(operand, rules, "not")
@@ -161,7 +178,9 @@ def _build_checked_operation(node: Operation, rules: _Rules) -> _Checked:
             raise _build_error("divisor", node.position, node.operator_end, name=right.variable)
     if node.operator in (Operator.ADD, Operator.SUBTRACT):
         _validate_same_hours(left, right, "energy_and_power", node.position, node.operator_end)
-    combined = _build_combined(left, right, node.position, node.operator_end)
+    combined = _build_combined(
+        left, right, node.position, node.operator_end, rules.allows_empty_alignment
+    )
     return replace(combined, hours=calculate_hours(node.operator, left.hours, right.hours))
 
 
@@ -186,12 +205,14 @@ def calculate_hours(operator: Operator, left: int | None, right: int | None) -> 
     return right if left is None else left
 
 
-def _build_combined(left: _Checked, right: _Checked, position: int, end: int) -> _Checked:
+def _build_combined(
+    left: _Checked, right: _Checked, position: int, end: int, allows_empty: bool = False
+) -> _Checked:
     """``position`` and ``end`` mark what joins the two: an operator, a sense, or a call."""
     names = left.names if right.names is None else right.names
     if left.names is not None and right.names is not None:
         names = left.names & right.names
-        if not names:
+        if not names and not allows_empty:
             raise _build_error("intersection", position, end)
     shape = Shape(
         left.shape.has_components or right.shape.has_components,
@@ -279,7 +300,9 @@ def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
             )
         first = first or checked_value
         hours = calculate_hours(Operator.ADD, hours, checked_value.hours)
-        checked = _build_combined(checked, checked_value, node.position, node.end)
+        checked = _build_combined(
+            checked, checked_value, node.position, node.end, rules.allows_empty_alignment
+        )
     return replace(checked, hours=condition_hours if hours is None else hours)
 
 

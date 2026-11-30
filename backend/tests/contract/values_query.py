@@ -14,8 +14,16 @@ from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expressions import calculate_derived_value
-from tz_ps_models import NetworkKey, ObjectKey, RunAttempt
-from tz_ps_models.expressions import Cells
+from tz_ps_models import (
+    Aggregate,
+    FilterCondition,
+    NetworkKey,
+    ObjectKey,
+    RunAttempt,
+    ValueFilter,
+    ValueQuery,
+)
+from tz_ps_models.expressions import Cells, FilterOperator
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.paths import REPOSITORY
@@ -38,6 +46,7 @@ from tests.steps.api_client import (
 from tz_ps_conductor import Network, Project, grouped_values, value_queries
 from tz_ps_conductor.dependencies import get_evaluation_lock, get_warehouse
 from tz_ps_conductor.derived_value_results import VersionValues
+from tz_ps_conductor.errors import InvalidValueQueryError
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
@@ -886,8 +895,8 @@ def test_the_grid_is_released_before_the_evaluation_lock(
     # Arrange
     held: list[weakref.ref[Cells]] = []
 
-    def calculate(*arguments: Any) -> Cells:
-        cells = calculate_derived_value(*arguments)
+    def calculate(*arguments: Any, **options: Any) -> Cells:
+        cells = calculate_derived_value(*arguments, **options)
         held.append(weakref.ref(cells))
         return cells
 
@@ -1288,6 +1297,15 @@ def test_a_filter_the_network_refuses_answers_validation_failed_at_the_field(
             id="a-count-split-by-sign",
         ),
         pytest.param(
+            {
+                "aggregate": "count",
+                "filter": _filter(("carrier", "in", ["coal"])),
+                "group_by": ["not_a_field"],
+            },
+            "body.group_by",
+            id="a-key-the-type-does-not-hold-when-nothing-is-kept",
+        ),
+        pytest.param(
             {"aggregate": "count", "filter": _filter(), "over_time": "sum"},
             "body.over_time",
             id="a-count-reduced-over-time",
@@ -1395,3 +1413,83 @@ def test_a_formula_the_language_refuses_is_answered_before_its_filter(
 
     # Assert
     _assert_problem(response, 422, "invalid-derived-values")
+
+
+def test_a_filter_and_a_selection_of_the_formula_both_apply(filterable: TestClient) -> None:
+    # Act
+    answer = _answer(
+        filterable,
+        {
+            "expression": 'Generator[carrier in ("wind", "solar")].p_nom',
+            "group_by": ["component"],
+            "filter": _filter(("bus.location", "in", ["FR"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["g3", "g4"]
+
+
+@pytest.mark.parametrize(
+    ("expression", "carriers"),
+    [
+        pytest.param("Generator.p_nom + Generator.p_nom", ["coal"], id="keeps-nothing"),
+        pytest.param(
+            'Generator[carrier="gas"].p_nom + Generator[carrier in ("gas", "wind")].p_nom',
+            ["wind"],
+            id="removes-the-only-shared-component",
+        ),
+    ],
+)
+def test_a_filtered_formula_that_keeps_nothing_answers_no_rows(
+    filterable: TestClient, expression: str, carriers: list[str]
+) -> None:
+    # Act
+    answer = _answer(
+        filterable,
+        {
+            "expression": expression,
+            "group_by": ["carrier"],
+            "filter": _filter(("carrier", "in", carriers)),
+        },
+    )
+
+    # Assert
+    assert answer["series"] == []
+    assert answer["component_types"] == []
+
+
+def test_a_count_of_a_filtered_formula_that_keeps_nothing_answers_zero(
+    filterable: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filterable,
+        {
+            "aggregate": "count",
+            "expression": "Generator.p_nom + Generator.p_nom",
+            "filter": _filter(("carrier", "in", ["coal"])),
+        },
+    )
+
+    # Assert
+    assert _series(answer) == [([], [0.0])]
+
+
+def test_an_operator_a_number_key_cannot_take_is_refused_at_the_operator(
+    filterable: TestClient,
+) -> None:
+    # Arrange
+    query = ValueQuery(
+        aggregate=Aggregate.COUNT,
+        filter=ValueFilter(
+            "Generator", conditions=(FilterCondition("p_nom", FilterOperator.LIKE, ("1*",)),)
+        ),
+    )
+
+    # Act
+    with pytest.raises(InvalidValueQueryError) as refused:
+        Project.get(PROJECT).read_grouped_values(NETWORK, query)
+
+    # Assert
+    assert refused.value.field == "filter.conditions.0.operator"
