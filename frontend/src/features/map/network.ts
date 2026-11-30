@@ -189,10 +189,16 @@ function sameSpot(a: Position, b: Position) {
 
 type MarkerType = "generator" | "load" | "storage_unit" | "store";
 
+/** One component behind a marker. A load has no `value`: the map reads no demand. */
+export type MarkerMember = {
+	name: string;
+	bus: string;
+	value: number | null;
+};
+
 type BusDetail = {
 	carrier: string | null;
 	vNom: number | null;
-	load: number;
 	mix: Map<string, number>;
 };
 
@@ -243,7 +249,6 @@ export function drawNetwork(map: MapData, format: MapFormat) {
 		details.set(name, {
 			carrier: map.buses.carrier[i] ?? null,
 			vNom: map.buses.v_nom[i] ?? null,
-			load: 0,
 			mix: new Map(),
 		});
 		const at: Position = [x ?? 0, y ?? 0];
@@ -377,7 +382,7 @@ export function drawNetwork(map: MapData, format: MapFormat) {
 		{
 			type: MarkerType;
 			carrier: string | null;
-			members: { name: string; bus: string; value: number }[];
+			members: MarkerMember[];
 		}
 	>();
 	const add = (
@@ -387,7 +392,7 @@ export function drawNetwork(map: MapData, format: MapFormat) {
 			bus: (string | null)[];
 			carrier?: (string | null)[];
 		},
-		values: (number | null)[],
+		values?: (number | null)[],
 	) => {
 		const glyph = type === "store" ? "storage_unit" : type;
 		const scale =
@@ -398,13 +403,12 @@ export function drawNetwork(map: MapData, format: MapFormat) {
 			const detail = details.get(bus);
 			if (spot === undefined || detail === undefined) return;
 			const carrier = section.carrier?.[i] ?? null;
-			const value = values[i] ?? 0;
-			if (scale === "power") {
+			const value = values?.[i] ?? null;
+			if (scale === "power" && value !== null) {
 				spot.mw += Math.max(0, value);
 				const mix = carrier ?? "";
 				if (value > 0) detail.mix.set(mix, (detail.mix.get(mix) ?? 0) + value);
 			}
-			if (type === "load") detail.load += value;
 			const key = `${glyph}:${scale}:${carrier ?? ""}`;
 			const id = `${spot.id}\u0000${key}`;
 			const member = { name: section.name[i] ?? "", bus, value };
@@ -429,7 +433,7 @@ export function drawNetwork(map: MapData, format: MapFormat) {
 	};
 	const { generators, loads, storage_units, stores } = map;
 	add("generator", generators, generators.p_nom);
-	add("load", loads, loads.p_set);
+	add("load", loads);
 	add("storage_unit", storage_units, storage_units.p_nom);
 	add("store", stores, stores.e_nom);
 
@@ -453,7 +457,7 @@ export function drawNetwork(map: MapData, format: MapFormat) {
 
 	const held = (id: string) => members.get(id)?.members ?? [];
 	const heldValue = (id: string) =>
-		held(id).reduce((sum, member) => sum + member.value, 0);
+		held(id).reduce((sum, member) => sum + (member.value ?? 0), 0);
 	const all = [...groups.values()].flatMap((bySpot) => [...bySpot.values()]);
 	const largest = new Map<Group["scale"], number>();
 	for (const group of all)
@@ -670,8 +674,9 @@ export function selectionOf(
 	if (layer === "markers") {
 		const group = network.members.get(String(properties.id));
 		const at = group?.members.filter(({ bus }) => lit?.has(bus));
+		// A load has no value, so every load of a group ties and the first by name leads.
 		const lead = (at?.length ? at : group?.members)?.reduce((most, member) =>
-			member.value > most.value ? member : most,
+			(member.value ?? 0) > (most.value ?? 0) ? member : most,
 		);
 		return group && lead ? { type: `${group.type}s`, name: lead.name } : null;
 	}

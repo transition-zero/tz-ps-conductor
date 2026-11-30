@@ -69,7 +69,7 @@ const MAP = networkMap({
 	],
 	lines: [{ name: "n-c", bus0: "North", bus1: "Capital", s_nom: 500 }],
 	generators: [{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 }],
-	loads: [{ name: "Capital", bus: "Capital", p_set: 50 }],
+	loads: [{ name: "Capital", bus: "Capital" }],
 });
 
 const TWINS = networkMap({

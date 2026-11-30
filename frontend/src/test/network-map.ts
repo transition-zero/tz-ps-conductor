@@ -45,7 +45,7 @@ const COLUMNS: { [K in keyof Sections]: string[] } = {
 	transformers: ["name", "bus0", "bus1", "s_nom"],
 	links: ["name", "bus0", "bus1", "carrier", "p_nom"],
 	generators: ["name", "bus", "carrier", "p_nom"],
-	loads: ["name", "bus", "p_set"],
+	loads: ["name", "bus"],
 	storage_units: ["name", "bus", "carrier", "p_nom"],
 	stores: ["name", "bus", "carrier", "e_nom"],
 	carriers: ["name", "color", "nice_name"],
@@ -156,7 +156,6 @@ export function buildColumnsBody(map: MapData, url: URL): ComponentColumns {
 		types,
 		limit,
 		offset,
-		...(url.searchParams.has("aggregate") ? { aggregates: {} } : {}),
 	};
 }
 

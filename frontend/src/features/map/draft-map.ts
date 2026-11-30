@@ -22,10 +22,10 @@ export interface MapChange {
 }
 
 /**
- * `map` is the draft as Save would leave it, on `base`'s version, but for series: it keeps
- * the saved means and ignores the draft's series edits. `changes` is keyed by the name
- * `map` draws; `removed` holds the saved names of the saved components the draft deletes,
- * to be found in `base`.
+ * `map` is the draft as Save would leave it, on `base`'s version, but for series: a series
+ * edit is ignored, because the map reads no series. `changes` is keyed by the name `map`
+ * draws; `removed` holds the saved names of the saved components the draft deletes, to be
+ * found in `base`.
  */
 export interface DraftMap {
 	map: MapData;
@@ -44,7 +44,7 @@ const COLUMNS: {
 	transformers: { bus0: "text", bus1: "text", s_nom: "number" },
 	links: { bus0: "text", bus1: "text", carrier: "text", p_nom: "number" },
 	generators: { bus: "text", carrier: "text", p_nom: "number" },
-	loads: { bus: "text", p_set: "number" },
+	loads: { bus: "text" },
 	storage_units: { bus: "text", carrier: "text", p_nom: "number" },
 	stores: { bus: "text", carrier: "text", e_nom: "number" },
 	carriers: { color: "text", nice_name: "text" },

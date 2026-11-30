@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { getGetComponentColumnsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
@@ -70,7 +69,7 @@ const AURELIA = networkMap({
 		},
 	],
 	generators: [{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 }],
-	loads: [{ name: "demand", bus: "Capital", p_set: 50 }],
+	loads: [{ name: "demand", bus: "Capital" }],
 	storage_units: [{ name: "battery", bus: "South", p_nom: 20 }],
 	stores: [{ name: "tank", bus: "South", e_nom: 40 }],
 });
@@ -135,34 +134,27 @@ test("the map reads every type it draws in one request, at the network's version
 	]);
 	expect(url?.searchParams.getAll("attribute")).toContain("buses.v_nom");
 	expect(url?.searchParams.getAll("port_family")).toEqual(["links.bus"]);
-	expect(url?.searchParams.getAll("aggregate")).toEqual(["mean"]);
 	expect(url?.searchParams.get("version")).toBe("v2");
 });
 
-test("a load the network holds as a series takes its average demand from the aggregates the read answers", async () => {
+// The mean of every load's `p_set` was most of the read's cost, and the map draws no
+// figure that needs it.
+test("the read asks for no series mean, and for no attribute of a load but its bus", async () => {
 	// Arrange
-	server.use(
-		getGetComponentColumnsMockHandler(({ request }) => ({
-			...buildColumnsBody(
-				networkMap({
-					buses: [{ name: "North", x: 10, y: 54, carrier: "AC", v_nom: 380 }],
-					loads: [{ name: "demand", bus: "North", p_set: null }],
-				}),
-				new URL(request.url),
-			),
-			aggregates: { mean: { loads: { p_set: { demand: 42.2 } } } },
-		})),
-	);
+	const requested = serveMap(AURELIA);
+
+	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
-	await hover("buses", named("buses", "North"));
-
 	// Assert
-	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
-		"42 MW",
-	);
+	const [url] = requested;
+	expect(url?.searchParams.getAll("aggregate")).toEqual([]);
+	expect(
+		url?.searchParams
+			.getAll("attribute")
+			.filter((attribute) => attribute.startsWith("loads.")),
+	).toEqual(["loads.bus"]);
 });
 
 test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the markers fan out to 2.2 times as far, the selection ring growing with the bus", async () => {
@@ -1878,9 +1870,9 @@ const TIPS = networkMap({
 		})),
 	],
 	loads: [
-		{ name: "demand", bus: "North", p_set: 57.4 },
-		{ name: "industry", bus: "North", p_set: 10 },
-		{ name: "city", bus: "Capital", p_set: 42.2 },
+		{ name: "demand", bus: "North" },
+		{ name: "industry", bus: "North" },
+		{ name: "city", bus: "Capital" },
 	],
 	storage_units: [
 		{ name: "battery", bus: "South", carrier: "battery", p_nom: 20 },
@@ -1903,7 +1895,7 @@ const marker = (bus: string, glyph: string) =>
 		(f) => f.properties.bus === bus && f.properties.glyph === glyph,
 	);
 
-test("hovering a bus shows its carrier, voltage, average load and installed mix", async () => {
+test("hovering a bus shows its carrier, voltage and installed mix, and no average load", async () => {
 	// Arrange
 	await openTips();
 
@@ -1915,7 +1907,8 @@ test("hovering a bus shows its carrier, voltage, average load and installed mix"
 	expect(tip.getByText("North")).toBeVisible();
 	expect(tip.getByText("Carrier").nextSibling).toHaveTextContent("AC");
 	expect(tip.getByText("Voltage").nextSibling).toHaveTextContent("380 kV");
-	expect(tip.getByText("Avg load").nextSibling).toHaveTextContent("67 MW");
+	// The map reads no demand, so a figure here would state a load of zero.
+	expect(tip.queryByText("Avg load")).toBeNull();
 	expect(tip.getByText("1.6")).toBeVisible();
 	expect(tip.getByText("GW installed")).toBeVisible();
 	expect(tip.getByText("Onshore wind").closest("div")).toHaveTextContent(
@@ -1927,7 +1920,7 @@ test("hovering a bus shows its carrier, voltage, average load and installed mix"
 	expect(tip.getByText("1 more")).toBeVisible();
 });
 
-test("a bus without a carrier reads AC, and one without load hides it and reads 0 MW installed", async () => {
+test("a bus without a carrier reads AC and reads 0 MW installed", async () => {
 	// Arrange
 	await openTips();
 
@@ -1939,9 +1932,6 @@ test("a bus without a carrier reads AC, and one without load hides it and reads 
 	// Assert
 	expect(isle).toBe("IsleCarrierACVoltage0 kV0MW installed");
 	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("AC");
-	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
-		"42 MW",
-	);
 });
 
 test("hovering a line shows its rating and length, and a transformer its rating", async () => {
@@ -1981,7 +1971,7 @@ test("hovering a link shows its carrier, DC when unset, and its capacity", async
 	);
 });
 
-test("hovering a marker for one component shows its fields: a load's mean demand, a store's energy", async () => {
+test("hovering a marker for one component shows its fields: a load's bus, a store's energy", async () => {
 	// Arrange
 	await openTips();
 
@@ -2004,7 +1994,8 @@ test("hovering a marker for one component shows its fields: a load's mean demand
 	);
 
 	// Assert
-	expect(load).toBe("cityBusCapitalDemand42 MW avg");
+	// A "0 MW avg" would state a demand of zero, where nothing was read.
+	expect(load).toBe("cityBusCapital");
 	expect(generator).toBe("windCarrierOnshore windCapacity1.2 GW");
 	expect(store).toBe("tankCarrierH2Energy40 MWh");
 	expect(screen.getByRole("tooltip")).toHaveTextContent(
@@ -2388,10 +2379,10 @@ const UNSET = networkMap({
 		})),
 	],
 	loads: [
-		{ name: "plant", bus: "North", p_set: 1500 },
-		{ name: "export", bus: "South", p_set: -20 },
-		{ name: "power", bus: "Twin", p_set: 30 },
-		{ name: "heat", bus: "Twin heat", p_set: 12 },
+		{ name: "plant", bus: "North" },
+		{ name: "export", bus: "South" },
+		{ name: "power", bus: "Twin" },
+		{ name: "heat", bus: "Twin heat" },
 	],
 });
 
@@ -2417,20 +2408,7 @@ test("an empty carrier reads as unset: DC on a link, AC on a bus, a dash on a ge
 	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("—");
 });
 
-test("a bus with a negative average load shows it", async () => {
-	// Arrange
-	await openUnset();
-
-	// Act
-	await hover("buses", named("buses", "South"));
-
-	// Assert
-	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
-		"-20 MW",
-	);
-});
-
-test("loads grouped at buses sharing one spot each keep their bus", async () => {
+test("loads grouped at buses sharing one spot keep their bus, and list by name", async () => {
 	// Arrange
 	await openUnset();
 
@@ -2438,13 +2416,9 @@ test("loads grouped at buses sharing one spot each keep their bus", async () => 
 	await hover("markers", marker("Twin", "load"));
 
 	// Assert
-	const tip = tooltip();
-	expect(tip.getByText("Load · 2")).toBeVisible();
-	expect(tip.getByText("power").nextSibling).toHaveTextContent(
-		"Twin · 30 MW avg",
-	);
-	expect(tip.getByText("heat").nextSibling).toHaveTextContent(
-		"Twin heat · 12 MW avg",
+	// By name, since no value is read to rank them by.
+	expect(screen.getByRole("tooltip").textContent).toBe(
+		"Load · 2heatTwin heatpowerTwin",
 	);
 });
 
@@ -2472,9 +2446,6 @@ test("a value that rounds to a thousand reads in the larger unit", async () => {
 
 	// Assert
 	expect([big, small]).toEqual(["1 GW", "1 MW"]);
-	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
-		"1.5 GW",
-	);
 });
 
 test("the tooltip is no wider than the room its placement keeps", async () => {
@@ -2517,8 +2488,8 @@ const SMALL = networkMap({
 	lines: [{ name: "short", bus0: "Low", bus1: "Far", length: 0.3 }],
 	generators: [{ name: "plant", bus: "Far", carrier: "gas", p_nom: 1500 }],
 	loads: [
-		{ name: "tiny", bus: "Low", p_set: 0.004 },
-		{ name: "off", bus: "Idle", p_set: 0 },
+		{ name: "tiny", bus: "Low" },
+		{ name: "off", bus: "Idle" },
 	],
 });
 
@@ -2528,7 +2499,7 @@ async function openSmall() {
 	await screen.findByTestId("map");
 }
 
-test("values under one keep their leading digits, and a zero average load hides", async () => {
+test("values under one keep their leading digits, and a load marker shows no demand", async () => {
 	// Arrange
 	await openSmall();
 
@@ -2538,13 +2509,11 @@ test("values under one keep their leading digits, and a zero average load hides"
 	await hover("branch-hits", named("branches", "short"));
 	const line = tooltip().getByText("Length").nextSibling?.textContent;
 	await hover("markers", marker("Low", "load"));
-	const load = tooltip().getByText("Demand").nextSibling?.textContent;
-	await hover("buses", named("buses", "Idle"));
+	const load = screen.getByRole("tooltip").textContent;
 
 	// Assert
-	expect(bus).toBe("LowCarrierACVoltage0.4 kVAvg load0.004 MW0MW installed");
-	expect([line, load]).toEqual(["0.3 km", "0.004 MW avg"]);
-	expect(tooltip().queryByText("Avg load")).toBeNull();
+	expect(bus).toBe("LowCarrierACVoltage0.4 kV0MW installed");
+	expect([line, load]).toEqual(["0.3 km", "tinyBusLow"]);
 });
 
 test("a lone component's capacity reads in the same unit as in a group", async () => {
@@ -2864,9 +2833,9 @@ const NOMINAL = networkMap({
 		{ name: "Twin DC", x: 12, y: 50, carrier: "DC", v_nom: 0 },
 	],
 	loads: [
-		{ name: "a", bus: "Feeder", p_set: 0.1 },
-		{ name: "b", bus: "Feeder", p_set: 0.2 },
-		{ name: "c", bus: "Feeder", p_set: -0.3 },
+		{ name: "a", bus: "Feeder" },
+		{ name: "b", bus: "Feeder" },
+		{ name: "c", bus: "Feeder" },
 	],
 });
 
@@ -2889,19 +2858,6 @@ test("a fractional voltage keeps its fraction, alone and at a shared spot, and a
 	expect(tooltip().getByText("Twin DC").nextSibling).toHaveTextContent(
 		"DC · 0 kV",
 	);
-});
-
-test("loads that sum to float noise hide the average load", async () => {
-	// Arrange
-	serveMap(NOMINAL);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByTestId("map");
-
-	// Act
-	await hover("buses", named("buses", "Feeder"));
-
-	// Assert
-	expect(tooltip().queryByText("Avg load")).toBeNull();
 });
 
 async function openShowOnMap() {

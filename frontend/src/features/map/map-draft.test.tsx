@@ -1737,7 +1737,7 @@ describe("marks and ghosts", () => {
 						{ name: "North", x: 10, y: 54 },
 						{ name: "Nowhere", x: null, y: null },
 					],
-					loads: [{ name: "demand", bus: "Nowhere", p_set: 10 }],
+					loads: [{ name: "demand", bus: "North" }],
 				}),
 				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 			})),
@@ -1747,8 +1747,8 @@ describe("marks and ghosts", () => {
 				op: "update",
 				type: "loads",
 				name: "demand",
-				patch: { p_set: 20 },
-				before: { p_set: 10 },
+				patch: { bus: "Nowhere" },
+				before: { bus: "North" },
 			},
 		]);
 

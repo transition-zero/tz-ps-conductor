@@ -319,12 +319,6 @@ msgstr "{0} – {1}"
 msgid "{0} · {1}"
 msgstr "{0} · {1}"
 
-#. placeholder {0}: member.bus
-#. placeholder {1}: power(member.value)
-#: src/features/map/map-tooltip.tsx
-msgid "{0} · {1} avg"
-msgstr "{0} · {1} avg"
-
 #. placeholder {0}: carrierLabel(detail?.carrier || "AC")
 #. placeholder {1}: number(detail?.vNom ?? 0, 2)
 #: src/features/map/map-tooltip.tsx
@@ -357,11 +351,6 @@ msgstr "{0} ({componentType})"
 #: src/features/history/compare-table.tsx
 msgid "{0} added"
 msgstr "{0} added"
-
-#. placeholder {0}: power(only.value)
-#: src/features/map/map-tooltip.tsx
-msgid "{0} avg"
-msgstr "{0} avg"
 
 #. placeholder {0}: i18n.number(n)
 #. placeholder {0}: i18n.number(rows.length)
@@ -2322,10 +2311,6 @@ msgstr "Availability over time by carrier"
 msgid "Average"
 msgstr "Average"
 
-#: src/features/map/map-tooltip.tsx
-msgid "Avg load"
-msgstr "Avg load"
-
 #: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/shell/feedback-form.tsx
@@ -3550,10 +3535,6 @@ msgstr "deleted with what it refers to"
 #: src/features/history/compare-table.tsx
 msgid "Delta"
 msgstr "Delta"
-
-#: src/features/map/map-tooltip.tsx
-msgid "Demand"
-msgstr "Demand"
 
 #: src/features/visualisation/constants.ts
 msgid "Demand over time"

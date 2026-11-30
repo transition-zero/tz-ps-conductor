@@ -2,13 +2,12 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { type RefObject, useMemo } from "react";
 import {
-	LOAD_SHOWN_MW,
 	TOOLTIP_GAP_PX,
 	TOOLTIP_ROOM_PX,
 	TOOLTIP_ROWS,
 } from "@/features/map/constants";
 import { bubbleMix, type clusterIndex } from "@/features/map/draw-zoom";
-import type { drawNetwork } from "@/features/map/network";
+import type { drawNetwork, MarkerMember } from "@/features/map/network";
 import { HoverCard, HoverCardContent } from "@/ui/hover-card";
 
 export type MapHover = {
@@ -21,6 +20,16 @@ export type MapHover = {
 };
 
 type Row = [string, string];
+
+// A load has no value to rank its members by, so its order comes from the name instead.
+function sortMembers(
+	members: readonly MarkerMember[],
+	type: string,
+): MarkerMember[] {
+	return type === "load"
+		? [...members].sort((a, b) => a.name.localeCompare(b.name))
+		: [...members].sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+}
 
 export function MapTooltip({
 	hover,
@@ -98,8 +107,6 @@ export function MapTooltip({
 				[t`Carrier`, carrierLabel(detail?.carrier || "AC")],
 				[t`Voltage`, t`${number(detail?.vNom ?? 0, 2)} kV`],
 			);
-			if (Math.abs(detail?.load ?? 0) >= LOAD_SHOWN_MW)
-				rows.push([t`Avg load`, power(detail?.load ?? 0)]);
 			parts = ranked(detail?.mix);
 			installed = true;
 		}
@@ -132,30 +139,28 @@ export function MapTooltip({
 					}[group.type];
 			title = t`${label} · ${number(members.length)}`;
 			const unit = group.type === "store" ? energy : power;
-			for (const member of [...members]
-				.sort((a, b) => b.value - a.value)
-				.slice(0, TOOLTIP_ROWS.several))
+			for (const member of sortMembers(members, group.type).slice(
+				0,
+				TOOLTIP_ROWS.several,
+			))
 				rows.push([
 					member.name,
-					group.type === "load"
-						? t`${member.bus} · ${power(member.value)} avg`
-						: unit(member.value),
+					group.type === "load" ? member.bus : unit(member.value ?? 0),
 				]);
 			if (members.length > TOOLTIP_ROWS.several)
 				rows.push([more(members.length - TOOLTIP_ROWS.several), ""]);
 		} else if (group && only) {
 			title = only.name;
 			const carrier = carrierLabel(group.carrier ?? "");
-			if (group.type === "load")
-				rows.push([t`Bus`, only.bus], [t`Demand`, t`${power(only.value)} avg`]);
+			if (group.type === "load") rows.push([t`Bus`, only.bus]);
 			else if (group.type === "store")
-				rows.push([t`Carrier`, carrier], [t`Energy`, energy(only.value)]);
+				rows.push([t`Carrier`, carrier], [t`Energy`, energy(only.value ?? 0)]);
 			else
 				rows.push(
 					[t`Carrier`, carrier],
 					[
 						group.type === "generator" ? t`Capacity` : t`Power`,
-						power(only.value),
+						power(only.value ?? 0),
 					],
 				);
 		}

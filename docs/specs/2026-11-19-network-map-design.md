@@ -64,6 +64,8 @@ The map opens fitted to every plausible bus, stopping at zoom 8. The page holds:
   - **Store:** an outlined pill.
 
   A bus draws one marker per type and carrier, sized by summed MW. Several components behind one marker show a count badge.
+
+  **A load marker is not sized.** Every load marker draws at the minimum size, because the map reads no demand: the mean of each load's `p_set` series cost more than the rest of the read together. A count badge still says how many loads sit behind one marker. #2814 made this change, and #2801 may size a load again once a version stores its demand.
 - **Bus names** collide through MapLibre's label placement, so an overlapping name hides instead of piling up.
 
 ### Clustering
@@ -87,17 +89,17 @@ A tooltip, the shadcn Hover Card, sits under the pointer in the map's top half, 
 
 | Feature | Tooltip |
 | --- | --- |
-| Bus | Name; carrier and `v_nom` kV; average load MW (hidden when zero); MW installed; the carrier mix bar and its top five carriers |
+| Bus | Name; carrier and `v_nom` kV; MW installed; the carrier mix bar and its top five carriers |
 | Line | Name; rating (`s_nom` MVA); length km |
 | Transformer | Name; rating (`s_nom` MVA) |
 | Link | Name; carrier (DC when unset); `p_nom` MW |
 | Generator or storage-unit marker | Name, carrier, `p_nom` MW; for several, the count and the largest six |
 | Store marker | Name, carrier, `e_nom` MWh |
-| Load marker | Name, bus, average MW |
+| Load marker | Name, bus |
 | Bubble | "35 buses · 9.7 GW installed" and its top three carriers |
 | Merged line | "12 lines · 4.2 GVA, 3 links · 1.4 GW" |
 
-Average load is the mean of the load's `p_set` series, or its static `p_set` when it has none.
+**No row states a demand.** The map reads no `p_set`, so a bus shows no average load and a load marker shows no MW. A zero would state a demand of zero where the truth is that nothing was read. A load marker's rows list its loads by name, since no value ranks them.
 
 ### Selection and the inspector
 
@@ -116,7 +118,7 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
 ### Editing in the inspector
 
 On the latest version the canvas draws the draft, as the inspector and the Split table show it (`docs/specs/2026-11-29-draft-on-map-and-history-design.md`):
-- Components the draft adds, renames or changes draw as Save would leave them, and deleted ones draw only as ghosts. Series edits are ignored: a marker sized from a series keeps the saved mean.
+- Components the draft adds, renames or changes draw as Save would leave them, and deleted ones draw only as ghosts. Series edits are ignored, because the map reads no series.
 - Buses, lines, links and markers the draft adds or changes carry the draft mark, in the Split table's draft-mark colour: a bus or line drawn in it, a marker ringed in it. Selected, a marked line keeps a casing in it and a marked marker's selection ring a border in it. A row changed only by a rename's cascade is not marked. Clusters and merged lines carry no mark.
 - Components the draft deletes draw as ghosts at their saved geometry, even where the draft moved a bus at one end: muted outlines and dotted lines at half opacity, in their own layers below the network. Ghost buses and lines draw at every zoom; a ghost marker draws only where its saved spot would draw in full, not where it would be a bubble or a dot. A line's ghost keeps the side of a parallel pair its saved line drew on, and a bus's or marker's ghost is outlined a ring wider than its saved glyph, so it shows around a bus or marker left at that place. Show on map hides a type's ghosts with its features. Ghosts take no part in clustering, grouping, counts, flying, hover or selection, and fade with everything else under a bus filter. A type's tab, Buses included, fades every ghost but its own type's. A component the draft both adds and deletes leaves none. The camera's fit counts ghosts, so a draft that deletes every bus still draws the canvas.
 - An edit redraws the canvas without moving the camera, even one that leaves nothing plotted, and so does a Discard that leaves the same version with nothing plotted. While the draft's map is worked out, after a Re-apply or a first rename while the framework's types are read, the last drawing stays. Save keeps the draft's drawing, and the Split table and inspector keep the draft it draws, until the saved version's map arrives; a failed read of that map shows "The map didn't refresh" and Retry.
@@ -253,7 +255,9 @@ Nothing is guessed or reprojected. Longitudes are passed to `supercluster` as th
 > network of 1,024 buses, where the whole read took a warm p95 of 1,873 ms. On a network of
 > 5,392 buses and 3,000 hourly loads it took 1.2 s, of which 0.9 s was that mean, so the
 > later design works each aggregate out where the warehouse keeps the values and leaves the
-> marker sizing to the view.
+> marker sizing to the view. **#2814 then dropped the mean from the map's read.** The map
+> asks for no attribute of a load but its bus, and for no aggregate, so the whole mechanism
+> that answers a series' mean is unused by this page.
 
 `GET /projects/{project}/networks/{name}/map?version=<version_id>` returned `200` with `NetworkMap`:
 
@@ -308,7 +312,7 @@ The network layout's query already gives the `version_id`. When the network move
 
 On SciGRID-DE (585 buses, 24 snapshots) the endpoint answers in a warm p50/p95 of 88/95 ms on git and 153/239 ms on PostgreSQL, and a `304` in a p50 of 17 ms and 8 ms.
 
-On a full-year PyPSA-Eur network of 1,024 buses, with the load-series mean, the endpoint answers in a warm p95 of 1,873 ms on git and 961 ms on PostgreSQL, inside the target, so `loads.p_set` keeps the mean.
+On a full-year PyPSA-Eur network of 1,024 buses, with the load-series mean, the endpoint answers in a warm p95 of 1,873 ms on git and 961 ms on PostgreSQL, inside the target. That measurement held while the read carried the mean. #2814 removed the mean, and its own measurement stands in the pull request.
 
 Benchmarks for `supercluster` 9.1.0: indexing 10k points takes about 30 ms, and a viewport query about 0.2 ms.
 

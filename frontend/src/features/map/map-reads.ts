@@ -1,15 +1,15 @@
 import { getGetComponentColumnsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
-import {
-	type ComponentColumns,
-	type ComponentTypeColumns,
-	SeriesAggregate,
+import type {
+	ComponentColumns,
+	ComponentTypeColumns,
 } from "@tz-ps-conductor/sdk/generated/model";
 import type { MapType } from "@/features/map/constants";
 
 /**
  * The attributes the map draws, one entry per component type it reads. The API decides
- * none of this: the whole list becomes one columns request, and a `number` attribute a
- * network holds as a series takes its mean from the aggregates the same read answers.
+ * none of this: the whole list becomes one columns request. A load carries no `p_set`,
+ * because the mean of that series cost more than the rest of the read together, and the
+ * map draws no figure from it.
  */
 const MAP_LAYERS = [
 	{ type: "buses", numbers: ["x", "y", "v_nom"], texts: ["carrier"] },
@@ -22,7 +22,7 @@ const MAP_LAYERS = [
 		portFamily: "bus",
 	},
 	{ type: "generators", numbers: ["p_nom"], texts: ["bus", "carrier"] },
-	{ type: "loads", numbers: ["p_set"], texts: ["bus"] },
+	{ type: "loads", numbers: [], texts: ["bus"] },
 	{ type: "storage_units", numbers: ["p_nom"], texts: ["bus", "carrier"] },
 	{ type: "stores", numbers: ["e_nom"], texts: ["bus", "carrier"] },
 	{ type: "carriers", numbers: [], texts: ["color", "nice_name"] },
@@ -67,7 +67,7 @@ export type MapData = {
 		ports: Record<string, Texts>;
 	};
 	generators: { name: string[]; bus: Texts; carrier: Texts; p_nom: Numbers };
-	loads: { name: string[]; bus: Texts; p_set: Numbers };
+	loads: { name: string[]; bus: Texts };
 	storage_units: { name: string[]; bus: Texts; carrier: Texts; p_nom: Numbers };
 	stores: { name: string[]; bus: Texts; carrier: Texts; e_nom: Numbers };
 	carriers: { name: string[]; color: Texts; nice_name: Texts };
@@ -89,7 +89,7 @@ function isNamedByTheLayer(token: MapToken, attribute: string): boolean {
 		: [...layer.numbers, ...layer.texts].includes(attribute);
 }
 
-/** Every type, attribute, port family and aggregate the map draws, as one request. */
+/** Every type, attribute and port family the map draws, as one request. */
 function mapColumnsParams(version: string | undefined) {
 	return {
 		type: MAP_LAYERS.map((layer) => layer.type),
@@ -99,7 +99,6 @@ function mapColumnsParams(version: string | undefined) {
 			),
 		),
 		port_family: PORT_FAMILIES,
-		aggregate: [SeriesAggregate.mean],
 		...(version === undefined ? {} : { version }),
 	};
 }
@@ -146,16 +145,13 @@ function buildReader(read: ComponentColumns): Reader {
 	};
 	return {
 		names: (token) => section(token).name,
+		// An attribute the network holds as a series answers `Series`, and draws nothing:
+		// a zero would state a value of zero where nothing was read.
 		numbers: (token, attribute) => {
 			const held = column(token, attribute);
-			// A component name is the user's, so a plain object would answer a name such
-			// as "constructor" with an inherited function.
-			const means = new Map(
-				Object.entries(read.aggregates?.mean?.[token]?.[attribute] ?? {}),
-			);
-			return section(token).name.map((name, index) => {
+			return section(token).name.map((_, index) => {
 				const value = held[index];
-				return typeof value === "number" ? value : (means.get(name) ?? null);
+				return typeof value === "number" ? value : null;
 			});
 		},
 		texts: (token, attribute) =>
@@ -176,7 +172,7 @@ function buildReader(read: ComponentColumns): Reader {
 	};
 }
 
-/** The read's sections and the mean of each series among them, as one map to draw. */
+/** The read's sections as one map to draw. */
 export function buildMapData(read: ComponentColumns): MapData {
 	const column = buildReader(read);
 	return {
@@ -218,7 +214,6 @@ export function buildMapData(read: ComponentColumns): MapData {
 		loads: {
 			name: column.names("loads"),
 			bus: column.texts("loads", "bus"),
-			p_set: column.numbers("loads", "p_set"),
 		},
 		storage_units: {
 			name: column.names("storage_units"),

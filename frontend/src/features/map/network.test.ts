@@ -325,8 +325,8 @@ describe("drawNetwork", () => {
 					{ name: "lost", bus: "unset", carrier: "gas", p_nom: 25 },
 				],
 				loads: [
-					{ name: "l1", bus: "a", p_set: 4 },
-					{ name: "l2", bus: "a", p_set: 6 },
+					{ name: "l1", bus: "a" },
+					{ name: "l2", bus: "a" },
 				],
 				storage_units: [{ name: "battery", bus: "a", p_nom: 5 }],
 				stores: [{ name: "tank", bus: "a", carrier: "H2", e_nom: 9 }],
@@ -363,13 +363,13 @@ describe("drawNetwork", () => {
 					{ name: "quarter", bus: "b", carrier: "gas", p_nom: 100 },
 					{ name: "unrated", bus: "c", carrier: "gas" },
 				],
-				loads: [{ name: "only-load", bus: "a", p_set: 1 }],
+				loads: [{ name: "only-load", bus: "a" }],
 			}),
 		);
 
 		// Assert
 		expect(drawn.markers.features.map((f) => f.properties.size)).toEqual([
-			20, 20, 14.5, 9,
+			20, 9, 14.5, 9,
 		]);
 	});
 
@@ -382,7 +382,9 @@ describe("drawNetwork", () => {
 					{ name: "g", bus: "a", carrier: "gas", p_nom: 1 },
 					{ name: "s", bus: "b", carrier: "solar", p_nom: 1 },
 				],
-				loads: [{ name: "l", bus: "a", p_set: 1 }],
+				// Two markers of one size, so the arc alone decides the offsets: an
+				// offset is in the marker's own icon units, which its size scales.
+				storage_units: [{ name: "battery", bus: "a", p_nom: 1 }],
 			}),
 		);
 
@@ -636,22 +638,22 @@ describe("drawNetwork markers", () => {
 		});
 	});
 
-	test("sizes a bus's loads by their summed demand, a negative load included", () => {
+	test("draws every load marker at the minimum size, as the map reads no demand", () => {
 		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
 				loads: [
-					{ name: "demand", bus: "a", p_set: 100 },
-					{ name: "feed-in", bus: "a", p_set: -90 },
-					{ name: "small", bus: "b", p_set: 10 },
+					{ name: "demand", bus: "a" },
+					{ name: "feed-in", bus: "a" },
+					{ name: "small", bus: "b" },
 				],
 			}),
 		);
 
 		// Assert
 		expect(drawn.markers.features.map((f) => f.properties.size)).toEqual([
-			20, 20,
+			9, 9,
 		]);
 	});
 });

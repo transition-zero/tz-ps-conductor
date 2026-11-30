@@ -666,7 +666,7 @@ test("a marker fades by its own components' buses, not its spot's", () => {
 			generators: [
 				{ name: "g", bus: "Electricity", carrier: "wind", p_nom: 5 },
 			],
-			loads: [{ name: "l", bus: "Heat", p_set: 3 }],
+			loads: [{ name: "l", bus: "Heat" }],
 		}),
 		FORMAT,
 	);

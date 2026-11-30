@@ -77,7 +77,7 @@ const SMALL = networkMap({
 		{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 },
 		{ name: "big wind", bus: "North", carrier: "wind", p_nom: 900 },
 	],
-	loads: [{ name: "demand", bus: "Capital", p_set: 50 }],
+	loads: [{ name: "demand", bus: "Capital" }],
 });
 
 const FIELDS: Record<string, FieldDescription[]> = {

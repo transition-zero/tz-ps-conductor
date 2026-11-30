@@ -42,7 +42,7 @@ const MAP = networkMap({
 		{ name: "south", x: -1, y: 51 },
 	],
 	lines: [{ name: "n-s", bus0: "north", bus1: "south" }],
-	loads: [{ name: "london", bus: "south", p_set: 812.5 }],
+	loads: [{ name: "london", bus: "south" }],
 });
 
 const MAP_URL = "*/projects/:project/networks/:name/components\\:columns";
@@ -136,7 +136,6 @@ test("the draft comes out on its base map, a rename following into the lines", a
 	expect(map.buses.name).toEqual(["city", "north"]);
 	expect(map.lines.bus1).toEqual(["city"]);
 	expect(map.loads.bus).toEqual(["city"]);
-	expect(map.loads.p_set).toEqual([812.5]);
 	expect(changes.buses.get("city")).toEqual({
 		status: "updated",
 		key: "south",

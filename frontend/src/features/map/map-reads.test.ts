@@ -1,53 +1,47 @@
 import { describe, expect, test } from "vitest";
 import { buildMapData } from "@/features/map/map-reads";
 
-function columnsBody(
-	aggregates: Record<string, Record<string, number>>,
-	// What the API answers where a component holds the attribute as a series.
-	p_set: (number | string | null)[] = ["Series", "Series"],
-) {
-	return {
-		version_id: "v1",
-		types: {
-			loads: {
-				name: ["constructor", "demand"],
-				columns: { p_set, bus: ["north", "south"] },
-				total: 2,
-			},
-		},
-		aggregates: { mean: { loads: aggregates } },
-	};
-}
-
 describe("buildMapData", () => {
-	test("a component named after an object property takes no inherited value", () => {
-		const data = buildMapData(columnsBody({ p_set: { demand: 42 } }) as never);
-
-		expect(data.loads.p_set).toEqual([null, 42]);
-	});
-
-	test("a series the aggregates answer becomes its mean", () => {
-		const data = buildMapData(
-			columnsBody({ p_set: { constructor: 7, demand: 42 } }) as never,
-		);
-
-		expect(data.loads.p_set).toEqual([7, 42]);
-	});
+	const generators = (p_nom: (number | string | null)[]) =>
+		({
+			version_id: "v1",
+			types: {
+				generators: {
+					name: ["constructor", "plant"],
+					columns: { p_nom, bus: ["north", "south"], carrier: [null, null] },
+					total: 2,
+				},
+			},
+		}) as never;
 
 	test("a component holding the attribute as a number keeps that number", () => {
-		const data = buildMapData(
-			columnsBody({ p_set: { demand: 42 } }, [5, "Series"]) as never,
-		);
+		const data = buildMapData(generators([5, 7]));
 
-		expect(data.loads.p_set).toEqual([5, 42]);
+		expect(data.generators.p_nom).toEqual([5, 7]);
+	});
+
+	// A zero would read as a capacity of zero, where the truth is that nothing was read.
+	test("an attribute the network holds as a series draws nothing", () => {
+		const data = buildMapData(generators(["Series", 7]));
+
+		expect(data.generators.p_nom).toEqual([null, 7]);
 	});
 
 	test("a component that holds no value of the attribute draws nothing", () => {
-		const data = buildMapData(
-			columnsBody({ p_set: { demand: 42 } }, [null, "Series"]) as never,
-		);
+		const data = buildMapData(generators([null, 7]));
 
-		expect(data.loads.p_set).toEqual([null, 42]);
+		expect(data.generators.p_nom).toEqual([null, 7]);
+	});
+
+	test("a load carries its bus and no demand", () => {
+		const data = buildMapData({
+			version_id: "v1",
+			types: {
+				loads: { name: ["demand"], columns: { bus: ["north"] }, total: 1 },
+			},
+		} as never);
+
+		expect(data.loads).toEqual({ name: ["demand"], bus: ["north"] });
 	});
 });
 

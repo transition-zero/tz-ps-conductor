@@ -66,7 +66,7 @@ const BASE = networkMap({
 	],
 	lines: [{ name: "n-s", bus0: "north", bus1: "south", s_nom: 1000 }],
 	generators: [{ name: "wind", bus: "north", carrier: "wind", p_nom: 300 }],
-	loads: [{ name: "london", bus: "south", p_set: 812.5 }],
+	loads: [{ name: "london", bus: "south" }],
 	carriers: [
 		{ name: "AC", color: "#888888", nice_name: "AC" },
 		{ name: "wind", color: "#3b82f6", nice_name: "Wind" },
@@ -366,7 +366,7 @@ describe("renamed components", () => {
 		expect(map.generators.carrier).toEqual(["onwind"]);
 	});
 
-	test("a renamed load keeps its saved p_set", () => {
+	test("a renamed load keeps its bus", () => {
 		// Act
 		const { map } = overlay({
 			op: "update",
@@ -377,11 +377,7 @@ describe("renamed components", () => {
 		});
 
 		// Assert
-		expect(map.loads).toEqual({
-			name: ["city"],
-			bus: ["south"],
-			p_set: [812.5],
-		});
+		expect(map.loads).toEqual({ name: ["city"], bus: ["south"] });
 	});
 });
 
