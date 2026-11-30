@@ -651,7 +651,7 @@ test("a list follows its network's rename", async () => {
 	expect(useChartLists.getState().lists.gb?.zonal).toBeUndefined();
 });
 
-test("Show all N and Others as one bar change the request and are saved with the card", async () => {
+test("Show all N changes the request and is saved with the card", async () => {
 	// Arrange
 	respond = (body) =>
 		body.expression === "Line.s_nom"
@@ -678,11 +678,11 @@ test("Show all N and Others as one bar change the request and are saved with the
 	current = { ...current, component_counts: { lines: 852 } };
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Line capacity");
-	await within(chart).findByText("Top 20 of 852 lines, by s_nom");
+	await within(chart).findByText("Top 100 of 852 lines, by s_nom");
 
 	// Act
 	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show all 852", pressed: false }),
+		within(chart).getByRole("button", { name: "Show all 852" }),
 	);
 
 	// Assert
@@ -692,40 +692,12 @@ test("Show all N and Others as one bar change the request and are saved with the
 		),
 	);
 	await within(chart).findByText("All 852 lines, by s_nom");
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show the top 20" }),
-	);
-	await userEvent.click(
-		await within(chart).findByRole("button", {
-			name: "Others as one bar",
-			pressed: false,
-		}),
-	);
-
-	// Assert
-	expect(
-		await within(chart).findByRole("button", {
-			name: "Others as one bar",
-			pressed: true,
-		}),
-	).toBeTruthy();
-
-	// Assert
-	await waitFor(() =>
-		expect(sent("Line.s_nom")).toContainEqual(
-			expect.objectContaining({
-				limits: { component: { count: 20, other: true } },
-			}),
-		),
-	);
 	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
-		expect.objectContaining({ id: "line-capacity", xLimit: "other" }),
+		expect.objectContaining({ id: "line-capacity", xLimit: "all" }),
 	);
 });
 
-test("Show all on a default chart offers Reset to preset in its menu, which brings back the largest 20", async () => {
+test("Show all on a default chart offers Reset to preset in its menu, which brings back the largest 100", async () => {
 	// Arrange
 	respond = (body) =>
 		body.expression === "Line.s_nom"
@@ -936,14 +908,14 @@ test("an X axis of None sends the colour alone, for one stacked column", async (
 		expect(sent("Generator.p_nom")).toContainEqual(
 			expect.objectContaining({
 				group_by: ["carrier"],
-				limits: { carrier: { count: 12, other: true } },
+				limits: {},
 			}),
 		),
 	);
 	expect(await card("p_nom, coloured by carrier")).toBeTruthy();
 });
 
-test("a pie sends its smaller slices as one Other slice until Others is turned off", async () => {
+test("a pie asks for its largest slices, with no Other slice", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	const popover = await customise("Capacity by bus, coloured by carrier");
@@ -956,7 +928,7 @@ test("a pie sends its smaller slices as one Other slice until Others is turned o
 		expect(sent("Generator.p_nom")).toContainEqual(
 			expect.objectContaining({
 				group_by: ["bus"],
-				limits: { bus: { count: 20, other: true } },
+				limits: { bus: { count: 100 } },
 			}),
 		),
 	);
@@ -1087,7 +1059,7 @@ test("leaving a summed value for one with groupings puts Each component back on 
 	);
 });
 
-test("a failed Show all keeps the way back to the largest 20", async () => {
+test("a failed Show all keeps the way back to the largest 100", async () => {
 	// Arrange
 	respond = (body) => {
 		if (body.expression !== "Line.s_nom") return answer(body);
@@ -1134,7 +1106,7 @@ test("a failed Show all keeps the way back to the largest 20", async () => {
 
 	// Act
 	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show the top 20" }),
+		within(chart).getByRole("button", { name: "Show the top 100" }),
 	);
 
 	// Assert
@@ -1776,7 +1748,7 @@ test("a statistic with a measure of no stated type groups by Each component alon
 	await act(async () => release());
 });
 
-test("a short x axis shows no limit line, though Others as one bar is saved", async () => {
+test("a chart saved with the retired Others as one bar asks for its largest groups", async () => {
 	// Arrange
 	act(() =>
 		useChartLists.setState({
@@ -1784,7 +1756,7 @@ test("a short x axis shows no limit line, though Others as one bar is saved", as
 				gb: {
 					zonal: DEFAULT_CHARTS.map((chart) =>
 						chart.id === "line-capacity"
-							? { ...chart, xLimit: "other" }
+							? { ...chart, xLimit: "other" as ChartSettings["xLimit"] }
 							: chart,
 					),
 				},
@@ -1798,9 +1770,9 @@ test("a short x axis shows no limit line, though Others as one bar is saved", as
 	// Assert
 	const chart = await card("Line capacity");
 	await within(chart).findByRole("img", { name: "Line capacity" });
-	expect(
-		within(chart).queryByRole("button", { name: "Others as one bar" }),
-	).toBeNull();
+	expect(sent("Line.s_nom")).toContainEqual(
+		expect.objectContaining({ limits: { component: { count: 100 } } }),
+	);
 });
 
 test("a chart change the browser cannot save says so", async () => {
@@ -2709,6 +2681,6 @@ test("a written formula's limit line keeps the formula's case", async () => {
 
 	// Assert
 	expect(
-		await screen.findByText("Top 20 of 852 lines, by Line.s_nom * 2"),
+		await screen.findByText("Top 100 of 852 lines, by Line.s_nom * 2"),
 	).toBeInTheDocument();
 });

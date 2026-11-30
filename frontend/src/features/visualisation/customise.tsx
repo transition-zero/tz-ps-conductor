@@ -690,7 +690,6 @@ function CustomiseOptions({
 												: "component",
 											colour: null,
 											facet: null,
-											xLimit: "other",
 										}),
 									})
 								}

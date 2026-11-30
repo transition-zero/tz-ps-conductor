@@ -106,12 +106,6 @@ test("with no colour key, each bar along a carrier axis takes its carrier's colo
 	]);
 });
 
-test("a pie preset keeps its smaller slices as one Other", () => {
-	// Assert
-	expect(preset("generation-share").xLimit).toBe("other");
-	expect(preset("installed-capacity").xLimit).toBe("largest");
-});
-
 test("Other takes the faint colour, and other groups cycle the palette", () => {
 	// Act
 	const { props } = view(

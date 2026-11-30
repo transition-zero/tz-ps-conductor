@@ -828,9 +828,9 @@ test("a card sends the request its settings describe, and prints its caption and
 						},
 						{
 							by: "carrier",
-							values: Array.from({ length: 12 }, (_, index) => `c${index}`),
-							total: 489,
-							has_other: true,
+							values: Array.from({ length: 13 }, (_, index) => `c${index}`),
+							total: 13,
+							has_other: false,
 						},
 					],
 					series: [0, 1, 12].map((carrier) => ({
@@ -851,16 +851,16 @@ test("a card sends the request its settings describe, and prints its caption and
 		expression: "Generator.p_nom",
 		group_by: ["bus", "carrier"],
 		aggregate: "sum",
-		limits: { bus: { count: 20 }, carrier: { count: 12, other: true } },
+		limits: { bus: { count: 100 } },
 		split_by_sign: true,
 	});
 	expect(
-		within(chart).getByText("Top 20 of 585 bus groups, by p_nom"),
+		within(chart).getByText("Top 100 of 585 bus groups, by p_nom"),
 	).toBeTruthy();
-	expect(within(chart).getByText("Largest 12 of 489 by carrier")).toBeTruthy();
+	expect(within(chart).queryByText(/^Largest .* by carrier$/)).toBeNull();
 	expect(within(chart).getByText("Generators")).toBeTruthy();
 	expect(within(chart).queryByText("1,423")).toBeNull();
-	expect(within(chart).getByText("Other")).toBeTruthy();
+	expect(within(chart).queryByText("Other")).toBeNull();
 	expect(within(chart).getByText("Gas")).toBeTruthy();
 });
 
@@ -879,7 +879,7 @@ test("a chart over time asks for its window in buckets that fit the card", async
 			group_by: ["time", "carrier"],
 			aggregate: "mean",
 			time: { offset: 0, limit: 48, bucket_starts: [0, 24] },
-			limits: { carrier: { count: 12, other: true } },
+			limits: {},
 			split_by_sign: false,
 		},
 	]);
@@ -1470,7 +1470,7 @@ test("Show data lists every group, from its own request sent only when opened", 
 			expression: "Generator.p_nom",
 			group_by: ["bus", "carrier"],
 			aggregate: "sum",
-			limits: { carrier: { count: 12, other: true } },
+			limits: {},
 			split_by_sign: true,
 		},
 	]);
@@ -2047,10 +2047,10 @@ test("a faceted chart in full view asks for up to 40 panels", async () => {
 	await waitFor(() =>
 		expect(
 			sent("Generator.p_nom").map(({ body }) => body.limits),
-		).toContainEqual({ carrier: { count: 20 }, bus: { count: 40 } }),
+		).toContainEqual({ carrier: { count: 100 }, bus: { count: 40 } }),
 	);
 	expect(sent("Generator.p_nom").map(({ body }) => body.limits)).toContainEqual(
-		{ carrier: { count: 20 }, bus: { count: 12 } },
+		{ carrier: { count: 100 }, bus: { count: 12 } },
 	);
 });
 
