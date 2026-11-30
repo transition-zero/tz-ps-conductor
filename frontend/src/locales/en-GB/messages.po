@@ -5451,6 +5451,10 @@ msgstr "No description."
 msgid "No differences"
 msgstr "No differences"
 
+#: src/features/history/compare-table.tsx
+msgid "No differences to show"
+msgstr "No differences to show"
+
 #: src/features/map/map-table.tsx
 msgid "No generators at {filter} bus."
 msgstr "No generators at {filter} bus."
@@ -8828,6 +8832,10 @@ msgstr "Your draft holds this series on another version. Re-apply the draft to s
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft is as it was. Try again."
 msgstr "Your draft is as it was. Try again."
+
+#: src/features/history/compare-table.tsx
+msgid "Your draft's changes don't change anything this comparison lists."
+msgstr "Your draft's changes don't change anything this comparison lists."
 
 #: src/features/components/column-chooser.tsx
 msgid "Your measures"

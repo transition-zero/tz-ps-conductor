@@ -1021,3 +1021,21 @@ test("a Base curve's points are read out though the value is not a link", async 
 	).toBeVisible();
 	expect(within(base as HTMLElement).queryByRole("link")).toBeNull();
 });
+
+test("a draft whose only change is an edit of a held series says its changes are not listed, not that the versions hold the same inputs", async () => {
+	// Arrange
+	held = { generators: { p_max_pu: { g1: 3 } } };
+	seed({ series: { generators: { p_max_pu: { g1: { "1": "0.5" } } } } });
+
+	// Act
+	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
+
+	// Assert
+	expect(await table().findByText("No differences to show")).toBeVisible();
+	expect(
+		table().getByText(
+			"Your draft's changes don't change anything this comparison lists.",
+		),
+	).toBeVisible();
+	expect(table().queryByText(/hold the same inputs/)).toBeNull();
+});
