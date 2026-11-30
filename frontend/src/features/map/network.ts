@@ -6,15 +6,20 @@ import {
 	BRANCH_PX,
 	BUS_PX,
 	GLYPH_PX,
+	MAP_TYPES,
 	MARKER_PX,
+	type MapKind,
 	type MapType,
 	PARALLEL_GAP_PX,
 	RING_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
+import type { DraftMap } from "@/features/map/draft-map";
 import {
 	type Feature,
 	feature,
+	type LineString,
+	type MultiLineString,
 	type Point,
 	type Position,
 } from "@/features/map/geojson";
@@ -165,6 +170,40 @@ type Branch = {
 	legs: Leg[];
 };
 
+/** A line or transformer's ends in the order its offset is measured from. */
+export function lineEnds({ from, to }: Leg): [Position, Position] {
+	return from.id > to.id ? [to.at, from.at] : [from.at, to.at];
+}
+
+/** Whether the canvas draws a mark: a marked bus, branch or grouped component it shows. */
+export function drawsMarks(network: Network, hidden: ReadonlySet<MapKind>) {
+	const { marked } = network;
+	const shown = (type: MapType) => !hidden.has(type);
+	return (
+		(shown("buses") &&
+			[...marked.buses].some((name) => network.details.has(name))) ||
+		network.branches.some(
+			(branch) =>
+				shown(`${branch.type}s`) && marked[`${branch.type}s`].has(branch.name),
+		) ||
+		[...network.members.values()].some(
+			(group) =>
+				shown(`${group.type}s`) &&
+				group.members.some(({ name }) => marked[`${group.type}s`].has(name)),
+		)
+	);
+}
+
+export function drawsGhosts(network: Network, hidden: ReadonlySet<MapKind>) {
+	const { ghosts } = network;
+	return (
+		(!hidden.has("buses") && ghosts.buses.length > 0) ||
+		[...ghosts.branches, ...ghosts.markers].some(
+			({ properties }) => !hidden.has(`${properties.type}s`),
+		)
+	);
+}
+
 function sameSpot(a: Position, b: Position) {
 	return a[0] === b[0] && a[1] === b[1];
 }
@@ -177,6 +216,32 @@ type BusDetail = {
 	load: number;
 	mix: Map<string, number>;
 };
+
+export type Ghosts = {
+	buses: Feature<Point, { name: string }>[];
+	branches: Feature<
+		LineString | MultiLineString,
+		{
+			name: string;
+			type: Branch["type"];
+			width: number;
+			offsetInPixels: number;
+		}
+	>[];
+	markers: Feature<Point, Marker>[];
+	/** The saved map's spots, whose layout decides where a ghost marker draws. */
+	spots: readonly Spot[];
+};
+
+const NO_GHOSTS: Ghosts = { buses: [], branches: [], markers: [], spots: [] };
+
+function byType<T>(of: (type: MapType) => T) {
+	const each = {} as Record<MapType, T>;
+	for (const type of MAP_TYPES) each[type] = of(type);
+	return each;
+}
+
+const NO_MARKS = byType((): ReadonlySet<string> => new Set());
 
 function portsOf(names: string[], columns: unknown[][]) {
 	return names.map((name, i) => ({
@@ -506,10 +571,111 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			stores: stores.name.length,
 		},
 		format,
+		marked: NO_MARKS,
+		ghosts: NO_GHOSTS,
 	};
 }
 
 export type Network = ReturnType<typeof drawNetwork>;
+
+const BRANCH_KIND: Partial<Record<MapType, Branch["type"]>> = {
+	lines: "line",
+	transformers: "transformer",
+	links: "link",
+};
+
+/**
+ * Ghosts stay out of `spots`, `ports` and `members`, so nothing groups, counts, flies to
+ * or picks them, but the bounds count them.
+ */
+export function drawDraft(
+	network: Network,
+	saved: Network,
+	draft: Pick<DraftMap, "changes" | "removed">,
+): Network {
+	const marked = byType(
+		(type): ReadonlySet<string> => new Set(draft.changes[type].keys()),
+	);
+	const removed = byType(
+		(type): ReadonlySet<string> => new Set(draft.removed[type]),
+	);
+	const buses = removed.buses;
+	const ghosts: Ghosts = {
+		buses: saved.spots.flatMap((spot) => {
+			const name = spot.names.find((each) => buses.has(each));
+			return name === undefined
+				? []
+				: feature({ type: "Point" as const, coordinates: spot.at }, { name });
+		}),
+		branches: (["lines", "transformers", "links"] as const).flatMap((type) =>
+			draft.removed[type].flatMap((name) => {
+				const branch = saved.branchOf.get(`${BRANCH_KIND[type] ?? ""} ${name}`);
+				if (branch === undefined) return [];
+				const legs = branch.legs.map((leg) =>
+					branch.type === "link" ? [leg.from.at, leg.to.at] : lineEnds(leg),
+				);
+				const [leg] = legs;
+				return feature(
+					legs.length === 1 && leg !== undefined
+						? { type: "LineString" as const, coordinates: leg }
+						: { type: "MultiLineString" as const, coordinates: legs },
+					{
+						name,
+						type: branch.type,
+						width: branch.width,
+						offsetInPixels: branch.offset,
+					},
+				);
+			}),
+		),
+		markers: saved.markers.filter(({ properties }) => {
+			const gone = removed[`${properties.type}s`];
+			return (
+				saved.members
+					.get(properties.id)
+					?.members.some(({ name }) => gone.has(name)) ?? false
+			);
+		}),
+		spots: saved.spots,
+	};
+	let bounds = network.bounds;
+	const reach = ([x, y]: Position) => {
+		bounds =
+			bounds === null
+				? [
+						[x, y],
+						[x, y],
+					]
+				: [
+						[Math.min(bounds[0][0], x), Math.min(bounds[0][1], y)],
+						[Math.max(bounds[1][0], x), Math.max(bounds[1][1], y)],
+					];
+	};
+	for (const each of [...ghosts.buses, ...ghosts.markers])
+		reach(each.geometry.coordinates);
+	for (const { geometry } of ghosts.branches)
+		for (const at of geometry.type === "LineString"
+			? geometry.coordinates
+			: geometry.coordinates.flat())
+			reach(at);
+	return { ...network, bounds, marked, ghosts };
+}
+
+/**
+ * Whether the canvas has a place to fly to for the component: its plotted bus, or, for a
+ * branch, a plotted first end and another plotted end, even at the same spot.
+ */
+export function hasPlace(
+	network: Network,
+	type: MapType,
+	{ name, buses }: { name: string; buses: readonly string[] },
+) {
+	const plotted = (bus: string) => network.details.has(bus);
+	const kind = BRANCH_KIND[type];
+	if (kind === undefined) return buses.some(plotted);
+	const [from = "", ...to] = network.endsOf.get(`${kind} ${name}`) ?? [];
+	return plotted(from) && to.some(plotted);
+}
 
 export function selectionOf(
 	network: Network,

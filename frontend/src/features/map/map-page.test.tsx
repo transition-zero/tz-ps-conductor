@@ -703,16 +703,27 @@ test("a change of theme draws the map in the stylesheet's dark type colours", as
 	});
 
 	// Assert
+	const MARKED = ["==", ["get", "marked"], true];
 	expect(light).toEqual({
-		bus: "node|#475569|fill",
+		bus: ["case", MARKED, "node|rgb(161 118 13)|fill", "node|#475569|fill"],
 		transformer: "transformer|#b06a3e|fill",
-		link: "#1f8a80",
+		link: ["case", MARKED, "rgb(161 118 13)", "#1f8a80"],
 	});
-	expect(layout("buses")["icon-image"]).toBe("node|#94a3b8|fill");
+	expect(layout("buses")["icon-image"]).toEqual([
+		"case",
+		MARKED,
+		"node|rgb(253 148 98)|fill",
+		"node|#94a3b8|fill",
+	]);
 	expect(layout("transformer-symbols")["icon-image"]).toBe(
 		"transformer|#d3895a|fill",
 	);
-	expect(paint("link-lines")["line-color"]).toBe("#3fb5a9");
+	expect(paint("link-lines")["line-color"]).toEqual([
+		"case",
+		MARKED,
+		"rgb(253 148 98)",
+		"#3fb5a9",
+	]);
 });
 
 test("the map draws a layer's image when it first asks for it, and nothing for an unknown id", async () => {
@@ -740,8 +751,10 @@ test("the map draws a layer's image when it first asks for it, and nothing for a
 	const resolve = mapDouble.instance.setMissingStyleImageResolver.mock
 		.calls[0]?.[0] as (id: string) => void;
 	const busImage = String(
-		(mapDouble.layers.get("buses") as { layout: Record<string, unknown> })
-			.layout["icon-image"],
+		(
+			(mapDouble.layers.get("buses") as { layout: Record<string, unknown> })
+				.layout["icon-image"] as unknown[]
+		).at(-1),
 	);
 
 	// Act

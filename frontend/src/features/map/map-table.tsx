@@ -36,6 +36,7 @@ import {
 	type TypeSeries,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import type { DraftRecord } from "@/features/drafts/record";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useInspector } from "@/features/inspector/use-inspector";
@@ -47,6 +48,7 @@ import {
 import type { Selection } from "@/features/map/selection";
 import { tableAt } from "@/features/map/selection";
 import { useMapTable } from "@/features/map/use-map-table";
+import { holdsRow } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel, typeNoun, typeNounOne } from "@/features/networks/utils";
@@ -74,9 +76,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 type MapTableRow = {
 	type: MapType;
+	flies: ReadonlySet<string>;
 	inspected: string | null;
 	container: RefObject<HTMLElement | null>;
-	onFly: (selection: Selection) => void;
+	onFly: (selection: Selection, id: string | undefined) => void;
 	onInspect: (selection: Selection) => void;
 };
 
@@ -96,14 +99,12 @@ const ROW_CLASSES = { "group/row": () => true };
 
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
-// A saved row is selected and flown to by its saved name; a row added in the draft,
-// struck or not, is not on the canvas, so it does not fly.
 function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
 	if (data === undefined || actions === null) return null;
 	const added = data.saved === undefined;
-	const name = added ? data.body.name : data.key;
+	const name = data.key;
 	const label = (
 		<span
 			className={cn("truncate", data.status === "deleted" && "line-through")}
@@ -113,7 +114,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	);
 	return (
 		<div className="relative flex h-full items-center">
-			{added ? (
+			{data.status === "deleted" || !holdsRow(actions.flies, data) ? (
 				<span className="flex h-full min-w-0 flex-1 items-center px-2.5">
 					{label}
 				</span>
@@ -122,7 +123,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 					variant="link"
 					size="xs"
 					className="h-full min-w-0 flex-1 justify-start rounded-none px-2.5 text-foreground"
-					onClick={() => actions.onFly({ type: actions.type, name })}
+					onClick={() => actions.onFly({ type: actions.type, name }, data.id)}
 				>
 					{label}
 				</Button>
@@ -131,17 +132,22 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 			{data.status !== "deleted" && data.changed.includes("name") && (
 				<DraftMark label={t`Edited in your draft`} />
 			)}
-			<MapTableActions name={data.body.name} saved={name} />
+			<MapTableActions name={data.body.name} selectionKey={name} />
 		</div>
 	);
 }
 
-// `name` is the name shown; the actions take the row by its `saved` one.
-function MapTableActions({ name, saved }: { name: string; saved: string }) {
+function MapTableActions({
+	name,
+	selectionKey,
+}: {
+	name: string;
+	selectionKey: string;
+}) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
 	if (actions === null) return null;
-	const selection = { type: actions.type, name: saved };
+	const selection = { type: actions.type, name: selectionKey };
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -164,7 +170,7 @@ function MapTableActions({ name, saved }: { name: string; saved: string }) {
 				className="w-50"
 				container={actions.container}
 			>
-				{actions.inspected === saved ? (
+				{actions.inspected === selectionKey ? (
 					<DropdownMenuItem
 						onClick={() => useInspector.getState().target?.onClose()}
 					>
@@ -205,7 +211,9 @@ export function MapTable({
 	open,
 	type,
 	picked,
-	rowsAt,
+	members,
+	flies,
+	held: heldDraft,
 	filter,
 	chip,
 	container,
@@ -223,14 +231,17 @@ export function MapTable({
 	open: boolean;
 	type: MapType;
 	picked: string | null;
-	rowsAt: ReadonlySet<string> | null;
+	members: ReadonlySet<string>;
+	flies: ReadonlySet<string>;
+	held?: DraftRecord;
 	filter: string | null;
 	chip: ReactNode;
 	container: RefObject<HTMLElement | null>;
 	onType: (type: MapType) => void;
 	onOpen: () => void;
 	onClose: () => void;
-	onFly: (selection: Selection) => void;
+	// A draft create's id, so a fly the prompt holds can check the row still names it.
+	onFly: (selection: Selection, id: string | undefined) => void;
 	onInspect: (selection: Selection) => void;
 }) {
 	const { t, i18n } = useLingui();
@@ -259,7 +270,12 @@ export function MapTable({
 		open ? "pypsa" : "",
 		type,
 	);
-	const draft = useDraft(project, name, pinned === undefined);
+	const live = useDraft(
+		project,
+		name,
+		pinned === undefined && heldDraft === undefined,
+	);
+	const draft = heldDraft ?? live;
 	const seriesIndex = useQuery({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: open && rows.data !== undefined,
@@ -367,7 +383,8 @@ export function MapTable({
 	// A stale draft writes by name onto its own base, where the bus filter can hide the
 	// row it would change; the stale band asks for it to be re-applied first.
 	const stale = useStaleDraft(project, name, pinned === undefined);
-	const editing = stale === undefined ? scope : undefined;
+	const editing =
+		stale === undefined && heldDraft === undefined ? scope : undefined;
 	useEffect(() => {
 		if (editing === undefined) useMapTable.getState().grid?.cancelEdit();
 	}, [editing]);
@@ -376,17 +393,13 @@ export function MapTable({
 		() => ({ one: typeNounOne(type) ?? typeNoun(type), other: typeNoun(type) }),
 		[type, t],
 	);
-	const actions = { type, inspected, container, onFly, onInspect };
-	// The bus filter is on the saved network, so it keeps the saved rows at its bus
-	// and leaves out the rows the draft adds, struck or not.
+	const actions = { type, flies, inspected, container, onFly, onInspect };
 	const listed = useMemo(
 		() =>
-			rowsAt === null
+			filter === null
 				? overlaid
-				: overlaid.filter(
-						(each) => each.saved !== undefined && rowsAt.has(each.key),
-					),
-		[overlaid, rowsAt],
+				: overlaid.filter((each) => holdsRow(members, each)),
+		[overlaid, filter, members],
 	);
 	if (
 		isApiNotFound(rows.error) &&
@@ -544,7 +557,7 @@ export function MapTable({
 									rowClasses={ROW_CLASSES}
 									noRows={
 										<p className="text-sm text-muted-foreground">
-											{(rowsAt !== null && noneAt[type]) || none[type]}
+											{(filter !== null && noneAt[type]) || none[type]}
 										</p>
 									}
 								/>
