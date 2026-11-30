@@ -55,7 +55,10 @@ Settled with the owner on 30 November 2026.
      them.
    - The text and yes/no input fields of each type that one of the card type's fields
      refers to, under "Through its <field>". `bus.country` is one of these. A Line
-     offers both `bus0.country` and `bus1.country`.
+     offers both `bus0.country` and `bus1.country`. Only a reference of kind
+     `component` to exactly one type, with no `type_from_field`, is offered, because
+     that is the only step a selection follows (`_find_target` in
+     `tz_ps_pypsa/network_lookup.py`).
    - Output fields are not offered. A field that holds nothing on this network is still
      listed, and its picker says "No values on this network."
 4. **Departure:** a Bus filter always says "at N buses". The design's "a whole country
