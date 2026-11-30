@@ -918,9 +918,77 @@ test("a chart over time asks as modelled first, and steps down only once the ser
 			sent("Generator.p_max_pu").map(
 				({ body }) => body.time?.bucket_starts?.length ?? body.time?.limit,
 			),
-		).toEqual([720, 30]),
+		).toEqual([168, 720, 7, 30]),
 	);
 	expect(screen.queryByText("Too much data")).toBeNull();
+});
+
+function asModelled(timesteps: string[]) {
+	current = { ...current, timesteps };
+	const [chart] = DEFAULT_CHARTS.filter(({ id }) => id === "availability");
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [{ ...(chart as ChartSettings), resolution: "as-modelled" }],
+			},
+		},
+	});
+}
+
+test("a chart over hourly snapshots opens on the first week, and Reset zoom shows the whole period", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", { name: /^Time window/ }),
+		).toHaveTextContent("1 Jan – 7 Jan 2011"),
+	);
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Reset zoom" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", { name: /^Time window/ }),
+		).toHaveTextContent("1 Jan – 30 Jan 2011"),
+	);
+	expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
+		{ offset: 0, limit: 168 },
+		{ offset: 0, limit: 720 },
+	]);
+});
+
+test("a chart over daily snapshots opens on the whole period", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 365 }, (_, day) =>
+			new Date(Date.UTC(2011, 0, 1 + day)).toISOString().slice(0, 10),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	await within(chart).findByRole("img", {
+		name: "p_max_pu over time, coloured by carrier",
+	});
+	expect(
+		within(chart).queryByRole("button", { name: "Reset zoom" }),
+	).toBeNull();
+	expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
+		{ offset: 0, limit: 365 },
+	]);
 });
 
 test("a chart over time whose labels are not dates captions the resolution it was answered at", async () => {

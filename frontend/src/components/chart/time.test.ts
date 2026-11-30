@@ -5,6 +5,7 @@ import {
 	bucketStartsOf,
 	dayAway,
 	fittingResolution,
+	openingWindow,
 	parseLabel,
 	parseLabels,
 	resolutionsFor,
@@ -415,4 +416,18 @@ test("a day before is found across a clock that goes back an hour", () => {
 
 	// Assert
 	expect(earlier).toBe(2);
+});
+
+test("a period of sub-daily snapshots longer than a week opens on its first week", () => {
+	expect(openingWindow(hourly("2019-01-01T00:00", 8760))).toEqual({
+		offset: 0,
+		length: 168,
+	});
+	expect(openingWindow(hourly("2019-01-01T00:00", 168))).toBeNull();
+});
+
+test("daily snapshots, and labels that are not dates, open on the whole period", () => {
+	expect(openingWindow(daily("2019-01-01", 365))).toBeNull();
+	expect(openingWindow(["Peak", "Shoulder", "Off-peak"])).toBeNull();
+	expect(openingWindow([])).toBeNull();
 });

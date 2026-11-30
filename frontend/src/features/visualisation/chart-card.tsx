@@ -16,7 +16,13 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Chart, type ChartWindow, HEIGHT, timeQuery } from "@/components/chart";
+import {
+	Chart,
+	type ChartWindow,
+	HEIGHT,
+	openingWindow,
+	timeQuery,
+} from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -183,8 +189,18 @@ export function ChartCard({
 	const narrow = width < NARROW_CARD * rem && menu !== undefined;
 	const [fullView, setFullView] = useState(false);
 
-	const [asked, setAsked] = useState<ChartWindow | null>(null);
-	const [shown, setShown] = useState<ChartWindow | null>(null);
+	// Undefined until a zoom: the chart opens on the first week of a sub-daily period.
+	const [askedZoom, setAsked] = useState<ChartWindow | null>();
+	const [shownZoom, setShown] = useState<ChartWindow | null>();
+	const opening = useMemo(
+		() =>
+			overTime && settings.resolution === "as-modelled"
+				? openingWindow(period)
+				: null,
+		[overTime, settings.resolution, period],
+	);
+	const asked = askedZoom === undefined ? opening : askedZoom;
+	const shown = shownZoom === undefined ? opening : shownZoom;
 	const [resets, setResets] = useState(0);
 	const customiseRef = useRef<HTMLButtonElement>(null);
 	const noSnapshots = overTime && period.length === 0;
@@ -265,8 +281,8 @@ export function ChartCard({
 	// A change of options starts the chart over, with no zoom and no hidden entries.
 	const startOver = () => {
 		clearTimeout(pause.current);
-		setAsked(null);
-		setShown(null);
+		setAsked(undefined);
+		setShown(undefined);
 		setResets((count) => count + 1);
 		onStartOver?.();
 	};
@@ -602,6 +618,7 @@ export function ChartCard({
 				{chart ? (
 					<Chart
 						key={resets}
+						initialWindow={shown}
 						type={settings.type}
 						title={title}
 						{...chart.props}
