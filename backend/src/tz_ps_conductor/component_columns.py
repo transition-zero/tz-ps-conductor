@@ -120,8 +120,9 @@ def build_component_columns(
     component of those types and no field the request left out. ``output_series`` names the
     series a solve wrote, which ``document`` does not index."""
     held = _build_held_values(document, output_series)
+    grouped = _build_components_by_declared_type(spellings, document)
     pages = tuple(
-        _build_page(request, columns, spellings, document, held) for columns in request.types
+        _build_page(request, columns, spellings, held, grouped) for columns in request.types
     )
     return ComponentColumns(
         document.record.version.version_id,
@@ -171,13 +172,11 @@ def _build_page(
     request: ColumnsRequest,
     columns: TypeColumns,
     spellings: ComponentTypeSpellings,
-    document: NetworkDocument,
     held: Mapping[SeriesIdentity, Any],
+    grouped: Mapping[str, Mapping[str, Mapping[str, Any]]],
 ) -> _PageOfType:
-    """Where two stored spellings of the type hold one name, the declared spelling wins, as
-    in the series read."""
     declared = spellings.get_declared_type(columns.component_type)
-    kept = _build_components_by_name(declared.name, spellings, document)
+    kept = grouped.get(declared.name) or {}
     page = request.build_page(kept, declared.name)
     components = [kept[key.name] for key in page.keys]
     return _PageOfType(
@@ -193,20 +192,28 @@ def _build_page(
     )
 
 
-def _build_components_by_name(
-    declared_name: str, spellings: ComponentTypeSpellings, document: NetworkDocument
-) -> dict[str, Mapping[str, Any]]:
-    kept: dict[str, Mapping[str, Any]] = {}
+def _build_components_by_declared_type(
+    spellings: ComponentTypeSpellings, document: NetworkDocument
+) -> dict[str, dict[str, Mapping[str, Any]]]:
+    """Every component the document holds, by its declared type's name and then by its own
+    name. One pass over the document, because a read of nine types would otherwise make
+    nine, each asking the framework for every component's declared type.
+
+    Where two stored spellings of one type hold one name, the declared spelling wins, as in
+    the series read, and then the first in code-point order.
+    """
+    grouped: dict[str, dict[str, Mapping[str, Any]]] = {}
     for component in document.document["components"]:
         declared = spellings.find_declared_type(component["component_type"])
-        if declared is None or declared.name != declared_name:
+        if declared is None:
             continue
+        kept = grouped.setdefault(declared.name, {})
         held = kept.get(component["name"])
-        if held is None or _build_spelling_order(component, declared_name) < _build_spelling_order(
-            held, declared_name
+        if held is None or _build_spelling_order(component, declared.name) < _build_spelling_order(
+            held, declared.name
         ):
             kept[component["name"]] = component
-    return kept
+    return grouped
 
 
 def _build_spelling_order(component: Mapping[str, Any], declared_name: str) -> tuple[bool, str]:
