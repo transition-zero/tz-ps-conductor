@@ -73,6 +73,12 @@ def validate_value_query(query: ValueQuery) -> None:
         return
     if not query.expression and query.filter is None:
         raise InvalidValueQueryError("aggregate", "a count needs a formula or a filter")
+    if TIME_KEY in keys:
+        raise InvalidValueQueryError("group_by", f"a count has no {TIME_KEY!r} key")
+    if query.time != TimeWindow():
+        raise InvalidValueQueryError("time", "a count reads no time window")
+    if query.over_time is not None:
+        raise InvalidValueQueryError("over_time", "a count is not reduced over time")
 
 
 def validate_cell_count(count: int) -> None:

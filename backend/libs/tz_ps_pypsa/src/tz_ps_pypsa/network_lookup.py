@@ -5,7 +5,7 @@ and how many components a quantity matches."""
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
@@ -119,22 +119,18 @@ class NetworkLookup:
 
     def build_selection(self, component_type: str, filters: tuple[Filter, ...]) -> _Matches:
         held = list(self.iterate_active(component_type))
-        named = {
-            id(wanted): frozenset(wanted.values)
-            for wanted in filters
-            if wanted.key == NAME_KEY and wanted.step is None and wanted.operator in _MEMBERSHIPS
-        }
+        admits = [self._build_admission(wanted) for wanted in filters]
         names = frozenset(
-            component.name
-            for component in held
-            if all(
-                self._is_admitted(component, wanted)
-                if id(wanted) not in named
-                else (component.name in named[id(wanted)]) is (wanted.operator is FilterOperator.IN)
-                for wanted in filters
-            )
+            component.name for component in held if all(admit(component) for admit in admits)
         )
         return _Matches(names, len(held))
+
+    def _build_admission(self, wanted: Filter) -> Callable[[ComponentModel], bool]:
+        if wanted.key == NAME_KEY and wanted.step is None and wanted.operator in _MEMBERSHIPS:
+            named = frozenset(wanted.values)
+            keeps = wanted.operator is FilterOperator.IN
+            return lambda component: (component.name in named) is keeps
+        return lambda component: self._is_admitted(component, wanted)
 
     def iterate_active(self, component_type: str) -> Iterator[ComponentModel]:
         for component in self._list_components(component_type).values():

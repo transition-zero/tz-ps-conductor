@@ -1514,8 +1514,9 @@ components:
         step; time reduces second. A key in `group_by` is `time`, `component` (the
         component's name), `component_type`, or an attribute every matched
         component type holds as one text or yes/no value, such as `carrier` or
-        `bus`, read as text. A component that holds none groups under its default,
-        or under null where there is none.
+        `bus`, or one step through a reference, such as `bus.country`, read as
+        text. A component that holds none groups under its default, or under null
+        where there is none.
       properties:
         expression:
           type: string
@@ -1539,7 +1540,7 @@ components:
           description: >-
             How the components of one group combine inside each time step. `count`
             answers how many components fall in each group, with `unit` null; it
-            takes no `time` key, window or `split_by_sign`.
+            takes no `time` key, window, `over_time` or `split_by_sign`.
         over_time:
           anyOf:
             - {type: string, enum: [sum, mean]}

@@ -3,9 +3,11 @@ key values of their rows, and the plain-measure path that leaves the grouping to
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
+from typing import NamedTuple
 
 import numpy as np
 from tz_ps_expressions import (
@@ -26,6 +28,7 @@ from tz_ps_expressions import (
     calculate_derived_value,
     find_built_in,
     find_measure,
+    is_one_name,
     iterate_calls,
     iterate_references,
     list_derived_form_problems,
@@ -54,6 +57,7 @@ from tz_ps_models import (
     ValueType,
 )
 from tz_ps_models.expressions import (
+    AttributeFacts,
     Cells,
     Filter,
     FilterOperator,
@@ -109,11 +113,12 @@ def read_grouped_values(
     validate_value_query(query)
     record = stored.record
     framework = record.framework_name
-    kept = None if query.filter is None else _read_kept_names(query.filter, values, framework)
-    if not query.expression and query.filter is not None and kept is not None:
+    if not query.expression and query.filter is not None:
+        kept = _read_kept_names(query.filter, values, framework)
         return _build_filter_count(query.filter.component_type, kept, values, query, record)
     expression, shape = _parse_checked(query.expression, values, framework)
-    if query.filter is not None and kept is not None:
+    if query.filter is not None:
+        kept = _read_kept_names(query.filter, values, framework)
         expression = _add_name_filter(expression, query.filter.component_type, kept)
     is_solved = values.is_solved
     if not is_solved and _has_result_read(expression, values, framework):
@@ -174,8 +179,10 @@ def _calculate_groups(
     cells = _calculate_cells(expression, values, framework)
     types = tuple(sorted(set(cells.component_types)))
     if query.aggregate is Aggregate.COUNT:
+        if cells.components is None:
+            raise InvalidValueQueryError("aggregate", "the formula has no components to count")
         counted = _build_count_groups(
-            cells.components or (), cells.component_types, values, query, framework
+            cells.components, cells.component_types, values, query, framework
         )
         return counted, types, False
     keys = {key: _build_key_values(key, cells, values, framework) for key in _list_keys(query)}
@@ -228,7 +235,6 @@ def _build_count_groups(
 def _read_kept_names(
     value_filter: ValueFilter, values: VersionValues, framework: str
 ) -> frozenset[str]:
-    """The names of the components of the filter's type that it keeps."""
     component_type = value_filter.component_type
     if get_framework_or_fallback(framework).find_component_type(component_type) is None:
         raise InvalidValueQueryError(
@@ -255,14 +261,13 @@ def _read_condition_matches(
     values: VersionValues,
     framework: str,
 ) -> frozenset[str]:
-    attribute, _, step = condition.key.partition(".")
-    owner: str | None = component_type
-    facts = values.find_attribute(component_type, attribute)
-    if step:
-        owner = None if facts is None else facts.references
-        facts = None if owner is None else values.find_attribute(owner, step)
-    parameter = None if owner is None else _find_parameter(owner, step or attribute, framework)
-    if facts is None or facts.is_over_time or (parameter is not None and parameter.is_output_field):
+    found = _find_key(component_type, condition.key, values, framework)
+    parameter = None if found is None else found.parameter
+    if (
+        found is None
+        or found.facts.is_over_time
+        or (parameter is not None and parameter.is_output_field)
+    ):
         raise InvalidValueQueryError(
             f"{field}.key",
             f"{component_type} components hold no {condition.key!r} as one input value; a key "
@@ -277,25 +282,54 @@ def _read_condition_matches(
     if is_number and not _is_one_number(condition.values):
         raise InvalidValueQueryError(f"{field}.values", "a comparison takes exactly one number")
 
-    held = Filter(attribute, condition.values, 0, condition.operator, step or None, end=0)
-    return frozenset(values.list_matches(Selection(component_type, (held,), 0, end=0)))
+    def read_matches(operator: FilterOperator, wanted: tuple[str, ...]) -> frozenset[str]:
+        held = Filter(found.attribute, wanted, 0, operator, found.step, end=0)
+        return frozenset(values.list_matches(Selection(component_type, (held,), 0, end=0)))
+
+    matched = read_matches(condition.operator, condition.values)
+    if condition.operator is FilterOperator.NOT_EQUAL:
+        # The selection keeps a component that holds no value as unequal.
+        matched &= read_matches(FilterOperator.GREATER_EQUAL, ("-inf",))
+    return matched
 
 
 def _is_one_number(held: Sequence[str]) -> bool:
     if len(held) != 1:
         return False
     try:
-        float(held[0])
+        return math.isfinite(float(held[0]))
     except ValueError:
         return False
-    return True
+
+
+class _Key(NamedTuple):
+    owner: str
+    attribute: str
+    step: str | None
+    facts: AttributeFacts
+    parameter: ParameterType | None
+
+
+def _find_key(component_type: str, key: str, values: VersionValues, framework: str) -> _Key | None:
+    """A key is an attribute, or one step through a reference, as ``bus.country``."""
+    attribute, dot, step = key.partition(".")
+    facts = values.find_attribute(component_type, attribute)
+    if not dot:
+        if facts is None:
+            return None
+        parameter = _find_parameter(component_type, attribute, framework)
+        return _Key(component_type, attribute, None, facts, parameter)
+    owner = None if facts is None else facts.references
+    stepped = None if owner is None else values.find_attribute(owner, step)
+    if owner is None or stepped is None:
+        return None
+    return _Key(owner, attribute, step, stepped, _find_parameter(owner, step, framework))
 
 
 def _add_name_filter(
     expression: Expression, component_type: str, names: frozenset[str]
 ) -> Expression:
-    """The formula with every reference to ``component_type`` kept to ``names``, beside any
-    selection it holds."""
+    """Keeps ``names`` beside any selection a reference holds."""
     if not any(
         reference.component_type == component_type for reference in iterate_references(expression)
     ):
@@ -309,6 +343,10 @@ def _add_name_filter(
 def _add_filter(node: Expression, component_type: str, kept: Filter) -> Expression:
     match node:
         case Quantity() | Selection() if node.component_type == component_type:
+            # A reference to one named component stays a single value, so it still
+            # broadcasts across the components the filter keeps.
+            if is_one_name(node.filters):
+                return node
             return replace(node, filters=(*node.filters, kept))
         case Negation() | LogicalNot():
             return replace(node, operand=_add_filter(node.operand, component_type, kept))
@@ -400,7 +438,12 @@ def _find_plain_measure(
     would answer otherwise than the engine, or would make a Python float of every value.
     Storage sums a group's rows before a sign split, reads a branch's ``bus`` at each port,
     reads a yes/no attribute as null, and keeps a component one name selects."""
-    if query.aggregate is not Aggregate.SUM or query.split_by_sign or _BUS_KEY in query.group_by:
+    if (
+        query.aggregate is not Aggregate.SUM
+        or query.split_by_sign
+        or _BUS_KEY in query.group_by
+        or any("." in key for key in query.group_by)
+    ):
         return None
     measure = _find_measure_call(expression)
     if measure is None or not measure.is_per_component or not shape.has_components:
@@ -619,15 +662,17 @@ def _build_key_values(
         return cells.components
     if key == COMPONENT_TYPE_KEY:
         return cells.component_types
-    types = tuple(dict.fromkeys(cells.component_types))
-    _validate_key(key, types, values, framework)
     held: list[str | None] = [None] * len(cells.components)
-    for component_type in types:
+    for component_type in dict.fromkeys(cells.component_types):
+        found = _get_group_key(key, component_type, values, framework)
         rows = [row for row, kind in enumerate(cells.component_types) if kind == component_type]
         names = [cells.components[row] for row in rows]
-        for row, value in zip(
-            rows, values.read_references(component_type, key, names), strict=True
-        ):
+        read = values.read_references(component_type, found.attribute, names)
+        if found.step is not None:
+            read = values.read_references(
+                found.owner, found.step, [target or "" for target in read]
+            )
+        for row, value in zip(rows, read, strict=True):
             held[row] = value
     return tuple(held)
 
@@ -638,13 +683,18 @@ def _validate_key(
     if key in (COMPONENT_KEY, COMPONENT_TYPE_KEY):
         return
     for component_type in component_types:
-        facts = values.find_attribute(component_type, key)
-        parameter = _find_parameter(component_type, key, framework)
-        is_text = parameter is None or parameter.value_type in (ValueType.STRING, ValueType.BOOL)
-        if facts is None or facts.is_over_time or not is_text:
-            raise InvalidValueQueryError(
-                "group_by", f"{component_type} components hold no {key!r} as one text value"
-            )
+        _get_group_key(key, component_type, values, framework)
+
+
+def _get_group_key(key: str, component_type: str, values: VersionValues, framework: str) -> _Key:
+    found = _find_key(component_type, key, values, framework)
+    parameter = None if found is None else found.parameter
+    is_text = parameter is None or parameter.value_type in (ValueType.STRING, ValueType.BOOL)
+    if found is None or found.facts.is_over_time or not is_text:
+        raise InvalidValueQueryError(
+            "group_by", f"{component_type} components hold no {key!r} as one text value"
+        )
+    return found
 
 
 def _find_unit(expression: Expression, values: VersionValues, framework: str) -> str | None:
