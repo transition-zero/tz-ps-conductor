@@ -142,7 +142,7 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
         """The move and the new version in one transaction, so neither can happen without
         the other."""
         try:
-            return await self._move_and_save_in_one_transaction(
+            return await self._save_under_another_name_in_one_transaction(
                 workflow, source, expected_version_id
             )
         except IntegrityError as taken:
@@ -152,7 +152,7 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
             # committed, so the unique index is what refuses the second.
             raise_logged(logger, WorkflowAlreadyExistsError(workflow.key), taken)
 
-    async def _move_and_save_in_one_transaction(
+    async def _save_under_another_name_in_one_transaction(
         self, workflow: WorkflowSave, source: WorkflowKey, expected_version_id: VersionId
     ) -> WorkflowRecord:
         async with self._engine.begin() as connection:

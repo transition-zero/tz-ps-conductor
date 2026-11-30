@@ -1028,7 +1028,7 @@ def _set_openapi_description(app: FastAPI) -> None:
         # A route reading its body as it streams names its schema by hand, so none files it.
         schemas.update(build_streamed_body_schemas())
         _remove_validation_responses(document, silent_about_validation)
-        _require_the_if_match(document)
+        _set_the_if_match_as_required(document)
         return document
 
     app.openapi = openapi  # type: ignore[method-assign]
@@ -1044,8 +1044,8 @@ route enforces.
 """
 
 
-def _require_the_if_match(document: dict[str, Any]) -> None:
-    for operation in _list_every_operation(document):
+def _set_the_if_match_as_required(document: dict[str, Any]) -> None:
+    for operation in _iterate_operations(document):
         if operation.get("operationId") not in _IF_MATCH_IS_REQUIRED:
             continue
         for parameter in operation.get("parameters", []):
@@ -1053,7 +1053,7 @@ def _require_the_if_match(document: dict[str, Any]) -> None:
                 parameter["required"] = True
 
 
-def _list_every_operation(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
+def _iterate_operations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
     for methods in document.get("paths", {}).values():
         for method, operation in methods.items():
             if method in _METHODS:
