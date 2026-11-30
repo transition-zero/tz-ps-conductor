@@ -30,7 +30,9 @@ const EXPORTS = [
 	"constraints",
 	"constraint_results",
 	"series",
+	"chart",
 ] as const;
+const EXPORT_FORMATS = ["png", "svg", "csv"] as const;
 const YES_NO = ["yes", "no"] as const;
 
 type OneOf<T extends readonly string[]> = T[number];
@@ -64,7 +66,11 @@ export interface UsageEvents {
 	run_started: { framework: Token; saved_first: OneOf<typeof YES_NO> };
 	run_cancelled: undefined;
 	run_ended: { outcome: RunOutcome; reason?: Token };
-	results_exported: { what: OneOf<typeof EXPORTS>; table?: Token };
+	results_exported: {
+		what: OneOf<typeof EXPORTS>;
+		table?: Token;
+		format?: OneOf<typeof EXPORT_FORMATS>;
+	};
 	run_log_downloaded: undefined;
 	versions_compared: undefined;
 	version_restored: undefined;
@@ -118,7 +124,11 @@ export const PROPERTIES: {
 	run_started: { framework: "token", saved_first: YES_NO },
 	run_cancelled: {},
 	run_ended: { outcome: RUN_OUTCOMES, reason: optional("token") },
-	results_exported: { what: EXPORTS, table: optional("token") },
+	results_exported: {
+		what: EXPORTS,
+		table: optional("token"),
+		format: optional(EXPORT_FORMATS),
+	},
 	run_log_downloaded: {},
 	versions_compared: {},
 	version_restored: {},

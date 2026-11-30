@@ -3,7 +3,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { useChartStore } from "@/components/chart/store";
 import {
 	DAY,
-	formatLabel,
+	formatWindow,
 	MIN_ZOOM,
 	parseLabels,
 	snapshotStep,
@@ -42,22 +42,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const fromMax = Math.max(0, last - MIN_ZOOM + 1);
 	const toMin = Math.min(count - 1, start + MIN_ZOOM - 1);
 	const hour = (snapshotStep(labels) ?? DAY) < DAY;
-	const labelOf = (position: number) => labels[position] ?? "";
-	const sameDay = labelOf(start).slice(0, 10) === labelOf(last).slice(0, 10);
-	const sameYear = labelOf(start).slice(0, 4) === labelOf(last).slice(0, 4);
-	const range = sameDay
-		? hour
-			? t`${formatLabel(i18n, labelOf(start), { hour })} – ${i18n.date(
-					new Date(times[last] ?? 0),
-					{
-						hour: "2-digit",
-						minute: "2-digit",
-						hourCycle: "h23",
-						timeZone: "UTC",
-					},
-				)}`
-			: formatLabel(i18n, labelOf(start))
-		: t`${formatLabel(i18n, labelOf(start), { year: !sameYear })} – ${formatLabel(i18n, labelOf(last))}`;
+	const range = formatWindow(i18n, labels, timeWindow);
 
 	const seconds = times.some((time) => time % 60_000 !== 0);
 	const toInput = (position: number) =>

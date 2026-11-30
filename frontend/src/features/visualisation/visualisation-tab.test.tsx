@@ -45,6 +45,7 @@ import {
 } from "@/features/visualisation/use-chart-lists";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
+import { captureDownloads } from "@/test/download";
 import {
 	act,
 	cleanup,
@@ -55,6 +56,9 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
+
+const downloads = captureDownloads();
 
 // The most positions over time the server answers; only its refusal steps a
 // chart's resolution down.
@@ -554,6 +558,7 @@ test("a chart over time on a network with no snapshots sends nothing and says wh
 	expect(
 		within(chart).getByRole("button", { name: "Show data" }),
 	).toBeDisabled();
+	expect(within(chart).getByRole("button", { name: "Export" })).toBeDisabled();
 	await waitFor(() => expect(sent("Generator.marginal_cost")).toHaveLength(1));
 	expect(sent("Generator.p_max_pu")).toEqual([]);
 });
@@ -1768,7 +1773,7 @@ test("an open table whose version was retired reads the network again, without i
 	await waitFor(() => expect(bodies.at(-1)?.version).toBe("v8"));
 });
 
-test("full view names the types its formula spans, and its header runs Customise, Show data, Full view, then the menu", async () => {
+test("full view names the types its formula spans, and its header runs Customise, Show data, Export, Full view, then the menu", async () => {
 	// Arrange
 	respond = (body) => ({
 		...answer(body),
@@ -1784,16 +1789,18 @@ test("full view names the types its formula spans, and its header runs Customise
 	);
 
 	// Assert
-	await screen.findByRole("dialog", {
+	const dialog = await screen.findByRole("dialog", {
 		name: "Several types · Installed capacity by carrier",
 	});
+	expect(within(dialog).getByRole("button", { name: "Export" })).toBeVisible();
 	const actions = within(chart)
 		.getAllByRole("button", { hidden: true })
 		.map((button) => button.getAttribute("aria-label") ?? button.textContent)
 		.filter((name) => name !== null && !name.startsWith("Drag"));
-	expect(actions.slice(0, 4)).toEqual([
+	expect(actions.slice(0, 5)).toEqual([
 		expect.stringMatching(/^Customise/),
 		"Show data",
+		"Export",
 		"Full view",
 		"Installed capacity by carrier actions",
 	]);
@@ -2915,4 +2922,272 @@ test("a card 672px wide or more gives its labelled Customise no tooltip", async 
 	// Assert
 	await settle();
 	expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
+});
+
+test("Export offers a PNG, an SVG and a CSV, after Show data", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await userEvent.click(within(chart).getByRole("button", { name: "Export" }));
+
+	// Assert
+	expect(
+		texts(within(await screen.findByRole("menu")).getAllByRole("menuitem")),
+	).toEqual(["Download PNG", "Download SVG", "Download CSV"]);
+	const header = within(chart).getAllByRole("button");
+	expect(header.findIndex((button) => button.textContent === "Export")).toBe(
+		header.findIndex((button) => button.textContent === "Show data") + 1,
+	);
+});
+
+async function exportAs(chart: HTMLElement, item: string) {
+	await userEvent.click(within(chart).getByRole("button", { name: "Export" }));
+	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
+
+test("Download CSV saves every row of the Show data table, with plain numbers and ISO times, named for the network, title and day", async () => {
+	// Arrange
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date(2026, 10, 30, 9));
+	const track = startUserpilot();
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	respond = (body) => {
+		const answered = answer(body);
+		return {
+			...answered,
+			series: answered.series.map((series) => ({
+				...series,
+				values: series.values.map((value) => value * 1234.5),
+			})),
+		};
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	await within(chart).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+
+	// Act
+	await exportAs(chart, "Download CSV");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toBe(
+		"zonal - Nodal prices over time by bus - 2026-11-30.csv",
+	);
+	const lines = (await downloads[0]?.text)?.split("\r\n") ?? [];
+	expect(lines).toHaveLength(49);
+	expect(lines.slice(0, 3)).toEqual([
+		"Time,component a MW",
+		"2011-01-01T00:00,12345",
+		"2011-01-01T01:00,13579.5",
+	]);
+	expect(lines[48]).toBe("2011-01-02T23:00,70366.5");
+	expect(track.mock.calls).toEqual([
+		["results_exported", { what: "chart", format: "csv" }],
+	]);
+});
+
+test("a failed export says so in a toast with the reason, and the Export menu is offered again", async () => {
+	// Arrange
+	respond = (body) => {
+		if (body.group_by?.[0] === "carrier" && body.limits?.carrier === undefined)
+			throw problem(
+				422,
+				"/problems/query-too-large",
+				"This formula reads too many values.",
+			);
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download CSV");
+
+	// Assert
+	expect(await screen.findByText("Could not export the chart.")).toBeVisible();
+	expect(screen.getByText("This formula reads too many values.")).toBeVisible();
+	expect(downloads).toEqual([]);
+	expect(within(chart).getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("while an export is being made, its Export button is off", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	respond = async (body) => {
+		if (body.group_by?.[0] === "carrier" && body.limits?.carrier === undefined)
+			await held;
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download CSV");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", { name: "Export" }),
+		).toBeDisabled(),
+	);
+	release();
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(within(chart).getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("a card under 448px wide moves Export into its menu, as a submenu of the same three downloads", async () => {
+	// Arrange
+	cardWidth = 400;
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	const menu = await cardMenu("Installed capacity by carrier");
+	await user.click(within(menu).getByRole("menuitem", { name: "Export" }));
+
+	// Assert
+	expect(texts(within(menu).getAllByRole("menuitem")).slice(0, 3)).toEqual([
+		"Show data",
+		"Export",
+		"Full view",
+	]);
+	await waitFor(() => expect(screen.getAllByRole("menu")).toHaveLength(2));
+	const submenu = screen.getAllByRole("menu")[1] as HTMLElement;
+	expect(texts(within(submenu).getAllByRole("menuitem"))).toEqual([
+		"Download PNG",
+		"Download SVG",
+		"Download CSV",
+	]);
+	act(() =>
+		within(submenu).getByRole("menuitem", { name: "Download CSV" }).focus(),
+	);
+	await user.keyboard("{Enter}");
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toMatch(
+		/^zonal - Installed capacity by carrier - \d{4}-\d{2}-\d{2}\.csv$/,
+	);
+});
+
+test("Download SVG saves the chart drawn light, under its title and a subtitle of its type, caption and dates", async () => {
+	// Arrange
+	document.documentElement.classList.add("dark");
+	onTestFinished(() => document.documentElement.classList.remove("dark"));
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toMatch(/\.svg$/);
+	const svg = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	);
+	const root = svg.documentElement;
+	expect(root.getAttribute("width")).toBe("1200");
+	expect(root.getAttribute("font-family")).toMatch(/sans-serif$/);
+	const lines = [...root.children]
+		.filter((child) => child.localName === "text")
+		.map((child) => child.textContent);
+	expect(lines.slice(0, 2)).toEqual([
+		"Installed capacity by carrier",
+		"Generators · Sum of p_nom by carrier · 1 Jan – 2 Jan 2011",
+	]);
+	expect(root.querySelectorAll(":scope > svg.ts-chart")).toHaveLength(1);
+	expect(document.querySelector(".light[inert]")).toBeNull();
+});
+
+test("Download SVG of a faceted chart holds every panel, each under its title", async () => {
+	// Arrange
+	withPerBus();
+	respond = (body) => {
+		if (body.group_by?.join() !== "carrier,bus") return answer(body);
+		return {
+			...answer(body),
+			keys: [
+				{ by: "carrier", values: ["carrier a"], total: 1, has_other: false },
+				{
+					by: "bus",
+					values: ["bus 0", "bus 1", "bus 2"],
+					total: 3,
+					has_other: false,
+				},
+			],
+			series: [0, 1, 2].map((bus) => ({
+				groups: [bus],
+				values: [bus + 1],
+				negative: null,
+			})),
+		};
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_nom by carrier, per bus");
+	await waitFor(() =>
+		expect(chart.querySelectorAll("svg.ts-chart")).toHaveLength(3),
+	);
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	expect(root.querySelectorAll(":scope > svg.ts-chart")).toHaveLength(3);
+	const lines = [...root.querySelectorAll(":scope > text")].map(
+		(text) => text.textContent,
+	);
+	expect(lines).toEqual(expect.arrayContaining(["bus 0", "bus 1", "bus 2"]));
+});
+
+test("a PNG the browser cannot draw says so, and points to the SVG", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download PNG");
+
+	// Assert
+	expect(await screen.findByText("Could not export the chart.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"The browser could not draw the image. Try again, or download the SVG.",
+		),
+	).toBeVisible();
+	expect(downloads).toEqual([]);
 });

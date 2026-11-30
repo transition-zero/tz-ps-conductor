@@ -1,5 +1,6 @@
 export { Chart } from "@/components/chart/chart";
 export { entryColours } from "@/components/chart/colours";
+export { ChartExport, chartPng } from "@/components/chart/export";
 export { STACKED } from "@/components/chart/range";
 export { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 export {
@@ -17,6 +18,7 @@ export {
 	automaticResolutionOf,
 	bucketStarts,
 	bucketStartsOf,
+	formatWindow,
 	parseLabels,
 	RESOLUTION_NAMES,
 	type Resolution,

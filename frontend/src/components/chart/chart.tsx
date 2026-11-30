@@ -430,7 +430,12 @@ function ChartLayout({
 								<OverflowTooltip
 									text={facet.title}
 									focusable
-									render={<span className="truncate font-medium text-sm" />}
+									render={
+										<span
+											data-export-text
+											className="truncate font-medium text-sm"
+										/>
+									}
 								/>
 								{draw(facet, index)}
 							</div>

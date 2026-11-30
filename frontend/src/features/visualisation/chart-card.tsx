@@ -1,5 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type {
 	GroupedValues,
 	Network,
@@ -16,7 +20,15 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Chart, type ChartWindow, HEIGHT, timeQuery } from "@/components/chart";
+import {
+	Chart,
+	ChartStoreContext,
+	type ChartWindow,
+	createChartStore,
+	formatWindow,
+	HEIGHT,
+	timeQuery,
+} from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -24,6 +36,10 @@ import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { typeLabel } from "@/features/networks/utils";
 import { RunControls } from "@/features/runs/run-controls";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import {
+	ChartCardExport,
+	ChartCardExportSubmenu,
+} from "@/features/visualisation/chart-card-export";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { ChartData } from "@/features/visualisation/chart-data";
 import {
@@ -39,6 +55,7 @@ import {
 	Customise,
 	type CustomiseCatalogue,
 } from "@/features/visualisation/customise";
+import { useChartExport } from "@/features/visualisation/use-chart-export";
 import {
 	resetChart,
 	updateChart,
@@ -51,6 +68,8 @@ import {
 	type ChartView,
 	captionOf,
 	chartView,
+	dataCsv,
+	dataTable,
 	limitTexts,
 	nameOf,
 	titleOf,
@@ -186,6 +205,7 @@ export function ChartCard({
 	const [asked, setAsked] = useState<ChartWindow | null>(null);
 	const [shown, setShown] = useState<ChartWindow | null>(null);
 	const [resets, setResets] = useState(0);
+	const [store, setStore] = useState(createChartStore);
 	const customiseRef = useRef<HTMLButtonElement>(null);
 	const noSnapshots = overTime && period.length === 0;
 	const ready =
@@ -268,6 +288,7 @@ export function ChartCard({
 		setAsked(null);
 		setShown(null);
 		setResets((count) => count + 1);
+		setStore(createChartStore());
 		onStartOver?.();
 	};
 	const onReset = () => {
@@ -455,6 +476,48 @@ export function ChartCard({
 		<ComponentGlyph glyph={componentType.display.glyph} />
 	);
 	const dataDisabled = settings.value === null || noSnapshots;
+	const tableRequest = beyond
+		? wholeDrawn
+		: last.current?.chart === identity
+			? last.current.request
+			: asking;
+	const queryClient = useQueryClient();
+	const exporter = useChartExport({
+		network: name,
+		title,
+		subtitle: [
+			several ? t`Several types` : typeName,
+			caption,
+			formatWindow(i18n, period, overTime ? shown : null),
+		]
+			.filter(Boolean)
+			.join(" · "),
+		csv: async () =>
+			dataCsv(
+				dataTable(
+					i18n,
+					await queryClient.fetchQuery(
+						valuesQueryOptions(project, name, network, {
+							...tableRequest,
+							limits: {},
+						}),
+					),
+					settings,
+					period,
+					carriers,
+					shown,
+				),
+				overTime,
+			),
+		chart: chart && {
+			type: settings.type,
+			title,
+			...chart.props,
+			height,
+			period: overTime ? period : undefined,
+		},
+		store,
+	});
 	return (
 		<section
 			ref={ref}
@@ -543,6 +606,12 @@ export function ChartCard({
 							{showData ? t`Hide data` : t`Show data`}
 						</TooltipContent>
 					</Tooltip>
+					<ChartCardExport
+						disabled={dataDisabled || exporter.busy}
+						onExport={exporter.run}
+						folded={folded}
+						className={menu && MOVED}
+					/>
 					{fullHeight === undefined && (
 						<ChartCardFullView
 							project={project}
@@ -559,9 +628,7 @@ export function ChartCard({
 							// Opened from the menu, the hidden trigger cannot take the focus back.
 							finalFocus={() =>
 								(narrow &&
-									card?.querySelector<HTMLElement>(
-										"[data-slot=dropdown-menu-trigger]",
-									)) ||
+									card?.querySelector<HTMLElement>("[data-chart-menu]")) ||
 								true
 							}
 							type={several ? t`Several types` : typeName}
@@ -577,6 +644,10 @@ export function ChartCard({
 								>
 									{showData ? t`Hide data` : t`Show data`}
 								</DropdownMenuItem>
+								<ChartCardExportSubmenu
+									disabled={dataDisabled || exporter.busy}
+									onExport={exporter.run}
+								/>
 								<DropdownMenuItem onClick={() => setFullView(true)}>
 									{t`Full view`}
 								</DropdownMenuItem>
@@ -588,17 +659,19 @@ export function ChartCard({
 			</header>
 			<div className="flex min-w-0 flex-col gap-2 p-4">
 				{chart ? (
-					<Chart
-						key={resets}
-						type={settings.type}
-						title={title}
-						{...chart.props}
-						height={height}
-						maxHeight={fullHeight === undefined ? MAX_HEIGHT : undefined}
-						period={overTime ? period : undefined}
-						silhouette={overTime ? wholeView?.silhouette : undefined}
-						onWindowChange={overTime ? onWindowChange : undefined}
-					/>
+					<ChartStoreContext value={store}>
+						<Chart
+							key={resets}
+							type={settings.type}
+							title={title}
+							{...chart.props}
+							height={height}
+							maxHeight={fullHeight === undefined ? MAX_HEIGHT : undefined}
+							period={overTime ? period : undefined}
+							silhouette={overTime ? wholeView?.silhouette : undefined}
+							onWindowChange={overTime ? onWindowChange : undefined}
+						/>
+					</ChartStoreContext>
 				) : (
 					state
 				)}
@@ -627,13 +700,7 @@ export function ChartCard({
 								name={name}
 								network={network}
 								current={current}
-								request={
-									beyond
-										? wholeDrawn
-										: last.current?.chart === identity
-											? last.current.request
-											: asking
-								}
+								request={tableRequest}
 								settings={settings}
 								window={shown}
 								period={period}
@@ -645,6 +712,7 @@ export function ChartCard({
 					</div>
 				)}
 			</div>
+			{exporter.frame}
 		</section>
 	);
 }

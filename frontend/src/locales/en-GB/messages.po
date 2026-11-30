@@ -309,7 +309,7 @@ msgstr "{0, plural, one {Unsaved edits to # series this import replaces} other {
 #. placeholder {0}: formatLabel(i18n, labelOf(start), { year: !sameYear })
 #. placeholder {1}: formatLabel(i18n, labelOf(last))
 #. placeholder {1}: i18n.date( new Date(times[last] ?? 0), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC", }, )
-#: src/components/chart/time-window.tsx
+#: src/components/chart/time.ts
 msgid "{0} – {1}"
 msgstr "{0} – {1}"
 
@@ -3093,6 +3093,10 @@ msgstr "Could not download the series."
 msgid "Could not export {name}"
 msgstr "Could not export {name}"
 
+#: src/features/visualisation/use-chart-export.tsx
+msgid "Could not export the chart."
+msgstr "Could not export the chart."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not finish storing your draft. Nothing was saved, and your draft is kept."
 msgstr "Could not finish storing your draft. Nothing was saved, and your draft is kept."
@@ -3667,9 +3671,21 @@ msgstr "Done"
 msgid "Download"
 msgstr "Download"
 
+#: src/features/visualisation/chart-card-export.tsx
+msgid "Download CSV"
+msgstr "Download CSV"
+
 #: src/features/series/load-series-dialog.tsx
 msgid "Download CSV template"
 msgstr "Download CSV template"
+
+#: src/features/visualisation/chart-card-export.tsx
+msgid "Download PNG"
+msgstr "Download PNG"
+
+#: src/features/visualisation/chart-card-export.tsx
+msgid "Download SVG"
+msgstr "Download SVG"
 
 #: src/features/components/import-dialog.tsx
 msgid "Download template"
@@ -4114,6 +4130,7 @@ msgstr "Exit full view (Esc)"
 #: src/features/components/export-menu.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/networks/export-menu-items.tsx
+#: src/features/visualisation/chart-card-export.tsx
 msgid "Export"
 msgstr "Export"
 
@@ -7619,6 +7636,10 @@ msgstr "The axis needs at least 2 snapshots to set weightings from their spacing
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The axis would pass the year 9999."
 msgstr "The axis would pass the year 9999."
+
+#: src/features/visualisation/use-chart-export.tsx
+msgid "The browser could not draw the image. Try again, or download the SVG."
+msgstr "The browser could not draw the image. Try again, or download the SVG."
 
 #: src/components/data-grid/data-grid.tsx
 msgid "The cells shown changed before the clipboard was read. Paste again."
