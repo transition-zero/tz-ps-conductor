@@ -11,7 +11,8 @@ from pathlib import Path
 _UNORDERED_ROWS = ("preserve_insertion_order", "false")
 """Left at DuckDB's default, true, the parquet writer holds each finished row group until
 its turn in the query's row order, and that buffer does not spill, so a wide machine
-passes the memory limit on a write a narrow machine completes.
+passes the memory limit on a write a narrow machine completes. The series patch's write
+measured 1.5 GB for ten million values before it turned this off.
 
 No reader of these objects takes a row's position: each one joins on the series identity
 and puts every value at the place its timestep index names. A reader must not group the
