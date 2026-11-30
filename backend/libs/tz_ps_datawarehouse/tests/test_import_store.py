@@ -10,6 +10,7 @@ from tz_ps_models import (
     ImportPhase,
     ImportRequest,
     ImportStatus,
+    LocatedMessage,
     NetworkFileWarning,
     NulCharacterError,
     RecordResult,
@@ -39,6 +40,24 @@ _UNREADABLE_WITH_DROPPED = ImportOutcome.build_failure(
     "bad values",
     warnings=_WARNINGS,
     dropped_warnings=7,
+)
+
+
+_PROBLEMS = (
+    LocatedMessage(
+        type="attribute-refused",
+        component_type="Generator",
+        name="g0",
+        attribute="bus",
+        message="5 is not a valid bus name; name a Bus the file holds.",
+    ),
+    LocatedMessage(type="more-problems", message="and 3 more problems"),
+)
+_REFUSED_WITH_PROBLEMS = ImportOutcome.build_failure(
+    ImportFailureReason.INVALID_NETWORK_VALUES,
+    "bad values",
+    problems=_PROBLEMS,
+    warnings=_WARNINGS,
 )
 
 
@@ -222,6 +241,7 @@ def test_a_cancelled_import_takes_no_outcome_and_does_not_start(
         _UNREADABLE_WITH_WARNINGS,
         _SUCCEEDED_WITH_DROPPED,
         _UNREADABLE_WITH_DROPPED,
+        _REFUSED_WITH_PROBLEMS,
     ],
     ids=[
         "succeeded",
@@ -230,6 +250,7 @@ def test_a_cancelled_import_takes_no_outcome_and_does_not_start(
         "failed-with-warnings",
         "succeeded-with-dropped",
         "failed-with-dropped",
+        "failed-with-problems",
     ],
 )
 def test_an_outcome_reads_back_as_recorded(

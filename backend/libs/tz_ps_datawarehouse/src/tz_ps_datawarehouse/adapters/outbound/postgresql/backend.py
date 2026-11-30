@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from tz_ps_datawarehouse.persistence import Persistence
     from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
     from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+    from tz_ps_datawarehouse.warehouse_dependencies import WarehouseDependencies
     from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
     from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
 
@@ -42,24 +43,29 @@ class PostgresqlBackend:
     def find_workflows_url(self, storage: StorageConfig) -> str | None:
         return _get_settings(storage).libpq_url
 
-    def build_warehouse(self, storage: StorageConfig) -> Warehouse:
-        started = _start_engine(storage)
-        return replace(_build_warehouse_on(started, storage), stop=started.stop)
+    def build_warehouse(self, dependencies: WarehouseDependencies) -> Warehouse:
+        started = _start_engine(dependencies.storage)
+        return replace(_build_warehouse_on(started, dependencies), stop=started.stop)
 
-    def build_async_warehouse(self, storage: StorageConfig) -> AsyncWarehouse:
+    def build_async_warehouse(self, dependencies: WarehouseDependencies) -> AsyncWarehouse:
         from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
             build_async_postgresql_warehouse,
         )
 
+        storage = dependencies.storage
         settings = _get_settings(storage)
         return build_async_postgresql_warehouse(
-            settings.url, storage.duckdb_limits, settings.keyframe_interval, settings.limits
+            settings.url,
+            storage.duckdb_limits,
+            settings.keyframe_interval,
+            settings.limits,
+            object_store=dependencies.object_store,
         )
 
-    def build_persistence(self, storage: StorageConfig, log_cap: LogCap) -> Persistence:
-        started = _start_engine(storage)
+    def build_persistence(self, dependencies: WarehouseDependencies) -> Persistence:
+        started = _start_engine(dependencies.storage)
         try:
-            return _build_persistence_on(started, storage, log_cap)
+            return _build_persistence_on(started, dependencies)
         except BaseException:
             started.stop()
             raise
@@ -127,7 +133,7 @@ class PostgresqlBackend:
 
 
 def _build_persistence_on(
-    started: LoopBoundEngine, storage: StorageConfig, log_cap: LogCap
+    started: LoopBoundEngine, dependencies: WarehouseDependencies
 ) -> Persistence:
     from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import (
         build_postgresql_export_store,
@@ -149,10 +155,11 @@ def _build_persistence_on(
     )
     from tz_ps_datawarehouse.persistence import Persistence
 
+    storage = dependencies.storage
     settings = _get_settings(storage)
     return Persistence(
-        warehouse=_build_warehouse_on(started, storage),
-        run_store=build_postgresql_run_store(started, log_cap),
+        warehouse=_build_warehouse_on(started, dependencies),
+        run_store=build_postgresql_run_store(started, dependencies.log_cap),
         import_store=build_postgresql_import_store(started),
         export_store=build_postgresql_export_store(started),
         workflow_run_store=build_postgresql_workflow_run_store(started),
@@ -162,13 +169,19 @@ def _build_persistence_on(
     )
 
 
-def _build_warehouse_on(started: LoopBoundEngine, storage: StorageConfig) -> Warehouse:
+def _build_warehouse_on(started: LoopBoundEngine, dependencies: WarehouseDependencies) -> Warehouse:
     from tz_ps_datawarehouse.adapters.outbound.postgresql.warehouse import (
         build_postgresql_warehouse,
     )
 
+    storage = dependencies.storage
     keyframe_interval = _get_settings(storage).keyframe_interval
-    return build_postgresql_warehouse(started, storage.duckdb_limits, keyframe_interval)
+    return build_postgresql_warehouse(
+        started,
+        storage.duckdb_limits,
+        keyframe_interval,
+        object_store=dependencies.object_store,
+    )
 
 
 def _start_engine(storage: StorageConfig) -> LoopBoundEngine:

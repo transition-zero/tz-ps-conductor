@@ -183,6 +183,46 @@ def _removal(name: str, removed: str) -> Table:
     )
 
 
+WORKFLOW = Table(
+    "workflow",
+    METADATA,
+    Column("workflow_id", BigInteger, Identity(always=True), primary_key=True),
+    Column("project_id", BigInteger, ForeignKey("project.project_id"), nullable=False),
+    Column("name", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    # The current version is always the last: a workflow's history is one straight line.
+    Column("current_version_number", Integer, nullable=False),
+    Column("current_version_id", Text, nullable=False),
+    UniqueConstraint("project_id", "name"),
+)
+
+Index("ix_workflow_project_name_c", WORKFLOW.c.project_id, collate(WORKFLOW.c.name, "C"))
+
+WORKFLOW_VERSION = Table(
+    "workflow_version",
+    METADATA,
+    Column(
+        "workflow_id",
+        BigInteger,
+        ForeignKey("workflow.workflow_id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("version_number", Integer, primary_key=True),
+    Column("version_id", Text, nullable=False),
+    Column("title", Text, nullable=False),
+    Column("description", Text, nullable=False, server_default=""),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    # Names the module in the object store.
+    Column("code_hash", Text, nullable=False),
+    Column("parent_version_id", Text, nullable=True),
+    Column("author", Text, nullable=True),
+    Column("restored_from", Text, nullable=True),
+    Column("copied_from_project", Text, nullable=True),
+    Column("copied_from_workflow", Text, nullable=True),
+    Column("copied_from_version_id", Text, nullable=True),
+    UniqueConstraint("workflow_id", "version_id"),
+)
+
 COMPONENT = Table(
     "component",
     METADATA,
@@ -404,7 +444,8 @@ IMPORTS = Table(
     Column("failure_reason", Text, nullable=True),
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", Text, nullable=True),
-    # JSON text, as on SQLite, so both read it with one codec.
+    # JSON text, as on SQLite, so both read each with one codec.
+    Column("problems", Text, nullable=True),
     Column("warnings", Text, nullable=True),
     Column("dropped_warnings", Integer, nullable=False, server_default="0"),
     Column("cleaned_up_at", DateTime(timezone=True), nullable=True),
@@ -429,6 +470,8 @@ EXPORTS = Table(
     Column("file_key", Text, nullable=True),
     Column("failure_reason", Text, nullable=True),
     Column("failure_detail", Text, nullable=True),
+    # JSON text, as on SQLite, so both read it with one codec.
+    Column("problems", Text, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(

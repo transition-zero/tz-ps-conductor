@@ -1,76 +1,70 @@
 name: End-to-end
 
-# Both stacks are in the filter: the journeys drive the bundled frontend against the
-# real backend, so a change to either side can break one. Path-filtered, so this job
-# must not be marked required.
+# Playwright drives `vite preview` of the frontend against a real backend, so a change
+# to either side, or to the SDK the frontend compiles, can break it. Path-filtered, so this job must not be marked required.
 on:
   push:
     branches: [main]
     paths:
-      - "backend/**"
-      - "!backend/**/*.md"
       - "frontend/**"
       - "!frontend/**/*.md"
       - "frontend-sdk/**"
       - "!frontend-sdk/**/*.md"
       - "contracts/**"
-      - "Makefile"
+      - "backend/**"
+      - "!backend/**/*.md"
       - ".github/workflows/e2e.yml"
-      - ".github/actions/setup-backend/**"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
-      - "backend/**"
-      - "!backend/**/*.md"
       - "frontend/**"
       - "!frontend/**/*.md"
       - "frontend-sdk/**"
       - "!frontend-sdk/**/*.md"
       - "contracts/**"
-      - "Makefile"
+      - "backend/**"
+      - "!backend/**/*.md"
       - ".github/workflows/e2e.yml"
-      - ".github/actions/setup-backend/**"
 
 permissions:
   contents: read
 
-jobs:
-  image:
-    if: >-
-      github.event_name != 'pull_request'
-        || !github.event.pull_request.draft
-        || github.event.pull_request.base.ref == 'main'
-    runs-on: ubuntu-latest
-    outputs:
-      ref: ${{ steps.read.outputs.ref }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: frontend/e2e/Dockerfile
-      - id: read
-        run: echo "ref=$(sed -n 's/^FROM //p' frontend/e2e/Dockerfile)" >> "$GITHUB_OUTPUT"
+defaults:
+  run:
+    working-directory: frontend
 
+jobs:
   e2e:
-    needs: image
     if: >-
       github.event_name != 'pull_request'
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The image the visual baselines are taken in, from frontend/e2e/Dockerfile.
-    container:
-      image: ${{ needs.image.outputs.ref }}
-      options: --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      # The Playwright image has git and Node but no make.
-      - name: Install make
-        run: apt-get update && apt-get install -y --no-install-recommends make
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
 
-      - name: Set up the backend
-        uses: ./.github/actions/setup-backend
+      - name: Resolve the Python version
+        id: resolve
+        working-directory: backend
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python ${{ steps.resolve.outputs.version }}
+        working-directory: backend
+        run: uv python install ${{ steps.resolve.outputs.version }}
+
+      # tz-ps-app owns `tz-ps-conductor serve`.
+      - name: Sync what serve needs
+        working-directory: backend
+        run: uv sync --locked --package tz-ps-app
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -80,29 +74,18 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: lts/*
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - name: Install frontend dependencies
-        working-directory: frontend
+      - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build and bundle
-        run: make bundle
-
-      # Quickstart 3's solar series, downloaded from model.energy by the journey and
-      # checked against its SHA-256, which the key names.
-      - name: Cache the downloaded series
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: frontend/e2e/.cache
-          key: e2e-seville-solar-f41bcace470e
+      - name: Install Chromium and its system packages
+        run: pnpm exec playwright install --with-deps chromium
 
       - name: Run the journeys
-        env:
-          E2E_VISUAL: "1"
-        run: make -C frontend e2e
+        run: make e2e
 
       - name: Upload the report
         if: ${{ !cancelled() }}
@@ -110,12 +93,4 @@ jobs:
         with:
           name: playwright-report
           path: frontend/playwright-report/
-          retention-days: 14
-
-      - name: Upload traces and diffs
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-test-results
-          path: frontend/test-results/
           retention-days: 14

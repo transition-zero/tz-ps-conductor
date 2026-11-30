@@ -53,6 +53,7 @@ from tz_ps_models.errors import (
     InvalidSnapshotWeightingsError,
     MalformedParameterError,
     SeriesLengthMismatchError,
+    StructuredTimestepsError,
     UndeclaredComponentWarning,
 )
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
@@ -134,12 +135,22 @@ def normalise_timesteps(value: Any) -> tuple[str, ...]:
     except TypeError as exc:
         raise ValueError("timesteps must be an iterable") from exc
 
-    timesteps = [validate_storable_text(normalise_timestep(item)) for item in raw]
+    timesteps = [validate_storable_text(_normalise_one_timestep(item)) for item in raw]
 
     duplicates = sorted({s for s, count in Counter(timesteps).items() if count > 1})
     if duplicates:
         raise ValueError(f"timesteps are not unique after canonicalisation: {duplicates}")
     return tuple(timesteps)
+
+
+def _normalise_one_timestep(item: Any) -> str:
+    """One timestep of the network's own axis, which names that axis when it refuses a
+    label: the same refusal also reads one series's index, where the axis is not at fault.
+    """
+    try:
+        return normalise_timestep(item)
+    except StructuredTimestepsError as structured:
+        raise StructuredTimestepsError(f"the time axis holds {structured}") from structured
 
 
 def _build_problem(key: ComponentKey, parameter: Parameter, message: str) -> Inconsistency:
@@ -420,9 +431,9 @@ class NetworkModel(NamedModel):
         # Not set_components: reading a stored network is not an edit, and clearing
         # its results is what an edit does.
         result._install_components(components)
-        # Restore series last, once the components they attach to exist, routing
+        # The parameters go on last, once the components they attach to exist, routing
         # each onto its owning component.
-        result._restore_parameters(raw_parameters)
+        result._add_parameters(raw_parameters)
         if result.status is NetworkStatus.NOT_RUN and not result.metadata:
             # A document claiming it never ran must hold no output, or clear_results
             # returns early and keeps one for ever.
@@ -430,7 +441,7 @@ class NetworkModel(NamedModel):
 
         return result
 
-    def _restore_parameters(self, raw_parameters: Any) -> None:
+    def _add_parameters(self, raw_parameters: Any) -> None:
         # A ValueError (not TypeError) so a malformed ``parameters`` field surfaces
         # as a ValidationError to a caller wrapping ``model_validate``.
         if not isinstance(raw_parameters, (list, tuple)):
@@ -1414,7 +1425,7 @@ def _component_without_outputs(
 
 def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     """This helper is the only boundary the field meets: the caller holds raw JSON, and
-    no pydantic model has read it. ``NetworkModel._restore_parameters`` holds the same
+    no pydantic model has read it. ``NetworkModel._add_parameters`` holds the same
     boundary for a document a model does read."""
     if "parameters" not in document:
         return []
@@ -1433,7 +1444,7 @@ def _parameters_of(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
 
 
 def _refuse_a_parameter_without_its_identity(entry: Mapping[str, Any]) -> None:
-    """The two keys ``NetworkModel._restore_parameters`` requires, and no more: the
+    """The two keys ``NetworkModel._add_parameters`` requires, and no more: the
     component checks the rest when a model reads the document."""
     for key in ("component_type", "component_name"):
         if key not in entry:
@@ -1463,7 +1474,7 @@ def list_input_parameters(document: Mapping[str, Any]) -> list[Mapping[str, Any]
 def list_component_keys(document: Mapping[str, Any]) -> set[tuple[str, str]]:
     """The component type and name of every component a stored network document holds.
 
-    ``NetworkModel._restore_parameters`` raises on a parameter naming a component the
+    ``NetworkModel._add_parameters`` raises on a parameter naming a component the
     document has not got, so a caller merging parameters from a second document has to
     check them against this first.
     """

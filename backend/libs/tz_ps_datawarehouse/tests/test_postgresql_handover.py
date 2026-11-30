@@ -61,6 +61,7 @@ from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.series_parquet import write_series_parquet
 from tz_ps_testing.solved_handover import write_solved_handover
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 FRAMEWORK = "postgresql_solving_fw"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -138,10 +139,12 @@ def warehouse(
 @contextmanager
 def _start_warehouse(url: str, root: Path, limits: PostgresqlLimits) -> Iterator[Warehouse]:
     built = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(url=url, limits=limits),
-            root_path=str(root),
+        build_warehouse_dependencies(
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(url=url, limits=limits),
+                root_path=str(root),
+            )
         )
     )
     try:
