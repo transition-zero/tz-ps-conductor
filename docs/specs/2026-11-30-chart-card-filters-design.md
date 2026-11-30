@@ -130,7 +130,7 @@ field and one aggregate. Nothing else in the request or the answer changes.
     "conditions": [
       { "key": "carrier", "operator": "in", "values": ["solar", "onwind"] },
       { "key": "bus.country", "operator": "not in", "values": ["DE"] },
-      { "key": "p_nom_extendable", "operator": "in", "values": ["true"] },
+      { "key": "p_nom_extendable", "operator": "in", "values": ["True"] },
       { "key": "p_nom", "operator": ">", "values": ["100"] },
       { "key": "bus.v_nom", "operator": "=", "values": ["380"] }
     ]
@@ -278,7 +278,7 @@ filter: {
   any commas. An empty box shows "Not applied until you enter a number" in the warning
   tone.
 - **A yes/no row** is the attribute and a Yes | No toggle (`ui/toggle-group`), stored
-  as `in ["true"]` or `in ["false"]`, in the route's own spelling.
+  as `in ["True"]` or `in ["False"]`, in the route's own spelling.
 - **The value picker** is a popover anchored to the values field (`ui/popover`,
   `ui/checkbox`):
   - A search box searches labels and raw values.
