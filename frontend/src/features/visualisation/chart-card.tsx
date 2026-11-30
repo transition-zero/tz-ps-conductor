@@ -398,8 +398,6 @@ export function ChartCard({
 		({ component_type }) =>
 			component_type === (read.length === 1 ? read[0] : settings.componentType),
 	);
-	const count =
-		componentType && network.component_counts?.[componentType.url_token];
 	const along = overTime ? undefined : chart?.keys[0];
 	const setLimit = (xLimit: ChartSettings["xLimit"]) =>
 		updateChart(network, id, { xLimit });
@@ -457,8 +455,6 @@ export function ChartCard({
 		<ComponentGlyph glyph={componentType.display.glyph} />
 	);
 	const dataDisabled = settings.value === null || noSnapshots;
-	const typeCount =
-		count === undefined ? typeName : `${typeName} · ${i18n.number(count)}`;
 	return (
 		<section
 			ref={ref}
@@ -476,7 +472,7 @@ export function ChartCard({
 						<Tooltip>
 							<TooltipTrigger
 								role="img"
-								aria-label={typeCount}
+								aria-label={typeName}
 								tabIndex={0}
 								render={
 									<span className="flex shrink-0 rounded-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50" />
@@ -484,17 +480,12 @@ export function ChartCard({
 							>
 								{glyph}
 							</TooltipTrigger>
-							<TooltipContent>{typeCount}</TooltipContent>
+							<TooltipContent>{typeName}</TooltipContent>
 						</Tooltip>
 					) : (
 						<>
 							{glyph}
 							<span className="shrink-0 font-medium">{typeName}</span>
-							{count !== undefined && (
-								<span className="shrink-0 text-muted-foreground tabular-nums">
-									{i18n.number(count)}
-								</span>
-							)}
 						</>
 					))
 				)}

@@ -7,6 +7,7 @@ import {
 	useCancelRun,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect, useRef } from "react";
+import { track } from "@/features/product-tips/track";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import { useOpenSolveAction } from "@/features/runs/use-open-solve-action";
@@ -69,6 +70,7 @@ export function CancelSolve() {
 	const cancel = useCancelRun({
 		mutation: {
 			onSuccess: (_, { id }) => {
+				track("run_cancelled");
 				if (!claimAnnouncement(queryClient, id)) return;
 				const toastId = solveToastId(id);
 				toast.add({

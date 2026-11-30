@@ -38,10 +38,12 @@ import {
 	NewNetworkFieldsInfo,
 	NewNetworkFieldsProblem,
 } from "@/features/networks/new-network-fields";
+import { trackRefusedUpload } from "@/features/networks/track-refused-upload";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	rememberUpload,
+	reportImportEnd,
 	type TrayEntry,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
@@ -139,7 +141,7 @@ export function ImportNetworkPanelTrackers() {
 		));
 }
 
-// Polls an import the tray lists, and reports how it ends unless the dialog shows it.
+// Polls an import the tray lists, and shows how it ends unless the dialog shows it.
 function TrackedImport({
 	entry,
 	watched,
@@ -200,7 +202,8 @@ function TrackedImport({
 		if (!imported || !isSettled(imported) || told.current) return;
 		told.current = true;
 		const { forget, update } = useImportTray.getState();
-		// The dialog reports what it shows, but a failure also stays listed and toasts its
+		reportImportEnd(imported);
+		// The dialog shows how it ends, but a failure also stays listed and toasts its
 		// next action. A taken name does neither: the dialog goes back to the form to
 		// rename it.
 		if (
@@ -347,17 +350,26 @@ export function ImportNetworkPanel({
 					setProblem(t`This server does not import ${framework} files.`);
 					return;
 				}
-				const accepted = await importNetwork.mutateAsync({
-					project,
-					data: { file: value.file },
-					params: {
-						name,
-						format,
-						...(description !== "" && { description }),
-					},
-				});
+				const accepted = await importNetwork
+					.mutateAsync({
+						project,
+						data: { file: value.file },
+						params: {
+							name,
+							format,
+							...(description !== "" && { description }),
+						},
+					})
+					.catch((error: unknown) => {
+						trackRefusedUpload(framework.toLowerCase(), error);
+						throw error;
+					});
 				queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
-				rememberUpload(accepted.id, { file: value.file, format });
+				rememberUpload(accepted.id, {
+					file: value.file,
+					format,
+					framework: framework.toLowerCase(),
+				});
 				const tray = useImportTray.getState();
 				tray.track(accepted);
 				if (retry) {

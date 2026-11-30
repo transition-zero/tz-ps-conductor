@@ -95,12 +95,12 @@ So time is acceptable and memory is the cost. A formula over every generator for
 
 ### A card
 
-- **Header:** a drag handle, the component type's glyph, plural name and count, the title, then the time window button (charts over time), Share y-axis (faceted charts), Customise, Show data, Full view and the ⋯ menu.
+- **Header:** a drag handle, the component type's glyph and plural name, the title, then the time window button (charts over time), Share y-axis (faceted charts), Customise, Show data, Full view and the ⋯ menu.
 - **Title:** a default chart keeps its preset title until an option changes; then the title is written from the options ("Dispatch over time, coloured by carrier, per bus"). A title cannot be typed.
 - **Caption** under the chart: the method in words ("Sum of p across components, daily"). A formula that is not one plain reference prints after an ƒ, on one line and whole on hover.
 - **⋯ menu:** Half width or Full width, Move up, Move down, Duplicate, Reset to preset (on a changed default), Remove.
 - **Show data** opens a table under the chart in the same card. **Full view** fills the window with one card.
-- **The header folds by the card's own width,** a container query on the card, never the viewport or the card's grid span. From 672px (`@2xl`) Customise and Show data carry their labels. From 448px (`@md`) to 671px they are icons with a tooltip, and the changed-from-preset dot sits on the Customise icon's corner ("Customise · changed from preset"). Below 448px the component's name and count leave the header, its glyph's tooltip gives them, and Show data and Full view move to the top of the ⋯ menu. The title truncates last, whole on hover.
+- **The header folds by the card's own width,** a container query on the card, never the viewport or the card's grid span. From 672px (`@2xl`) Customise and Show data carry their labels. From 448px (`@md`) to 671px they are icons with a tooltip, and the changed-from-preset dot sits on the Customise icon's corner ("Customise · changed from preset"). Below 448px the component's name leaves the header, its glyph's tooltip gives it, and Show data and Full view move to the top of the ⋯ menu. The title truncates last, whole on hover.
 
 ### Customise
 
@@ -110,7 +110,7 @@ A drawer on the right, 426px wide and not modal, so the chart stays in view and 
 | --- | --- |
 | Component | The component types this network has components of |
 | Value | Every numeric attribute of the type, as "Label (key) · unit", under its group, searchable; with results, output attributes and the framework's measures too; then a **Calculated** group of preset formulas, the network's **custom statistics**, and **Write a formula…** |
-| X axis | Time (when the value varies over time), a grouping such as Carrier or Bus, or Each component |
+| X axis | Time (when the value varies over time), a grouping such as Carrier or Bus, Each component, or None for one position (not on a Pie, whose slices are its X axis) |
 | Colour by | None, or a grouping not on the X axis |
 | Facet by | None, or a grouping not used by X or Colour |
 | Aggregation | Sum, Average, Maximum, Minimum |

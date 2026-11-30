@@ -44,6 +44,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -608,6 +609,26 @@ test("a series only the draft holds as typed cells charts the static value at ev
 	const points =
 		((line?.getAttribute("d") ?? "").match(/-?\d+(\.\d+)?/g) ?? []).length / 2;
 	expect(points).toBe(3);
+});
+
+test("Download sends results_exported for the series, tabled by its type and attribute", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+
+	// Act
+	await user.click(within(shown).getByRole("button", { name: "Download" }));
+	await user.click(await screen.findByRole("menuitem", { name: "CSV" }));
+
+	// Assert
+	expect(track.mock.calls).toEqual([
+		["results_exported", { what: "series", table: "generator.p_max_pu" }],
+	]);
 });
 
 test("Download writes signed and unbounded values as numbers", async () => {

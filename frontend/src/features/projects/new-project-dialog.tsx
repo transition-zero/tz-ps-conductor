@@ -9,6 +9,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useState } from "react";
 import { nextNewName } from "@/features/forms/names";
+import { track } from "@/features/product-tips/track";
 import { useNewProject } from "@/features/projects/use-new-project";
 import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
@@ -81,6 +82,7 @@ function NewProjectForm({
 						description: value.description.trim(),
 					},
 				});
+				track("project_created", { source: "dialog" });
 				toast.add({ title: t`${name} created`, type: "success" });
 				onDone();
 				void queryClient.invalidateQueries({

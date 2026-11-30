@@ -23,6 +23,7 @@ import { useExportableFormats } from "@/features/networks/use-exportable-formats
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
+import { track } from "@/features/product-tips/track";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import {
 	isInFlight,
@@ -144,6 +145,7 @@ export function NetworkMenu() {
 		await navigate({ to: "/" });
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
+			track("networks_deleted", { count: 1 });
 			toast.add({ title: t`Deleted ${name}`, type: "success" });
 		} catch (error) {
 			if (isApiNotFound(error))

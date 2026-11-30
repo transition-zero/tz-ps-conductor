@@ -33,6 +33,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const SOLVE = "/projects/gb/networks/zonal/solve";
 const STARTED = "2026-11-25T10:00:00Z";
@@ -864,6 +865,47 @@ describe("Copy and Download", () => {
 			fake.reads.slice(shownReads).map((read) => read.get("after")),
 		).toEqual(["0", "10000"]);
 	});
+	test("Download sends run_log_downloaded once the file is saved", async () => {
+		// Arrange
+		const track = startUserpilot();
+		const fake = new FakeLog().serve();
+		fake.numbered(1, 3);
+		fake.ended = true;
+		await openPage();
+		await waitFor(() => expect(shownLines()).toHaveLength(3));
+
+		// Act
+		await userEvent.click(
+			card().getByRole("button", { name: "Download the log" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(track.mock.calls).toEqual([["run_log_downloaded"]]);
+	});
+
+	test("a Download that cannot read the log sends nothing", async () => {
+		// Arrange
+		const track = startUserpilot();
+		const fake = new FakeLog().serve();
+		fake.numbered(1, 3);
+		fake.ended = true;
+		await openPage();
+		await waitFor(() => expect(shownLines()).toHaveLength(3));
+		fake.failing = 503;
+
+		// Act
+		await userEvent.click(
+			card().getByRole("button", { name: "Download the log" }),
+		);
+
+		// Assert
+		expect(
+			await screen.findByText("Could not download the log."),
+		).toBeVisible();
+		expect(track).not.toHaveBeenCalled();
+	});
+
 	test("Download that sees the attempt change starts again from the new attempt's first line", async () => {
 		// Arrange
 		const fake = new FakeLog().serve();
