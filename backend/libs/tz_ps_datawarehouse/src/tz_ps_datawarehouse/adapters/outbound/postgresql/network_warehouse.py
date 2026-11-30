@@ -234,16 +234,13 @@ class _VersionRows(NamedTuple):
             key, self.found.row, self.components, self.scalar_groups, self.parameters
         )
 
-    def list_series(self, *, are_outputs: bool) -> list[Row[Any]]:
-        return _list_series_rows(self.parameters, are_outputs=are_outputs)
-
     def list_held_series(self, *, are_outputs: bool) -> tuple[HeldSeries, ...]:
         return _build_held_series(self.parameters, are_outputs=are_outputs)
 
 
 class _SeriesRows(NamedTuple):
-    """One version's value rows that are not a scalar, with no series number among them,
-    and nothing of its components."""
+    """The value rows of one version that a selection's own series can be among: none of
+    its components, no scalar, and no series number."""
 
     found: VersionAt
     parameters: list[Row[Any]]
@@ -664,8 +661,6 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def _read_series_rows(
         self, key: NetworkKey, version_id: VersionId | None, selection: SeriesSelection | None
     ) -> _SeriesRows:
-        """The rows the selection's own series can be among, and neither a component row
-        nor a scalar."""
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
@@ -948,8 +943,8 @@ def _build_series_identity(row: Row[Any]) -> SeriesIdentity:
 
 
 _UNCOUNTED_COMPONENT_TYPE = ""
-"""``build_component_count_query`` counts no component of the empty type, so a narrowing
-by name or by attribute must ask for its rows all the same."""
+"""``build_component_count_query`` counts no component of the empty type, so a record's
+counts name every stored type but that one."""
 
 
 def _build_value_selection(
@@ -959,23 +954,36 @@ def _build_value_selection(
     It narrows to no fewer rows than the selection keeps, and the caller's own
     ``is_selected`` still decides what the read answers.
     """
-    if selection is None:
+    if selection is None or _holds_text_no_row_holds(selection):
         return ValueSelection()
-    counted = _list_selected_types(selection, record)
-    stored = [*counted, _UNCOUNTED_COMPONENT_TYPE]
+    stored = _list_selected_types(selection, record)
     return ValueSelection(
-        frozenset(counted) if selection.component_types else None,
+        frozenset(stored) if selection.component_types else None,
         _list_selected_components(selection, stored) if selection.component_names else None,
         _build_selected_columns(selection, stored) if selection.attributes else None,
     )
 
 
+def _holds_text_no_row_holds(selection: SeriesSelection) -> bool:
+    """Whether a name or an attribute holds the NUL character, which no stored text holds
+    and PostgreSQL refuses as a bound value. Such a read asks for every row instead, and
+    the caller's filter answers it as empty."""
+    from tz_ps_models.types import NUL_CHARACTER
+
+    return any(
+        NUL_CHARACTER in text for text in (*selection.component_names, *selection.attributes)
+    )
+
+
 def _list_selected_types(selection: SeriesSelection, record: NetworkRecord) -> list[str]:
-    return [
+    counted = [
         component_type
         for component_type in record.component_counts
         if selection.is_type_selected(component_type)
     ]
+    if not selection.is_type_selected(_UNCOUNTED_COMPONENT_TYPE):
+        return counted
+    return [*counted, _UNCOUNTED_COMPONENT_TYPE]
 
 
 def _list_selected_components(

@@ -7,27 +7,47 @@ url token ``loads``, so the read must answer one of them and never merge their v
 
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
 import duckdb
 import pytest
 import tz_ps_pypsa
-from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
-from tz_ps_models import ObjectKey
+from tz_ps_datawarehouse import DuckdbLimits
+from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
+from tz_ps_models import NetworkKey, NetworkRecord, ObjectKey, VersionId, VersionInfo
 from tz_ps_ports import StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.series_patch import SeriesChangeStaging
 from tz_ps_conductor.series_read import (
-    _build_series_query,
+    NetworkSeriesRead,
     _build_winner_clause,
-    _create_type_lookup_table,
     _read_type_lookup_rows,
 )
 
+_WHEN = datetime(2026, 11, 30, tzinfo=UTC)
+_TIMESTEPS = ("2026-01-01T00:00:00", "2026-01-01T01:00:00")
 _DECLARED = [("Load", "north", "p_set", 0, 1.0), ("Load", "north", "p_set", 1, 2.0)]
 _OTHER_CASE = [("load", "north", "p_set", 0, 7.0), ("load", "north", "p_set", 1, 8.0)]
+_GENERATOR = [("Generator", "gas", "p_max_pu", 0, 0.5), ("Generator", "gas", "p_max_pu", 1, 0.25)]
+
+_Row = tuple[str, str, str, int, float]
 
 
-def _build_staged_series(rows: list[tuple[str, str, str, int, float]]) -> StoredObject:
+def _build_read(rows: list[_Row], root: Path) -> NetworkSeriesRead:
+    staging = SeriesChangeStaging(
+        staged_parquet=_write_staged_series(rows),
+        spellings=ComponentTypeSpellings.build_for_framework(tz_ps_pypsa.FRAMEWORK_NAME),
+        limits=DuckdbLimits.build_default(root),
+    )
+    return NetworkSeriesRead(record=_build_record(), staging=staging, start=0, stop=2)
+
+
+def _write_staged_series(rows: list[_Row]) -> StoredObject:
     staged = StoredObject(InMemoryObjectStore(), ObjectKey("staging/series.parquet"))
     with duckdb.connect() as connection:
         connection.register_filesystem(StoredObjectFileSystem(series=staged))
@@ -36,57 +56,82 @@ def _build_staged_series(rows: list[tuple[str, str, str, int, float]]) -> Stored
             "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
         )
         connection.executemany("INSERT INTO staged VALUES (?, ?, ?, ?, ?)", rows)
-        connection.execute(f"COPY staged TO '{SERIES_URL}' (FORMAT PARQUET)")
+        connection.execute(f"COPY staged TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})")
     return staged
 
 
-def _read_series(staged: StoredObject) -> list[tuple[str, str, str, str]]:
-    spellings = ComponentTypeSpellings.build_for_framework(tz_ps_pypsa.FRAMEWORK_NAME)
-    with duckdb.connect() as connection:
-        connection.register_filesystem(StoredObjectFileSystem(series=staged))
-        rows = _read_type_lookup_rows(connection, spellings)
-        _create_type_lookup_table(connection, rows)
-        query = _build_series_query(_build_winner_clause(rows))
-        return connection.execute(query, [0, 2]).fetchall()
+def _build_record() -> NetworkRecord:
+    return NetworkRecord(
+        key=NetworkKey(project="acme", name="baseline"),
+        framework_name=tz_ps_pypsa.FRAMEWORK_NAME,
+        created_at=_WHEN,
+        metadata={},
+        version=VersionInfo(
+            version_id=VersionId("1"), version_number=1, title="v1", created_at=_WHEN
+        ),
+        timesteps=_TIMESTEPS,
+    )
+
+
+def _read_series(read: NetworkSeriesRead) -> dict[str, Any]:
+    body: dict[str, Any] = json.loads(b"".join(read.iterate_json()))
+    series: dict[str, Any] = body["series"]
+    return series
 
 
 @pytest.mark.parametrize(
     ("stored", "expected"),
     [
-        (_DECLARED + _OTHER_CASE, "[1.0, 2.0]"),
-        (_OTHER_CASE + _DECLARED, "[1.0, 2.0]"),
-        (_OTHER_CASE, "[7.0, 8.0]"),
+        (_DECLARED + _OTHER_CASE, [1.0, 2.0]),
+        (_OTHER_CASE + _DECLARED, [1.0, 2.0]),
+        (_OTHER_CASE, [7.0, 8.0]),
     ],
     ids=["declared first", "other case first", "no declared spelling stored"],
 )
 def test_two_stored_spellings_of_one_type_answer_one_series(
-    stored: list[tuple[str, str, str, int, float]], expected: str
+    stored: list[_Row], expected: list[float], tmp_path: Path
 ) -> None:
     # Arrange
-    staged = _build_staged_series(stored)
+    read = _build_read(stored, tmp_path)
 
     # Act
-    answered = _read_series(staged)
+    answered = _read_series(read)
 
-    # Assert: one row for the url token, holding one spelling's values and not both.
-    assert answered == [("loads", "p_set", "north", expected)]
+    # Assert: one spelling's values, never the two merged.
+    assert answered == {"loads": {"p_set": {"north": expected}}}
 
 
-def test_one_stored_spelling_of_each_type_still_answers_each_series() -> None:
+def test_one_stored_spelling_of_each_type_answers_each_series(tmp_path: Path) -> None:
     # Arrange
-    staged = _build_staged_series(
-        [
-            *_DECLARED,
-            ("Generator", "gas", "p_max_pu", 0, 0.5),
-            ("Generator", "gas", "p_max_pu", 1, 0.25),
-        ]
-    )
+    read = _build_read([*_DECLARED, *_GENERATOR], tmp_path)
 
     # Act
-    answered = _read_series(staged)
+    answered = _read_series(read)
 
     # Assert
-    assert answered == [
-        ("generators", "p_max_pu", "gas", "[0.5, 0.25]"),
-        ("loads", "p_set", "north", "[1.0, 2.0]"),
-    ]
+    assert answered == {
+        "generators": {"p_max_pu": {"gas": [0.5, 0.25]}},
+        "loads": {"p_set": {"north": [1.0, 2.0]}},
+    }
+
+
+def test_one_stored_spelling_of_each_type_needs_no_window_function(tmp_path: Path) -> None:
+    read = _build_read([*_DECLARED, *_GENERATOR], tmp_path)
+
+    with duckdb.connect() as connection:
+        connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
+        rows = _read_type_lookup_rows(connection, read.staging.spellings)
+
+    assert _build_winner_clause(rows) == ""
+    read.discard()
+
+
+def test_two_stored_spellings_of_one_type_need_the_window_function(tmp_path: Path) -> None:
+    read = _build_read(_DECLARED + _OTHER_CASE, tmp_path)
+
+    with duckdb.connect() as connection:
+        connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
+        rows = _read_type_lookup_rows(connection, read.staging.spellings)
+
+    assert "dense_rank()" in _build_winner_clause(rows)
+    read.discard()

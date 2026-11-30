@@ -1,8 +1,7 @@
 """Which value rows a series read asks PostgreSQL for, given the series the caller wants.
 
 The read filters the rows it gets with ``SeriesSelection.is_selected``, so a selection here
-must ask for at least every row that filter keeps. Each test names what it would read too
-much, or too little, of.
+must ask for at least every row that filter keeps.
 """
 
 from __future__ import annotations
@@ -110,8 +109,6 @@ def test_a_read_of_a_type_the_record_does_not_count_asks_for_no_row() -> None:
 
 
 def test_a_narrowing_by_name_asks_for_the_rows_of_the_uncounted_component_type() -> None:
-    """A component count leaves the empty component type out, so a selection built from
-    the counts alone would read no row of a series stored under it."""
     selection = SeriesSelection(component_names=frozenset({"gas"}))
 
     selected = _build_value_selection(selection, _build_record("Generator"))
@@ -125,3 +122,30 @@ def test_a_narrowing_by_attribute_asks_for_the_rows_of_the_uncounted_component_t
     selected = _build_value_selection(selection, _build_record("Generator"))
 
     assert UNCOUNTED in (selected.columns or {})
+
+
+def test_a_read_that_names_the_uncounted_component_type_asks_for_its_rows() -> None:
+    selection = SeriesSelection(component_types=frozenset({UNCOUNTED}))
+
+    selected = _build_value_selection(selection, _build_record("Generator"))
+
+    assert selected.component_types == frozenset({UNCOUNTED})
+
+
+def test_a_name_holding_the_nul_character_asks_for_every_row() -> None:
+    """PostgreSQL refuses the NUL character as a bound value, and no stored name holds
+    one, so the read asks for every row and its own filter answers an empty body."""
+    selection = SeriesSelection(component_names=frozenset({"gas\x00"}))
+
+    selected = _build_value_selection(selection, _build_record("Generator"))
+
+    assert selected.components is None
+    assert selected.component_types is None
+
+
+def test_an_attribute_holding_the_nul_character_asks_for_every_row() -> None:
+    selection = SeriesSelection(attributes=frozenset({"p_max_pu\x00"}))
+
+    selected = _build_value_selection(selection, _build_record("Generator"))
+
+    assert selected.columns is None

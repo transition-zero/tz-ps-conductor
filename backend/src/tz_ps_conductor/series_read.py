@@ -248,9 +248,9 @@ def _create_type_lookup_table(
 
 def _build_winner_clause(rows: list[tuple[str, str, bool]]) -> str:
     """Where two stored spellings of a type hold one series, the declared spelling wins,
-    then the first in code-point order, so their values are never merged. The window
-    function partitions every staged row, so it is empty where no two spellings share one
-    url token, which is the only way two rows can hold one series."""
+    then the first in code-point order, so their values are never merged. The clause is
+    empty where each url token has one stored spelling, because the window sorts every
+    staged row."""
     if len({url_token for url_token, _, _ in rows}) == len(rows):
         return ""
     return """
@@ -261,7 +261,7 @@ def _build_winner_clause(rows: list[tuple[str, str, bool]]) -> str:
         """
 
 
-def _build_series_query(winner: str) -> str:
+def _build_series_query(winner_clause: str) -> str:
     """One row per series, its values already JSON text. A series in the window's range
     holding no value there answers ``[]``. A component type the framework does not
     declare has no url token to be keyed by, so it is left out."""
@@ -278,7 +278,7 @@ def _build_series_query(winner: str) -> str:
         SELECT lookup.url_token, held.*
         FROM read_parquet('{SERIES_URL}') AS held
         JOIN {_TYPE_LOOKUP_TABLE} AS lookup ON lookup.component_type = held.component_type
-        {winner}
+        {winner_clause}
     ) AS series
     GROUP BY series.url_token, series.attribute, series.component_name
     ORDER BY series.url_token, series.attribute, series.component_name
