@@ -133,8 +133,6 @@ def test_a_read_that_names_the_uncounted_component_type_asks_for_its_rows() -> N
 
 
 def test_a_name_holding_the_nul_character_asks_for_every_row() -> None:
-    """PostgreSQL refuses the NUL character as a bound value, and no stored name holds
-    one, so the read asks for every row and its own filter answers an empty body."""
     selection = SeriesSelection(component_names=frozenset({"gas\x00"}))
 
     selected = _build_value_selection(selection, _build_record("Generator"))
@@ -149,3 +147,13 @@ def test_an_attribute_holding_the_nul_character_asks_for_every_row() -> None:
     selected = _build_value_selection(selection, _build_record("Generator"))
 
     assert selected.columns is None
+
+
+def test_a_name_holding_a_lone_surrogate_asks_for_every_row() -> None:
+    """A lone surrogate cannot be encoded as UTF-8, so the driver refuses it as a bound
+    value where it never named a stored row."""
+    selection = SeriesSelection(component_names=frozenset({"gas\ud800"}))
+
+    selected = _build_value_selection(selection, _build_record("Generator"))
+
+    assert selected.components is None

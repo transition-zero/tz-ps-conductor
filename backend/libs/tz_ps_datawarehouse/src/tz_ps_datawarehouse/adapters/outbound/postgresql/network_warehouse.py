@@ -47,6 +47,7 @@ from tz_ps_models import (
     VersionInfo,
     build_column_document,
 )
+from tz_ps_models.types import NUL_CHARACTER
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -954,7 +955,7 @@ def _build_value_selection(
     It narrows to no fewer rows than the selection keeps, and the caller's own
     ``is_selected`` still decides what the read answers.
     """
-    if selection is None or _holds_text_no_row_holds(selection):
+    if selection is None or _holds_text_no_stored_row_holds(selection):
         return ValueSelection()
     stored = _list_selected_types(selection, record)
     return ValueSelection(
@@ -964,15 +965,23 @@ def _build_value_selection(
     )
 
 
-def _holds_text_no_row_holds(selection: SeriesSelection) -> bool:
-    """Whether a name or an attribute holds the NUL character, which no stored text holds
-    and PostgreSQL refuses as a bound value. Such a read asks for every row instead, and
-    the caller's filter answers it as empty."""
-    from tz_ps_models.types import NUL_CHARACTER
-
-    return any(
-        NUL_CHARACTER in text for text in (*selection.component_names, *selection.attributes)
+def _holds_text_no_stored_row_holds(selection: SeriesSelection) -> bool:
+    """Whether a name or an attribute holds text no stored row can hold, which PostgreSQL
+    refuses as a bound value. Such a read asks for every row instead, and the caller's own
+    filter leaves out the series that text names."""
+    return not all(
+        _is_storable_text(text) for text in (*selection.component_names, *selection.attributes)
     )
+
+
+def _is_storable_text(text: str) -> bool:
+    if NUL_CHARACTER in text:
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _list_selected_types(selection: SeriesSelection, record: NetworkRecord) -> list[str]:

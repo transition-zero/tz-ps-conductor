@@ -21,13 +21,10 @@ from tz_ps_models import NetworkKey, NetworkRecord, ObjectKey, VersionId, Versio
 from tz_ps_ports import StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
+from tz_ps_conductor import series_read
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_patch import SeriesChangeStaging
-from tz_ps_conductor.series_read import (
-    NetworkSeriesRead,
-    _build_winner_clause,
-    _read_type_lookup_rows,
-)
+from tz_ps_conductor.series_read import NetworkSeriesRead
 
 _WHEN = datetime(2026, 11, 30, tzinfo=UTC)
 _TIMESTEPS = ("2026-01-01T00:00:00", "2026-01-01T01:00:00")
@@ -115,23 +112,42 @@ def test_one_stored_spelling_of_each_type_answers_each_series(tmp_path: Path) ->
     }
 
 
-def test_one_stored_spelling_of_each_type_needs_no_window_function(tmp_path: Path) -> None:
+def _read_the_clause_the_read_applies(read: NetworkSeriesRead, patch: pytest.MonkeyPatch) -> str:
+    """The clause the read gives its own query, so a read that stopped leaving the window
+    out would fail the tests below."""
+    applied: list[str] = []
+    build_query = series_read._build_series_query
+
+    def _record(winner_clause: str) -> str:
+        applied.append(winner_clause)
+        return build_query(winner_clause)
+
+    patch.setattr(series_read, "_build_series_query", _record)
+    b"".join(read.iterate_json())
+    return applied[0]
+
+
+def test_one_stored_spelling_of_each_type_needs_no_window_function(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
     read = _build_read([*_DECLARED, *_GENERATOR], tmp_path)
 
-    with duckdb.connect() as connection:
-        connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
-        rows = _read_type_lookup_rows(connection, read.staging.spellings)
+    # Act
+    applied = _read_the_clause_the_read_applies(read, monkeypatch)
 
-    assert _build_winner_clause(rows) == ""
-    read.discard()
+    # Assert
+    assert applied == ""
 
 
-def test_two_stored_spellings_of_one_type_need_the_window_function(tmp_path: Path) -> None:
+def test_two_stored_spellings_of_one_type_need_the_window_function(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
     read = _build_read(_DECLARED + _OTHER_CASE, tmp_path)
 
-    with duckdb.connect() as connection:
-        connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
-        rows = _read_type_lookup_rows(connection, read.staging.spellings)
+    # Act
+    applied = _read_the_clause_the_read_applies(read, monkeypatch)
 
-    assert "dense_rank()" in _build_winner_clause(rows)
-    read.discard()
+    # Assert
+    assert "dense_rank()" in applied
