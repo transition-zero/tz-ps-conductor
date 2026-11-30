@@ -7974,7 +7974,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Cache-Control:
-              schema: {type: string}
+              schema: {type: string, const: no-cache}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ComponentColumns'}
@@ -7983,7 +7983,7 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Cache-Control:
-              schema: {type: string}
+              schema: {type: string, const: no-cache}
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
