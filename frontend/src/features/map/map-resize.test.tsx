@@ -18,6 +18,7 @@ const panels = vi.hoisted(() => ({
 	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
 	defaultSize: undefined as PanelProps["defaultSize"],
 	mapMin: undefined as PanelProps["minSize"],
+	mapStyle: undefined as PanelProps["style"],
 	resize: vi.fn(),
 	size: { asPercentage: 0, inPixels: 0 },
 	mapPx: 0,
@@ -28,8 +29,18 @@ vi.mock("react-resizable-panels", () => ({
 		panels.onLayoutChanged = onLayoutChanged;
 		return <div>{children}</div>;
 	},
-	Panel: ({ children, id, panelRef, defaultSize, minSize }: PanelProps) => {
-		if (id === "map-pane") panels.mapMin = minSize;
+	Panel: ({
+		children,
+		id,
+		panelRef,
+		defaultSize,
+		minSize,
+		style,
+	}: PanelProps) => {
+		if (id === "map-pane") {
+			panels.mapMin = minSize;
+			panels.mapStyle = style;
+		}
 		if (id === "map-pane" && panelRef && "current" in panelRef)
 			panelRef.current = {
 				collapse: () => {},
@@ -162,4 +173,12 @@ test("the map keeps at least 160 px in Split", async () => {
 
 	// Assert
 	expect(panels.mapMin).toBe(160);
+});
+
+test("the map's pane never scrolls, so a tooltip that sticks out cannot add a scrollbar that resizes the map", async () => {
+	// Act
+	await openMap();
+
+	// Assert
+	expect(panels.mapStyle?.overflow).toBe("hidden");
 });

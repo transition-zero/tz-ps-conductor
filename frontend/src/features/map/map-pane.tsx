@@ -120,6 +120,10 @@ export function MapPane({
 						panelRef={mapPanel}
 						minSize={MAP_MIN_PX}
 						className="flex"
+						// The library's inline overflow: auto beats a class. A tooltip
+						// sticking out would add a scrollbar that resizes the map under
+						// the pointer, which ends the hover and removes the tooltip.
+						style={{ overflow: "hidden" }}
 					>
 						<div ref={attachPane} className="@container relative flex-1">
 							{children}
