@@ -2797,10 +2797,6 @@ msgstr "Compare · v{0}"
 msgid "Compare versions"
 msgstr "Compare versions"
 
-#: src/features/history/compare-versions.tsx
-msgid "Comparing…"
-msgstr "Comparing…"
-
 #: src/features/networks/import-network-panel.tsx
 msgid "Complete"
 msgstr "Complete"

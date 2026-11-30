@@ -1454,6 +1454,9 @@ test("a failed compare read shows its detail, and Try again reads it again", asy
 	expect(table().getByRole("alert")).toHaveTextContent(
 		"The comparison could not be read.The server did not answer.",
 	);
+	expect(
+		screen.getByRole("region", { name: "Compare versions" }),
+	).toHaveAttribute("aria-busy", "false");
 
 	// Act
 	fail = false;

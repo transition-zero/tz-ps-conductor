@@ -5,6 +5,7 @@ import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { getCompareNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { type ReactNode, useId, useMemo, useState } from "react";
+import type { DraftRecord } from "@/features/drafts/record";
 import { CompareTable } from "@/features/history/compare-table";
 import {
 	COMPARE_BASE,
@@ -13,6 +14,7 @@ import {
 	DRAFT_PICK,
 } from "@/features/history/constants";
 import { useCompareFramework } from "@/features/history/use-compare-framework";
+import { useDraftComparison } from "@/features/history/use-draft-comparison";
 import {
 	countChanges,
 	type Pair,
@@ -213,6 +215,7 @@ export function CompareVersions({
 	newer,
 	older,
 	onClose,
+	draft,
 	draftPickable,
 }: {
 	project: string;
@@ -228,6 +231,7 @@ export function CompareVersions({
 	newer: (() => void) | null;
 	older: (() => void) | null;
 	onClose?: () => void;
+	draft?: DraftRecord;
 	draftPickable?: boolean;
 }) {
 	const { t, i18n } = useLingui();
@@ -250,7 +254,23 @@ export function CompareVersions({
 		),
 		enabled: picked && pair.from !== DRAFT_PICK && !drafted,
 	});
-	const shown = picked ? comparison.data : undefined;
+	// Only beside the Current it rests on: a Save in flight keeps the pick while Current
+	// moves on, but the draft is no longer compared.
+	const drafting = useDraftComparison(
+		project,
+		name,
+		drafted ? draft : undefined,
+		pair.from === current ? find(pair.from) : undefined,
+	);
+	const read = drafted
+		? {
+				data: drafting.data,
+				isError: drafting.error !== null,
+				error: drafting.error,
+				refetch: drafting.retry,
+			}
+		: comparison;
+	const shown = picked ? read.data : undefined;
 	const registry = useCompareFramework(project, name, shown);
 	const sections = useMemo(
 		() => (shown === undefined ? [] : sectionGroups(shown)),
@@ -264,10 +284,16 @@ export function CompareVersions({
 			if (!next.delete(key)) next.add(key);
 			return next;
 		});
-	const changes =
-		picked && comparison.data !== undefined
-			? countChanges(comparison.data, sections)
-			: 0;
+	const changes = shown === undefined ? 0 : countChanges(shown, sections);
+	// The registry holds back only a pick's first table: a draft's edit that brings a
+	// new type keeps the table in place while that type is described.
+	const [drawn, setDrawn] = useState<string>();
+	const pairKey = JSON.stringify([pair.from, pair.to]);
+	const tabled =
+		shown !== undefined && (!registry.pending || drawn === pairKey);
+	const failed = !!error || read.isError || !!registry.error;
+	const nextDrawn = tabled && !failed ? pairKey : picked ? drawn : undefined;
+	if (nextDrawn !== drawn) setDrawn(nextDrawn);
 	return (
 		<Card
 			aria-labelledby={title}
@@ -275,7 +301,8 @@ export function CompareVersions({
 				!error &&
 				(loading ||
 					(picked &&
-						(comparison.isPending || (registry.pending && !registry.error))))
+						((shown === undefined && !read.isError) ||
+							(registry.pending && !registry.error))))
 			}
 			className="min-h-105 min-w-0 flex-1"
 		>
@@ -378,13 +405,7 @@ export function CompareVersions({
 						</EmptyHeader>
 					</Empty>
 				)
-			) : drafted ? (
-				<Empty className="flex-none gap-1 py-16">
-					<EmptyHeader className="gap-1">
-						<EmptyDescription>{t`Comparing…`}</EmptyDescription>
-					</EmptyHeader>
-				</Empty>
-			) : isRetired(comparison.error) ? (
+			) : isRetired(read.error) ? (
 				<Empty className="flex-none gap-3 py-16">
 					<EmptyHeader className="gap-1">
 						<EmptyTitle className="font-semibold">
@@ -397,11 +418,11 @@ export function CompareVersions({
 						</Button>
 					</EmptyContent>
 				</Empty>
-			) : comparison.isError ? (
+			) : read.isError ? (
 				<CompareVersionsFailed
 					title={t`The comparison could not be read.`}
-					error={comparison.error}
-					onRetry={() => void comparison.refetch()}
+					error={read.error}
+					onRetry={() => void read.refetch()}
 				/>
 			) : registry.error ? (
 				<CompareVersionsFailed
@@ -410,8 +431,7 @@ export function CompareVersions({
 					onRetry={registry.retry}
 				/>
 			) : (
-				shown !== undefined &&
-				!registry.pending && (
+				tabled && (
 					<CompareTable
 						project={project}
 						name={name}
@@ -422,6 +442,7 @@ export function CompareVersions({
 						fieldsOf={registry.fieldsOf}
 						open={open}
 						onToggle={toggle}
+						draft={drafted}
 					/>
 				)
 			)}
