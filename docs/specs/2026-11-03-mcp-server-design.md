@@ -162,6 +162,63 @@ what to do next.
   after which the clients tested give up on a call, and sends progress while it waits.
   `wait_seconds` must be a finite number.
 
+#1426 adds the tools that read a network's components and series, edit it, and work with
+its history. Each edit batch is one version, and one that changes nothing writes none.
+
+- `list_components` reads one page of one type's components, by name, with the static
+  attributes each sets, and each series' length under `series_lengths` but none of its
+  values. It answers the version it read, which an edit takes as `expected_version_id`,
+  and `advanced` and `listed_under`: where the UI shows the type (see below). A page
+  holds at most 200 components, as the HTTP listing does; it defaults to 50.
+- `summarise_series` answers each input series' length, how many of its values are NaN
+  or infinite, and the minimum, maximum, mean and total of the rest, narrowed by type,
+  attribute and component and paged at most 500 to a call. DuckDB works them out from
+  the staged series (`NetworkSeriesRead.read_summaries`), so only those five numbers
+  become Python floats. No tool reads a series' values: an hourly year is about 50,000
+  tokens of JSON, which would crowd out everything else a client holds.
+- `update_components` sets and clears static attributes, and renames through `name`. It
+  refuses an attribute that holds a series, as the component routes do.
+- `remove_components` refuses a component another one requires unless the batch removes
+  that one too, or `cascade` removes every component that requires it. It answers each
+  component it took out.
+- `slice_timesteps` and `update_constraints` write as `POST …/timesteps:slice` and
+  `PUT …/constraints` do. `update_constraints` replaces the whole list.
+- `copy_component_values` copies the attributes it names from one component onto others,
+  static values and series alike, as one version. The server reads the source's series
+  and writes it onto each target, so no value passes through the client. An attribute
+  the source leaves unset is cleared on a target, and a target's series is replaced by
+  the source's constant or series. It refuses `name` and a curve.
+- `list_versions`, `compare_versions` and `restore_version` read and restore the history.
+  `compare_versions` answers names and changed fields, not the whole bodies the HTTP
+  comparison answers.
+
+Every write takes `expected_version_id`, `add_components`, `write_series` and
+`set_timesteps` included. A write given one checks it against the current version before
+it reads anything, and a stale one is a tool error that names the current version. The
+write then passes the version it read to the warehouse, so one that lands in between,
+such as an edit in the UI, is refused rather than written over. `destructiveHint` marks
+the removals, the restore and the edits that replace values.
+
+A function under `@server.tool` is named by the tool name it publishes, so the verb test
+skips it, as it skips a route. The checks the component routes and the edit tools share
+are in `tz_ps_http.component_checks`, and the tools' own shared code is in
+`mcp/tool_support.py`.
+
+### Where the UI shows a type
+
+The UI lists a network's component types by default, except those whose
+`display.visibility` is `on_expand`, which it keeps under Advanced fields. For PyPSA
+those are Process, ShuntImpedance, Shape, LineType under Lines and TransformerType under
+Transformers. A client that does not know this can make an edit the user then looks for
+in the wrong place: a line's `type` is a field of the line, while a LineType's own values
+are under Advanced fields, and a `type` that names no LineType the network holds is a
+standard type from the framework's catalogue, which no table lists.
+
+So the server's instructions name each framework's Advanced fields types, built from the
+same `display` data the UI reads, and tell the client to ask the user which they mean
+when an edit could be either. `list_components` answers `advanced` and `listed_under` for
+the type it reads.
+
 ### The import folder
 
 A tool reads a file, a network file or a timestep CSV, only from the import folder. The
@@ -189,12 +246,21 @@ shows networks or projects polls every 5 seconds, but only while the `mcp_server
 capability is available, so a server with MCP off is not polled. A pending or failed read
 of the capabilities counts as not served, and a 4xx answer stops the poll.
 
+An edit an MCP client makes shows in the open network without a reload. While the
+capability is available, the network's pages read its version on the same poll, and when
+it moves they read again what the open tab shows (`useFollowNetwork`). An open draft
+stays on the version it was drafted on, and the stale-draft band offers to re-apply it.
+With MCP off nothing is read again, so a dialog that reads at the version its own write
+left is never read under.
+
 ## Tests
 
 - `tests/features/mcp_server.feature` drives the tools through the SDK's in-memory
   client: the exact tool list and which tools are read-only, `list_projects`,
   `get_network`, a network built through the tools that the API reads and solves, an
-  import from the import folder at version 1, and a refusal of a path outside it.
+  import from the import folder at version 1, a refusal of a path outside it, a batch of
+  edits as one version, and a stale `expected_version_id` refused after an edit in the
+  UI.
 - `tests/contract/mcp_endpoint.py` holds the route checks: the endpoint answers beside
   the API's own 405 over a streamed response, is absent and reported unavailable when
   off, accepts a loopback `Host` without a port, refuses a foreign `Origin` with 403,
@@ -204,7 +270,11 @@ of the capabilities counts as not served, and a 4xx answer stops the poll.
   any framework the server registers.
 - `tz_ps_http`'s own tests cover each tool's answers, refusals and schema, the progress
   `get_import` sends, the time axis, and the start-up warning; `tz_ps_app`'s cover the
-  proxy's two failure messages.
+  proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
+  and summary tools and the Advanced fields instructions.
+- The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
+  an open tab shows a new version within one poll, with and without a draft, and that
+  nothing is polled with MCP off.
 
 ## Left to a later part
 
@@ -213,6 +283,13 @@ of the capabilities counts as not served, and a 4xx answer stops the poll.
   restart. Until then `mcp.enabled` and a restart are the switch.
 - Framework resources and prompts.
 - Paged reads of a solve's results.
+- A read of a window of a series' values, and an export of series to a file in the
+  import folder, which a client then reads with its own tools. A write of series from a
+  CSV in the import folder, so a long series costs no tokens to write either.
+- A copy of a curve between components.
+- In the UI, telling a standard type from a network's own LineType in the type picker,
+  and showing which standard types the lines use. Both change what the design draws, so
+  the epic decides them first.
 - A manual matrix of clients and model sizes.
 - A non-hourly axis. `create_network` and `set_timesteps` accept a span whose step is not
   an hour, but leave each snapshot's weighting at 1, and PyPSA reads those weightings in
