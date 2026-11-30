@@ -3906,6 +3906,7 @@ def _build_figure_description(figure: Figure) -> schemas.FigureDescription:
         unit=figure.unit,
         is_result_figure=figure.is_result_figure,
         group_by=figure.group_by,
+        aggregate=figure.aggregate,
     )
 
 

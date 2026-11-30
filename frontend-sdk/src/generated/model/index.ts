@@ -149,6 +149,7 @@ export * from './fieldChange.ts';
 export * from './fieldDescription.ts';
 export * from './fieldReference.ts';
 export * from './figureDescription.ts';
+export * from './figureDescriptionAggregate.ts';
 export * from './framework.ts';
 export * from './frameworkFigures.ts';
 export * from './frameworkMeasures.ts';

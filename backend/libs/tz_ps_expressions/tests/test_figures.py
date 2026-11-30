@@ -8,12 +8,22 @@ from tz_ps_expressions import (
     Call,
     Figure,
     find_figure,
+    iterate_calls,
     list_framework_figures,
     parse_derived_value,
 )
+from tz_ps_expressions._functions import list_functions
 from tz_ps_expressions.measures import PYPSA, TONNE
 
-_REDUCTIONS = frozenset({"sum", "mean", "max", "min"})
+_REDUCTIONS = frozenset(list_functions("collapsing"))
+
+
+def _list_reductions(expression: str) -> list[Call]:
+    return [
+        call
+        for call in iterate_calls(parse_derived_value(expression))
+        if call.function in _REDUCTIONS
+    ]
 
 
 def test_each_figure_carries_its_name_unit_kind_and_key() -> None:
@@ -48,24 +58,27 @@ def test_every_figure_s_expression_parses(figure: Figure) -> None:
 @pytest.mark.parametrize(
     "figure", [held for held in FIGURES if not held.is_grouped], ids=lambda figure: figure.name
 )
-def test_a_scalar_figure_s_whole_expression_is_a_reduction(figure: Figure) -> None:
-    """The root of the tree, not the first call written in it: ``sum(X) * Y`` leads with a
-    reduction and still answers one value for each component."""
+def test_a_scalar_figure_s_whole_expression_reduces_both_axes(figure: Figure) -> None:
+    """Two ways to miss one number. ``sum(X) * Y`` reduces, then multiplies back up to one
+    value for each component. ``sum(X, over=time)`` reduces time alone and leaves the
+    components."""
     root = parse_derived_value(figure.expression)
 
     assert isinstance(root, Call), f"{figure.name} reduces nothing at its root"
     assert root.function in _REDUCTIONS
+    assert root.over is None, f"{figure.name} reduces {root.over} alone"
 
 
 @pytest.mark.parametrize(
     "figure", [held for held in FIGURES if held.is_grouped], ids=lambda figure: figure.name
 )
-def test_a_grouped_figure_s_expression_reduces_nothing_itself(figure: Figure) -> None:
-    """A reduction drops the component axis, and then nothing is left to group by, so a
-    grouped figure leaves its reduction to ``aggregate``."""
-    root = parse_derived_value(figure.expression)
+def test_a_grouped_figure_s_expression_reduces_nothing_anywhere(figure: Figure) -> None:
+    """A reduction removes the component axis. The query needs that axis to group the
+    values, so ``aggregate`` reduces each group instead. One nested anywhere is enough to
+    break it: ``abs(sum(X))`` reduces as surely as ``sum(X)``."""
+    found = [call.function for call in _list_reductions(figure.expression)]
 
-    assert not (isinstance(root, Call) and root.function in _REDUCTIONS)
+    assert found == [], f"{figure.name} reduces with {found}"
 
 
 def test_a_grouped_figure_names_an_aggregate_and_a_scalar_one_does_not() -> None:

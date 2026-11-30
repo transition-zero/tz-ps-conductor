@@ -22,7 +22,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { server, figures as serverFigures } from "@/test/server";
 
 const CO2 =
 	"sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))";
@@ -32,6 +32,7 @@ const PEAK = "max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))";
 let run: Run;
 let figures: Record<string, number | "refused">;
 let bodies: ValueQuery[];
+let asked: string[];
 
 const network: Network = getGetNetworkResponseMock({
 	project: "gb",
@@ -76,7 +77,15 @@ beforeEach(() => {
 	});
 	figures = { [CO2]: 221_640, [CURTAILMENT]: 1_204, [PEAK]: 0.981 };
 	bodies = [];
+	asked = [];
 	server.use(
+		getGetFrameworkFiguresMockHandler(({ params }) => {
+			const framework = String(params.framework);
+			asked.push(framework.toLowerCase());
+			return framework.toLowerCase() === "pypsa"
+				? serverFigures()
+				: { figures: [] };
+		}),
 		getGetRunMockHandler(({ params }) => ({ ...run, id: String(params.id) })),
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
@@ -190,7 +199,8 @@ test("a network not on PyPSA shows Objective but none of the formula figures", a
 		/>,
 	);
 
-	// Assert
+	// Assert. The figures read must answer before the absence checks mean anything.
+	await waitFor(() => expect(asked).toContain("calliope"));
 	await waitFor(async () =>
 		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),
 	);
@@ -315,16 +325,19 @@ test("a run that cannot be read says so, with Try again, and the formula figures
 });
 
 test("the tiles are the figures the server declares, not a list the app holds", async () => {
-	// Arrange
+	// Arrange. A formula and a unit the app has never held, so a hardcoded client fails.
+	const INVENTED = "sum(Generator.p_nom)";
+	figures = { [INVENTED]: 7.5 };
 	server.use(
 		getGetFrameworkFiguresMockHandler({
 			figures: [
 				{
 					name: "curtailment",
-					expression: CURTAILMENT,
-					unit: "MWh",
+					expression: INVENTED,
+					unit: "GW",
 					is_result_figure: true,
 					group_by: null,
+					aggregate: null,
 				},
 			],
 		}),
@@ -335,13 +348,13 @@ test("the tiles are the figures the server declares, not a list the app holds", 
 
 	// Assert
 	await waitFor(async () =>
-		expect(await figure("Curtailment")).toHaveTextContent("1,204 MWh"),
+		expect(await figure("Curtailment")).toHaveTextContent("7.5 GW"),
 	);
 	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
 	expect(
 		screen.queryByRole("figure", { name: "Peak line loading" }),
 	).toBeNull();
-	expect(bodies).toEqual([{ expression: CURTAILMENT, group_by: [] }]);
+	expect(bodies).toEqual([{ expression: INVENTED, group_by: [] }]);
 });
 
 test("a grouped figure and an input figure draw no tile here", async () => {
@@ -355,6 +368,7 @@ test("a grouped figure and an input figure draw no tile here", async () => {
 					unit: "MWh",
 					is_result_figure: true,
 					group_by: null,
+					aggregate: null,
 				},
 				{
 					name: "co2_emissions",
@@ -362,6 +376,7 @@ test("a grouped figure and an input figure draw no tile here", async () => {
 					unit: "t",
 					is_result_figure: false,
 					group_by: null,
+					aggregate: null,
 				},
 				{
 					name: "peak_line_loading",
@@ -369,6 +384,7 @@ test("a grouped figure and an input figure draw no tile here", async () => {
 					unit: "p.u.",
 					is_result_figure: true,
 					group_by: "carrier",
+					aggregate: "sum",
 				},
 			],
 		}),
@@ -414,6 +430,7 @@ test("a figure list that cannot be read says so and offers Try again", async () 
 						unit: "MWh",
 						is_result_figure: true,
 						group_by: null,
+						aggregate: null,
 					},
 				],
 			};

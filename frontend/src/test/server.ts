@@ -51,8 +51,8 @@ export function capabilities({ mcp = false } = {}): Capabilities {
 	};
 }
 
-// The figures a PyPSA deployment declares, as the server declares them. A test that
-// draws a tile reads these, so they stay in step with the backend registry.
+// The figures a PyPSA deployment declares. Keep these in step with FIGURES in
+// backend/libs/tz_ps_expressions/src/tz_ps_expressions/figures.py; no check compares them.
 export function figures(): FrameworkFigures {
 	return {
 		figures: [
@@ -63,6 +63,7 @@ export function figures(): FrameworkFigures {
 				unit: "t",
 				is_result_figure: true,
 				group_by: null,
+				aggregate: null,
 			},
 			{
 				name: "curtailment",
@@ -70,6 +71,7 @@ export function figures(): FrameworkFigures {
 				unit: "MWh",
 				is_result_figure: true,
 				group_by: null,
+				aggregate: null,
 			},
 			{
 				name: "peak_line_loading",
@@ -78,6 +80,7 @@ export function figures(): FrameworkFigures {
 				unit: "p.u.",
 				is_result_figure: true,
 				group_by: null,
+				aggregate: null,
 			},
 			{
 				name: "installed_generator_capacity_by_carrier",
@@ -85,6 +88,7 @@ export function figures(): FrameworkFigures {
 				unit: "MW",
 				is_result_figure: false,
 				group_by: "carrier",
+				aggregate: "sum",
 			},
 			{
 				name: "installed_storage_capacity_by_carrier",
@@ -92,6 +96,7 @@ export function figures(): FrameworkFigures {
 				unit: "MW",
 				is_result_figure: false,
 				group_by: "carrier",
+				aggregate: "sum",
 			},
 		],
 	};

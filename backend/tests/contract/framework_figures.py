@@ -13,7 +13,6 @@ def _read_figures(client: httpx.Client, framework: str) -> httpx.Response:
 def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
     client: httpx.Client,
 ) -> None:
-    """The whole body, so a figure the route leaves out or sends twice fails here."""
     # Act
     response = _read_figures(client, "pypsa")
 
@@ -28,6 +27,7 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
                 "unit": "t",
                 "is_result_figure": True,
                 "group_by": None,
+                "aggregate": None,
             },
             {
                 "name": "curtailment",
@@ -35,6 +35,7 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
                 "unit": "MWh",
                 "is_result_figure": True,
                 "group_by": None,
+                "aggregate": None,
             },
             {
                 "name": "peak_line_loading",
@@ -42,6 +43,7 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
                 "unit": "p.u.",
                 "is_result_figure": True,
                 "group_by": None,
+                "aggregate": None,
             },
             {
                 "name": "installed_generator_capacity_by_carrier",
@@ -49,6 +51,7 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
                 "unit": "MW",
                 "is_result_figure": False,
                 "group_by": "carrier",
+                "aggregate": "sum",
             },
             {
                 "name": "installed_storage_capacity_by_carrier",
@@ -56,6 +59,7 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
                 "unit": "MW",
                 "is_result_figure": False,
                 "group_by": "carrier",
+                "aggregate": "sum",
             },
         ]
     }

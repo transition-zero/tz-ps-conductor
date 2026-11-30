@@ -853,6 +853,7 @@ class FigureDescription(BaseModel):
     unit: str
     is_result_figure: bool
     group_by: str | None
+    aggregate: Aggregate | None
 
 
 class FrameworkFigures(BaseModel):

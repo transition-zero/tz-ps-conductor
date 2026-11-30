@@ -1,5 +1,3 @@
-"""The headline figures the app shows as one number, each declared once."""
-
 from __future__ import annotations
 
 import hashlib
@@ -17,8 +15,8 @@ from tz_ps_expressions.measures import (
 )
 
 MAX_FIGURE_ROWS = 64
-"""A grouped figure's rows go in the version's metadata, which every network read answers,
-so a network with more key values keeps the largest rows and sums the rest into one."""
+"""A grouped figure's rows go in the version's metadata. Every network read answers that
+document, so the row count must be bounded."""
 
 _CARRIER = "carrier"
 
@@ -35,9 +33,9 @@ class Figure:
     makes every stored figure of the old name unreadable."""
 
     expression: str
-    """A scalar figure's expression reduces its own cells. A grouped figure's must not:
-    a reduction drops the component axis, so there is nothing left to group by, and
-    ``aggregate`` is what reduces each group instead."""
+    """A scalar figure's expression reduces its own cells. A grouped figure's must not. A
+    reduction removes the component axis, and the query needs that axis to group the
+    values, so ``aggregate`` reduces each group instead."""
 
     unit: str
     """The unit the expression's own answer is in. A value is never converted; a client
@@ -52,8 +50,7 @@ class Figure:
 
     group_by: str | None = None
     aggregate: Aggregate | None = None
-    """How a grouped figure reduces each group. None for a scalar figure, whose expression
-    reduces its own cells."""
+    """How a grouped figure reduces each group. None for a scalar figure."""
 
     @property
     def is_grouped(self) -> bool:

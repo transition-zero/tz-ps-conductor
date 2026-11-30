@@ -2887,7 +2887,7 @@ components:
 
     FigureDescription:
       type: object
-      required: [name, expression, unit, is_result_figure, group_by]
+      required: [name, expression, unit, is_result_figure, group_by, aggregate]
       properties:
         name:
           type: string
@@ -2902,9 +2902,9 @@ components:
 
             Where `group_by` is null, send this expression to `…/values:query` with an
             empty `group_by` and read the one number it answers. Where `group_by` names
-            a key, send this expression with that key in `group_by` and `aggregate` set
-            to `sum`: the formula reduces nothing itself, because a reduction drops the
-            component axis and then there is nothing left to group by.
+            a key, send this expression with that key and this figure's `aggregate`.
+            The formula then reduces nothing itself. A reduction removes the component
+            axis, and the query needs that axis to group the values.
         unit:
           type: string
           description: |
@@ -2920,6 +2920,13 @@ components:
           description: |
             The key the figure's rows are grouped by, or null for a figure that answers
             one number. `expression` says how to send each form.
+        aggregate:
+          type: [string, 'null']
+          enum: [sum, mean, max, min, null]
+          description: |
+            How the figure reduces each group, to send as the `aggregate` of the query.
+            Null where `group_by` is null, because the formula then reduces its own
+            cells.
 
     MeasureDescription:
       type: object

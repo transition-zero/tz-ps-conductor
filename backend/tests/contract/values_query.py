@@ -902,3 +902,57 @@ def test_the_grid_is_released_before_the_evaluation_lock(
     # Assert
     assert response.status_code == status, response.text
     assert released == [True]
+
+
+def _read_figure(client: TestClient, name: str) -> dict[str, Any]:
+    response = client.get("/api/frameworks/pypsa/figures")
+    _expect_ok(response)
+    found = next(held for held in response.json()["figures"] if held["name"] == name)
+    assert isinstance(found, dict)
+    return found
+
+
+def test_a_grouped_figure_s_declared_query_answers_one_row_for_each_key(
+    inputs: TestClient,
+) -> None:
+    """The query the figures read tells a client to send, sent exactly as described.
+    g1 is 10 MW of gas, g2 20 and g3 30 of wind, g4 5 of solar."""
+    # Arrange
+    figure = _read_figure(inputs, "installed_generator_capacity_by_carrier")
+
+    # Act
+    answer = _answer(
+        inputs,
+        {
+            "expression": figure["expression"],
+            "group_by": [figure["group_by"]],
+            "aggregate": figure["aggregate"],
+        },
+    )
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["wind", "gas", "solar"]
+    assert _series(answer) == [([], [50.0, 10.0, 5.0])]
+
+
+# peak_line_loading is left out: this network models transmission as Links, so it holds no
+# Line components, and the language then refuses the figure's division.
+@pytest.mark.parametrize("name", ["curtailment"])
+def test_a_scalar_figure_s_declared_query_answers_exactly_one_number(
+    client: TestClient, solved: str, name: str
+) -> None:
+    """A scalar figure takes an empty ``group_by`` and no aggregate, because its own
+    expression reduces its cells. The solve's own numbers are not the subject here; the
+    shape of the answer is."""
+    # Arrange
+    figure = _read_figure(client, name)
+    assert figure["group_by"] is None
+    assert figure["aggregate"] is None
+
+    # Act
+    answer = _answer(client, {"expression": figure["expression"], "group_by": []})
+
+    # Assert
+    assert answer["keys"] == []
+    assert len(answer["series"]) == 1
+    assert len(answer["series"][0]["values"]) == 1

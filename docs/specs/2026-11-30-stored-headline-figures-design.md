@@ -125,13 +125,18 @@ workflow code hash, which is "the SHA-256 of the generated text, in hex, with no
 prefix". A figure takes the same. `Figure.hash_expression()` is the one implementation.
 
 A stored figure whose hash does not match the registry's reads as absent. A release that
-reworded nothing therefore re-reads nothing.
+reworded nothing therefore works no figure out again.
 
 ### 14. The frontend learns a figure from a framework read
 
 `GET /api/frameworks/{framework}/figures` answers each figure that framework provides. Each
-one carries its name, its expression, its unit, whether it reads a result, and the key it
-is grouped by.
+one carries its name, its expression, its unit, whether it reads a result, the key it is
+grouped by, and how it reduces each group. The read sends no value, and no words.
+
+**Each of those is a value the server already holds, so the read sends it rather than the
+contract describing it.** An earlier draft told a client to send `aggregate: sum` for a
+grouped figure. That put a second copy of the figure's aggregate in the contract text, and
+nothing held the two together.
 
 It sits beside `GET /api/frameworks/{framework}/measures`, which already publishes the
 vocabulary of the expression language for one framework. It answers an `ETag` as that read
@@ -177,14 +182,14 @@ overview adds the two by carrier, which is what its `sumByCarrier` does in the b
 today, over one row for each carrier instead of one row for each component.
 
 **A grouped figure's expression must not reduce its own cells.** `sum(Generator.p_nom)`
-answers a 1 by 1 grid whose `components` is None, so nothing is left to group by, and the
-grouping then fails. The two figures therefore declare the expression `Generator.p_nom` and
+answers a 1 by 1 grid whose `components` is None. The query needs that component axis to
+group the values, so it then fails with an `IndexError`. The two figures therefore declare the expression `Generator.p_nom` and
 `StorageUnit.p_nom`, and each declares `aggregate` as `sum`, which is what reduces each
 group. That is the same pair the chart preset of the same name already sends to
 `values:query`: the value `Generator.p_nom`, the key `carrier` and the aggregate `sum`.
 
-A scalar figure is the other way round: its own expression reduces its cells, and it
-declares no aggregate. A test holds both halves of that rule.
+A scalar figure is the other way round. Its own expression reduces its cells, and it
+declares no aggregate. Two tests hold the two halves of that rule.
 
 Rejected: extending the language so a formula can read two component types, which is a
 change to the language's meaning and is out of scope; and storing the total alone, which
@@ -334,9 +339,15 @@ limit or the evaluation lock. A tile with no stored figure shows a dash and a re
 the reason says that the figure is not worked out yet, never that the network holds no
 data.
 
-**Peak line loading draws no tile when the network holds no Line components.** A `max` of
-no rows is a gap, so that network always shows a dash today. The component counts the
-network body already carries say whether to draw it.
+**Peak line loading draws no tile when the network holds no Line components.** The
+component counts the network body already carries say whether to draw it.
+
+Today that network does worse than show a dash. The figure divides `abs(Line.p0)` by
+`Line.s_nom_opt`, and with no Line component neither side matches anything, so the route
+answers 422 with the language's own message: "The two sides share no component." The tile
+shows that sentence as the reason. A user reading it learns nothing, because the network
+holds no lines and the sentence talks about rows of a constraint. The PyPSA network of
+`tz_ps_testing.three_node` is such a network: it models transmission as Links.
 
 **The Network overview's installed capacity** adds the two grouped figures of decision 17
 by carrier, and reads no components. It keeps the carrier colours it reads from the carrier
@@ -373,13 +384,14 @@ need no change: the contract already types one as a string.
 
 The tiles read the stored figures and the framework figure list. The Network overview's
 installed capacity reads the two grouped figures. The three tile expressions leave
-`features/visualisation/constants.ts`; the chart presets of the same name keep their own
-copies, because a preset is a separate feature.
+`RUN_FIGURES` in `features/visualisation/run-summary.tsx`. `EMISSIONS` stays in
+`features/visualisation/constants.ts`, because the chart preset of the same name reads it,
+and a preset is a separate feature.
 
 ## Test plan
 
-- Each declared figure's expression parses, reduces to one number, and names only what its
-  framework declares. A misspelt name in the registry fails the suite rather than reaching
+- Each declared figure's expression parses and names only what its framework declares. A
+  scalar figure's expression reduces both axes, and a grouped figure's reduces neither. A misspelt name in the registry fails the suite rather than reaching
   a tile as a dash.
 - The warehouse contract suite asserts, on every backend, that each write path leaves every
   figure answering for the version it sits on: an edit of one generator's `p_nom` moves the

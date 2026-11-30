@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { FigureDescriptionAggregate } from './figureDescriptionAggregate.ts';
 
 export interface FigureDescription {
   /**
@@ -65,9 +66,9 @@ export interface FigureDescription {
      *
      * Where `group_by` is null, send this expression to `…/values:query` with an
      * empty `group_by` and read the one number it answers. Where `group_by` names
-     * a key, send this expression with that key in `group_by` and `aggregate` set
-     * to `sum`: the formula reduces nothing itself, because a reduction drops the
-     * component axis and then there is nothing left to group by.
+     * a key, send this expression with that key and this figure's `aggregate`.
+     * The formula then reduces nothing itself. A reduction removes the component
+     * axis, and the query needs that axis to group the values.
      */
   expression: string;
   /**
@@ -86,4 +87,11 @@ export interface FigureDescription {
      * @nullable
      */
   group_by: string | null;
+  /**
+     * How the figure reduces each group, to send as the `aggregate` of the query.
+     * Null where `group_by` is null, because the formula then reduces its own
+     * cells.
+     * @nullable
+     */
+  aggregate: FigureDescriptionAggregate;
 }
