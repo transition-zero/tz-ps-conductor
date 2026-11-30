@@ -162,7 +162,7 @@ The design prototype, on SciGRID Germany (585 buses, 24 hourly snapshots):
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/full-view.png?raw=true" alt="Design: full view" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/donut-and-empty.png?raw=true" alt="Design: an empty card" width="420"> |
 | Full view. | "Nothing to chart", with its reason: the pattern every card state borrows. |
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/results-block.png?raw=true" alt="Design: the Results block" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/bar.png?raw=true" alt="Design: bar" width="420"> |
-| The design's Results block. Its run badges and figures move to the top of the tab. | A long x axis: the largest 20 of 852, with "Show all" and "Others as one bar". |
+| The design's Results block. Its run badges and figures move to the top of the tab. | A long x axis: the largest 100 of 852, with "Show all". The legend lists every colour group. |
 
 Mock-ups of what this epic adds, with invented data. Where their look differs from the design, the design wins.
 
@@ -183,7 +183,7 @@ Mock-ups of what this epic adds, with invented data. Where their look differs fr
 - **The route that works unsaved formulas out is scoped to a run** (`POST /runs/{id}/derived-values:calculate`), so it cannot answer a formula of inputs before a solve. The library can (`Network.calculate_derived_value`).
 - **One zero divisor refuses a whole formula** (`DivisionByZeroError`) unless `where` leaves the cell out, so preset formulas that divide carry a `where` guard.
 - **Both routes render `Placeholder`,** and nothing in `frontend-next/` yet reads a version's `results_run_id` to decide what a page shows.
-- **One answer holds at most 200,000 numbers,** and only the server knows how many series an answer holds, so a time request steps down to a coarser resolution only once the server refuses it, and asks for at most 12 entries and 12 panels. A line wider than its plot draws what M4 keeps.
+- **One answer holds at most 200,000 numbers,** and only the server knows how many series an answer holds, so a time request steps down to a coarser resolution only once the server refuses it, and asks for at most 12 panels. A line wider than its plot draws what M4 keeps.
 - **The SDK generates a POST as a mutation,** so the tab writes its own query options around the route, with cancellation and a key that changes with the version.
 
 ## Changes by package

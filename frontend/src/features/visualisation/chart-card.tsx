@@ -446,21 +446,9 @@ export function ChartCard({
 					{t`Show the top ${top}`}
 				</ChartCardLimit>
 			) : (
-				<>
-					<ChartCardLimit pressed={false} onClick={() => setLimit("all")}>
-						{t`Show all ${total}`}
-					</ChartCardLimit>
-					<ChartCardLimit
-						pressed={settings.xLimit === "other"}
-						onClick={() =>
-							setLimit(settings.xLimit === "other" ? "largest" : "other")
-						}
-					>
-						{settings.type === "pie"
-							? t`Others as one slice`
-							: t`Others as one bar`}
-					</ChartCardLimit>
-				</>
+				<ChartCardLimit onClick={() => setLimit("all")}>
+					{t`Show all ${total}`}
+				</ChartCardLimit>
 			)}
 		</div>
 	);
@@ -671,20 +659,17 @@ export function ChartCard({
 }
 
 function ChartCardLimit({
-	pressed,
 	onClick,
 	children,
 }: {
-	pressed?: boolean;
 	onClick: () => void;
 	children: ReactNode;
 }) {
 	return (
 		<button
 			type="button"
-			aria-pressed={pressed}
 			onClick={onClick}
-			className="cursor-pointer rounded-sm text-foreground-secondary underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50 aria-pressed:font-medium aria-pressed:text-foreground"
+			className="cursor-pointer rounded-sm text-foreground-secondary underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
 		>
 			{children}
 		</button>

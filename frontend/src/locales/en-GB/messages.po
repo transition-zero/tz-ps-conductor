@@ -6041,14 +6041,6 @@ msgstr "Other"
 msgid "Other projects"
 msgstr "Other projects"
 
-#: src/features/visualisation/chart-card.tsx
-msgid "Others as one bar"
-msgstr "Others as one bar"
-
-#: src/features/visualisation/chart-card.tsx
-msgid "Others as one slice"
-msgstr "Others as one slice"
-
 #: src/features/runs/use-failure-words.ts
 msgid "out of memory"
 msgstr "out of memory"

@@ -42,7 +42,6 @@ import {
 import { familyMember } from "@/features/components/utils";
 import { calmColour, cssColour } from "@/features/networks/utils";
 import {
-	COLOUR_LIMIT,
 	DEFAULT_CHARTS,
 	FACET_LIMIT,
 	FORMULA_NAMES,
@@ -76,7 +75,7 @@ export interface ChartSettings {
 	resolution: Resolution;
 	type: ChartProps["type"];
 	width: "full" | "half";
-	xLimit: "largest" | "all" | "other";
+	xLimit: "largest" | "all";
 }
 
 export function valueQuery(
@@ -87,8 +86,7 @@ export function valueQuery(
 	const { x, colour, facet, aggregate, value, type, xLimit } = settings;
 	const limits: ValueQueryLimits = {};
 	if (x !== "time" && x !== "" && xLimit !== "all")
-		limits[x] = { count: X_LIMIT, ...(xLimit === "other" && { other: true }) };
-	if (colour !== null) limits[colour] = { count: COLOUR_LIMIT, other: true };
+		limits[x] = { count: X_LIMIT };
 	if (facet !== null) limits[facet] = { count: panels };
 	return {
 		expression: value?.expression ?? "",
