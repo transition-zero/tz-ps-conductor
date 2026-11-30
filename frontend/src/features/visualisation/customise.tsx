@@ -545,9 +545,11 @@ function CustomiseOptions({
 						<TooltipContent>{why}</TooltipContent>
 					</Tooltip>
 				</TabsList>
-				<span id={`${id}-why`} className="sr-only">
-					{why}
-				</span>
+				{!filterable && (
+					<span id={`${id}-why`} className="sr-only">
+						{why}
+					</span>
+				)}
 				<TabsContent value="filters" className="min-h-0">
 					<ScrollArea className="h-full">
 						<ChartFilters

@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import {
 	type ChartFilterCondition,
 	type FilterField,
@@ -133,6 +133,7 @@ export function FilterValues({
 			<PopoverTrigger
 				disabled={disabled}
 				aria-label={t`${fieldLabel} values`}
+				aria-describedby={`${id}-held`}
 				render={
 					<button
 						type="button"
@@ -141,30 +142,32 @@ export function FilterValues({
 				}
 			>
 				{empty ? (
-					<span className="px-1 text-warning-text">{t`Choose ${plural}…`}</span>
+					<span id={`${id}-held`} className="px-1 text-warning-text">
+						{t`Choose ${plural}…`}
+					</span>
 				) : (
-					<>
+					<span id={`${id}-held`} className="contents">
 						{values.slice(0, CHIPS).map((value) => (
-							<span
-								key={keyOf(value)}
-								className="flex items-center gap-1.5 rounded-sm bg-foreground/7 px-1.5 py-0.5"
-							>
-								{carrierOf(value)?.colour && (
-									<span
-										aria-hidden
-										className="size-2 rounded-xs"
-										style={{ background: carrierOf(value)?.colour }}
-									/>
-								)}
-								{labelOf(value)}
-							</span>
-						))}
+							<Fragment key={keyOf(value)}>
+								{" "}
+								<span className="flex items-center gap-1.5 rounded-sm bg-foreground/7 px-1.5 py-0.5">
+									{carrierOf(value)?.colour && (
+										<span
+											aria-hidden
+											className="size-2 rounded-xs"
+											style={{ background: carrierOf(value)?.colour }}
+										/>
+									)}
+									{labelOf(value)}
+								</span>
+							</Fragment>
+						))}{" "}
 						{values.length > CHIPS && (
 							<span className="px-1 text-muted-foreground">
 								{t`+${i18n.number(values.length - CHIPS)} more`}
 							</span>
 						)}
-					</>
+					</span>
 				)}
 			</PopoverTrigger>
 			<PopoverContent

@@ -98,24 +98,28 @@ function write(
 	});
 }
 
+/** On an `earlier` version the change never writes the filter: it keeps the one saved. */
 export function updateChart(
 	owner: Owner,
 	id: string,
 	change: Partial<ChartSettings>,
+	earlier = false,
 ) {
 	write(owner, (charts) =>
 		charts.map((chart) =>
 			chart.id !== id
 				? chart
-				: {
-						...chart,
-						...change,
-						...(change.filter === undefined &&
-							change.componentType !== undefined &&
-							change.componentType !== chart.componentType && {
-								filter: NO_FILTER,
-							}),
-					},
+				: earlier
+					? { ...chart, ...change, filter: chart.filter }
+					: {
+							...chart,
+							...change,
+							...(change.filter === undefined &&
+								change.componentType !== undefined &&
+								change.componentType !== chart.componentType && {
+									filter: NO_FILTER,
+								}),
+						},
 		),
 	);
 }

@@ -4,7 +4,7 @@ import type {
 	FilterConditionOperator,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { Fragment, type ReactElement } from "react";
+import { Fragment, type ReactElement, useId } from "react";
 import { FilterValues } from "@/features/visualisation/filter-values";
 import {
 	type ChartFilter,
@@ -336,7 +336,14 @@ function ChartFiltersRow({
 				<InputGroup>
 					<InputGroupInput
 						aria-label={label}
-						aria-describedby={applied ? undefined : `${condition.id}-unapplied`}
+						aria-describedby={
+							[
+								applied ? "" : `${condition.id}-unapplied`,
+								shown.unit ? `${condition.id}-unit` : "",
+							]
+								.filter(Boolean)
+								.join(" ") || undefined
+						}
 						inputMode="decimal"
 						disabled={readOnly}
 						value={typed}
@@ -348,7 +355,9 @@ function ChartFiltersRow({
 					/>
 					{shown.unit && (
 						<InputGroupAddon align="inline-end">
-							<InputGroupText>{shown.unit}</InputGroupText>
+							<InputGroupText id={`${condition.id}-unit`}>
+								{shown.unit}
+							</InputGroupText>
 						</InputGroupAddon>
 					)}
 				</InputGroup>
@@ -389,6 +398,7 @@ function ChartFiltersOperator({
 	onChange: (operator: FilterConditionOperator) => void;
 }) {
 	const { t } = useLingui();
+	const id = useId();
 	const choices: {
 		value: FilterConditionOperator;
 		label: string;
@@ -417,6 +427,7 @@ function ChartFiltersOperator({
 			<DropdownMenuTrigger
 				disabled={disabled}
 				aria-label={t`${label} operator`}
+				aria-describedby={`${id}-shown`}
 				render={
 					<Button
 						variant="outline"
@@ -428,7 +439,9 @@ function ChartFiltersOperator({
 					/>
 				}
 			>
-				<span className="truncate">{current?.label}</span>
+				<span id={`${id}-shown`} className="truncate">
+					{current?.label}
+				</span>
 				<ChevronDownIcon className="text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent

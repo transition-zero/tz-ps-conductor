@@ -168,3 +168,24 @@ test("Reset to preset on an earlier version leaves a card with rows as it is", a
 	// Assert
 	expect(card(0)).toEqual(before);
 });
+
+test("a change from an earlier version leaves the saved filter and clears none", async () => {
+	// Arrange
+	const { updateChart, card } = await filteredCard();
+
+	// Act
+	updateChart(
+		OWNER,
+		"installed-capacity",
+		{
+			type: "bar",
+			componentType: "StorageUnit",
+			filter: { match: "all", conditions: [] },
+		},
+		true,
+	);
+
+	// Assert
+	expect(card(0)?.type).toBe("bar");
+	expect(card(0)?.filter).toEqual(SOLAR);
+});

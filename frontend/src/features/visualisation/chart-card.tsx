@@ -40,7 +40,10 @@ import {
 	Customise,
 	type CustomiseCatalogue,
 } from "@/features/visualisation/customise";
-import { filterCaption } from "@/features/visualisation/filters";
+import {
+	type ChartFilter,
+	filterCaption,
+} from "@/features/visualisation/filters";
 import {
 	resetChart,
 	updateChart,
@@ -127,13 +130,17 @@ export interface ChartCardProps {
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 	catalogue: CustomiseCatalogue;
 	handle?: ReactNode;
-	/** The card's menu, given Reset to preset and the header's actions a narrow card moves into it. */
-	/** Undefined `onReset`: the card cannot be reset here. */
+	/**
+	 * The card's menu, given Reset to preset, undefined where the card cannot be reset,
+	 * and the header's actions a narrow card moves into it.
+	 */
 	menu?: (onReset: (() => void) | undefined, moved: ReactNode) => ReactNode;
 	defaultOpen?: boolean;
 	/** The height a full view gives the card; left out, the card sits in the list. */
 	fullHeight?: number;
 	onStartOver?: () => void;
+	/** The filter the list card sends, which a full view sends too. */
+	sentFilter?: ChartFilter;
 }
 
 export function ChartCard({
@@ -149,6 +156,7 @@ export function ChartCard({
 	defaultOpen = false,
 	fullHeight,
 	onStartOver,
+	sentFilter,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
@@ -202,10 +210,9 @@ export function ChartCard({
 	const ready =
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
-	// A resolution steps down only once the server refuses it: the series an answer
-	// holds are known only to the server, and differ by window.
 	// An edit in the Filters tab waits FILTER_PAUSE. A filter cleared by Reset to preset,
-	// a new type or Clear all goes at once, and drops any edit still waiting.
+	// a new type or Clear all goes at once, and drops any edit still waiting. Full view
+	// sends the list card's filter, so it waits out the same pause.
 	const cleared = settings.filter.conditions.length === 0;
 	const [paused, setPaused] = useState(settings.filter);
 	if (cleared && paused !== settings.filter) setPaused(settings.filter);
@@ -214,7 +221,9 @@ export function ChartCard({
 		const timer = setTimeout(() => setPaused(settings.filter), FILTER_PAUSE);
 		return () => clearTimeout(timer);
 	}, [settings.filter]);
-	const filter = cleared ? settings.filter : paused;
+	const filter = sentFilter ?? (cleared ? settings.filter : paused);
+	// A resolution steps down only once the server refuses it: the series an answer
+	// holds are known only to the server, and differ by window.
 	const sending = useMemo(() => ({ ...settings, filter }), [settings, filter]);
 	const shape = JSON.stringify(valueQuery(sending, undefined, panels));
 	const [caps, setCaps] = useState<{
@@ -294,8 +303,6 @@ export function ChartCard({
 		onStartOver?.();
 	};
 	// An earlier version shows the saved rows but never changes them.
-	// An earlier version shows the saved rows but never changes them.
-	const saved = current ? undefined : settings.filter;
 	const onReset =
 		current || settings.filter.conditions.length === 0
 			? () => {
@@ -544,11 +551,7 @@ export function ChartCard({
 						answer={answered}
 						onChange={(change) => {
 							startOver();
-							updateChart(
-								network,
-								id,
-								saved ? { ...change, filter: saved } : change,
-							);
+							updateChart(network, id, change, !current);
 						}}
 						onReset={onReset}
 						readOnly={!current}
@@ -588,6 +591,7 @@ export function ChartCard({
 							carriers={carriers}
 							catalogue={catalogue}
 							onStartOver={startOver}
+							sentFilter={filter}
 							open={fullView}
 							onOpenChange={setFullView}
 							className={menu && MOVED}
