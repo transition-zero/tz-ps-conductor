@@ -91,8 +91,6 @@ class SeriesSelection:
         )
 
     def is_type_selected(self, component_type: str) -> bool:
-        """Whether a stored spelling of a component type is one this read keeps, so a
-        backend can leave the other types' rows unread."""
         return _is_kept(
             frozenset(_normalise_component_type(name) for name in self.component_types),
             _normalise_component_type(component_type),

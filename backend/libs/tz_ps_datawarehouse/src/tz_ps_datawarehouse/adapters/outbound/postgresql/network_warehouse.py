@@ -243,7 +243,7 @@ class _VersionRows(NamedTuple):
 
 class _SeriesRows(NamedTuple):
     """One version's value rows that are not a scalar, with no series number among them,
-    and nothing of its components: what a read of its series needs and no more."""
+    and nothing of its components."""
 
     found: VersionAt
     parameters: list[Row[Any]]
@@ -617,7 +617,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> SeriesAggregates:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, selection)
         held = rows.list_series(are_outputs=False)
         if selection is not None and selection.includes_results:
             held = [*held, *rows.list_series(are_outputs=True)]
@@ -947,37 +947,54 @@ def _build_series_identity(row: Row[Any]) -> SeriesIdentity:
     return SeriesIdentity(row.component_type, row.component_name, row.attribute)
 
 
+_UNCOUNTED_COMPONENT_TYPE = ""
+"""``build_component_count_query`` counts no component of the empty type, so a narrowing
+by name or by attribute must ask for its rows all the same."""
+
+
 def _build_value_selection(
     selection: SeriesSelection | None, record: NetworkRecord
 ) -> ValueSelection:
     """The value rows a ``SeriesSelection``'s own series can be among, as the rows to read.
     It narrows to no fewer rows than the selection keeps, and the caller's own
-    ``is_selected`` still decides what the read answers: a component type the record does
-    not count holds no row for either of them.
+    ``is_selected`` still decides what the read answers.
     """
     if selection is None:
         return ValueSelection()
-    stored_types = [
+    counted = _list_selected_types(selection, record)
+    stored = [*counted, _UNCOUNTED_COMPONENT_TYPE]
+    return ValueSelection(
+        frozenset(counted) if selection.component_types else None,
+        _list_selected_components(selection, stored) if selection.component_names else None,
+        _build_selected_columns(selection, stored) if selection.attributes else None,
+    )
+
+
+def _list_selected_types(selection: SeriesSelection, record: NetworkRecord) -> list[str]:
+    return [
         component_type
         for component_type in record.component_counts
         if selection.is_type_selected(component_type)
     ]
-    return ValueSelection(
-        frozenset(stored_types) if selection.component_types else None,
-        [
-            ComponentKey(component_name, component_type)
-            for component_type in stored_types
-            for component_name in selection.component_names
-        ]
-        if selection.component_names
-        else None,
-        {
-            component_type: TypeColumns(component_type, selection.attributes)
-            for component_type in stored_types
-        }
-        if selection.attributes
-        else None,
-    )
+
+
+def _list_selected_components(
+    selection: SeriesSelection, stored_types: list[str]
+) -> list[ComponentKey]:
+    return [
+        ComponentKey(component_name, component_type)
+        for component_type in stored_types
+        for component_name in selection.component_names
+    ]
+
+
+def _build_selected_columns(
+    selection: SeriesSelection, stored_types: list[str]
+) -> dict[str, TypeColumns]:
+    return {
+        component_type: TypeColumns(component_type, selection.attributes)
+        for component_type in stored_types
+    }
 
 
 async def _read_values(

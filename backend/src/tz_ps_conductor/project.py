@@ -1039,8 +1039,7 @@ class Project:
     ) -> NetworkSeriesRead:
         """One output series, read as ``read_output_series`` reads it. Raises what that
         raises, and ComponentNotFoundError or SeriesNotFoundError when the version holds no
-        such series. Neither check loads the network's series, and only a read that stages
-        no row reads the stored document a second time."""
+        such series. Neither check loads the network's series."""
         key = NetworkKey(project=self.name, name=name)
         record = self._warehouse.networks.get_record(key, version_id=version_id)
         self._validate_solved(record)
@@ -1061,11 +1060,9 @@ class Project:
     def _validate_the_output_item_was_staged(
         self, read: NetworkSeriesRead, name: str, item: SeriesItem
     ) -> NetworkSeriesRead:
-        """Answers the read, and raises for the output series the version does not hold."""
-        if read.holds_series():
-            return read
         try:
-            self._validate_the_output_item_is_held(name, item, read.version_id)
+            if not read.holds_series():
+                self._validate_the_output_item_is_held(name, item, read.version_id)
         except BaseException:
             read.discard()
             raise
@@ -1181,8 +1178,7 @@ class Project:
     ) -> NetworkSeriesRead:
         """One series, read as ``read_series`` reads it. Raises what that raises, and
         ComponentNotFoundError or SeriesNotFoundError when the version holds no such
-        series. Only a read that stages no row reads the stored document a second time to
-        tell those two apart."""
+        series."""
         key = NetworkKey(project=self.name, name=name)
         record = self._warehouse.networks.get_record(key, version_id=version_id)
         read = self._read_series_through_staging(
@@ -1201,11 +1197,9 @@ class Project:
     def _validate_the_item_was_staged(
         self, read: NetworkSeriesRead, name: str, item: SeriesItem
     ) -> NetworkSeriesRead:
-        """Answers the read, and raises for the series the version does not hold."""
-        if read.holds_series():
-            return read
         try:
-            self._get_item_index(name, item, read.version_id)
+            if not read.holds_series():
+                self._get_item_index(name, item, read.version_id)
         except BaseException:
             read.discard()
             raise

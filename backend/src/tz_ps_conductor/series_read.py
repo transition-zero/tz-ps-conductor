@@ -127,8 +127,6 @@ class NetworkSeriesRead:
             self.discard()
 
     def holds_series(self) -> bool:
-        """Whether the staging holds a row at all. A read of one series asks this instead
-        of reading the stored document again to find out whether that series is there."""
         import duckdb
         from tz_ps_duckdb_filesystem import SERIES_URL
 
@@ -170,10 +168,11 @@ class NetworkSeriesRead:
 
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
     _open_staged_series(connection, read)
-    rows = _build_type_lookup_rows(connection, read.staging.spellings)
+    rows = _read_type_lookup_rows(connection, read.staging.spellings)
     _create_type_lookup_table(connection, rows)
-    query = _build_series_query(has_duplicate_spellings=_holds_duplicate_spellings(rows))
-    return connection.execute(query, [read.start, read.stop])
+    return connection.execute(
+        _build_series_query(_build_winner_clause(rows)), [read.start, read.stop]
+    )
 
 
 def _open_staged_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> None:
@@ -218,7 +217,7 @@ def _encode(text: str) -> bytes:
     return json.dumps(text).encode("utf-8")
 
 
-def _build_type_lookup_rows(
+def _read_type_lookup_rows(
     connection: DuckDBPyConnection, spellings: ComponentTypeSpellings
 ) -> list[tuple[str, str, bool]]:
     """Each stored spelling of a declared type, as its url token, that spelling and
@@ -247,31 +246,27 @@ def _create_type_lookup_table(
         connection.executemany(f"INSERT INTO {_TYPE_LOOKUP_TABLE} VALUES (?, ?, ?)", rows)
 
 
-def _holds_duplicate_spellings(rows: list[tuple[str, str, bool]]) -> bool:
-    """Whether two stored spellings share one url token, which is the only way two rows
-    of the staged parquet can hold one series."""
-    return len({url_token for url_token, _, _ in rows}) != len(rows)
-
-
-def _build_series_query(*, has_duplicate_spellings: bool) -> str:
-    """One row per series, its values already JSON text. A series in the window's range
-    holding no value there answers ``[]``. A component type the framework does not
-    declare has no url token to be keyed by, so it is left out. Where two stored spellings
-    of a type hold one series, the declared spelling wins, then the first in code-point
-    order, so their values are never merged; that window function partitions every staged
-    row, so it is left out where no two spellings share a url token."""
-    from tz_ps_duckdb_filesystem import SERIES_URL
-
-    winner = (
-        """
+def _build_winner_clause(rows: list[tuple[str, str, bool]]) -> str:
+    """Where two stored spellings of a type hold one series, the declared spelling wins,
+    then the first in code-point order, so their values are never merged. The window
+    function partitions every staged row, so it is empty where no two spellings share one
+    url token, which is the only way two rows can hold one series."""
+    if len({url_token for url_token, _, _ in rows}) == len(rows):
+        return ""
+    return """
         QUALIFY dense_rank() OVER (
             PARTITION BY lookup.url_token, held.attribute, held.component_name
             ORDER BY lookup.is_declared_spelling DESC, held.component_type
         ) = 1
         """
-        if has_duplicate_spellings
-        else ""
-    )
+
+
+def _build_series_query(winner: str) -> str:
+    """One row per series, its values already JSON text. A series in the window's range
+    holding no value there answers ``[]``. A component type the framework does not
+    declare has no url token to be keyed by, so it is left out."""
+    from tz_ps_duckdb_filesystem import SERIES_URL
+
     return f"""
     SELECT series.url_token, series.attribute, series.component_name,
            '[' || coalesce(
