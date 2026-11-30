@@ -4,7 +4,7 @@ import math
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import (
     AfterValidator,
@@ -1510,11 +1510,22 @@ class GroupLimit(BaseModel):
     other: bool = False
 
 
+class FilterConditionOperator(StrEnum):
+    IN = "in"
+    NOT_IN = "not in"
+    GREATER = ">"
+    GREATER_EQUAL = ">="
+    LESS = "<"
+    LESS_EQUAL = "<="
+    EQUAL = "="
+    NOT_EQUAL = "!="
+
+
 class FilterCondition(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     key: Annotated[str, Field(min_length=1)]
-    operator: Literal["in", "not in", ">", ">=", "<", "<=", "=", "!="]
+    operator: FilterConditionOperator
     values: list[str | None]
 
 
