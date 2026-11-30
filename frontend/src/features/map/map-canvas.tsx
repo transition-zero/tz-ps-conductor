@@ -31,6 +31,24 @@ const mapLib = import("maplibre-gl").then((lib) => {
 	return lib;
 });
 
+// MapLibre parses neither a color-mix() nor the color(srgb …) a browser computes it to.
+function plainColour(name: string) {
+	const probe = document.createElement("span");
+	probe.style.color = `var(--${name})`;
+	document.body.append(probe);
+	const computed = getComputedStyle(probe).color;
+	probe.remove();
+	const srgb =
+		/^color\(srgb ([\d.e+-]+) ([\d.e+-]+) ([\d.e+-]+)(?: \/ ([\d.]+%?))?\)$/.exec(
+			computed,
+		);
+	if (srgb === null) return computed;
+	const [r, g, b] = srgb
+		.slice(1, 4)
+		.map((part) => Math.round(Math.min(1, Math.max(0, Number(part))) * 255));
+	return `rgb(${r} ${g} ${b}${srgb[4] === undefined ? "" : ` / ${srgb[4]}`})`;
+}
+
 function readInk(): MapInk {
 	const css = getComputedStyle(document.documentElement);
 	const value = (name: string) => css.getPropertyValue(`--${name}`).trim();
@@ -47,6 +65,7 @@ function readInk(): MapInk {
 		storageUnit: value("type-storage-unit"),
 		store: value("type-store"),
 		selected: value("ring"),
+		draft: plainColour("draft-mark"),
 	};
 }
 

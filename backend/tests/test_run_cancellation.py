@@ -15,6 +15,7 @@ from tz_ps_models import (
     RunTarget,
 )
 from tz_ps_runner import HandoverSpace, JobStatus, Runner
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 from tests.support.cancel_child import RUN_ID, STATUS
 from tests.support.solve_process_stand_in import HEARTBEATS
@@ -34,7 +35,7 @@ class _NoExecutor:
 
 
 def _build_cancelling_runner(storage: StorageConfig) -> Runner:
-    warehouse = datawarehouse.build_warehouse(storage)
+    warehouse = datawarehouse.build_warehouse(build_warehouse_dependencies(storage))
     return Runner(
         run_store=datawarehouse.build_run_store(storage),
         networks=warehouse.networks,

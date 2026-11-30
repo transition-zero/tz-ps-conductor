@@ -8,6 +8,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type Ref,
+	useContext,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -24,6 +25,7 @@ import {
 	type DataGridOwnMenuItems,
 	type PastedCell,
 } from "@/components/data-grid";
+import { PopupContainer } from "@/components/popup-container";
 import { SetCellsDialog } from "@/components/set-cells-dialog";
 import { PanelHeader } from "@/features/component-panel/panel-header";
 import { useTypeName } from "@/features/component-panel/use-type-name";
@@ -568,6 +570,7 @@ function SeriesPanelBody({
 	unavailable: string | undefined;
 }) {
 	const { t } = useLingui();
+	const container = useContext(PopupContainer);
 	const grid = useRef<DataGridHandle>(null);
 	const [goTo, setGoTo] = useState<{ rowId: string; colId: string }>();
 	const viewport = useRef<HTMLDivElement>(null);
@@ -695,7 +698,7 @@ function SeriesPanelBody({
 							{t`Download`}
 							<ChevronDown className="text-muted-foreground" />
 						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end">
+						<DropdownMenuContent container={container} align="end">
 							<DropdownMenuItem
 								onClick={() => {
 									if (grid.current === null) return;

@@ -1,6 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model";
+import { useContext } from "react";
+import { PopupContainer } from "@/components/popup-container";
 import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
 import { useCustomConstraints } from "@/features/constraints/use-custom-constraints";
@@ -35,6 +37,7 @@ export function TypeSwitcher({
 	counts,
 }: TypeSwitcherProps) {
 	const { t, i18n } = useLingui();
+	const container = useContext(PopupContainer);
 	const flat = (each: ListedType): ListedType[] => [
 		each,
 		...each.children.flatMap(flat),
@@ -84,7 +87,11 @@ export function TypeSwitcher({
 				</span>
 				<ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="w-60 p-1">
+			<DropdownMenuContent
+				container={container}
+				align="start"
+				className="w-60 p-1"
+			>
 				{common.map(item)}
 				{advanced.length > 0 && (
 					<>

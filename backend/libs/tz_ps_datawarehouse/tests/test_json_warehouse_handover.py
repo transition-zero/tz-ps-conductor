@@ -366,7 +366,7 @@ class TestAuthoringTheVersionASolveProduced:
         build_solved_handover: Callable[..., Any],
     ) -> None:
         # An edit can remove a component while the solve runs, so the handover names one
-        # the parent has not got. _restore_parameters raises on such a parameter, so
+        # the parent has not got. _add_parameters raises on such a parameter, so
         # publishing it makes every later read of the version fail.
         stale = {
             "component_type": "generator",

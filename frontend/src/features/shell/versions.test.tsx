@@ -168,7 +168,7 @@ test("Filter versions keeps the recent versions whose number or title match", as
 test("the version list is read only once the badge's menu opens", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByText("V5");
+	await screen.findByText("V5 · CO₂ cap 10,000 t");
 	expect(versionReads).toBe(0);
 
 	// Act
@@ -301,15 +301,15 @@ test("on an earlier version the badge's name says it is read-only", async () => 
 	).toBeVisible();
 });
 
-test("on the current version the badge reads its number, unlocked, with its usual name", async () => {
+test("on the current version the badge reads its number and save message, unlocked", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	expect(await screen.findByText("V5")).toBeVisible();
-	expect(badge()).toHaveAccessibleName("V5, open versions");
+	expect(await screen.findByText("V5 · CO₂ cap 10,000 t")).toBeVisible();
+	expect(badge()).toHaveAccessibleName("V5 · CO₂ cap 10,000 t, open versions");
 	expect(badge().querySelector("svg.lucide-lock")).toBeNull();
-	expect(badge()).not.toHaveAttribute("title");
+	expect(badge()).toHaveAttribute("title", "CO₂ cap 10,000 t");
 });
 
 test("Make a copy… opens the copy dialog for this network", async () => {
@@ -380,7 +380,9 @@ test("Restore on v1 of a network at v5 writes v6 on top of v5 and opens it", asy
 	).toBeVisible();
 	expect(sent).toEqual([{ ifMatch: '"id5"', title: undefined }]);
 	expect(router.state.location.pathname).toBe(NETWORK);
-	expect(await screen.findByText("V6")).toBeVisible();
+	expect(
+		await screen.findByText("V6 · Restore v1: Initial version"),
+	).toBeVisible();
 });
 
 test("the dialog closes as soon as the restore lands, before the network is read again", async () => {
@@ -591,6 +593,20 @@ test("with network_history unavailable there is no History tab, version list or 
 	expect(
 		screen.queryByRole("button", { name: "Restore this version…" }),
 	).toBeNull();
+});
+
+test("on an earlier version without history the badge never takes the latest version's save message", async () => {
+	// Arrange
+	server.use(capabilities(false));
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("V5 · CO₂ cap 10,000 t");
+
+	// Act
+	act(() => router.history.push(`${NETWORK}/versions/id1`));
+
+	// Assert
+	await waitFor(() => expect(badge()).toHaveTextContent(/^V1$/));
+	expect(badge()).not.toHaveAttribute("title");
 });
 
 test("while the capability read is pending the History tab, version list and Restore show", async () => {

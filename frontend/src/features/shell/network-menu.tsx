@@ -18,6 +18,8 @@ import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { changesLink, changesPair } from "@/features/history/utils";
+import { ExportMenuItems } from "@/features/networks/export-menu-items";
+import { useExportableFormats } from "@/features/networks/use-exportable-formats";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
@@ -44,7 +46,6 @@ import {
 import {
 	CircleStopIcon,
 	CopyIcon,
-	DownloadIcon,
 	EllipsisIcon,
 	FolderInputIcon,
 	GitCompareIcon,
@@ -56,9 +57,11 @@ import { toast } from "@/ui/toast";
 function CompareVersionsItem({
 	project,
 	name,
+	separated,
 }: {
 	project: string;
 	name: string;
+	separated: boolean;
 }) {
 	const { t } = useLingui();
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
@@ -70,17 +73,20 @@ function CompareVersionsItem({
 	const pending = network.isPending || versions.isPending;
 	if (pair === null && !pending) return null;
 	return (
-		<DropdownMenuItem
-			disabled={pair === null}
-			render={
-				pair === null ? undefined : (
-					<Link {...changesLink(project, name, pair)} />
-				)
-			}
-		>
-			<GitCompareIcon />
-			{t`Compare versions`}
-		</DropdownMenuItem>
+		<>
+			{separated && <DropdownMenuSeparator />}
+			<DropdownMenuItem
+				disabled={pair === null}
+				render={
+					pair === null ? undefined : (
+						<Link {...changesLink(project, name, pair)} />
+					)
+				}
+			>
+				<GitCompareIcon />
+				{t`Compare versions`}
+			</DropdownMenuItem>
+		</>
 	);
 }
 
@@ -101,6 +107,10 @@ export function NetworkMenu() {
 			enabled: !readOnly,
 		}).data?.items,
 	);
+	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const framework =
+		network.data?.framework ?? (network.isError ? null : undefined);
+	const exportFormats = useExportableFormats(framework);
 	const drafted = changeCount(useDraftRecord(project, name, !readOnly)) > 0;
 	const renaming =
 		useIsMutating({
@@ -171,7 +181,7 @@ export function NetworkMenu() {
 				>
 					<EllipsisIcon strokeWidth={1.75} />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-68">
+				<DropdownMenuContent align="end" className="w-84">
 					{!readOnly && (
 						<DropdownMenuItem onClick={() => void rename()}>
 							<PencilIcon />
@@ -197,13 +207,22 @@ export function NetworkMenu() {
 							</DropdownMenuShortcut>
 						</DropdownMenuItem>
 					)}
-					<DropdownMenuSeparator />
-					<DropdownMenuItem disabled>
-						<DownloadIcon />
-						{t`Export netCDF`}
-					</DropdownMenuItem>
+					<ExportMenuItems
+						separated
+						project={project}
+						name={name}
+						framework={framework}
+						version={readOnly?.version_id}
+						drafted={drafted}
+					/>
 					{keepsHistory && (
-						<CompareVersionsItem project={project} name={name} />
+						<CompareVersionsItem
+							project={project}
+							name={name}
+							separated={
+								Array.isArray(exportFormats) && exportFormats.length === 0
+							}
+						/>
 					)}
 					{!readOnly && (
 						<>

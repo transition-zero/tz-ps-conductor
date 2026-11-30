@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
     StorageConfig,
     WarehouseKind,
     WorkflowRunStore,
+    WorkflowWarehouse,
     build_async_warehouse,
     build_export_store,
     build_heartbeat_store,
@@ -48,11 +49,17 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_w
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (
+    GitJsonWorkflowWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+    JsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
@@ -92,6 +99,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
     SyncWorkflowRunStore,
+    SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
@@ -99,11 +107,13 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
+    ThreadedWorkflowWarehouse,
 )
 from tz_ps_models import RUN_VALUES_COLUMNS, NetworkKey, NetworkStatus, ObjectKey
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 
 @pytest.fixture()
@@ -475,6 +485,7 @@ class _Warehouses(NamedTuple):
 
     networks: NetworkWarehouse
     projects: ProjectWarehouse
+    workflows: WorkflowWarehouse
 
     keeps_every_version: bool
     """False for a backend storing one version and no genealogy, which the contract
@@ -527,14 +538,16 @@ def _build_file_storage(root: Path, kind: WarehouseKind) -> StorageConfig:
 
 
 def _open_projects(storage: StorageConfig) -> ProjectWarehouse:
-    return build_warehouse(storage).projects
+    return build_warehouse(build_warehouse_dependencies(storage)).projects
 
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
+    projects = JsonProjectWarehouse(root, networks)
     return _Warehouses(
         networks,
-        JsonProjectWarehouse(root, networks),
+        projects,
+        JsonWorkflowWarehouse(root, projects.exists),
         keeps_every_version=False,
         records_a_rename_version=False,
         open_projects_again=partial(
@@ -574,9 +587,11 @@ def _commit_a_git_network_blob(root: Path, key: NetworkKey, blob: bytes) -> None
 
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJsonNetworkWarehouse(root)
+    projects = GitJsonProjectWarehouse(root, networks)
     return _Warehouses(
         networks,
-        GitJsonProjectWarehouse(root, networks),
+        projects,
+        GitJsonWorkflowWarehouse(root, projects.exists),
         keeps_every_version=True,
         records_a_rename_version=True,
         open_projects_again=partial(_open_projects, _build_file_storage(root, WarehouseKind.GIT)),
@@ -592,11 +607,12 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         warehouse_settings=PostgresqlSettings(url=request.getfixturevalue("postgresql_url")),
         root_path=str(root),
     )
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
     request.addfinalizer(warehouse.stop)
     return _Warehouses(
         warehouse.networks,
         warehouse.projects,
+        warehouse.workflows,
         keeps_every_version=True,
         records_a_rename_version=False,
         open_projects_again=partial(_open_postgresql_projects, storage, request),
@@ -611,7 +627,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
 def _open_postgresql_projects(
     storage: StorageConfig, request: pytest.FixtureRequest
 ) -> ProjectWarehouse:
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
     request.addfinalizer(warehouse.stop)
     return warehouse.projects
 
@@ -624,9 +640,11 @@ def _through_the_async_form(
         loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
         networks = SyncNetworkWarehouse(ThreadedNetworkWarehouse(built.networks), loop_thread)
         projects = SyncProjectWarehouse(ThreadedProjectWarehouse(built.projects), loop_thread)
+        workflows = SyncWorkflowWarehouse(ThreadedWorkflowWarehouse(built.workflows), loop_thread)
         return built._replace(
             networks=networks,
             projects=projects,
+            workflows=workflows,
             open_projects_again=partial(
                 _open_projects_through_the_async_form, _build_file_storage(root, kind), loop_thread
             ),
@@ -638,7 +656,9 @@ def _through_the_async_form(
 def _open_projects_through_the_async_form(
     storage: StorageConfig, loop_thread: EventLoopThread
 ) -> ProjectWarehouse:
-    return SyncProjectWarehouse(build_async_warehouse(storage).projects, loop_thread)
+    return SyncProjectWarehouse(
+        build_async_warehouse(build_warehouse_dependencies(storage)).projects, loop_thread
+    )
 
 
 def _directly(
@@ -673,6 +693,12 @@ def networks(_both_warehouses: _Warehouses) -> NetworkWarehouse:
 def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
     """The project warehouse matching `networks`."""
     return _both_warehouses.projects
+
+
+@pytest.fixture()
+def workflows(_both_warehouses: _Warehouses) -> WorkflowWarehouse:
+    """The workflow warehouse matching `networks` and `projects`."""
+    return _both_warehouses.workflows
 
 
 @pytest.fixture()

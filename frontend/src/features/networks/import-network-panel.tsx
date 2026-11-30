@@ -28,6 +28,7 @@ import {
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
 	CANT_CHECK_AFTER,
+	LOST_POLL_MS,
 	MAX_IMPORT_BYTES,
 } from "@/features/networks/constants";
 import { ImportFailureNotice } from "@/features/networks/import-failure-notice";
@@ -80,7 +81,6 @@ declare module "@tanstack/react-router" {
 }
 
 const POLL_MS = 1_000;
-const LOST_POLL_MS = 30_000;
 // The dialog and the tray poll one query, so both ask alike: each failed poll counts at
 // once (decision 8), and offline too, where a paused fetch would never fail.
 const POLL_OPTIONS = { retry: false, networkMode: "always" } as const;

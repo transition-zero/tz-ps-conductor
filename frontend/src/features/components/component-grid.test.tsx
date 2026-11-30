@@ -10,7 +10,7 @@ import {
 import { delay, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, field, NETWORK, PYPSA } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import {
 	act,
@@ -1440,7 +1440,7 @@ describe("Export", () => {
 	});
 });
 
-test("an empty type draws its columns, says it holds none, and gives its description", async () => {
+test("an empty type on the latest version draws its columns and Add a row, with no message", async () => {
 	// Arrange
 	arrange({
 		fields: { stores: [field("e_nom", { group: "capacity", rank: 1 })] },
@@ -1451,11 +1451,120 @@ test("an empty type draws its columns, says it holds none, and gives its descrip
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 
 	// Assert
-	expect(await screen.findByText("No stores in this network")).toBeVisible();
-	expect(screen.getByText("About Store.")).toBeVisible();
 	expect(
 		await screen.findByRole("columnheader", { name: "e_nom" }),
 	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Add a row" })).toBeVisible();
+	expect(screen.queryByText("No stores in this network")).toBeNull();
+	expect(screen.queryByText("About Store.")).toBeNull();
+});
+
+test("an empty type on an earlier version gives only its description", async () => {
+	// Arrange
+	arrange({
+		fields: { stores: [field("e_nom", { group: "capacity", rank: 1 })] },
+		rows: {},
+		versionRows: {},
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v3/components/stores`,
+	});
+
+	// Assert
+	expect(await screen.findByText("About Store.")).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+	expect(screen.queryByText("No stores in this network")).toBeNull();
+});
+
+test("an empty type on an earlier version with no description says nothing", async () => {
+	// Arrange
+	arrange({
+		types: PYPSA.map((each) =>
+			each.url_token === "stores" ? { ...each, description: "" } : each,
+		),
+		fields: { stores: [field("e_nom", { group: "capacity", rank: 1 })] },
+		rows: {},
+		versionRows: {},
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v3/components/stores`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("grid", { name: /Stores/ }),
+	).toBeInTheDocument();
+	expect(screen.queryByText("No rows to show")).toBeNull();
+});
+
+test("Full view takes the page over, and Escape leaves it", async () => {
+	// Arrange
+	await open();
+	expect(
+		screen.queryByRole("dialog", { name: "Generators, full view" }),
+	).toBeNull();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+
+	// Assert
+	expect(
+		screen.getByRole("dialog", { name: "Generators, full view" }),
+	).toBeVisible();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		screen.queryByRole("dialog", { name: "Generators, full view" }),
+	).toBeNull();
+	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
+});
+
+test("Escape leaves Full view from a cell of the grid", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const [cell] = screen.getAllByRole("gridcell");
+	if (cell === undefined) throw new Error("the grid drew no cells");
+	await userEvent.click(cell);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		screen.queryByRole("dialog", { name: "Generators, full view" }),
+	).toBeNull();
+});
+
+test("in Full view, Escape in Filter rows first clears the filter, then leaves Full view", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.type(filter, "zzz");
+	const full = () =>
+		screen.queryByRole("dialog", { name: "Generators, full view" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(filter).toHaveValue("");
+	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+	expect(full()).toBeVisible();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(full()).toBeNull());
 });
 
 test("while the rows load, Columns and Export wait", async () => {

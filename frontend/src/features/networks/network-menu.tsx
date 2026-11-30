@@ -8,6 +8,9 @@ import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
+import { ExportMenuItems } from "@/features/networks/export-menu-items";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
@@ -28,6 +31,22 @@ import {
 	Trash2Icon,
 } from "@/ui/icons";
 import { toast } from "@/ui/toast";
+
+function RowExportItems({
+	project,
+	name,
+	framework,
+}: Pick<NetworkSummary, "project" | "name" | "framework">) {
+	const drafted = changeCount(useDraftRecord(project, name)) > 0;
+	return (
+		<ExportMenuItems
+			project={project}
+			name={name}
+			framework={framework}
+			drafted={drafted}
+		/>
+	);
+}
 
 export function NetworkMenu({
 	network,
@@ -88,7 +107,7 @@ export function NetworkMenu({
 				>
 					<EllipsisIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-48">
+				<DropdownMenuContent align="end" className="w-84">
 					{onQuickLook && (
 						<DropdownMenuItem onClick={onQuickLook}>
 							<InfoIcon />
@@ -105,6 +124,11 @@ export function NetworkMenu({
 						<CopyIcon />
 						{t`Make a copy…`}
 					</DropdownMenuItem>
+					<RowExportItems
+						project={project}
+						name={name}
+						framework={network.framework}
+					/>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem
 						variant="destructive"
