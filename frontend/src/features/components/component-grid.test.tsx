@@ -1526,6 +1526,30 @@ test("Escape leaves Full view from a cell of the grid", async () => {
 	).toBeNull();
 });
 
+test("in Full view, Escape in Filter rows first clears the filter, then leaves Full view", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.type(filter, "zzz");
+	const full = () =>
+		screen.queryByRole("dialog", { name: "Generators, full view" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(filter).toHaveValue("");
+	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+	expect(full()).toBeVisible();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(full()).toBeNull());
+});
+
 test("while the rows load, Columns and Export wait", async () => {
 	// Arrange
 	server.use(

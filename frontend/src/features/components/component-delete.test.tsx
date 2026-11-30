@@ -34,7 +34,6 @@ import { captureDownloads } from "@/test/download";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
-	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -403,7 +402,7 @@ test("Restore row in a deleted row's right-click menu brings the row back", asyn
 	expect(await stored()).toBeUndefined();
 });
 
-test("the keyboard's context menu on a deleted row's name opens its menu, so Restore row is reached from the keyboard", async () => {
+test("Shift+F10 on a deleted row's name opens its menu, so Restore row is reached from the keyboard", async () => {
 	// Arrange
 	storeDraft([
 		{
@@ -419,7 +418,7 @@ test("the keyboard's context menu on a deleted row's name opens its menu, so Res
 	act(() => cell("Z1_3", "name").focus());
 
 	// Act
-	fireEvent.contextMenu(cell("Z1_3", "name"));
+	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
 	const restore = await screen.findByRole("menuitem", { name: "Restore row" });
 	act(() => restore.focus());
 	await userEvent.keyboard("{Enter}");
@@ -429,11 +428,11 @@ test("the keyboard's context menu on a deleted row's name opens its menu, so Res
 	expect(await stored()).toBeUndefined();
 });
 
-test("a menu opened from the keyboard hands focus back to the name, where Enter still edits it", async () => {
+test("a menu opened with Shift+F10 hands focus back to the name, where Enter still edits it", async () => {
 	// Arrange
 	await open();
 	await userEvent.click(cell("Z1_3", "name"));
-	fireEvent.contextMenu(cell("Z1_3", "name"));
+	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
 	await screen.findByRole("menu");
 
 	// Act
@@ -455,7 +454,7 @@ test("Duplicate… chosen from the keyboard leaves focus on the panel's name", a
 	// Arrange
 	await open();
 	await userEvent.click(cell("Z1_3", "name"));
-	fireEvent.contextMenu(cell("Z1_3", "name"));
+	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
 	const duplicate = await screen.findByRole("menuitem", { name: "Duplicate…" });
 
 	// Act

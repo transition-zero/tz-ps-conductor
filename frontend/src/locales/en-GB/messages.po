@@ -1457,10 +1457,6 @@ msgstr "{name} isn't a .nc file. Drop only .nc files."
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
 
-#: src/features/components/row-menu.tsx
-msgid "{name} row actions"
-msgstr "{name} row actions"
-
 #: src/features/components/utils.ts
 msgid "{name}: {error}"
 msgstr "{name}: {error}"
@@ -3447,7 +3443,6 @@ msgstr "Define"
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/data-grid/range-menu.tsx
 #: src/features/components/components-page.tsx
-#: src/features/components/row-menu.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
@@ -3769,7 +3764,6 @@ msgstr "Duplicate"
 msgid "Duplicate {0}"
 msgstr "Duplicate {0}"
 
-#: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
 msgid "Duplicate…"
@@ -3868,7 +3862,6 @@ msgstr "Edit snapshot weightings"
 msgid "Edit time axis"
 msgstr "Edit time axis"
 
-#: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/map/map-table.tsx
@@ -3880,6 +3873,7 @@ msgid "Edited"
 msgstr "Edited"
 
 #: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/map/map-table.tsx
@@ -6443,8 +6437,8 @@ msgstr "Restore"
 msgid "Restore default charts"
 msgstr "Restore default charts"
 
-#: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Restore row"
 msgstr "Restore row"
 

@@ -27,12 +27,14 @@ import {
 	panelFields,
 } from "@/features/component-panel/panel-fields";
 import { PanelHeader } from "@/features/component-panel/panel-header";
+import { PanelNotes } from "@/features/component-panel/panel-notes";
 import { PanelRow } from "@/features/component-panel/panel-row";
 import { SeriesField } from "@/features/component-panel/series-field";
 import {
 	type ReferenceNames,
 	useReferenceNames,
 } from "@/features/component-panel/use-reference-names";
+import { DraftMark } from "@/features/components/draft-mark";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import type { TypeSeries } from "@/features/components/utils";
@@ -153,6 +155,8 @@ export function FormPanel({
 	axisError,
 	onAxisRetry,
 	onOpenSeries,
+	allGroups,
+	onAllGroupsChange,
 	typeName,
 }: ComponentPanelProps & {
 	mode: Extract<PanelMode, { kind: "add" | "edit" }>;
@@ -165,6 +169,7 @@ export function FormPanel({
 	const { t, i18n } = useLingui();
 	const row = mode.kind === "add" ? mode.source : mode.row;
 	const editRow = mode.kind === "edit" ? mode.row : undefined;
+	const drafted = mode.kind === "edit" ? mode.drafted : undefined;
 	const componentType = description.component_type;
 	// The fields and series as the panel opened, so a port member or series that comes
 	// or goes meanwhile neither shows a field nor takes a typed change with it.
@@ -763,15 +768,20 @@ export function FormPanel({
 				unit={field.unit}
 				plain
 			>
-				<SeriesField
-					steps={stepsOf(openedSeries, field.name, editRow.key) ?? 0}
-					label={field.display_name}
-					onOpen={
-						onOpenSeries === undefined
-							? undefined
-							: () => onOpenSeries(editRow, field)
-					}
-				/>
+				<div className="relative">
+					{drafted?.has(field.name) && (
+						<DraftMark label={t`Edited in your draft`} />
+					)}
+					<SeriesField
+						steps={stepsOf(openedSeries, field.name, editRow.key) ?? 0}
+						label={field.display_name}
+						onOpen={
+							onOpenSeries === undefined
+								? undefined
+								: () => onOpenSeries(editRow, field)
+						}
+					/>
+				</div>
 			</PanelRow>
 		) : (
 			<form.Field
@@ -952,22 +962,35 @@ export function FormPanel({
 									: undefined
 							}
 						>
-							<PanelControl
-								id={id}
-								describedBy={describedBy(id, error, warning)}
-								field={field}
-								listed={listed}
-								text={text}
-								readOnly={false}
-								disabled={submitting}
-								invalid={error !== undefined}
-								onText={input.handleChange}
-								colour={
-									namesCarrier(field) && colours?.has(typed)
-										? (colours.get(typed) ?? null)
-										: undefined
-								}
-							/>
+							<div className="relative">
+								{drafted?.has(field.name) && (
+									<DraftMark
+										id={`${id}-drafted`}
+										label={t`Edited in your draft`}
+									/>
+								)}
+								<PanelControl
+									id={id}
+									describedBy={describedBy(
+										id,
+										error,
+										warning,
+										drafted?.has(field.name) === true,
+									)}
+									field={field}
+									listed={listed}
+									text={text}
+									readOnly={false}
+									disabled={submitting}
+									invalid={error !== undefined}
+									onText={input.handleChange}
+									colour={
+										namesCarrier(field) && colours?.has(typed)
+											? (colours.get(typed) ?? null)
+											: undefined
+									}
+								/>
+							</div>
 						</PanelRow>
 					);
 				}}
@@ -1137,6 +1160,7 @@ export function FormPanel({
 				<PanelHeader
 					glyph={description.display.glyph}
 					title={title}
+					savedAs={mode.kind === "edit" ? mode.savedAs : undefined}
 					typeName={typeName}
 					headingId={headingId}
 					onClose={onCancel}
@@ -1145,6 +1169,7 @@ export function FormPanel({
 				/>
 				<ScrollArea className="min-h-0 flex-1">
 					<fieldset disabled={submitting} className="flex flex-col">
+						{mode.kind === "edit" && <PanelNotes notes={mode.notes} />}
 						{waitingOnAxis &&
 							(axisError !== undefined ? (
 								<div className="px-4 pt-3">
@@ -1194,6 +1219,8 @@ export function FormPanel({
 							}}
 							reveal={reveal}
 							searchable
+							allGroups={allGroups}
+							onAllGroupsChange={onAllGroupsChange}
 						/>
 					</fieldset>
 				</ScrollArea>
@@ -1396,8 +1423,14 @@ function listOf(fields: readonly FieldDescription[]) {
 	return fields.map((field) => field.display_name).join(", ");
 }
 
-function describedBy(id: string, error: unknown, warning: string | undefined) {
+function describedBy(
+	id: string,
+	error: unknown,
+	warning: string | undefined,
+	drafted = false,
+) {
 	const ids = [
+		...(drafted ? [`${id}-drafted`] : []),
 		...(error === undefined ? [] : [`${id}-error`]),
 		...(warning === undefined ? [] : [`${id}-warning`]),
 	];

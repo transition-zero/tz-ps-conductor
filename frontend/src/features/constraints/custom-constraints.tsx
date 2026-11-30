@@ -32,7 +32,6 @@ import { AddRow } from "@/features/components/add-row";
 import { DraftMark } from "@/features/components/draft-mark";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
-import { RowMenu, type RowMenuActions } from "@/features/components/row-menu";
 import { SkippedList } from "@/features/components/skipped-list";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 import {
@@ -444,10 +443,7 @@ function OpenCells({ row }: { row: GridRow }) {
 	);
 }
 
-function NameCell({
-	data,
-	menu,
-}: DataGridCellProps<GridRow> & { menu: ReactNode }) {
+function NameCell({ data }: DataGridCellProps<GridRow>) {
 	const { t } = useLingui();
 	if (data === undefined) return null;
 	if (data.line !== undefined) return <LineName line={data.line} />;
@@ -474,7 +470,6 @@ function NameCell({
 					</Changed>
 				)}
 			</span>
-			{menu}
 		</span>
 	);
 }
@@ -907,18 +902,6 @@ export function CustomConstraints({
 	useLayoutEffect(() => {
 		clash.current = (row) => clashOf(part, row);
 	});
-	const actions = useRef<RowMenuActions | undefined>(undefined);
-	useLayoutEffect(() => {
-		actions.current = editable
-			? {
-					onEdit: (row) => openRow("edit", row),
-					onDuplicate: (row) => openRow("add", row),
-					onDelete: (row) => remove([row]),
-					onRestore: (row) =>
-						void write((part) => restoreConstraint(part, row)),
-				}
-			: undefined;
-	});
 	const lower = t({
 		message: "custom constraints",
 		context: "inside a sentence",
@@ -931,16 +914,7 @@ export function CustomConstraints({
 				exportHeader: "name",
 				valueGetter: ({ data }) => data?.body.name,
 				cellRenderer: (props: DataGridCellProps<GridRow>) => (
-					<RefusedName
-						{...props}
-						menu={
-							editable &&
-							props.data !== undefined &&
-							isConstraint(props.data) && (
-								<RowMenu row={props.data} actions={actions} />
-							)
-						}
-					/>
+					<RefusedName {...props} />
 				),
 				exportValue: (row) => {
 					if (row.line === undefined) return asText(row.body.name);
@@ -1352,14 +1326,24 @@ export function CustomConstraints({
 						return row === undefined || isDeleted(row) ? [] : [row];
 					});
 		return [
-			...(only === undefined || isDeleted(only)
+			...(only === undefined
 				? []
-				: [
-						[
-							{ label: t`Edit…`, onSelect: () => openRow("edit", only) },
-							{ label: t`Duplicate…`, onSelect: () => openRow("add", only) },
-						],
-					]),
+				: isDeleted(only)
+					? [
+							[
+								{
+									label: t`Restore row`,
+									onSelect: () =>
+										void write((part) => restoreConstraint(part, only)),
+								},
+							],
+						]
+					: [
+							[
+								{ label: t`Edit…`, onSelect: () => openRow("edit", only) },
+								{ label: t`Duplicate…`, onSelect: () => openRow("add", only) },
+							],
+						]),
 			[
 				...(reverted.length === 0
 					? []

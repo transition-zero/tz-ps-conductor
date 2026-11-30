@@ -4,7 +4,14 @@ import { notFound, useBlocker, useNavigate } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import {
 	ComponentPanel,
@@ -49,6 +56,7 @@ import { Skeleton } from "@/ui/skeleton";
 
 const NO_SERIES: TypeSeries = {};
 const NO_FIELDS: FieldDescription[] = [];
+const VIEWPORT = '[data-slot="scroll-area-viewport"]';
 
 const keepFocus = (node: HTMLElement | null) => {
 	if (document.activeElement === document.body)
@@ -214,6 +222,14 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const [editRow, setEditRow] = useState<DraftRow>();
 	// Remounts the form, so it seeds again from the row an Apply or a Discard left.
 	const [opened, setOpened] = useState(0);
+	const [allGroups, setAllGroups] = useState<ReadonlySet<string>>(new Set());
+	// A reseed remounts the form's scroll area, which is put back where the form had it.
+	const scrolled = useRef(0);
+	const reseeded = useCallback((node: HTMLElement | null) => {
+		keepFocus(node);
+		const viewport = node?.querySelector(VIEWPORT);
+		if (viewport) viewport.scrollTop = scrolled.current;
+	}, []);
 	// A stale draft writes onto its own base, so it is re-applied before anything edits.
 	const stale = useStaleDraft(
 		target.project,
@@ -326,6 +342,30 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		name: target.component,
 		body: children,
 	});
+	const draftCues = (each: DraftRow) => {
+		const notes =
+			each.status === "created" ||
+			(each.status === undefined && each.changed.length === 0)
+				? []
+				: [t`The map shows the saved version until you save.`];
+		const removed = new Set(
+			fields
+				.map((field) => field.name)
+				.filter(
+					(attribute) =>
+						seriesAt(part?.removed, {
+							type: target.type,
+							attribute,
+							component: each.key,
+						}) !== undefined,
+				),
+		);
+		return {
+			notes,
+			removed,
+			...(each.body.name !== each.key && { savedAs: each.key }),
+		};
+	};
 
 	let mode: PanelMode;
 	let state: string;
@@ -337,7 +377,13 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		(unsaved || !error)
 	) {
 		state = "edit";
-		mode = { kind: "edit", row: editRow };
+		const { removed, ...cues } = draftCues(editRow);
+		mode = {
+			kind: "edit",
+			row: editRow,
+			...cues,
+			drafted: new Set([...editRow.changed, ...removed]),
+		};
 	} else if (error) {
 		state = "error";
 		mode = status(
@@ -381,40 +427,25 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		);
 	} else {
 		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
-		const notes =
-			row.status === "created" ||
-			(row.status === undefined && row.changed.length === 0)
-				? []
-				: [t`The map shows the saved version until you save.`];
-		if (row.status === "deleted") notes.push(t`Deleted in the draft`);
+		const cues = draftCues(row);
+		if (row.status === "deleted") cues.notes.push(t`Deleted in the draft`);
 		if (row.status === "created")
-			notes.push(t`Added in the draft; edit it in Components`);
-		const removedBy = part?.removed;
-		const removed = new Set(
-			fields
-				.map((field) => field.name)
-				.filter(
-					(attribute) =>
-						seriesAt(removedBy, {
-							type: target.type,
-							attribute,
-							component: row.key,
-						}) !== undefined,
-				),
-		);
-		mode = {
-			kind: "view",
-			row,
-			notes,
-			removed,
-			...(row.body.name !== row.key && { savedAs: row.key }),
-		};
+			cues.notes.push(t`Added in the draft; edit it in Components`);
+		mode = { kind: "view", row, ...cues };
 	}
 
 	return (
 		<aside
 			tabIndex={-1}
 			aria-labelledby={title}
+			onScrollCapture={(event) => {
+				if (
+					mode.kind === "edit" &&
+					event.target instanceof Element &&
+					event.target.matches(VIEWPORT)
+				)
+					scrolled.current = event.target.scrollTop;
+			}}
 			onKeyDown={(event) => {
 				if (event.key === "Tab") {
 					const modal = event.currentTarget.closest<HTMLElement>(
@@ -434,7 +465,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			{/* Each seed of the form, and the view giving way to it, keeps focus in the panel. */}
 			<div
 				key={`${opened}/${mode.kind === "edit"}`}
-				ref={keepFocus}
+				ref={reseeded}
 				className="contents"
 			>
 				<ComponentPanel
@@ -480,6 +511,16 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 						)
 					}
 					onUnsavedChange={setUnsaved}
+					allGroups={allGroups}
+					onAllGroupsChange={(group, all) =>
+						setAllGroups((current) => {
+							if (current.has(group) === all) return current;
+							const next = new Set(current);
+							if (all) next.add(group);
+							else next.delete(group);
+							return next;
+						})
+					}
 					onDone={leave}
 					onCancel={() => useInspector.getState().guard(target.onClose)}
 					standing

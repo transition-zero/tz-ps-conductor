@@ -151,6 +151,22 @@ test("a chip hovered for 350 ms opens a card with its name, figures and chart, a
 	expect((await axe.run(shown)).violations).toEqual([]);
 });
 
+test("in Full view, the card opens inside it", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.click(screen.getByRole("button", { name: "Full view" }));
+	const full = screen.getByRole("dialog", { name: "Generators, full view" });
+
+	// Act
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+
+	// Assert
+	expect(full).toContainElement(await screen.findByText("Click to open"));
+});
+
 test("no read is sent before the card opens", async () => {
 	// Arrange
 	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

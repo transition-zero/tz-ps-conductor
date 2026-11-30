@@ -322,14 +322,15 @@ export function ComponentsPageCard({
 	useEffect(() => {
 		if (!full) return;
 		// Tab stays in the full view, which covers the page. An Escape a form, a menu, a
-		// dialog, a field or a grid's popup takes is theirs.
+		// dialog, a field or a grid's popup takes is theirs; a search box takes one only
+		// to clear its text, and says so by preventing its default.
 		const keys = (event: KeyboardEvent) => {
 			const region = fullView.current;
 			if (event.key === "Tab" && region !== null) trapTab(region, event);
 			const owner =
 				event.target instanceof Element
 					? event.target.closest(
-							'form, [role="menu"], [role="dialog"], input:not([type="checkbox"]):not([type="radio"]), textarea',
+							'form, [role="menu"], [role="dialog"], input:not([type="checkbox"]):not([type="radio"]):not([type="search"]), textarea',
 						)
 					: null;
 			const taken =

@@ -340,8 +340,8 @@ function SeriesChip({
 
 const NO_OUTPUTS: OutputValues = {};
 
-// Room for a name of about 12 characters beside a note such as "Not applied" and the row
-// menu; at the usual 160 the note leaves the name a letter or two.
+// Room for a name beside a note such as "Not applied"; at the usual 160 the note leaves
+// the name a letter or two.
 const NOTED_NAME_WIDTH = 270;
 
 const isNumeric = (field: FieldDescription) =>

@@ -66,10 +66,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 type MapTableRow = {
 	type: MapType;
-	inspected: string | null;
-	container: RefObject<HTMLElement | null>;
 	onFly: (selection: Selection) => void;
-	onInspect: (selection: Selection) => void;
 };
 
 const RowActions = createContext<MapTableRow | null>(null);
@@ -321,7 +318,7 @@ export function MapTable({
 		() => ({ one: typeNounOne(type) ?? typeNoun(type), other: typeNoun(type) }),
 		[type, t],
 	);
-	const actions = { type, inspected, container, onFly, onInspect };
+	const actions = { type, onFly };
 	const rowMenuItems = useCallback(
 		(row: DraftRow): DataGridMenuItem[] => {
 			const name = row.saved === undefined ? row.body.name : row.key;

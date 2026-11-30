@@ -2868,7 +2868,10 @@ describe("the draft", () => {
 			series: {},
 		});
 
-	test("the form opens on a drafted value", async () => {
+	const fieldOf = (control: HTMLElement) =>
+		control.closest<HTMLElement>('[data-slot="field"]') as HTMLElement;
+
+	test("the form opens on a drafted value, marked as changed, and says the map shows the saved version", async () => {
 		// Arrange
 		seed([
 			{
@@ -2886,12 +2889,22 @@ describe("the draft", () => {
 
 		// Assert
 		const panel = within(await editor("n-c"));
-		expect(await panel.findByRole("textbox", { name: /^s_nom$/ })).toHaveValue(
-			"700",
-		);
+		const power = await panel.findByRole("textbox", { name: /^s_nom$/ });
+		expect(power).toHaveValue("700");
+		expect(
+			within(fieldOf(power)).getByText("Edited in your draft"),
+		).toHaveClass("sr-only");
+		expect(fieldOf(power).querySelector("[data-drafted]")).not.toBeNull();
+		const extendable = panel.getByRole("switch", {
+			name: /^s_nom_extendable$/,
+		});
+		expect(fieldOf(extendable).querySelector("[data-drafted]")).toBeNull();
+		expect(
+			panel.getByText("The map shows the saved version until you save."),
+		).toBeVisible();
 	});
 
-	test("a rename elsewhere in the draft shows in the fields that name it", async () => {
+	test("a rename elsewhere in the draft shows in the fields that name it, marked, with the note", async () => {
 		// Arrange
 		serveBus0Renamed();
 		await openMap();
@@ -2901,9 +2914,12 @@ describe("the draft", () => {
 
 		// Assert
 		const panel = within(await editor("n-c"));
-		expect(await panel.findByRole("combobox", { name: /^bus0$/ })).toHaveValue(
-			"North2",
-		);
+		const bus = await panel.findByRole("combobox", { name: /^bus0$/ });
+		expect(bus).toHaveValue("North2");
+		expect(fieldOf(bus).querySelector("[data-drafted]")).not.toBeNull();
+		expect(
+			panel.getByText("The map shows the saved version until you save."),
+		).toBeVisible();
 	});
 
 	function serveBus0Renamed() {
@@ -3012,7 +3028,7 @@ describe("the draft", () => {
 		);
 	});
 
-	test("the form of a component the draft renames opens on its draft name", async () => {
+	test("the form of a component the draft renames opens on its draft name, with Saved as", async () => {
 		// Arrange
 		seed([
 			{
@@ -3033,6 +3049,7 @@ describe("the draft", () => {
 		expect(await panel.findByRole("textbox", { name: "Name" })).toHaveValue(
 			"n-c new",
 		);
+		expect(panel.getByText("Saved as n-c")).toBeVisible();
 	});
 
 	test("a reload onto a selection the draft renamed opens it under its draft name", async () => {
@@ -3056,6 +3073,7 @@ describe("the draft", () => {
 		expect(await panel.findByRole("textbox", { name: "Name" })).toHaveValue(
 			"n-c new",
 		);
+		expect(panel.getByText("Saved as n-c")).toBeVisible();
 		expect(named("branches", "n-c")?.properties.selected).toBe(true);
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
@@ -3302,6 +3320,51 @@ describe("editing", () => {
 		).toBeNull();
 	});
 
+	test("Apply to draft keeps a group on All, and the panel where it was scrolled to", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		await within(aside).findByRole("textbox", { name: /^s_nom$/ });
+		const groups = (expanded: boolean) =>
+			within(aside)
+				.getAllByRole("button", { expanded })
+				.filter((each) => each.querySelector("span[id]") !== null);
+		const [group] = groups(false);
+		const title = group?.querySelector("span[id]")?.textContent;
+		if (group === undefined || !title)
+			throw new Error("the form drew no group");
+		await userEvent.click(group);
+		await typePower(aside, "700");
+		const viewport = () =>
+			aside.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]');
+		const scrolled = viewport();
+		if (scrolled === null) throw new Error("the form has no scroll area");
+		scrolled.scrollTop = 120;
+		fireEvent.scroll(scrolled);
+
+		// Act
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Apply to draft" }),
+		);
+
+		// Assert
+		await stored();
+		await waitFor(() =>
+			expect(
+				within(
+					within(aside)
+						.getByRole("textbox", { name: /^s_nom$/ })
+						.closest<HTMLElement>('[data-slot="field"]') as HTMLElement,
+				).getByText("Edited in your draft"),
+			).toBeInTheDocument(),
+		);
+		expect(
+			groups(true).map((each) => each.querySelector("span[id]")?.textContent),
+		).toContain(title);
+		expect(viewport()).not.toBe(scrolled);
+		expect(viewport()?.scrollTop).toBe(120);
+	});
+
 	test("with nothing typed, a draft change to another component leaves the form and its groups as they are", async () => {
 		// Arrange
 		await openMap();
@@ -3442,6 +3505,15 @@ describe("editing", () => {
 		expect(
 			screen.getByRole("button", { name: "Save and solve" }),
 		).toBeVisible();
+		await waitFor(() =>
+			expect(
+				within(
+					within(aside)
+						.getByRole("textbox", { name: /^s_nom$/ })
+						.closest<HTMLElement>('[data-slot="field"]') as HTMLElement,
+				).getByText("Edited in your draft"),
+			).toBeInTheDocument(),
+		);
 
 		// Act
 		await userEvent.click(
@@ -3482,7 +3554,7 @@ describe("editing", () => {
 		expect(aside).not.toContainElement(document.activeElement as HTMLElement);
 	});
 
-	test("a rename keeps the selection on the saved name, and the form shows the new name", async () => {
+	test("a rename keeps the selection on the saved name, and the form shows the new name with Saved as", async () => {
 		// Arrange
 		const { router } = await openMap();
 		const aside = await editLine();
@@ -3501,6 +3573,7 @@ describe("editing", () => {
 		expect(
 			await panel.findByRole("heading", { name: "Edit n-c new" }),
 		).toBeVisible();
+		expect(panel.getByText("Saved as n-c")).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 		expect(named("branches", "n-c")?.properties.selected).toBe(true);
 	});

@@ -605,7 +605,7 @@ export function DataGrid<TRow>({
 		const count = api.getDisplayedRowCount();
 		const body =
 			count === 0
-				? noRows === undefined
+				? rows.length === 0 && noRows === undefined
 					? 0
 					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
@@ -947,6 +947,19 @@ export function DataGrid<TRow>({
 						if (menu instanceof HTMLElement) {
 							event.preventDefault();
 							menu.click();
+						} else if (event.key === "F10") {
+							// Chrome on macOS raises no contextmenu for Shift+F10, and a Mac
+							// keyboard has no menu key, so the range menu is opened here.
+							event.preventDefault();
+							const { left, bottom } = target.getBoundingClientRect();
+							target.dispatchEvent(
+								new MouseEvent("contextmenu", {
+									bubbles: true,
+									cancelable: true,
+									clientX: left,
+									clientY: bottom,
+								}),
+							);
 						}
 						return;
 					}

@@ -1,5 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import { type ReactNode, useId, useState } from "react";
+import {
+	type ReactNode,
+	useEffect,
+	useEffectEvent,
+	useId,
+	useState,
+} from "react";
 import { GROUPS } from "@/features/component-panel/constants";
 import type { PanelField } from "@/features/component-panel/panel-fields";
 import { useGroupNames } from "@/features/component-panel/use-group-names";
@@ -28,6 +34,8 @@ export function GroupedFields({
 	unlisted = [],
 	reveal,
 	searchable = false,
+	allGroups,
+	onAllGroupsChange,
 }: {
 	listed: readonly PanelField[];
 	renderField: (each: PanelField) => ReactNode;
@@ -40,6 +48,10 @@ export function GroupedFields({
 	reveal?: Reveal;
 	// Shows the Add a field search between Required and the groups.
 	searchable?: boolean;
+	// The groups showing All, held by a host that outlives this component, so a remount
+	// keeps them.
+	allGroups?: ReadonlySet<string>;
+	onAllGroupsChange?: (group: string, all: boolean) => void;
 }) {
 	const { t } = useLingui();
 	const groupName = useGroupNames();
@@ -163,6 +175,8 @@ export function GroupedFields({
 						) : (
 							<FieldGroup
 								title={title}
+								initialAll={allGroups?.has(group ?? "") ?? false}
+								onAllChange={(all) => onAllGroupsChange?.(group ?? "", all)}
 								fields={inGroup}
 								count={countOf(inGroup, heldHere)}
 								isSet={isSet}
@@ -242,6 +256,8 @@ function PanelSection({
 
 function FieldGroup({
 	title,
+	initialAll,
+	onAllChange,
 	fields,
 	count,
 	isSet,
@@ -251,6 +267,8 @@ function FieldGroup({
 	renderField,
 }: {
 	title: string;
+	initialAll: boolean;
+	onAllChange: (all: boolean) => void;
 	fields: readonly PanelField[];
 	count: { set: number; total: number };
 	isSet: (each: PanelField) => boolean;
@@ -262,7 +280,9 @@ function FieldGroup({
 }) {
 	const { t, i18n } = useLingui();
 	const heading = useId();
-	const [all, setAll] = useState(false);
+	const [all, setAll] = useState(initialAll);
+	const reportAll = useEffectEvent(onAllChange);
+	useEffect(() => reportAll(all), [all]);
 	const setNames = () =>
 		new Set(fields.filter(isSet).map((each) => each.field.name));
 	// A field stays in Set once it is shown there, so one cleared to be retyped does not

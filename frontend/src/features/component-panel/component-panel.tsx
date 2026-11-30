@@ -13,6 +13,7 @@ import {
 	panelFields,
 } from "@/features/component-panel/panel-fields";
 import { PanelHeader } from "@/features/component-panel/panel-header";
+import { PanelNotes } from "@/features/component-panel/panel-notes";
 import { PanelRow } from "@/features/component-panel/panel-row";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
 import { useTypeName } from "@/features/component-panel/use-type-name";
@@ -39,7 +40,14 @@ export type PanelMode =
 			removed?: ReadonlySet<string>;
 	  }
 	| { kind: "add"; source?: DraftRow }
-	| { kind: "edit"; row: DraftRow }
+	| {
+			kind: "edit";
+			row: DraftRow;
+			notes?: readonly string[];
+			savedAs?: string;
+			// The fields marked as changed in the draft.
+			drafted?: ReadonlySet<string>;
+	  }
 	// A host's own loading, failed or missing state for the component `name` of the
 	// type `type`, shown in the body.
 	| { kind: "status"; type: string; name: string; body: ReactNode };
@@ -62,6 +70,8 @@ export interface ComponentPanelProps {
 	bodyKey?: string;
 	bodyRef?: (node: HTMLElement | null) => void;
 	footer?: ReactNode;
+	allGroups?: ReadonlySet<string>;
+	onAllGroupsChange?: (group: string, all: boolean) => void;
 	// The rest are add and edit's.
 	editing?: EditScope;
 	// The time axis a series loaded here runs along; undefined where none can be.
@@ -105,6 +115,8 @@ export function ComponentPanel(props: ComponentPanelProps) {
 		bodyKey,
 		bodyRef,
 		footer,
+		allGroups,
+		onAllGroupsChange,
 	} = props;
 	const typeName = useTypeName(
 		mode.kind === "status" ? mode.type : (description?.url_token ?? ""),
@@ -145,6 +157,8 @@ export function ComponentPanel(props: ComponentPanelProps) {
 				series={series}
 				shownColumns={shownColumns}
 				colours={colours}
+				allGroups={allGroups}
+				onAllGroupsChange={onAllGroupsChange}
 			/>
 		);
 	return (
@@ -179,6 +193,8 @@ function ViewBody({
 	series,
 	shownColumns,
 	colours,
+	allGroups,
+	onAllGroupsChange,
 }: {
 	row: DraftRow;
 	notes: readonly string[] | undefined;
@@ -188,6 +204,8 @@ function ViewBody({
 	series: TypeSeries;
 	shownColumns: ReadonlySet<string>;
 	colours: ReadonlyMap<string, string | null> | undefined;
+	allGroups: ReadonlySet<string> | undefined;
+	onAllGroupsChange: ((group: string, all: boolean) => void) | undefined;
 }) {
 	const { t } = useLingui();
 	const shown = useShownValue();
@@ -257,19 +275,15 @@ function ViewBody({
 	};
 	return (
 		<div className="pb-20">
-			{notes !== undefined && notes.length > 0 && (
-				<div className="flex flex-col gap-1 border-b px-4 py-3 text-foreground-secondary text-xs">
-					{notes.map((note) => (
-						<p key={note}>{note}</p>
-					))}
-				</div>
-			)}
+			<PanelNotes notes={notes} />
 			<GroupedFields
 				listed={listed}
 				renderField={renderField}
 				isSet={({ field }) =>
 					!hasNoValue(field, row.body[field.name]) || held.has(field.name)
 				}
+				allGroups={allGroups}
+				onAllGroupsChange={onAllGroupsChange}
 			/>
 		</div>
 	);

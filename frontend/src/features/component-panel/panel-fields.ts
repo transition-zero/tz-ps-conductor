@@ -20,6 +20,7 @@ export const namesCarrier = (field: FieldDescription) =>
 	field.references?.component_types.includes("Carrier") ?? false;
 
 /**
+ * The panel's fields, each with its group and whether its group's Set view shows it.
  * `fields` are as `gridFields` gives them; `held`, the fields this component holds as a
  * series; `shownColumns`, the grid's shown columns, empty where there is no grid.
  */
