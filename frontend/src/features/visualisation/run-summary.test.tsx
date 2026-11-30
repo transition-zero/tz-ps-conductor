@@ -345,7 +345,7 @@ test("the tiles are the figures the server declares, not a list the app holds", 
 });
 
 test("a grouped figure and an input figure draw no tile here", async () => {
-	// Arrange
+	// Arrange. Curtailment must draw, so the absence checks run after the list arrived.
 	server.use(
 		getGetFrameworkFiguresMockHandler({
 			figures: [
@@ -353,13 +353,20 @@ test("a grouped figure and an input figure draw no tile here", async () => {
 					name: "curtailment",
 					expression: CURTAILMENT,
 					unit: "MWh",
-					is_result_figure: false,
+					is_result_figure: true,
 					group_by: null,
 				},
 				{
 					name: "co2_emissions",
 					expression: CO2,
 					unit: "t",
+					is_result_figure: false,
+					group_by: null,
+				},
+				{
+					name: "peak_line_loading",
+					expression: PEAK,
+					unit: "p.u.",
 					is_result_figure: true,
 					group_by: "carrier",
 				},
@@ -372,9 +379,61 @@ test("a grouped figure and an input figure draw no tile here", async () => {
 
 	// Assert
 	await waitFor(async () =>
-		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),
+		expect(await figure("Curtailment")).toHaveTextContent("1,204 MWh"),
 	);
-	expect(screen.queryByRole("figure", { name: "Curtailment" })).toBeNull();
 	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
-	expect(bodies).toEqual([]);
+	expect(
+		screen.queryByRole("figure", { name: "Peak line loading" }),
+	).toBeNull();
+	expect(bodies).toEqual([{ expression: CURTAILMENT, group_by: [] }]);
+});
+
+test("a figure list that cannot be read says so and offers Try again", async () => {
+	// Arrange
+	let refuse = true;
+	server.use(
+		getGetFrameworkFiguresMockHandler(() => {
+			if (refuse)
+				throw HttpResponse.json(
+					{
+						type: "/problems/internal-error",
+						title: "Unavailable",
+						status: 503,
+						detail: "The figures could not be read.",
+					},
+					{
+						status: 503,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			return {
+				figures: [
+					{
+						name: "curtailment",
+						expression: CURTAILMENT,
+						unit: "MWh",
+						is_result_figure: true,
+						group_by: null,
+					},
+				],
+			};
+		}),
+	);
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Act
+	expect(
+		await screen.findByText("The figures could not be read."),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("figure", { name: "Curtailment" })).toBeNull();
+	refuse = false;
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Curtailment")).toHaveTextContent("1,204 MWh"),
+	);
+	expect(
+		screen.queryByText("The figures could not be read."),
+	).not.toBeInTheDocument();
 });

@@ -1977,12 +1977,14 @@ export const getGetFrameworkFiguresUrl = (framework: string,) => {
 }
 
 /**
- * Each figure a network of this framework carries, with the unit its value is in,
- * whether a solve's results are needed to work it out, and the key it is grouped
- * by. A figure is one named number the write that produced the data worked out and
- * stored, so a client reads it rather than asking for a calculation. A version's
- * own value for each is in the `metadata` of every body that answers a network,
- * under the key `figure:<name>`. Empty for a framework that carries none.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, and the key it is grouped by. A figure is one named number the app shows as
+ * a headline, such as the emissions of a solved network. Empty for a framework that
+ * carries none.
+ *
+ * This read answers what each figure is, never a value. To get a value, send the
+ * figure's `expression` to `…/values:query`, as `expression` describes.
  * @summary Read the headline figures a network of this framework carries.
  */
 export const getFrameworkFigures = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<FrameworkFigures> => {
@@ -2030,12 +2032,14 @@ export type GetFrameworkFiguresQueryError = ErrorType<void | Error>
 
 
 /**
- * Each figure a network of this framework carries, with the unit its value is in,
- * whether a solve's results are needed to work it out, and the key it is grouped
- * by. A figure is one named number the write that produced the data worked out and
- * stored, so a client reads it rather than asking for a calculation. A version's
- * own value for each is in the `metadata` of every body that answers a network,
- * under the key `figure:<name>`. Empty for a framework that carries none.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, and the key it is grouped by. A figure is one named number the app shows as
+ * a headline, such as the emissions of a solved network. Empty for a framework that
+ * carries none.
+ *
+ * This read answers what each figure is, never a value. To get a value, send the
+ * figure's `expression` to `…/values:query`, as `expression` describes.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2049,12 +2053,14 @@ export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFram
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each figure a network of this framework carries, with the unit its value is in,
- * whether a solve's results are needed to work it out, and the key it is grouped
- * by. A figure is one named number the write that produced the data worked out and
- * stored, so a client reads it rather than asking for a calculation. A version's
- * own value for each is in the `metadata` of every body that answers a network,
- * under the key `figure:<name>`. Empty for a framework that carries none.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, and the key it is grouped by. A figure is one named number the app shows as
+ * a headline, such as the emissions of a solved network. Empty for a framework that
+ * carries none.
+ *
+ * This read answers what each figure is, never a value. To get a value, send the
+ * figure's `expression` to `…/values:query`, as `expression` describes.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2068,12 +2074,14 @@ export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFram
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each figure a network of this framework carries, with the unit its value is in,
- * whether a solve's results are needed to work it out, and the key it is grouped
- * by. A figure is one named number the write that produced the data worked out and
- * stored, so a client reads it rather than asking for a calculation. A version's
- * own value for each is in the `metadata` of every body that answers a network,
- * under the key `figure:<name>`. Empty for a framework that carries none.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, and the key it is grouped by. A figure is one named number the app shows as
+ * a headline, such as the emissions of a solved network. Empty for a framework that
+ * carries none.
+ *
+ * This read answers what each figure is, never a value. To get a value, send the
+ * figure's `expression` to `…/values:query`, as `expression` describes.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2081,12 +2089,14 @@ export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFram
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each figure a network of this framework carries, with the unit its value is in,
- * whether a solve's results are needed to work it out, and the key it is grouped
- * by. A figure is one named number the write that produced the data worked out and
- * stored, so a client reads it rather than asking for a calculation. A version's
- * own value for each is in the `metadata` of every body that answers a network,
- * under the key `figure:<name>`. Empty for a framework that carries none.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, and the key it is grouped by. A figure is one named number the app shows as
+ * a headline, such as the emissions of a solved network. Empty for a framework that
+ * carries none.
+ *
+ * This read answers what each figure is, never a value. To get a value, send the
+ * figure's `expression` to `…/values:query`, as `expression` describes.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2129,12 +2139,14 @@ export type GetFrameworkFiguresSuspenseQueryError = ErrorType<void | Error>
 
 
 /**
- * Each figure a network of this framework carries, with the unit its value is in,
- * whether a solve's results are needed to work it out, and the key it is grouped
- * by. A figure is one named number the write that produced the data worked out and
- * stored, so a client reads it rather than asking for a calculation. A version's
- * own value for each is in the `metadata` of every body that answers a network,
- * under the key `figure:<name>`. Empty for a framework that carries none.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, and the key it is grouped by. A figure is one named number the app shows as
+ * a headline, such as the emissions of a solved network. Empty for a framework that
+ * carries none.
+ *
+ * This read answers what each figure is, never a value. To get a value, send the
+ * figure's `expression` to `…/values:query`, as `expression` describes.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2142,12 +2154,14 @@ export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each figure a network of this framework carries, with the unit its value is in,
- * whether a solve's results are needed to work it out, and the key it is grouped
- * by. A figure is one named number the write that produced the data worked out and
- * stored, so a client reads it rather than asking for a calculation. A version's
- * own value for each is in the `metadata` of every body that answers a network,
- * under the key `figure:<name>`. Empty for a framework that carries none.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, and the key it is grouped by. A figure is one named number the app shows as
+ * a headline, such as the emissions of a solved network. Empty for a framework that
+ * carries none.
+ *
+ * This read answers what each figure is, never a value. To get a value, send the
+ * figure's `expression` to `…/values:query`, as `expression` describes.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2155,12 +2169,14 @@ export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each figure a network of this framework carries, with the unit its value is in,
- * whether a solve's results are needed to work it out, and the key it is grouped
- * by. A figure is one named number the write that produced the data worked out and
- * stored, so a client reads it rather than asking for a calculation. A version's
- * own value for each is in the `metadata` of every body that answers a network,
- * under the key `figure:<name>`. Empty for a framework that carries none.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, and the key it is grouped by. A figure is one named number the app shows as
+ * a headline, such as the emissions of a solved network. Empty for a framework that
+ * carries none.
+ *
+ * This read answers what each figure is, never a value. To get a value, send the
+ * figure's `expression` to `…/values:query`, as `expression` describes.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2168,12 +2184,14 @@ export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each figure a network of this framework carries, with the unit its value is in,
- * whether a solve's results are needed to work it out, and the key it is grouped
- * by. A figure is one named number the write that produced the data worked out and
- * stored, so a client reads it rather than asking for a calculation. A version's
- * own value for each is in the `metadata` of every body that answers a network,
- * under the key `figure:<name>`. Empty for a framework that carries none.
+ * Each figure a network of this framework carries, with the formula that works it
+ * out, the unit its value is in, whether a solve's results are needed to work it
+ * out, and the key it is grouped by. A figure is one named number the app shows as
+ * a headline, such as the emissions of a solved network. Empty for a framework that
+ * carries none.
+ *
+ * This read answers what each figure is, never a value. To get a value, send the
+ * figure's `expression` to `…/values:query`, as `expression` describes.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(

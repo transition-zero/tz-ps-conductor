@@ -6,7 +6,8 @@ to the build. Read the epic first: this document does not repeat its measurement
 
 ## Goal and scope
 
-A **figure** is one named expression the app shows as a headline number. The write that
+A **figure** is one named expression the app shows as a headline number. A framework
+provides a figure; this document uses that one word throughout. The write that
 produces the data the expression reads also works the figure out and stores it beside the
 version. A page then reads one small value in a body it already asks for, instead of
 starting a calculation.
@@ -77,10 +78,10 @@ scalar.
 - **Option B: one metadata key for each figure,** `figure:<name>`, holding a JSON object
   as a string. One key for each figure, whatever the figure's shape, and a key value never
   reaches a key name.
-- **Option C: a field of its own on the version,** typed properly. The cleanest shape, and
-  the most expensive: it is a contract change on every route that answers a network, plus a
-  revision on SQLite and on PostgreSQL. Decision 4 chose the metadata because every
-  warehouse keeps that document already.
+- **Option C: a field of its own on the version,** with a type of its own. This shape is
+  the cleanest and the most expensive. It is a contract change on every route that answers
+  a network, plus a revision on SQLite and on PostgreSQL. Decision 4 chose the metadata
+  because every warehouse keeps that document already.
 
 **Settled: B.** The repository already spells a non-scalar metadata value as JSON text, for
 exactly this reason: `PF_NOT_CONVERGED` holds a JSON array because "Metadata holds only
@@ -96,6 +97,14 @@ The stored object is:
 
 ```json
 {"value": 1234.5, "held_cells": 8760, "hash": "9f86d0...", "rows": null}
+```
+
+A grouped figure holds its rows, and `other_rows` when the cap of decision 18 dropped any:
+
+```json
+{"value": 4120.0, "held_cells": 2643, "hash": "9f86d0...",
+ "rows": {"wind": 2500.0, "gas": 1620.0},
+ "other_rows": {"count": 12, "value": 0.0}}
 ```
 
 - `value` is the number, or `null` for a figure the write did not work out.
@@ -120,11 +129,14 @@ reworded nothing therefore re-reads nothing.
 
 ### 14. The frontend learns a figure from a framework read
 
-`GET /api/frameworks/{framework}/figures` answers each figure that framework provides: its
-name, its unit, and whether it reads a result. It sits beside
-`GET /api/frameworks/{framework}/measures`, which already publishes the vocabulary of the
-expression language for one framework, and it answers an `ETag` of `Framework.revision` as
-that read does.
+`GET /api/frameworks/{framework}/figures` answers each figure that framework provides. Each
+one carries its name, its expression, its unit, whether it reads a result, and the key it
+is grouped by.
+
+It sits beside `GET /api/frameworks/{framework}/measures`, which already publishes the
+vocabulary of the expression language for one framework. It answers an `ETag` as that read
+does, a digest of the framework's `revision` and of the body. The revision alone is not
+enough: a release can change a figure's expression while the framework stays as it was.
 
 Rejected: adding the figures to the measures read, which would make one response hold two
 unrelated kinds of thing; and leaving the list in the frontend, which would keep a figure's
@@ -132,14 +144,13 @@ identity in two places and is the problem this work removes.
 
 ### 15. A figure's label stays in the frontend
 
-The server sends the name and the unit. The frontend maps the name to a Lingui message, so
-the text a user reads stays translatable. The frontend rule is that every user-facing
-string goes through Lingui, and text the backend writes is shown as received; a figure's
-label is a word the app chose, not a sentence the server composed, so it belongs to the
-frontend.
+The server sends no words for a figure. The frontend maps the figure's name to a Lingui
+message, so the text a user reads stays translatable. The frontend rule is that every
+user-facing string goes through Lingui, and text the backend writes is shown as received. A
+figure's label is a word the app chose, not a sentence the server composed.
 
-The server therefore carries no `description` for a figure. The expression is the server's;
-the words are the frontend's.
+So a figure carries no `description`. The expression is the server's and the words are the
+frontend's. A figure whose name the frontend holds no message for draws no tile.
 
 ### 16. The held cell count is stored from the first write, and reaches a tile later
 
@@ -161,10 +172,19 @@ is accepted, but it answers one number and cannot be grouped by carrier, because
 grouping is outside the formula.
 
 So the registry declares two grouped figures,
-`installed_generator_capacity_by_carrier` and `installed_storage_capacity_by_carrier`, each
-`sum(X.p_nom)` grouped by `carrier`. The overview adds the two by carrier, which is what
-its `sumByCarrier` does in the browser today, over one row for each carrier instead of one
-row for each component.
+`installed_generator_capacity_by_carrier` and `installed_storage_capacity_by_carrier`. The
+overview adds the two by carrier, which is what its `sumByCarrier` does in the browser
+today, over one row for each carrier instead of one row for each component.
+
+**A grouped figure's expression must not reduce its own cells.** `sum(Generator.p_nom)`
+answers a 1 by 1 grid whose `components` is None, so nothing is left to group by, and the
+grouping then fails. The two figures therefore declare the expression `Generator.p_nom` and
+`StorageUnit.p_nom`, and each declares `aggregate` as `sum`, which is what reduces each
+group. That is the same pair the chart preset of the same name already sends to
+`values:query`: the value `Generator.p_nom`, the key `carrier` and the aggregate `sum`.
+
+A scalar figure is the other way round: its own expression reduces its cells, and it
+declares no aggregate. A test holds both halves of that rule.
 
 Rejected: extending the language so a formula can read two component types, which is a
 change to the language's meaning and is out of scope; and storing the total alone, which
@@ -175,8 +195,13 @@ nothing.
 
 A grouped figure's rows go in the version's metadata, which every network read answers, so
 the row count must be bounded. 64 is the cap. A network with more key values than that
-stores the 63 largest rows by absolute value, and one further row under the key `null`
-holding the sum of every other row.
+stores the 64 largest rows by absolute value.
+
+**What the cap drops goes in a field of its own, never in a row.** The stored figure carries
+`other_rows`, which holds how many rows the cap dropped and their total, and which is absent
+when it dropped none. A key inside `rows` is a JSON object key, so it is always text, and a
+remainder row keyed `null` would clash with a carrier actually named `null`. That is the
+same clash decision 12 rejected option A for.
 
 The reader draws the largest rows and a remainder, which is what the overview already
 draws: it shows five carriers and "N more". So the cap matches what the screen shows, and
@@ -216,6 +241,7 @@ class Figure:
     frameworks: frozenset[str]
     is_result_figure: bool
     group_by: str | None = None
+    aggregate: Aggregate | None = None
 ```
 
 `name` names the stored value and reaches a client, so it is a contract: a change to it
@@ -226,17 +252,19 @@ name on every version.
 measure's is not; a client scales it for display, so the peak line loading figure is
 `p.u.` and a tile shows a percentage.
 
-`group_by` is `None` for a scalar figure, and the one key a grouped figure groups by.
+`group_by` is the one key a grouped figure groups by, and `aggregate` is how it reduces
+each group. Both are None for a scalar figure, whose own expression reduces its cells.
+Decision 17 says why a grouped figure cannot reduce its own.
 
 The figures PyPSA provides:
 
-| Name | Expression | Unit | Reads a result | Grouped by |
-| --- | --- | --- | --- | --- |
-| `co2_emissions` | `sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))` | `t` | yes | |
-| `curtailment` | `sum(curtailment(Generator))` | `MWh` | yes | |
-| `peak_line_loading` | `max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))` | `p.u.` | yes | |
-| `installed_generator_capacity_by_carrier` | `sum(Generator.p_nom)` | `MW` | no | `carrier` |
-| `installed_storage_capacity_by_carrier` | `sum(StorageUnit.p_nom)` | `MW` | no | `carrier` |
+| Name | Expression | Unit | Reads a result | Grouped by | Aggregate |
+| --- | --- | --- | --- | --- | --- |
+| `co2_emissions` | `sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))` | `t` | yes | | |
+| `curtailment` | `sum(curtailment(Generator))` | `MWh` | yes | | |
+| `peak_line_loading` | `max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))` | `p.u.` | yes | | |
+| `installed_generator_capacity_by_carrier` | `Generator.p_nom` | `MW` | no | `carrier` | `sum` |
+| `installed_storage_capacity_by_carrier` | `StorageUnit.p_nom` | `MW` | no | `carrier` | `sum` |
 
 The objective is not a figure. The solver writes it, it is already one field of the version
 metadata, and it is the one headline number that works at every size today.
@@ -255,7 +283,7 @@ Each write asks which figures it can fill:
 - a write that drops the parent's results drops every result figure, so a version never
   reports the previous solve's figure as its own.
 
-That last rule falls out of the contract: every form but a `SolveResult` with a handover,
+The contract already gives that last rule: every form but a `SolveResult` with a handover,
 and a `DerivedValuesChange`, drops the parent's outputs. A `DerivedValuesChange` keeps
 them, so it keeps the parent's result figures too.
 
@@ -307,7 +335,7 @@ the reason says that the figure is not worked out yet, never that the network ho
 data.
 
 **Peak line loading draws no tile when the network holds no Line components.** A `max` of
-no rows is a gap, so that network shows a dash for ever today. The component counts the
+no rows is a gap, so that network always shows a dash today. The component counts the
 network body already carries say whether to draw it.
 
 **The Network overview's installed capacity** adds the two grouped figures of decision 17

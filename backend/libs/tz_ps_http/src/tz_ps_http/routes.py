@@ -3883,10 +3883,9 @@ def get_framework_measures(
     responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
     tags=["registry"],
     description=(
-        "The headline figures a network of this framework carries, each with the unit its "
-        "value is in, whether a solve's results are needed to work it out, and the key it "
-        "is grouped by. A version's own value for each is in the `metadata` of every body "
-        "that answers a network, under `figure:<name>`."
+        "The headline figures a network of this framework carries, each with the formula "
+        "that works it out, the unit its value is in, whether a solve's results are needed "
+        "to work it out, and the key it is grouped by."
     ),
 )
 def get_framework_figures(

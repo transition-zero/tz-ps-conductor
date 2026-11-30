@@ -1,8 +1,3 @@
-"""Every declared figure must name only what its framework declares, because the server
-now owns these expressions: a misspelt name would reach a tile as a dash with no remedy,
-where the frontend's own copy was at least read by the editor.
-"""
-
 from __future__ import annotations
 
 import pytest
@@ -24,12 +19,13 @@ from tz_ps_conductor.expression_checks import list_derived_value_problems
 from tz_ps_conductor.network import Network
 
 
-def _list_component_types(expression: str) -> set[str]:
-    return {
+def _list_component_types(expression: str) -> list[str]:
+    found = {
         reference.component_type
         for reference in iterate_references(parse_derived_value(expression))
         if isinstance(reference, Quantity)
     }
+    return sorted(found)
 
 
 def _build_pypsa_network() -> Network:
@@ -60,10 +56,11 @@ def test_every_figure_s_expression_names_only_what_pypsa_declares(figure: Figure
 
 def test_a_grouped_figure_s_key_is_an_attribute_its_components_hold() -> None:
     network = _build_pypsa_network()
+    grouped = [figure for figure in list_framework_figures("pypsa") if figure.is_grouped]
 
-    for figure in list_framework_figures("pypsa"):
-        if figure.group_by is None:
-            continue
+    assert grouped, "no grouped figure is declared, so this checks nothing"
+    for figure in grouped:
+        assert figure.group_by is not None
         for component_type in _list_component_types(figure.expression):
             declared = network.model.framework.get_component_type(component_type)
             assert declared.find_parameter_type(figure.group_by) is not None, (

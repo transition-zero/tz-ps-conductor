@@ -1,3 +1,4 @@
+import type { MessageDescriptor } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
@@ -23,7 +24,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 const PER_UNIT = "p.u.";
 
 /** A value is never converted on the wire, so a ratio is shown as a percentage here. */
-function shownUnit(unit: string) {
+function buildShownUnit(unit: string) {
 	return unit === PER_UNIT ? { unit: "%", scale: 100 } : { unit, scale: 1 };
 }
 
@@ -46,12 +47,12 @@ export function RunSummary({
 	const run = read.data;
 	// A grouped figure belongs to a page that draws its rows, and an input figure to one
 	// that draws a network with no run.
-	const figures = (declared.data?.figures ?? []).filter(
-		(figure) =>
-			figure.group_by === null &&
-			figure.is_result_figure &&
-			FIGURE_LABELS.has(figure.name),
-	);
+	const figures = (declared.data?.figures ?? []).flatMap((figure) => {
+		const words = FIGURE_LABELS.get(figure.name);
+		return figure.group_by === null && figure.is_result_figure && words
+			? [{ figure, words }]
+			: [];
+	});
 	const solver = run?.solve_params.solver;
 	const seconds = run?.solve_seconds;
 	const snapshots = network.timesteps?.length ?? 0;
@@ -73,6 +74,12 @@ export function RunSummary({
 		<section aria-label={t`Run summary`} className="flex flex-col gap-3">
 			{read.isError && (
 				<ReadFailed error={read.error} onRetry={() => void read.refetch()} />
+			)}
+			{declared.isError && (
+				<ReadFailed
+					error={declared.error}
+					onRetry={() => void declared.refetch()}
+				/>
 			)}
 			<div className="flex flex-wrap gap-1.5">
 				{run && (
@@ -124,11 +131,12 @@ export function RunSummary({
 						</>
 					)}
 				</RunSummaryFigure>
-				{figures.map((figure) => (
+				{figures.map(({ figure, words }) => (
 					<RunSummaryFormula
 						key={figure.name}
 						network={network}
 						figure={figure}
+						words={words}
 					/>
 				))}
 			</div>
@@ -139,14 +147,15 @@ export function RunSummary({
 function RunSummaryFormula({
 	network,
 	figure,
+	words,
 }: {
 	network: Network;
 	figure: FigureDescription;
+	words: MessageDescriptor;
 }) {
 	const { t, i18n } = useLingui();
-	const words = FIGURE_LABELS.get(figure.name);
-	const label = words ? i18n._(words) : figure.name;
-	const { unit, scale } = shownUnit(figure.unit);
+	const label = i18n._(words);
+	const { unit, scale } = buildShownUnit(figure.unit);
 	const answer = useQuery(
 		valuesQueryOptions(network.project, network.name, network, {
 			expression: figure.expression,

@@ -1,16 +1,20 @@
-"""The headline figures the app shows as one number: each declared once, with the
-expression that works it out, its unit, the frameworks that provide it, and whether a
-solve's results are needed to work it out.
-"""
+"""The headline figures the app shows as one number, each declared once."""
 
 from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
 
-from tz_ps_expressions.measures import MEGAWATT, MEGAWATT_HOUR, PER_UNIT, PYPSA
+from tz_ps_models.grouped_values import Aggregate
 
-TONNE = "t"
+from tz_ps_expressions.measures import (
+    MEGAWATT,
+    MEGAWATT_HOUR,
+    PER_UNIT,
+    PYPSA,
+    TONNE,
+    list_provided,
+)
 
 MAX_FIGURE_ROWS = 64
 """A grouped figure's rows go in the version's metadata, which every network read answers,
@@ -31,6 +35,10 @@ class Figure:
     makes every stored figure of the old name unreadable."""
 
     expression: str
+    """A scalar figure's expression reduces its own cells. A grouped figure's must not:
+    a reduction drops the component axis, so there is nothing left to group by, and
+    ``aggregate`` is what reduces each group instead."""
+
     unit: str
     """The unit the expression's own answer is in. A value is never converted; a client
     scales it for display, as it shows ``PER_UNIT`` as a percentage."""
@@ -43,15 +51,15 @@ class Figure:
     figure, which the write of any version can work out."""
 
     group_by: str | None = None
-    """The one key a grouped figure groups by. None for a figure that answers one number."""
+    aggregate: Aggregate | None = None
+    """How a grouped figure reduces each group. None for a scalar figure, whose expression
+    reduces its own cells."""
 
     @property
     def is_grouped(self) -> bool:
         return self.group_by is not None
 
     def hash_expression(self) -> str:
-        """The digest a stored figure carries, so a figure whose expression has moved since
-        it was stored reads as absent rather than as a number for another formula."""
         return hashlib.sha256(self.expression.encode()).hexdigest()
 
 
@@ -79,19 +87,21 @@ FIGURES = (
     ),
     Figure(
         name="installed_generator_capacity_by_carrier",
-        expression="sum(Generator.p_nom)",
+        expression="Generator.p_nom",
         unit=MEGAWATT,
         frameworks=frozenset({PYPSA}),
         is_result_figure=False,
         group_by=_CARRIER,
+        aggregate=Aggregate.SUM,
     ),
     Figure(
         name="installed_storage_capacity_by_carrier",
-        expression="sum(StorageUnit.p_nom)",
+        expression="StorageUnit.p_nom",
         unit=MEGAWATT,
         frameworks=frozenset({PYPSA}),
         is_result_figure=False,
         group_by=_CARRIER,
+        aggregate=Aggregate.SUM,
     ),
 )
 
@@ -101,14 +111,12 @@ def find_figure(name: str) -> Figure | None:
 
 
 def list_framework_figures(framework: str) -> list[Figure]:
-    normalised = framework.strip().lower()
-    return [figure for figure in FIGURES if normalised in figure.frameworks]
+    return list_provided(FIGURES, framework)
 
 
 __all__ = [
     "FIGURES",
     "MAX_FIGURE_ROWS",
-    "TONNE",
     "Figure",
     "find_figure",
     "list_framework_figures",

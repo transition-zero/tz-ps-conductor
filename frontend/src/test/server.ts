@@ -81,14 +81,14 @@ export function figures(): FrameworkFigures {
 			},
 			{
 				name: "installed_generator_capacity_by_carrier",
-				expression: "sum(Generator.p_nom)",
+				expression: "Generator.p_nom",
 				unit: "MW",
 				is_result_figure: false,
 				group_by: "carrier",
 			},
 			{
 				name: "installed_storage_capacity_by_carrier",
-				expression: "sum(StorageUnit.p_nom)",
+				expression: "StorageUnit.p_nom",
 				unit: "MW",
 				is_result_figure: false,
 				group_by: "carrier",

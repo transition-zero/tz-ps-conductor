@@ -55,14 +55,19 @@
 
 export interface FigureDescription {
   /**
-     * Names the figure's value in a version's `metadata`, under `figure:<name>`.
-     * A client holds its own words for the figure under this name.
+     * Identifies the figure. A client holds its own words for the figure under
+     * this name, because this read sends no words.
      */
   name: string;
   /**
-     * The formula that works the figure out, in the expression language a derived
-     * value is written in. It says what the number means, and a client may send it
-     * to `values:query` to chart it.
+     * The formula, in the expression language a derived value is written in. It
+     * says what the number means.
+     *
+     * Where `group_by` is null, send this expression to `…/values:query` with an
+     * empty `group_by` and read the one number it answers. Where `group_by` names
+     * a key, send this expression with that key in `group_by` and `aggregate` set
+     * to `sum`: the formula reduces nothing itself, because a reduction drops the
+     * component axis and then there is nothing left to group by.
      */
   expression: string;
   /**
@@ -71,13 +76,13 @@ export interface FigureDescription {
      */
   unit: string;
   /**
-     * Whether working the figure out reads what only a successful solve gives. A
-     * version that holds no results therefore carries no value for one of these.
+     * Whether the formula reads what only a successful solve gives. A version that
+     * holds no results therefore has no value for one of these.
      */
   is_result_figure: boolean;
   /**
      * The key the figure's rows are grouped by, or null for a figure that answers
-     * one number.
+     * one number. `expression` says how to send each form.
      * @nullable
      */
   group_by: string | null;

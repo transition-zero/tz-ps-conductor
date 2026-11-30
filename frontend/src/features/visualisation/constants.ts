@@ -277,9 +277,8 @@ const PYPSA: readonly Preset[] = [
 ];
 
 /**
- * The words for each figure the server declares, by figure name. The server sends a
- * figure's expression and unit but no words, so a figure whose name is missing here draws
- * no tile: an untranslated identifier on screen reads worse than one tile fewer.
+ * The words for each figure the server declares, by figure name. A figure whose name is
+ * missing here draws no tile.
  */
 export const FIGURE_LABELS: ReadonlyMap<string, MessageDescriptor> = new Map([
 	["co2_emissions", msg`CO₂`],

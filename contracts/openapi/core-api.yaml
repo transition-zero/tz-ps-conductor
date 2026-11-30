@@ -2892,14 +2892,19 @@ components:
         name:
           type: string
           description: |
-            Names the figure's value in a version's `metadata`, under `figure:<name>`.
-            A client holds its own words for the figure under this name.
+            Identifies the figure. A client holds its own words for the figure under
+            this name, because this read sends no words.
         expression:
           type: string
           description: |
-            The formula that works the figure out, in the expression language a derived
-            value is written in. It says what the number means, and a client may send it
-            to `values:query` to chart it.
+            The formula, in the expression language a derived value is written in. It
+            says what the number means.
+
+            Where `group_by` is null, send this expression to `…/values:query` with an
+            empty `group_by` and read the one number it answers. Where `group_by` names
+            a key, send this expression with that key in `group_by` and `aggregate` set
+            to `sum`: the formula reduces nothing itself, because a reduction drops the
+            component axis and then there is nothing left to group by.
         unit:
           type: string
           description: |
@@ -2908,13 +2913,13 @@ components:
         is_result_figure:
           type: boolean
           description: |
-            Whether working the figure out reads what only a successful solve gives. A
-            version that holds no results therefore carries no value for one of these.
+            Whether the formula reads what only a successful solve gives. A version that
+            holds no results therefore has no value for one of these.
         group_by:
           type: [string, 'null']
           description: |
             The key the figure's rows are grouped by, or null for a figure that answers
-            one number.
+            one number. `expression` says how to send each form.
 
     MeasureDescription:
       type: object
@@ -8714,12 +8719,14 @@ paths:
       operationId: get_framework_figures
       summary: Read the headline figures a network of this framework carries.
       description: |
-        Each figure a network of this framework carries, with the unit its value is in,
-        whether a solve's results are needed to work it out, and the key it is grouped
-        by. A figure is one named number the write that produced the data worked out and
-        stored, so a client reads it rather than asking for a calculation. A version's
-        own value for each is in the `metadata` of every body that answers a network,
-        under the key `figure:<name>`. Empty for a framework that carries none.
+        Each figure a network of this framework carries, with the formula that works it
+        out, the unit its value is in, whether a solve's results are needed to work it
+        out, and the key it is grouped by. A figure is one named number the app shows as
+        a headline, such as the emissions of a solved network. Empty for a framework that
+        carries none.
+
+        This read answers what each figure is, never a value. To get a value, send the
+        figure's `expression` to `…/values:query`, as `expression` describes.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:

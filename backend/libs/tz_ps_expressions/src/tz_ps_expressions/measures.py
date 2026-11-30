@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Protocol, TypeVar
 
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
 from tz_ps_expressions._functions import find_function
@@ -18,6 +19,7 @@ MEGAWATT_HOUR = "MWh"
 CURRENCY = "currency"
 PER_UNIT = "p.u."
 CURRENCY_PER_MEGAWATT_HOUR = "currency/MWh"
+TONNE = "t"
 
 # Calliope fixes no units, so a model may be in kW or GWh; its registry names them in words.
 POWER = "power"
@@ -181,12 +183,24 @@ def find_measure(name: str) -> Measure | None:
 
 
 def list_framework_measures(framework: str) -> list[Measure]:
-    return _list_provided(MEASURES, framework)
+    return list_provided(MEASURES, framework)
 
 
-def _list_provided(declared: tuple[Measure, ...], framework: str) -> list[Measure]:
+class FrameworkKeyed(Protocol):
+    # A read-only property, not an attribute: a frozen dataclass cannot satisfy a
+    # Protocol that declares a settable one.
+    @property
+    def frameworks(self) -> frozenset[str]: ...
+
+
+_Declared = TypeVar("_Declared", bound=FrameworkKeyed)
+
+
+def list_provided(declared: tuple[_Declared, ...], framework: str) -> list[_Declared]:
+    """Shared by the measures, the built-ins and the figures, so one spelling of a
+    framework name matches all three."""
     normalised = framework.strip().lower()
-    return [measure for measure in declared if normalised in measure.frameworks]
+    return [held for held in declared if normalised in held.frameworks]
 
 
 BUILT_INS = (
@@ -259,4 +273,4 @@ functions."""
 
 
 def list_framework_built_ins(framework: str) -> list[Measure]:
-    return _list_provided((*BUILT_INS, *RUN_LEVEL_BUILT_INS), framework)
+    return list_provided((*BUILT_INS, *RUN_LEVEL_BUILT_INS), framework)

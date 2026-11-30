@@ -5,14 +5,15 @@ from dataclasses import replace
 import pytest
 from tz_ps_expressions import (
     FIGURES,
+    Call,
     Figure,
     find_figure,
-    iterate_calls,
     list_framework_figures,
     parse_derived_value,
 )
-from tz_ps_expressions.figures import TONNE
-from tz_ps_expressions.measures import PYPSA
+from tz_ps_expressions.measures import PYPSA, TONNE
+
+_REDUCTIONS = frozenset({"sum", "mean", "max", "min"})
 
 
 def test_each_figure_carries_its_name_unit_kind_and_key() -> None:
@@ -33,15 +34,6 @@ def test_pypsa_provides_every_declared_figure() -> None:
     assert list_framework_figures(PYPSA) == list(FIGURES)
 
 
-def test_a_grouped_figure_says_so_and_a_scalar_one_does_not() -> None:
-    grouped = [figure.name for figure in FIGURES if figure.is_grouped]
-
-    assert grouped == [
-        "installed_generator_capacity_by_carrier",
-        "installed_storage_capacity_by_carrier",
-    ]
-
-
 def test_no_two_figures_share_a_name() -> None:
     names = [figure.name for figure in FIGURES]
 
@@ -53,12 +45,35 @@ def test_every_figure_s_expression_parses(figure: Figure) -> None:
     assert parse_derived_value(figure.expression) is not None
 
 
-@pytest.mark.parametrize("figure", FIGURES, ids=lambda figure: figure.name)
-def test_every_figure_s_outermost_call_is_a_reduction(figure: Figure) -> None:
-    """A figure answers one number, or one for each group, so it reduces its cells."""
-    outermost = next(iterate_calls(parse_derived_value(figure.expression)))
+@pytest.mark.parametrize(
+    "figure", [held for held in FIGURES if not held.is_grouped], ids=lambda figure: figure.name
+)
+def test_a_scalar_figure_s_whole_expression_is_a_reduction(figure: Figure) -> None:
+    """The root of the tree, not the first call written in it: ``sum(X) * Y`` leads with a
+    reduction and still answers one value for each component."""
+    root = parse_derived_value(figure.expression)
 
-    assert outermost.function in {"sum", "mean", "max", "min"}
+    assert isinstance(root, Call), f"{figure.name} reduces nothing at its root"
+    assert root.function in _REDUCTIONS
+
+
+@pytest.mark.parametrize(
+    "figure", [held for held in FIGURES if held.is_grouped], ids=lambda figure: figure.name
+)
+def test_a_grouped_figure_s_expression_reduces_nothing_itself(figure: Figure) -> None:
+    """A reduction drops the component axis, and then nothing is left to group by, so a
+    grouped figure leaves its reduction to ``aggregate``."""
+    root = parse_derived_value(figure.expression)
+
+    assert not (isinstance(root, Call) and root.function in _REDUCTIONS)
+
+
+def test_a_grouped_figure_names_an_aggregate_and_a_scalar_one_does_not() -> None:
+    declared = {figure.name: figure.aggregate for figure in FIGURES}
+
+    assert {name: held is not None for name, held in declared.items()} == {
+        figure.name: figure.is_grouped for figure in FIGURES
+    }
 
 
 def test_find_figure_answers_none_for_a_name_no_figure_holds() -> None:
