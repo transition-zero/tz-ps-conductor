@@ -1,0 +1,402 @@
+# Saved filters on chart cards
+
+A chart card in the Visualisation tab keeps its own filters: "only solar and onshore
+wind, only in Germany and France". They are set in a Filters tab beside Customise's
+options, saved with the card, sent with its request, and described in its title.
+
+## Goal and scope
+
+- **Customise gets two tabs, Chart and Filters.** Chart holds today's options. Filters
+  holds the card's filter rows.
+- **A filter is one row:** an attribute, then "is any of" or "is none of", then values
+  chosen in a searchable checklist. A yes/no attribute takes Yes | No instead.
+- **Rows join with one "and" / "or" for the whole card.** Several values in one row
+  always mean "any of these".
+- **Filters narrow the query itself,** on the server, so a filtered card reads fewer
+  values and can escape "Too much data".
+- **The title says what is filtered,** in plain English.
+- **The legend is unchanged.** It lists only what the filtered answer holds, and hiding
+  an entry there stays temporary.
+
+Number filters (`p_nom > 100`), the rest of the design's advanced option, and picking
+buses on a map are out of scope.
+
+### The design
+
+The design is a working prototype on invented data: simple filter rows inside an
+advanced design's Chart | Filters tabs, chosen by product on 30 November 2026. The
+screenshots below are the reference. Where this document departs from the design, the
+departure is listed under Decisions and this document wins.
+
+### Screenshots
+
+| | |
+| --- | --- |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-filters-tab.png?raw=true" alt="Design: the Filters tab with two rows" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-value-picker.png?raw=true" alt="Design: the value picker" width="420"> |
+| The Filters tab: two rows joined by "and", the badge, the match line, and the title. The caption's "of 13" and "526 of 3,698" totals are not built (decision 12). | The value picker: search, Select all, Clear, counts that allow for the other rows, and Done. |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-attribute-menu.png?raw=true" alt="Design: the attribute menu" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-or-mode.png?raw=true" alt="Design: or mode" width="420"> |
+| The attribute menu, grouped by the type's own fields and then "Through its bus". The "1,024 values" notes are not built (decision 15). | "Or" mode: the pill flipped, and the title in its "where …, or …" form. |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/design-titles.png?raw=true" alt="Design: title rules" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-chart-card-filters/app-customise-today.png?raw=true" alt="The app today: Customise over a half-width card" width="420"> |
+| The title rules. Column 1 is the one built. The "Every bus in 2 countries" row (decision 4) and the number rows (out of scope) are not built. | The app today: Customise is an overlay drawer, and it stays one (decision 1). The Filters tab joins its Chart options. |
+
+## Decisions
+
+Settled with the owner on 30 November 2026.
+
+1. **Customise stays the overlay drawer it is today.** It is not docked beside the
+   chart, and it does not open full view. Docking may follow later.
+2. **The filter travels as a structured `filter` field on `values:query`,** not as a
+   selection written into the formula's text. The formula stays as it was written, and
+   the contract change stays minimal.
+3. **Attributes:**
+   - The card type's own text and yes/no input fields, as `groupingsOf` already finds
+     them.
+   - The text and yes/no input fields of each type that one of the card type's fields
+     refers to, under "Through its <field>". `bus.country` is one of these. A Line
+     offers both `bus0.country` and `bus1.country`.
+   - Output fields are not offered. A field that holds nothing on this network is still
+     listed, and its picker says "No values on this network."
+4. **Departure:** a Bus filter always says "at N buses". The design's "a whole country
+   reads as the country" rule is dropped. The Bus country attribute covers that need.
+5. **"Or" stays.** Its real use is components with two ends: "bus0 country is DE **or**
+   bus1 country is DE" is every line touching Germany, including the interconnectors,
+   which "and" leaves out.
+6. **Counts use `values:query` with a new `aggregate: "count"`.** An open picker sends
+   two count queries and the match line sends two. Nothing is counted up front for every
+   row.
+7. **Filters do not make a default chart "customised".** A preset keeps its own title,
+   with the filter clause added after it.
+   - The Customise dot shows when the card is customised or has a filter applied.
+   - Reset to preset also clears the filters.
+8. **How filters behave when other things change:**
+   - Changing the component type clears the filters.
+   - Changing any other option keeps them.
+   - Duplicate copies them.
+   - On an earlier version the rows show but cannot be changed.
+   - A saved value the viewed version does not hold stays in its row, shows a count of
+     0, and matches nothing.
+9. **A card whose formula reads several component types cannot be filtered.** The
+   Filters tab is disabled with "Filters need a chart of one component type." An
+   example of such a formula is `optimal_energy_capacity()`, which covers Stores and
+   StorageUnits.
+10. **Empty and too-large states:**
+    - A filtered card with an empty answer says "No generators match these filters" and
+      offers **Clear filters**.
+    - "Too much data" says "Narrow it with a filter." and offers **Add a filter**, which
+      opens Customise on the Filters tab.
+11. **The title rules** are those under [The title](#the-title).
+12. **Departure:** the caption block gains a "Filtered to …" line with no totals. The
+    design's "of 13 carriers" and "1,224 of 3,698 generators" would cost a count query
+    for every filtered card in the list. The match count shows only in the Filters tab.
+13. **The request shape** is the one under [The route](#the-route).
+14. **The card's filters are saved in the browser,** in the existing card list store,
+    which moves to version 3.
+15. **Departure:** the attribute menu does not show "1,024 values" beside an attribute.
+    That would cost a count query for every attribute each time the menu opens. It
+    shows "yes / no" and "In use" only.
+16. **Changes apply live.** The chart's request waits 300 ms after the last change in
+    the Filters tab. The count queries do not wait.
+17. **Two pull requests:** the backend and contract first, for a backend reviewer, then
+    every frontend change in one PR.
+18. **No usage events.** Events for the Visualisation tab are a separate piece of work.
+
+## The route
+
+`POST /projects/{project}/networks/{name}/values:query` gains one optional request
+field and one aggregate. Nothing else in the request or the answer changes.
+
+```jsonc
+{
+  "expression": "Generator.p_nom",
+  "group_by": ["carrier"],
+  "aggregate": "sum",
+  "filter": {
+    "component_type": "Generator",
+    "match": "all",                       // or "any"
+    "conditions": [
+      { "key": "carrier", "operator": "in", "values": ["solar", "onwind"] },
+      { "key": "bus.country", "operator": "not in", "values": ["DE"] },
+      { "key": "p_nom_extendable", "operator": "in", "values": ["true"] }
+    ]
+  }
+}
+```
+
+- **`filter.component_type`** names the type the conditions describe.
+- **`match`:** `all` keeps a component that meets every condition, and `any` keeps one
+  that meets at least one.
+- **`key`** is one of the type's attributes, or one step through a reference
+  (`bus.country`).
+- **`operator`** is `in` or `not in`. `not in` keeps a component that holds no value for
+  the key.
+- **`values`** are written as the route writes a key's `values` in its answer. A client
+  can send back what a count answered, and a yes/no value needs no other type.
+- **An empty `conditions` list keeps every component.** That is how the match line
+  counts its denominator.
+- **`aggregate: "count"`** answers how many matched components fall in each group, and
+  `expression` may then be left out. The answer has the usual shape:
+  - one series of counts, with `unit` null and `varies_over_time` false;
+  - `expression` echoes `""`.
+  - `time` and `split_by_sign` are refused with `count`.
+
+```jsonc
+// Request: the picker for Carrier, counting under the other rows
+{ "aggregate": "count", "group_by": ["carrier"],
+  "filter": { "component_type": "Generator", "match": "all",
+              "conditions": [{ "key": "bus.country", "operator": "in", "values": ["DE", "FR"] }] } }
+
+// Response 200
+{ "version_id": "v8", "results_run_id": null, "expression": "", "unit": null,
+  "varies_over_time": false, "component_types": ["Generator"], "aggregate": "count",
+  "time": null,
+  "keys": [{ "by": "carrier", "values": ["solar", "onwind", "CCGT"], "total": 3, "has_other": false }],
+  "series": [{ "groups": [0], "values": [263], "negative": null },
+             { "groups": [1], "values": [263], "negative": null },
+             { "groups": [2], "values": [41],  "negative": null }] }
+```
+
+**Errors.** No new problem type. Each of these is a 422 `validation-failed`:
+- a key the type does not hold, or a key with a second step;
+- a `filter.component_type` the formula does not read;
+- `count` with neither an expression nor a filter.
+
+### How the server answers it
+
+1. **Resolve the filter to a set of component names.**
+   - For each condition, it reads the key's value for every component of the type,
+     through the same `VersionValues.read_references` the grouping already uses.
+     `bus.country` takes two reads: Generator's `bus`, then Bus's `country`.
+   - It keeps the names whose value is in the condition's `values` as a `frozenset`.
+     `not in` is every name minus those.
+   - `all` intersects the sets of the conditions, and `any` unites them.
+2. **A count stops here.** It groups the matched names by the keys and answers.
+   - It reads only the key attributes and builds no grid, so it runs **outside
+     `evaluation_lock`**.
+   - It must not wait behind a chart's read.
+3. **Otherwise, rewrite the parsed formula.** Every reference to the filter's type gets
+   one more selection condition, `name in (<matched names>)`. A selection the formula
+   already holds is kept, and the two combine with "and".
+   - This edits the parsed tree, never the text.
+   - The cell count, the "Too much data" check, the plain-measure path's
+     `_read_measure_groups` and the grid read then all see only the matched components.
+4. **`name in` tests a set.**
+   - Today a selection's `in` compares each value in turn (`_is_admitted` in
+     `tz_ps_pypsa/network_lookup.py`).
+   - With a few thousand names, that is millions of Python comparisons per request.
+   - The PyPSA evaluator's name condition must test membership in a set built once per
+     selection.
+
+## The frontend
+
+All of it is in `frontend/src/features/visualisation/`.
+
+### State
+
+`ChartSettings` gains:
+
+```ts
+filter: {
+  match: "all" | "any";
+  conditions: { id: string; key: string; operator: "in" | "not in"; values: string[] }[];
+};
+```
+
+- The card list store (`use-chart-lists.ts`, key `conductor:chart-lists`) moves from
+  version 2 to 3. Its `migrate` gives each saved card
+  `{ match: "all", conditions: [] }`.
+- A row with no values is saved but is not **applied**. It is never sent, never counted
+  in the badge and never in the title.
+- `valueQuery` sends `filter` only when a condition is applied. `component_type` is
+  `settings.componentType`.
+- **What the other actions do to the filter:**
+  - A component type change clears it.
+  - Reset to preset clears it.
+  - Duplicate copies it.
+  - `isCustomised` ignores it.
+
+### Customise
+
+- **Two tabs at the top of the drawer, Chart | Filters** (`ui/tabs`).
+  - The Filters tab carries a badge with the number of applied conditions.
+  - The formula view replaces the tabs while it is open, as it replaces the form today.
+- **The Customise button's dot** shows when the card is customised or a condition is
+  applied. Its tooltip says "Customise · N filters on".
+- **The Filters tab shows:**
+  - "N of M generators", using the type's plural name in lower case.
+  - The rows, with the and/or pill between them. The pill switches `match` for the
+    whole card.
+  - "Add filter".
+  - "Clear all".
+- **A row has four controls:**
+  - An attribute menu, grouped by the type's own fields and then "Through its <field>".
+    An attribute another row uses is disabled and marked "In use". Changing a row's
+    attribute empties its values.
+  - An operator menu: "is any of" (Chart only these) or "is none of" (Chart everything
+    except these).
+  - A values field. It shows up to four chips and "+N more", or "Choose carriers…" in
+    the warning tone while the row is empty, along with a note that the row is not
+    applied.
+  - Remove.
+- **A yes/no row** is the attribute and a Yes | No toggle (`ui/toggle-group`), stored
+  as `in ["true"]` or `in ["false"]`, in the route's own spelling.
+- **The value picker** is a popover anchored to the values field (`ui/popover`,
+  `ui/checkbox`):
+  - A search box searches labels and raw values.
+  - The list is sorted by count, most first. It shows 60 values, then says "Showing 60
+    of 1,024. Search to find the rest."
+  - "Select all" (or "Select all N" while searching) adds every match, not only the 60
+    shown. Clear and Done are at the bottom.
+  - A line reads "2 of 13 selected · counts allow for the other filters".
+- **On an earlier version,** every control is disabled.
+- **On a card that reads several types,** the Filters tab is disabled with its reason.
+
+### Counts
+
+Every count is a `values:query` with `aggregate: "count"`:
+
+| What | `group_by` | `conditions` |
+| --- | --- | --- |
+| Picker values (every value, even at 0) | `[key]` | none |
+| Picker counts | `[key]` | every applied row but this one |
+| Match line, N | `[]` | every applied row |
+| Match line, M | `[]` | none |
+
+- The picker lists the first query's values and adds any saved value the version does
+  not hold, with a count of 0.
+- Count queries use `staleTime: "static"` like a chart, so going back to an earlier
+  selection costs nothing.
+- **They skip the two-at-a-time `inTurn` queue in `values-query.ts`,** so they never
+  wait behind a chart.
+
+### The title
+
+`titleOf` adds a clause for each applied row to the title it writes today. A preset's
+title is the base while the card is otherwise uncustomised.
+
+| Case | Rule | Example |
+| --- | --- | --- |
+| 1–3 values | name them, joined with "and" | for solar and onshore wind |
+| 4+ values | count them | for 8 carriers |
+| "is none of", 1–2 left out | name what is left out | excluding coal and lignite |
+| "is none of", 3+ left out | count what is left out | excluding 5 carriers |
+| Carrier | "for …" | for solar |
+| Bus | "at …" | at 5 buses (decision 4) |
+| `bus.country` and other country fields | "in …" / "outside …", ISO codes as names through `Intl.DisplayNames` | in Germany and France |
+| Yes/no | "where <field> is yes/no" | where extendable is yes |
+| Any other text field | "where <field> is …", joined with "or" | where control is PV or PQ |
+| "Or" mode | "where …, or …" | where carrier is nuclear, or extendable is yes |
+| Too long | truncated, whole on hover (`OverflowTooltip`, as today) | |
+
+- **Clause order:** carrier, then the type's other text fields, then bus, then fields
+  through a reference, then yes/no.
+- **Joining clauses:** a clause starting "at", "in" or "outside" joins with a space, and
+  any other with ", ".
+- **Value names:** a carrier is its `nice_name` in lower case, falling back to its
+  name. Other values are written as stored.
+- **Nouns:** the plural is the field's display name in lower case plus "s", with a small
+  table of exceptions.
+- **Counts** go through `i18n.number()`, and every phrase goes through Lingui.
+
+### The caption block
+
+- One line goes above the method line:
+  - "Filtered to 2 carriers and 2 countries".
+  - "all but 2 carriers" for "is none of".
+  - "Extendable: yes" for a yes/no row.
+  - "Any of: …" in "or" mode.
+- It has no totals (decision 12).
+
+### Card states
+
+- **An empty answer while a condition is applied** shows "No generators match these
+  filters" with **Clear filters**, which removes every row.
+- **"Too much data"** shows the server's detail, then "Narrow it with a filter." with
+  **Add a filter**, which opens Customise on the Filters tab.
+
+## Out of scope
+
+- Number filters, and the rest of Option B.
+- Picking buses on a map.
+- Naming a whole country in a Bus filter's title.
+- Docking Customise beside the chart.
+- Totals in the caption.
+- Value counts in the attribute menu.
+- Usage events.
+- Saving card lists on the server.
+- Calliope networks. Filters launch on PyPSA, and Calliope's selection evaluator is
+  unchanged.
+- Benchmarking the count and filtered queries. That is separate work, not a gate on
+  this epic.
+
+## What every sub-issue shares
+
+- **Paths are from the repo root.** Find a symbol by name.
+- **Frontend rules** are in `frontend/CLAUDE.md`. They cover text through Lingui
+  (`make -C frontend extract`), numbers through `i18n.number()`, MSW handlers with
+  explicit data, and axe at the end of each component test file.
+- **The PR that changes what the tab looks like** shows the design board and this tree
+  side by side, light and dark at 1440×900.
+- **Where a brief says Check,** find the answer in the code, take the simplest option
+  that meets the acceptance criteria, and list it under **Needs decision** in the PR.
+
+## Sub-issues
+
+### 1. Backend: `filter` and `aggregate: "count"` on `values:query`
+
+- **Contract:** `ValueQuery.filter` (`ValueFilter`, `FilterCondition`, `FilterMatch`),
+  and `count` in the aggregate enum, in `contracts/openapi/core-api.yaml` and
+  `tz_ps_models`.
+- **Server:** resolving names, counting outside the lock, rewriting the parsed formula,
+  and set membership for `name in` in the PyPSA selection evaluator.
+- **SDK:** regenerated.
+
+### 2. Frontend: the Filters tab, counts and words
+
+Everything under [The frontend](#the-frontend), in one PR.
+
+## Why this is not trivial
+
+- **A formula is free text,** and can read its type several times or through a measure
+  (`supply(Generator)`). Writing a selection into it would break on such formulas, so
+  the server rewrites the parsed tree instead.
+- **Selections only join with "and".** "Or" has to be resolved to names before the
+  formula sees it.
+- **Selection membership is linear today.** A filter of a thousand names would cost
+  seconds without a set.
+- **One evaluation runs at a time.** A count that took the lock would wait behind
+  every open chart.
+- **The browser queues charts two at a time.** Counts must not join that queue.
+- **The design's title rules depend on the attribute,** and some depend on data the
+  card does not have, such as each bus's country. That is why decision 4 drops one.
+
+## Changes by package
+
+- `contracts/openapi/core-api.yaml`: `ValueQuery.filter`, its schemas, and `count`.
+- `backend/libs/tz_ps_models`: the filter types, and `Aggregate.COUNT`.
+- `backend/src/tz_ps_conductor`: resolving names, counting, and rewriting the formula,
+  in `value_queries.py` and `grouped_values.py`.
+- `backend/libs/tz_ps_pypsa`: set membership for name conditions.
+- `backend/libs/tz_ps_http`: the request schema.
+- `frontend-sdk`: regenerated.
+- `frontend/src/features/visualisation/`: the settings and store migration, the Filters
+  tab, the picker, counts, `titleOf`, the caption line and the card states.
+- `docs/specs/2026-11-30-chart-card-filters-design.md`.
+
+## Test plan
+
+| Acceptance criterion | Test (public boundary) |
+| --- | --- |
+| `all`, `any`, `in`, `not in` and `bus.country` keep the right components | HTTP tests on a small network with known attributes |
+| A filtered chart answers the numbers of the same formula with a selection | HTTP test: `filter` against a hand-written `Generator[...]` selection |
+| A filter applies on the plain-measure path | HTTP test on a solved network |
+| A filter brings a formula under the cell limit | HTTP test with the limit lowered |
+| `count` answers counts per group, with and without conditions | HTTP tests |
+| A bad key, a type the formula does not read, and `count` with nothing to count answer 422 | HTTP tests |
+| A count does not wait for the evaluation lock | Test holding the lock while a count answers |
+| Saved cards from version 2 load with an empty filter | Store test |
+| A card sends the filter its rows describe, and leaves out empty rows | Component test on the handler's received body |
+| Rows, the and/or pill, the picker, Yes \| No, the badge and the dot behave as the design | Component tests on Customise |
+| The picker lists values at 0 and saved values the version lacks | Component test |
+| The title reads as each row of the title table | Unit tests on `titleOf`, one per row |
+| Empty, too-large and several-types states | Component tests on the card |
+| No accessibility violations | axe in every component test file |
