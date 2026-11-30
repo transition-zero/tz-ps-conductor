@@ -6,22 +6,30 @@ among the attributes it reads. An attribute names its type, as ``buses.x`` does.
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Iterator
 from contextlib import ExitStack
 from typing import Any
 from urllib.parse import urlencode
 
+import duckdb
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from fastapi.testclient import TestClient
+from tz_ps_datawarehouse import SolveResult
+from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
     NetworkModel,
+    ObjectKey,
     Parameter,
+    RunAttempt,
     ValueKind,
 )
+from tz_ps_ports import NetworkHandover
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tests.steps.api_client import (
     build_client_on,
@@ -67,6 +75,65 @@ def _store_unchecked(client: TestClient, *components: dict[str, Any]) -> None:
     for component in components:
         network.add_or_replace(ComponentModel(**component))
     get_warehouse().networks.update(NetworkKey(project="acme", name="baseline"), network, "add")
+
+
+_SOLVED_TIMESTEPS = ("2020-01-01T00:00:00", "2020-01-01T01:00:00")
+
+
+def _save_solved_generator() -> None:
+    """One generator, and a solve's `p` series of 1 then 2 written to the warehouse as a
+    run's publish writes it."""
+    network = Network(name="baseline", framework="pypsa")
+    network.timesteps = list(_SOLVED_TIMESTEPS)
+    network.add_component("Bus", "north")
+    network.add_component("Generator", "gas", bus="north", p_nom=10.0)
+    _save(network)
+    handover = _build_output_handover()
+    key = NetworkKey(project="acme", name="baseline")
+    networks = get_warehouse().networks
+    networks.update(
+        key,
+        SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1"), handover),
+        "results",
+        parent_version_id=networks.get_record(key).version.version_id,
+    )
+
+
+def _build_output_handover() -> NetworkHandover:
+    prefix = "handover/job-1/0/output"
+    handover = NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey(f"{prefix}/topology.json"),
+        series=ObjectKey(f"{prefix}/series.parquet"),
+        run_values=ObjectKey(f"{prefix}/run_values.parquet"),
+    )
+    document = {
+        "name": "baseline",
+        "project_name": "acme",
+        "framework_name": "pypsa",
+        "status": "succeeded",
+        "metadata": {},
+        "timesteps": list(_SOLVED_TIMESTEPS),
+        "parameters": [],
+    }
+    with handover.open_topology_for_write() as stream:
+        stream.write(json.dumps(document).encode("utf-8"))
+    with duckdb.connect() as connection:
+        connection.register_filesystem(StoredObjectFileSystem.build_for_handover(handover))
+        connection.execute(
+            "CREATE TABLE solved (component_type VARCHAR, component_name VARCHAR, "
+            "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
+        )
+        connection.executemany(
+            "INSERT INTO solved VALUES ('Generator', 'gas', 'p', ?, ?)", [(0, 1.0), (1, 2.0)]
+        )
+        connection.execute(f"COPY solved TO '{SERIES_URL}' (FORMAT PARQUET)")
+        connection.execute(
+            "CREATE TABLE run_values (kind VARCHAR, name VARCHAR, component_type VARCHAR, "
+            "component_name VARCHAR, bus VARCHAR, timestep_index INTEGER, value DOUBLE)"
+        )
+        connection.execute(f"COPY run_values TO '{RUN_VALUES_URL}' (FORMAT PARQUET)")
+    return handover
 
 
 def _build_network_with_three_buses() -> Network:
@@ -604,6 +671,44 @@ class TestTheAggregates:
         # Assert
         assert response.status_code == 200, response.text
         assert response.json()["aggregates"] == {}
+
+
+class TestAnAttributeASolveWrote:
+    def test_it_answers_the_series_sentinel_and_its_aggregate(self, client: TestClient) -> None:
+        """A solve's series is absent from the document's own index, so a read that names
+        one asks for the index of what the solve wrote as well."""
+        # Arrange
+        _save_solved_generator()
+
+        # Act
+        response = get(
+            client, _columns_url(type="generators", attribute="generators.p", aggregate="mean")
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["types"]["generators"]["columns"]["p"] == ["Series"]
+        assert body["aggregates"] == {"mean": {"generators": {"p": {"gas": 1.5}}}}
+
+    def test_it_answers_a_null_before_a_solve_writes_one(self, client: TestClient) -> None:
+        """A null still means the component holds no value of the attribute."""
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        network.add_component("Bus", "north")
+        network.add_component("Generator", "gas", bus="north", p_nom=10.0)
+        _save(network)
+
+        # Act
+        response = get(
+            client, _columns_url(type="generators", attribute="generators.p", aggregate="mean")
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["types"]["generators"]["columns"]["p"] == [None]
+        assert body["aggregates"] == {}
 
 
 class TestThePage:

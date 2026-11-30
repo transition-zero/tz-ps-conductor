@@ -26,7 +26,16 @@ carry on the read path.
   `docs/specs/2026-10-01-framework-description-design.md` defers and
   `docs/specs/2026-11-19-network-map-design.md` leaves to later. This design removes the
   need for it on the read path, and does not supply it.
-- Output series. Both new reads cover input series only, as `GET …/series` does.
+- Output series for `GET …/series` and its siblings, which keep covering input series
+  only.
+
+  > **Amended after the review, on the owner's decision.** The columns read covers them.
+  > It first left an output attribute unrefused and unanswered, so its column said null,
+  > which the read's own contract reads as "the component holds no value". A column of an
+  > attribute a solve writes now answers `Series`, and `aggregate` answers that series'
+  > number: a request naming one reads `get_output_series_index` beside the document and
+  > asks the warehouse for a selection that includes results. A request naming only inputs
+  > makes the same reads it made before.
 
 ## Words used here
 

@@ -942,6 +942,12 @@ export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
  */
@@ -1017,6 +1023,12 @@ export type GetComponentColumnsQueryError = ErrorType<void | Error>
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
  */
@@ -1053,6 +1065,12 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1091,6 +1109,12 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
  */
@@ -1121,6 +1145,12 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1190,6 +1220,12 @@ export type GetComponentColumnsSuspenseQueryError = ErrorType<void | Error>
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
  */
@@ -1221,36 +1257,11 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
- * A type the network holds none of answers empty columns and a `total` of 0.
- * @summary Read chosen attributes of chosen component types as columns.
- */
-export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(
- project: string,
-    name: string,
-    params: GetComponentColumnsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient
-  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * The attributes `attribute` names, of each component type `type` names, each as a
- * column holding one entry per component, in the order of that type's `name`, which
- * is code-point order. One read answers every type a caller draws, so the stored
- * document is parsed once for all of them, and `aggregate` reads the version once
- * more.
- *
- * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
- * do, and the type must be one `type` names. An attribute is named as the attributes
- * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
- * values are read as that attribute's own value type, as `ColumnValue` describes. A
- * `port_family` adds each member a component of the page holds as a column of its
- * own, named as the member is.
- *
- * An attribute held as a series answers `Series`, because a column reads no series
- * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
- * out from every value of each series among the attributes read, beside the columns,
- * over the series' whole length; without it the body carries no `aggregates`. An
- * attribute held as a constant answers that one number.
- * `GET /projects/{project}/networks/{name}/series:index` says which series the
- * version holds.
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.
@@ -1282,6 +1293,49 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
+ * A type the network holds none of answers empty columns and a `total` of 0.
+ * @summary Read chosen attributes of chosen component types as columns.
+ */
+export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: GetComponentColumnsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The attributes `attribute` names, of each component type `type` names, each as a
+ * column holding one entry per component, in the order of that type's `name`, which
+ * is code-point order. One read answers every type a caller draws, so the stored
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
+ *
+ * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+ * do, and the type must be one `type` names. An attribute is named as the attributes
+ * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
+ *
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
+ * `GET /projects/{project}/networks/{name}/series:index` says which series the
+ * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
  *
  * A type the network holds none of answers empty columns and a `total` of 0.
  * @summary Read chosen attributes of chosen component types as columns.

@@ -307,7 +307,7 @@ class TestWhatIsNotAnInputSeries:
         # Assert
         assert found == {NORTH: 1.5}
 
-    def test_the_series_a_solve_wrote_are_not_aggregated(
+    def test_the_series_a_solve_wrote_are_not_aggregated_unless_asked_for(
         self,
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
@@ -322,7 +322,7 @@ class TestWhatIsNotAnInputSeries:
         # Assert
         assert found == {NORTH: 2.0}
 
-    def test_a_selection_that_includes_results_still_aggregates_no_output(
+    def test_a_selection_that_includes_results_aggregates_the_output_too(
         self,
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
@@ -339,7 +339,7 @@ class TestWhatIsNotAnInputSeries:
         # Assert
         assert {
             identity: found[SeriesAggregate.MEAN] for identity, found in read.aggregates.items()
-        } == {NORTH: 2.0}
+        } == {NORTH: 2.0, GAS_P: 15.0}
 
 
 class TestASeriesOfOneValue:

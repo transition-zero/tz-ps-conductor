@@ -749,14 +749,15 @@ class NetworkWarehouse(Protocol):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> SeriesAggregates:
-        """Each of ``aggregates`` over every input series one stored version holds and the
+        """Each of ``aggregates`` over every series one stored version holds and the
         selection keeps, and that version's record, read in one step.
 
         An implementer works each aggregate out where the version keeps its values, so none
         of a stored number becomes a Python object, and answers the aggregates alone, never
-        a value. It aggregates the series ``get_series_index`` lists, and no other: no
-        output a solve wrote, no constant and no curve. Each aggregate covers the series'
-        whole length, so there is no window.
+        a value. It aggregates the series ``get_series_index`` lists, and, where the
+        selection includes results, those ``get_output_series_index`` lists as well; never a
+        constant and never a curve. Each aggregate covers the series' whole length, so there
+        is no window.
 
         A series the version does not hold, or the selection does not keep, is absent from
         the answer. An aggregate that is not a finite number answers None, because a series

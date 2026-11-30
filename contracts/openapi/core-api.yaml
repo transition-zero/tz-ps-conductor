@@ -7892,6 +7892,12 @@ paths:
         `GET /projects/{project}/networks/{name}/series:index` says which series the
         version holds.
 
+        An attribute a solve writes reads as any other: its column answers `Series` once a
+        solve has written one, and `aggregate` answers that series' number.
+        `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+        version holds. Before a solve writes one, the column answers null, as it does for
+        any attribute the component holds no value of.
+
         A type the network holds none of answers empty columns and a `total` of 0.
       parameters:
         - name: type

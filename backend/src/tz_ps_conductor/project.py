@@ -80,6 +80,7 @@ from tz_ps_conductor.component_columns import (
     ComponentColumns,
     build_aggregate_attributes,
     build_component_columns,
+    has_an_output_attribute,
     validate_request,
 )
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
@@ -427,8 +428,22 @@ class Project:
         document = self._warehouse.networks.get_document(
             key, version_id=at, components=ColumnSelection(request.types)
         )
-        aggregates = self._read_column_aggregates(key, request, spellings, at, document)
-        return build_component_columns(request, spellings, document, aggregates)
+        # Only a request naming an output reads the second index, so a read of inputs alone
+        # still makes one document read and at most one aggregate read.
+        outputs = (
+            tuple(
+                series.identity
+                for series in self._warehouse.networks.get_output_series_index(
+                    key, version_id=at
+                ).series
+            )
+            if has_an_output_attribute(request, spellings)
+            else ()
+        )
+        aggregates = self._read_column_aggregates(key, request, spellings, at, document, outputs)
+        return build_component_columns(
+            request, spellings, document, aggregates, output_series=outputs
+        )
 
     def _read_column_aggregates(
         self,
@@ -437,6 +452,7 @@ class Project:
         spellings: ComponentTypeSpellings,
         version_id: VersionId,
         document: NetworkDocument,
+        outputs: Sequence[SeriesIdentity],
     ) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
         """Narrowed to the types and the attributes the columns read, which ``document``
         answers, so a port family's members narrow it as the named attributes do. The two
@@ -454,8 +470,14 @@ class Project:
                     spellings.get_declared_type(columns.component_type).url_token
                     for columns in request.types
                 ],
-                build_aggregate_attributes(request, document),
+                sorted(
+                    {
+                        *build_aggregate_attributes(request, document),
+                        *(identity.attribute for identity in outputs),
+                    }
+                ),
                 (),
+                includes_results=bool(outputs),
             ),
         )
         return dict(read.aggregates)

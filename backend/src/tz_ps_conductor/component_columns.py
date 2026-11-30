@@ -82,6 +82,16 @@ def build_aggregate_attributes(request: ColumnsRequest, document: NetworkDocumen
     return sorted(named | {series.identity.attribute for series in document.series})
 
 
+def has_an_output_attribute(request: ColumnsRequest, spellings: ComponentTypeSpellings) -> bool:
+    """Whether the request names an attribute a solve writes, which decides whether the
+    read also looks where the solve keeps its series."""
+    return any(
+        spellings.get_declared_type(columns.component_type).is_output_attribute(attribute)
+        for columns in request.types
+        for attribute in columns.attributes
+    )
+
+
 def validate_request(request: ColumnsRequest, spellings: ComponentTypeSpellings) -> None:
     """Raises UnknownAttributeError for the first attribute, in code-point order, that its
     own type neither declares nor grows as a port. A transport calls this before it answers
@@ -103,10 +113,13 @@ def build_component_columns(
     spellings: ComponentTypeSpellings,
     document: NetworkDocument,
     aggregates: Mapping[SeriesIdentity, dict[SeriesAggregate, float | None]],
+    *,
+    output_series: Iterable[SeriesIdentity] = (),
 ) -> ComponentColumns:
     """``document`` is the read of ``ColumnSelection(request.types)``, so it holds every
-    component of those types and no field the request left out."""
-    held = _build_held_values(document)
+    component of those types and no field the request left out. ``output_series`` names the
+    series a solve wrote, which ``document`` does not index."""
+    held = _build_held_values(document, output_series)
     pages = tuple(
         _build_page(request, columns, spellings, document, held) for columns in request.types
     )
@@ -201,17 +214,20 @@ def _build_spelling_order(component: Mapping[str, Any], declared_name: str) -> t
     return (stored != declared_name, stored)
 
 
-def _build_held_values(document: NetworkDocument) -> dict[SeriesIdentity, Any]:
+def _build_held_values(
+    document: NetworkDocument, output_series: Iterable[SeriesIdentity]
+) -> dict[SeriesIdentity, Any]:
     """What the parameters block holds for an attribute, in place of the component's own
     value: a constant answers its one number, and a series or a curve answers the sentinel
     that says which, because a column carries neither.
 
-    The series come from ``document.series`` rather than from the parameters block, which
-    also holds the series a solve wrote.
+    The series come from the two indexes rather than from the parameters block, where an
+    input series and one a solve wrote carry no tag that tells them apart.
     """
     held: dict[SeriesIdentity, Any] = {
         series.identity: HELD_AS_SERIES for series in document.series
     }
+    held.update(dict.fromkeys(output_series, HELD_AS_SERIES))
     for parameter in _iterate_parameters_of_kind(document, ValueKind.CURVE):
         held[_build_parameter_identity(parameter)] = HELD_AS_CURVE
     for parameter in _iterate_parameters_of_kind(document, ValueKind.CONSTANT):

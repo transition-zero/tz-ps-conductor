@@ -87,14 +87,6 @@ def _list_held_series(parameters: Iterable[Mapping[str, Any]]) -> list[HeldSerie
     return [series for series in held if series.length]
 
 
-def build_inputs_only(
-    document: dict[str, Any], selection: SeriesSelection | None
-) -> dict[str, Any]:
-    """The parameters ``selection`` keeps, never a result, whatever the selection
-    includes: ``read_series_aggregates`` aggregates no output a solve wrote."""
-    return _build_selected(document_without_results(document), selection)
-
-
 def build_selected_inputs(
     document: dict[str, Any], selection: SeriesSelection | None
 ) -> dict[str, Any]:

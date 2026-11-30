@@ -59,7 +59,7 @@ def read_selected_aggregates(
     aggregates: Sequence[SeriesAggregate],
     limits: DuckdbLimits,
 ) -> AggregatesBySeries:
-    """``selected`` is what ``build_inputs_only`` answers for the stored document, and
+    """``selected`` is what ``build_selected_inputs`` answers for the stored document, and
     ``stored`` the parquet that same version owns.
 
     A series the document holds inline is aggregated from the numbers already in it, and one
