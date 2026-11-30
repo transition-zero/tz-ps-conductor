@@ -159,15 +159,15 @@ test("each control shows read-only in view mode and takes input in edit mode", a
 	const view = show({ kind: "view", row: ROW });
 
 	// Assert
-	const nominal = view.getByRole("textbox", { name: /P nom/ });
+	const nominal = view.getByRole("textbox", { name: /p_nom/ });
 	expect(nominal).toHaveAttribute("readonly");
 	expect(nominal).toHaveValue("100");
 	expect(view.getByText("MW")).toBeVisible();
-	expect(view.getByRole("switch", { name: /Committable/ })).toHaveAttribute(
+	expect(view.getByRole("switch", { name: /committable/ })).toHaveAttribute(
 		"aria-readonly",
 		"true",
 	);
-	expect(dotOf(view.getByRole("textbox", { name: /Carrier/ }))).toHaveStyle({
+	expect(dotOf(view.getByRole("textbox", { name: /carrier/ }))).toHaveStyle({
 		backgroundColor: "#123456",
 	});
 	expect(view.getByText("Time series")).toBeVisible();
@@ -177,15 +177,15 @@ test("each control shows read-only in view mode and takes input in edit mode", a
 	const edit = show({ kind: "edit", row: ROW });
 
 	// Assert
-	const editable = edit.getByRole("textbox", { name: /P nom/ });
+	const editable = edit.getByRole("textbox", { name: /p_nom/ });
 	expect(editable).not.toHaveAttribute("readonly");
 	expect(editable).toHaveValue("100");
-	const carrier = edit.getByRole("combobox", { name: /Carrier/ });
+	const carrier = edit.getByRole("combobox", { name: /carrier/ });
 	expect(carrier).toHaveValue("gas");
 	await waitFor(() =>
 		expect(dotOf(carrier)).toHaveStyle({ backgroundColor: "#123456" }),
 	);
-	expect(edit.getByRole("switch", { name: /Committable/ })).not.toHaveAttribute(
+	expect(edit.getByRole("switch", { name: /committable/ })).not.toHaveAttribute(
 		"aria-readonly",
 		"true",
 	);
@@ -202,7 +202,7 @@ test("view mode shows no series for a field whose series the draft removes", asy
 
 	// Assert
 	expect(panel.queryByText("Time series")).toBeNull();
-	await userEvent.click(panel.getByRole("button", { name: /^Show all/ }));
+	await userEvent.click(panel.getByRole("button", { name: /^Operation/ }));
 	expect(panel.getByText("Edited in your draft")).toBeVisible();
 });
 
@@ -216,7 +216,7 @@ test("a field shows the same control in view, add and edit", () => {
 				.getAllByLabelText(label)
 				.map((each) => each.getAttribute("role") ?? each.tagName.toLowerCase())
 				.join(" ");
-		return [roleOf(/^P nom/), roleOf(/^Committable/)];
+		return [roleOf(/^p_nom/), roleOf(/^committable/)];
 	};
 
 	// Act
@@ -243,7 +243,7 @@ test("an editable field with no default shows no placeholder", () => {
 
 	// Assert
 	expect(
-		panel.getByRole("textbox", { name: /Marginal cost/ }),
+		panel.getByRole("textbox", { name: /marginal_cost/ }),
 	).not.toHaveAttribute("placeholder");
 });
 
@@ -287,7 +287,7 @@ test("a series field's label does not point at its Time series badge", () => {
 	const view = show({ kind: "view", row: ROW });
 
 	// Act
-	const label = view.getByText("P max pu").parentElement;
+	const label = view.getByText("p_max_pu").parentElement;
 
 	// Assert
 	expect(label?.tagName).not.toBe("LABEL");
@@ -307,11 +307,11 @@ test("a value edited in the draft is described as such on its control", () => {
 
 	// Assert
 	expect(
-		view.getByRole("textbox", { name: /P nom/ }),
-	).toHaveAccessibleDescription("Edited in your draft");
+		view.getByRole("textbox", { name: /p_nom/ }),
+	).toHaveAccessibleDescription("P nom Edited in your draft");
 	expect(
-		view.getByRole("textbox", { name: /Marginal cost/ }),
-	).not.toHaveAccessibleDescription();
+		view.getByRole("textbox", { name: /marginal_cost/ }),
+	).toHaveAccessibleDescription("Marginal cost");
 });
 
 const MODES: [string, PanelMode][] = [
@@ -347,7 +347,7 @@ test("a field's help is reached with Tab and opened with Enter, and its Escape l
 	// Arrange
 	const onCancel = vi.fn();
 	const panel = show({ kind: "add" }, { onCancel });
-	panel.getByRole("textbox", { name: "P nom" }).focus();
+	panel.getByRole("textbox", { name: "p_nom" }).focus();
 
 	// Act
 	await userEvent.tab();
@@ -367,13 +367,20 @@ test("a field's help is reached with Tab and opened with Enter, and its Escape l
 	expect(panel.getByRole("button", { name: "About P nom" })).toHaveFocus();
 });
 
-test("a field with no description has no ⓘ", () => {
+test("a field with no description, no unit and a name that is its label has no ⓘ", () => {
+	// Arrange
+	const fields = FIELDS.map((each) =>
+		each.name === "marginal_cost"
+			? { ...each, display_name: "marginal_cost" }
+			: each,
+	);
+
 	// Act
-	const panel = show({ kind: "view", row: ROW });
+	const panel = show({ kind: "view", row: ROW }, { fields });
 
 	// Assert
 	expect(
-		panel.queryByRole("button", { name: "About Marginal cost" }),
+		panel.queryByRole("button", { name: "About marginal_cost" }),
 	).toBeNull();
 });
 
@@ -384,11 +391,76 @@ test.each(MODES)(
 		const panel = show(mode);
 
 		// Assert
-		expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
-		expect(panel.getByRole("switch", { name: "Committable" })).toBeVisible();
+		expect(panel.getByRole("textbox", { name: "p_nom" })).toBeVisible();
+		expect(panel.getByRole("switch", { name: "committable" })).toBeVisible();
 		expect(panel.getByText("p_nom")).toBeVisible();
 	},
 );
+
+test.each(MODES)(
+	"in %s, a field is labelled by its name, with its display name in the label's tooltip and the control's description",
+	async (_, mode) => {
+		// Arrange
+		const panel = show(mode);
+		expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
+		expect(
+			panel.getByRole("textbox", { name: "p_nom" }),
+		).toHaveAccessibleDescription("P nom");
+
+		// Act
+		await userEvent.hover(panel.getByText("p_nom"));
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				document.querySelector("[data-slot=tooltip-content]"),
+			).toHaveTextContent("P nom"),
+		);
+		expect(panel.getByRole("textbox", { name: "p_nom" })).toBeVisible();
+	},
+);
+
+test("a group's header toggles between its set fields and all of them", async () => {
+	// Arrange
+	const panel = show({ kind: "edit", row: ROW }, { fields: SEARCHED });
+	const capacity = panel.getByRole("button", { name: /^Capacity/ });
+	expect(capacity).toHaveAttribute("aria-expanded", "false");
+	expect(panel.queryByRole("textbox", { name: "ramp_limit_up" })).toBeNull();
+
+	// Act
+	await userEvent.click(capacity);
+
+	// Assert
+	expect(capacity).toHaveAttribute("aria-expanded", "true");
+	expect(panel.getByRole("textbox", { name: "ramp_limit_up" })).toBeVisible();
+
+	// Act
+	await userEvent.click(capacity);
+
+	// Assert
+	expect(capacity).toHaveAttribute("aria-expanded", "false");
+	expect(panel.queryByRole("textbox", { name: "ramp_limit_up" })).toBeNull();
+});
+
+test("a field given a value stays in its group's Set view while it is cleared to be retyped", async () => {
+	// Arrange
+	const panel = show({ kind: "add" }, { fields: SEARCHED });
+	const capacity = panel.getByRole("button", { name: /^Capacity/ });
+	await userEvent.click(capacity);
+	await userEvent.type(
+		panel.getByRole("textbox", { name: "ramp_limit_up" }),
+		"0.5",
+	);
+	await userEvent.click(capacity);
+	const ramp = panel.getByRole("textbox", { name: "ramp_limit_up" });
+
+	// Act
+	await userEvent.clear(ramp);
+
+	// Assert
+	expect(ramp).toBeVisible();
+	expect(ramp).toHaveFocus();
+});
 
 test("a group's header counts its set fields", async () => {
 	// Arrange
@@ -408,7 +480,7 @@ test("a group's header counts its set fields", async () => {
 	expect(capacity).toHaveTextContent("Capacity0 of 2 set");
 
 	// Act
-	await userEvent.type(add.getByRole("textbox", { name: "P nom" }), "5");
+	await userEvent.type(add.getByRole("textbox", { name: "p_nom" }), "5");
 
 	// Assert
 	expect(capacity).toHaveTextContent("Capacity1 of 2 set");
@@ -425,7 +497,7 @@ test("an editable field's placeholder reads an unbounded default as ∞", () => 
 	const panel = show({ kind: "add" }, { fields });
 
 	// Assert
-	expect(panel.getByRole("textbox", { name: "P nom max" })).toHaveAttribute(
+	expect(panel.getByRole("textbox", { name: "p_nom_max" })).toHaveAttribute(
 		"placeholder",
 		"default ∞",
 	);
@@ -451,7 +523,7 @@ test.each(MODES)("in %s, a number's NaN default is no default", (_, mode) => {
 	const panel = show(mode, { fields });
 
 	// Assert
-	for (const name of ["Ramp limit start up", "Ramp limit shut down"]) {
+	for (const name of ["ramp_limit_start_up", "ramp_limit_shut_down"]) {
 		const input = panel.getByRole("textbox", { name });
 		expect(input.getAttribute("placeholder") ?? "").not.toContain("NaN");
 	}
@@ -475,7 +547,7 @@ test.each(MODES)(
 		const panel = show(mode, { fields });
 
 		// Assert
-		expect(panel.getByRole("textbox", { name: "Note" })).toHaveAttribute(
+		expect(panel.getByRole("textbox", { name: "note" })).toHaveAttribute(
 			"placeholder",
 			"default NaN",
 		);
@@ -534,7 +606,7 @@ test.each([
 	},
 );
 
-test("a group's count covers all its fields, so Show all does not change it", async () => {
+test("a group's count covers all its fields, so showing them all does not change it", async () => {
 	// Arrange
 	const fields = [...FIELDS, field("ramp_limit", { group: "capacity" })];
 	const panel = show({ kind: "add" }, { fields });
@@ -542,9 +614,10 @@ test("a group's count covers all its fields, so Show all does not change it", as
 	expect(capacity).toHaveTextContent("Capacity0 of 3 set");
 
 	// Act
-	await userEvent.click(panel.getByRole("button", { name: /^Show all/ }));
+	await userEvent.click(capacity);
 
 	// Assert
+	expect(capacity).toHaveAttribute("aria-expanded", "true");
 	expect(capacity).toHaveTextContent("Capacity0 of 3 set");
 });
 
@@ -553,7 +626,7 @@ test("an editable field's placeholder names its default as the default", () => {
 	const panel = show({ kind: "add" });
 
 	// Assert
-	expect(panel.getByRole("textbox", { name: "P nom" })).toHaveAttribute(
+	expect(panel.getByRole("textbox", { name: "p_nom" })).toHaveAttribute(
 		"placeholder",
 		"default 0",
 	);
@@ -578,7 +651,7 @@ test("a long name and a long attribute both stay in a field's border, beside its
 
 	// Assert
 	expect(
-		panel.getByRole("switch", { name: "Cyclic state of charge per period" }),
+		panel.getByRole("switch", { name: "cyclic_state_of_charge_per_period" }),
 	).toBeVisible();
 	expect(panel.getByText("cyclic_state_of_charge_per_period")).toBeVisible();
 	expect(
@@ -598,11 +671,11 @@ test("an editable reference with a default shows it, and one without asks for a 
 	const panel = show({ kind: "add" }, { fields });
 
 	// Assert
-	expect(panel.getByRole("combobox", { name: "Carrier" })).toHaveAttribute(
+	expect(panel.getByRole("combobox", { name: "carrier" })).toHaveAttribute(
 		"placeholder",
 		"default AC",
 	);
-	expect(panel.getByRole("combobox", { name: "Bus" })).toHaveAttribute(
+	expect(panel.getByRole("combobox", { name: "bus" })).toHaveAttribute(
 		"placeholder",
 		"Choose a bus",
 	);
@@ -627,11 +700,11 @@ test("Edit shows a saved unbounded value as ∞ and leaves it alone untouched", 
 		{ kind: "edit", row: UNBOUNDED_ROW },
 		{ fields: UNBOUNDED, scope },
 	);
-	expect(panel.getByRole("textbox", { name: "P nom max" })).toHaveValue("∞");
-	expect(panel.getByRole("textbox", { name: "P nom min" })).toHaveValue("-∞");
+	expect(panel.getByRole("textbox", { name: "p_nom_max" })).toHaveValue("∞");
+	expect(panel.getByRole("textbox", { name: "p_nom_min" })).toHaveValue("-∞");
 
 	// Act
-	await userEvent.type(panel.getByRole("textbox", { name: "P nom" }), "5");
+	await userEvent.type(panel.getByRole("textbox", { name: "p_nom" }), "5");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
 
 	// Assert
@@ -646,7 +719,7 @@ test("a field that takes an unbounded value names ∞ and -∞ when it refuses o
 	const panel = show({ kind: "add" }, { fields: UNBOUNDED });
 
 	// Act
-	await userEvent.type(panel.getByRole("textbox", { name: "P nom max" }), "x");
+	await userEvent.type(panel.getByRole("textbox", { name: "p_nom_max" }), "x");
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
@@ -660,7 +733,7 @@ test("Edit saves a typed -∞ as -Infinity", async () => {
 		{ kind: "edit", row: UNBOUNDED_ROW },
 		{ fields: UNBOUNDED, scope },
 	);
-	const max = panel.getByRole("textbox", { name: "P nom max" });
+	const max = panel.getByRole("textbox", { name: "p_nom_max" });
 
 	// Act
 	await userEvent.clear(max);
@@ -681,7 +754,7 @@ test("Duplicate shows an unbounded value as ∞ and adds it as Infinity", async 
 		{ kind: "add", source: UNBOUNDED_ROW },
 		{ fields: UNBOUNDED, scope, series: {} },
 	);
-	expect(panel.getByRole("textbox", { name: "P nom max" })).toHaveValue("∞");
+	expect(panel.getByRole("textbox", { name: "p_nom_max" })).toHaveValue("∞");
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
@@ -738,25 +811,24 @@ test.each(SEARCH_MODES)(
 		// Arrange
 		const panel = show(mode, { fields: SEARCHED });
 		const search = panel.getByRole("searchbox", { name: "Add a field" });
-		expect(panel.queryByRole("textbox", { name: "Ramp limit up" })).toBeNull();
+		expect(panel.queryByRole("textbox", { name: "ramp_limit_up" })).toBeNull();
 
 		// Act
 		await userEvent.type(search, "ramp");
 
 		// Assert
-		expect(panel.getByRole("textbox", { name: "Ramp limit up" })).toBeVisible();
-		expect(panel.queryByRole("textbox", { name: "P nom" })).toBeNull();
-		expect(panel.queryByRole("textbox", { name: "Marginal cost" })).toBeNull();
-		expect(panel.queryByRole("button", { name: /^Show all/ })).toBeNull();
+		expect(panel.getByRole("textbox", { name: "ramp_limit_up" })).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "p_nom" })).toBeNull();
+		expect(panel.queryByRole("textbox", { name: "marginal_cost" })).toBeNull();
 
 		// Act
 		await userEvent.clear(search);
 		await userEvent.type(search, "marginal_cost");
 
 		// Assert
-		expect(panel.getByRole("textbox", { name: "Marginal cost" })).toBeVisible();
-		expect(panel.queryByRole("textbox", { name: "Ramp limit up" })).toBeNull();
-		expect(panel.queryByRole("textbox", { name: "P nom" })).toBeNull();
+		expect(panel.getByRole("textbox", { name: "marginal_cost" })).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "ramp_limit_up" })).toBeNull();
+		expect(panel.queryByRole("textbox", { name: "p_nom" })).toBeNull();
 	},
 );
 
@@ -772,16 +844,15 @@ test.each(SEARCH_MODES)(
 
 		// Assert
 		expect(panel.getByText("No other field matches “zzz”.")).toBeVisible();
-		expect(panel.queryByRole("textbox", { name: "P nom" })).toBeNull();
+		expect(panel.queryByRole("textbox", { name: "p_nom" })).toBeNull();
 
 		// Act
 		await userEvent.clear(search);
 
 		// Assert
 		expect(panel.queryByText(/No other field matches/)).toBeNull();
-		expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
-		expect(panel.queryByRole("textbox", { name: "Ramp limit up" })).toBeNull();
-		expect(panel.getByRole("button", { name: /^Show all/ })).toBeVisible();
+		expect(panel.getByRole("textbox", { name: "p_nom" })).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "ramp_limit_up" })).toBeNull();
 	},
 );
 
@@ -802,15 +873,15 @@ test("Add a field is reached with Tab, Tab leads on through its matches, and a m
 	await userEvent.tab();
 	expect(panel.getByRole("button", { name: /^Capacity/ })).toHaveFocus();
 	await userEvent.tab();
-	expect(panel.getByRole("textbox", { name: "Ramp limit up" })).toHaveFocus();
+	expect(panel.getByRole("textbox", { name: "ramp_limit_up" })).toHaveFocus();
 	await userEvent.keyboard("5");
 	await userEvent.clear(search);
 
 	// Assert
-	expect(panel.getByRole("textbox", { name: "Ramp limit up" })).toHaveValue(
+	expect(panel.getByRole("textbox", { name: "ramp_limit_up" })).toHaveValue(
 		"5",
 	);
-	expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+	expect(panel.getByRole("textbox", { name: "p_nom" })).toBeVisible();
 });
 
 test("in Add a field, Enter does not submit and Escape clears the query, leaving the panel open", async () => {
@@ -827,7 +898,7 @@ test("in Add a field, Enter does not submit and Escape clears the query, leaving
 	expect(search).toHaveValue("");
 	expect(scope.addComponents).not.toHaveBeenCalled();
 	expect(onCancel).not.toHaveBeenCalled();
-	expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+	expect(panel.getByRole("textbox", { name: "p_nom" })).toBeVisible();
 });
 
 test("view mode has no Add a field", () => {
@@ -842,7 +913,7 @@ test("Apply during a search still checks the fields it hides, and clears the sea
 	// Arrange
 	const scope = stubScope();
 	const panel = show({ kind: "edit", row: ROW }, { fields: SEARCHED, scope });
-	await userEvent.type(panel.getByRole("textbox", { name: "P nom" }), "x");
+	await userEvent.type(panel.getByRole("textbox", { name: "p_nom" }), "x");
 	const search = panel.getByRole("searchbox", { name: "Add a field" });
 	await userEvent.type(search, "committable");
 
@@ -851,6 +922,6 @@ test("Apply during a search still checks the fields it hides, and clears the sea
 
 	// Assert
 	await waitFor(() => expect(search).toHaveValue(""));
-	expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+	expect(panel.getByRole("textbox", { name: "p_nom" })).toBeVisible();
 	expect(scope.applyEdit).not.toHaveBeenCalled();
 });

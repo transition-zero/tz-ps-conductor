@@ -18,7 +18,7 @@ test("an earlier version opens read-only from the badge and restores as a new ve
 	await page.goto(base);
 
 	// Act
-	await bar.getByRole("button", { name: "V2, open versions" }).click();
+	await bar.getByRole("button", { name: /^V2 · .+, open versions$/ }).click();
 	await page.getByRole("menuitem", { name: /^v1/ }).click();
 	await expect(
 		bar.getByRole("button", { name: /^V1\b.*, read-only, open versions$/ }),
@@ -35,5 +35,7 @@ test("an earlier version opens read-only from the badge and restores as a new ve
 		page.getByText("zonal is back to how v1 was. v2 stays in History."),
 	).toBeVisible();
 	await expect(page).toHaveURL(new RegExp(`${base}$`));
-	await expect(bar.getByText("V3", { exact: true })).toBeVisible();
+	await expect(
+		bar.getByRole("button", { name: /^V3 · .+, open versions$/ }),
+	).toBeVisible();
 });

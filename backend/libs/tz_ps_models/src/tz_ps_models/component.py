@@ -747,6 +747,19 @@ class ComponentModel(NamedModel):
         )
         return [name for name in dict.fromkeys(held) if name not in NOT_ATTRIBUTES]
 
+    def list_held_attributes(self) -> list[str]:
+        """Each attribute the component holds a value of any type for, a column kept in
+        ``unmapped`` included, but not one that holds a series."""
+        body = self.serialize_stored_body()
+        held = {attribute for attribute in body if attribute not in NOT_ATTRIBUTES}
+        held |= set(body.get("unmapped") or {})
+        held |= {
+            parameter.attribute
+            for parameter in self.parameters
+            if parameter.value_kind is not ValueKind.SERIES
+        }
+        return sorted(held)
+
     def remove_parameter(self, attribute: str) -> Parameter | None:
         """Remove and return a parameter, or None if there is none.
 

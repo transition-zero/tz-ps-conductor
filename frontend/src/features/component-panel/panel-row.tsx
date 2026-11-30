@@ -44,18 +44,19 @@ export function PanelRow({
 	const keyed = attribute !== undefined && attribute !== label;
 	return (
 		<FloatingField
-			label={label}
+			label={keyed ? attribute : label}
 			htmlFor={group ? undefined : id}
 			labelId={`${id}-label`}
+			labelTip={keyed ? label : undefined}
 			plain={plain}
 			required={required}
 			invalid={error !== undefined}
 			end={
-				keyed || hasFieldHelp({ description, unit }) ? (
+				hasFieldHelp({ description, unit }) ? (
 					<>
-						{keyed && (
-							<span className="truncate font-mono text-foreground-faint text-xs">
-								{attribute}
+						{unit && (
+							<span className="truncate text-foreground-faint text-xs">
+								{unit}
 							</span>
 						)}
 						<FieldHelp
@@ -69,6 +70,11 @@ export function PanelRow({
 			}
 			below={
 				<>
+					{keyed && (
+						<span id={`${id}-display`} className="sr-only">
+							{label}
+						</span>
+					)}
 					{action !== undefined && (
 						<div className="-mt-1 flex justify-end">{action}</div>
 					)}

@@ -321,6 +321,10 @@ async function expectStored(page: Page, banner: RegExp) {
 
 const DRAFT_OF_ONE = /^V\d+ · Draft · 1 change, open versions$/;
 
+// A saved version's chip reads its number and its save message.
+const savedAs = (number: number) =>
+	new RegExp(`^V${number} · (?!Draft|Stale).+, open versions$`);
+
 async function saveVersion(
 	page: Page,
 	request: APIRequestContext,
@@ -334,7 +338,7 @@ async function saveVersion(
 	await save.getByRole("button", { name: `Save v${next}` }).click();
 	await expect(save).toBeHidden();
 	await expect(page.getByText(`Saved v${next}`)).toBeVisible();
-	await expectStored(page, new RegExp(`^V${next}, open versions$`));
+	await expectStored(page, savedAs(next));
 }
 
 async function chooseFile(
@@ -384,7 +388,7 @@ async function addInPanel(page: Page, name: string, bus: string) {
 	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
 	const form = page.getByRole("form", { name: "Add generators" });
 	await form.getByRole("textbox", { name: "Name" }).fill(name);
-	await form.getByRole("combobox", { name: /^Bus/ }).fill(bus);
+	await form.getByRole("combobox", { name: /^bus\b/ }).fill(bus);
 	await page.getByRole("option", { name: bus, exact: true }).click();
 	return form;
 }
@@ -1168,7 +1172,7 @@ test("Import a sheet asks first over a draft edit it replaces, Save draft… sav
 		page.getByText("Imported p_max_pu: 1 new, 1 replaced."),
 	).toBeVisible();
 	await expect(dialog).toBeHidden();
-	await expectStored(page, new RegExp(`^V${before + 2}, open versions$`));
+	await expectStored(page, savedAs(before + 2));
 	await page.reload();
 
 	// Assert

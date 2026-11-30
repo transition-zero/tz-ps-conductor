@@ -83,6 +83,16 @@ def test_a_name_takes_the_group_of_its_type() -> None:
     assert line["x"] is ParameterGroup.ELECTRICAL
 
 
+def test_a_bus_voltage_result_is_in_the_results_group() -> None:
+    # Arrange
+    bus = {p.name: p for p in PyPSAFramework().get_component_type("Bus").parameter_types}
+
+    # Assert
+    assert bus["v_mag_pu"].group is ParameterGroup.RESULTS
+    assert bus["v_ang"].group is ParameterGroup.RESULTS
+    assert bus["v_mag_pu"].paired_input is None
+
+
 def test_no_group_is_given_to_a_name_the_registry_does_not_declare() -> None:
     # Arrange
     declared = _declared()

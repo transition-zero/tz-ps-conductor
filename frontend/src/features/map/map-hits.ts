@@ -11,6 +11,9 @@ type Role = {
 };
 
 const ROLES = {
+	"ghost-branches": {},
+	"ghost-buses": {},
+	"ghost-markers": {},
 	"merged-lines": { hoverAs: "merged-hits" },
 	"merged-hits": { band: true },
 	"branch-lines": { hoverAs: "branch-hits" },
@@ -44,7 +47,9 @@ const ROLES = {
 	"bus-kept": { hoverAs: "buses", aboveBubbles: true },
 	"bus-selection": { hoverAs: "buses", aboveBubbles: true },
 	"markers-kept": { hoverAs: "markers", aboveBubbles: true },
+	"marker-marks-kept": { aboveBubbles: true },
 	"marker-counts-kept": { hoverAs: "markers", aboveBubbles: true },
+	"marker-marks": {},
 	"marker-ring": {},
 } as const satisfies Record<string, Role>;
 
