@@ -213,6 +213,7 @@ export function CompareVersions({
 	newer,
 	older,
 	onClose,
+	draftPickable,
 }: {
 	project: string;
 	name: string;
@@ -227,6 +228,7 @@ export function CompareVersions({
 	newer: (() => void) | null;
 	older: (() => void) | null;
 	onClose?: () => void;
+	draftPickable?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
@@ -237,6 +239,7 @@ export function CompareVersions({
 	const picked = pair.from !== null && pair.to !== null;
 	const drafted = pair.to === DRAFT_PICK;
 	const compared = find(pair.to);
+	const onlyVersion = items?.length === 1 && draftPickable !== true;
 	const loading = items === undefined && !listFailed;
 	const comparison = useQuery({
 		...compareVersionsQueryOptions(
@@ -363,12 +366,12 @@ export function CompareVersions({
 					<Empty className="flex-none gap-1 py-16">
 						<EmptyHeader className="gap-1">
 							<EmptyTitle className="font-semibold">
-								{items.length === 1
+								{onlyVersion
 									? t`This network has one version`
 									: t`Pick two versions to compare`}
 							</EmptyTitle>
 							<EmptyDescription>
-								{items.length === 1
+								{onlyVersion
 									? t`Save a change or solve it to compare.`
 									: t`Click two versions in Version history on the left.`}
 							</EmptyDescription>

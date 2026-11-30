@@ -247,6 +247,7 @@ export function HistoryPage({
 				newer={stepTo(steps[at - 1])}
 				older={stepTo(steps[at + 1])}
 				onClose={close}
+				draftPickable={draftBase !== null}
 			/>
 		</HistoryPageFrame>
 	);
