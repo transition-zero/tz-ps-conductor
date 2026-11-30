@@ -2777,6 +2777,10 @@ msgstr "Choose a CSV file of timestep labels."
 msgid "Choose a file"
 msgstr "Choose a file"
 
+#: src/features/visualisation/customise.tsx
+msgid "Choose a value first."
+msgstr "Choose a value first."
+
 #: src/features/networks/import-network-panel.tsx
 msgid "Choose another file"
 msgstr "Choose another file"
@@ -3457,6 +3461,10 @@ msgstr "Couldn't rename {from}."
 #: src/features/runs/run-tray-row.tsx
 msgid "Couldn't solve {name}"
 msgstr "Couldn't solve {name}"
+
+#: src/features/visualisation/filter-values.tsx
+msgid "Counting…"
+msgstr "Counting…"
 
 #: src/features/visualisation/filters.ts
 msgid "countries"
@@ -5997,6 +6005,10 @@ msgid "Not applied until you choose at least one {noun}"
 msgstr "Not applied until you choose at least one {noun}"
 
 #: src/features/visualisation/chart-filters.tsx
+msgid "Not applied until you choose Yes or No"
+msgstr "Not applied until you choose Yes or No"
+
+#: src/features/visualisation/chart-filters.tsx
 msgid "Not applied until you enter a number"
 msgstr "Not applied until you enter a number"
 
@@ -7971,6 +7983,10 @@ msgstr "The copy keeps the source’s framework and time axis."
 #: src/features/series/copy-series-dialog.tsx
 msgid "The copy was not saved to your draft. Try again once the draft is up to date."
 msgstr "The copy was not saved to your draft. Try again once the draft is up to date."
+
+#: src/features/visualisation/filter-values.tsx
+msgid "The counts could not be read."
+msgstr "The counts could not be read."
 
 #: src/features/components/delete-dialog.tsx
 msgid "The delete goes to your draft. Undo brings it back."

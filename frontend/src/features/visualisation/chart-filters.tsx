@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type {
 	FilterConditionOperator,
 	Network,
@@ -107,7 +107,7 @@ export function ChartFilters({
 				return (
 					<Fragment key={condition.id}>
 						{index > 0 && (
-							<div className="flex items-center gap-2">
+							<div className="-my-1 flex items-center gap-2">
 								<span className="h-px w-3 bg-border" />
 								<Button
 									variant="outline"
@@ -134,7 +134,10 @@ export function ChartFilters({
 							typeNoun={typeNoun}
 							readOnly={readOnly}
 							onChange={(change) => update(condition.id, change)}
-							onField={(next) => update(condition.id, startOn(next))}
+							onField={(next) => {
+								if (next.key !== condition.key)
+									update(condition.id, startOn(next));
+							}}
 							onRemove={() =>
 								set({
 									conditions: conditions.filter(
@@ -187,9 +190,15 @@ function ChartFiltersMatch({
 	};
 	const { project, name } = network;
 	const total = useQuery(countQueryOptions(project, name, network, every));
-	const kept = useQuery(
-		countQueryOptions(project, name, network, valueFilter(settings) ?? every),
-	);
+	const kept = useQuery({
+		...countQueryOptions(
+			project,
+			name,
+			network,
+			valueFilter(settings) ?? every,
+		),
+		placeholderData: keepPreviousData,
+	});
 	const count = (answer: typeof total.data) =>
 		answer && answeredNumber(answer.series[0]?.values[0] ?? null);
 	const n = count(kept.data);
@@ -239,7 +248,15 @@ function ChartFiltersRow({
 		label: condition.key,
 		noun: condition.key,
 		unit: null,
-		kind: ["in", "not in"].includes(condition.operator) ? "text" : "number",
+		// Until the descriptions arrive, a saved row's values tell yes/no from text.
+		kind: !["in", "not in"].includes(condition.operator)
+			? "number"
+			: condition.values.length > 0 &&
+					condition.values.every(
+						(value) => value === "True" || value === "False",
+					)
+				? "bool"
+				: "text",
 	};
 	const label = shown.label;
 	const noun = nounFor(i18n, shown.noun, 1);
@@ -257,7 +274,7 @@ function ChartFiltersRow({
 							variant="outline"
 							className="min-w-0 flex-1 justify-start font-normal"
 						>
-							<span className="max-w-3/4 shrink-0 truncate">{label}</span>{" "}
+							<span className="max-w-3/5 shrink-0 truncate">{label}</span>{" "}
 							<span className="truncate font-mono text-muted-foreground text-xs">
 								{shown.key}
 							</span>
@@ -298,6 +315,7 @@ function ChartFiltersRow({
 			</div>
 			{shown.kind === "text" && (
 				<FilterValues
+					key={condition.key}
 					network={network}
 					settings={settings}
 					condition={condition}
@@ -331,6 +349,11 @@ function ChartFiltersRow({
 			{shown.kind === "text" && condition.values.length === 0 && (
 				<p className="text-warning-text text-xs">
 					{t`Not applied until you choose at least one ${noun}`}
+				</p>
+			)}
+			{shown.kind === "bool" && condition.values.length === 0 && (
+				<p className="text-warning-text text-xs">
+					{t`Not applied until you choose Yes or No`}
 				</p>
 			)}
 			{shown.kind === "number" && typed === "" && (
@@ -387,12 +410,12 @@ function ChartFiltersOperator({
 						className={
 							kind === "text"
 								? "w-30 justify-between font-normal"
-								: "w-48 justify-between font-normal"
+								: "w-44 justify-between font-normal"
 						}
 					/>
 				}
 			>
-				{current?.label}
+				<span className="truncate">{current?.label}</span>
 				<ChevronDownIcon className="text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent

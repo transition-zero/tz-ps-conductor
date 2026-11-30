@@ -589,6 +589,7 @@ const DESCRIPTIONS: ComponentTypeDescription[] = [
 		display: getGetFrameworkComponentTypeResponseMock().display,
 		fields: [
 			field("country", { value_type: "string" }),
+			field("carrier", { value_type: "string" }),
 			field("v_nom", { unit: "kV" }),
 		],
 		port_families: [],
@@ -1219,3 +1220,18 @@ test.each<[string, string, string]>([
 		expect(said).toEqual([written, caption]);
 	},
 );
+
+test("the caption says the end of a row whose noun another row shares", () => {
+	// Act
+	const caption = filterCaption(
+		i18n,
+		filtered([
+			["carrier", "in", "solar", "onwind"],
+			["bus.carrier", "in", "AC"],
+		]),
+		WORDS,
+	);
+
+	// Assert
+	expect(caption).toBe("Filtered to 2 carriers and 1 bus carrier");
+});

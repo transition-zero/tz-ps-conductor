@@ -1867,7 +1867,7 @@ const solved = () => {
 	current = { ...current, status: "succeeded", results_run_id: "run-1" };
 };
 
-async function writeFormula(title: string) {
+async function writeFormula(title: string | RegExp) {
 	const popover = await customise(title);
 	await userEvent.click(within(popover).getByLabelText("Value"));
 	await userEvent.click(
@@ -3175,9 +3175,32 @@ test("the picker's counts allow for the other rows", async () => {
 
 	// Assert
 	const solar = await within(dialog).findByRole("checkbox", { name: "solar" });
-	await waitFor(() =>
-		expect(solar.closest("label")).toHaveTextContent("solar131"),
+	await waitFor(() => expect(solar).toHaveAccessibleDescription("131"));
+	expect(
+		bodies
+			.filter(
+				(body) =>
+					body.aggregate === "count" && body.group_by?.[0] === "carrier",
+			)
+			.map(({ filter }) => filter),
+	).toEqual(
+		expect.arrayContaining([
+			{ component_type: "Generator", match: "all", conditions: [] },
+			{
+				component_type: "Generator",
+				match: "all",
+				conditions: [{ key: "bus", operator: "in", values: ["b1"] }],
+			},
+		]),
 	);
+	expect(
+		bodies.filter(
+			(body) =>
+				body.aggregate === "count" &&
+				body.group_by?.[0] === "carrier" &&
+				body.filter?.conditions?.some(({ key }) => key === "carrier"),
+		),
+	).toEqual([]);
 });
 
 test("search finds labels and raw values, Select all N adds every match, Clear empties the row", async () => {
@@ -3302,23 +3325,340 @@ test("a count does not wait behind the charts' queue", async () => {
 	).toBeTruthy();
 });
 
-test("the chart's request waits 300 ms after the last change in the Filters tab", async () => {
+test("the chart's request waits 300 ms after the last change in the Filters tab, and goes once", async () => {
 	// Arrange
 	withFilter([row("carrier", [])]);
 	await renderWithRouter({ initialLocation: PAGE });
 	const drawer = await filtersTab("Installed capacity by carrier");
 	const dialog = await picker(drawer, /Choose carriers…/);
 	await within(dialog).findByRole("checkbox", { name: "coal" });
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("checkbox", { name: "coal" }));
-	await new Promise((resolve) => setTimeout(resolve, 150));
+	fireEvent.click(within(dialog).getByRole("checkbox", { name: "coal" }));
+	await act(() => vi.advanceTimersByTime(200));
+	fireEvent.click(within(dialog).getByRole("checkbox", { name: "solar" }));
+	await act(() => vi.advanceTimersByTime(299));
+	await settle();
 	const early = sentFilters().filter(Boolean);
+	await act(() => vi.advanceTimersByTime(1));
+	await settle();
 
 	// Assert
 	expect(early).toEqual([]);
-	await waitFor(() => expect(sentFilters().filter(Boolean)).toHaveLength(1));
+	expect(sentFilters().filter(Boolean)).toEqual([
+		{
+			component_type: "Generator",
+			match: "all",
+			conditions: [
+				{ key: "carrier", operator: "in", values: ["coal", "solar"] },
+			],
+		},
+	]);
 });
+
+test("Reset to preset sends the card's request with no filter at once", async () => {
+	// Arrange
+	withFilter([row("carrier", ["coal"])], "all", { aggregate: "mean" });
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await customise("p_nom by carrier for coal");
+	await waitFor(() => expect(sentFilters().length).toBeGreaterThan(0));
+	const before = bodies.length;
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Reset to preset" }),
+	);
+	await new Promise((resolve) => setTimeout(resolve, 100));
+
+	// Assert
+	expect(
+		bodies
+			.slice(before)
+			.filter(({ expression }) => expression === "Generator.p_nom")
+			.map(({ filter }) => filter),
+	).toEqual([undefined]);
+});
+
+test("a formula that moves the card to another type never sends the old type's rows", async () => {
+	// Arrange
+	withFilter([row("p_nom", ["10"], ">")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula(/^Installed capacity by carrier with/);
+
+	// Act
+	await apply(panel, "Line.s_nom");
+
+	// Assert
+	await waitFor(() => expect(sent("Line.s_nom").length).toBeGreaterThan(0));
+	await new Promise((resolve) => setTimeout(resolve, 350));
+	expect(sent("Line.s_nom").map(({ filter }) => filter)).toEqual(
+		sent("Line.s_nom").map(() => undefined),
+	);
+});
+
+test("on an earlier version Reset to preset keeps the saved rows, and no other Component can be chosen", async () => {
+	// Arrange
+	withFilter([row("carrier", ["coal"])], "all", { aggregate: "mean" });
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal/versions/v6/visualisation",
+	});
+	const drawer = await customise("p_nom by carrier for coal");
+	const saved = () => useChartLists.getState().lists.gb?.zonal?.[0]?.filter;
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Reset to preset" }),
+	);
+	await userEvent.click(within(drawer).getByLabelText("Component"));
+	const lines = await screen.findByRole("option", { name: "Lines" });
+
+	// Assert
+	expect(saved()?.conditions).toEqual([row("carrier", ["coal"])]);
+	expect(lines).toHaveAttribute("aria-disabled", "true");
+});
+
+test("the picker shows counts it has not read yet as pending, in the order the values come", async () => {
+	// Arrange
+	const { held, release } = gate();
+	const chart = respond;
+	respond = async (body) => {
+		if (
+			body.aggregate === "count" &&
+			(body.filter?.conditions ?? []).length > 0
+		)
+			await held;
+		return chart(body);
+	};
+	withFilter([row("carrier", ["coal"]), row("bus", ["b1"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab(/^Installed capacity by carrier for coal/);
+
+	// Act
+	const dialog = await picker(drawer, /coal/);
+
+	// Assert
+	await waitFor(() =>
+		expect(checkboxes(dialog)).toEqual(["coal", "solar", "onwind", "nuclear"]),
+	);
+	expect(
+		within(dialog).getByRole("checkbox", { name: "coal" }),
+	).toHaveAccessibleDescription("Counting…");
+	release();
+	await waitFor(() =>
+		expect(
+			within(dialog).getByRole("checkbox", { name: "coal" }),
+		).toHaveAccessibleDescription("15"),
+	);
+	expect(checkboxes(dialog)).toEqual(["solar", "onwind", "coal", "nuclear"]);
+});
+
+test("the picker says when its counts could not be read", async () => {
+	// Arrange
+	const chart = respond;
+	respond = (body) => {
+		if (
+			body.aggregate === "count" &&
+			(body.filter?.conditions ?? []).length > 0
+		)
+			throw HttpResponse.json(
+				{ type: "/problems/internal", title: "Failed", status: 500 },
+				{ status: 500 },
+			);
+		return chart(body);
+	};
+	withFilter([row("carrier", ["coal"]), row("bus", ["b1"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab(/^Installed capacity by carrier for coal/);
+
+	// Act
+	const dialog = await picker(drawer, /coal/);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("The counts could not be read."),
+	).toBeTruthy();
+	expect(
+		within(dialog).getByRole("checkbox", { name: "coal" }),
+	).not.toHaveAccessibleDescription("0");
+});
+
+test("a picker whose attribute holds only no value says so, and still offers No value", async () => {
+	// Arrange
+	const chart = respond;
+	respond = (body) =>
+		body.aggregate === "count" && body.group_by?.[0] === "bus"
+			? {
+					...(counted(body) as GroupedValues),
+					keys: [{ by: "bus", values: [null], total: 1, has_other: false }],
+					series: [{ groups: [], values: [9], negative: null }],
+				}
+			: chart(body);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+	await addFilter(drawer, /^Bus bus/);
+
+	// Act
+	const dialog = await picker(drawer, /Choose buses…/);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("No values on this network."),
+	).toBeTruthy();
+	expect(checkboxes(dialog)).toEqual(["No value"]);
+});
+
+test("the match line keeps its last count while a change is counted", async () => {
+	// Arrange
+	withFilter([row("carrier", ["coal"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier for coal");
+	await within(drawer).findByText(matchLine("526 of 3,698 generators"));
+	const { held } = gate();
+	const chart = respond;
+	respond = async (body) => {
+		if (
+			body.aggregate === "count" &&
+			(body.group_by ?? []).length === 0 &&
+			(body.filter?.conditions ?? []).length > 0
+		)
+			await held;
+		return chart(body);
+	};
+	const dialog = await picker(drawer, /coal/);
+
+	// Act
+	await userEvent.click(
+		await within(dialog).findByRole("checkbox", { name: "solar" }),
+	);
+	await settle();
+
+	// Assert
+	expect(
+		within(drawer).getByText(matchLine("526 of 3,698 generators")),
+	).toBeTruthy();
+});
+
+test("picking a row's own attribute again keeps its values, and another clears the picker's search", async () => {
+	// Arrange
+	withFilter([row("carrier", ["coal"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier for coal");
+	const dialog = await picker(drawer, /coal/);
+	await userEvent.type(within(dialog).getByRole("searchbox"), "co");
+	await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: /^Carrier carrier/ }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /^Carrier carrier/ }),
+	);
+
+	// Assert
+	expect(within(drawer).getByRole("button", { name: /coal/ })).toBeTruthy();
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: /^Carrier carrier/ }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /^Bus bus/ }),
+	);
+	const next = await picker(drawer, /Choose buses…/);
+
+	// Assert
+	expect(within(next).getByRole("searchbox")).toHaveValue("");
+});
+
+test("an empty yes/no row says it is not applied", async () => {
+	// Arrange
+	addField(
+		"generators",
+		field("p_nom_extendable", "Extendable", { value_type: "bool" }),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+
+	// Act
+	await addFilter(drawer, /^Extendable p_nom_extendable/);
+
+	// Assert
+	expect(
+		within(drawer).getByText("Not applied until you choose Yes or No"),
+	).toBeTruthy();
+});
+
+test("a saved yes/no row on a field not yet described still shows Yes | No", async () => {
+	// Arrange
+	withFilter([row("unknown_flag", ["True"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const drawer = await filtersTab(/^Installed capacity by carrier/);
+
+	// Assert
+	expect(within(drawer).getByRole("button", { name: "Yes" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+});
+
+test.each<[string, Partial<ChartSettings>, string, string]>([
+	[
+		"a blank card",
+		{ preset: null, value: null },
+		"New chart",
+		"Choose a value first.",
+	],
+	[
+		"a value of one named component",
+		{
+			value: {
+				id: 'formula:Generator["g1"].p_nom',
+				name: "one",
+				expression: 'Generator["g1"].p_nom',
+				unit: null,
+			},
+		},
+		"one by carrier",
+		"Choose a value first.",
+	],
+	[
+		"a value of several types",
+		{
+			value: {
+				id: "formula:mixed",
+				name: "mixed",
+				expression: "Generator.p_nom + Line.s_nom",
+				unit: null,
+			},
+		},
+		"mixed by carrier",
+		"Filters need a chart of one component type.",
+	],
+])(
+	"on %s the Filters tab is disabled and says why",
+	async (_, change, title, reason) => {
+		// Arrange
+		withFilter([], "all", change);
+		await renderWithRouter({ initialLocation: PAGE });
+
+		// Act
+		await userEvent.click(
+			within(await card(title)).getAllByRole("button", {
+				name: /^Customise/,
+			})[0] as HTMLElement,
+		);
+		const drawer = await screen.findByRole("dialog", { name: "Customise" });
+
+		// Assert
+		const tab = within(drawer).getByRole("tab", { name: /^Filters/ });
+		expect(tab).toHaveAttribute("aria-disabled", "true");
+		expect(tab).toHaveAccessibleDescription(reason);
+	},
+);
 
 test("the Filters tab and its picker have no accessibility violations", async () => {
 	// Arrange

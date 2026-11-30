@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
 	type ChartFilterCondition,
 	type FilterField,
@@ -13,7 +13,6 @@ import {
 	type ChartSettings,
 } from "@/features/visualisation/utils";
 import { countQueryOptions } from "@/features/visualisation/values-query";
-import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
 import { SearchIcon } from "@/ui/icons";
@@ -80,21 +79,26 @@ export function FilterValues({
 	const counted = useQuery({
 		...countQueryOptions(project, name, network, others, [field.key]),
 		enabled: open,
+		placeholderData: keepPreviousData,
 	});
-	const counts = new Map(
-		(counted.data?.keys[0]?.values ?? []).map((value, at) => [
-			value,
-			answeredNumber(counted.data?.series[0]?.values[at] ?? null) ?? 0,
-		]),
-	);
+	// Undefined until the counts arrive; then a group the answer lacks counts 0.
+	const counts =
+		counted.data &&
+		new Map(
+			(counted.data.keys[0]?.values ?? []).map((value, at) => [
+				value,
+				answeredNumber(counted.data?.series[0]?.values[at] ?? null) ?? 0,
+			]),
+		);
 	const held = listed.data?.keys[0]?.values ?? [];
-	const options = [...held, ...values.filter((value) => !held.includes(value))]
+	const heldSet = new Set(held);
+	const options = [...held, ...values.filter((value) => !heldSet.has(value))]
 		.map((value) => ({
 			value,
 			label: labelOf(value),
-			count: counts.get(value) ?? 0,
+			count: counts && (counts.get(value) ?? 0),
 		}))
-		.sort((a, b) => b.count - a.count);
+		.sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
 	const needle = search.trim().toLocaleLowerCase();
 	const matches = needle
 		? options.filter(
@@ -112,6 +116,9 @@ export function FilterValues({
 	const matched = i18n.number(matches.length);
 	const limit = i18n.number(SHOWN);
 	const empty = values.length === 0;
+	const id = useId();
+	const keyOf = (value: string | null) =>
+		value === null ? "null" : `value:${value}`;
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger
@@ -129,7 +136,7 @@ export function FilterValues({
 					<>
 						{values.slice(0, CHIPS).map((value) => (
 							<span
-								key={value ?? ""}
+								key={keyOf(value)}
 								className="flex items-center gap-1.5 rounded-sm bg-foreground/7 px-1.5 py-0.5"
 							>
 								{carrierOf(value)?.colour && (
@@ -199,11 +206,12 @@ export function FilterValues({
 					<div className="flex flex-col py-1">
 						{shown.map(({ value, label, count }) => (
 							<Label
-								key={value ?? ""}
+								key={keyOf(value)}
 								className="cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent"
 							>
 								<Checkbox
 									aria-label={label}
+									aria-describedby={`${id}-${keyOf(value)}`}
 									checked={chosen.has(value)}
 									onCheckedChange={(on) => toggle(value, on)}
 								/>
@@ -216,18 +224,25 @@ export function FilterValues({
 								)}
 								<span className="min-w-0 flex-1 truncate">{label}</span>
 								<span
-									className={cn(
-										"text-muted-foreground tabular-nums",
-										count === 0 && "opacity-60",
-									)}
+									id={`${id}-${keyOf(value)}`}
+									className="text-muted-foreground tabular-nums"
 								>
-									{i18n.number(count)}
+									{count === undefined
+										? counted.isError
+											? "—"
+											: t`Counting…`
+										: i18n.number(count)}
 								</span>
 							</Label>
 						))}
-						{listed.isSuccess && options.length === 0 && (
+						{listed.isSuccess && !held.some((value) => value !== null) && (
 							<p className="px-3 py-2 text-muted-foreground">
 								{t`No values on this network.`}
+							</p>
+						)}
+						{counted.isError && (
+							<p className="px-3 py-2 text-muted-foreground text-xs">
+								{t`The counts could not be read.`}
 							</p>
 						)}
 						{matches.length > SHOWN && (

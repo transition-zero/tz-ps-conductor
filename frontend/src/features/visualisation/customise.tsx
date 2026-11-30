@@ -41,7 +41,7 @@ import {
 } from "@/features/visualisation/constants";
 import {
 	appliedConditions,
-	isFilterable,
+	unfilterable,
 } from "@/features/visualisation/filters";
 import { useFormulaCheck } from "@/features/visualisation/use-formula-check";
 import {
@@ -121,6 +121,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 export interface CustomiseCatalogue {
 	types: readonly ComponentTypeSummary[];
 	descriptions: readonly ComponentTypeDescription[];
+	// The types the held types reference but the network holds none of, for filters
+	// through a reference.
+	referenced: readonly ComponentTypeDescription[];
 	// The measures and built-ins the server can read; no measure where it keeps none.
 	measures: readonly MeasureDescription[];
 }
@@ -271,7 +274,7 @@ function CustomiseDrawer({
 			swipeDirection="right"
 			modal={false}
 		>
-			<Tooltip disabled={!folded}>
+			<Tooltip disabled={!folded && !on}>
 				<TooltipTrigger
 					render={
 						<DrawerTrigger
@@ -394,7 +397,12 @@ function CustomiseOptions({
 		setWriting(undefined);
 	}
 	const solved = network.results_run_id != null;
-	const filterable = isFilterable(settings);
+	const unfit = unfilterable(settings);
+	const filterable = unfit === undefined;
+	const why =
+		unfit === "value"
+			? t`Choose a value first.`
+			: t`Filters need a chart of one component type.`;
 	const filters = appliedConditions(settings).length;
 	const typeNoun = typeLabel(
 		catalogue.types.find(
@@ -517,6 +525,7 @@ function CustomiseOptions({
 								<TabsTrigger
 									value="filters"
 									disabled={!filterable}
+									aria-describedby={filterable ? undefined : `${id}-why`}
 									// A disabled tab still takes the pointer, for its reason.
 									className="flex-none px-0.5 aria-disabled:pointer-events-auto"
 								/>
@@ -529,17 +538,21 @@ function CustomiseOptions({
 								</span>
 							)}
 						</TooltipTrigger>
-						<TooltipContent>
-							{t`Filters need a chart of one component type.`}
-						</TooltipContent>
+						<TooltipContent>{why}</TooltipContent>
 					</Tooltip>
 				</TabsList>
+				<span id={`${id}-why`} className="sr-only">
+					{why}
+				</span>
 				<TabsContent value="filters" className="min-h-0">
 					<ScrollArea className="h-full">
 						<ChartFilters
 							network={network}
 							settings={settings}
-							descriptions={catalogue.descriptions}
+							descriptions={[
+								...catalogue.descriptions,
+								...catalogue.referenced,
+							]}
 							carriers={carriers}
 							typeNoun={typeNoun}
 							readOnly={readOnly}
@@ -559,6 +572,11 @@ function CustomiseOptions({
 									value: type.component_type,
 									label: typeLabel(type.url_token),
 									glyph: type.display.glyph,
+									// Another type would clear the rows an earlier version cannot change.
+									disabled:
+										readOnly &&
+										settings.filter.conditions.length > 0 &&
+										type.component_type !== settings.componentType,
 								}))}
 								onChange={(next) =>
 									onChange({

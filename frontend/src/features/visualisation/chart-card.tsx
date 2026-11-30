@@ -155,8 +155,11 @@ export function ChartCard({
 	const dataId = useId();
 	const [showData, setShowData] = useState(false);
 	const words = useMemo(
-		() => ({ descriptions: catalogue.descriptions, carriers }),
-		[catalogue.descriptions, carriers],
+		() => ({
+			descriptions: [...catalogue.descriptions, ...catalogue.referenced],
+			carriers,
+		}),
+		[catalogue.descriptions, catalogue.referenced, carriers],
 	);
 	const title = titleOf(i18n, settings, words);
 	const { id } = settings;
@@ -201,7 +204,10 @@ export function ChartCard({
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
-	const filter = useDebounced(settings.filter, FILTER_PAUSE);
+	const paused = useDebounced(settings.filter, FILTER_PAUSE);
+	// A filter cleared by Reset to preset, a new type or Clear all goes at once.
+	const filter =
+		settings.filter.conditions.length > 0 ? paused : settings.filter;
 	const sending = useMemo(() => ({ ...settings, filter }), [settings, filter]);
 	const shape = JSON.stringify(valueQuery(sending, undefined, panels));
 	const [caps, setCaps] = useState<{
@@ -280,9 +286,11 @@ export function ChartCard({
 		setResets((count) => count + 1);
 		onStartOver?.();
 	};
+	// An earlier version shows the saved rows but never changes them.
+	const saved = current ? undefined : settings.filter;
 	const onReset = () => {
 		startOver();
-		resetChart(network, id);
+		resetChart(network, id, saved);
 	};
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
 		setShown(window);
@@ -525,7 +533,11 @@ export function ChartCard({
 						answer={answered}
 						onChange={(change) => {
 							startOver();
-							updateChart(network, id, change);
+							updateChart(
+								network,
+								id,
+								saved ? { ...change, filter: saved } : change,
+							);
 						}}
 						onReset={onReset}
 						readOnly={!current}
@@ -729,7 +741,10 @@ function ChartCardFullView({
 		return () => observer.disconnect();
 	}, [area]);
 	const title = titleOf(i18n, props.settings, {
-		descriptions: props.catalogue.descriptions,
+		descriptions: [
+			...props.catalogue.descriptions,
+			...props.catalogue.referenced,
+		],
 		carriers: props.carriers,
 	});
 	return (

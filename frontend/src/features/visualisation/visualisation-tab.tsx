@@ -32,6 +32,7 @@ import {
 	ChartCardMenu,
 	type ChartCardMenuProps,
 } from "@/features/visualisation/chart-card-menu";
+import { followedType } from "@/features/visualisation/filters";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import {
 	addChart,
@@ -162,6 +163,24 @@ function VisualisationTabCharts({
 			getGetFrameworkComponentTypeQueryOptions(framework, token),
 		),
 	});
+	const followed = [
+		...new Set(
+			descriptions.flatMap(({ data }) =>
+				(data?.fields ?? []).flatMap((field) => followedType(field) ?? []),
+			),
+		),
+	].flatMap(
+		(type) =>
+			summaries.data?.items.find(
+				({ component_type, url_token }) =>
+					component_type === type && !tokens.includes(url_token),
+			)?.url_token ?? [],
+	);
+	const referenced = useQueries({
+		queries: followed.map((token) =>
+			getGetFrameworkComponentTypeQueryOptions(framework, token),
+		),
+	});
 	const capabilities = useQuery({
 		...getGetCapabilitiesQueryOptions(),
 		enabled: charts.length > 0,
@@ -258,6 +277,9 @@ function VisualisationTabCharts({
 		descriptions: descriptions.flatMap((description) =>
 			description.data ? [description.data] : [],
 		),
+		referenced: referenced.flatMap((description) =>
+			description.data ? [description.data] : [],
+		),
 		measures: readableMeasures(kept, measures.data?.built_ins ?? []),
 	};
 	const shown = availableCharts(
@@ -310,7 +332,7 @@ function VisualisationTabCharts({
 		return settings && at !== undefined
 			? say(
 					titleOf(i18n, settings, {
-						descriptions: catalogue.descriptions,
+						descriptions: [...catalogue.descriptions, ...catalogue.referenced],
 						carriers: looks,
 					}),
 					i18n.number(at + 1),
@@ -425,7 +447,10 @@ function VisualisationTabChart({
 	const { t, i18n } = useLingui();
 	const { id, width } = props.settings;
 	const title = titleOf(i18n, props.settings, {
-		descriptions: props.catalogue.descriptions,
+		descriptions: [
+			...props.catalogue.descriptions,
+			...props.catalogue.referenced,
+		],
 		carriers: props.carriers,
 	});
 	const element = useRef<HTMLDivElement | null>(null);

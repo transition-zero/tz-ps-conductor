@@ -92,18 +92,22 @@ function narrows(expression: string, type: string) {
 }
 
 /**
- * Whether the card's value reads its one component type, through at least one reference
- * a filter narrows.
+ * Why a filter cannot narrow the card: "value" for no value, or one that reads only named
+ * components; "types" for one that does not read the card's one type. Undefined when it
+ * can.
  */
-export function isFilterable({ value, componentType }: ChartSettings) {
-	if (value === null) return false;
+export function unfilterable({
+	value,
+	componentType,
+}: ChartSettings): "value" | "types" | undefined {
+	if (value === null) return "value";
 	const read = typesRead(value.expression);
-	return (
-		read.length === 1 &&
-		read[0] === componentType &&
-		narrows(value.expression, componentType)
-	);
+	if (read.length !== 1 || read[0] !== componentType) return "types";
+	return narrows(value.expression, componentType) ? undefined : "value";
 }
+
+export const isFilterable = (settings: ChartSettings) =>
+	unfilterable(settings) === undefined;
 
 /** The rows the card applies: none on a card a filter cannot narrow. */
 export function appliedConditions(settings: ChartSettings) {
@@ -198,6 +202,16 @@ const filterField = (
 				: "number",
 });
 
+/** The one type a reference names, which a filter can follow; undefined for any other field. */
+export function followedType(field: FieldDescription): string | undefined {
+	const reference = field.references;
+	return reference?.kind === "component" &&
+		reference.component_types.length === 1 &&
+		reference.type_from_field === null
+		? reference.component_types[0]
+		: undefined;
+}
+
 /**
  * What a row can filter on: the type's input fields that hold one value per component,
  * then, for each reference a selection can follow (one component type, not chosen by
@@ -221,15 +235,10 @@ export function filterFields(
 			),
 		},
 		...own.flatMap((field) => {
-			const reference = field.references;
-			if (
-				reference?.kind !== "component" ||
-				reference.component_types.length !== 1 ||
-				reference.type_from_field !== null
-			)
-				return [];
+			const target = followedType(field);
+			if (target === undefined) return [];
 			const through = field.display_name.toLocaleLowerCase();
-			const fields = fieldsOf(reference.component_types[0]).map((target) =>
+			const fields = fieldsOf(target).map((target) =>
 				filterField(
 					target,
 					`${field.name}.${target.name}`,
@@ -290,6 +299,7 @@ function rowsOf(settings: ChartSettings, { descriptions }: FilterWords) {
 	const or = settings.filter.match === "any" && rows.length > 1;
 	const buses = rows.filter(({ kind }) => kind === "bus").length;
 	const leaf = (row: Row) => row.condition.key.split(".")[1];
+	// A row through a reference says its end beside a row it would read the same as.
 	const labelled = (row: Row) =>
 		row.kind === "bus"
 			? or || buses > 1
@@ -298,8 +308,8 @@ function rowsOf(settings: ChartSettings, { descriptions }: FilterWords) {
 					rows.some(
 						(other) =>
 							other !== row &&
-							other.reference !== "" &&
-							leaf(other) === leaf(row),
+							((other.reference !== "" && leaf(other) === leaf(row)) ||
+								other.noun === row.noun),
 					));
 	return {
 		or,
