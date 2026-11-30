@@ -23,6 +23,7 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.values import is_series_value, normalise_extended_float
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
@@ -315,9 +316,14 @@ def _as_column_value(value: Any, value_type: ValueType | None) -> ColumnValue:
 
 def _as_number(value: Any) -> ColumnValue:
     """A number that is not finite answers its ``ExtendedFloat`` sentinel, as the
-    component's own body answers it, so None is left for a value the component lacks."""
+    component's own body answers it, so None is left for a value the component lacks.
+    Text answers None unless it spells such a number, numeric text included, because
+    ``"12"`` is a value whose type is not the attribute's and a map would plot it.
+    """
     if isinstance(value, bool):
         return None
+    if isinstance(value, str):
+        return value if value in NON_FINITE_BY_SPELLING else None
     try:
         number = float(value)
     except (TypeError, ValueError, OverflowError):

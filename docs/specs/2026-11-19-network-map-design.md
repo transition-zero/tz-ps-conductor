@@ -242,8 +242,12 @@ Nothing is guessed or reprojected. Longitudes are passed to `supercluster` as th
 > That design deletes `GET …/map`, `MapDescription`, `Framework.map_description` and the
 > problem `map-not-supported`. The map now reads `GET …/components:columns` once, which
 > answers every component type it draws and the mean of each series among them, and the list
-> of attributes below lives in the frontend's map feature. The column payload, the value rules
-> and the two-spellings rule in this section all stand; only their reads changed.
+> of attributes below lives in the frontend's map feature. The column payload and the
+> two-spellings rule in this section stand. Three value rules changed: a number that is not
+> finite answers its `ExtendedFloat` spelling rather than `null`, an attribute held as a
+> series answers `Series` and one held as a curve answers `Curve`, and a series' mean comes
+> in the read's `aggregates` rather than in its column. Every other value rule stands,
+> numeric text and booleans included.
 >
 > This section's choice to answer the mean of `loads.p_set` in the payload was measured on a
 > network of 1,024 buses, where the whole read took a warm p95 of 1,873 ms. On a network of

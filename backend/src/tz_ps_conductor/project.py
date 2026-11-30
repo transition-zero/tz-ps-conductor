@@ -413,8 +413,9 @@ class Project:
         The stored document is parsed once for every type, so a caller that draws a whole
         network pays for one parse of it. Asking for an aggregate opens the version a second
         time, where the warehouse keeps the values. An attribute held as a series answers
-        None for each component, because a column reads no series value; its aggregate is
-        answered beside the columns. Raises what ``get_network`` raises,
+        ``"Series"`` for each component, and one held as a curve ``"Curve"``, because a
+        column carries neither; a series' aggregate is answered beside the columns. Raises
+        what ``get_network`` raises,
         UnknownComponentTypeError for a type the framework does not declare, and
         UnknownAttributeError for an attribute a type neither declares nor grows as a port.
         """

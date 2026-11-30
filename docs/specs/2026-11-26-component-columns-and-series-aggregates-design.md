@@ -119,7 +119,7 @@ arrive.
 
 > **Amended during the build.** The published contract names no attribute, as this decision
 > asks. The frontend does not yet take each attribute's value type from the framework's
-> component types: `MAP_LAYERS` in `frontend-next/src/features/map/map-reads.ts` holds a
+> component types: `MAP_LAYERS` in `frontend/src/features/map/map-reads.ts` holds a
 > fixed `numbers` and `texts` split, and the drawing reads the type with `typeof`. The map
 > draws PyPSA networks alone today, so the two cannot disagree. Taking the split from the
 > cached component types is left to the part that draws a second framework's map.
@@ -429,7 +429,7 @@ reads anyway for each attribute's value type.
 
 - Regenerate.
 
-### `frontend-next`
+### `frontend`
 
 - Hold the attribute list in the map feature, beside `drawNetwork`.
 - Read every type and the aggregates in one request.

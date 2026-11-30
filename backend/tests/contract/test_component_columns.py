@@ -15,7 +15,13 @@ from urllib.parse import urlencode
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from fastapi.testclient import TestClient
-from tz_ps_models import Parameter, ValueKind
+from tz_ps_models import (
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    Parameter,
+    ValueKind,
+)
 
 from tests.steps.api_client import (
     build_client_on,
@@ -26,6 +32,7 @@ from tests.steps.api_client import (
     network_url,
 )
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_warehouse
 
 
 @pytest.fixture
@@ -49,6 +56,17 @@ def _columns_url(**query: object) -> str:
 def _save(network: Network) -> None:
     network.name = "baseline"
     Project.create("acme").save_network(network, title="v1")
+
+
+def _store_unchecked(client: TestClient, *components: dict[str, Any]) -> None:
+    """Writes the model straight to the warehouse, because ``Network`` refuses a value
+    whose type is not the attribute's and only a stored one can reach the read."""
+    create_project(client)
+    create_network(client)
+    network = NetworkModel(project_name="acme", name="baseline", framework_name="pypsa")
+    for component in components:
+        network.add_or_replace(ComponentModel(**component))
+    get_warehouse().networks.update(NetworkKey(project="acme", name="baseline"), network, "add")
 
 
 def _build_network_with_three_buses() -> Network:
@@ -273,6 +291,29 @@ class TestWhatAValueAnswers:
         assert response.json()["types"]["links"]["columns"] == {"bus2": ["heat", ""]}
         items = get(client, components_url("links")).json()["items"]
         assert [item.get("bus2") for item in items] == ["heat", ""]
+
+    def test_a_value_whose_type_is_not_the_attribute_s_answers_a_null(
+        self, client: TestClient
+    ) -> None:
+        """Numeric text included, because a map plots whatever number a column answers.
+        ``test_network_map.py`` pinned this on the read that this one replaces."""
+        # Arrange
+        _store_unchecked(
+            client,
+            {"name": "north", "component_type": "Bus", "x": 9.5, "y": 53.1},
+            {"name": "south", "component_type": "Bus", "x": "bad", "y": 48.1},
+            {"name": "east", "component_type": "Bus", "x": True, "y": 50.0},
+            {"name": "west", "component_type": "Bus", "x": "12", "y": 51.0},
+        )
+
+        # Act
+        response = get(client, _columns_url(type="buses", attribute="buses.x"))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        section = response.json()["types"]["buses"]
+        assert section["name"] == ["east", "north", "south", "west"]
+        assert section["columns"]["x"] == [None, 9.5, None, None]
 
 
 class TestAPortFamily:
