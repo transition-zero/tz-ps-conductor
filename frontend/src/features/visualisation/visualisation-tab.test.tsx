@@ -2966,7 +2966,9 @@ test("Download CSV saves every row of the Show data table, with plain numbers an
 			...answered,
 			series: answered.series.map((series) => ({
 				...series,
-				values: series.values.map((value) => value * 1234.5),
+				values: series.values.map((value) =>
+					value === null ? null : Number(value) * 1234.5,
+				),
 			})),
 		};
 	};
