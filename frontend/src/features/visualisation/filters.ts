@@ -92,18 +92,18 @@ function narrows(expression: string, type: string) {
 }
 
 /**
- * Why a filter cannot narrow the card: "value" for no value, or one that reads only named
- * components; "types" for one that does not read the card's one type. Undefined when it
- * can.
+ * Why a filter cannot narrow the card: "value" for no value, "named" for one that reads
+ * only named components, "types" for one that does not read the card's one type.
+ * Undefined when it can.
  */
 export function unfilterable({
 	value,
 	componentType,
-}: ChartSettings): "value" | "types" | undefined {
+}: ChartSettings): "value" | "named" | "types" | undefined {
 	if (value === null) return "value";
 	const read = typesRead(value.expression);
 	if (read.length !== 1 || read[0] !== componentType) return "types";
-	return narrows(value.expression, componentType) ? undefined : "value";
+	return narrows(value.expression, componentType) ? undefined : "named";
 }
 
 export const isFilterable = (settings: ChartSettings) =>

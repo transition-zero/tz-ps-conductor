@@ -60,7 +60,6 @@ import {
 	valueQuery,
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
-import { useDebounced } from "@/hooks/use-debounced";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -129,7 +128,8 @@ export interface ChartCardProps {
 	catalogue: CustomiseCatalogue;
 	handle?: ReactNode;
 	/** The card's menu, given Reset to preset and the header's actions a narrow card moves into it. */
-	menu?: (onReset: () => void, moved: ReactNode) => ReactNode;
+	/** Undefined `onReset`: the card cannot be reset here. */
+	menu?: (onReset: (() => void) | undefined, moved: ReactNode) => ReactNode;
 	defaultOpen?: boolean;
 	/** The height a full view gives the card; left out, the card sits in the list. */
 	fullHeight?: number;
@@ -204,10 +204,17 @@ export function ChartCard({
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
-	const paused = useDebounced(settings.filter, FILTER_PAUSE);
-	// A filter cleared by Reset to preset, a new type or Clear all goes at once.
-	const filter =
-		settings.filter.conditions.length > 0 ? paused : settings.filter;
+	// An edit in the Filters tab waits FILTER_PAUSE. A filter cleared by Reset to preset,
+	// a new type or Clear all goes at once, and drops any edit still waiting.
+	const cleared = settings.filter.conditions.length === 0;
+	const [paused, setPaused] = useState(settings.filter);
+	if (cleared && paused !== settings.filter) setPaused(settings.filter);
+	useEffect(() => {
+		if (settings.filter.conditions.length === 0) return;
+		const timer = setTimeout(() => setPaused(settings.filter), FILTER_PAUSE);
+		return () => clearTimeout(timer);
+	}, [settings.filter]);
+	const filter = cleared ? settings.filter : paused;
 	const sending = useMemo(() => ({ ...settings, filter }), [settings, filter]);
 	const shape = JSON.stringify(valueQuery(sending, undefined, panels));
 	const [caps, setCaps] = useState<{
@@ -287,11 +294,15 @@ export function ChartCard({
 		onStartOver?.();
 	};
 	// An earlier version shows the saved rows but never changes them.
+	// An earlier version shows the saved rows but never changes them.
 	const saved = current ? undefined : settings.filter;
-	const onReset = () => {
-		startOver();
-		resetChart(network, id, saved);
-	};
+	const onReset =
+		current || settings.filter.conditions.length === 0
+			? () => {
+					startOver();
+					resetChart(network, id, !current);
+				}
+			: undefined;
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
 		setShown(window);
 		clearTimeout(pause.current);

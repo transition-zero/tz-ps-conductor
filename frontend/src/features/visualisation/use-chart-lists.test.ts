@@ -156,3 +156,15 @@ test("a blank card's filter cannot be changed in place", async () => {
 	// Assert
 	expect(change).toThrow(TypeError);
 });
+
+test("Reset to preset on an earlier version leaves a card with rows as it is", async () => {
+	// Arrange
+	const { resetChart, card } = await filteredCard();
+	const before = card(0);
+
+	// Act
+	resetChart(OWNER, "installed-capacity", true);
+
+	// Assert
+	expect(card(0)).toEqual(before);
+});

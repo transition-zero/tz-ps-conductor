@@ -138,7 +138,8 @@ export interface CustomiseProps {
 	// the list does not hold.
 	answer: GroupedValues | undefined;
 	onChange: (change: Partial<ChartSettings>) => void;
-	onReset: () => void;
+	// Undefined where the card cannot be reset, as an earlier version holding rows.
+	onReset?: () => void;
 	readOnly?: boolean;
 	defaultOpen?: boolean;
 	triggerRef?: RefObject<HTMLButtonElement | null>;
@@ -399,10 +400,13 @@ function CustomiseOptions({
 	const solved = network.results_run_id != null;
 	const unfit = unfilterable(settings);
 	const filterable = unfit === undefined;
+	const one = settings.componentType.toLocaleLowerCase();
 	const why =
 		unfit === "value"
 			? t`Choose a value first.`
-			: t`Filters need a chart of one component type.`;
+			: unfit === "named"
+				? t`Filters need a value that reads every ${one}, not one named component.`
+				: t`Filters need a chart of one component type.`;
 	const filters = appliedConditions(settings).length;
 	const typeNoun = typeLabel(
 		catalogue.types.find(
@@ -811,7 +815,7 @@ function CustomiseOptions({
 			</Tabs>
 			{settings.preset !== null && (
 				<DrawerFooter className="flex-row justify-end border-t px-4 py-3">
-					<Button variant="ghost" onClick={onReset}>
+					<Button variant="ghost" disabled={!onReset} onClick={onReset}>
 						<RotateCcw />
 						{t`Reset to preset`}
 					</Button>

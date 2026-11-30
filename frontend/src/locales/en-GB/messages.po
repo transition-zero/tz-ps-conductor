@@ -1080,6 +1080,10 @@ msgstr "{field}: {before} → {mine} · {on} has {theirs}"
 msgid "{field}: {mine} (kept) · {on} has {theirs}"
 msgstr "{field}: {mine} (kept) · {on} has {theirs}"
 
+#: src/features/visualisation/filter-values.tsx
+msgid "{fieldLabel} values"
+msgstr "{fieldLabel} values"
+
 #: src/features/visualisation/customise.tsx
 msgid "{filters, plural, one {# filter on} other {# filters on}}"
 msgstr "{filters, plural, one {# filter on} other {# filters on}}"
@@ -1302,6 +1306,10 @@ msgstr "{label} is required."
 #: src/features/components/value-editor.tsx
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "{label} operator"
+msgstr "{label} operator"
 
 #: src/features/components/components-page.tsx
 msgid "{label}, full view"
@@ -1663,6 +1671,7 @@ msgid "{selected} of {total} selected · counts allow for the other filters"
 msgstr "{selected} of {total} selected · counts allow for the other filters"
 
 #: src/components/selection-bar.tsx
+#: src/features/visualisation/filter-values.tsx
 msgid "{selected} selected"
 msgstr "{selected} selected"
 
@@ -4447,6 +4456,10 @@ msgstr "Filters"
 msgid "Filters need a chart of one component type."
 msgstr "Filters need a chart of one component type."
 
+#: src/features/visualisation/customise.tsx
+msgid "Filters need a value that reads every {one}, not one named component."
+msgstr "Filters need a value that reads every {one}, not one named component."
+
 #: src/features/components/reference-editor.tsx
 msgid "Find a name…"
 msgstr "Find a name…"
@@ -6636,6 +6649,10 @@ msgstr "Reading the series…"
 msgid "Reading the time axis…"
 msgstr "Reading the time axis…"
 
+#: src/features/visualisation/filter-values.tsx
+msgid "Reading the values…"
+msgstr "Reading the values…"
+
 #: src/features/components/use-delete-components.ts
 msgid "Reading what refers to {label}…"
 msgstr "Reading what refers to {label}…"
@@ -8389,6 +8406,10 @@ msgstr "The source network's first time, {start}, is matched to the network's fi
 #: src/features/solve/run-card.tsx
 msgid "The status could not be refreshed. It shows the last answer."
 msgstr "The status could not be refreshed. It shows the last answer."
+
+#: src/features/visualisation/filter-values.tsx
+msgid "The values could not be read."
+msgstr "The values could not be read."
 
 #: src/features/solve/run-outcome.tsx
 msgid "the version it wrote"

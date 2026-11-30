@@ -2,7 +2,6 @@ import { t } from "@lingui/core/macro";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { DEFAULT_CHARTS, NO_FILTER } from "@/features/visualisation/constants";
-import type { ChartFilter } from "@/features/visualisation/filters";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { toast } from "@/ui/toast";
 
@@ -192,20 +191,17 @@ export function restoreDefaultCharts(owner: Owner) {
 }
 
 /**
- * Puts a default chart's options, long x axis and filter back; its width stays, and so
- * does `filter` when given.
+ * Puts a default chart's options, long x axis and filter back; its width stays. On an
+ * `earlier` version a card with filter rows stays as it is, as those rows cannot change.
  */
-export function resetChart(owner: Owner, id: string, filter?: ChartFilter) {
+export function resetChart(owner: Owner, id: string, earlier = false) {
 	write(owner, (charts) =>
 		charts.map((chart) => {
 			const preset = DEFAULT_CHARTS.find(({ id }) => id === chart.preset);
-			return chart.id === id && preset
-				? {
-						...preset,
-						id: chart.id,
-						width: chart.width,
-						...(filter && { filter }),
-					}
+			return chart.id === id &&
+				preset &&
+				!(earlier && chart.filter.conditions.length > 0)
+				? { ...preset, id: chart.id, width: chart.width }
 				: chart;
 		}),
 	);

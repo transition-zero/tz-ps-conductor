@@ -90,9 +90,13 @@ export function FilterValues({
 				answeredNumber(counted.data?.series[0]?.values[at] ?? null) ?? 0,
 			]),
 		);
+	// The value list is only known once it arrives: no total or Select all before.
+	const ready = listed.isSuccess;
 	const held = listed.data?.keys[0]?.values ?? [];
 	const heldSet = new Set(held);
-	const options = [...held, ...values.filter((value) => !heldSet.has(value))]
+	const options = (
+		ready ? [...held, ...values.filter((value) => !heldSet.has(value))] : []
+	)
 		.map((value) => ({
 			value,
 			label: labelOf(value),
@@ -119,10 +123,16 @@ export function FilterValues({
 	const id = useId();
 	const keyOf = (value: string | null) =>
 		value === null ? "null" : `value:${value}`;
+	const fieldLabel = field.label;
+	const toggleOpen = (next: boolean) => {
+		setOpen(next);
+		if (!next) setSearch("");
+	};
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover open={open} onOpenChange={toggleOpen}>
 			<PopoverTrigger
 				disabled={disabled}
+				aria-label={t`${fieldLabel} values`}
 				render={
 					<button
 						type="button"
@@ -170,7 +180,9 @@ export function FilterValues({
 						<InputGroupInput
 							type="search"
 							aria-label={t`Search ${plural}`}
-							placeholder={t`Search ${total} ${plural}`}
+							placeholder={
+								ready ? t`Search ${total} ${plural}` : t`Search ${plural}`
+							}
 							value={search}
 							onChange={(event) => setSearch(event.target.value)}
 						/>
@@ -181,7 +193,7 @@ export function FilterValues({
 					<Button
 						variant="ghost"
 						size="xs"
-						disabled={matches.length === 0}
+						disabled={!ready || matches.length === 0}
 						onClick={() =>
 							onChange([
 								...values,
@@ -204,14 +216,14 @@ export function FilterValues({
 				</div>
 				<ScrollArea className="flex max-h-80 min-h-0 flex-col">
 					<div className="flex flex-col py-1">
-						{shown.map(({ value, label, count }) => (
+						{shown.map(({ value, label, count }, at) => (
 							<Label
 								key={keyOf(value)}
 								className="cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent"
 							>
 								<Checkbox
 									aria-label={label}
-									aria-describedby={`${id}-${keyOf(value)}`}
+									aria-describedby={`${id}-count-${at}`}
 									checked={chosen.has(value)}
 									onCheckedChange={(on) => toggle(value, on)}
 								/>
@@ -224,7 +236,7 @@ export function FilterValues({
 								)}
 								<span className="min-w-0 flex-1 truncate">{label}</span>
 								<span
-									id={`${id}-${keyOf(value)}`}
+									id={`${id}-count-${at}`}
 									className="text-muted-foreground tabular-nums"
 								>
 									{count === undefined
@@ -235,7 +247,17 @@ export function FilterValues({
 								</span>
 							</Label>
 						))}
-						{listed.isSuccess && !held.some((value) => value !== null) && (
+						{listed.isPending && (
+							<p className="px-3 py-2 text-muted-foreground">
+								{t`Reading the values…`}
+							</p>
+						)}
+						{listed.isError && (
+							<p className="px-3 py-2 text-muted-foreground">
+								{t`The values could not be read.`}
+							</p>
+						)}
+						{ready && !held.some((value) => value !== null) && (
 							<p className="px-3 py-2 text-muted-foreground">
 								{t`No values on this network.`}
 							</p>
@@ -254,9 +276,11 @@ export function FilterValues({
 				</ScrollArea>
 				<div className="flex items-center gap-2 border-t p-2 ps-3 text-muted-foreground text-xs">
 					<span className="me-auto">
-						{t`${selected} of ${total} selected · counts allow for the other filters`}
+						{ready
+							? t`${selected} of ${total} selected · counts allow for the other filters`
+							: t`${selected} selected`}
 					</span>
-					<Button size="sm" onClick={() => setOpen(false)}>
+					<Button size="sm" onClick={() => toggleOpen(false)}>
 						{t`Done`}
 					</Button>
 				</div>

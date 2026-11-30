@@ -12,6 +12,7 @@ import {
 	type FilterField,
 	type FilterFieldGroup,
 	filterFields,
+	isApplied,
 	nounFor,
 	valueFilter,
 } from "@/features/visualisation/filters";
@@ -40,6 +41,7 @@ import {
 	InputGroupText,
 } from "@/ui/input-group";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 // What the number box takes as typed: digits, commas, one decimal point, a leading minus.
 const TYPED = /^-?[\d,]*\.?\d*$/;
@@ -261,6 +263,7 @@ function ChartFiltersRow({
 	const label = shown.label;
 	const noun = nounFor(i18n, shown.noun, 1);
 	const typed = condition.values[0] ?? "";
+	const applied = isApplied(condition);
 	return (
 		<div className="flex flex-col gap-2 rounded-lg border p-2">
 			<div className="flex min-w-0 items-center gap-2">
@@ -269,16 +272,18 @@ function ChartFiltersRow({
 					type={settings.componentType}
 					taken={taken}
 					disabled={readOnly}
+					tip={`${label} ${shown.key}`}
 					trigger={
 						<Button
 							variant="outline"
 							className="min-w-0 flex-1 justify-start font-normal"
 						>
-							<span className="max-w-3/5 shrink-0 truncate">{label}</span>{" "}
-							<span className="truncate font-mono text-muted-foreground text-xs">
+							<span className="min-w-0 truncate">{label}</span>{" "}
+							{/* The key takes only the room the label leaves. */}
+							<span className="w-0 min-w-0 flex-1 truncate text-start font-mono text-muted-foreground text-xs">
 								{shown.key}
 							</span>
-							<ChevronDownIcon className="ms-auto text-muted-foreground" />
+							<ChevronDownIcon className="text-muted-foreground" />
 						</Button>
 					}
 					onPick={onField}
@@ -297,6 +302,7 @@ function ChartFiltersRow({
 					</ToggleGroup>
 				) : (
 					<ChartFiltersOperator
+						label={label}
 						kind={shown.kind}
 						operator={condition.operator}
 						disabled={readOnly}
@@ -330,6 +336,7 @@ function ChartFiltersRow({
 				<InputGroup>
 					<InputGroupInput
 						aria-label={label}
+						aria-describedby={applied ? undefined : `${condition.id}-unapplied`}
 						inputMode="decimal"
 						disabled={readOnly}
 						value={typed}
@@ -356,8 +363,11 @@ function ChartFiltersRow({
 					{t`Not applied until you choose Yes or No`}
 				</p>
 			)}
-			{shown.kind === "number" && typed === "" && (
-				<p className="text-warning-text text-xs">
+			{shown.kind === "number" && !applied && (
+				<p
+					id={`${condition.id}-unapplied`}
+					className="text-warning-text text-xs"
+				>
 					{t`Not applied until you enter a number`}
 				</p>
 			)}
@@ -366,11 +376,13 @@ function ChartFiltersRow({
 }
 
 function ChartFiltersOperator({
+	label,
 	kind,
 	operator,
 	disabled,
 	onChange,
 }: {
+	label: string;
 	kind: "text" | "number";
 	operator: FilterConditionOperator;
 	disabled: boolean;
@@ -404,6 +416,7 @@ function ChartFiltersOperator({
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				disabled={disabled}
+				aria-label={t`${label} operator`}
 				render={
 					<Button
 						variant="outline"
@@ -453,6 +466,7 @@ function ChartFiltersAttributes({
 	type,
 	taken,
 	disabled,
+	tip,
 	trigger,
 	onPick,
 }: {
@@ -460,13 +474,20 @@ function ChartFiltersAttributes({
 	type: string;
 	taken: ReadonlySet<string>;
 	disabled: boolean;
+	// The whole label and key, which the trigger may cut short.
+	tip?: string;
 	trigger: ReactElement;
 	onPick: (field: FilterField) => void;
 }) {
 	const { t } = useLingui();
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger disabled={disabled} render={trigger} />
+			<Tooltip disabled={tip === undefined}>
+				<TooltipTrigger
+					render={<DropdownMenuTrigger disabled={disabled} render={trigger} />}
+				/>
+				<TooltipContent>{tip}</TooltipContent>
+			</Tooltip>
 			<DropdownMenuContent className="w-80">
 				{groups.map(({ through, fields }) => (
 					<DropdownMenuGroup key={through ?? ""}>
