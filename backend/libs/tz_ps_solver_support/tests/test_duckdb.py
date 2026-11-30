@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,26 @@ def test_a_connection_applies_the_spill_directory(tmp_path: Path) -> None:
 
     assert found is not None
     assert found[0] == (tmp_path / "spill").as_posix()
+
+
+def test_a_connection_writes_rows_in_any_order(tmp_path: Path) -> None:
+    """On DuckDB's default the parquet writer holds each finished row group until its turn
+    in the query's row order, and that buffer neither spills nor shrinks as DuckDB adds
+    threads, so a wide machine passes the budget on a write a narrow one completes."""
+    with open_connection(_handover(), _limits(tmp_path)) as connection:
+        found = connection.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
+
+    assert found is not None
+    assert found[0] is False
+
+
+def test_a_connection_affords_each_thread_a_share_of_the_budget(tmp_path: Path) -> None:
+    """512 MiB over the 128 MiB a thread of a large query needs."""
+    with open_connection(_handover(), _limits(tmp_path)) as connection:
+        found = connection.execute("SELECT current_setting('threads')").fetchone()
+
+    assert found is not None
+    assert found[0] == min(os.process_cpu_count() or 1, 4)
 
 
 def test_the_spill_directory_is_created(tmp_path: Path) -> None:

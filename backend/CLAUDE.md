@@ -854,6 +854,13 @@ DuckDB binds that solver alone.
 - **Every `COPY ... TO` through the bridge carries `PARQUET_COPY_OPTIONS`**
   (`tz_ps_duckdb_filesystem`), in whichever package writes it. Without it a retried
   attempt fails with an IO error.
+- **Every connection over a bridge filesystem applies `build_connection_settings`**
+  (`tz_ps_duckdb_filesystem`), in whichever package opens it, so a solve and a publish
+  carry the same settings over the same parquet. It holds the memory limit, the spill
+  directory, `preserve_insertion_order=false` and a thread count derived from the limit.
+  The last two are one fix: on DuckDB's defaults the thread count is the machine's, and
+  the parquet writer holds each finished row group until its turn in the query's row
+  order, so a wide machine passes the limit on a write a narrow one completes.
 
 #### The handover
 
