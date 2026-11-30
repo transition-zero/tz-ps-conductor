@@ -1607,7 +1607,6 @@ describe("marks and ghosts", () => {
 
 		// Assert
 		expect(features("markers")).toHaveLength(1);
-		expect(features("markers")[0]?.properties.count).toBe(1);
 		expect(router.state.location.search).toEqual({
 			selected: "generators/wind",
 		});

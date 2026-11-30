@@ -325,6 +325,26 @@ test("a network whose buses all lack coordinates says so instead of drawing a ma
 	expect(screen.queryByTestId("map")).toBeNull();
 });
 
+test("a network whose coordinates are not longitude and latitude says so instead of drawing a map", async () => {
+	// Arrange
+	serveMap(
+		networkMap({
+			buses: [{ name: "a" }, { name: "Z10", x: 508272.65, y: 361092.57 }],
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"This network's coordinates are not longitude and latitude",
+		),
+	).toBeVisible();
+	expect(screen.queryByTestId("map")).toBeNull();
+});
+
 test("a framework without a map says maps are for PyPSA networks, with the server's detail", async () => {
 	// Arrange
 	server.use(
@@ -1161,34 +1181,6 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 	]);
 });
 
-test("a marker's count badge reads the count in the app's number format", async () => {
-	// Arrange
-	serveMap(
-		networkMap({
-			buses: [{ name: "North", x: 10, y: 54 }],
-			generators: Array.from({ length: 1200 }, (_, i) => ({
-				name: `g${i}`,
-				bus: "North",
-				carrier: "wind",
-			})),
-		}),
-	);
-
-	// Act
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByTestId("map");
-
-	// Assert
-	const { data } = mapDouble.sources.get("markers") as unknown as {
-		data: { features: { properties: { label: string } }[] };
-	};
-	expect(data.features[0]?.properties.label).toBe("1,200");
-	const counts = mapDouble.layers.get("marker-counts") as {
-		layout: Record<string, unknown>;
-	};
-	expect(counts.layout["text-field"]).toEqual(["get", "label"]);
-});
-
 const UK = networkMap({
 	buses: [
 		{ name: "Birmingham", x: -1.9, y: 52.48 },
@@ -1604,48 +1596,6 @@ test("buses at identical coordinates show as one bus named for their count", asy
 		layout: Record<string, unknown>;
 	};
 	expect(buses.layout["text-field"]).toEqual(["get", "label"]);
-});
-
-test("a marker's count sits on a foreground disc that widens with its digits", async () => {
-	// Arrange
-	const image = { width: 26, height: 22, data: new Uint8ClampedArray(4) };
-	const context = {
-		fillStyle: "",
-		scale: vi.fn(),
-		beginPath: vi.fn(),
-		roundRect: vi.fn(),
-		fill: vi.fn(),
-		getImageData: () => image,
-	};
-	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
-		context as unknown as CanvasRenderingContext2D,
-	);
-	serveMap(AURELIA);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByTestId("map");
-	const counts = mapDouble.layers.get("marker-counts") as {
-		layout: Record<string, unknown>;
-		paint: Record<string, unknown>;
-	};
-	const resolve = mapDouble.instance.setMissingStyleImageResolver.mock
-		.calls[0]?.[0] as (id: string) => void;
-	const foreground = getComputedStyle(document.documentElement)
-		.getPropertyValue("--foreground")
-		.trim();
-
-	// Act
-	resolve(String(counts.layout["icon-image"]));
-
-	// Assert
-	expect(counts.layout["icon-image"]).toBe(`badge|${foreground}`);
-	expect(counts.layout["icon-text-fit"]).toBe("both");
-	expect(counts.paint).not.toHaveProperty("text-halo-width");
-	expect(context.fillStyle).toBe(foreground);
-	expect(mapDouble.instance.addImage).toHaveBeenCalledWith(
-		`badge|${foreground}`,
-		image,
-		{ pixelRatio: 2, stretchX: [[11, 15]], content: [0, 0, 26, 22] },
-	);
 });
 
 async function hover(
@@ -2671,7 +2621,7 @@ test("a tall tooltip opens on the side with more room in the window, kept to it"
 	expect(room()).toBe("531px");
 });
 
-test("a marker's count badge and a link's arrow are hovered as their marker and their link", async () => {
+test("a link's arrow is hovered as its link", async () => {
 	// Arrange
 	await openTips();
 	const arrow = features("branch-symbols").find(
@@ -2679,16 +2629,13 @@ test("a marker's count badge and a link's arrow are hovered as their marker and 
 	);
 
 	// Act
-	await hover("marker-counts", marker("Capital", "generator"));
-	const badge = screen.getByRole("tooltip").firstChild?.textContent;
 	await hover("link-arrows", arrow);
 
 	// Assert
-	expect(badge).toBe("Onshore wind · 8");
 	expect(tooltip().getByText("hvdc")).toBeVisible();
 	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("DC");
 	expect(mapDouble.props?.interactiveLayerIds).toEqual(
-		expect.arrayContaining(["marker-counts", "link-arrows"]),
+		expect.arrayContaining(["link-arrows"]),
 	);
 });
 

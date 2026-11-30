@@ -18,6 +18,7 @@ import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
 import {
 	type Network as DrawnNetwork,
 	drawNetwork,
+	hasCoordinates,
 	networkMapQueryOptions,
 } from "@/features/map/network";
 import { useMapDrawing } from "@/features/map/use-map-drawing";
@@ -120,7 +121,9 @@ export function NetworkCard({
 		body = text(
 			<>
 				<p className="text-sm text-foreground">
-					{t`This network's buses have no coordinates`}
+					{map.data !== undefined && hasCoordinates(map.data)
+						? t`This network's coordinates are not longitude and latitude`
+						: t`This network's buses have no coordinates`}
 				</p>
 				{countsLine}
 			</>,

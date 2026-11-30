@@ -2,7 +2,6 @@ import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkMapQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	ARROW_PX,
-	BADGE_TEXT_PX,
 	BRANCH_PX,
 	BUS_PX,
 	GLYPH_PX,
@@ -36,14 +35,9 @@ export type Group = {
 };
 
 type Marker = Omit<Group, "scale"> & {
-	count: number;
-	label: string;
 	size: number;
 	offsetXInIconUnits: number;
 	offsetYInIconUnits: number;
-	badgeXInEms: number;
-	badgeYInEms: number;
-	badgeCornerInEms: number;
 	ringXInIconUnits: number;
 	ringYInIconUnits: number;
 };
@@ -78,6 +72,14 @@ export function isPlausible(x: number | null, y: number | null) {
 		lat <= 90 &&
 		!(lon === 0 && lat === 0)
 	);
+}
+
+export function hasCoordinates(map: NetworkMap) {
+	return map.buses.name.some((_, i) => {
+		const x = map.buses.x[i] ?? null;
+		const y = map.buses.y[i] ?? null;
+		return x !== null && y !== null && !(x === 0 && y === 0);
+	});
 }
 
 export type BranchSymbol = {
@@ -493,8 +495,7 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 							(MARKER_PX.max - MARKER_PX.min) *
 								Math.sqrt(Math.max(0, heldValue(marker.id)) / max)
 						: MARKER_PX.min;
-				const count = held(marker.id).length;
-				return { ...marker, count, size, label: format.count(count) };
+				return { ...marker, size };
 			},
 		);
 		const orbit =
@@ -505,7 +506,6 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			const x = Math.cos(angle) * orbit;
 			const y = Math.sin(angle) * orbit;
 			const iconUnitsPerPixel = GLYPH_PX / marker.size;
-			const corner = marker.size * 0.4;
 			markers.push(
 				feature(
 					{ type: "Point", coordinates: spot.at },
@@ -515,9 +515,6 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 						offsetYInIconUnits: y * iconUnitsPerPixel,
 						ringXInIconUnits: (x * GLYPH_PX) / (marker.size + RING_PX * 2),
 						ringYInIconUnits: (y * GLYPH_PX) / (marker.size + RING_PX * 2),
-						badgeXInEms: x / BADGE_TEXT_PX,
-						badgeYInEms: y / BADGE_TEXT_PX,
-						badgeCornerInEms: corner / BADGE_TEXT_PX,
 					},
 				),
 			);

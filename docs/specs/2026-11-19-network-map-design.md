@@ -40,7 +40,7 @@ The map opens fitted to every plausible bus, stopping at zoom 8. The page holds:
 - **Top right:** Zoom in, Zoom out and Fit to network.
 - **Along the bottom:** a strip of type tabs, each with its count. It is the closed table.
 - **Basemap:** OpenFreeMap's Positron style, or its dark style in dark mode, restyled in code for a quiet, nearly greyscale look with sparse labels.
-- **The map's own text** (bus names, counts, badges) is set in the app's Figtree, declared through MapLibre's `font-faces`. Non-Latin characters fall back to the style's glyphs.
+- **The map's own text** (bus names, counts) is set in the app's Figtree, declared through MapLibre's `font-faces`. Non-Latin characters fall back to the style's glyphs.
 - **Attribution:** OpenStreetMap and OpenMapTiles sit bottom right, as the style declares.
 
 ### Buses, lines and markers
@@ -63,7 +63,7 @@ The map opens fitted to every plausible bus, stopping at zoom 8. The page holds:
   - **Storage unit:** a filled pill.
   - **Store:** an outlined pill.
 
-  A bus draws one marker per type and carrier, sized by summed MW. Several components behind one marker show a count badge.
+  A bus draws one marker per type and carrier, sized by summed MW.
 - **Bus names** collide through MapLibre's label placement, so an overlapping name hides instead of piling up.
 
 ### Clustering
