@@ -3117,9 +3117,9 @@ test("Download SVG saves the chart drawn light, under its title and a subtitle o
 	const root = svg.documentElement;
 	expect(root.getAttribute("width")).toBe("1200");
 	expect(root.getAttribute("font-family")).toMatch(/sans-serif$/);
-	const lines = [...root.children]
-		.filter((child) => child.localName === "text")
-		.map((child) => child.textContent);
+	const lines = [...root.querySelectorAll(":scope > svg > text")].map(
+		(text) => text.textContent,
+	);
 	expect(lines.slice(0, 2)).toEqual([
 		"Installed capacity by carrier",
 		"Generators · Sum of p_nom by carrier · 1 Jan – 2 Jan 2011",
@@ -3167,7 +3167,7 @@ test("Download SVG of a faceted chart holds every panel, each under its title", 
 		"image/svg+xml",
 	).documentElement;
 	expect(root.querySelectorAll(":scope > svg.ts-chart")).toHaveLength(3);
-	const lines = [...root.querySelectorAll(":scope > text")].map(
+	const lines = [...root.querySelectorAll(":scope > svg > text")].map(
 		(text) => text.textContent,
 	);
 	expect(lines).toEqual(expect.arrayContaining(["bus 0", "bus 1", "bus 2"]));

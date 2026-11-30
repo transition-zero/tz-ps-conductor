@@ -32,6 +32,9 @@ export function useChartExport(source: ChartExportSource): {
 	const { t } = useLingui();
 	const [busy, setBusy] = useState(false);
 	const [drawing, setDrawing] = useState<{
+		chart: ChartProps;
+		title: string;
+		subtitle: string;
 		state: ReturnType<ChartStore["getState"]>;
 		resolve: (svg: string) => void;
 		reject: (error: unknown) => void;
@@ -40,7 +43,14 @@ export function useChartExport(source: ChartExportSource): {
 	const draw = () =>
 		new Promise<string>((resolve, reject) => {
 			if (!source.chart) throw new Error("No chart is drawn.");
-			setDrawing({ state: source.store.getState(), resolve, reject });
+			setDrawing({
+				chart: source.chart,
+				title: source.title,
+				subtitle: source.subtitle,
+				state: source.store.getState(),
+				resolve,
+				reject,
+			});
 		});
 
 	const run = async (format: ExportFormat) => {
@@ -83,12 +93,12 @@ export function useChartExport(source: ChartExportSource): {
 	return {
 		busy,
 		run: (format) => void run(format),
-		frame: drawing && source.chart && (
+		frame: drawing && (
 			<ChartExport
-				chart={source.chart}
+				chart={drawing.chart}
 				state={drawing.state}
-				title={source.title}
-				subtitle={source.subtitle}
+				title={drawing.title}
+				subtitle={drawing.subtitle}
 				onDrawn={drawing.resolve}
 				onError={drawing.reject}
 			/>

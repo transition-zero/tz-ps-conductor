@@ -40,7 +40,9 @@ export function ChartExport({
 }: ChartExportProps) {
 	const [store] = useState(() => {
 		const store = createChartStore();
-		store.setState(state);
+		// Not the whole snapshot: its actions would act on the card's own store.
+		const { hidden, window, shareY } = state;
+		store.setState({ hidden, window, shareY });
 		return store;
 	});
 	const frame = useRef<HTMLDivElement>(null);
@@ -177,8 +179,9 @@ function composeChartSvg(frame: HTMLElement): string {
 			const decoration = style.textDecorationLine.includes("line-through")
 				? ' text-decoration="line-through"'
 				: "";
+			// Clipped to its box, as a truncated label is on the card.
 			parts.push(
-				`<text x="${x}" y="${y + box.height / 2}" dominant-baseline="central" font-size="${style.fontSize}" font-weight="${style.fontWeight}" fill="${style.color}"${decoration}>${xml(element.textContent ?? "")}</text>`,
+				`<svg x="${x}" y="${y}" width="${box.width}" height="${box.height}"><text y="${box.height / 2}" dominant-baseline="central" font-size="${style.fontSize}" font-weight="${style.fontWeight}" fill="${style.color}"${decoration}>${xml(element.textContent ?? "")}</text></svg>`,
 			);
 		}
 	}
