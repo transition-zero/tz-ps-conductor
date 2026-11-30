@@ -163,6 +163,35 @@ def test_a_rename_leaves_the_old_names_commits_reachable_from_the_new_name(
     assert set(old_commits) <= set(_list_commits_from(tmp_path, moved))
 
 
+def test_a_save_that_moves_the_workflow_commits_the_move_and_then_the_version(
+    tmp_path: Path,
+) -> None:
+    """One document write carries both, so ``git log`` on the new name must still read as
+    the move and then the version, with the old name's commits under them."""
+    # Arrange
+    workflows = _open(tmp_path)
+    first = workflows.add(_save("# first\n", "First"))
+    moved = WorkflowKey(_KEY.project, "raise-gas-fast")
+
+    # Act
+    workflows.save(
+        WorkflowSave(key=moved, code="# moved\n", title="Moved"),
+        expected_version_id=first.version.version_id,
+        moved_from=_KEY.name,
+    )
+
+    # Assert
+    new_ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(moved.project), encode_segment(moved.name)
+    )
+    head = _git.find_ref_sha(tmp_path, new_ref)
+    assert head is not None
+    commits = _list_commits_from(tmp_path, head)
+    titles = [_git.read_commit_metadata(tmp_path, commit).title for commit in commits]
+    assert titles == ["Moved", "moved from 'raise-gas' to 'raise-gas-fast'", "First"]
+    assert _git.read_blob_at_path(tmp_path, head, "workflow.py").decode("utf-8") == "# moved\n"
+
+
 def test_a_project_rename_leaves_the_old_projects_commits_reachable_from_the_new_one(
     tmp_path: Path,
 ) -> None:

@@ -57,6 +57,7 @@ from tz_ps_models import (
     TypeVisibility,
     ValueType,
     WorkflowRunStatus,
+    WorkflowVersionInfo,
     validate_addressable_name,
     validate_project_name,
     validate_storable_text,
@@ -125,6 +126,28 @@ def build_problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     ``build_problem_schemas`` is what puts the target in the document."""
     content = {PROBLEM_JSON: {"schema": {"$ref": _COMPONENT_REF.format(model="Error")}}}
     return {status: {"content": content} for status in statuses}
+
+
+def build_stored_workflow_version(version: WorkflowVersionInfo) -> StoredWorkflowVersion:
+    copied = version.copied_from
+    return StoredWorkflowVersion(
+        version_id=version.version_id,
+        version_number=version.version_number,
+        title=version.title,
+        description=version.description,
+        author=version.author,
+        code_hash=version.code_hash,
+        created_at=version.created_at,
+        parent_version_id=version.parent_version_id,
+        restored_from=version.restored_from,
+        copied_from=(
+            None
+            if copied is None
+            else WorkflowCopiedFrom(
+                project=copied.project, workflow=copied.workflow, version_id=copied.version_id
+            )
+        ),
+    )
 
 
 def build_problem_schemas() -> dict[str, Any]:
@@ -1178,15 +1201,6 @@ class WorkflowRunPage(BaseModel):
     offset: int
 
 
-class Workflow(BaseModel):
-    name: str
-    latest_run: WorkflowRun
-
-
-class WorkflowPage(BaseModel):
-    items: list[Workflow]
-
-
 class WorkflowCopiedFrom(BaseModel):
     project: str
     workflow: str
@@ -1211,6 +1225,23 @@ class StoredWorkflowVersion(BaseModel):
 
 class StoredWorkflowVersionPage(BaseModel):
     items: list[StoredWorkflowVersion]
+
+
+class Workflow(BaseModel):
+    """One workflow of a project, stored or run or both.
+
+    ``version`` is the current stored version, and is null for a workflow the server stores
+    no version of: a run started from Python names its workflow, and the server stores
+    nothing of it. ``latest_run`` is null for a stored workflow no run has started.
+    """
+
+    name: str
+    version: StoredWorkflowVersion | None
+    latest_run: WorkflowRun | None
+
+
+class WorkflowPage(BaseModel):
+    items: list[Workflow]
 
 
 class StoredWorkflow(BaseModel):

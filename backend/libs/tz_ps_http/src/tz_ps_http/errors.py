@@ -50,6 +50,18 @@ class PreconditionFailedError(HttpError):
         )
 
 
+class UnreadableWorkflowError(HttpError):
+    """The stored code of the version a copy reads does not read back.
+
+    A read of that version answers the code with ``unreadable_reason``, because the code is
+    the source of truth (decision 11 of #1438). A copy cannot do the same: it writes the
+    source's code with its own name in it, so it has to read the code back first.
+    """
+
+    def __init__(self, name: str, reason: str) -> None:
+        super().__init__(f"the stored code of {name!r} does not read back: {reason}")
+
+
 class ComponentNameReservedError(HttpError):
     """A client resolves ``.`` and ``..`` out of a URL path before it sends it, so a
     component given either name could never be read back at its own URL."""

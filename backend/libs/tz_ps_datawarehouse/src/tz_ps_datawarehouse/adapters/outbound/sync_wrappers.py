@@ -673,9 +673,17 @@ class SyncWorkflowWarehouse:
             self._workflows.add(workflow, copied_from=copied_from)
         )
 
-    def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
+    def save(
+        self,
+        workflow: WorkflowSave,
+        *,
+        expected_version_id: VersionId,
+        moved_from: str | None = None,
+    ) -> WorkflowRecord:
         return self._loop_thread.run_until_complete(
-            self._workflows.save(workflow, expected_version_id=expected_version_id)
+            self._workflows.save(
+                workflow, expected_version_id=expected_version_id, moved_from=moved_from
+            )
         )
 
     def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:

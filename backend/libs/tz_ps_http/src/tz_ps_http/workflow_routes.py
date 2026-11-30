@@ -2,8 +2,7 @@
 
 Each route calls the `ProjectWorkflows` methods of the same name, so the HTTP API is a
 translation of the fluent API and nothing here reaches the warehouse: that is what #817
-asks for. The save is the one route that calls two, because a document under another name
-moves the workflow before the save writes its version.
+asks for.
 
 **Every write to a workflow carries ``If-Match``.** A network write takes it or leaves it,
 and a write without it writes over the current version. #817 says one person edits a
@@ -18,7 +17,7 @@ from enum import Enum
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
-from tz_ps_models import VersionId, WorkflowVersionInfo
+from tz_ps_models import VersionId
 from tz_ps_workflow import ProjectWorkflows, StoredWorkflow
 from tz_ps_workflow.errors import MalformedNameError, ReservedNameError, WorkflowError
 
@@ -27,6 +26,7 @@ from tz_ps_http.errors import (
     InvalidWorkflowError,
     PreconditionRequiredError,
     UnconvertibleGraphError,
+    UnreadableWorkflowError,
 )
 from tz_ps_http.segments import (
     WorkflowNameSegment,
@@ -93,7 +93,8 @@ def create_workflow(
         "no message. A document that names another workflow renames this one: the move "
         "takes the whole version history to the new name, the new version sits on top of "
         "it, and the old name then answers 404. A move onto a name the project already "
-        "stores is refused."
+        "stores is refused. The move and the new version are one write, so a refused save "
+        "leaves the workflow under its old name at the version you read."
     ),
 )
 def save_workflow(
@@ -104,17 +105,20 @@ def save_workflow(
     if_match: _IfMatch = None,
 ) -> schemas.StoredWorkflow:
     expected = _get_if_match(name, if_match)
-    # The build goes before the move, so a document the fluent API refuses answers 422 and
-    # moves nothing.
+    # The build goes before the write, so a document the fluent API refuses answers 422 and
+    # writes nothing.
     workflow = build_workflow(body.workflow)
 
-    def write() -> StoredWorkflow:
-        _rename_if_the_name_changed(workflows, name, body.workflow, expected)
-        return workflows.save(
-            workflow, title=body.title, description=body.description, expected_version_id=expected
-        )
-
-    stored = _run_and_locate_name_refusals(write, "name")
+    stored = _run_and_locate_name_refusals(
+        lambda: workflows.save(
+            workflow,
+            title=body.title,
+            description=body.description,
+            expected_version_id=expected,
+            moved_from=name,
+        ),
+        "name",
+    )
     return _build_answer(workflows, stored, response)
 
 
@@ -152,7 +156,9 @@ def list_workflow_versions(
     workflows: _Workflows, name: WorkflowNameSegment
 ) -> schemas.StoredWorkflowVersionPage:
     held = workflows.list_versions(name)
-    return schemas.StoredWorkflowVersionPage(items=[_build_version(version) for version in held])
+    return schemas.StoredWorkflowVersionPage(
+        items=[schemas.build_stored_workflow_version(version) for version in held]
+    )
 
 
 @router.post(
@@ -186,11 +192,16 @@ def restore_workflow_version(
     operation_id="copy_workflow",
     response_model=schemas.StoredWorkflow,
     status_code=status.HTTP_201_CREATED,
-    responses=schemas.build_problem_responses(404, 409, 422),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 428),
     tags=_TAGS,
     description=(
         "Store a version of the workflow as the first version of a new one. The copy's "
-        "code holds its own name, so its hash differs from the source's."
+        "code holds its own name, so its hash differs from the source's. `If-Match` names "
+        "the version the editor read, and must be the version the copy takes: a copy that "
+        "names no `version_id` takes the current version, so the header is required there, "
+        "and the copy answers 412 when another person saved the workflow since. A copy of "
+        "a version whose stored code no longer reads back answers 409: the copy writes "
+        "that code with its own name in it, so it has to read it first."
     ),
 )
 def copy_workflow(
@@ -198,8 +209,11 @@ def copy_workflow(
     name: WorkflowNameSegment,
     body: schemas.StoredWorkflowCopy,
     response: Response,
+    if_match: _IfMatch = None,
 ) -> schemas.StoredWorkflow:
-    stored = _copy_under_a_named_destination(workflows, name, body)
+    stored = _copy_under_a_named_destination(
+        workflows, name, body, _read_the_copy_precondition(name, body, if_match)
+    )
     return _build_answer(workflows, stored, response)
 
 
@@ -217,19 +231,39 @@ def _run_and_locate_name_refusals(
 
 
 def _copy_under_a_named_destination(
-    workflows: ProjectWorkflows, name: str, body: schemas.StoredWorkflowCopy
+    workflows: ProjectWorkflows,
+    name: str,
+    body: schemas.StoredWorkflowCopy,
+    expected: VersionId | None,
 ) -> StoredWorkflow:
     """The destination name is a field of the body, so a name the fluent API refuses
-    answers 422 at that field."""
-    return _run_and_locate_name_refusals(
-        lambda: workflows.copy(
-            name,
-            to_name=body.name,
-            version_id=_build_version_id(body.version_id),
-            title=body.title,
-        ),
-        "body.name",
-    )
+    answers 422 at that field. A source whose stored code does not read back answers 409,
+    because the copy has to write that code under its own name."""
+    try:
+        return _run_and_locate_name_refusals(
+            lambda: workflows.copy(
+                name,
+                to_name=body.name,
+                version_id=_build_version_id(body.version_id),
+                title=body.title,
+                expected_version_id=expected,
+            ),
+            "body.name",
+        )
+    except WorkflowError as unreadable:
+        raise UnreadableWorkflowError(name, str(unreadable)) from unreadable
+
+
+def _read_the_copy_precondition(
+    name: str, body: schemas.StoredWorkflowCopy, if_match: VersionId | None
+) -> VersionId | None:
+    """A copy that names no version takes the current one, so it carries ``If-Match`` as a
+    save does: without it the copy could take a version written after the editor read the
+    workflow (decision 5 of #1438). A copy that names a version needs no header, and a
+    header given with one must still name the version the copy takes."""
+    if body.version_id is None:
+        return _get_if_match(name, if_match)
+    return if_match
 
 
 def _build_answer(
@@ -250,7 +284,7 @@ def _read(
     return schemas.StoredWorkflow(
         project=workflows.project,
         name=record.key.name,
-        version=_build_version(record.version),
+        version=schemas.build_stored_workflow_version(record.version),
         version_count=record.version_count,
         code=workflows.read_code(name, version_id=record.version.version_id),
         workflow=form,
@@ -273,42 +307,10 @@ def _build_form_or_reason(
         return None, str(unreadable)
 
 
-def _build_version(version: WorkflowVersionInfo) -> schemas.StoredWorkflowVersion:
-    copied = version.copied_from
-    return schemas.StoredWorkflowVersion(
-        version_id=version.version_id,
-        version_number=version.version_number,
-        title=version.title,
-        description=version.description,
-        author=version.author,
-        code_hash=version.code_hash,
-        created_at=version.created_at,
-        parent_version_id=version.parent_version_id,
-        restored_from=version.restored_from,
-        copied_from=(
-            None
-            if copied is None
-            else schemas.WorkflowCopiedFrom(
-                project=copied.project, workflow=copied.workflow, version_id=copied.version_id
-            )
-        ),
-    )
-
-
 def _get_if_match(name: str, if_match: VersionId | None) -> VersionId:
     if if_match is None:
         raise PreconditionRequiredError(name)
     return if_match
-
-
-def _rename_if_the_name_changed(
-    workflows: ProjectWorkflows, name: str, form: WorkflowForm, expected: VersionId
-) -> None:
-    """The document's name is the workflow's name, so a document under another name moves
-    the workflow and its whole history there: decision 8 of #1438. The move writes no
-    version, so the save that follows still names ``expected`` as the version it read."""
-    if form.name != name:
-        workflows.rename(name, to_name=form.name, expected_version_id=expected)
 
 
 def _build_version_id(given: str | None) -> VersionId:

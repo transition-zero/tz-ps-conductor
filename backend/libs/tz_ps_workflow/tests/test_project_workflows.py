@@ -219,6 +219,58 @@ def test_a_save_after_a_rename_writes_the_code_of_the_new_name(
     assert workflows.read_code(_MOVED).startswith("# raise_gas_fast.py")
 
 
+def test_a_save_that_moves_the_workflow_writes_the_version_and_the_move_together(
+    workflows: ProjectWorkflows,
+) -> None:
+    first = workflows.add(_build(), title="First")
+
+    saved = workflows.save(
+        _build(_MOVED),
+        title="Renamed",
+        expected_version_id=first.version.version_id,
+        moved_from=_NAME,
+    )
+
+    assert (saved.key.name, saved.version.version_number) == (_MOVED, 2)
+    assert [held.title for held in workflows.list_versions(_MOVED)] == ["First", "Renamed"]
+    assert workflows.read_code(_MOVED).startswith("# raise_gas_fast.py")
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.get_record(_NAME)
+
+
+def test_a_save_that_moves_onto_a_name_the_fluent_api_refuses_writes_nothing(
+    workflows: ProjectWorkflows,
+) -> None:
+    first = workflows.add(_build(), title="First")
+
+    with pytest.raises(MalformedNameError):
+        workflows.save(
+            _build("Raise Gas"),
+            title="Renamed",
+            expected_version_id=first.version.version_id,
+            moved_from=_NAME,
+        )
+
+    assert workflows.get_record(_NAME).version.version_id == first.version.version_id
+
+
+def test_a_copy_that_names_a_version_the_workflow_moved_past_is_refused(
+    workflows: ProjectWorkflows,
+) -> None:
+    """``expected_version_id`` is the version the caller read, so a copy of the current
+    version takes the one the caller saw."""
+    first = workflows.add(_build(), title="First")
+    workflows.save(
+        _build(with_a_note=True), title="Note", expected_version_id=first.version.version_id
+    )
+
+    with pytest.raises(WorkflowChangedError):
+        workflows.copy(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
+
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.get_record(_MOVED)
+
+
 def test_a_rename_to_a_name_the_fluent_api_refuses_moves_nothing(
     workflows: ProjectWorkflows,
 ) -> None:

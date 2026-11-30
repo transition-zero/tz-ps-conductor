@@ -71,7 +71,12 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         super()._delete_record(key, path)
 
     def _rename_the_record(
-        self, key: WorkflowKey, moved: WorkflowKey, document: StoredWorkflowDocument
+        self,
+        key: WorkflowKey,
+        moved: WorkflowKey,
+        document: StoredWorkflowDocument,
+        *,
+        moved_version_count: int,
     ) -> WorkflowRecord:
         """The source's head, kept so a withdrawn move can put its ref back.
 
@@ -82,7 +87,9 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         """
         held = _git.find_ref_sha(self._root, self._build_ref(key))
         try:
-            return super()._rename_the_record(key, moved, document)
+            return super()._rename_the_record(
+                key, moved, document, moved_version_count=moved_version_count
+            )
         except Exception:
             self._restore_the_ref_unless_the_source_is_gone(key, held)
             raise
@@ -137,25 +144,29 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         _git.update_refs(self._root, [_git.RefUpdate(ref, held, commit)])
 
     def _write_moved_document(
-        self, document: StoredWorkflowDocument, *, moved_from: WorkflowKey
+        self, document: StoredWorkflowDocument, *, moved_from: WorkflowKey, moved_version_count: int
     ) -> None:
         """The old name's head is the move commit's parent, so ``git log`` on the new name
         still holds the versions written under the old one. The new name's own ref is
         unborn, so the lookup in ``_commit`` would start a history of its own.
 
-        The move takes its own title, because it holds no new version: its tree is the
-        current version's, under another name. A document write that fails takes the new
-        name's ref back, as ``_write_document`` does, or a later add there is refused.
+        The move commit takes its own title and the versions the record held when it moved,
+        because the move holds no version of its own: its tree is the current version's,
+        under another name. A save that moves the workflow carries its new version in this
+        same document, and ``_commit`` then writes a commit for it on top of the move. A
+        document write that fails takes the new name's ref back, as ``_write_document``
+        does, or a later add there is refused.
         """
         ref = self._build_ref(document.key)
         held = _git.find_ref_sha(self._root, ref)
         self._write_commit(
             ref,
-            document,
+            _build_document_up_to(document, moved_version_count - 1),
             parent=_git.find_ref_sha(self._root, self._build_ref(moved_from)),
             expected=held,
             title=f"moved from {moved_from.name!r} to {document.name!r}",
         )
+        self._commit(document)
         try:
             super()._write_document(document)
         except Exception:

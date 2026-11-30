@@ -352,6 +352,7 @@ export * from './workflow.ts';
 export * from './workflowConditionNode.ts';
 export * from './workflowConditionNodeKind.ts';
 export * from './workflowCopiedFrom.ts';
+export * from './workflowCopyIfMatchParameter.ts';
 export * from './workflowFinishedWhenNode.ts';
 export * from './workflowFinishedWhenNodeKind.ts';
 export * from './workflowForm.ts';
