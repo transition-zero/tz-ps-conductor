@@ -1351,7 +1351,7 @@ test("the chip holds a long bus name in full for assistive technology", async ()
 	expect(chipOf().getByTitle("North bus")).toBeInTheDocument();
 });
 
-test("an empty tab under the filter names the bus", async () => {
+test("an empty tab under the filter keeps its headers with Add a row under them", async () => {
 	// Arrange
 	await openMap();
 	await showNorthInTable();
@@ -1360,7 +1360,10 @@ test("an empty tab under the filter names the bus", async () => {
 	await userEvent.click(tab(/^Loads/));
 
 	// Assert
-	expect(await screen.findByText("No loads at North bus.")).toBeInTheDocument();
+	expect(
+		await screen.findByRole("button", { name: "Add a row" }),
+	).toBeVisible();
+	expect(screen.getAllByRole("columnheader").length).toBeGreaterThan(0);
 });
 
 test("Select bus outside the filter clears it", async () => {
@@ -2165,6 +2168,63 @@ describe("the draft", () => {
 		const power = await cell("n-c", "s_nom");
 		expect(power).toHaveTextContent("1,490.4");
 		expect(power.querySelector("[data-drafted]")).toBeNull();
+	});
+
+	test("the Split table ends in Add a row, which adds a row to the draft and focuses its name", async () => {
+		// Arrange
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+
+		// Assert
+		await act(() => draftsSettled());
+		expect(
+			await storedInIndexedDb(
+				"conductor",
+				DRAFT_STORE,
+				draftKey("gb", "zonal"),
+			),
+		).toMatchObject({
+			entries: [{ op: "create", type: "generators", name: "New generator 1" }],
+		});
+		await waitFor(async () =>
+			expect(await cell("New generator 1", "name")).toHaveFocus(),
+		);
+	});
+
+	test("Add a row under a bus filter clears the filter so the new row shows", async () => {
+		// Arrange
+		await openMap();
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+
+		// Assert
+		expect(await cell("New generator 1", "name")).toBeInTheDocument();
+		expect(screen.queryByText("North bus")).toBeNull();
+	});
+
+	test("an earlier version's table has no Add a row", async () => {
+		// Arrange
+		await openSplit(`${NETWORK}/versions/v1/map`);
+
+		// Act
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+
+		// Assert
+		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
 	});
 
 	test("an earlier version's table edits nothing", async () => {
