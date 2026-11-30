@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import { DEFAULT_CHARTS, NO_FILTER } from "@/features/visualisation/constants";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { toast } from "@/ui/toast";
 
@@ -11,16 +11,18 @@ type Lists = Record<string, Record<string, ChartSettings[]>>;
 export const useChartLists = create<{ lists: Lists; unsaved: boolean }>()(
 	persist(() => ({ lists: {} as Lists, unsaved: false as boolean }), {
 		name: "conductor:chart-lists",
-		version: 2,
+		version: 3,
 		partialize: ({ lists }) => ({ lists }),
 		migrate: (saved, version) => {
 			const { lists } = saved as { lists: Lists };
-			if (version < 2)
+			if (version < 3)
 				for (const networks of Object.values(lists ?? {}))
 					for (const charts of Object.values(networks))
-						for (const chart of charts)
+						for (const chart of charts) {
 							if ((chart.resolution as string) === "automatic")
 								chart.resolution = "as-modelled";
+							chart.filter ??= NO_FILTER;
+						}
 			return { lists: lists ?? {}, unsaved: false };
 		},
 	}),
@@ -102,7 +104,18 @@ export function updateChart(
 	change: Partial<ChartSettings>,
 ) {
 	write(owner, (charts) =>
-		charts.map((chart) => (chart.id === id ? { ...chart, ...change } : chart)),
+		charts.map((chart) =>
+			chart.id !== id
+				? chart
+				: {
+						...chart,
+						...change,
+						...(change.componentType !== undefined &&
+							change.componentType !== chart.componentType && {
+								filter: NO_FILTER,
+							}),
+					},
+		),
 	);
 }
 
@@ -119,6 +132,7 @@ const BLANK: Omit<ChartSettings, "id"> = {
 	type: "column",
 	width: "full",
 	xLimit: "largest",
+	filter: NO_FILTER,
 };
 
 /** Ends the list with a blank card. */

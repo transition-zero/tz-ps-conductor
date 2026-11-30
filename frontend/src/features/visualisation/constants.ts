@@ -1,5 +1,6 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
+import type { ChartFilter } from "@/features/visualisation/filters";
 import type { ChartSettings, Formula } from "@/features/visualisation/utils";
 
 export const FACET_LIMIT = 12;
@@ -23,7 +24,7 @@ export const EMISSIONS =
 
 type Preset = Omit<
 	ChartSettings,
-	"preset" | "width" | "resolution" | "facet" | "xLimit" | "value"
+	"preset" | "width" | "resolution" | "facet" | "xLimit" | "value" | "filter"
 > &
 	Partial<Pick<ChartSettings, "resolution">> & {
 		title: MessageDescriptor;
@@ -287,12 +288,15 @@ export const PRESET_TITLES: ReadonlyMap<string, MessageDescriptor> = new Map(
 	PYPSA.map(({ id, title }) => [id, title]),
 );
 
+export const NO_FILTER: ChartFilter = { match: "all", conditions: [] };
+
 export const DEFAULT_CHARTS: readonly (ChartSettings & { value: Formula })[] =
 	PYPSA.map(({ title: _, ...preset }) => ({
 		preset: preset.id,
 		facet: null,
 		resolution: "as-modelled",
 		xLimit: "largest",
+		filter: NO_FILTER,
 		...preset,
 		width: preset.x === "time" ? "full" : "half",
 	}));

@@ -53,3 +53,90 @@ test("a card saved on Automatic opens on As modelled", async () => {
 		"as-modelled",
 	);
 });
+
+test("a card saved before filters opens with none", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor:chart-lists",
+		JSON.stringify({
+			state: { lists: { gb: { zonal: [{ id: "demand" }] } } },
+			version: 2,
+		}),
+	);
+	onTestFinished(() => localStorage.removeItem("conductor:chart-lists"));
+	vi.resetModules();
+
+	// Act
+	const { useChartLists } = await import(
+		"@/features/visualisation/use-chart-lists"
+	);
+
+	// Assert
+	expect(useChartLists.getState().lists.gb?.zonal?.[0]?.filter).toEqual({
+		match: "all",
+		conditions: [],
+	});
+});
+
+const OWNER = { project: "gb", name: "zonal", framework: "pypsa" };
+const SOLAR = {
+	match: "any" as const,
+	conditions: [
+		{ id: "row", key: "carrier", operator: "in" as const, values: ["solar"] },
+	],
+};
+
+async function filteredCard() {
+	onTestFinished(() => localStorage.removeItem("conductor:chart-lists"));
+	vi.resetModules();
+	const lists = await import("@/features/visualisation/use-chart-lists");
+	lists.updateChart(OWNER, "installed-capacity", {
+		aggregate: "mean",
+		filter: SOLAR,
+	});
+	const card = (index: number) =>
+		lists.useChartLists
+			.getState()
+			.lists.gb?.zonal?.filter(({ preset }) => preset === "installed-capacity")[
+			index
+		];
+	return { ...lists, card };
+}
+
+test("Duplicate copies a card's filter", async () => {
+	// Arrange
+	const { duplicateChart, useChartLists } = await filteredCard();
+
+	// Act
+	duplicateChart(OWNER, "installed-capacity");
+
+	// Assert
+	const zonal = useChartLists.getState().lists.gb?.zonal ?? [];
+	const index = zonal.findIndex(({ id }) => id === "installed-capacity");
+	expect(zonal[index + 1]?.filter).toEqual(SOLAR);
+});
+
+test("Reset to preset clears a card's filter", async () => {
+	// Arrange
+	const { resetChart, card } = await filteredCard();
+
+	// Act
+	resetChart(OWNER, "installed-capacity");
+
+	// Assert
+	expect(card(0)?.filter).toEqual({ match: "all", conditions: [] });
+});
+
+test("a change of component type clears a card's filter, and other changes keep it", async () => {
+	// Arrange
+	const { updateChart, card } = await filteredCard();
+
+	// Act
+	updateChart(OWNER, "installed-capacity", { type: "bar" });
+	const kept = card(0)?.filter;
+	updateChart(OWNER, "installed-capacity", { componentType: "StorageUnit" });
+
+	// Assert
+	expect(kept).toEqual(SOLAR);
+	expect(card(0)?.filter).toEqual({ match: "all", conditions: [] });
+});

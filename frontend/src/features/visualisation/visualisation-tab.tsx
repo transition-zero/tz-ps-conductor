@@ -308,7 +308,13 @@ function VisualisationTabCharts({
 	) => {
 		const settings = shown.find(({ id }) => id === source?.id);
 		return settings && at !== undefined
-			? say(titleOf(i18n, settings), i18n.number(at + 1))
+			? say(
+					titleOf(i18n, settings, {
+						descriptions: catalogue.descriptions,
+						carriers: looks,
+					}),
+					i18n.number(at + 1),
+				)
 			: undefined;
 	};
 	announcements.current = {
@@ -418,7 +424,10 @@ function VisualisationTabChart({
 }) {
 	const { t, i18n } = useLingui();
 	const { id, width } = props.settings;
-	const title = titleOf(i18n, props.settings);
+	const title = titleOf(i18n, props.settings, {
+		descriptions: props.catalogue.descriptions,
+		carriers: props.carriers,
+	});
 	const element = useRef<HTMLDivElement | null>(null);
 	const { ref, handleRef } = useSortable({ id, index });
 	useEffect(() => {

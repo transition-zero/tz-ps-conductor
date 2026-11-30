@@ -123,6 +123,7 @@ function field(name: string) {
 	return {
 		...(template as NonNullable<typeof template>),
 		name,
+		display_name: name,
 		value_type:
 			name === "carrier" || name === "bus"
 				? ("string" as const)
@@ -1362,6 +1363,49 @@ test("at most two chart requests run at once, in list order", async () => {
 	await waitFor(() => expect(bodies).toHaveLength(5));
 });
 
+test("a card sends the filter its applied rows describe, for its type, and says it in its title and caption", async () => {
+	// Arrange
+	carriers = [
+		{ component_type: "Carrier", name: "onwind", nice_name: "Onshore wind" },
+	];
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [
+					{
+						...(DEFAULT_CHARTS.find(
+							({ id }) => id === "installed-capacity",
+						) as ChartSettings),
+						filter: {
+							match: "all",
+							conditions: [
+								{ id: "a", key: "carrier", operator: "in", values: ["onwind"] },
+								{ id: "b", key: "bus", operator: "in", values: [] },
+							],
+						},
+					},
+				],
+			},
+		},
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const title = "Installed capacity by carrier for onshore wind";
+	const filtered = await card(title);
+	await within(filtered).findByRole("img", { name: title });
+	expect(
+		await within(filtered).findByText("Filtered to 1 carrier"),
+	).toBeVisible();
+	expect(sent("Generator.p_nom")[0]?.body.filter).toEqual({
+		component_type: "Generator",
+		match: "all",
+		conditions: [{ key: "carrier", operator: "in", values: ["onwind"] }],
+	});
+});
+
 test("the earlier-version route asks for that version", async () => {
 	// Act
 	await renderWithRouter({
@@ -1396,6 +1440,7 @@ const PER_BUS: ChartSettings = {
 	type: "column",
 	width: "full",
 	xLimit: "largest",
+	filter: { match: "all", conditions: [] },
 };
 
 function withPerBus() {
