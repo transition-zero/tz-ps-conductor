@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -51,6 +52,23 @@ class SeriesIndex:
 
     record: NetworkRecord
     series: tuple[HeldSeries, ...]
+
+
+class SeriesAggregate(StrEnum):
+    """One number worked out from every value of one series."""
+
+    MEAN = "mean"
+    MIN = "min"
+    MAX = "max"
+
+
+@dataclass(frozen=True)
+class SeriesAggregates:
+    """The aggregates asked for over each input series one version holds, worked out from
+    the stored values."""
+
+    record: NetworkRecord
+    aggregates: dict[SeriesIdentity, dict[SeriesAggregate, float | None]]
 
 
 @dataclass(frozen=True)

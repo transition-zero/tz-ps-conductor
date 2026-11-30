@@ -8184,6 +8184,10 @@ msgstr "This network no longer exists."
 msgid "This network's buses have no coordinates"
 msgstr "This network's buses have no coordinates"
 
+#: src/features/map/map-page.tsx
+msgid "This network's framework describes no buses to draw."
+msgstr "This network's framework describes no buses to draw."
+
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"
 msgstr "This row cannot be ticked"

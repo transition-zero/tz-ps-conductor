@@ -31,6 +31,26 @@ class MisindexedSeries:
     reason: str
 
 
+def find_misindexed_series(
+    identity: SeriesIdentity, length: int, lowest: int, highest: int
+) -> MisindexedSeries | None:
+    """The one test of a stored series' indexes, which the values read and the aggregate
+    read both apply, so neither can drift from the other.
+
+    A repeated index with a gap beside it passes, because counting the indexes that occur
+    once each costs the read about 85 more bytes for each value, which
+    ``test_warehouse_memory.py`` bounds at 2 for the aggregates and 24 for the values.
+    """
+    if lowest == 0 and highest == length - 1:
+        return None
+    return MisindexedSeries(
+        identity,
+        f"series {identity.attribute!r} of {identity.component_type} "
+        f"{identity.component_name!r} holds {length} row(s) whose timestep indexes run "
+        f"{lowest} to {highest}",
+    )
+
+
 class MisindexedSeriesError(ValueError):
     """Parquet series whose timestep indexes are not ``0`` to ``count - 1`` once each.
 
@@ -97,17 +117,14 @@ def _create_held_series(
 def _build_held_series_or_raise(found: Sequence[tuple[Any, ...]]) -> list[_HeldSeries]:
     held: list[_HeldSeries] = []
     misindexed: list[MisindexedSeries] = []
-    for component_type, component_name, attribute, length, start, lowest, highest in found:
+    for row in found:
+        component_type, component_name, attribute = row[:3]
+        length, start, lowest, highest = row[3:]
         identity = SeriesIdentity(str(component_type), str(component_name), str(attribute))
         held.append(_HeldSeries(identity, int(length), int(start)))
-        if lowest != 0 or highest != length - 1:
-            misindexed.append(
-                MisindexedSeries(
-                    identity,
-                    f"series {attribute!r} of {component_type} {component_name!r} holds "
-                    f"{length} row(s) whose timestep indexes run {lowest} to {highest}",
-                )
-            )
+        found_fault = find_misindexed_series(identity, int(length), int(lowest), int(highest))
+        if found_fault is not None:
+            misindexed.append(found_fault)
     if misindexed:
         raise MisindexedSeriesError(misindexed)
     return held

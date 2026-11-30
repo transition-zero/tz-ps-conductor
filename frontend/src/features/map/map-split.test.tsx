@@ -7,7 +7,6 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesIndexMockHandler,
@@ -44,7 +43,9 @@ import {
 	rightClick,
 } from "@/test/maplibre";
 import {
+	buildColumnsBody,
 	field,
+	mapHandlers,
 	NETWORK,
 	networkMap,
 	openMap,
@@ -175,7 +176,7 @@ let listed: URL[] = [];
 beforeEach(() => {
 	listed = serveNetwork({ fields: FIELDS, rows: ROWS, ports: PORTS });
 	server.use(
-		getGetNetworkMapMockHandler(({ request }) => ({
+		...mapHandlers(({ request }) => ({
 			...MAP,
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 		})),
@@ -872,7 +873,7 @@ test("a tab chosen after a selection stays until the selection changes", async (
 
 test("Select bus on one of the buses at a spot in Split selects it in the table, not the inspector", async () => {
 	// Arrange
-	server.use(getGetNetworkMapMockHandler(TWINS));
+	server.use(...mapHandlers(TWINS));
 	const { router } = await openSplit();
 	await screen.findByRole("grid", { name: "Buses" });
 	click("buses", named("buses", "Twin A"));
@@ -896,7 +897,7 @@ test("Select bus on one of the buses at a spot in Split selects it in the table,
 
 test("the name of a line between buses at one spot flies the map to that spot", async () => {
 	// Arrange
-	server.use(getGetNetworkMapMockHandler(TWINS));
+	server.use(...mapHandlers(TWINS));
 	await openSplit();
 	await userEvent.click(tab(/^Lines/));
 
@@ -1306,7 +1307,7 @@ test("a filter on a bus the next version drops is gone", async () => {
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => {
+		...mapHandlers(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			return version === "v3"
 				? {
@@ -1419,7 +1420,7 @@ test("a filter dropped with its bus does not come back with it", async () => {
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => {
+		...mapHandlers(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			return version === "v3"
 				? {
@@ -1736,11 +1737,18 @@ describe("the draft", () => {
 					framework: "pypsa",
 				}),
 			),
-			getGetNetworkMapMockHandler(async ({ request }) => {
-				const version = new URL(request.url).searchParams.get("version");
-				if (version === "v3") await held;
-				return { ...MAP, version_id: version ?? "v2" };
-			}),
+			http.get(
+				"*/projects/:project/networks/:name/components\\:columns",
+				async ({ request }) => {
+					const url = new URL(request.url);
+					const version = url.searchParams.get("version");
+					if (version === "v3") await held;
+					return HttpResponse.json({
+						...buildColumnsBody(MAP, url),
+						version_id: version ?? "v2",
+					});
+				},
+			),
 		);
 		const { queryClient } = await openSplit();
 		await userEvent.click(tab(/^Lines/));
@@ -2192,7 +2200,7 @@ describe("the draft", () => {
 			},
 		]);
 		server.use(
-			getGetNetworkMapMockHandler(
+			...mapHandlers(
 				networkMap({
 					buses: [
 						{ name: "North", x: 10, y: 54 },

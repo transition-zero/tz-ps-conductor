@@ -99,6 +99,7 @@ from tz_ps_models import (
     RunInput,
     RunMethod,
     SavedStepOutput,
+    SeriesAggregate,
     SeriesIdentity,
     SeriesIndex,
     SolveOption,
@@ -107,6 +108,8 @@ from tz_ps_models import (
     StorableText,
     StoredVersionInput,
     TimeWindow,
+    TypeColumns,
+    UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueKind,
@@ -120,6 +123,7 @@ from tz_ps_models import (
     validate_storable_text,
 )
 from tz_ps_models.float_array import normalise_metadata_value
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import (
@@ -171,6 +175,7 @@ from tz_ps_conductor import (
     get_warehouse,
 )
 from tz_ps_conductor.capabilities import Capabilities
+from tz_ps_conductor.component_columns import ColumnsRequest, validate_request
 from tz_ps_conductor.component_handle import build_value_shape_error
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
@@ -184,7 +189,6 @@ from tz_ps_conductor.dependencies import (
 from tz_ps_conductor.errors import MalformedSeriesChangeError, NetworkNotSolvedError
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
-from tz_ps_conductor.network_map import get_map_description
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.project import run_in_project
 from tz_ps_conductor.release import get_release
@@ -3010,38 +3014,179 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
 
 
 @router.get(
-    "/projects/{project}/networks/{name}/map",
-    operation_id="get_network_map",
-    response_model=schemas.NetworkMap,
+    "/projects/{project}/networks/{name}/components:columns",
+    operation_id="get_component_columns",
+    response_model=schemas.ComponentColumns,
     responses={**schemas.build_problem_responses(404, 422, 503), **_NOT_MODIFIED},
-    tags=["networks"],
+    tags=["components"],
     description=(
-        "What a geographic map of the network draws and hovers, one section per component "
-        "type keyed by url token, each a column per attribute with one entry per "
-        "component, by name. An attribute held as a series answers the series' mean. "
-        "A network whose framework has no map answers 422 `map-not-supported`."
+        "The attributes `attribute` names, of each component type `type` names, each as a "
+        "column holding one entry per component, in the order of that type's `name`. One "
+        "read answers every type a caller draws, so the stored document is parsed once "
+        "for all of them, and `aggregate` reads the version once more. "
+        "`attribute` and `port_family` each name their type, as `buses.x` and `links.bus` "
+        "do, and the type must be one `type` names. A `port_family` must be one the type "
+        "declares, and adds each member a component of the page holds as a column of its "
+        "own, named as the member is.\n\n"
+        "Each entry is the component's own value, read as the attribute's own value type. "
+        "A component holding a shape a column cannot carry answers a sentinel instead: "
+        "`Series` where it holds the attribute as a series, `Curve` where it holds a "
+        "curve, and `Infinity`, `-Infinity` or `NaN` for a number JSON cannot carry, as "
+        "an `ExtendedFloat` spells it. So null says that the component holds no value of "
+        "the attribute, or holds one whose type is not the attribute's.\n\n"
+        "`aggregate` answers a number worked out from every value of each series among "
+        "the attributes read, beside the columns, keyed aggregate, then url token, then "
+        "attribute, then component name; without it the body carries no `aggregates`. "
+        "`GET …/series:index` says which series the version holds, and "
+        "`GET …/components` answers a curve's own breakpoints.\n\n"
+        "An attribute a solve writes reads as any other: its column answers `Series` once "
+        "a solve has written one, and `aggregate` answers that series' number. Before a "
+        "solve writes one, the column answers null, as it does for any attribute the "
+        "component holds no value of.\n\n"
+        "A type the network holds none of answers empty columns. A url token the framework "
+        "does not declare, and a qualified name that names no type the request reads, "
+        "answer 422 `unknown-component-type`; an attribute a type has not got, and a port "
+        "family it does not declare, answer 422 `unknown-attribute`."
     ),
 )
-def get_network_map(
+def get_component_columns(
     project: ProjectSegment,
     name: NetworkNameSegment,
     projects: ProjectsDep,
     response: Response,
+    component_type: Annotated[list[str], Query(alias="type", min_length=1)],
+    attribute: Annotated[list[str] | None, Query()] = None,
+    port_family: Annotated[list[str] | None, Query()] = None,
+    aggregate: Annotated[list[SeriesAggregate] | None, Query()] = None,
     version: VersionQuery = None,
+    limit: ComponentPageLimit = None,
+    offset: PageOffset = 0,
     if_none_match: IfNoneMatch = None,
-) -> schemas.NetworkMap | Response:
+) -> schemas.ComponentColumns | Response:
     holder = projects.get(project)
     record = holder.get_network_record(name, version_id=version)
-    description = get_map_description(name, record.framework_name)
-    version_id = record.version.version_id
-    etag = _build_etag(version_id)
+    spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+    request = ColumnsRequest(
+        _build_type_columns(component_type, attribute or [], port_family or [], spellings),
+        aggregates=tuple(dict.fromkeys(aggregate or [])),
+        limit=limit,
+        offset=offset,
+    )
+    # Before the validator, so a conditional request cannot answer 304 for a selection
+    # this read would refuse.
+    validate_request(request, spellings)
+    etag = _build_columns_etag(
+        record.version.version_id,
+        get_framework_or_fallback(record.framework_name).revision,
+        request,
+    )
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
-    network_map = holder.read_network_map(record, description)
+    columns = holder.read_component_columns(name, request, version_id=record.version.version_id)
+    # No `immutable` header, although the client names a version: the framework also shapes
+    # the body, and its revision moves while the stored version stays.
     response.headers.update(_build_validators(etag))
-    return schemas.NetworkMap.model_validate(
-        {"version_id": network_map.version_id, **network_map.sections}
+    return schemas.ComponentColumns(
+        version_id=columns.version_id,
+        types={
+            section.url_token: schemas.ComponentTypeColumns(
+                name=list(section.names), columns=dict(section.columns), total=section.total
+            )
+            for section in columns.sections
+        },
+        limit=limit,
+        offset=offset,
+        aggregates=(
+            _build_aggregates_body(columns.aggregates, spellings) if request.aggregates else None
+        ),
     )
+
+
+def _build_type_columns(
+    tokens: Sequence[str],
+    attributes: Sequence[str],
+    families: Sequence[str],
+    spellings: ComponentTypeSpellings,
+) -> tuple[TypeColumns, ...]:
+    """One ``TypeColumns`` for each url token, holding the qualified names that name it.
+    A family is kept as the ``pattern`` its type declares for it, so one member test
+    serves every framework."""
+    declared = {token: spellings.get_component_type_by_url_token(token) for token in tokens}
+    named_attributes = {token: set[str]() for token in tokens}
+    named_patterns = {token: set[str]() for token in tokens}
+    for value in attributes:
+        token, field = _parse_qualified_name(value, declared)
+        named_attributes[token].add(field)
+    for value in families:
+        token, field = _parse_qualified_name(value, declared)
+        named_patterns[token].add(_get_port_pattern(declared[token], field))
+    return tuple(
+        TypeColumns(
+            declared[token].name,
+            frozenset(named_attributes[token]),
+            frozenset(named_patterns[token]),
+        )
+        for token in declared
+    )
+
+
+def _parse_qualified_name(value: str, declared: Mapping[str, ComponentType]) -> tuple[str, str]:
+    token, _, field = value.partition(".")
+    if not field or token not in declared:
+        raise UnknownComponentTypeError(
+            f"{value!r} must name a type this read answers and a field of it, as 'buses.x' does"
+        )
+    return token, field
+
+
+def _get_port_pattern(component_type: ComponentType, family: str) -> str:
+    found = next(
+        (declared for declared in component_type.port_families if declared.name == family),
+        None,
+    )
+    if found is None:
+        raise UnknownAttributeError(f"{component_type.name} has no port family {family!r}")
+    return found.pattern
+
+
+def _build_digest_parts(values: Sequence[str]) -> list[str]:
+    """The count before the values, so no two selections digest the same."""
+    return [str(len(values)), *sorted(values)]
+
+
+def _build_columns_etag(version_id: str, revision: str, request: ColumnsRequest) -> str:
+    """The body moves with the whole selection, and with the framework that spells each
+    section and declares each attribute's type, so the validator digests both."""
+    selection = [
+        *_build_digest_parts([aggregate.value for aggregate in request.aggregates]),
+        str(request.limit),
+        str(request.offset),
+        *_build_digest_parts([columns.component_type for columns in request.types]),
+    ]
+    for columns in sorted(request.types, key=lambda held: held.component_type):
+        selection += _build_digest_parts(sorted(columns.attributes))
+        selection += _build_digest_parts(sorted(columns.port_patterns))
+    return _build_etag(_hash_revisions([version_id, revision, *selection]))
+
+
+_AggregatesBody = dict[str, dict[str, dict[str, dict[str, float | None]]]]
+
+
+def _build_aggregates_body(
+    aggregates: Mapping[SeriesIdentity, Mapping[SeriesAggregate, float | None]],
+    spellings: ComponentTypeSpellings,
+) -> _AggregatesBody:
+    """A series whose component type the framework no longer declares is left out, as the
+    series index leaves it out."""
+    body: _AggregatesBody = {}
+    for identity, found in aggregates.items():
+        declared = spellings.find_declared_type(identity.component_type)
+        if declared is None:
+            continue
+        for aggregate, value in found.items():
+            by_type = body.setdefault(aggregate.value, {}).setdefault(declared.url_token, {})
+            by_type.setdefault(identity.attribute, {})[identity.component_name] = value
+    return body
 
 
 @router.get(
