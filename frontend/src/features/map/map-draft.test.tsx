@@ -360,10 +360,12 @@ test("a rename made mid-visit whose types cannot be read keeps the map, with Ret
 });
 
 // The batch writes v3, whose map answers once `release` is called, and fails to
-// while `failing` is set.
+// while `failing` is set. Once v3 is written, the network's read fails while
+// `failingNetwork` is set.
 function serveSave() {
 	let current = "v2";
 	let failing = false;
+	let failingNetwork = false;
 	let release: () => void = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -377,14 +379,15 @@ function serveSave() {
 		],
 	});
 	server.use(
-		getGetNetworkMockHandler(({ params }) =>
-			getGetNetworkResponseMock({
+		getGetNetworkMockHandler(({ params }) => {
+			if (failingNetwork && current === "v3") throw unavailable();
+			return getGetNetworkResponseMock({
 				name: String(params.name),
 				version_id: current,
 				framework: "pypsa",
 				timesteps: ["2030-01-01T00:00", "2030-01-01T01:00"],
-			}),
-		),
+			});
+		}),
 		getGetNetworkMapMockHandler(async ({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			mapReads.push(version);
@@ -406,6 +409,9 @@ function serveSave() {
 		release,
 		failReads: (fail: boolean) => {
 			failing = fail;
+		},
+		failNetworkReads: (fail: boolean) => {
+			failingNetwork = fail;
 		},
 	};
 }
@@ -525,6 +531,24 @@ test("a failed read of the saved version's map keeps the draft drawn with Retry,
 	await waitFor(() => expect(names("branches")).not.toContain("n-e"));
 	expect(names("buses")).toContain("East");
 	expect(mapDouble.mounts).toBe(1);
+});
+
+test("a failed read of the network after Save still draws the saved version", async () => {
+	// Arrange
+	seed(ADD_EAST);
+	const { release, failNetworkReads } = serveSave();
+	release();
+	failNetworkReads(true);
+	await openMap();
+	await waitFor(() => expect(names("buses")).toContain("East"));
+
+	// Act
+	await saveVersion();
+
+	// Assert
+	await waitFor(() => expect(names("branches")).not.toContain("n-e"));
+	expect(names("buses")).toContain("East");
+	expect(mapReads).toContain("v3");
 });
 
 test("clearing the only plotted bus's coordinates keeps the canvas, and clearing the draft redraws it without refitting", async () => {
