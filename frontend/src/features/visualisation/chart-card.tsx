@@ -28,6 +28,7 @@ import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { ChartData } from "@/features/visualisation/chart-data";
 import {
 	FACET_LIMIT,
+	FILTER_PAUSE,
 	FOLDED_CARD,
 	HEADER_LABEL,
 	HEADER_TOGGLE,
@@ -59,6 +60,7 @@ import {
 	valueQuery,
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
+import { useDebounced } from "@/hooks/use-debounced";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -199,7 +201,9 @@ export function ChartCard({
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
-	const shape = JSON.stringify(valueQuery(settings, undefined, panels));
+	const filter = useDebounced(settings.filter, FILTER_PAUSE);
+	const sending = useMemo(() => ({ ...settings, filter }), [settings, filter]);
+	const shape = JSON.stringify(valueQuery(sending, undefined, panels));
 	const [caps, setCaps] = useState<{
 		shape: string;
 		points: Record<string, number>;
@@ -219,7 +223,7 @@ export function ChartCard({
 	};
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
-			settings,
+			sending,
 			overTime
 				? timeQuery(period, settings.resolution, window, capOf(window))
 				: undefined,
@@ -515,6 +519,7 @@ export function ChartCard({
 					<Customise
 						settings={settings}
 						catalogue={catalogue}
+						carriers={carriers}
 						network={network}
 						window={shown}
 						answer={answered}

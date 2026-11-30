@@ -1,0 +1,251 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import { useState } from "react";
+import {
+	type ChartFilterCondition,
+	type FilterField,
+	nounFor,
+	valueFilter,
+} from "@/features/visualisation/filters";
+import {
+	answeredNumber,
+	type ChartSettings,
+} from "@/features/visualisation/utils";
+import { countQueryOptions } from "@/features/visualisation/values-query";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
+import { SearchIcon } from "@/ui/icons";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
+import { Label } from "@/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+import { ScrollArea } from "@/ui/scroll-area";
+
+const SHOWN = 60;
+const CHIPS = 4;
+
+export interface FilterValuesProps {
+	network: Network;
+	settings: ChartSettings;
+	condition: ChartFilterCondition;
+	field: FilterField;
+	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
+	// The type's plural name in lower case, as "generators".
+	typeNoun: string;
+	disabled: boolean;
+	onChange: (values: (string | null)[]) => void;
+}
+
+/** A text row's values: its chips, and the picker that chooses them, with counts. */
+export function FilterValues({
+	network,
+	settings,
+	condition,
+	field,
+	carriers,
+	typeNoun,
+	disabled,
+	onChange,
+}: FilterValuesProps) {
+	const { t, i18n } = useLingui();
+	const [open, setOpen] = useState(false);
+	const [search, setSearch] = useState("");
+	const { values } = condition;
+	const carrierOf = (value: string | null) =>
+		field.key === "carrier" && value !== null ? carriers.get(value) : undefined;
+	const labelOf = (value: string | null) =>
+		value === null ? t`No value` : (carrierOf(value)?.label ?? value);
+	const plural = nounFor(i18n, field.noun, 2);
+	const every = {
+		component_type: settings.componentType,
+		match: "all" as const,
+		conditions: [],
+	};
+	const others =
+		valueFilter({
+			...settings,
+			filter: {
+				...settings.filter,
+				conditions: settings.filter.conditions.filter(
+					({ id }) => id !== condition.id,
+				),
+			},
+		}) ?? every;
+	const { project, name } = network;
+	const listed = useQuery({
+		...countQueryOptions(project, name, network, every, [field.key]),
+		enabled: open,
+	});
+	const counted = useQuery({
+		...countQueryOptions(project, name, network, others, [field.key]),
+		enabled: open,
+	});
+	const counts = new Map(
+		(counted.data?.keys[0]?.values ?? []).map((value, at) => [
+			value,
+			answeredNumber(counted.data?.series[0]?.values[at] ?? null) ?? 0,
+		]),
+	);
+	const held = listed.data?.keys[0]?.values ?? [];
+	const options = [...held, ...values.filter((value) => !held.includes(value))]
+		.map((value) => ({
+			value,
+			label: labelOf(value),
+			count: counts.get(value) ?? 0,
+		}))
+		.sort((a, b) => b.count - a.count);
+	const needle = search.trim().toLocaleLowerCase();
+	const matches = needle
+		? options.filter(
+				({ value, label }) =>
+					label.toLocaleLowerCase().includes(needle) ||
+					(value ?? "").toLocaleLowerCase().includes(needle),
+			)
+		: options;
+	const shown = matches.slice(0, SHOWN);
+	const chosen = new Set(values);
+	const toggle = (value: string | null, on: boolean) =>
+		onChange(on ? [...values, value] : values.filter((each) => each !== value));
+	const total = i18n.number(options.length);
+	const selected = i18n.number(values.length);
+	const matched = i18n.number(matches.length);
+	const limit = i18n.number(SHOWN);
+	const empty = values.length === 0;
+	return (
+		<Popover open={open} onOpenChange={setOpen}>
+			<PopoverTrigger
+				disabled={disabled}
+				render={
+					<button
+						type="button"
+						className="flex min-h-8 w-full min-w-0 flex-wrap items-center gap-1 rounded-md border border-input bg-card px-1.5 py-1 text-start text-sm outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:opacity-60 data-popup-open:border-ring data-popup-open:ring-2 data-popup-open:ring-ring/25"
+					/>
+				}
+			>
+				{empty ? (
+					<span className="px-1 text-warning-text">{t`Choose ${plural}…`}</span>
+				) : (
+					<>
+						{values.slice(0, CHIPS).map((value) => (
+							<span
+								key={value ?? ""}
+								className="flex items-center gap-1.5 rounded-sm bg-foreground/7 px-1.5 py-0.5"
+							>
+								{carrierOf(value)?.colour && (
+									<span
+										aria-hidden
+										className="size-2 rounded-xs"
+										style={{ background: carrierOf(value)?.colour }}
+									/>
+								)}
+								{labelOf(value)}
+							</span>
+						))}
+						{values.length > CHIPS && (
+							<span className="px-1 text-muted-foreground">
+								{t`+${i18n.number(values.length - CHIPS)} more`}
+							</span>
+						)}
+					</>
+				)}
+			</PopoverTrigger>
+			<PopoverContent
+				align="start"
+				aria-label={t`Choose ${plural}`}
+				className="w-(--anchor-width) gap-0 p-0"
+			>
+				<div className="p-2">
+					<InputGroup>
+						<InputGroupAddon>
+							<SearchIcon />
+						</InputGroupAddon>
+						<InputGroupInput
+							type="search"
+							aria-label={t`Search ${plural}`}
+							placeholder={t`Search ${total} ${plural}`}
+							value={search}
+							onChange={(event) => setSearch(event.target.value)}
+						/>
+					</InputGroup>
+				</div>
+				<div className="flex items-center gap-1 border-b px-3 pb-1.5 text-muted-foreground text-xs">
+					<span className="me-auto">{t`Most ${typeNoun} first`}</span>
+					<Button
+						variant="ghost"
+						size="xs"
+						disabled={matches.length === 0}
+						onClick={() =>
+							onChange([
+								...values,
+								...matches
+									.map(({ value }) => value)
+									.filter((value) => !chosen.has(value)),
+							])
+						}
+					>
+						{needle ? t`Select all ${matched}` : t`Select all`}
+					</Button>
+					<Button
+						variant="ghost"
+						size="xs"
+						disabled={empty}
+						onClick={() => onChange([])}
+					>
+						{t`Clear`}
+					</Button>
+				</div>
+				<ScrollArea className="flex max-h-80 min-h-0 flex-col">
+					<div className="flex flex-col py-1">
+						{shown.map(({ value, label, count }) => (
+							<Label
+								key={value ?? ""}
+								className="cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent"
+							>
+								<Checkbox
+									aria-label={label}
+									checked={chosen.has(value)}
+									onCheckedChange={(on) => toggle(value, on)}
+								/>
+								{carrierOf(value)?.colour && (
+									<span
+										aria-hidden
+										className="size-2 shrink-0 rounded-xs"
+										style={{ background: carrierOf(value)?.colour }}
+									/>
+								)}
+								<span className="min-w-0 flex-1 truncate">{label}</span>
+								<span
+									className={cn(
+										"text-muted-foreground tabular-nums",
+										count === 0 && "opacity-60",
+									)}
+								>
+									{i18n.number(count)}
+								</span>
+							</Label>
+						))}
+						{listed.isSuccess && options.length === 0 && (
+							<p className="px-3 py-2 text-muted-foreground">
+								{t`No values on this network.`}
+							</p>
+						)}
+						{matches.length > SHOWN && (
+							<p className="px-3 py-2 text-muted-foreground text-xs">
+								{t`Showing ${limit} of ${matched}. Search to find the rest.`}
+							</p>
+						)}
+					</div>
+				</ScrollArea>
+				<div className="flex items-center gap-2 border-t p-2 ps-3 text-muted-foreground text-xs">
+					<span className="me-auto">
+						{t`${selected} of ${total} selected · counts allow for the other filters`}
+					</span>
+					<Button size="sm" onClick={() => setOpen(false)}>
+						{t`Done`}
+					</Button>
+				</div>
+			</PopoverContent>
+		</Popover>
+	);
+}

@@ -237,9 +237,10 @@ function sent(expression: string) {
 	return bodies.filter((body) => body.expression === expression);
 }
 
-const card = (title: string) => screen.findByRole("region", { name: title });
+const card = (title: string | RegExp) =>
+	screen.findByRole("region", { name: title });
 
-async function customise(title: string) {
+async function customise(title: string | RegExp) {
 	// Apply keeps Customise open, so a fresh one starts from closed.
 	if (screen.queryByRole("dialog", { name: "Customise" })) {
 		await userEvent.keyboard("{Escape}");
@@ -2683,4 +2684,649 @@ test("a written formula's limit line keeps the formula's case", async () => {
 	expect(
 		await screen.findByText("Top 100 of 852 lines, by Line.s_nom * 2"),
 	).toBeInTheDocument();
+});
+
+// Count answers: every value of a key, and halved under any condition, which stands for
+// the other rows' narrowing.
+const COUNTS: Record<string, Record<string, number>> = {
+	carrier: { coal: 31, solar: 263, onwind: 263, nuclear: 0 },
+	bus: Object.fromEntries(
+		Array.from({ length: 70 }, (_, at) => [`b${at}`, 70 - at]),
+	),
+	"bus.country": {},
+};
+
+function counted(body: ValueQuery): GroupedValues | undefined {
+	if (body.aggregate !== "count") return undefined;
+	const narrowed = (body.filter?.conditions ?? []).length > 0;
+	const [key] = body.group_by ?? [];
+	const table = key === undefined ? { all: 3698 } : (COUNTS[key] ?? {});
+	const values = Object.keys(table);
+	return {
+		version_id: "v7",
+		results_run_id: null,
+		expression: "",
+		unit: null,
+		varies_over_time: false,
+		component_types: ["Generator"],
+		aggregate: "count",
+		time: null,
+		keys:
+			key === undefined
+				? []
+				: [{ by: key, values, total: values.length, has_other: false }],
+		series: [
+			{
+				groups: [],
+				values: Object.values(table).map((count) =>
+					narrowed ? (key === undefined ? 526 : Math.floor(count / 2)) : count,
+				),
+				negative: null,
+			},
+		],
+	};
+}
+
+function withFilter(
+	conditions: ChartSettings["filter"]["conditions"],
+	match: ChartSettings["filter"]["match"] = "all",
+	change: Partial<ChartSettings> = {},
+) {
+	const preset = DEFAULT_CHARTS.find(({ id }) => id === "installed-capacity");
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: [
+						{
+							...(preset as ChartSettings),
+							filter: { match, conditions },
+							...change,
+						},
+					],
+				},
+			},
+		}),
+	);
+}
+
+const row = (
+	key: string,
+	values: (string | null)[],
+	operator: ChartSettings["filter"]["conditions"][number]["operator"] = "in",
+) => ({ id: `row-${key}-${operator}`, key, operator, values });
+
+function addField(token: string, ...added: FieldDescription[]) {
+	const held = FIELDS[token] ?? [];
+	FIELDS[token] = [...held, ...added];
+	onTestFinished(() => {
+		FIELDS[token] = held;
+	});
+}
+
+const matchLine = (text: string) => (_: string, element: Element | null) =>
+	element?.tagName === "P" && element.textContent === text;
+
+function withBuses() {
+	current = {
+		...current,
+		component_counts: { ...current.component_counts, buses: 5 },
+	};
+}
+
+function sentFilters() {
+	return sent("Generator.p_nom").map(({ filter }) => filter);
+}
+
+async function filtersTab(title: string | RegExp) {
+	const drawer = await customise(title);
+	await userEvent.click(within(drawer).getByRole("tab", { name: /^Filters/ }));
+	return drawer;
+}
+
+async function addFilter(drawer: HTMLElement, item: string | RegExp) {
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Add filter" }),
+	);
+	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
+
+async function picker(drawer: HTMLElement, field: string | RegExp) {
+	await userEvent.click(within(drawer).getByRole("button", { name: field }));
+	return screen.findByRole("dialog", { name: /^Choose/ });
+}
+
+const checkboxes = (dialog: HTMLElement) =>
+	within(dialog)
+		.getAllByRole("checkbox")
+		.map((box) => box.getAttribute("aria-label"));
+
+beforeEach(() => {
+	const chart = respond;
+	respond = (body) => counted(body) ?? chart(body);
+});
+
+test("the Filters tab carries the rows applied as a badge, and the Customise dot and tooltip say how many", async () => {
+	// Arrange
+	withFilter([row("carrier", ["solar"]), row("bus", [])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const filtered = await card("Installed capacity by carrier for solar");
+	const button = within(filtered).getByRole("button", {
+		name: "Customise, 1 filter on",
+	});
+
+	// Act
+	await userEvent.hover(button);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Customise · 1 filter on"),
+	);
+	await userEvent.click(button);
+	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	expect(within(drawer).getByRole("tab", { name: "Filters 1" })).toBeTruthy();
+	expect(within(drawer).getByRole("tab", { name: "Chart" })).toBeTruthy();
+});
+
+test("Add filter adds a row on the attribute picked, which applies once a value is chosen in the picker", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+
+	// Act
+	await addFilter(drawer, /^Carrier carrier/);
+
+	// Assert
+	expect(within(drawer).getByText("Choose carriers…")).toBeTruthy();
+	expect(
+		within(drawer).getByText(
+			"Not applied until you choose at least one carrier",
+		),
+	).toBeTruthy();
+	expect(sentFilters().every((filter) => filter === undefined)).toBe(true);
+
+	// Act
+	const dialog = await picker(drawer, /Choose carriers…/);
+	await userEvent.click(
+		within(dialog).getByRole("checkbox", { name: "solar" }),
+	);
+	await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(sentFilters()).toContainEqual({
+			component_type: "Generator",
+			match: "all",
+			conditions: [{ key: "carrier", operator: "in", values: ["solar"] }],
+		}),
+	);
+	expect(screen.queryByRole("dialog", { name: /^Choose/ })).toBeNull();
+	await card("Installed capacity by carrier for solar");
+});
+
+test("the match line counts what the rows keep of the type, and Clear all removes every row", async () => {
+	// Arrange
+	withFilter([row("carrier", ["solar"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier for solar");
+	await within(drawer).findByText(matchLine("526 of 3,698 generators"));
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Clear all" }),
+	);
+
+	// Assert
+	await within(drawer).findByText(matchLine("3,698 of 3,698 generators"));
+	expect(within(drawer).queryByRole("button", { name: /^Remove/ })).toBeNull();
+	await card("Installed capacity by carrier");
+});
+
+test("the and/or pill switches how every row joins", async () => {
+	// Arrange
+	withFilter([row("carrier", ["solar"]), row("bus", ["b1"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab(/^Installed capacity by carrier for solar/);
+
+	// Act
+	await userEvent.click(within(drawer).getByRole("button", { name: "and" }));
+
+	// Assert
+	expect(within(drawer).getByRole("button", { name: "or" })).toBeTruthy();
+	await waitFor(() => expect(sentFilters().at(-1)?.match).toBe("any"));
+});
+
+test("the operator menu says what each choice charts, and is none of sends not in", async () => {
+	// Arrange
+	withFilter([row("carrier", ["coal"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier for coal");
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "is any of" }),
+	);
+	const items = (await screen.findAllByRole("menuitemradio")).map(
+		(item) => item.textContent,
+	);
+	await userEvent.click(
+		screen.getByRole("menuitemradio", { name: /^is none of/ }),
+	);
+
+	// Assert
+	expect(items).toEqual([
+		"is any ofChart only these",
+		"is none ofChart everything except these",
+	]);
+	await waitFor(() =>
+		expect(sentFilters().at(-1)?.conditions?.[0]?.operator).toBe("not in"),
+	);
+});
+
+test("changing a row's attribute empties its values, and Remove takes the row away", async () => {
+	// Arrange
+	withFilter([row("carrier", ["coal"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier for coal");
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: /^Carrier carrier/ }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /^Bus bus/ }),
+	);
+
+	// Assert
+	expect(await within(drawer).findByText("Choose buses…")).toBeTruthy();
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Remove the Bus filter" }),
+	);
+
+	// Assert
+	expect(within(drawer).queryByText("Choose buses…")).toBeNull();
+});
+
+test("a yes/no row is a Yes | No toggle, sent in the route's own spelling", async () => {
+	// Arrange
+	addField(
+		"generators",
+		field("p_nom_extendable", "Extendable", { value_type: "bool" }),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+
+	// Act
+	await addFilter(drawer, /^Extendable p_nom_extendable/);
+	await userEvent.click(within(drawer).getByRole("button", { name: "No" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(sentFilters().at(-1)?.conditions).toEqual([
+			{ key: "p_nom_extendable", operator: "in", values: ["False"] },
+		]),
+	);
+});
+
+test("a number row starts on Greater than, is not applied while empty, repeats on one field, and sends its comparison", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+
+	// Act
+	await addFilter(drawer, /^Capacity p_nom/);
+
+	// Assert
+	expect(
+		within(drawer).getByRole("button", { name: "Greater than" }),
+	).toBeTruthy();
+	expect(
+		within(drawer).getByText("Not applied until you enter a number"),
+	).toBeTruthy();
+	expect(within(drawer).getByText("MW")).toBeTruthy();
+
+	// Act
+	await userEvent.type(
+		within(drawer).getByRole("textbox", { name: "Capacity" }),
+		"1,000x",
+	);
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Greater than" }),
+	);
+	const items = (await screen.findAllByRole("menuitemradio")).map(
+		(item) => item.textContent,
+	);
+	await userEvent.click(
+		screen.getByRole("menuitemradio", { name: /^Less than or equal to/ }),
+	);
+	await addFilter(drawer, /^Capacity p_nom/);
+
+	// Assert
+	expect(items).toEqual([
+		"Equals=",
+		"Does not equal≠",
+		"Greater than>",
+		"Greater than or equal to≥",
+		"Less than<",
+		"Less than or equal to≤",
+	]);
+	expect(
+		within(drawer).getAllByRole("textbox", { name: "Capacity" }),
+	).toHaveLength(2);
+	await waitFor(() =>
+		expect(sentFilters().at(-1)?.conditions).toEqual([
+			{ key: "p_nom", operator: "<=", values: ["1000"] },
+		]),
+	);
+});
+
+test("the attribute menu lists the type's own fields, then each through a reference, marks numbers and yes/no, and a text field in use", async () => {
+	// Arrange
+	addField(
+		"generators",
+		field("p_nom_extendable", "Extendable", { value_type: "bool" }),
+	);
+	addField(
+		"buses",
+		field("country", "Country", { value_type: "string" }),
+		field("v_nom", "Voltage", { unit: "kV" }),
+	);
+	withFilter([row("carrier", ["coal"])]);
+	withBuses();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier for coal");
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Add filter" }),
+	);
+	const menu = await screen.findByRole("menu");
+
+	// Assert
+	expect(
+		within(menu)
+			.getAllByRole("group")
+			.map((group) => [
+				group.getAttribute("aria-labelledby") &&
+					document.getElementById(group.getAttribute("aria-labelledby") ?? "")
+						?.textContent,
+				...within(group)
+					.getAllByRole("menuitem")
+					.map((item) => item.textContent),
+			]),
+	).toEqual([
+		[
+			"Generator",
+			"Carrier carrierIn use",
+			"Bus bus",
+			"Capacity p_nomnumber · MW",
+			"Marginal cost marginal_costnumber",
+			"Capital cost capital_costnumber",
+			"Efficiency efficiencynumber",
+			"Extendable p_nom_extendableyes / no",
+		],
+		[
+			"Through its carrier",
+			"Carrier co2 emissions carrier.co2_emissionsnumber",
+		],
+		[
+			"Through its bus",
+			"Bus country bus.country",
+			"Bus voltage bus.v_nomnumber · kV",
+		],
+	]);
+	expect(
+		within(menu).getByRole("menuitem", { name: /^Carrier carrier/ }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("the Filters tab is disabled, with its reason, on a card that is not one component type", async () => {
+	// Arrange
+	withFilter([], "all", {
+		value: {
+			id: "formula:mixed",
+			name: "mixed",
+			expression: "Generator.p_nom + Line.s_nom",
+			unit: null,
+		},
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await customise("mixed by carrier");
+	const tab = within(drawer).getByRole("tab", { name: /^Filters/ });
+
+	// Act
+	await userEvent.hover(tab);
+
+	// Assert
+	expect(tab).toHaveAttribute("aria-disabled", "true");
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Filters need a chart of one component type."),
+	);
+});
+
+test("on an earlier version every filter control is read-only", async () => {
+	// Arrange
+	withFilter([row("carrier", ["coal"]), row("p_nom", ["5"], ">")]);
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal/versions/v6/visualisation",
+	});
+
+	// Act
+	const drawer = await filtersTab(/^Installed capacity by carrier for coal/);
+
+	// Assert
+	for (const name of [
+		/^Carrier carrier/,
+		"is any of",
+		/coal/,
+		"Remove the Carrier filter",
+		"and",
+		"Add filter",
+		"Clear all",
+		"Greater than",
+	])
+		expect(within(drawer).getByRole("button", { name })).toBeDisabled();
+	expect(
+		within(drawer).getByRole("textbox", { name: "Capacity" }),
+	).toBeDisabled();
+});
+
+test("the picker lists every value by count, most first, with those at 0 and a saved value the version lacks", async () => {
+	// Arrange
+	withFilter([row("carrier", ["gone"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier for gone");
+
+	// Act
+	const dialog = await picker(drawer, /gone/);
+
+	// Assert
+	await waitFor(() =>
+		expect(checkboxes(dialog)).toEqual([
+			"solar",
+			"onwind",
+			"coal",
+			"nuclear",
+			"gone",
+		]),
+	);
+	expect(within(dialog).getByText("Most generators first")).toBeTruthy();
+	expect(
+		within(dialog).getByText(
+			"1 of 5 selected · counts allow for the other filters",
+		),
+	).toBeTruthy();
+});
+
+test("the picker's counts allow for the other rows", async () => {
+	// Arrange
+	withFilter([row("carrier", ["coal"]), row("bus", ["b1"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab(/^Installed capacity by carrier for coal/);
+
+	// Act
+	const dialog = await picker(drawer, /coal/);
+
+	// Assert
+	const solar = await within(dialog).findByRole("checkbox", { name: "solar" });
+	await waitFor(() =>
+		expect(solar.closest("label")).toHaveTextContent("solar131"),
+	);
+});
+
+test("search finds labels and raw values, Select all N adds every match, Clear empties the row", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			const items =
+				String(params.type) === "carriers"
+					? [
+							{
+								component_type: "Carrier",
+								name: "onwind",
+								nice_name: "Onshore wind",
+							},
+						]
+					: [];
+			return {
+				version_id: "v7",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+	await addFilter(drawer, /^Carrier carrier/);
+	const dialog = await picker(drawer, /Choose carriers…/);
+	const search = within(dialog).getByRole("searchbox");
+
+	// Act
+	await userEvent.type(search, "wind");
+	const byLabel = checkboxes(dialog);
+	await userEvent.clear(search);
+	await userEvent.type(search, "onw");
+	const byValue = checkboxes(dialog);
+	await userEvent.clear(search);
+	await userEvent.type(search, "n");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Select all 2" }),
+	);
+
+	// Assert
+	expect(byLabel).toEqual(["Onshore wind"]);
+	expect(byValue).toEqual(["Onshore wind"]);
+	await waitFor(() =>
+		expect(sentFilters().at(-1)?.conditions?.[0]?.values).toEqual([
+			"onwind",
+			"nuclear",
+		]),
+	);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Clear" }));
+
+	// Assert
+	expect(
+		within(dialog)
+			.getAllByRole("checkbox")
+			.some((box) => box.getAttribute("aria-checked") === "true"),
+	).toBe(false);
+	await card("Installed capacity by carrier");
+});
+
+test("the picker shows 60 values, says how to find the rest, and Select all adds them all", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+	await addFilter(drawer, /^Bus bus/);
+	const dialog = await picker(drawer, /Choose buses…/);
+
+	// Act
+	await within(dialog).findByText("Showing 60 of 70. Search to find the rest.");
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Select all" }),
+	);
+
+	// Assert
+	expect(checkboxes(dialog)).toHaveLength(60);
+	await waitFor(() =>
+		expect(sentFilters().at(-1)?.conditions?.[0]?.values).toHaveLength(70),
+	);
+});
+
+test("a picker on an attribute with no values says so", async () => {
+	// Arrange
+	addField("buses", field("country", "Country", { value_type: "string" }));
+	withBuses();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+	await addFilter(drawer, /^Bus country bus.country/);
+
+	// Act
+	const dialog = await picker(drawer, /Choose countries…/);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("No values on this network."),
+	).toBeTruthy();
+});
+
+test("a count does not wait behind the charts' queue", async () => {
+	// Arrange
+	const { held } = gate();
+	respond = async (body) => {
+		const count = counted(body);
+		if (count) return count;
+		await held;
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+
+	// Act
+	await addFilter(drawer, /^Carrier carrier/);
+	const dialog = await picker(drawer, /Choose carriers…/);
+
+	// Assert
+	expect(
+		await within(dialog).findByRole("checkbox", { name: "solar" }),
+	).toBeTruthy();
+});
+
+test("the chart's request waits 300 ms after the last change in the Filters tab", async () => {
+	// Arrange
+	withFilter([row("carrier", [])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+	const dialog = await picker(drawer, /Choose carriers…/);
+	await within(dialog).findByRole("checkbox", { name: "coal" });
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("checkbox", { name: "coal" }));
+	await new Promise((resolve) => setTimeout(resolve, 150));
+	const early = sentFilters().filter(Boolean);
+
+	// Assert
+	expect(early).toEqual([]);
+	await waitFor(() => expect(sentFilters().filter(Boolean)).toHaveLength(1));
+});
+
+test("the Filters tab and its picker have no accessibility violations", async () => {
+	// Arrange
+	withFilter([row("carrier", ["coal"]), row("p_nom", ["5"], ">")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab(/^Installed capacity by carrier for coal/);
+	await picker(drawer, /coal/);
+
+	// Assert
+	expect((await axe.run(document.body)).violations).toEqual([]);
 });

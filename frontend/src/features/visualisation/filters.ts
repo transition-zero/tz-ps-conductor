@@ -12,6 +12,7 @@ import {
 import { tokenStream } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type {
 	ComponentTypeDescription,
+	FieldDescription,
 	FilterConditionOperator,
 	ValueFilter,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -151,8 +152,94 @@ interface Row {
 }
 
 const PLURALS: Readonly<Record<string, MessageDescriptor>> = {
+	bus: msg`buses`,
 	country: msg`countries`,
 };
+
+/** A field's noun, such as "carrier", for `count` of them: "carriers" for 2. */
+export function nounFor(i18n: I18n, noun: string, count: number) {
+	const own = PLURALS[noun];
+	// shortcut: a field's own plural is its name plus "s" in any language, as the
+	// registry gives no plural; ask the registry for one when the app is translated.
+	return count === 1 ? noun : own ? i18n._(own) : `${noun}s`;
+}
+
+export interface FilterField {
+	key: string;
+	label: string;
+	noun: string;
+	unit: string | null;
+	kind: "text" | "bool" | "number";
+}
+
+export interface FilterFieldGroup {
+	// The reference field's name in lower case, as "bus"; null for the type's own fields.
+	through: string | null;
+	fields: FilterField[];
+}
+
+const offered = (field: FieldDescription) =>
+	!field.is_output && field.series_support === "none";
+
+const filterField = (
+	field: FieldDescription,
+	key: string,
+	label: string,
+): FilterField => ({
+	key,
+	label,
+	noun: field.display_name.toLocaleLowerCase(),
+	unit: field.unit,
+	kind:
+		field.value_type === "bool"
+			? "bool"
+			: field.value_type === "string"
+				? "text"
+				: "number",
+});
+
+/**
+ * What a row can filter on: the type's input fields that hold one value per component,
+ * then, for each reference a selection can follow (one component type, not chosen by
+ * another field), that type's fields under the same rule.
+ */
+export function filterFields(
+	type: string,
+	descriptions: readonly ComponentTypeDescription[],
+): FilterFieldGroup[] {
+	const fieldsOf = (name: string | undefined) =>
+		(
+			descriptions.find(({ component_type }) => component_type === name)
+				?.fields ?? []
+		).filter(offered);
+	const own = fieldsOf(type);
+	return [
+		{
+			through: null,
+			fields: own.map((field) =>
+				filterField(field, field.name, field.display_name),
+			),
+		},
+		...own.flatMap((field) => {
+			const reference = field.references;
+			if (
+				reference?.kind !== "component" ||
+				reference.component_types.length !== 1 ||
+				reference.type_from_field !== null
+			)
+				return [];
+			const through = field.display_name.toLocaleLowerCase();
+			const fields = fieldsOf(reference.component_types[0]).map((target) =>
+				filterField(
+					target,
+					`${field.name}.${target.name}`,
+					`${field.display_name} ${target.display_name.toLocaleLowerCase()}`,
+				),
+			);
+			return fields.length > 0 ? [{ through, fields }] : [];
+		}),
+	];
+}
 
 // `or` only with two rows or more: one row in "or" mode reads as in "and" mode.
 function rowsOf(settings: ChartSettings, { descriptions }: FilterWords) {
@@ -243,10 +330,7 @@ const named = (row: Row) =>
 // labelled row through a reference says its end: "1 from bus country".
 function counted(i18n: I18n, row: Row) {
 	const count = named(row);
-	const own = PLURALS[row.noun];
-	// shortcut: a field's own plural is its name plus "s" in any language, as the
-	// registry gives no plural; ask the registry for one when the app is translated.
-	const plain = count === 1 ? row.noun : own ? i18n._(own) : `${row.noun}s`;
+	const plain = nounFor(i18n, row.noun, count);
 	const end = row.labelled ? row.reference : "";
 	const noun = end === "" ? plain : `${end} ${plain}`;
 	const number = i18n.number(count);
