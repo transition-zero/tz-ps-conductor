@@ -343,13 +343,24 @@ GET /api/projects/demo/networks/model/series:aggregates
 
 ## Caching
 
-The read answers an `ETag` and 304 to a matching `If-None-Match`, as the map read does. The
-validator digests the version id together with the request's selection, because the body
-moves with it, and a digest for the absent form of a parameter differs from its present form.
+The read answers an `ETag` and 304 to a matching `If-None-Match`. The validator digests the
+version id, the framework revision and the whole selection, because the body moves with each
+of them, and a digest for the absent form of a parameter differs from its present form.
 
-It answers `Cache-Control: private, max-age=31536000, immutable` when the client names an
-explicit version and the warehouse gives unique version ids, which is the rule
-`_is_cacheable_for_good` already applies to the series read.
+It answers `Cache-Control: no-cache` for every read, so a client revalidates on each fresh
+page load.
+
+**Amended after the build, on the owner's decision.** The design first gave this read
+`private, max-age=31536000, immutable` for a named version, the rule
+`_is_cacheable_for_good` applies to the output series reads. That header promises that the
+body at this URL never moves, and the version id does not identify the body: the framework
+supplies the section spellings, each attribute's declared value type and the value
+conversion, and a framework revision moves while the stored version stays. `immutable` also
+stops the client comparing the validator that records the revision, so a registry change
+would leave a map drawn from the old registry for up to a year, with no error and no way
+back but a hard reload. The cost of `no-cache` is one conditional GET for each fresh page
+load: the 304 re-sends no body and skips the stored document parse, and TanStack Query
+already holds a named-version read for the browsing session.
 
 ## Refusals
 

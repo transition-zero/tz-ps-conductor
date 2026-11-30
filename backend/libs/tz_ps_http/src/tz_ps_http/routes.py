@@ -3070,9 +3070,9 @@ def get_component_columns(
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
     columns = holder.read_component_columns(name, request, version_id=record.version.version_id)
+    # No `immutable` header, although the client names a version: the framework also shapes
+    # the body, and its revision moves while the stored version stays.
     response.headers.update(_build_validators(etag))
-    if _is_cacheable_for_good(holder, version):
-        response.headers["Cache-Control"] = _IMMUTABLE
     return schemas.ComponentColumns(
         version_id=columns.version_id,
         types={

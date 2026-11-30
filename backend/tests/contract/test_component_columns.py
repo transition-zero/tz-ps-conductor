@@ -641,9 +641,7 @@ class TestCaching:
         assert one.json()["version_id"] == another.json()["version_id"]
         assert one.headers["ETag"] != another.headers["ETag"]
 
-    def test_a_named_version_is_kept_for_good_only_where_version_ids_are_unique(
-        self, client: TestClient
-    ) -> None:
+    def test_a_named_version_is_not_kept_for_good(self, client: TestClient) -> None:
         # Arrange
         _save(_build_network_with_three_buses())
         version = get(client, _columns_url(type="buses")).json()["version_id"]
@@ -653,11 +651,9 @@ class TestCaching:
 
         # Assert
         assert response.status_code == 200, response.text
-        # A backend that gives a version id again cannot promise the body never moves.
-        kept_for_good = Project.get("acme").has_unique_version_ids
-        assert response.headers["Cache-Control"] == (
-            "private, max-age=31536000, immutable" if kept_for_good else "no-cache"
-        )
+        # The framework can move the body while the version stays, so naming a version
+        # does not promise a body that never moves.
+        assert response.headers["Cache-Control"] == "no-cache"
 
 
 class TestTheRefusals:

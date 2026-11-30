@@ -7967,8 +7967,10 @@ paths:
         '200':
           description: |
             A section for each type, and the aggregates asked for. The `ETag` digests the
-            version and the whole selection, so a read of another selection carries another
-            tag. A read naming an explicit version may be kept for good.
+            version, the framework revision and the whole selection, so a read of another
+            selection carries another tag. `Cache-Control` is `no-cache` for every read,
+            because the framework can move the body while the stored version stays, so no
+            read of this route may be kept without revalidation.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Cache-Control:
