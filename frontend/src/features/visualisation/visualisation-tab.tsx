@@ -211,7 +211,9 @@ function VisualisationTabCharts({
 	];
 	const failed = refreshing ? [] : reads.filter((read) => read.isError);
 	// A type whose description fails leaves out only the charts that read it.
-	const undescribed = descriptions.filter((read) => read.isError);
+	const undescribed = [...descriptions, ...referenced].filter(
+		(read) => read.isError,
+	);
 	const add = () => setAdded(addChart(network));
 	const listActions = (
 		<div className="flex flex-wrap items-center gap-2">

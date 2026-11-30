@@ -736,6 +736,41 @@ test("a description that fails holds up no chart that does not read its type", a
 	);
 });
 
+test("a description that fails for a type the network only references says so, with Try again", async () => {
+	// Arrange
+	current = { ...current, component_counts: { generators: 1423 } };
+	let refuse = true;
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			const token = String(params.type);
+			if (token === "carriers" && refuse)
+				throw problem(503, "/problems/store-unavailable", "The store is down.");
+			return {
+				component_type: TYPES[token] ?? token,
+				url_token: token,
+				display: display(),
+				fields: (fields[token] ?? []).map(field),
+				port_families: [],
+				referenced_by: [],
+			};
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await within(await card("Installed capacity by carrier")).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	expect(await screen.findByText("The store is down.")).toBeTruthy();
+	refuse = false;
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+	await waitFor(() =>
+		expect(screen.queryByText("The store is down.")).toBeNull(),
+	);
+});
+
 test("a description that fails for the only type the charts read says so, with Try again", async () => {
 	// Arrange
 	current = { ...current, component_counts: { loads: 5 } };

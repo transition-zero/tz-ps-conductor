@@ -1235,3 +1235,18 @@ test("the caption says the end of a row whose noun another row shares", () => {
 	// Assert
 	expect(caption).toBe("Filtered to 2 carriers and 1 bus carrier");
 });
+
+test("the caption says the end of a row leaving out only no value when another row shares its noun", () => {
+	// Act
+	const caption = filterCaption(
+		i18n,
+		filtered([
+			["carrier", "in", "solar"],
+			["bus.carrier", "not in", null],
+		]),
+		WORDS,
+	);
+
+	// Assert
+	expect(caption).toBe("Filtered to 1 carrier and all with any bus carrier");
+});

@@ -250,7 +250,7 @@ function ChartFiltersRow({
 		label: condition.key,
 		noun: condition.key,
 		unit: null,
-		// Until the descriptions arrive, a saved row's values tell yes/no from text.
+		// A guess from the saved values, so the editors stay locked until it is described.
 		kind: !["in", "not in"].includes(condition.operator)
 			? "number"
 			: condition.values.length > 0 &&
@@ -264,6 +264,7 @@ function ChartFiltersRow({
 	const noun = nounFor(i18n, shown.noun, 1);
 	const typed = condition.values[0] ?? "";
 	const applied = isApplied(condition);
+	const locked = readOnly || field === undefined;
 	return (
 		<div className="flex flex-col gap-2 rounded-lg border p-2">
 			<div className="flex min-w-0 items-center gap-2">
@@ -291,7 +292,7 @@ function ChartFiltersRow({
 				{shown.kind === "bool" ? (
 					<ToggleGroup
 						aria-label={label}
-						disabled={readOnly}
+						disabled={locked}
 						value={condition.values.flatMap((value) =>
 							value === null ? [] : [value],
 						)}
@@ -305,7 +306,7 @@ function ChartFiltersRow({
 						label={label}
 						kind={shown.kind}
 						operator={condition.operator}
-						disabled={readOnly}
+						disabled={locked}
 						onChange={(operator) => onChange({ operator })}
 					/>
 				)}
@@ -328,7 +329,7 @@ function ChartFiltersRow({
 					field={shown}
 					carriers={carriers}
 					typeNoun={typeNoun}
-					disabled={readOnly}
+					disabled={locked}
 					onChange={(values) => onChange({ values })}
 				/>
 			)}
@@ -345,7 +346,7 @@ function ChartFiltersRow({
 								.join(" ") || undefined
 						}
 						inputMode="decimal"
-						disabled={readOnly}
+						disabled={locked}
 						value={typed}
 						onChange={(event) => {
 							const next = event.target.value;

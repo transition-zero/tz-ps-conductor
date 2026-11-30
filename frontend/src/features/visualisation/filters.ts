@@ -591,7 +591,9 @@ export function filterCaption(
 		if (row.kind === "bus" && row.labelled) return buses(i18n, row, true);
 		const count = counted(i18n, row);
 		if (row.condition.operator === "in") return count;
-		const one = singular(i18n, row);
+		const one = row.labelled
+			? `${row.reference} ${row.noun}`
+			: singular(i18n, row);
 		return named(row) === 0
 			? i18n._(msg`all with any ${one}`)
 			: i18n._(msg`all but ${count}`);
