@@ -423,7 +423,7 @@ function VisualisationTabChart({
 	const { ref, handleRef } = useSortable({ id, index });
 	useEffect(() => {
 		if (!added) return;
-		element.current?.scrollIntoView({ block: "nearest" });
+		element.current?.scrollIntoView({ behavior: "smooth", block: "center" });
 		onOpened();
 	}, [added, onOpened]);
 	return (
