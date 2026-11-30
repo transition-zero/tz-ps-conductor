@@ -278,7 +278,7 @@ export function ChartCard({
 	}, [committed]);
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
-	// A change of options starts the chart over, with no zoom and no hidden entries.
+	// A change of options starts the chart over, on its opening window with no hidden entries.
 	const startOver = () => {
 		clearTimeout(pause.current);
 		setAsked(undefined);
@@ -318,6 +318,8 @@ export function ChartCard({
 	) {
 		setAsked(null);
 		setShown(null);
+		// The chart reads its window only when it mounts.
+		setResets((count) => count + 1);
 	}
 
 	const drawn = view && error === null && !view.empty ? view : undefined;
@@ -374,7 +376,7 @@ export function ChartCard({
 				{t`This network has no snapshots.`}
 			</ChartCardState>
 		);
-	else if (view?.empty && error === null)
+	else if (view?.empty && error === null && !query.isPlaceholderData)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
 				{t`No component gives this formula a value.`}
@@ -548,7 +550,7 @@ export function ChartCard({
 						settings={settings}
 						catalogue={catalogue}
 						network={network}
-						window={shown}
+						window={shownZoom ?? null}
 						answer={answered}
 						onChange={(change) => {
 							startOver();

@@ -424,6 +424,16 @@ test("a period of sub-daily snapshots longer than a week opens on its first week
 		length: 168,
 	});
 	expect(openingWindow(hourly("2019-01-01T00:00", 168))).toBeNull();
+	expect(
+		openingWindow([
+			"2019-01-01 00:00",
+			"2019-01-01 12:00",
+			"2019-01-03",
+			"2019-01-05",
+			"2019-01-07",
+			"2019-01-09",
+		]),
+	).toBeNull();
 });
 
 test("daily snapshots, and labels that are not dates, open on the whole period", () => {

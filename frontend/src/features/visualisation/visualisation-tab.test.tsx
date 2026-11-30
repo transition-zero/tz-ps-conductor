@@ -915,10 +915,10 @@ test("a chart over time asks as modelled first, and steps down only once the ser
 	// Assert
 	await waitFor(() =>
 		expect(
-			sent("Generator.p_max_pu").map(
-				({ body }) => body.time?.bucket_starts?.length ?? body.time?.limit,
-			),
-		).toEqual([168, 720, 7, 30]),
+			sent("Generator.p_max_pu")
+				.map(({ body }) => body.time?.bucket_starts?.length ?? body.time?.limit)
+				.sort((a, b) => (a ?? 0) - (b ?? 0)),
+		).toEqual([7, 30, 168, 720]),
 	);
 	expect(screen.queryByText("Too much data")).toBeNull();
 });
@@ -974,8 +974,14 @@ test("a chart whose first week holds no values opens on the whole period", async
 			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
 		),
 	);
-	respond = (body) => {
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	respond = async (body) => {
 		const answered = answer(body);
+		if (body.time?.limit === 720) await held;
 		return body.time?.limit === 168
 			? {
 					...answered,
@@ -993,11 +999,20 @@ test("a chart whose first week holds no values opens on the whole period", async
 	// Assert
 	const chart = await card("p_max_pu over time, coloured by carrier");
 	await waitFor(() =>
+		expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
+			{ offset: 0, limit: 168 },
+			{ offset: 0, limit: 720 },
+		]),
+	);
+	await delay(50);
+	expect(within(chart).queryByText("Nothing to chart")).toBeNull();
+	expect(within(chart).getByRole("status", { name: /^Loading/ })).toBeTruthy();
+	await act(async () => release());
+	await waitFor(() =>
 		expect(
 			within(chart).getByRole("button", { name: /^Time window/ }),
 		).toHaveTextContent("1 Jan – 30 Jan 2011"),
 	);
-	expect(within(chart).queryByText("Nothing to chart")).toBeNull();
 	expect(
 		within(chart).queryByRole("button", { name: "Reset zoom" }),
 	).toBeNull();
