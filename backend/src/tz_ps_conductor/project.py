@@ -68,6 +68,7 @@ from tz_ps_models import (
     VersionInfo,
     parse_network_no_series,
 )
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.snapshot_weightings import (
     OBJECTIVE_WEIGHTING,
@@ -76,6 +77,16 @@ from tz_ps_models.snapshot_weightings import (
 )
 from tz_ps_models.values import find_unmatched_timestep
 
+from tz_ps_conductor.component_edits import (
+    AppliedComponentEdits,
+    ComponentEdit,
+    ComponentEditOutcome,
+    ComponentEditsToWrite,
+    apply_component_edits,
+    build_default_title,
+    find_components_to_edit,
+    refuse_the_edits,
+)
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_network_exports,
@@ -398,6 +409,165 @@ class Project:
             self._warehouse.networks.get_document(key, version_id=version_id, components=components)
         )
 
+    def update_components_from_edits(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        *,
+        title: str | None = None,
+        description: str = "",
+        constraints: Sequence[CustomConstraint] | None = None,
+        expected_version_id: VersionId | None = None,
+    ) -> ComponentEditOutcome:
+        """Apply every edit to one of this project's networks, and save them as one version.
+
+        Nothing is written unless every edit applies. ``constraints`` replaces the network's
+        custom constraints, and an empty sequence removes every one; ``None`` leaves them as
+        they are. Edits that change nothing write nothing and answer the version they read,
+        whatever ``expected_version_id`` names.
+
+        ``title`` names the version, and the edits name it themselves when it is None.
+
+        Raises ComponentEditRefusedError for a refusal, which carries the refusal itself and
+        the edit it belongs to, and what ``get_network`` raises for the read.
+        """
+        applied = self._apply_component_edits(name, edits, constraints)
+        if not applied.is_changed:
+            return self._build_edit_outcome(applied, applied.read_version_id)
+        with refuse_the_edits(applied.read_version_id, applied.written_by):
+            self._validate_the_read_version_is_current(
+                name, applied, constraints, expected_version_id
+            )
+            info = applied.network.save(
+                title=title
+                or build_default_title(edits, changes_constraints=applied.is_constraints_changed),
+                description=description,
+                expected_version_id=self._build_edits_guard(
+                    applied, constraints, expected_version_id
+                ),
+            )
+        return self._build_edit_outcome(applied, VersionId(info.version_id))
+
+    def _build_edits_guard(
+        self,
+        applied: AppliedComponentEdits,
+        constraints: Sequence[CustomConstraint] | None,
+        expected_version_id: VersionId | None,
+    ) -> VersionId | None:
+        """A write that replaces the constraints lands on the version they were checked
+        against, as ``update_constraints`` does, so a save landing meanwhile is a conflict
+        rather than a lost change."""
+        if constraints is None:
+            return expected_version_id
+        return applied.read_version_id
+
+    def _validate_the_read_version_is_current(
+        self,
+        name: str,
+        applied: AppliedComponentEdits,
+        constraints: Sequence[CustomConstraint] | None,
+        expected_version_id: VersionId | None,
+    ) -> None:
+        """A write that replaces the constraints writes only onto the version it read, so a
+        caller expecting another version is refused. The network is checked first, so a
+        refusal of its content is answered ahead of the conflict."""
+        if constraints is None or expected_version_id is None:
+            return
+        if expected_version_id == applied.read_version_id:
+            return
+        applied.network.validate()
+        current = VersionId(self.get_network_record(name).version.version_id)
+        raise VersionConflictError(
+            NetworkKey(project=self.name, name=name), applied.read_version_id, current
+        )
+
+    def build_draft_network(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        *,
+        version_id: VersionId | None = None,
+    ) -> NetworkWithoutSeriesValues:
+        """One of this project's networks with ``edits`` applied, saved nowhere, for a caller
+        that reads what an editor holds rather than what storage holds.
+
+        Checked as a save checks it, but for the custom constraints: a draft carries none,
+        and the batch that saves it sends the ones the editor holds.
+        """
+        network = self.get_network_without_series_values(name, version_id=version_id)
+        applied = apply_component_edits(network, edits)
+        if applied.is_changed:
+            with refuse_the_edits(applied.read_version_id, applied.written_by):
+                network.validate(constraints=False)
+        return network
+
+    def build_components_change_from_edits(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        *,
+        constraints: Sequence[CustomConstraint] | None = None,
+    ) -> ComponentEditsToWrite:
+        """Apply every edit and check them as a save does, for a caller that writes them with
+        a series change through ``write_series``. Writes nothing itself."""
+        applied = self._apply_component_edits(name, edits, constraints)
+        with refuse_the_edits(applied.read_version_id, applied.written_by):
+            change = applied.network.build_components_change()
+        return ComponentEditsToWrite(
+            change=change,
+            read_version_id=applied.read_version_id,
+            is_constraints_changed=applied.is_constraints_changed,
+            components=applied.components,
+            removed=applied.removed,
+            warnings=applied.warnings,
+        )
+
+    def _apply_component_edits(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        constraints: Sequence[CustomConstraint] | None,
+    ) -> AppliedComponentEdits:
+        network = self._get_network_to_edit(name, edits, constraints)
+        return apply_component_edits(network, edits, constraints)
+
+    def _get_network_to_edit(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        constraints: Sequence[CustomConstraint] | None,
+    ) -> NetworkWithoutSeriesValues:
+        """The components the edits name, where reading those refuses everything the whole
+        network refuses, and every component otherwise.
+
+        A batch of updates to one type changes no other component, so the read holds only
+        those, and the warehouse answers whether any component of the version holds a
+        required reference that names nothing. Every other batch takes the whole network: a
+        create is refused against every component's values, a delete reads what required the
+        component, and a rename moves every reference to it. So do a batch that sends
+        constraints, a framework whose own rules read the whole model, and a version holding
+        a constraint or a derived value, whose expression reads whatever components it steps
+        to.
+        """
+        wanted = find_components_to_edit(edits, constraints)
+        if wanted is None:
+            return self.get_network_without_series_values(name)
+        record = self.get_network_record(name)
+        if get_framework_or_fallback(record.framework_name).has_whole_network_rules:
+            return self.get_network_without_series_values(name)
+        if record.constraints or record.derived_values:
+            return self.get_network_without_series_values(name)
+        spellings = ComponentTypeSpellings.find_for_framework(record.framework_name)
+        found = (
+            None
+            if spellings is None
+            else spellings.find_component_type_by_any_spelling(wanted.component_type)
+        )
+        if found is None:
+            # The whole-network path refuses the edit that named a type no framework declares.
+            return self.get_network_without_series_values(name)
+        return self.get_components_to_edit(name, found.name, wanted.names)
+
     def get_components_to_edit(
         self,
         name: str,
@@ -411,7 +581,8 @@ class Project:
 
         A save writes what it changed, and its check asks storage about the components it
         does not hold, so a write is still refused while any component of the version holds
-        a required reference that names nothing. Raises what ``get_network`` raises.
+        a required reference that names nothing. Which read a batch of edits needs is
+        ``update_components_from_edits``'s own business. Raises what ``get_network`` raises.
         """
         key = NetworkKey(project=self.name, name=name)
         document = self._warehouse.networks.get_document(
@@ -422,6 +593,16 @@ class Project:
         network = NetworkWithoutSeriesValues.build_from_selected_document(document)
         network._set_project(self, self._projects)
         return network
+
+    def _build_edit_outcome(
+        self, applied: AppliedComponentEdits, version_id: VersionId
+    ) -> ComponentEditOutcome:
+        return ComponentEditOutcome(
+            version_id=version_id,
+            components=applied.components,
+            removed=applied.removed,
+            warnings=applied.warnings,
+        )
 
     def list_unresolved_references(
         self,

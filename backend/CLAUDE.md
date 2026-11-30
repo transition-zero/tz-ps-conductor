@@ -457,9 +457,9 @@ section keeps only what none of them states.
 - **A caller that must know which references of a stored version name nothing asks the
   warehouse, never a parsed network** (`NetworkWarehouse.list_unresolved_references`,
   designed in
-  `docs/specs/2026-11-26-reference-checks-in-the-warehouse-design.md`). The warehouse holds
-  no framework, so the caller passes the rules with the question
-  (`NetworkModel.build_reference_rules`). Every backend's answer equals the model layer's,
+  `docs/specs/2026-11-26-reference-checks-in-the-warehouse-design.md`). Each backend reads
+  which attributes can name a component from the version's own framework name
+  (`build_component_reference_rules`). Every backend's answer equals the model layer's,
   which `libs/tz_ps_datawarehouse/tests/test_warehouse_references.py` holds on all five
   backend forms.
 - **A network holding part of its components resolves a reference against the version as
@@ -468,10 +468,17 @@ section keeps only what none of them states.
   not hold, less the components it does: what the version stores about those is what the
   write is replacing, so reading it would refuse a write for the state it is fixing. Do not
   check such a network with the model layer's walk alone.
+- **A caller that changes components names the changes and `Project` applies them**
+  (`Project.update_components_from_edits`, and `build_components_change_from_edits` for a
+  caller writing series in the same version). A transport builds a `ComponentEdit` for each
+  change and reads the outcome; it does not read a network, apply an edit, or decide which
+  components the check needs. `ComponentEditRefusedError` carries the refusal and the edit
+  it belongs to, so a transport can report it against what its caller sent.
 - **A batch of updates to one component type reads only the components it names; every
-  other batch reads the whole network.** A create is refused against every component's
-  values, a delete reads what required the component, and a rename moves every reference to
-  it. So does a batch that sends constraints, a framework whose own rules read the whole
+  other batch reads the whole network.** `Project` decides this, not its caller
+  (`find_components_to_edit`). A create is refused against every component's values, a
+  delete reads what required the component, and a rename moves every reference to it. So
+  does a batch that replaces the constraints, a framework whose own rules read the whole
   model (`Framework.has_whole_network_rules`, answered by whether it overrides
   `list_network_problems`), and a version that holds a constraint or a derived value, whose
   expression reads whatever components it steps to.

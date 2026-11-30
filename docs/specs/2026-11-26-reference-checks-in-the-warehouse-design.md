@@ -86,11 +86,17 @@ read collapses, so this design adds the risk and must carry the fix.
 
 ## 5. The contract
 
-### 5.1 What the warehouse must not know
+### 5.1 What the warehouse reads about a framework
 
-`tz_ps_datawarehouse` must not read a framework's registry. It holds no rule about what a
-`bus` attribute means. So the caller passes the rules with the question, as a value object
-of plain data:
+A backend reads which attributes can name a component from the framework name the version
+already carries, with `build_component_reference_rules`. Three of its own read paths read
+the registry by name already (`_run_values`, `_solved_document` and PostgreSQL's `_values`),
+and no backend names a framework or holds a rule of its own about what a `bus` attribute
+means.
+
+An earlier round of this design had the caller pass the rules with the question. The
+argument carried the same value from every caller, through seven signatures, so it is gone
+(owner's question, 2026-11-30). The rules are still a value object of plain data:
 
 - the referrer type's name;
 - the attribute's name, or the pattern a port family's members match;
@@ -221,6 +227,24 @@ and the levels (`libs/tz_ps_calliope/src/tz_ps_calliope/rules.py:44`).
 Those rules are framework logic, not storage logic, and they cannot move into a warehouse
 backend. So this design shortens a PyPSA save, and leaves a Calliope save as it is. A route
 needs a way to ask which of the two it holds. Section 11 carries that as a decision.
+
+## 8.1 Where the work of a component write lives
+
+The owner asked for routes that hold no business logic (2026-11-30). A component write now
+names its changes and reads the outcome:
+
+- `ComponentEdit` says what a caller wants changed, in the caller's own spelling of the
+  component type, and carries no transport type.
+- `Project.update_components_from_edits` applies every edit, decides which components the
+  check needs, saves once, and answers what changed and what the save warns about.
+  `build_components_change_from_edits` stops before the write, for a caller writing series
+  in the same version. `build_draft_network` applies them and saves nothing.
+- `ComponentEditRefusedError` carries the refusal and the edit it belongs to.
+
+`tz_ps_http` keeps what is its own: the request's shape, the `If-Match` ordering, which
+refusal answers 412 against 422, the problem pointers into the request, and the headers.
+The batch route, the create route and the delete route go through the one command, which
+removes the second copy of the apply step each item route held.
 
 ## 9. What this design leaves out
 
