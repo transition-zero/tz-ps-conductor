@@ -1,5 +1,3 @@
-import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkMapQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	ARROW_PX,
 	BRANCH_PX,
@@ -22,6 +20,7 @@ import {
 	type Point,
 	type Position,
 } from "@/features/map/geojson";
+import type { MapData } from "@/features/map/map-reads";
 import type { Selection } from "@/features/map/selection";
 
 export type Group = {
@@ -42,26 +41,6 @@ type Marker = Omit<Group, "scale"> & {
 	ringYInIconUnits: number;
 };
 
-export function networkMapQueryOptions(
-	project: string,
-	name: string,
-	version: string | undefined,
-) {
-	return getGetNetworkMapQueryOptions(
-		project,
-		name,
-		version === undefined ? undefined : { version },
-		{
-			query: {
-				retryOnMount: false,
-				...(version === undefined
-					? {}
-					: { staleTime: "static" as const, gcTime: Number.POSITIVE_INFINITY }),
-			},
-		},
-	);
-}
-
 export function isPlausible(x: number | null, y: number | null) {
 	const lon = x ?? 0;
 	const lat = y ?? 0;
@@ -75,7 +54,7 @@ export function isPlausible(x: number | null, y: number | null) {
 }
 
 /** PyPSA uses (0, 0) for unset bus coordinates. */
-export function hasCoordinates(map: NetworkMap) {
+export function hasCoordinates(map: MapData) {
 	return map.buses.name.some(
 		(_, i) => (map.buses.x[i] ?? 0) !== 0 || (map.buses.y[i] ?? 0) !== 0,
 	);
@@ -254,7 +233,7 @@ function portsOf(names: string[], columns: unknown[][]) {
 	}));
 }
 
-export function drawNetwork(map: NetworkMap, format: MapFormat) {
+export function drawNetwork(map: MapData, format: MapFormat) {
 	const spots = new Map<string, Spot>();
 	const spotOf = new Map<string, Spot>();
 	const details = new Map<string, BusDetail>();

@@ -15,11 +15,11 @@ import {
 	useState,
 } from "react";
 import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
+import { networkMapQueryOptions } from "@/features/map/map-reads";
 import {
 	type Network as DrawnNetwork,
 	drawNetwork,
 	hasCoordinates,
-	networkMapQueryOptions,
 } from "@/features/map/network";
 import { useMapDrawing } from "@/features/map/use-map-drawing";
 import { fitPadding } from "@/features/map/utils";

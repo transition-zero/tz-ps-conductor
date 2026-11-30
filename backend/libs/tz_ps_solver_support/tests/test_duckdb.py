@@ -37,6 +37,14 @@ def test_a_connection_applies_the_spill_directory(tmp_path: Path) -> None:
     assert found[0] == (tmp_path / "spill").as_posix()
 
 
+def test_a_connection_writes_rows_in_any_order(tmp_path: Path) -> None:
+    with open_connection(_handover(), _limits(tmp_path)) as connection:
+        found = connection.execute("SELECT current_setting('preserve_insertion_order')").fetchone()
+
+    assert found is not None
+    assert found[0] is False
+
+
 def test_the_spill_directory_is_created(tmp_path: Path) -> None:
     """DuckDB spills into it under load, and it will not make the directory itself."""
     with open_connection(_handover(), _limits(tmp_path)):

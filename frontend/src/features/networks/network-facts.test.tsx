@@ -10,7 +10,6 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSnapshotWeightingsQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
@@ -31,7 +30,7 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { BASEMAP_FALLBACK } from "@/features/map/constants";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
-import { networkMap, serveMap } from "@/test/network-map";
+import { mapHandlers, networkMap, serveMap } from "@/test/network-map";
 import {
 	act,
 	renderWithRouter,
@@ -604,12 +603,12 @@ test("a network whose coordinates are not longitude and latitude says so beside 
 
 for (const [status, type] of [
 	[500, "/problems/internal"],
-	[422, "/problems/map-not-supported"],
+	[422, "/problems/unknown-component-type"],
 ] as const)
-	test(`a ${status} map read leaves the Network card its counts, with no map and no error`, async () => {
+	test(`a ${status} columns read leaves the Network card its counts, with no map and no error`, async () => {
 		// Arrange
 		server.use(
-			http.get("*/projects/:project/networks/:name/map", () =>
+			http.get("*/projects/:project/networks/:name/components\\:columns", () =>
 				problem(status, type, "The map is unavailable."),
 			),
 		);
@@ -673,7 +672,7 @@ test("a new current version keeps the map preview drawn while its map loads, the
 	});
 	const asked: (string | null)[] = [];
 	server.use(
-		getGetNetworkMapMockHandler(async ({ request }) => {
+		...mapHandlers(async ({ request }) => {
 			asked.push(new URL(request.url).searchParams.get("version"));
 			await answered;
 			return { ...MOVED, version_id: "v3" };
@@ -697,7 +696,7 @@ test("returning to a cached earlier version fits the preview to that version's b
 	// Arrange
 	versions = [version("v0", 0), ...versions];
 	server.use(
-		getGetNetworkMapMockHandler(({ request }) =>
+		...mapHandlers(({ request }) =>
 			new URL(request.url).searchParams.get("version") === "v1"
 				? PLOTTED
 				: MOVED,
@@ -726,7 +725,7 @@ test("a skeleton holds the map preview's place while the map loads", async () =>
 		answer = resolve;
 	});
 	server.use(
-		getGetNetworkMapMockHandler(async () => {
+		...mapHandlers(async () => {
 			await answered;
 			return PLOTTED;
 		}),
