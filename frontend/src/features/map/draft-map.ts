@@ -15,7 +15,7 @@ export type MapReferences = Readonly<Record<MapSection, References>>;
 
 /**
  * `key` is the component's selection identity: its saved name, or a create's own name.
- * `id` is a create's, which tells it from a saved component renamed off that name.
+ * `id` is a create's, which tells it from another component that later takes its name.
  */
 export interface MapChange {
 	status: "created" | "updated";
@@ -225,6 +225,7 @@ export interface MapKeys {
 	keyOf: (section: MapSection, drawn: string) => string;
 	drawnOf: (section: MapSection, key: string) => string | undefined;
 	created: (section: MapSection, drawn: string) => boolean;
+	createId: (section: MapSection, drawn: string) => string | undefined;
 }
 
 const same = (_: MapSection, name: string) => name;
@@ -233,6 +234,7 @@ export const SAVED_KEYS: MapKeys = {
 	keyOf: same,
 	drawnOf: same,
 	created: () => false,
+	createId: () => undefined,
 };
 
 export function mapKeys(changes: DraftMap["changes"]): MapKeys {
@@ -254,6 +256,7 @@ export function mapKeys(changes: DraftMap["changes"]): MapKeys {
 		},
 		created: (section, name) =>
 			changes[section].get(name)?.status === "created",
+		createId: (section, name) => changes[section].get(name)?.id,
 	};
 }
 

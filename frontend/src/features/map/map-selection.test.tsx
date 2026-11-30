@@ -3833,6 +3833,81 @@ describe("editing", () => {
 		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
 	});
 
+	test("a fly from a bus the draft adds, confirmed after a new version saves another bus by its name, does not fly", async () => {
+		// Arrange
+		let current = "v2";
+		const saved = networkMap({
+			buses: [
+				{ name: "North", x: 10, y: 54, v_nom: 380 },
+				{ name: "Capital", x: 11, y: 51 },
+				{ name: "East", x: 20, y: 60 },
+			],
+			lines: [{ name: "n-c", bus0: "North", bus1: "Capital", s_nom: 500 }],
+		});
+		server.use(
+			getGetNetworkMockHandler(({ params }) =>
+				getGetNetworkResponseMock({
+					name: String(params.name),
+					version_id: current,
+					framework: "pypsa",
+				}),
+			),
+			getGetNetworkMapMockHandler(({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				return version === "v3"
+					? { ...saved, version_id: "v3" }
+					: { ...SMALL, version_id: version ?? "v2" };
+			}),
+		);
+		const { queryClient, router } = await openMap();
+		act(() => {
+			writeDraft("gb", "zonal", {
+				baseVersion: "v2",
+				entries: [
+					{
+						op: "create",
+						type: "buses",
+						name: "East",
+						id: "east",
+						body: { x: 14, y: 52 },
+					},
+				],
+			});
+		});
+		const aside = await editLine();
+		await typePower(aside, "700");
+		await userEvent.click(screen.getByRole("button", { name: "Split" }));
+		await userEvent.click(
+			within(screen.getByRole("group", { name: "Component types" })).getByRole(
+				"button",
+				{ name: /^Buses/ },
+			),
+		);
+		const grid = await screen.findByRole("grid", { name: "Buses" });
+		await userEvent.click(
+			await within(grid).findByRole("button", { name: "East" }),
+		);
+		const prompt = await discardPrompt();
+		current = "v3";
+		await act(() =>
+			queryClient.invalidateQueries({
+				queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			}),
+		);
+		await screen.findByRole("region", { name: "Stale draft" });
+		await settle();
+		mapDouble.ref.fitBounds.mockClear();
+
+		// Act
+		await userEvent.click(
+			within(prompt).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+	});
+
 	test("a component opened after the map moves to a new version opens at that version", async () => {
 		// Arrange
 		const toV3 = moveNorthAtV3();
