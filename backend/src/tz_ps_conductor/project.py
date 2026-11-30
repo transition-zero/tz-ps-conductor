@@ -508,14 +508,29 @@ class Project:
         edits: Sequence[ComponentEdit],
         *,
         constraints: Sequence[CustomConstraint] | None = None,
+        defers_held_series: bool = False,
     ) -> ComponentEditsToWrite:
         """Apply every edit and check them as a save does, for a caller that writes them with
-        a series change through ``write_series``. Writes nothing itself."""
-        applied = self._run_component_edits(name, edits, constraints)
+        a series change through ``write_series``. Writes nothing itself.
+
+        With ``defers_held_series``, a value set over an attribute that holds a series is
+        checked against that series change rather than refused, and
+        ``prepare_series_change`` is what ``write_series`` must be given to finish the check.
+        """
+        # The series change names components the edits do not, and the version's own series
+        # decide what it writes, so this read holds every component.
+        applied = self._run_component_edits(
+            name,
+            edits,
+            constraints,
+            defers_held_series=defers_held_series,
+            reads_every_component=True,
+        )
         with locate_the_edits(applied.read_version_id, applied.written_by):
-            change = applied.network.build_components_change()
+            change = applied.build_components_change()
         return ComponentEditsToWrite(
             change=change,
+            prepare_series_change=applied.build_series_change_to_write,
             read_version_id=applied.read_version_id,
             is_constraints_changed=applied.is_constraints_changed,
             components=applied.components,
@@ -528,9 +543,18 @@ class Project:
         name: str,
         edits: Sequence[ComponentEdit],
         constraints: Sequence[CustomConstraint] | None,
+        *,
+        defers_held_series: bool = False,
+        reads_every_component: bool = False,
     ) -> EditedNetwork:
-        network = self._get_network_to_edit(name, edits, constraints)
-        return run_component_edits(network, edits, constraints)
+        network = (
+            self.get_network_without_series_values(name)
+            if reads_every_component
+            else self._get_network_to_edit(name, edits, constraints)
+        )
+        return run_component_edits(
+            network, edits, constraints, defers_held_series=defers_held_series
+        )
 
     def _get_network_to_edit(
         self,
