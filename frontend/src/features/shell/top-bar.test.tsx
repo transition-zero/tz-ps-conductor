@@ -28,6 +28,7 @@ beforeEach(() => {
 			getGetNetworkVersionResponseMock({
 				version_id: String(params.versionId),
 				version_number: 1,
+				title: "",
 			}),
 		),
 		getListNetworksMockHandler({

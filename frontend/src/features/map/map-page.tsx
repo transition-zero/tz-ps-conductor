@@ -4,10 +4,29 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
+import type { DraftRecord } from "@/features/drafts/record";
+import { draftKey } from "@/features/drafts/store";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import {
+	type SaveSettled,
+	useSaveVersion,
+} from "@/features/drafts/use-save-version";
 import { useInspector } from "@/features/inspector/use-inspector";
+import {
+	type MapKeys,
+	mapKeys,
+	SAVED_KEYS,
+	struckBy,
+} from "@/features/map/draft-map";
 import { networkMapQueryOptions } from "@/features/map/map-reads";
 import { MapView } from "@/features/map/map-view";
-import { drawNetwork, type Network } from "@/features/map/network";
+import {
+	drawDraft,
+	drawNetwork,
+	type MapFormat,
+	type Network,
+} from "@/features/map/network";
+import { useDraftMap } from "@/features/map/use-draft-map";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
@@ -51,59 +70,128 @@ export function MapPage({
 				? keepPreviousData(previous)
 				: undefined,
 	});
-	const drawn = useMemo(
-		() =>
-			map.data === undefined
-				? null
-				: drawNetwork(map.data, {
-						count: (count) => i18n.number(count),
-						buses: (count) =>
-							t`${plural(count, { one: "# bus", other: "# buses" })}`,
-					}),
-		[map.data, i18n, t],
+	const draft = useDraftMap(project, name, version === undefined);
+	const drafted = draft.status === "drafted" ? draft.data : undefined;
+	const record = useDraftRecord(project, name, version === undefined);
+	const source =
+		version !== undefined ||
+		draft.status === "saved" ||
+		draft.status === "stale"
+			? map.data
+			: drafted?.map;
+	const keys = useMemo(
+		() => (drafted === undefined ? SAVED_KEYS : mapKeys(drafted.changes)),
+		[drafted],
 	);
+	// A stale draft's canvas draws the saved map, which still holds what it deletes.
+	const struck = useMemo(
+		() =>
+			draft.status === "stale" && record !== undefined
+				? struckBy(record)
+				: undefined,
+		[draft.status, record],
+	);
+	const format = useMemo(
+		(): MapFormat => ({
+			count: (count) => i18n.number(count),
+			buses: (count) => t`${plural(count, { one: "# bus", other: "# buses" })}`,
+		}),
+		[i18n, t],
+	);
+	const base = drafted?.base;
+	const saved = useMemo(
+		() => (base === undefined ? null : drawNetwork(base, format)),
+		[base, format],
+	);
+	const drawn = useMemo(() => {
+		if (source === undefined) return null;
+		const network = drawNetwork(source, format);
+		return drafted !== undefined && saved !== null
+			? drawDraft(network, saved, drafted)
+			: network;
+	}, [source, format, drafted, saved]);
 	const view = `${project}/${name}/${version ?? ""}`;
-	const drawable =
-		map.data !== undefined &&
-		drawn !== null &&
-		map.data.buses.name.length > 0 &&
-		drawn.bounds !== null
-			? { view, network: drawn, version: map.data.version_id }
-			: null;
+	const saveKey = draftKey(project, name);
+	const saving = useSaveVersion((state) => state.saving === saveKey);
+	const wrote = useSaveVersion((state) => state.wrote[saveKey]);
 	const [last, setLast] = useState<{
 		view: string;
 		network: Network;
 		version: string;
+		keys: MapKeys;
+		draft: DraftRecord | undefined;
+		wrote: SaveSettled | undefined;
 	}>();
+	// A redraw of a draft or of the same version that leaves nothing plotted keeps the
+	// mounted canvas, as a remount refits the camera. A draft's ghosts count as plotted.
+	const plotted =
+		source !== undefined &&
+		drawn !== null &&
+		(drawn.bounds !== null ||
+			(last?.view === view &&
+				(drafted !== undefined || last.version === source.version_id)));
+	const drawable =
+		plotted && source !== undefined && drawn !== null
+			? {
+					view,
+					network: drawn,
+					version: source.version_id,
+					keys,
+					draft: drafted === undefined ? undefined : record,
+					wrote,
+				}
+			: null;
+	// Save clears the draft before the network reaches the version it wrote, so a
+	// draft's drawing stays until a map of another version can be drawn.
+	const held =
+		last?.view === view &&
+		last.draft !== undefined &&
+		(saving || (wrote !== last.wrote && wrote?.version != null)) &&
+		(source === undefined || source.version_id === last.version);
 	if (
+		!held &&
 		drawable !== null &&
 		(last?.view !== view ||
 			last.network !== drawable.network ||
-			last.version !== drawable.version)
+			last.version !== drawable.version ||
+			last.keys !== drawable.keys ||
+			last.draft !== drawable.draft ||
+			last.wrote !== drawable.wrote)
 	)
 		setLast(drawable);
 	// While the inspector holds input, a refresh that leaves nothing to draw, whose
 	// version is not found or whose read fails keeps the last map, so the input stays;
-	// Apply waits, the rows being of a version passed.
+	// Apply waits, the rows being of a version passed. The draft's own reads keep it too,
+	// as a remount would refit the camera.
 	const unsaved = useInspector((state) => state.unsaved);
-	const kept = drawable === null && unsaved && last?.view === view;
-	const shown = drawable ?? (kept ? last : undefined);
+	const waiting = draft.status === "pending" || draft.status === "failed";
+	const kept =
+		held || (drawable === null && (unsaved || waiting) && last?.view === view);
+	const shown = held ? last : (drawable ?? (kept ? last : undefined));
 	if (!kept && (isApiNotFound(map.error) || isApiNotFound(network.error)))
 		throw notFound();
+	const refreshRetry = !kept
+		? undefined
+		: map.error !== null
+			? () => void map.refetch()
+			: draft.status === "failed"
+				? draft.retry
+				: undefined;
 	if (shown !== undefined)
 		return (
 			<MapView
 				key={view}
 				network={shown.network}
+				keys={shown.keys}
+				struck={struck}
+				held={held ? shown.draft : undefined}
 				project={project}
 				name={name}
 				version={shown.version}
 				pinned={version}
 				selected={selected}
 				onSelect={onSelect}
-				onRefreshRetry={
-					kept && map.error !== null ? () => void map.refetch() : undefined
-				}
+				onRefreshRetry={refreshRetry}
 			/>
 		);
 	if (network.data === undefined) {
@@ -128,11 +216,14 @@ export function MapPage({
 			<MapPageFailed error={types.error} onRetry={() => types.refetch()} />
 		);
 	}
-	if (map.data === undefined || drawn === null) {
+	if (map.data === undefined) {
 		if (map.error === null) return null;
 		return <MapPageFailed error={map.error} onRetry={() => map.refetch()} />;
 	}
-	if (map.data.buses.name.length === 0)
+	if (draft.status === "failed")
+		return <MapPageFailed error={draft.error} onRetry={draft.retry} />;
+	if (source === undefined || drawn === null) return null;
+	if (source.buses.name.length === 0)
 		return <MapPageEmpty title={t`This network has no buses`} />;
 	return <MapPageEmpty title={t`This network's buses have no coordinates`} />;
 }
