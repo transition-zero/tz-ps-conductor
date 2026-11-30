@@ -74,7 +74,7 @@ export function isPlausible(x: number | null, y: number | null) {
 	);
 }
 
-/** Whether any bus has x or y set; (0, 0) is PyPSA's unset default, and a missing axis counts as 0. */
+/** PyPSA uses (0, 0) for unset bus coordinates. */
 export function hasCoordinates(map: NetworkMap) {
 	return map.buses.name.some(
 		(_, i) => (map.buses.x[i] ?? 0) !== 0 || (map.buses.y[i] ?? 0) !== 0,

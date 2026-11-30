@@ -327,7 +327,8 @@ test("a network whose buses all lack coordinates says so instead of drawing a ma
 
 test.each([
 	["both axes out of range", { x: 508272.65, y: 361092.57 }],
-	["one axis set and the other missing", { x: 508272.65, y: null }],
+	["x set and y missing", { x: 508272.65, y: null }],
+	["y set and x missing", { x: null, y: 361092.57 }],
 ])(
 	"a network whose coordinates are not longitude and latitude (%s) says so instead of drawing a map",
 	async (_, coordinates) => {
