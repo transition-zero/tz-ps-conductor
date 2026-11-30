@@ -10,7 +10,7 @@ options, saved with the card, sent with its request, and described in its title.
   holds the card's filter rows.
 - **A filter is one row:** an attribute, then "is any of" or "is none of", then values
   chosen in a searchable checklist. A yes/no attribute takes Yes | No instead. A number
-  attribute takes a comparison ("is greater than", "is at most", …) and one number.
+  attribute takes a comparison ("Greater than", "Less than or equal to", …) and one number.
 - **Rows join with one "and" / "or" for the whole card.** Several values in one row
   always mean "any of these".
 - **Filters narrow the query itself,** on the server, so a filtered card reads fewer
@@ -102,13 +102,13 @@ Settled with the owner on 30 November 2026.
     every frontend change in one PR.
 18. **No usage events.** Events for the Visualisation tab are a separate piece of work.
 19. **Number filters are in scope.**
-    - A number field takes "is greater than", "is at least", "is less than", "is at
-      most", "is equal to" or "is not equal to", and one number in the field's unit.
+    - A number field takes the wording and order of AG Grid's number filter, which the
+      app's tables already use: "Equals", "Does not equal", "Greater than", "Greater than or equal to", "Less than" or "Less than or equal to", and one number in the field's unit.
     - Offered: the type's `int` and `float` input fields that hold one value per
       component, and those through a reference (`bus.v_nom`).
     - A number field can be used in several rows, so two rows make a range. Text and
       yes/no fields stay one row each.
-    - Text fields keep "is any of" / "is none of"; "is equal to" would repeat them.
+    - Text fields keep "is any of" / "is none of"; "Equals" would repeat them.
     - A number row has no picker and no counts. The match line still counts it.
 
 ## The route
@@ -268,10 +268,12 @@ filter: {
     applied.
   - Remove.
 - **A number row** is the attribute, an operator menu with one line per operator and
-  its symbol on the right (is greater than >, is at least ≥, is less than <, is at most
-  ≤, is equal to =, is not equal to ≠; "is greater than" first), and a number box with the field's unit after it. The box takes digits, one
-  decimal point and a leading minus; the value is sent as typed, less any commas. An
-  empty box shows "Not applied until you enter a number" in the warning tone.
+  its symbol on the right, in AG Grid's wording and order (Equals =, Does not equal ≠,
+  Greater than >, Greater than or equal to ≥, Less than <, Less than or equal to ≤; a new
+  row starts on Greater than), and a number box with the field's unit after it. The box
+  takes digits, one decimal point and a leading minus; the value is sent as typed, less
+  any commas. An empty box shows "Not applied until you enter a number" in the warning
+  tone.
 - **A yes/no row** is the attribute and a Yes | No toggle (`ui/toggle-group`), stored
   as `in ["true"]` or `in ["false"]`, in the route's own spelling.
 - **The value picker** is a popover anchored to the values field (`ui/popover`,
