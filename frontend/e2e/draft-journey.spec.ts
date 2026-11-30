@@ -61,8 +61,8 @@ async function addToDraft(panel: Locator) {
 async function draftBus(page: Page, name: string, x: string, y: string) {
 	const panel = await openAddPanel(page, "buses");
 	await panel.getByRole("textbox", { name: "Name" }).fill(name);
-	await panel.getByRole("textbox", { name: "Longitude" }).fill(x);
-	await panel.getByRole("textbox", { name: "Latitude" }).fill(y);
+	await panel.getByRole("textbox", { name: "x", exact: true }).fill(x);
+	await panel.getByRole("textbox", { name: "y", exact: true }).fill(y);
 	await addToDraft(panel);
 }
 
@@ -75,11 +75,11 @@ async function draftLine(
 ) {
 	const panel = await openAddPanel(page, "lines");
 	await panel.getByRole("textbox", { name: "Name" }).fill(name);
-	await panel.getByRole("combobox", { name: "From bus" }).fill(from);
+	await panel.getByRole("combobox", { name: "bus0", exact: true }).fill(from);
 	await page.getByRole("option", { name: from, exact: true }).click();
-	await panel.getByRole("combobox", { name: "To bus" }).fill(to);
+	await panel.getByRole("combobox", { name: "bus1", exact: true }).fill(to);
 	await page.getByRole("option", { name: to, exact: true }).click();
-	await panel.getByRole("textbox", { name: "Thermal rating" }).fill(rating);
+	await panel.getByRole("textbox", { name: "s_nom", exact: true }).fill(rating);
 	await addToDraft(panel);
 }
 

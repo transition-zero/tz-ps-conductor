@@ -108,12 +108,7 @@ function ReadPanel({
 							{because}
 						</p>
 					)}
-					<PanelRow
-						id={`${ids}-name`}
-						label={t`Name`}
-						attribute="name"
-						required
-					>
+					<PanelRow id={`${ids}-name`} label={t`Name`} required>
 						<InputGroup className={BOXED}>
 							<InputGroupInput
 								id={`${ids}-name`}
@@ -128,16 +123,11 @@ function ReadPanel({
 						network={network}
 						mode="constraint"
 						label={t`Expression`}
-						attribute="expression"
 						required
 						value={constraint.expression}
 						readOnly
 					/>
-					<PanelRow
-						id={`${ids}-description`}
-						label={t`Description`}
-						attribute="description"
-					>
+					<PanelRow id={`${ids}-description`} label={t`Description`}>
 						<Textarea
 							id={`${ids}-description`}
 							value={constraint.description ?? ""}
@@ -269,7 +259,6 @@ function EditPanel({
 							<PanelRow
 								id={`${ids}-name`}
 								label={t`Name`}
-								attribute="name"
 								required
 								error={shownNameError}
 							>
@@ -294,7 +283,6 @@ function EditPanel({
 								network={network}
 								mode="constraint"
 								label={t`Expression`}
-								attribute="expression"
 								required
 								value={field.state.value}
 								onChange={field.handleChange}
@@ -309,7 +297,6 @@ function EditPanel({
 							<PanelRow
 								id={`${ids}-description`}
 								label={t`Description`}
-								attribute="description"
 								error={descriptionError}
 							>
 								<Textarea

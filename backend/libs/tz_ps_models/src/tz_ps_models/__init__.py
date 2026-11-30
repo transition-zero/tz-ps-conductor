@@ -110,7 +110,6 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
-from tz_ps_models.map_description import MapDescription
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -247,6 +246,8 @@ from tz_ps_models.saved_step_output import SavedStepOutput
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -262,6 +263,8 @@ from tz_ps_models.solve_options import (
 )
 from tz_ps_models.step_preview import PREVIEW_ROW_LIMIT, PreviewTable, StepPreview
 from tz_ps_models.types import (
+    HELD_AS_CURVE,
+    HELD_AS_SERIES,
     ExtendedFloat,
     NamedModel,
     NetworkStatus,
@@ -292,7 +295,8 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
-    "MapDescription",
+    "HELD_AS_CURVE",
+    "HELD_AS_SERIES",
     "ExtendedFloat",
     "FloatArray",
     "NamedModel",
@@ -501,6 +505,8 @@ __all__ = [
     "list_global_constraint_names",
     "SERIES_COLUMNS",
     "HeldSeries",
+    "SeriesAggregate",
+    "SeriesAggregates",
     "SeriesIdentity",
     "SeriesIndex",
     "SeriesSelection",

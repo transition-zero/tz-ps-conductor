@@ -45,6 +45,8 @@ from tz_ps_models import (
     RunValuesQuery,
     RunValueTable,
     RunView,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIndex,
     SeriesSelection,
     UnresolvedReference,
@@ -215,6 +217,22 @@ class ThreadedNetworkWarehouse:
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
         return await to_thread(self._networks.get_series_index, key, version_id=version_id)
+
+    async def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        return await to_thread(
+            self._networks.read_series_aggregates,
+            key,
+            aggregates,
+            version_id=version_id,
+            selection=selection,
+        )
 
     async def write_output_series(
         self,

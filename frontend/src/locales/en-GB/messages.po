@@ -300,11 +300,6 @@ msgstr "{0, plural, one {Revert # cell} other {Revert # cells}}"
 msgid "{0, plural, one {Search # carrier} other {Search # carriers}}"
 msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 
-#. placeholder {0}: listed.length
-#: src/features/component-panel/grouped-fields.tsx
-msgid "{0, plural, one {Show all # field} other {Show all # fields}}"
-msgstr "{0, plural, one {Show all # field} other {Show all # fields}}"
-
 #. placeholder {0}: components.length
 #: src/features/series/import-sheet-guard.tsx
 msgid "{0, plural, one {Unsaved edits to # series this import replaces} other {Unsaved edits to # series this import replaces}}"
@@ -496,6 +491,12 @@ msgstr "{0} new"
 #: src/features/series/series-panel.tsx
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
+
+#. placeholder {0}: i18n.number(count.set)
+#. placeholder {1}: i18n.number(count.total)
+#: src/features/component-panel/grouped-fields.tsx
+msgid "{0} of {1} set"
+msgstr "{0} of {1} set"
 
 #. placeholder {0}: field.name
 #: src/features/series/series-hover-card.tsx
@@ -1082,6 +1083,10 @@ msgstr "{first} and {second} both name {target}."
 msgid "{first} goes to {target} too. Each {one} takes one column."
 msgstr "{first} goes to {target} too. Each {one} takes one column."
 
+#: src/features/networks/utils.ts
+msgid "{framework} could not write this network to a file."
+msgstr "{framework} could not write this network to a file."
+
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts
 msgid "{from} to {to}, {0, plural, one {# value} other {# values}}"
@@ -1236,6 +1241,10 @@ msgstr "{label} is required."
 #: src/features/components/value-editor.tsx
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
+
+#: src/features/components/components-page.tsx
+msgid "{label}, full view"
+msgstr "{label}, full view"
 
 #. placeholder {0}: missing.detail
 #: src/features/components/use-statistic-values.ts
@@ -1455,11 +1464,6 @@ msgstr "{name} isn't a .nc file. Drop only .nc files."
 #: src/features/runs/solve-form.tsx
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
-
-#: src/features/components/row-menu.tsx
-#: src/features/map/map-table.tsx
-msgid "{name} row actions"
-msgstr "{name} row actions"
 
 #: src/features/components/utils.ts
 msgid "{name}: {error}"
@@ -2016,6 +2020,10 @@ msgstr "Add {other}"
 msgid "add {parts}"
 msgstr "add {parts}"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Add a constraint"
+msgstr "Add a constraint"
+
 #: src/features/projects/project-details.tsx
 msgid "Add a description"
 msgstr "Add a description"
@@ -2445,6 +2453,10 @@ msgstr "Calculated"
 msgid "Can't check on solves. Trying again."
 msgstr "Can't check on solves. Trying again."
 
+#: src/features/networks/export-tray-row.tsx
+msgid "Can't check on this export. Trying again."
+msgstr "Can't check on this export. Trying again."
+
 #: src/features/networks/import-tray-row.tsx
 msgid "Can't check on this import. Trying again."
 msgstr "Can't check on this import. Trying again."
@@ -2462,6 +2474,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/edit-weightings-dialog.tsx
+#: src/features/networks/export-tray-row.tsx
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray-row.tsx
@@ -2490,6 +2503,7 @@ msgstr "Cancel import"
 msgid "Cancel solve"
 msgstr "Cancel solve"
 
+#: src/features/networks/export-tray-row.tsx
 #: src/features/networks/import-tray-row.tsx
 #: src/features/runs/use-run-status-labels.ts
 #: src/features/solve/run-timeline.tsx
@@ -3000,6 +3014,10 @@ msgstr "Copy the run id"
 msgid "Costs"
 msgstr "Costs"
 
+#: src/features/networks/export-tray-row.tsx
+msgid "Could not cancel the export. Try again."
+msgstr "Could not cancel the export. Try again."
+
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
 msgid "Could not cancel the import. Try again."
@@ -3070,6 +3088,10 @@ msgstr "Could not download the log."
 #: src/features/series/series-page-download.tsx
 msgid "Could not download the series."
 msgstr "Could not download the series."
+
+#: src/features/networks/use-export-network.ts
+msgid "Could not export {name}"
+msgstr "Could not export {name}"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not finish storing your draft. Nothing was saved, and your draft is kept."
@@ -3456,7 +3478,6 @@ msgstr "Define"
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/data-grid/range-menu.tsx
 #: src/features/components/components-page.tsx
-#: src/features/components/row-menu.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
@@ -3640,6 +3661,7 @@ msgstr "Does not equal"
 msgid "Done"
 msgstr "Done"
 
+#: src/features/networks/export-tray-row.tsx
 #: src/features/series/series-page-download.tsx
 #: src/features/series/series-panel.tsx
 msgid "Download"
@@ -3779,7 +3801,6 @@ msgid "Duals not stored"
 msgstr "Duals not stored"
 
 #: src/features/components/components-page.tsx
-#: src/features/constraints/custom-constraints.tsx
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Duplicate"
 msgstr "Duplicate"
@@ -3789,7 +3810,6 @@ msgstr "Duplicate"
 msgid "Duplicate {0}"
 msgstr "Duplicate {0}"
 
-#: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
 msgid "Duplicate…"
@@ -3848,7 +3868,7 @@ msgstr "Each timestep takes the source network's value at its start."
 msgid "Earlier lines are hidden. Download the log to read all of it."
 msgstr "Earlier lines are hidden. Download the log to read all of it."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/components/components-page.tsx
 msgid "Edit"
 msgstr "Edit"
 
@@ -3888,9 +3908,9 @@ msgstr "Edit snapshot weightings"
 msgid "Edit time axis"
 msgstr "Edit time axis"
 
-#: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/map/map-table.tsx
 msgid "Edit…"
 msgstr "Edit…"
 
@@ -3899,6 +3919,7 @@ msgid "Edited"
 msgstr "Edited"
 
 #: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/map/map-table.tsx
@@ -4078,32 +4099,55 @@ msgstr "Every unit"
 msgid "Existing"
 msgstr "Existing"
 
+#: src/features/components/components-page.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/map/map-pane.tsx
 #: src/features/visualisation/chart-card.tsx
 msgid "Exit full view"
 msgstr "Exit full view"
 
+#: src/features/components/components-page.tsx
 #: src/features/map/map-pane.tsx
 msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
 
 #: src/features/components/export-menu.tsx
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/networks/export-menu-items.tsx
 msgid "Export"
 msgstr "Export"
+
+#: src/features/networks/export-tray-row.tsx
+msgid "Export again"
+msgstr "Export again"
+
+#: src/features/networks/export-menu-items.tsx
+msgid "Export as {title}"
+msgstr "Export as {title}"
 
 #: src/features/constraints/custom-constraints.tsx
 msgid "Export cells"
 msgstr "Export cells"
 
-#: src/features/shell/network-menu.tsx
-msgid "Export netCDF"
-msgstr "Export netCDF"
-
 #: src/features/components/components-page.tsx
 msgid "Export selected"
 msgstr "Export selected"
+
+#: src/features/networks/export-tray-row.tsx
+msgid "Exported"
+msgstr "Exported"
+
+#: src/features/networks/export-trackers.tsx
+msgid "Exported {file}"
+msgstr "Exported {file}"
+
+#: src/features/networks/export-tray-row.tsx
+msgid "Exporting"
+msgstr "Exporting"
+
+#: src/features/networks/export-tray-row.tsx
+msgid "Exporting {title}"
+msgstr "Exporting {title}"
 
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/custom-constraints.tsx
@@ -4268,6 +4312,7 @@ msgstr "From"
 msgid "From version"
 msgstr "From version"
 
+#: src/features/components/components-page.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/visualisation/chart-card.tsx
 msgid "Full view"
@@ -4571,8 +4616,8 @@ msgid "Imports and solves carry on if you close this window. Finished ones clear
 msgstr "Imports and solves carry on if you close this window. Finished ones clear after 24 hours."
 
 #: src/features/shell/activity-tray.tsx
-msgid "Imports and solves show here while they run, whichever network you are in."
-msgstr "Imports and solves show here while they run, whichever network you are in."
+msgid "Imports, exports and solves show here while they run, whichever network you are in."
+msgstr "Imports, exports and solves show here while they run, whichever network you are in."
 
 #: src/features/runs/run-tray-row.tsx
 msgid "in {project}"
@@ -4770,6 +4815,10 @@ msgstr "Largest {shown} of {total} by {by}"
 msgid "Largest error where converged: {error} MW"
 msgstr "Largest error where converged: {error} MW"
 
+#: src/features/networks/export-tray-row.tsx
+msgid "Last seen exporting, {ago}"
+msgstr "Last seen exporting, {ago}"
+
 #: src/features/networks/import-tray-row.tsx
 msgid "Last seen reading the file, {ago}"
 msgstr "Last seen reading the file, {ago}"
@@ -4778,6 +4827,7 @@ msgstr "Last seen reading the file, {ago}"
 msgid "Last seen saving components, {ago}"
 msgstr "Last seen saving components, {ago}"
 
+#: src/features/networks/export-tray-row.tsx
 #: src/features/networks/import-tray-row.tsx
 msgid "Last seen waiting, {ago}"
 msgstr "Last seen waiting, {ago}"
@@ -5328,10 +5378,6 @@ msgstr "New {one}"
 msgid "New chart"
 msgstr "New chart"
 
-#: src/features/constraints/custom-constraints.tsx
-msgid "New constraint"
-msgstr "New constraint"
-
 #: src/features/constraints/constraint-panel.tsx
 msgid "New custom constraint"
 msgstr "New custom constraint"
@@ -5389,10 +5435,6 @@ msgstr "No {kinds} named {name}; saving will warn, not refuse."
 msgid "No {kinds} named {name}."
 msgstr "No {kinds} named {name}."
 
-#: src/features/components/components-page.tsx
-msgid "No {lower} in this network"
-msgstr "No {lower} in this network"
-
 #: src/features/series/import-sheet-columns.tsx
 msgid "No {noun} by this name"
 msgstr "No {noun} by this name"
@@ -5434,10 +5476,6 @@ msgstr "No component gives this formula a value."
 #: src/features/networks/constraints-card.tsx
 msgid "No constraints."
 msgstr "No constraints."
-
-#: src/features/constraints/custom-constraints.tsx
-msgid "No custom constraints"
-msgstr "No custom constraints"
 
 #: src/features/networks/constraints-card.tsx
 msgid "No custom constraints."
@@ -6003,14 +6041,6 @@ msgstr "Other"
 msgid "Other projects"
 msgstr "Other projects"
 
-#: src/features/visualisation/chart-card.tsx
-msgid "Others as one bar"
-msgstr "Others as one bar"
-
-#: src/features/visualisation/chart-card.tsx
-msgid "Others as one slice"
-msgstr "Others as one slice"
-
 #: src/features/runs/use-failure-words.ts
 msgid "out of memory"
 msgstr "out of memory"
@@ -6318,6 +6348,10 @@ msgstr "Reading what refers to {label}…"
 msgid "Reads results; solve this version first."
 msgstr "Reads results; solve this version first."
 
+#: src/features/networks/export-tray-row.tsx
+msgid "Ready · finished while this tab was closed"
+msgstr "Ready · finished while this tab was closed"
+
 #: src/features/palette/command-palette.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Recent"
@@ -6492,7 +6526,8 @@ msgstr "Restore"
 msgid "Restore default charts"
 msgstr "Restore default charts"
 
-#: src/features/components/row-menu.tsx
+#: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Restore row"
 msgstr "Restore row"
 
@@ -6638,10 +6673,6 @@ msgstr "Row {row}'s time {text} is not a date and time. {hint}"
 msgid "Row {shown} has a value but no time."
 msgstr "Row {shown} has a value but no time."
 
-#: src/features/map/map-table.tsx
-msgid "Row actions"
-msgstr "Row actions"
-
 #: src/features/series/csv.ts
 msgid "Rows {list} hold no number in {column}."
 msgstr "Rows {list} hold no number in {column}."
@@ -6764,6 +6795,10 @@ msgstr "Saved as {savedAs}"
 #: src/features/shell/restore-version.tsx
 msgid "Saved v{0}"
 msgstr "Saved v{0}"
+
+#: src/features/networks/export-menu-items.tsx
+msgid "Saved version"
+msgstr "Saved version"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Saves a new version. The network will need to be run again."
@@ -7080,6 +7115,14 @@ msgstr "Showing {shown} of {of}"
 msgid "Showing {shown} of {of} · open full view for all"
 msgstr "Showing {shown} of {of} · open full view for all"
 
+#: src/features/component-panel/grouped-fields.tsx
+msgid "Showing all fields. Click to show set fields only."
+msgstr "Showing all fields. Click to show set fields only."
+
+#: src/features/component-panel/grouped-fields.tsx
+msgid "Showing set fields. Click to show all."
+msgstr "Showing set fields. Click to show all."
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "shunt impedance"
@@ -7359,6 +7402,7 @@ msgstr "Step"
 msgid "Stop"
 msgstr "Stop"
 
+#: src/features/networks/export-tray-row.tsx
 #: src/features/networks/import-tray-row.tsx
 msgid "Stop following"
 msgstr "Stop following"
@@ -7727,6 +7771,18 @@ msgstr "The end date is before the start."
 msgid "The end is before the start."
 msgstr "The end is before the start."
 
+#: src/features/networks/utils.ts
+msgid "The export failed. The server log says why."
+msgstr "The export failed. The server log says why."
+
+#: src/features/networks/utils.ts
+msgid "The export is no longer on the server."
+msgstr "The export is no longer on the server."
+
+#: src/features/networks/utils.ts
+msgid "The export ran out of memory."
+msgstr "The export ran out of memory."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The fields of the components the draft adds could not be read."
 msgstr "The fields of the components the draft adds could not be read."
@@ -7772,6 +7828,10 @@ msgstr "The file is larger than 1 GiB, the most the server takes."
 #: src/features/components/import-dialog.tsx
 msgid "The file is larger than 5 MB, the most an import takes."
 msgstr "The file is larger than 5 MB, the most an import takes."
+
+#: src/features/networks/export-tray-row.tsx
+msgid "The file is no longer on the server."
+msgstr "The file is no longer on the server."
 
 #. placeholder {0}: i18n.number(MAX_TIMESTEPS)
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -7847,6 +7907,10 @@ msgstr "The network moved to another version. Check the columns, then import aga
 msgid "The network or its results could not be read or written."
 msgstr "The network or its results could not be read or written."
 
+#: src/features/networks/utils.ts
+msgid "The network was deleted or renamed while the export waited."
+msgstr "The network was deleted or renamed while the export waited."
+
 #: src/features/component-panel/form-panel.tsx
 msgid "The network's time axis is needed to copy the series, and is not available."
 msgstr "The network's time axis is needed to copy the series, and is not available."
@@ -7870,6 +7934,10 @@ msgstr "The panel adds up to {most} names at a time. Split them into lists of {m
 #: src/features/series/series-page-values.tsx
 msgid "The pasted values match the series."
 msgstr "The pasted values match the series."
+
+#: src/features/networks/utils.ts
+msgid "The project was deleted while the export waited."
+msgstr "The project was deleted while the export waited."
 
 #: src/features/runs/use-failure-words.ts
 msgid "The run could not be handed to a solver."
@@ -7911,9 +7979,18 @@ msgstr "The series was not removed: it was not saved to your draft."
 msgid "The series was not removed: the draft changed while it waited."
 msgstr "The series was not removed: the draft changed while it waited."
 
+#: src/features/networks/utils.ts
+msgid "The server can no longer write this format."
+msgstr "The server can no longer write this format."
+
 #: src/features/runs/use-failure-words.ts
 msgid "The server could not say why the run failed."
 msgstr "The server could not say why the run failed."
+
+#: src/features/networks/use-export-network.ts
+#: src/features/networks/utils.ts
+msgid "The server could not start the export. Try again."
+msgstr "The server could not start the export. Try again."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/use-import-failure-action.ts
@@ -7996,6 +8073,10 @@ msgstr "the version it wrote"
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The version saved, but this browser kept the old draft. Discard it if it comes back."
 msgstr "The version saved, but this browser kept the old draft. Discard it if it comes back."
+
+#: src/features/networks/utils.ts
+msgid "The version was deleted while the export waited."
+msgstr "The version was deleted while the export waited."
 
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but {name} now has a newer version, so nothing was solved."
@@ -8102,6 +8183,10 @@ msgstr "This network no longer exists."
 #: src/features/networks/network-card.tsx
 msgid "This network's buses have no coordinates"
 msgstr "This network's buses have no coordinates"
+
+#: src/features/map/map-page.tsx
+msgid "This network's framework describes no buses to draw."
+msgstr "This network's framework describes no buses to draw."
 
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"
@@ -8350,6 +8435,10 @@ msgstr "Type {typed} to confirm"
 msgid "Type to search."
 msgstr "Type to search."
 
+#: src/features/networks/export-menu-items.tsx
+msgid "Unavailable"
+msgstr "Unavailable"
+
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
 msgid "Undo"
@@ -8551,6 +8640,10 @@ msgstr "Version"
 msgid "Version {0}"
 msgstr "Version {0}"
 
+#: src/features/networks/export-tray-row.tsx
+msgid "version {number}"
+msgstr "version {number}"
+
 #: src/features/series/series-page.tsx
 msgid "Version {numberText}"
 msgstr "Version {numberText}"
@@ -8613,6 +8706,7 @@ msgstr "Voltage"
 msgid "Wait for the table to load, then drop the file again."
 msgstr "Wait for the table to load, then drop the file again."
 
+#: src/features/networks/export-tray-row.tsx
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray-row.tsx

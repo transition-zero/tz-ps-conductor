@@ -59,6 +59,7 @@ import {
 import type {
   ComponentBatchWrite,
   ComponentBody,
+  ComponentColumns,
   ComponentPage,
   ComponentReferrers,
   ComponentWrite
@@ -70,6 +71,20 @@ export const getGetComponentReferrersResponseMock = (overrideResponse: Partial<E
 export const getEditComponentsWithJsonResponseMock = (overrideResponse: Partial<Extract<ComponentBatchWrite, object>> = {}): ComponentBatchWrite => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), components: [], warnings: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), location: faker.string.alpha({length: {min: 10, max: 20}}), message: faker.string.alpha({length: {min: 10, max: 20}})})), removed: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
 
 export const getEditComponentsWithFormDataResponseMock = (overrideResponse: Partial<Extract<ComponentBatchWrite, object>> = {}): ComponentBatchWrite => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), components: [], warnings: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), location: faker.string.alpha({length: {min: 10, max: 20}}), message: faker.string.alpha({length: {min: 10, max: 20}})})), removed: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({type: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}})})), ...overrideResponse})
+
+export const getGetComponentColumnsResponseMock = (overrideResponse: Partial<Extract<ComponentColumns, object>> = {}): ComponentColumns => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), types: {
+        [faker.string.alphanumeric(5)]: {name: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), columns: {
+        [faker.string.alphanumeric(5)]: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.string.alpha({length: {min: 10, max: 20}}),faker.datatype.boolean(),null,])))
+      }, total: faker.number.int({min: 0})}
+      }, limit: faker.helpers.arrayElement([faker.number.int(),null,]), offset: faker.number.int({min: 0}), aggregates: faker.helpers.arrayElement([{
+        [faker.string.alphanumeric(5)]: {
+        [faker.string.alphanumeric(5)]: {
+        [faker.string.alphanumeric(5)]: {
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),null,])
+      }
+      }
+      }
+      }, undefined]), ...overrideResponse})
 
 export const getListComponentsResponseMock = (overrideResponse: Partial<Extract<ComponentPage, object>> = {}): ComponentPage => ({version_id: faker.string.alpha({length: {min: 10, max: 20}}), items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({component_type: faker.string.alpha({length: {min: 1, max: 20}}), name: faker.string.alpha({length: {min: 1, max: 20}}), unmapped: faker.helpers.arrayElement([{
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.datatype.boolean(),faker.number.int(),faker.number.float({fractionDigits: 2}),faker.string.alpha({length: {min: 10, max: 20}}),])

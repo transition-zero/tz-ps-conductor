@@ -7,7 +7,6 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesIndexMockHandler,
@@ -44,13 +43,22 @@ import {
 	rightClick,
 } from "@/test/maplibre";
 import {
+	buildColumnsBody,
 	field,
+	mapHandlers,
 	NETWORK,
 	networkMap,
 	openMap,
 	serveNetwork,
 } from "@/test/network-map";
-import { act, screen, userEvent, waitFor, within } from "@/test/render";
+import {
+	act,
+	fireEvent,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
 import { server } from "@/test/server";
 
 const MAP = networkMap({
@@ -168,7 +176,7 @@ let listed: URL[] = [];
 beforeEach(() => {
 	listed = serveNetwork({ fields: FIELDS, rows: ROWS, ports: PORTS });
 	server.use(
-		getGetNetworkMapMockHandler(({ request }) => ({
+		...mapHandlers(({ request }) => ({
 			...MAP,
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 		})),
@@ -494,39 +502,40 @@ test("a generator's name flies the map to its bus", async () => {
 	);
 });
 
-test("the row menu opens that row's inspector, and reads Close inspector only for that row", async () => {
+const rightClickName = async (rowElement: HTMLElement) => {
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: within(rowElement).getAllByRole("gridcell")[0] as HTMLElement,
+	});
+	return within(await screen.findByRole("menu"));
+};
+
+test("a row's right-click menu opens its inspector form, and reads Close inspector only for that row", async () => {
 	// Arrange
 	const { router } = await openSplit();
-	const menuOf = async (name: string) => {
-		within(await row("Buses", name))
-			.getByRole("button", { name: `${name} row actions` })
-			.focus();
-		await userEvent.keyboard("{Enter}");
-		return screen.findByRole("menu");
-	};
+	const menuOf = async (name: string) =>
+		rightClickName(await row("Buses", name));
 
 	// Act
 	await userEvent.click(
-		within(await menuOf("North")).getByRole("menuitem", {
-			name: "Open in inspector",
-		}),
+		(await menuOf("North")).getByRole("menuitem", { name: "Edit…" }),
 	);
 
 	// Assert
 	expect(
-		await screen.findByRole("complementary", { name: "North" }),
+		await screen.findByRole("complementary", { name: "Edit North" }),
 	).toBeInTheDocument();
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+	const capital = await menuOf("Capital");
+	expect(capital.getByRole("menuitem", { name: "Edit…" })).toBeInTheDocument();
 	expect(
-		within(await menuOf("Capital")).getByRole("menuitem", {
-			name: "Open in inspector",
-		}),
-	).toBeInTheDocument();
+		capital.queryByRole("menuitem", { name: "Close inspector" }),
+	).toBeNull();
 	await userEvent.keyboard("{Escape}");
 
 	// Act
 	await userEvent.click(
-		within(await menuOf("North")).getByRole("menuitem", {
+		(await menuOf("North")).getByRole("menuitem", {
 			name: "Close inspector",
 		}),
 	);
@@ -535,6 +544,44 @@ test("the row menu opens that row's inspector, and reads Close inspector only fo
 	await waitFor(() =>
 		expect(screen.queryByRole("complementary")).not.toBeInTheDocument(),
 	);
+});
+
+test("Close inspector from the row's menu asks Discard your input? while the form holds input", async () => {
+	// Arrange
+	await openSplit();
+	const menuOf = async () => rightClickName(await row("Buses", "North"));
+	await userEvent.click(
+		(await menuOf()).getByRole("menuitem", { name: "Edit…" }),
+	);
+	const aside = within(
+		await screen.findByRole("complementary", { name: "Edit North" }),
+	);
+	const voltage = await aside.findByRole("textbox", { name: /^v_nom$/ });
+	await userEvent.clear(voltage);
+	await userEvent.type(voltage, "400");
+
+	// Act
+	await userEvent.click(
+		(await menuOf()).getByRole("menuitem", { name: "Close inspector" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Discard your input?" }),
+	).toBeVisible();
+	expect(
+		screen.getByRole("complementary", { name: "Edit North", hidden: true }),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		within(
+			screen.getByRole("dialog", { name: "Discard your input?" }),
+		).getByRole("button", { name: "Discard" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 });
 
 test("Open in Components links to the shown type's tab", async () => {
@@ -806,7 +853,7 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 	const top = Number(/translateY\((\d+)/.exec(line.style.transform)?.[1] ?? 0);
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThanOrEqual(top));
 	expect(
-		await screen.findByRole("complementary", { name: "n-c" }),
+		await screen.findByRole("complementary", { name: "Edit n-c" }),
 	).toBeVisible();
 });
 
@@ -826,7 +873,7 @@ test("a tab chosen after a selection stays until the selection changes", async (
 
 test("Select bus on one of the buses at a spot in Split selects it in the table, not the inspector", async () => {
 	// Arrange
-	server.use(getGetNetworkMapMockHandler(TWINS));
+	server.use(...mapHandlers(TWINS));
 	const { router } = await openSplit();
 	await screen.findByRole("grid", { name: "Buses" });
 	click("buses", named("buses", "Twin A"));
@@ -850,7 +897,7 @@ test("Select bus on one of the buses at a spot in Split selects it in the table,
 
 test("the name of a line between buses at one spot flies the map to that spot", async () => {
 	// Arrange
-	server.use(getGetNetworkMapMockHandler(TWINS));
+	server.use(...mapHandlers(TWINS));
 	await openSplit();
 	await userEvent.click(tab(/^Lines/));
 
@@ -917,12 +964,12 @@ test("the row menu opens from the keyboard, from the name cell", async () => {
 	name.focus();
 
 	// Act
-	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	fireEvent.contextMenu(name);
 
 	// Assert
 	expect(
 		within(await screen.findByRole("menu")).getByRole("menuitem", {
-			name: "Open in inspector",
+			name: "Edit…",
 		}),
 	).toBeInTheDocument();
 });
@@ -1260,7 +1307,7 @@ test("a filter on a bus the next version drops is gone", async () => {
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => {
+		...mapHandlers(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			return version === "v3"
 				? {
@@ -1373,7 +1420,7 @@ test("a filter dropped with its bus does not come back with it", async () => {
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => {
+		...mapHandlers(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			return version === "v3"
 				? {
@@ -1690,11 +1737,18 @@ describe("the draft", () => {
 					framework: "pypsa",
 				}),
 			),
-			getGetNetworkMapMockHandler(async ({ request }) => {
-				const version = new URL(request.url).searchParams.get("version");
-				if (version === "v3") await held;
-				return { ...MAP, version_id: version ?? "v2" };
-			}),
+			http.get(
+				"*/projects/:project/networks/:name/components\\:columns",
+				async ({ request }) => {
+					const url = new URL(request.url);
+					const version = url.searchParams.get("version");
+					if (version === "v3") await held;
+					return HttpResponse.json({
+						...buildColumnsBody(MAP, url),
+						version_id: version ?? "v2",
+					});
+				},
+			),
 		);
 		const { queryClient } = await openSplit();
 		await userEvent.click(tab(/^Lines/));
@@ -1879,7 +1933,7 @@ describe("the draft", () => {
 		).toBeVisible();
 	});
 
-	test("an unfiltered table shows a row added in the draft, whose name flies the map to its bus and whose ⋯ opens it view only", async () => {
+	test("an unfiltered table shows a row added in the draft, whose name flies the map to its bus and whose right-click menu opens it view only", async () => {
 		// Arrange
 		seed([
 			{
@@ -1908,12 +1962,10 @@ describe("the draft", () => {
 		expect(tab(/^Generators/)).toHaveTextContent("Generators2");
 
 		// Act
-		within(added).getByRole("button", { name: "G9 row actions" }).focus();
-		await userEvent.keyboard("{Enter}");
+		const menu = await rightClickName(added);
+		expect(menu.queryByRole("menuitem", { name: "Edit…" })).toBeNull();
 		await userEvent.click(
-			within(await screen.findByRole("menu")).getByRole("menuitem", {
-				name: "Open in inspector",
-			}),
+			menu.getByRole("menuitem", { name: "Open in inspector" }),
 		);
 
 		// Assert
@@ -2046,7 +2098,7 @@ describe("the draft", () => {
 		).toBeNull();
 	});
 
-	test("a renamed row's ⋯ names its draft name, and opens the row by its saved name", async () => {
+	test("a renamed row's right-click menu opens the row by its saved name, in its form under its draft name", async () => {
 		// Arrange
 		seed([
 			{
@@ -2062,17 +2114,13 @@ describe("the draft", () => {
 		const renamed = await row("Lines", /^n-c2/);
 
 		// Act
-		within(renamed).getByRole("button", { name: "n-c2 row actions" }).focus();
-		await userEvent.keyboard("{Enter}");
 		await userEvent.click(
-			within(await screen.findByRole("menu")).getByRole("menuitem", {
-				name: "Open in inspector",
-			}),
+			(await rightClickName(renamed)).getByRole("menuitem", { name: "Edit…" }),
 		);
 
 		// Assert
 		expect(
-			await screen.findByRole("complementary", { name: "n-c2" }),
+			await screen.findByRole("complementary", { name: "Edit n-c2" }),
 		).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
@@ -2152,7 +2200,7 @@ describe("the draft", () => {
 			},
 		]);
 		server.use(
-			getGetNetworkMapMockHandler(
+			...mapHandlers(
 				networkMap({
 					buses: [
 						{ name: "North", x: 10, y: 54 },

@@ -58,6 +58,8 @@ from tz_ps_models import (
     RunValueName,
     RunValuesQuery,
     RunValueTable,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -152,6 +154,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
     build_selected_outputs,
     list_held_outputs,
     write_selected_series,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    read_selected_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
@@ -784,6 +789,31 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         read = self._read_document(key, version_id, None)
         logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
         return SeriesIndex(read.record, read.series)
+
+    def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        """The record lock covers the query, because a save of this one version replaces
+        the partitions the query reads."""
+        with self._hold_existing_record(key) as path:
+            record = self._read_record(path)
+            if version_id is not None and version_id != record.version.version_id:
+                raise_logged(logger, VersionNotFoundError(key, version_id))
+            payload = StoredNetwork.payload_in(path)
+            found = read_selected_aggregates(
+                build_selected_inputs(self._build_document(payload, path), selection),
+                self._build_stored_series(payload, path),
+                aggregates,
+                self._limits,
+            )
+        logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
+        at_key = record if record.key == key else record.model_copy(update={"key": key})
+        return SeriesAggregates(at_key, found)
 
     def write_output_series(
         self,

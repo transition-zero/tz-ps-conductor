@@ -18,7 +18,6 @@ from tz_ps_models.errors import (
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
-from tz_ps_models.map_description import MapDescription
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.solve_options import SolveOptions
@@ -259,12 +258,6 @@ class Framework(Protocol):
         component holds.
         """
         return []
-
-    @property
-    def map_description(self) -> MapDescription | None:
-        """What a geographic map of this framework's networks reads, or None for a
-        framework whose networks have no map."""
-        return None
 
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:
