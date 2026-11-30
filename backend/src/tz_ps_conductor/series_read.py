@@ -154,8 +154,10 @@ class NetworkSeriesRead:
 
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
     _open_staged_series(connection, read)
-    _create_type_lookup_table(connection, read.staging.spellings)
-    return connection.execute(_build_series_query(), [read.start, read.stop])
+    rows = _build_type_lookup_rows(connection, read.staging.spellings)
+    _create_type_lookup_table(connection, rows)
+    query = _build_series_query(has_duplicate_spellings=_holds_duplicate_spellings(rows))
+    return connection.execute(query, [read.start, read.stop])
 
 
 def _open_staged_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> None:
@@ -200,37 +202,60 @@ def _encode(text: str) -> bytes:
     return json.dumps(text).encode("utf-8")
 
 
-def _create_type_lookup_table(
+def _build_type_lookup_rows(
     connection: DuckDBPyConnection, spellings: ComponentTypeSpellings
-) -> None:
-    """Each stored spelling of a declared type, matched in Python so the join normalises a
-    type as ``SeriesSelection`` does."""
+) -> list[tuple[str, str, bool]]:
+    """Each stored spelling of a declared type, as its url token, that spelling and
+    whether it is the declared one. Matched in Python so the join normalises a type as
+    ``SeriesSelection`` does."""
     from tz_ps_duckdb_filesystem import SERIES_URL
 
-    connection.execute(
-        f"CREATE TABLE {_TYPE_LOOKUP_TABLE} "
-        "(url_token VARCHAR, component_type VARCHAR, is_declared_spelling BOOLEAN)"
-    )
     stored = connection.execute(
         f"SELECT DISTINCT component_type FROM read_parquet('{SERIES_URL}')"
     ).fetchall()
-    rows = [
+    return [
         (declared.url_token, name, name == declared.name)
         for (name,) in stored
         if name.strip() and (declared := spellings.find_declared_type(name)) is not None
     ]
+
+
+def _create_type_lookup_table(
+    connection: DuckDBPyConnection, rows: list[tuple[str, str, bool]]
+) -> None:
+    connection.execute(
+        f"CREATE TABLE {_TYPE_LOOKUP_TABLE} "
+        "(url_token VARCHAR, component_type VARCHAR, is_declared_spelling BOOLEAN)"
+    )
     if rows:
         connection.executemany(f"INSERT INTO {_TYPE_LOOKUP_TABLE} VALUES (?, ?, ?)", rows)
 
 
-def _build_series_query() -> str:
+def _holds_duplicate_spellings(rows: list[tuple[str, str, bool]]) -> bool:
+    """Whether two stored spellings share one url token, which is the only way two rows
+    of the staged parquet can hold one series."""
+    return len({url_token for url_token, _, _ in rows}) != len(rows)
+
+
+def _build_series_query(*, has_duplicate_spellings: bool) -> str:
     """One row per series, its values already JSON text. A series in the window's range
     holding no value there answers ``[]``. A component type the framework does not
     declare has no url token to be keyed by, so it is left out. Where two stored spellings
     of a type hold one series, the declared spelling wins, then the first in code-point
-    order, so their values are never merged."""
+    order, so their values are never merged; that window function partitions every staged
+    row, so it is left out where no two spellings share a url token."""
     from tz_ps_duckdb_filesystem import SERIES_URL
 
+    winner = (
+        """
+        QUALIFY dense_rank() OVER (
+            PARTITION BY lookup.url_token, held.attribute, held.component_name
+            ORDER BY lookup.is_declared_spelling DESC, held.component_type
+        ) = 1
+        """
+        if has_duplicate_spellings
+        else ""
+    )
     return f"""
     SELECT series.url_token, series.attribute, series.component_name,
            '[' || coalesce(
@@ -242,10 +267,7 @@ def _build_series_query() -> str:
         SELECT lookup.url_token, held.*
         FROM read_parquet('{SERIES_URL}') AS held
         JOIN {_TYPE_LOOKUP_TABLE} AS lookup ON lookup.component_type = held.component_type
-        QUALIFY dense_rank() OVER (
-            PARTITION BY lookup.url_token, held.attribute, held.component_name
-            ORDER BY lookup.is_declared_spelling DESC, held.component_type
-        ) = 1
+        {winner}
     ) AS series
     GROUP BY series.url_token, series.attribute, series.component_name
     ORDER BY series.url_token, series.attribute, series.component_name
