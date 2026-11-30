@@ -33,7 +33,7 @@ export function useCompareFramework(
 	const ids =
 		comparison === undefined
 			? []
-			: [comparison.to.version_id, comparison.from.version_id];
+			: [...new Set([comparison.to.version_id, comparison.from.version_id])];
 	const versions = useQueries({
 		queries: ids.map((version) => ({
 			...getGetNetworkQueryOptions(project, name, { version }),

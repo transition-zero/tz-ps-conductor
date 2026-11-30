@@ -94,6 +94,10 @@ amend 4, 7, 8, 10 and 18.
     Picking another Base is refused. The component list does not carry a component's
     explicit constants, so a draft change to one shows `default → 50` where the server's
     comparison shows `40 → 50`; #2783 is the backend follow-up.
+    Amended 30 Nov: a draft whose changes the comparison lists none of, such as a value
+    edit of a series the base holds, shows "No differences to show" and "Your draft's
+    changes don't change anything this comparison lists.", not the saved versions' "These
+    versions hold the same inputs."
 11. **Actions on the draft row: A, none beyond picking.** Save, Discard and Undo stay in
     the tab bar.
 12. **Sequencing: A.** Built on `main`, with the map rungs rebased after #2658 merges.
