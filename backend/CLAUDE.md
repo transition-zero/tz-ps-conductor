@@ -468,6 +468,16 @@ section keeps only what none of them states.
   not hold, less the components it does: what the version stores about those is what the
   write is replacing, so reading it would refuse a write for the state it is fixing. Do not
   check such a network with the model layer's walk alone.
+- **A caller that must know which components a stored version holds asks the warehouse**
+  (`NetworkWarehouse.list_held_component_keys`), which answers without building a component
+  or a document. A caller resolving the references of a component it is about to write asks
+  this about the components those references name.
+- **A script or a notebook that changes components calls
+  `Project.update_components_from_edits`, not `get_network` and `save`.** The command reads
+  only the components its checks need, where a whole read parses every one of them twice,
+  once in and once out. On the PyPSA-EUR network of 43,788 components and 8,760 timesteps,
+  one attribute of one component measured 2.0s through the command and 6.8s through a whole
+  read and save (load 2.5 and 8.6 to 10.2).
 - **A caller that changes components names the changes and `Project` applies them**
   (`Project.update_components_from_edits`, and `build_components_change_from_edits` for a
   caller writing series in the same version). A transport builds a `ComponentEdit` for each

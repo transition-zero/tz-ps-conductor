@@ -13,7 +13,7 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -599,6 +599,20 @@ class TestAReadNamesTheRefsItNeeds:
         assert any(pattern.endswith(f"/versions/{v1.version_id}") for pattern in patterns)
 
 
+def _count_the_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Each document a read parses, in order. The parse is reached through the module, so a
+    warehouse built before this patch reads the counted one."""
+    parsed: list[str] = []
+    held = _git._parse_document_blob
+
+    def counted(root: Path, commit_sha: str, entry_name: str) -> _git.ParsedDocument:
+        parsed.append(entry_name)
+        return held(root, commit_sha, entry_name)
+
+    monkeypatch.setattr(_git, "_parse_document_blob", counted)
+    return parsed
+
+
 class TestRecords:
     def test_get_record_reports_the_first_version_as_the_creation_time(
         self, warehouse: GitJsonNetworkWarehouse
@@ -681,22 +695,51 @@ class TestRecords:
     def test_get_document_reads_and_decodes_the_document_once(
         self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """A commit names one content, so a second read of the same version parses none."""
         # Arrange
         warehouse._create_the_first_version(_network(), title="v1")
-        reads: list[str] = []
-        original = warehouse._reads.read_blob_at_path
-
-        def counted(commit_sha: str, entry_name: str) -> bytes:
-            reads.append(entry_name)
-            return original(commit_sha, entry_name)
-
-        monkeypatch.setattr(warehouse._reads, "read_blob_at_path", counted)
+        parsed = _count_the_parses(monkeypatch)
 
         # Act
         warehouse.get_document(KEY)
+        warehouse.get_document(KEY)
 
         # Assert
-        assert len(reads) == 1
+        assert len(parsed) == 1
+
+    def test_the_budget_its_caller_gives_is_what_the_cache_holds_to(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The budget counts the JSON a held document was parsed from. A warehouse given one
+        too small to hold a document parses it on every read, so one large network cannot
+        push every smaller one out."""
+        # Arrange
+        warehouse = git_json_network_warehouse.GitJsonNetworkWarehouse(
+            tmp_path, parsed_document_bytes=1
+        )
+        warehouse._create_the_first_version(_network(), title="v1")
+        parsed = _count_the_parses(monkeypatch)
+
+        # Act
+        warehouse.get_document(KEY)
+        warehouse.get_document(KEY)
+
+        # Assert
+        assert len(parsed) == 2
+
+    def test_a_caller_that_changes_a_document_does_not_change_the_next_read(
+        self, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        """Every reader shares one parse, so each is answered with a document of its own."""
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        first = warehouse.get_document(KEY)
+
+        # Act: the type forbids this, and the cache holds whatever a caller does anyway.
+        cast(dict[str, Any], first.document)["status"] = "a caller wrote this"
+
+        # Assert
+        assert warehouse.get_document(KEY).document["status"] != "a caller wrote this"
 
     def test_list_summaries_covers_the_same_networks_as_list(
         self, warehouse: GitJsonNetworkWarehouse

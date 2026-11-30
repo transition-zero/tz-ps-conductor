@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -300,6 +301,17 @@ class SyncNetworkWarehouse:
     ) -> list[UnresolvedReference]:
         return self._loop_thread.run_until_complete(
             self._networks.list_unresolved_references(key, version_id=version_id, strength=strength)
+        )
+
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_held_component_keys(key, keys, version_id=version_id)
         )
 
     def list_run_value_names(

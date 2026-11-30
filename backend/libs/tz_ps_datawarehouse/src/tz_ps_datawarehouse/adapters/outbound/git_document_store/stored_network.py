@@ -177,8 +177,15 @@ class StoredNetwork:
 
     @classmethod
     def created_at_in(cls, path: Path) -> datetime:
+        return cls.parse_created_at(cls.payload_in(path), path)
+
+    @classmethod
+    def parse_created_at(cls, payload: Mapping[str, Any], path: Path) -> datetime:
+        """When the record was first written, from a payload a caller already read: the
+        document of a large network costs a parse of all of it, and a write that holds one
+        must not pay for a second."""
         try:
-            return datetime.fromisoformat(cls.payload_in(path)["created_at"])
+            return datetime.fromisoformat(payload["created_at"])
         except (KeyError, TypeError, ValueError) as unreadable:
             raise CorruptRecordError(path) from unreadable
 

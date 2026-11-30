@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -39,6 +39,7 @@ from uuid import uuid4
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     FloatArray,
@@ -398,7 +399,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         self,
         path: Path,
         document: dict[str, Any],
-        created_at: datetime,
+        payload: dict[str, Any],
         *,
         keeps_run_values: bool = False,
     ) -> None:
@@ -406,8 +407,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         written again. ``document`` must name no partition the record does not hold, so it
         is the record's own document with fields other than its series changed. A partition
         it no longer names, such as a dropped output's, is removed once it is written, and
-        so are the run values unless ``keeps_run_values``."""
-        payload = StoredNetwork.payload_in(path)
+        so are the run values unless ``keeps_run_values``.
+
+        ``payload`` is the record as the caller read it, which carries the creation date
+        this write keeps: a record of tens of thousands of components costs a parse of its
+        whole document, and this write would otherwise pay for a second.
+        """
+        created_at = StoredNetwork.parse_created_at(payload, path)
         held = self._build_stored_series(payload, path)
         run_values = find_run_values_name(payload) if keeps_run_values else None
         write_atomically(
@@ -571,8 +577,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         change: SeriesChange,
         expected_version_id: VersionId | None,
     ) -> SeriesWriteResult:
-        created_at = StoredNetwork.created_at_in(path)
         payload = StoredNetwork.payload_in(path)
+        created_at = StoredNetwork.parse_created_at(payload, path)
         document = self._build_document_for_write(payload, path, new)
         reader = ValidatedSeriesReader.build_for_document(
             new.key,
@@ -603,14 +609,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
 
     def _write_the_replacement_version(self, path: Path, new: _NewVersion) -> VersionInfo:
         # The record's creation time is carried forward, not restamped.
-        created_at = StoredNetwork.created_at_in(path)
         payload = StoredNetwork.payload_in(path)
+        created_at = StoredNetwork.parse_created_at(payload, path)
         document = self._build_document_for_write(payload, path, new)
         if self._can_keep_held_partitions(payload, path, new, document):
             self._write_document_onto_held_partitions(
                 path,
                 document,
-                created_at,
+                payload,
                 keeps_run_values=isinstance(new.content, DerivedValuesChange),
             )
         else:
@@ -638,7 +644,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if not isinstance(new.content, ComponentsChange):
             return False
         parent = document_without_results(self._build_document(payload, path))
-        return is_kept_in_place(parent, document, new.content)
+        return is_kept_in_place(parent.get("parameters") or [], document, new.content)
 
     def _build_carried_series(
         self, payload: dict[str, Any], path: Path, new: _NewVersion
@@ -998,6 +1004,24 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             raise_logged(logger, VersionNotFoundError(key, version_id))
         logger.debug("read record for network %r (project %r)", key.name, key.project)
         return record if record.key == key else record.model_copy(update={"key": key})
+
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        document = self._read_document_mapping(key, version_id)
+        found = _document_references.list_held_component_keys(document, keys)
+        logger.debug(
+            "read %d of %d named component(s) of network %r (project %r)",
+            len(found),
+            len(keys),
+            key.name,
+            key.project,
+        )
+        return found
 
     def list_unresolved_references(
         self,

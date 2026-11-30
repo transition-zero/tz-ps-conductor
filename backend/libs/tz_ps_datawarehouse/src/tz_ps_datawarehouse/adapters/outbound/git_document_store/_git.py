@@ -1134,19 +1134,35 @@ _LARGEST_CACHED_DOCUMENT = 4 * 1024 * 1024
 """A larger document is read from git every time, so one very large network cannot push
 every smaller one out. At least eight documents of this size fit the budget."""
 
+PARSED_DOCUMENT_CACHE_BYTES = 32 * 1024 * 1024
+"""Per warehouse, counted in the JSON each held document was parsed from. One save reads
+the version it writes onto six times, and a network of 43,788 components parses in 0.083s,
+so the parse is most of what a save of one component costs without this."""
 
-class _DocumentCache:
-    """Least recently read goes first. Shared by request and worker threads."""
 
-    def __init__(self, read: Callable[[str, str], bytes], budget: int, largest: int) -> None:
+class _ReadCache[Held]:
+    """Least recently read goes first. Shared by request and worker threads.
+
+    ``measure`` gives the bytes an entry counts against the budget, which for a parsed
+    document is the JSON it was parsed from rather than what it costs in memory.
+    """
+
+    def __init__(
+        self,
+        read: Callable[[str, str], Held],
+        budget: int,
+        largest: int,
+        measure: Callable[[Held], int],
+    ) -> None:
         self._read = read
         self._budget = budget
         self._largest = largest
-        self._held: OrderedDict[tuple[str, str], bytes] = OrderedDict()
+        self._measure = measure
+        self._held: OrderedDict[tuple[str, str], Held] = OrderedDict()
         self._held_bytes = 0
         self._lock = threading.Lock()
 
-    def __call__(self, commit_sha: str, entry_name: str) -> bytes:
+    def __call__(self, commit_sha: str, entry_name: str) -> Held:
         key = (commit_sha, entry_name)
         with self._lock:
             if key in self._held:
@@ -1154,19 +1170,28 @@ class _DocumentCache:
                 return self._held[key]
         # Read outside the lock, so one slow git call does not hold up every other read.
         content = self._read(commit_sha, entry_name)
-        if len(content) <= self._largest:
-            self._keep(key, content)
+        if self._measure(content) <= self._largest:
+            self._record_the_read(key, content)
         return content
 
-    def _keep(self, key: tuple[str, str], content: bytes) -> None:
+    def _record_the_read(self, key: tuple[str, str], content: Held) -> None:
         with self._lock:
             if key in self._held:
                 return
             self._held[key] = content
-            self._held_bytes += len(content)
+            self._held_bytes += self._measure(content)
             while self._held_bytes > self._budget:
                 _, evicted = self._held.popitem(last=False)
-                self._held_bytes -= len(evicted)
+                self._held_bytes -= self._measure(evicted)
+
+
+class ParsedDocument(NamedTuple):
+    """A stored document and the JSON it was parsed from, which is what a cache of them
+    counts: a parsed document costs about three times its JSON in memory, and 21.3 MB of
+    JSON measured 68 MB."""
+
+    document: Mapping[str, Any]
+    source_bytes: int
 
 
 class CachedReads:
@@ -1178,7 +1203,7 @@ class CachedReads:
     read once, so a changed git config reaches a warehouse only when it is built again.
     """
 
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, parsed_document_bytes: int | None = None) -> None:
         self.root = root
         # Lambdas rather than `partial`, so each read looks its function up when it runs
         # and a test that patches one reaches a warehouse built before the patch.
@@ -1188,10 +1213,21 @@ class CachedReads:
         self._root_commits = lru_cache(maxsize=_CACHED_COMMITS)(
             lambda commit_sha: _read_root_commit(root, commit_sha)
         )
-        self._blobs_at_path = _DocumentCache(
+        self._blobs_at_path = _ReadCache[bytes](
             lambda commit_sha, entry_name: _read_document_blob(root, commit_sha, entry_name),
             _CACHED_DOCUMENT_BYTES,
             _LARGEST_CACHED_DOCUMENT,
+            len,
+        )
+        parsed_budget = (
+            PARSED_DOCUMENT_CACHE_BYTES if parsed_document_bytes is None else parsed_document_bytes
+        )
+        self._parsed_documents = _ReadCache[ParsedDocument](
+            lambda commit_sha, entry_name: _parse_document_blob(root, commit_sha, entry_name),
+            parsed_budget,
+            # A document the whole budget cannot hold is parsed on every read.
+            parsed_budget,
+            lambda parsed: parsed.source_bytes,
         )
         self._identity = lru_cache(maxsize=1)(lambda: _read_commit_identity(root))
         self._roots: OrderedDict[str, str] = OrderedDict()
@@ -1218,8 +1254,23 @@ class CachedReads:
     def read_blob_at_path(self, commit_sha: str, entry_name: str) -> bytes:
         return self._blobs_at_path(commit_sha, entry_name)
 
+    def read_document_at_path(self, commit_sha: str, entry_name: str) -> Mapping[str, Any]:
+        """The parsed document a commit holds at that path. A commit names one tree of one
+        content, so nothing invalidates this.
+
+        Every caller shares the answer, so none may change it. Raises
+        ``json.JSONDecodeError`` for content that is not JSON.
+        """
+        return self._parsed_documents(commit_sha, entry_name).document
+
     def read_commit_identity(self) -> CommitIdentity:
         return self._identity()
+
+
+def _parse_document_blob(root: Path, commit_sha: str, entry_name: str) -> ParsedDocument:
+    content = _read_document_blob(root, commit_sha, entry_name)
+    parsed: Mapping[str, Any] = json.loads(content)
+    return ParsedDocument(parsed, len(content))
 
 
 def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> StoredProject:

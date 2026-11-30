@@ -652,24 +652,11 @@ class Project:
         version_id: VersionId | None = None,
     ) -> list[ComponentKey]:
         """Which of ``keys`` one stored version holds, read without parsing its components,
-        for a caller resolving the references of a component it is about to write. One read
-        for each type the keys name."""
-        key = NetworkKey(project=self.name, name=name)
-        names_by_type: dict[str, set[str]] = {}
-        for held in keys:
-            names_by_type.setdefault(held.component_type, set()).add(held.name)
-        found: list[ComponentKey] = []
-        for component_type, names in names_by_type.items():
-            document = self._warehouse.networks.get_document(
-                key,
-                version_id=version_id,
-                components=ComponentSelection(component_type, names=frozenset(names)),
-            )
-            found.extend(
-                ComponentKey(name=body["name"], component_type=body["component_type"])
-                for body in document.document.get("components", ())
-            )
-        return found
+        for a caller resolving the references of a component it is about to write. One read,
+        whatever the keys name."""
+        return self._warehouse.networks.list_held_component_keys(
+            NetworkKey(project=self.name, name=name), keys, version_id=version_id
+        )
 
     def read_network_map(self, record: NetworkRecord, description: MapDescription) -> NetworkMap:
         key = record.key

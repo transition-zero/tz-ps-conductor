@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from asyncio import to_thread
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -274,6 +275,17 @@ class ThreadedNetworkWarehouse:
             key,
             version_id=version_id,
             strength=strength,
+        )
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        return await to_thread(
+            self._networks.list_held_component_keys, key, keys, version_id=version_id
         )
 
     async def list_run_value_names(

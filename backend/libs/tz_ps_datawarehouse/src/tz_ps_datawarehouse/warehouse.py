@@ -22,7 +22,7 @@ stored body, which is where listing reads it from.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
@@ -857,6 +857,27 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        """Which of ``keys`` one stored version holds, in the order it holds them.
+
+        A caller about to write a component asks this about the components its references
+        name. An implementer must build no ``ComponentModel`` and no document of its own:
+        a backend that stores components as rows answers with one query, and a backend that
+        stores a document reads the names its component bodies carry. A key whose type is
+        spelled in another case than the version stores it still matches, as
+        ``list_components`` matches it.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -1175,6 +1196,14 @@ class AsyncNetworkWarehouse(Protocol):
         version_id: VersionId | None = None,
         strength: ReferenceStrength | None = None,
     ) -> list[UnresolvedReference]: ...
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]: ...
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

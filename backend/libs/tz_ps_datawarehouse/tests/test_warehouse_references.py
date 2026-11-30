@@ -13,6 +13,7 @@ import pytest
 from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse
 from tz_ps_datawarehouse.errors import NetworkNotFoundError
 from tz_ps_models import (
+    ComponentKey,
     ComponentModel,
     Framework,
     NetworkKey,
@@ -477,3 +478,59 @@ def test_a_rule_set_of_chosen_types_alone_is_answered(
 
     # Assert
     assert [each.location for each in stored] == ["Shape.on_line.idx"]
+
+
+def test_a_held_component_is_named_back_and_an_absent_one_is_not(
+    warehouse: NetworkWarehouse,
+) -> None:
+    """What a caller asks before it writes a component whose reference names another."""
+    # Act
+    found = warehouse.list_held_component_keys(
+        KEY,
+        [
+            ComponentKey(component_type="Bus", name="north"),
+            ComponentKey(component_type="Bus", name="nowhere"),
+            ComponentKey(component_type="Carrier", name="wind"),
+        ],
+    )
+
+    # Assert
+    assert sorted((key.component_type, key.name) for key in found) == [
+        ("Bus", "north"),
+        ("Carrier", "wind"),
+    ]
+
+
+def test_a_type_asked_for_in_another_case_names_the_component_the_version_holds(
+    networks: NetworkWarehouse, projects: ProjectWarehouse
+) -> None:
+    """An importer chooses the casing a type is stored under, and ``list_components`` finds
+    a component whatever it chose, so this answers it the same way."""
+    # Arrange
+    projects.create(ProjectModel(name=KEY.project))
+    network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="test_fw")
+    network.add_or_replace(_component("bus", "north"))
+    networks.add(network, "create network")
+
+    # Act
+    found = networks.list_held_component_keys(
+        KEY, [ComponentKey(component_type="Bus", name="north")]
+    )
+
+    # Assert
+    assert [(key.component_type, key.name) for key in found] == [("bus", "north")]
+
+
+def test_no_key_asked_about_answers_nothing(warehouse: NetworkWarehouse) -> None:
+    assert warehouse.list_held_component_keys(KEY, []) == []
+
+
+def test_a_question_about_a_network_nothing_holds_is_refused_before_its_components(
+    warehouse: NetworkWarehouse,
+) -> None:
+    # Arrange
+    absent = NetworkKey(project=KEY.project, name="no-such-network")
+
+    # Act / Assert
+    with pytest.raises(NetworkNotFoundError):
+        warehouse.list_held_component_keys(absent, [])

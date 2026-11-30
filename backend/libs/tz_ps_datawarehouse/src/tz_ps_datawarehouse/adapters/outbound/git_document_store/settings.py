@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import (
+    PARSED_DOCUMENT_CACHE_BYTES,
+)
 from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
 
 
@@ -7,6 +10,11 @@ class GitSettings(WarehouseSettings):
     git_path: str | None = None
     """The git a ``GIT`` warehouse runs, such as one bundled with the desktop app, in place
     of the one on the path."""
+
+    parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES
+    """How much of the stored documents a warehouse keeps parsed, counted in the JSON each
+    was parsed from. A parsed document costs about three times that in memory, and one the
+    whole budget cannot hold is parsed on every read."""
 
 
 class NonVersionedSettings(WarehouseSettings):

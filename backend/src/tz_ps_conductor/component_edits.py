@@ -271,7 +271,9 @@ class _ComponentEditRun:
         mark = None if held is None else held.build_change_mark()
         return mark != self._marks_as_read[key]
 
-    def _remember(self, component_type: str, name: str, held: ComponentModel | None) -> None:
+    def _record_the_mark_as_read(
+        self, component_type: str, name: str, held: ComponentModel | None
+    ) -> None:
         """The mark the component under this name was read with, which the first edit to
         touch the name records and no later edit replaces."""
         self._marks_as_read.setdefault(
@@ -396,7 +398,7 @@ class _ComponentEditRun:
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {edit.component_type} {edit.name!r}: name", (failure,)
             )
-        self._remember(
+        self._record_the_mark_as_read(
             edit.component_type,
             edit.name,
             self._network.find_component(edit.component_type, edit.name),
@@ -416,11 +418,11 @@ class _ComponentEditRun:
     def _update(self, index: int, edit: ComponentEdit) -> ComponentModel:
         held = get_component(self._network, edit.component_type, edit.name)
         component_type, held_name = held.component_type, held.name
-        self._remember(component_type, held_name, held)
+        self._record_the_mark_as_read(component_type, held_name, held)
         if edit.new_name is not None:
             # A rename leaves the name it was read under holding nothing, which is a change
             # of its own: the name the edit gives may be one the batch has already freed.
-            self._remember(
+            self._record_the_mark_as_read(
                 component_type,
                 edit.new_name,
                 self._network.find_component(component_type, edit.new_name),
@@ -468,7 +470,7 @@ class _ComponentEditRun:
             removed = [self._network.remove_component(held.component_type, held.name)]
         self._removed.extend(removed)
         for component in removed:
-            self._remember(component.component_type, component.name, component)
+            self._record_the_mark_as_read(component.component_type, component.name, component)
             for pending in self._list_values_set_of(component.component_type, component.name):
                 pending.component_name = None
             self.written_by.pop((component.component_type, component.name), None)

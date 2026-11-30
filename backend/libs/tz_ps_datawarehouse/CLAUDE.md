@@ -61,6 +61,17 @@ storage rules other packages can break.
   around the ref transaction and the mirror publish, because a solve's publish may be
   committing a year of hourly results. A workflow save commits under the record lock, where
   the text is one module.
+- **A commit's document is parsed once, and every reader shares that parse**
+  (`CachedReads.read_document_at_path`). A commit names one tree of one content, so nothing
+  invalidates it, and `_read_document_at_commit` answers a copy of the top level because a
+  caller that changes a document replaces one of its keys. One save reads the version it
+  writes onto six times, so a network of 43,788 components paid six parses of 21 MB for one
+  attribute. `GitSettings.parsed_document_bytes` bounds what is held, counted in the JSON a
+  held document was parsed from; a parsed document costs about three times that in memory.
+- **A write that holds a record's payload passes it on rather than parsing the record
+  again** (`StoredNetwork.parse_created_at`, `_write_document_onto_held_partitions`). The
+  mirror and the non-versioned replacement path each parsed the whole record twice for a
+  creation date and a directory name.
 - **A `delete()` that raises `NetworkNotFoundError` or `ProjectNotFoundError` deletes
   nothing,** not even a mirror file that git holds no ref for. The mirror itself is
   documented where it runs: `_json_mirror.py`, `_git.MirrorPublish`,

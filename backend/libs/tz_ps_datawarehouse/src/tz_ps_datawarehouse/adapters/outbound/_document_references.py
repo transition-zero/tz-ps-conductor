@@ -8,11 +8,11 @@ the scan.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from functools import lru_cache
 from typing import Any
 
-from tz_ps_models.component import NOT_ATTRIBUTES
+from tz_ps_models.component import NOT_ATTRIBUTES, ComponentKey
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.references import (
     ComponentReferenceRule,
@@ -40,6 +40,22 @@ def list_unresolved_references(
         for body in bodies
         for unresolved in _iterate_unresolved_of(body, rules, held, strength)
     )
+
+
+def list_held_component_keys(
+    document: Mapping[str, Any], keys: Collection[ComponentKey]
+) -> list[ComponentKey]:
+    """Which of ``keys`` the document's components hold, in the document's own order. The
+    type is matched as the model matches it, so a body stored as ``bus`` answers a key
+    naming ``Bus``."""
+    wanted = {(normalise_type_name(key.component_type), key.name) for key in keys}
+    if not wanted:
+        return []
+    return [
+        ComponentKey(component_type=body[_TYPE], name=body[_NAME])
+        for body in _list_bodies(document)
+        if (normalise_type_name(body[_TYPE]), body[_NAME]) in wanted
+    ]
 
 
 def _iterate_unresolved_of(

@@ -5,7 +5,7 @@ import json
 import math
 import warnings
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping, Sequence, Set
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -1296,6 +1296,13 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     return cleared
 
 
+def list_parameters_without_results(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Each parameter of a stored document that is not an output, which is what
+    ``document_without_results`` puts under ``parameters``, for a caller that reads the
+    parameters and none of the components."""
+    return _parameters_without_outputs(_framework_of(document), document)
+
+
 def build_results_only_document(document: Mapping[str, Any]) -> dict[str, Any]:
     """A stored network document whose parameters are only the last solve's outputs.
 
@@ -1393,8 +1400,10 @@ def _raw_components_without_outputs(framework: Framework, raw: Any) -> Any:
     ``ComponentModel`` a caller passed in, which carries no output to strip."""
     if not isinstance(raw, (list, tuple)):
         return raw
+    bodies = [entry for entry in raw if isinstance(entry, Mapping)]
+    outputs = _build_output_attributes_by_type(framework, bodies)
     return [
-        _component_without_outputs(framework, entry) if isinstance(entry, Mapping) else entry
+        _component_without_outputs(entry, outputs) if isinstance(entry, Mapping) else entry
         for entry in raw
     ]
 
@@ -1403,22 +1412,45 @@ def _components_without_outputs(
     framework: Framework | None, components: Any
 ) -> list[Mapping[str, Any]]:
     """A generic component holds an output as a plain key in its own body, which the
-    document's parameters list does not name at all."""
+    document's parameters list does not name at all.
+
+    Each type is asked about an attribute name once, rather than once for each component
+    that holds it: a network of 43,788 components asks about some thirty names for each of
+    its nine types, where a question for each component asked 962,000 times.
+    """
     if framework is None:
         return list(components)
-    return [_component_without_outputs(framework, component) for component in components]
+    held = list(components)
+    outputs = _build_output_attributes_by_type(framework, held)
+    return [_component_without_outputs(component, outputs) for component in held]
+
+
+def _build_output_attributes_by_type(
+    framework: Framework, components: Iterable[Mapping[str, Any]]
+) -> dict[str, frozenset[str]]:
+    """Which attribute names are outputs, for each type the components name. A type the
+    framework does not declare answers none, so its components are kept whole."""
+    named: dict[str, set[str]] = {}
+    for component in components:
+        named.setdefault(str(component.get("component_type", "")), set()).update(component)
+    built: dict[str, frozenset[str]] = {}
+    for type_name, attributes in named.items():
+        declared = framework.find_component_type(type_name)
+        built[type_name] = (
+            frozenset()
+            if declared is None
+            else frozenset(
+                attribute for attribute in attributes if declared.is_output_attribute(attribute)
+            )
+        )
+    return built
 
 
 def _component_without_outputs(
-    framework: Framework, component: Mapping[str, Any]
+    component: Mapping[str, Any], outputs_by_type: Mapping[str, frozenset[str]]
 ) -> Mapping[str, Any]:
-    component_type = framework.find_component_type(str(component.get("component_type", "")))
-    if component_type is None:
-        return component
-    outputs = [
-        attribute for attribute in component if component_type.is_output_attribute(attribute)
-    ]
-    if not outputs:
+    outputs = outputs_by_type[str(component.get("component_type", ""))]
+    if not outputs or component.keys().isdisjoint(outputs):
         return component
     return {attribute: value for attribute, value in component.items() if attribute not in outputs}
 

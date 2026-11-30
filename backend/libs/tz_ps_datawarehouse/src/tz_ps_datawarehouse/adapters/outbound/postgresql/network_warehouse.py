@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -47,7 +47,11 @@ from tz_ps_models import (
     build_column_document,
 )
 from tz_ps_models.parameter import ReferenceStrength
-from tz_ps_models.references import UnresolvedReference, build_component_reference_rules
+from tz_ps_models.references import (
+    UnresolvedReference,
+    build_component_reference_rules,
+    normalise_type_name,
+)
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -739,6 +743,28 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             network = await _lock_network_for_read(connection, key)
             row = await _get_record_row(connection, key, network, version_id)
         return build_network_record(key, row)
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        wanted = {(normalise_type_name(held.component_type), held.name) for held in keys}
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            if not wanted:
+                return []
+            rows = (
+                await connection.execute(build_rows_in_version_query(COMPONENTS, found.lineage))
+            ).all()
+        return [
+            ComponentKey(component_type=row.component_type, name=row.name)
+            for row in rows
+            if (normalise_type_name(row.component_type), row.name) in wanted
+        ]
 
     async def list_unresolved_references(
         self,

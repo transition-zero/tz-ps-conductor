@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -41,6 +41,7 @@ from pydantic import ValidationError
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     FloatArray,
@@ -70,6 +71,7 @@ from tz_ps_models import (
     build_document_with_constraints,
     build_document_with_derived_values,
     document_without_results,
+    list_parameters_without_results,
 )
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
@@ -479,10 +481,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         max_inline_length: int | None = None,
         limits: DuckdbLimits | None = None,
         index_path: Path | None = None,
+        parsed_document_bytes: int | None = None,
     ) -> None:
         _git.validate_git_installed()
         self._root = root
-        self._reads = _git.CachedReads(root)
+        self._reads = _git.CachedReads(root, parsed_document_bytes)
         self._index = CurrentNetworkIndex(
             root, NetworkIndex(index_path or root / STATE_DIRECTORY / INDEX_FILE_NAME), self._reads
         )
@@ -1233,7 +1236,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if not isinstance(content, ComponentsChange):
             return False
         parent = self._read_document_at_commit(name_segment, parent_sha)
-        return is_kept_in_place(document_without_results(parent), document, content)
+        return is_kept_in_place(list_parameters_without_results(parent), document, content)
 
     def _build_document_for_write(
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
@@ -1401,6 +1404,24 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
             write_selected_series(target, selected, stored, self._limits)
         return record if record.key == key else record.model_copy(update={"key": key})
+
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        document = self._read_document_mapping(key, version_id)
+        found = _document_references.list_held_component_keys(document, keys)
+        logger.debug(
+            "read %d of %d named component(s) of network %r (project %r)",
+            len(found),
+            len(keys),
+            key.name,
+            key.project,
+        )
+        return found
 
     def list_unresolved_references(
         self,
@@ -1625,17 +1646,21 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
 
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
-        """The commit's stored network document, with no partition extracted."""
-        content = self._reads.read_blob_at_path(commit_sha, f"{name_segment}.json")
+        """The commit's stored network document, with no partition extracted.
+
+        A copy of its top level, because the parse is shared: every caller that changes a
+        document replaces one of its keys, and that copy costs nothing beside the parse of
+        a network of tens of thousands of components.
+        """
         try:
-            document: dict[str, Any] = json.loads(content)
+            held = self._reads.read_document_at_path(commit_sha, f"{name_segment}.json")
         except json.JSONDecodeError as unreadable:
             raise_logged(
                 logger,
                 CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
                 unreadable,
             )
-        return document
+        return dict(held)
 
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
