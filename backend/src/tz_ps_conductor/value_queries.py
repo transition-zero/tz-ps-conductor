@@ -195,19 +195,26 @@ def _calculate_groups(
         held = cells.is_held.any(axis=1).tolist()
         names = tuple(name for name, is_held in zip(cells.components, held, strict=True) if is_held)
         if not names:
-            read = tuple(
-                dict.fromkeys(found.component_type for found in iterate_references(expression))
-            )
-            for key in _list_keys(query):
-                _validate_key(key, read, values, framework)
+            _validate_keys_of_references(expression, values, query, framework)
         kinds = tuple(
             kind for kind, is_held in zip(cells.component_types, held, strict=True) if is_held
         )
         counted = _build_count_groups(names, kinds, values, query, framework)
         return counted, tuple(sorted(set(kinds))), False
+    if cells.components == ():
+        _validate_keys_of_references(expression, values, query, framework)
     keys = {key: _build_key_values(key, cells, values, framework) for key in _list_keys(query)}
     groups = build_grouped_values(cells, keys, query)
     return groups, types, cells.has_time
+
+
+def _validate_keys_of_references(
+    expression: Expression, values: VersionValues, query: ValueQuery, framework: str
+) -> None:
+    """An answer with no components reads no key, so nothing else checks one."""
+    read = tuple(dict.fromkeys(found.component_type for found in iterate_references(expression)))
+    for key in _list_keys(query):
+        _validate_key(key, read, values, framework)
 
 
 def _build_filter_count(

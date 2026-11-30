@@ -54,7 +54,7 @@
  */
 
 /**
- * How the components of one group combine inside each time step. `count` answers how many components fall in each group, with `unit` null; it takes no `time` key, window, `over_time` or `split_by_sign`.
+ * How the components of one group combine inside each time step. `count` instead answers one count per group over the whole horizon, with `unit` null: a component of the formula counts once if it holds a value in any time step. It takes no `time` key, window, `over_time` or `split_by_sign`.
  */
 export type ValueQueryAggregate = typeof ValueQueryAggregate[keyof typeof ValueQueryAggregate];
 

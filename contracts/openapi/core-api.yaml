@@ -1539,8 +1539,9 @@ components:
           default: sum
           description: >-
             How the components of one group combine inside each time step. `count`
-            answers how many components fall in each group, with `unit` null; it
-            takes no `time` key, window, `over_time` or `split_by_sign`.
+            instead answers one count per group over the whole horizon, with `unit`
+            null: a component of the formula counts once if it holds a value in any
+            time step. It takes no `time` key, window, `over_time` or `split_by_sign`.
         over_time:
           anyOf:
             - {type: string, enum: [sum, mean]}

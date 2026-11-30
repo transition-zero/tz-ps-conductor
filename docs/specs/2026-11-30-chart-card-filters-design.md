@@ -154,8 +154,10 @@ field and one aggregate. Nothing else in the request or the answer changes.
 - **`aggregate: "count"`** answers how many matched components fall in each group, and
   `expression` may then be left out. The answer has the usual shape:
   - one series of counts, with `unit` null and `varies_over_time` false;
-  - `expression` echoes `""`.
+  - `expression` echoes the query's, so `""` when it was left out.
   - `time` and `split_by_sign` are refused with `count`.
+  - With an expression, a component of the formula counts once if it holds a value in
+    any time step, and the formula is worked out as a chart's is.
 
 ```jsonc
 // Request: the picker for Carrier, counting under the other rows
@@ -191,7 +193,8 @@ field and one aggregate. Nothing else in the request or the answer changes.
      one-filter selection gives its names. That code also refuses a key that varies over
      time and a comparison on text.
    - `all` intersects the sets of the conditions, and `any` unites them.
-2. **A count stops here.** It groups the matched names by the keys and answers.
+2. **A count with no expression stops here.** It groups the matched names by the keys
+   and answers.
    - It reads only the key attributes and builds no grid, so it runs **outside
      `evaluation_lock`**.
    - It must not wait behind a chart's read.
@@ -442,7 +445,7 @@ Everything under [The frontend](#the-frontend), in one PR.
 | A filter brings a formula under the cell limit | HTTP test with the limit lowered |
 | `count` answers counts per group, with and without conditions | HTTP tests |
 | A bad key, a type the formula does not read, and `count` with nothing to count answer 422 | HTTP tests |
-| A count does not wait for the evaluation lock | Test holding the lock while a count answers |
+| A count with no expression does not wait for the evaluation lock | Test holding the lock while a count answers |
 | Saved cards from version 2 load with an empty filter | Store test |
 | A card sends the filter its rows describe, and leaves out empty rows | Component test on the handler's received body |
 | Rows, the and/or pill, the picker, Yes \| No, the badge and the dot behave as the design | Component tests on Customise |

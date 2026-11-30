@@ -1281,6 +1281,11 @@ def test_a_count_of_a_filter_is_read_outside_the_evaluation_lock(filterable: Tes
             "body.filter.component_type",
             id="a-type-the-formula-does-not-read",
         ),
+        pytest.param(
+            {"filter": _filter(("carrier", "in", ["coal"])), "group_by": ["not_a_field"]},
+            "body.group_by",
+            id="a-key-the-formula-does-not-hold-when-nothing-is-kept",
+        ),
     ],
 )
 def test_a_filter_the_network_refuses_answers_validation_failed_at_the_field(
