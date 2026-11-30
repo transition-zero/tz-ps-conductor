@@ -13,6 +13,7 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_http.component_checks import (
     get_held_component,
+    list_held_series_named,
     validate_component_name,
     validate_component_numbers,
     validate_no_held_series_named,
@@ -102,7 +103,12 @@ def add_edit_tools(server: MCPServer) -> None:
                 if "name" in attributes:
                     validate_component_name(attributes["name"])
                 validate_no_series(attributes, f"{declared.name} {current.name!r}")
-                validate_no_held_series_named(current, attributes)
+                validate_no_held_series_named(
+                    current.component_type,
+                    current.name,
+                    list_held_series_named(current, attributes),
+                    "change or remove it with write_series",
+                )
                 with validate_component_numbers(held, declared, current.name, attributes):
                     held.update_component(
                         current.component_type,

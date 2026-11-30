@@ -3,9 +3,9 @@ name: Frontend SDK
 # `contracts/**` is in the filter because the SDK is generated from it: a contract
 # change with no SDK change still has to prove the committed client and parser still
 # match.
-# frontend.yml and frontend-next.yml filter on `frontend-sdk/**` as well, so a change
-# here also builds and tests both apps. The two lockfiles are in it because `lock-check`
-# reads them: a Dependabot bump that touches only one still has to prove it.
+# frontend.yml and e2e.yml filter on `frontend-sdk/**` as well, so a change
+# here also builds and tests the app. The app's lockfile is in it because `lock-check`
+# reads it: a Dependabot bump that touches only it still has to prove it.
 on:
   push:
     branches: [main]
@@ -14,7 +14,6 @@ on:
       - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - "frontend/pnpm-lock.yaml"
-      - "frontend-next/pnpm-lock.yaml"
       - ".github/workflows/frontend-sdk.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -23,7 +22,6 @@ on:
       - "!frontend-sdk/**/*.md"
       - "contracts/**"
       - "frontend/pnpm-lock.yaml"
-      - "frontend-next/pnpm-lock.yaml"
       - ".github/workflows/frontend-sdk.yml"
 
 permissions:
@@ -66,7 +64,7 @@ jobs:
       - name: Check the committed client and parser match the contracts
         run: make drift
 
-      - name: Check both apps' lockfiles record the SDK's peers and dependencies
+      - name: Check the app's lockfile records the SDK's peers and dependencies
         run: make lock-check
 
       - name: Typecheck

@@ -35,6 +35,7 @@ from tz_ps_models import (
     ProjectModel,
 )
 from tz_ps_ports import ScheduledJob, ScheduledJobs, UnknownScheduledJobError
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 DELETED = NetworkKey(project="acme", name="baseline")
 KEPT = NetworkKey(project="other", name="baseline")
@@ -60,7 +61,7 @@ def persistence(postgresql_url: str, tmp_path: Path) -> Iterator[Persistence]:
         ),
         root_path=str(tmp_path),
     )
-    built = build_persistence(storage)
+    built = build_persistence(build_warehouse_dependencies(storage))
     try:
         for key in (DELETED, KEPT):
             built.warehouse.projects.create(ProjectModel(name=key.project))

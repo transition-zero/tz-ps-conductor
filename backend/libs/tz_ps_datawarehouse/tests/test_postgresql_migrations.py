@@ -41,6 +41,7 @@ WORKFLOW_RUN_STORE_TABLES = {
     "executor_heartbeats",
     "workflow_run_saves",
 }
+WORKFLOW_TABLES = {"workflow", "workflow_version"}
 ALEMBIC_VERSION = "alembic_version"
 EVERY_TABLE = (
     SPINE_TABLES
@@ -51,6 +52,7 @@ EVERY_TABLE = (
     | IMPORT_STORE_TABLES
     | EXPORT_STORE_TABLES
     | WORKFLOW_RUN_STORE_TABLES
+    | WORKFLOW_TABLES
     | {ALEMBIC_VERSION}
 )
 _BLOCKED_SECONDS = 0.5
@@ -94,7 +96,11 @@ def test_migrate_takes_a_fresh_database_from_no_tables_to_every_table(
     assert _list_tables(postgresql_url) == EVERY_TABLE
 
 
-COLLATED_INDEXES = {"ix_network_project_name_c", "ix_project_sort_name_c"}
+COLLATED_INDEXES = {
+    "ix_network_project_name_c",
+    "ix_project_sort_name_c",
+    "ix_workflow_project_name_c",
+}
 """Alembic cannot compare an index on a COLLATE expression."""
 
 

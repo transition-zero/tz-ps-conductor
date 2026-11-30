@@ -35,6 +35,5 @@ const productTips: DesktopProductTips = {
 	stop: () => ipcRenderer.invoke("product-tips:stop"),
 };
 
-// The shape is frontend/src/features/updates/desktop-bridge.ts's DesktopBridge, whose
-// presence alone tells the web app it runs in the desktop app.
+// Its presence alone tells the web app it runs in the desktop app.
 contextBridge.exposeInMainWorld("desktop", { updates, productTips });

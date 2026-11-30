@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import Any
 
@@ -52,24 +52,35 @@ def get_held_component(
     )
 
 
-def validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> None:
-    """A component body never shows a series, so a client naming an attribute that
-    holds one cannot know it would replace or clear it."""
-    failures = tuple(
-        AttributeFailure(
-            attribute, "holds a series; change or remove it with PATCH on the network's series"
-        )
+def list_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> list[str]:
+    return [
+        attribute
         for attribute in attributes
         if (parameter := held.find_parameter(attribute)) is not None
         and parameter.value_kind is ValueKind.SERIES
+    ]
+
+
+_HELD_SERIES_REMEDY = "change or remove it with PATCH on the network's series"
+
+
+def validate_no_held_series_named(
+    component_type: str,
+    component_name: str,
+    attributes: Sequence[str],
+    remedy: str = _HELD_SERIES_REMEDY,
+) -> None:
+    """``attributes`` are those a request names that hold a series. A component body never
+    shows a series, so a client naming one cannot know it would replace or clear it,
+    unless the same request removes that series."""
+    if not attributes:
+        return
+    raise InvalidComponentAttributesError(
+        f"invalid attributes for {component_type} {component_name!r}: "
+        + ", ".join(attributes)
+        + " hold a series",
+        tuple(AttributeFailure(attribute, f"holds a series; {remedy}") for attribute in attributes),
     )
-    if failures:
-        raise InvalidComponentAttributesError(
-            f"invalid attributes for {held.component_type} {held.name!r}: "
-            + ", ".join(failure.attribute for failure in failures)
-            + " hold a series",
-            failures,
-        )
 
 
 def validate_component_numbers(

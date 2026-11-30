@@ -594,6 +594,12 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   run a run. The entry point names a callable that takes the two stores, as a solver's takes
   `SolverDependencies`, and the engine reads only the stores it holds. A run recovered into a runtime with none fails with `WorkflowRunsNotBoundError`.
   `tests/test_workflow_engine_announcement.py` checks the announcement.
+- **A run keeps its own copy of the module in the object store, even though a stored
+  version's code now lives in the workflow's own directory** (`WorkflowWarehouse.read_code`).
+  A finished run must stay readable after its workflow or its project is deleted, and a run
+  of a workflow nobody saved has no workflow directory to read. So the engine keeps its two
+  collaborators and is never given the workflow warehouse. On PostgreSQL the two are one
+  object, because the key is the content hash.
 - **The engine reads every run from storage, the first attempt too.** `WorkflowEngine.run`
   reads the record, reads the module by its hash, and parses it with `parse_stored_text`,
   so no other Python from storage runs. **`Workflow.load_module` takes neither shim that
@@ -991,12 +997,14 @@ test skips it (owner, 2026-10-23).
 | `rename_` | Give a stored record a new identity, keeping its history | raises when absent | an in-memory relabel |
 | `copy_` | Write a new record from an existing one, under a new identity | raises when the source is absent or the target exists | moving a record, which is `rename_` |
 | `delete_` | Remove from storage, permanently | raises when absent | an in-memory container |
+| `restore_` | Write a stored record's older content back as its newest, keeping every version in between | raises when the record or the version is absent | a read of an older version, which is `get_` |
 | `restart_` | Drop what a stored sequence holds so far, so that its writer can write it again from the start | raises when the sequence's owner is absent; an empty sequence stays empty | removing the owner, which is `delete_` |
 | `remove_` | Take a member out of an in-memory container | `None`, or `_if_present` | storage, which is `delete_` |
 | `discard_` | Best-effort removal, where absence is not a fault | returns, never raises | anything that must raise |
 | `record_` | Write a fact about work that already ran | reports a disposition | a path where a repeat is a fault |
 | `mark_` | Advance a stored record to a named state | raises | an in-memory flag |
 | `validate_` | A guard. Raises when the thing it names is not valid, and answers that thing or nothing | no absent case | a read whose absence is a fault, which is `get_` |
+| `exists` | A storage port's question form: whether the record a key names is there. It creates and changes no record | answers `False` | an in-memory container, which is `has_` |
 | `is_` / `has_` / `can_` / `holds_` | A predicate, returning `bool` | answers `False` | anything that raises |
 | `normalise_` | The canonical form of a value | raises | a check that returns nothing |
 | `serialize_` | A model into its wire or storage shape | no absent case | reading one back, which is `parse_` |
@@ -1242,7 +1250,6 @@ which existing verb you rejected and why it does not fit.
 A rule with no written exception gets broken quietly. These cases disagree with the rules
 above and stand as they are.
 
-- **A storage contract keeps `exists`** as its question form, rather than `has_...`.
 - **An HTTP route function is named by its `operation_id`.**
   `contracts/openapi/core-api.yaml` publishes that name, so the table does not reach it. A
   `list_...` route answering a page envelope rather than a `list` is correct.

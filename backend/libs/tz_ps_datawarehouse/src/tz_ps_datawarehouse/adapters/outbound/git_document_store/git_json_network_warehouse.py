@@ -77,6 +77,7 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
+    build_replaced_series,
     holds_changes,
     is_kept_in_place,
     list_renamed_series,
@@ -1108,7 +1109,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 current=guard,
                 reader=reader.build_narrowed(comparison.changed),
                 carried_from=carried,
-                removed_series=change.removed_series & comparison.changed,
+                removed_series=(change.removed_series & comparison.changed)
+                - build_replaced_series(write_request.components),
                 series_sources=write_request.series_sources,
             )
             written = self._write_version(key, save)

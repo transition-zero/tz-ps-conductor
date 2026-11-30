@@ -14,6 +14,7 @@ import pytest
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import ComponentModel, NetworkModel, Parameter, ProjectModel
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 pytestmark = pytest.mark.slow
 
@@ -46,7 +47,7 @@ def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
         warehouse_settings=PostgresqlSettings(url=postgresql_url),
         root_path=str(tmp_path),
     )
-    built = build_warehouse(storage)
+    built = build_warehouse(build_warehouse_dependencies(storage))
     try:
         yield built
     finally:

@@ -1,0 +1,2686 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type {
+	FieldDescription,
+	GroupedValues,
+	Network,
+	ValueQuery,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getCheckNetworkDerivedValuesMockHandler,
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getPreviewNetworkExpressionMockHandler,
+	getQueryNetworkValuesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
+import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import axe from "axe-core";
+import { HttpResponse } from "msw";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
+import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import {
+	moveDraftOnRename,
+	moveProjectDraftsOnRename,
+} from "@/features/drafts/move-on-rename";
+import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import { useChartLists } from "@/features/visualisation/use-chart-lists";
+import type { ChartSettings } from "@/features/visualisation/utils";
+import {
+	act,
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const PAGE = "/projects/gb/networks/zonal/visualisation";
+const LABELS = HOURS.snapshots.map(({ label }) => label);
+const TYPES: Record<string, string> = {
+	generators: "Generator",
+	lines: "Line",
+	buses: "Bus",
+	stores: "Store",
+	links: "Link",
+	carriers: "Carrier",
+};
+const EMISSIONS =
+	"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";
+
+function field(
+	name: string,
+	display_name: string,
+	change: Partial<FieldDescription> = {},
+): FieldDescription {
+	return {
+		name,
+		display_name,
+		value_type: "float",
+		unit: null,
+		default: null,
+		required: null,
+		series_support: "none",
+		is_output: false,
+		kind: "input",
+		curve: null,
+		references: null,
+		default_rank: null,
+		group: "basics",
+		paired_input: null,
+		...change,
+	};
+}
+
+const FIELDS: Record<string, FieldDescription[]> = {
+	generators: [
+		field("carrier", "Carrier", {
+			value_type: "string",
+			references: {
+				kind: "component",
+				component_types: ["Carrier"],
+				type_from_field: null,
+				component_type: null,
+				strength: null,
+				also_catalogue: false,
+			},
+		}),
+		field("sub_network", "Sub-network", {
+			value_type: "string",
+			is_output: true,
+			group: "results",
+		}),
+		field("bus", "Bus", {
+			value_type: "string",
+			references: {
+				kind: "component",
+				component_types: ["Bus"],
+				type_from_field: null,
+				component_type: null,
+				strength: null,
+				also_catalogue: false,
+			},
+		}),
+		field("p_max_pu", "Availability", {
+			unit: "pu",
+			series_support: "optional",
+			group: "operation",
+		}),
+		field("p_nom", "Capacity", {
+			unit: "MW",
+			group: "capacity",
+			default_rank: 1,
+		}),
+		field("marginal_cost", "Marginal cost", { group: "costs" }),
+		field("capital_cost", "Capital cost", { group: "costs" }),
+		field("efficiency", "Efficiency", { group: "operation" }),
+		field("p_nom_opt", "Optimal capacity", {
+			unit: "MW",
+			is_output: true,
+			group: "results",
+		}),
+		field("p", "Dispatch", {
+			unit: "MW",
+			series_support: "required",
+			is_output: true,
+			group: "results",
+		}),
+	],
+	lines: [
+		field("s_nom", "Capacity", { unit: "MVA", group: "capacity" }),
+		field("bus0", "Bus 0", { value_type: "string" }),
+	],
+	stores: [field("e_nom", "Energy capacity", { unit: "MWh" })],
+	links: [
+		field("p1", "Power 1", {
+			unit: "MW",
+			series_support: "required",
+			is_output: true,
+			group: "results",
+		}),
+	],
+	buses: [
+		field("marginal_price", "Marginal price", {
+			series_support: "required",
+			is_output: true,
+			group: "results",
+		}),
+		field("carrier", "Carrier", {
+			value_type: "string",
+			is_output: true,
+			group: "results",
+		}),
+	],
+	carriers: [field("co2_emissions", "CO2 emissions")],
+};
+
+let current: Network;
+let bodies: ValueQuery[];
+let respond: (body: ValueQuery) => GroupedValues | Promise<GroupedValues>;
+
+function answer(body: ValueQuery): GroupedValues {
+	const keys = body.group_by ?? [];
+	const overTime = keys[0] === "time";
+	const offset = body.time?.offset ?? 0;
+	const limit = body.time?.limit ?? LABELS.length;
+	const starts =
+		body.time?.bucket_starts ??
+		Array.from({ length: limit }, (_, at) => offset + at);
+	const grouped = keys
+		.filter((key) => key !== "time")
+		.map((by) => ({ by, values: [`${by} a`], total: 1, has_other: false }));
+	return {
+		version_id: "v7",
+		results_run_id: current.results_run_id ?? null,
+		expression: body.expression,
+		unit: null,
+		varies_over_time: overTime,
+		component_types: ["Generator"],
+		aggregate: body.aggregate ?? "sum",
+		time: overTime ? { offset, limit, reduced_by: "mean", starts } : null,
+		keys: grouped,
+		series: [
+			{
+				groups: grouped.slice(overTime ? 0 : 1).map(() => 0),
+				values: Array.from({ length: overTime ? starts.length : 1 }, () => 5),
+				negative: null,
+			},
+		],
+	};
+}
+
+// One release lets every request it holds go on; the test's end releases them too.
+function gate() {
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	return { held, release };
+}
+
+function measure(name: string) {
+	return {
+		name,
+		arguments: ["components"],
+		description: "",
+		unit: "MWh",
+		dimensions: ["components" as const, "time" as const],
+		component_types: null as string[] | null,
+	};
+}
+
+// Real turns, which the faked setTimeout leaves running, for a request to reach the
+// handler.
+async function settle() {
+	await act(async () => {
+		for (let turn = 0; turn < 20; turn++)
+			await new Promise((resolve) => setImmediate(resolve));
+	});
+}
+
+function sent(expression: string) {
+	return bodies.filter((body) => body.expression === expression);
+}
+
+const card = (title: string) => screen.findByRole("region", { name: title });
+
+async function customise(title: string) {
+	// Apply keeps Customise open, so a fresh one starts from closed.
+	if (screen.queryByRole("dialog", { name: "Customise" })) {
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog", { name: "Customise" })).toBeNull(),
+		);
+	}
+	await userEvent.click(
+		within(await card(title)).getByRole("button", { name: /^Customise/ }),
+	);
+	return screen.findByRole("dialog", { name: "Customise" });
+}
+
+// A list closes after its popup has gone; the next click would otherwise land on it.
+async function pick(option: string | RegExp) {
+	await userEvent.click(await screen.findByRole("option", { name: option }));
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+}
+
+async function choose(popover: HTMLElement, label: string, option: string) {
+	await userEvent.click(within(popover).getByLabelText(label));
+	await pick(option);
+}
+
+async function valueOptions(popover: HTMLElement) {
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	const list = await screen.findByRole("listbox");
+	return within(list)
+		.getAllByRole("option")
+		.map((option) => option.textContent);
+}
+
+async function selectOptions(popover: HTMLElement, label: string) {
+	await userEvent.click(within(popover).getByLabelText(label));
+	const list = await screen.findByRole("listbox");
+	const options = within(list).getAllByRole("option");
+	const selected = options.find(
+		(option) => option.getAttribute("aria-selected") === "true",
+	);
+	// The current choice closes it unchanged, where it is still offered.
+	await pick((selected ?? options[0])?.textContent ?? "");
+	return options.map((option) => option.textContent);
+}
+
+beforeEach(() => {
+	act(() => useChartLists.setState(useChartLists.getInitialState(), true));
+	current = getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "pypsa",
+		version_id: "v7",
+		status: "not_run",
+		results_run_id: null,
+		timesteps: LABELS,
+		component_counts: { generators: 1423, lines: 852, carriers: 2 },
+		constraints: [],
+		derived_values: [],
+	});
+	bodies = [];
+	respond = answer;
+	stubPlotRect(600, 280);
+	// A browser reports an observed element's size as soon as it is observed.
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			constructor(public callback: ResizeObserverCallback) {}
+			observe(target: Element) {
+				if (target.matches('[data-slot="chart-card"]'))
+					this.callback(
+						[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
+						this as unknown as ResizeObserver,
+					);
+			}
+			unobserve() {}
+			disconnect() {}
+		},
+	);
+	server.use(
+		getPreviewNetworkExpressionMockHandler({
+			version_id: "v7",
+			timesteps: [],
+			matched: 0,
+			components: [],
+			value: null,
+			problem: null,
+		}),
+		getGetNetworkMockHandler(({ params, request }) => ({
+			...current,
+			project: String(params.project),
+			name: String(params.name),
+			version_id:
+				new URL(request.url).searchParams.get("version") ?? current.version_id,
+		})),
+		getListFrameworkComponentTypesMockHandler({
+			items: Object.entries(TYPES).map(([url_token, component_type]) => ({
+				component_type,
+				url_token,
+				field_count: 1,
+				display: {
+					glyph: "generic",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "network", rank: 0 },
+					parent: null,
+				},
+			})),
+		}),
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			const token = String(params.type);
+			return {
+				component_type: TYPES[token] ?? token,
+				url_token: token,
+				display: {
+					glyph: "generic",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "network", rank: 0 },
+					parent: null,
+				},
+				fields: FIELDS[token] ?? [],
+				port_families:
+					token === "links"
+						? [
+								{
+									name: "p",
+									members: "p2, p3, …",
+									pattern: "^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+									base: "p1",
+									input: false,
+									references: null,
+								},
+							]
+						: [],
+				referenced_by: [],
+			};
+		}),
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				"supply",
+				"capex",
+				"opex",
+				"installed_capacity",
+				"optimal_capacity",
+			]
+				.map(measure)
+				.concat({ ...measure("congestion_rent"), component_types: ["Line"] }),
+			built_ins: [
+				measure("curtailment"),
+				measure("capacity_factor"),
+				{ ...measure("objective"), dimensions: [] },
+			],
+		}),
+		getListComponentsMockHandler({
+			version_id: "v7",
+			items: [],
+			total: 0,
+			limit: null,
+			offset: 0,
+		}),
+		getGetRunMockHandler(({ params }) =>
+			getGetRunResponseMock({
+				id: String(params.id),
+				status: "succeeded",
+				solve_params: {},
+			}),
+		),
+		getCheckNetworkDerivedValuesMockHandler({
+			derived_values: [{ name: "formula", problems: [] }],
+		}),
+		getQueryNetworkValuesMockHandler(async ({ request }) => {
+			const body = (await request.clone().json()) as ValueQuery;
+			bodies.push(body);
+			return respond(body);
+		}),
+	);
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+	vi.restoreAllMocks();
+});
+
+test("changing Component changes the Value list and resets the other options", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Marginal cost by carrier");
+
+	// Act
+	await choose(popover, "Component", "Lines");
+
+	// Assert
+	expect(within(popover).queryByLabelText("X axis")).toBeNull();
+	expect(await valueOptions(popover)).toEqual(["Capacity (s_nom)· MVA"]);
+	await pick(/s_nom/);
+	expect(within(popover).getByLabelText("X axis")).toHaveTextContent(
+		"Each component",
+	);
+	expect(within(popover).getByLabelText("Colour by")).toHaveTextContent("None");
+	expect(within(popover).getByLabelText("Aggregation")).toHaveTextContent(
+		"Sum",
+	);
+	await waitFor(() =>
+		expect(sent("Line.s_nom")).toContainEqual(
+			expect.objectContaining({ group_by: ["component"], aggregate: "sum" }),
+		),
+	);
+});
+
+test("before a solve the Value list holds inputs only, and Time and the groupings follow the value and the X axis", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	const values = await valueOptions(popover);
+	await pick(/p_nom/);
+
+	// Assert
+	expect(values).toEqual([
+		"Capacity (p_nom)· MW",
+		"Marginal cost (marginal_cost)",
+		"Capital cost (capital_cost)",
+		"Availability (p_max_pu)· pu",
+		"Efficiency (efficiency)",
+	]);
+	expect(await selectOptions(popover, "X axis")).toEqual([
+		"Carrier",
+		"Bus",
+		"Each component",
+		"None",
+	]);
+	expect(await selectOptions(popover, "Colour by")).toEqual([
+		"None",
+		"Bus",
+		"Each component",
+	]);
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/p_max_pu/);
+	expect((await selectOptions(popover, "X axis"))[0]).toBe("Time");
+});
+
+test("with results the Value list adds outputs, measures and the result formulas", async () => {
+	// Arrange
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	const values = await valueOptions(popover);
+
+	// Assert
+	expect(values).toEqual(
+		expect.arrayContaining([
+			"Dispatch (p)· MW",
+			"Supply· MWh",
+			"Curtailment· MWh",
+			"Emissions· t",
+		]),
+	);
+	expect(screen.getByText("Calculated")).toBeVisible();
+});
+
+test("picking a value sends its formula, and a Calculated entry or a custom statistic sends its expression", async () => {
+	// Arrange
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		derived_values: [
+			{ name: "Fuel use", expression: "Generator.p_nom * 2", unit: "t" },
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/p_max_pu/);
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Emissions/);
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Fuel use/);
+
+	// Assert
+	await waitFor(() => expect(sent("Generator.p_nom * 2")).toHaveLength(1));
+	expect(sent("Generator.p_max_pu")).toContainEqual(
+		expect.objectContaining({ group_by: ["carrier"] }),
+	);
+	expect(sent(EMISSIONS).length).toBeGreaterThan(0);
+	expect(within(popover).getByTitle("Generator.p_nom * 2")).toBeVisible();
+});
+
+test("a formula that divides warns under Aggregation", async () => {
+	// Arrange
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const popover = await customise("Emissions by carrier");
+
+	// Assert
+	expect(within(popover).getByTitle(EMISSIONS)).toBeVisible();
+	expect(
+		within(popover).getByText(
+			"Combines each component's ratio, not the ratio of the totals.",
+		),
+	).toBeVisible();
+});
+
+test("a change applies at once with a new request, a written title and the dot, and Reset to preset undoes all three", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await choose(popover, "Aggregation", "Average");
+
+	// Assert
+	const changed = await card("p_nom by carrier");
+	expect(
+		within(changed).getByRole("button", {
+			name: "Customise, changed from its preset",
+		}),
+	).toBeTruthy();
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({ group_by: ["carrier"], aggregate: "mean" }),
+		),
+	);
+	await within(changed).findByText("Average of p_nom by carrier");
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Reset to preset" }),
+	);
+
+	// Assert
+	const reset = await card("Installed capacity by carrier");
+	expect(within(reset).getByRole("button", { name: "Customise" })).toBeTruthy();
+	await within(reset).findByText("Sum of p_nom by carrier");
+});
+
+test("a formula spanning types says Several types and offers Component type", async () => {
+	// Arrange
+	respond = (body) => ({
+		...answer(body),
+		component_types: ["Generator", "Line"],
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+
+	// Act
+	await within(chart).findByText("Several types");
+	const popover = await customise("Installed capacity by carrier");
+
+	// Assert
+	expect(await selectOptions(popover, "X axis")).toEqual([
+		"Component type",
+		"Each component",
+		"None",
+	]);
+});
+
+test("the list survives a reload, and two networks keep separate lists", async () => {
+	// Arrange
+	const first = await renderWithRouter({ initialLocation: PAGE });
+	await choose(
+		await customise("Installed capacity by carrier"),
+		"Chart type",
+		"Bar",
+	);
+	await card("p_nom by carrier");
+	first.unmount();
+	const stored = localStorage.getItem("conductor:chart-lists") ?? "";
+	act(() => useChartLists.setState(useChartLists.getInitialState(), true));
+	localStorage.setItem("conductor:chart-lists", stored);
+
+	// Act
+	await act(() => useChartLists.persist.rehydrate());
+	const again = await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await card("p_nom by carrier")).toBeTruthy();
+	again.unmount();
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/other/visualisation",
+	});
+	expect(await card("Installed capacity by carrier")).toBeTruthy();
+});
+
+test("a list follows its network's rename", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await choose(
+		await customise("Installed capacity by carrier"),
+		"Chart type",
+		"Bar",
+	);
+	await card("p_nom by carrier");
+
+	// Act
+	await moveDraftOnRename("gb", "zonal", "renamed");
+
+	// Assert
+	expect(useChartLists.getState().lists.gb?.renamed).toContainEqual(
+		expect.objectContaining({ id: "installed-capacity", type: "bar" }),
+	);
+	expect(useChartLists.getState().lists.gb?.zonal).toBeUndefined();
+});
+
+test("Show all N changes the request and is saved with the card", async () => {
+	// Arrange
+	respond = (body) =>
+		body.expression === "Line.s_nom"
+			? {
+					...answer(body),
+					component_types: ["Line"],
+					keys: [
+						{
+							by: "component",
+							values: Array.from({ length: 20 }, (_, at) => `line ${at}`),
+							total: 852,
+							has_other: false,
+						},
+					],
+					series: [
+						{
+							groups: [],
+							values: Array.from({ length: 20 }, () => 5),
+							negative: null,
+						},
+					],
+				}
+			: answer(body);
+	current = { ...current, component_counts: { lines: 852 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Line capacity");
+	await within(chart).findByText("Top 100 of 852 lines, by s_nom");
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show all 852" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Line.s_nom")).toContainEqual(
+			expect.objectContaining({ limits: {} }),
+		),
+	);
+	await within(chart).findByText("All 852 lines, by s_nom");
+	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
+		expect.objectContaining({ id: "line-capacity", xLimit: "all" }),
+	);
+});
+
+test("Show all on a default chart offers Reset to preset in its menu, which brings back the largest 100", async () => {
+	// Arrange
+	respond = (body) =>
+		body.expression === "Line.s_nom"
+			? {
+					...answer(body),
+					component_types: ["Line"],
+					keys: [
+						{
+							by: "component",
+							values: Array.from({ length: 20 }, (_, at) => `line ${at}`),
+							total: 852,
+							has_other: false,
+						},
+					],
+					series: [
+						{
+							groups: [],
+							values: Array.from({ length: 20 }, () => 5),
+							negative: null,
+						},
+					],
+				}
+			: answer(body);
+	current = { ...current, component_counts: { lines: 852 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Line capacity");
+	await userEvent.click(
+		await within(chart).findByRole("button", { name: "Show all 852" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Line capacity actions" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Reset to preset",
+		}),
+	);
+
+	// Assert
+	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
+		expect.objectContaining({ id: "line-capacity", xLimit: "largest" }),
+	);
+	expect(
+		within(chart).getByRole("heading", { name: "Line capacity" }),
+	).toBeTruthy();
+});
+
+test("Customise has no accessibility violations", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Assert
+	expect(document.body.contains(popover)).toBe(true);
+	expect((await axe.run(document.body)).violations).toEqual([]);
+});
+
+test("a network whose framework has no default charts draws none", async () => {
+	// Arrange
+	current = { ...current, framework: "calliope" };
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("heading", { name: "Visualisation" });
+	await settle();
+	expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+});
+
+test("a project and network named like an object's own properties start from the defaults", async () => {
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/constructor/networks/name/visualisation",
+	});
+
+	// Assert
+	expect(await card("Installed capacity by carrier")).toBeTruthy();
+});
+
+test("a zoom is not carried to the card on an earlier version", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Availability over time by carrier",
+	});
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+	setDate("To", "2011-01-01T11:00");
+	setDate("From", "2011-01-01T02:00");
+	await waitFor(() =>
+		expect(sent("Generator.p_max_pu")).toContainEqual(
+			expect.objectContaining({ time: expect.objectContaining({ offset: 2 }) }),
+		),
+	);
+	bodies = [];
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/versions/$version/visualisation",
+			params: { project: "gb", name: "zonal", version: "v6" },
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent("Generator.p_max_pu")).not.toEqual([]));
+	expect(
+		sent("Generator.p_max_pu").map(({ time }) => time?.offset ?? 0),
+	).not.toContain(2);
+});
+
+test("Reset to preset drops a zoom still waiting for its pause", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Availability over time by carrier",
+	});
+	const popover = await customise("Availability over time by carrier");
+	const start = () => within(chart).getAllByRole("slider")[0] as HTMLElement;
+	const whole = start().getAttribute("aria-valuenow");
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	fireEvent.keyDown(start(), { key: "ArrowRight" });
+	expect(start().getAttribute("aria-valuenow")).not.toBe(whole);
+
+	// Act
+	fireEvent.click(
+		within(popover).getByRole("button", { name: "Reset to preset" }),
+	);
+	act(() => vi.advanceTimersByTime(1000));
+	await settle();
+
+	// Assert
+	expect(start().getAttribute("aria-valuenow")).toBe(whole);
+	expect(
+		sent("Generator.p_max_pu").map(({ time }) => time?.offset ?? 0),
+	).not.toContain(24);
+});
+
+test("a change of options shows loading, not the last answer, until its own arrives", async () => {
+	// Arrange
+	const { held, release } = gate();
+	respond = async (body) => {
+		if (
+			body.expression === "Generator.p_nom" &&
+			body.group_by?.[0] === "carrier" &&
+			body.split_by_sign
+		)
+			await held;
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await within(chart).findByRole("img", {
+		name: "Capacity by bus, coloured by carrier",
+	});
+
+	// Act
+	await choose(
+		await customise("Capacity by bus, coloured by carrier"),
+		"X axis",
+		"Carrier",
+	);
+
+	// Assert
+	const changed = await card("p_nom by carrier");
+	expect(
+		await within(changed).findByRole("status", { name: /^Loading/ }),
+	).toBeTruthy();
+	expect(within(changed).queryByRole("img")).toBeNull();
+	await act(async () => release());
+});
+
+test("a pie offers and sends its X axis alone", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await choose(popover, "Chart type", "Pie");
+
+	// Assert
+	expect(within(popover).queryByLabelText("Colour by")).toBeNull();
+	expect(within(popover).queryByLabelText("Facet by")).toBeNull();
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({ group_by: ["bus"] }),
+		),
+	);
+});
+
+test("an X axis of None sends the colour alone, for one stacked column", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await choose(popover, "X axis", "None");
+	await choose(popover, "Chart type", "Stacked column");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({
+				group_by: ["carrier"],
+				limits: {},
+			}),
+		),
+	);
+	expect(await card("p_nom, coloured by carrier")).toBeTruthy();
+});
+
+test("a pie asks for its largest slices, with no Other slice", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await choose(popover, "Chart type", "Pie");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({
+				group_by: ["bus"],
+				limits: { bus: { count: 100 } },
+			}),
+		),
+	);
+});
+
+test("the closed Value shows the field's display name, its name and its unit", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Assert
+	expect(within(popover).getByLabelText("Value")).toHaveTextContent(
+		"Capacity (p_nom)· MW",
+	);
+});
+
+test("a custom statistic is offered only when it can be worked out, and groups only by what its own types hold", async () => {
+	// Arrange
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		derived_values: [
+			{ name: "Double supply", expression: "supply(Generator) * 2" },
+			{ name: "Double rating", expression: "Line.s_nom * 2" },
+		],
+	};
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This storage keeps no measures.",
+			},
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
+		}),
+	);
+	respond = (body) => ({
+		...answer(body),
+		component_types:
+			body.expression === "Line.s_nom * 2" ? ["Line"] : ["Generator"],
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	const values = await valueOptions(popover);
+	await pick(/Double rating/);
+
+	// Assert
+	expect(values).not.toContain("Double supply");
+	const header = within(await card("Double rating by component")).getByRole(
+		"banner",
+	);
+	expect(header).toHaveTextContent("Lines");
+	await waitFor(() =>
+		expect(sent("Line.s_nom * 2")).toContainEqual(
+			expect.objectContaining({ group_by: ["component"] }),
+		),
+	);
+	expect(await selectOptions(popover, "X axis")).toEqual([
+		"Bus 0",
+		"Each component",
+		"None",
+	]);
+});
+
+test("a custom statistic that sums over components is sent ungrouped", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Total capacity",
+				expression: "sum(Generator.p_nom, over=components)",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Total capacity/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("sum(Generator.p_nom, over=components)")).toContainEqual(
+			expect.objectContaining({ group_by: [] }),
+		),
+	);
+	expect(await selectOptions(popover, "X axis")).toEqual(["None"]);
+	expect(await selectOptions(popover, "Colour by")).toEqual(["None"]);
+});
+
+test("leaving a summed value for one with groupings puts Each component back on the X axis", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Total capacity",
+				expression: "sum(Generator.p_nom, over=components)",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Total capacity/);
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/p_nom\)/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({ group_by: ["component"] }),
+		),
+	);
+});
+
+test("a failed Show all keeps the way back to the largest 100", async () => {
+	// Arrange
+	respond = (body) => {
+		if (body.expression !== "Line.s_nom") return answer(body);
+		if (body.limits?.component === undefined)
+			throw HttpResponse.json(
+				{
+					type: "/problems/query-too-large",
+					title: "Refused",
+					status: 422,
+					detail: "Too many numbers.",
+				},
+				{
+					status: 422,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		return {
+			...answer(body),
+			component_types: ["Line"],
+			keys: [
+				{
+					by: "component",
+					values: Array.from({ length: 20 }, (_, at) => `line ${at}`),
+					total: 852,
+					has_other: false,
+				},
+			],
+			series: [
+				{
+					groups: [],
+					values: Array.from({ length: 20 }, () => 5),
+					negative: null,
+				},
+			],
+		};
+	};
+	current = { ...current, component_counts: { lines: 852 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Line capacity");
+	await userEvent.click(
+		await within(chart).findByRole("button", { name: "Show all 852" }),
+	);
+	await within(chart).findByText("Too much data");
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show the top 100" }),
+	);
+
+	// Assert
+	await within(chart).findByRole("img", { name: "Line capacity" });
+	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
+		expect.objectContaining({ id: "line-capacity", xLimit: "largest" }),
+	);
+});
+
+test("a renamed network's list replaces one left at its new name", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await choose(
+		await customise("Installed capacity by carrier"),
+		"Chart type",
+		"Bar",
+	);
+	await card("p_nom by carrier");
+	act(() =>
+		useChartLists.setState(({ lists }) => ({
+			lists: { gb: { ...lists.gb, renamed: [] } },
+		})),
+	);
+
+	// Act
+	await moveDraftOnRename("gb", "zonal", "renamed");
+
+	// Assert
+	expect(useChartLists.getState().lists.gb?.renamed).toContainEqual(
+		expect.objectContaining({ id: "installed-capacity", type: "bar" }),
+	);
+});
+
+async function zoomIn(chart: HTMLElement) {
+	const [start] = within(chart).getAllByRole("slider");
+	fireEvent.keyDown(start as HTMLElement, { key: "ArrowRight" });
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_max_pu").map(({ time }) => time?.offset ?? 0),
+		).toContain(24),
+	);
+}
+
+test("a Customise change on a zoomed card starts it over the whole period", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Availability over time by carrier",
+	});
+	await zoomIn(chart);
+
+	// Act
+	await choose(
+		await customise("Availability over time by carrier"),
+		"Aggregation",
+		"Sum",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_max_pu")).toContainEqual(
+			expect.objectContaining({ aggregate: "sum" }),
+		),
+	);
+	expect(
+		sent("Generator.p_max_pu")
+			.filter(({ aggregate }) => aggregate === "sum")
+			.map(({ time }) => time?.offset),
+	).toEqual([0]);
+});
+
+test("a change of time resolution shows loading, not the answer at the old one", async () => {
+	// Arrange
+	const { held, release } = gate();
+	respond = async (body) => {
+		if (body.expression === "Generator.p_max_pu" && !body.time?.bucket_starts)
+			await held;
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Availability over time by carrier",
+	});
+
+	// Act
+	await choose(
+		await customise("Availability over time by carrier"),
+		"Time resolution",
+		"As modelled",
+	);
+
+	// Assert
+	const changed = await card("p_max_pu over time, coloured by carrier");
+	expect(
+		await within(changed).findByRole("status", { name: /^Loading/ }),
+	).toBeTruthy();
+	expect(within(changed).queryByRole("img")).toBeNull();
+	await act(async () => release());
+});
+
+test("a pie over time moves to Each component and offers no Time", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Availability over time by carrier");
+
+	// Act
+	await choose(popover, "Chart type", "Pie");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_max_pu")).toContainEqual(
+			expect.objectContaining({ group_by: ["component"] }),
+		),
+	);
+	expect(await selectOptions(popover, "X axis")).not.toContain("Time");
+});
+
+test("a statistic of measures alone groups by its type's groupings", async () => {
+	// Arrange
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		derived_values: [
+			{ name: "Double supply", expression: "supply(Generator) * 2" },
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Double supply/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("supply(Generator) * 2")).toContainEqual(
+			expect.objectContaining({ group_by: ["bus", "carrier"] }),
+		),
+	);
+});
+
+test("before a solve a statistic that reads a result through a step or a run-level function is not offered", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, buses: 585, carriers: 2 },
+		derived_values: [
+			{ name: "Objective", expression: "objective()" },
+			{ name: "Bus price", expression: "Generator.bus.marginal_price" },
+			{ name: "Weighted capacity", expression: "Generator.p_nom * hours()" },
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	const values = await valueOptions(popover);
+
+	// Assert
+	expect(values).toContain("Weighted capacity");
+	expect(values).not.toContain("Objective");
+	expect(values).not.toContain("Bus price");
+
+	// Act
+	await pick("Weighted capacity");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom * hours()")).not.toEqual([]),
+	);
+	expect(await card("Weighted capacity by carrier")).toBeTruthy();
+});
+
+test("a reference with a selection is not taken for a plain one", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{ name: "Gas capacity", expression: 'Generator[carrier="gas"].p_nom' },
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Gas capacity/);
+
+	// Assert
+	expect(
+		within(popover).getByTitle('Generator[carrier="gas"].p_nom'),
+	).toBeVisible();
+	await within(await card("Gas capacity by carrier")).findByText(
+		'Sum of ƒ Generator[carrier="gas"].p_nom by carrier',
+	);
+});
+
+test("a value with no component axis turns a pie into the chart its shape takes, and offers no pie", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Total availability",
+				expression: "sum(Generator.p_max_pu, over=components)",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await choose(popover, "Chart type", "Pie");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Total availability/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("sum(Generator.p_max_pu, over=components)")).toContainEqual(
+			expect.objectContaining({ group_by: ["time"] }),
+		),
+	);
+	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
+		expect.objectContaining({ id: "installed-capacity", type: "line" }),
+	);
+	await userEvent.click(within(popover).getByLabelText("Chart type"));
+	expect(await screen.findByRole("option", { name: "Pie" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+});
+
+test("a statistic with a list value's formula is its own choice", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [{ name: "Capacity copy", expression: "Generator.p_nom" }],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	const selected = within(await screen.findByRole("listbox"))
+		.getAllByRole("option")
+		.filter((option) => option.getAttribute("aria-selected") === "true")
+		.map((option) => option.textContent);
+	await pick("Capacity copy");
+
+	// Assert
+	expect(selected).toEqual(["Capacity (p_nom)· MW"]);
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	expect(
+		within(await screen.findByRole("listbox"))
+			.getAllByRole("option")
+			.filter((option) => option.getAttribute("aria-selected") === "true")
+			.map((option) => option.textContent),
+	).toEqual(["Capacity copy"]);
+	await pick("Capacity copy");
+	const changed = await card("Capacity copy by carrier");
+	expect(
+		within(changed).getByRole("button", {
+			name: "Customise, changed from its preset",
+		}),
+	).toBeTruthy();
+});
+
+test("a store is not offered the capacity measures a solve never writes for it", async () => {
+	// Arrange
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		component_counts: { generators: 1423, stores: 4, carriers: 2 },
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await choose(popover, "Component", "Stores");
+
+	// Act
+	const values = await valueOptions(popover);
+
+	// Assert
+	expect(values).toContain("Supply· MWh");
+	expect(values).not.toContain("Installed capacity· MWh");
+	expect(values).not.toContain("Optimal capacity· MWh");
+});
+
+test("a project rename moves its networks' lists", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await choose(
+		await customise("Installed capacity by carrier"),
+		"Chart type",
+		"Bar",
+	);
+	await card("p_nom by carrier");
+
+	// Act
+	await moveProjectDraftsOnRename("gb", "renamed");
+
+	// Assert
+	expect(useChartLists.getState().lists.renamed?.zonal).toContainEqual(
+		expect.objectContaining({ id: "installed-capacity", type: "bar" }),
+	);
+	expect(useChartLists.getState().lists.gb).toBeUndefined();
+});
+
+test("a statistic that reads a type the network does not hold is not offered", async () => {
+	// Arrange
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		derived_values: [{ name: "Link supply", expression: "supply(Link)" }],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	const values = await valueOptions(popover);
+
+	// Assert
+	expect(values).not.toContain("Link supply");
+});
+
+test("a saved card whose statistic was edited takes its axes from the formula it holds", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [{ name: "Fuel", expression: "Generator.p_nom * 2" }],
+	};
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: DEFAULT_CHARTS.map((chart) =>
+						chart.id === "installed-capacity"
+							? {
+									...chart,
+									value: {
+										id: "statistic:Fuel",
+										name: "Fuel",
+										expression: "sum(Generator.p_nom, over=components)",
+										unit: null,
+									},
+									x: "",
+								}
+							: chart,
+					),
+				},
+			},
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const popover = await customise("Fuel");
+
+	// Assert
+	expect(await selectOptions(popover, "X axis")).toEqual(["None"]);
+});
+
+test("a time resolution the window rules out stays shown, disabled", async () => {
+	// Arrange
+	current = { ...current, timesteps: LABELS.slice(0, 24) };
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Availability over time by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Time resolution"));
+
+	// Assert
+	expect(within(popover).getByLabelText("Time resolution")).toHaveTextContent(
+		"Daily",
+	);
+	expect(await screen.findByRole("option", { name: "Daily" })).toHaveAttribute(
+		"aria-disabled",
+		"true",
+	);
+});
+
+test("the groupings follow the types the answer names", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Rating mix",
+				expression: "Line.s_nom * sum(Generator.p_nom, over=components)",
+			},
+		],
+	};
+	respond = (body) => ({
+		...answer(body),
+		component_types: body.expression.startsWith("Line.")
+			? ["Line"]
+			: ["Generator"],
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Rating mix/);
+
+	// Act
+	await waitFor(() =>
+		expect(
+			sent("Line.s_nom * sum(Generator.p_nom, over=components)"),
+		).not.toEqual([]),
+	);
+	await settle();
+
+	// Assert
+	expect(await selectOptions(popover, "X axis")).toEqual([
+		"Bus 0",
+		"Each component",
+		"None",
+	]);
+});
+
+test("curtailment is offered only for a type that holds what it reads", async () => {
+	// Arrange
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		component_counts: { generators: 1423, buses: 585, carriers: 2 },
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	const generators = await valueOptions(popover);
+	await pick(/p_nom\)/);
+
+	// Act
+	await choose(popover, "Component", "Buses");
+	const buses = await valueOptions(popover);
+
+	// Assert
+	expect(generators).toContain("Curtailment· MWh");
+	expect(buses).not.toContain("Curtailment· MWh");
+});
+
+test("the header names a statistic's own type before its answer arrives", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [{ name: "Double rating", expression: "Line.s_nom * 2" }],
+	};
+	const { held, release } = gate();
+	respond = async (body) => {
+		if (body.expression === "Line.s_nom * 2") await held;
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Double rating/);
+
+	// Assert
+	const changed = await card("Double rating by component");
+	await within(changed).findByRole("status", { name: /^Loading/ });
+	expect(within(changed).getByRole("banner")).toHaveTextContent("Lines");
+	await act(async () => release());
+});
+
+test("a chart with no x axis colours by its first key rather than laying it along the axis, and its table holds one row", async () => {
+	// Arrange
+	const expression = "Generator.p_nom";
+	respond = (body) =>
+		body.expression === expression && body.group_by?.join() === "carrier"
+			? {
+					...answer(body),
+					keys: [
+						{
+							by: "carrier",
+							values: ["gas", "wind"],
+							total: 2,
+							has_other: false,
+						},
+					],
+					series: [{ groups: [], values: [5, 7], negative: null }],
+				}
+			: answer(body);
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: DEFAULT_CHARTS.map((chart) =>
+						chart.id === "installed-capacity"
+							? {
+									...chart,
+									value: {
+										id: "statistic:Total",
+										name: "Total",
+										expression,
+										unit: null,
+									},
+									x: "",
+									colour: "carrier",
+								}
+							: chart,
+					),
+				},
+			},
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card("Total, coloured by carrier");
+	await waitFor(() =>
+		expect(sent(expression)).toContainEqual(
+			expect.objectContaining({ group_by: ["carrier"] }),
+		),
+	);
+	expect(
+		await within(chart).findByRole("button", { name: "wind", pressed: true }),
+	).toBeTruthy();
+	expect(
+		within(chart).getByRole("button", { name: "gas", pressed: true }),
+	).toBeTruthy();
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	const table = await within(chart).findByRole("table");
+	expect(
+		within(table)
+			.getAllByRole("columnheader")
+			.map((header) => header.textContent),
+	).toEqual(["gas", "wind"]);
+	const rows = within(table).getAllByRole("row");
+	expect(rows).toHaveLength(2);
+	expect(
+		within(rows[1] as HTMLElement)
+			.getAllByRole("cell")
+			.map((cell) => cell.textContent),
+	).toEqual(["5", "7"]);
+});
+
+test("before a solve no grouping a solve writes is offered, and a saved card grouped by one is left out", async () => {
+	// Arrange
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: DEFAULT_CHARTS.map((chart) =>
+						chart.id === "capital-cost"
+							? { ...chart, x: "sub_network" }
+							: chart,
+					),
+				},
+			},
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	const options = await selectOptions(popover, "X axis");
+
+	// Assert
+	expect(options).not.toContain("Sub-network");
+	expect(
+		screen.queryByRole("region", { name: "capital_cost by sub network" }),
+	).toBeNull();
+});
+
+test("a built-in worked out from stored measures is not offered where the server keeps none", async () => {
+	// Arrange
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This storage keeps no measures.",
+			},
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	const values = await valueOptions(popover);
+
+	// Assert
+	expect(values).toContain("Curtailment· MWh");
+	expect(values).not.toContain("Capacity factor· MWh");
+});
+
+test("a statistic with a measure of no stated type groups by Each component alone until its answer names the types", async () => {
+	// Arrange
+	const expression =
+		"congestion_rent() / sum(Generator.p_nom, over=components)";
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		derived_values: [{ name: "Rent share", expression }],
+	};
+	const { held, release } = gate();
+	respond = async (body) => {
+		if (body.expression === expression) await held;
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Rent share/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent(expression)).toContainEqual(
+			expect.objectContaining({ group_by: ["component"] }),
+		),
+	);
+	expect(await selectOptions(popover, "X axis")).toEqual([
+		"Time",
+		"Each component",
+		"None",
+	]);
+	await act(async () => release());
+});
+
+test("a chart saved with the retired Others as one bar asks for its largest groups", async () => {
+	// Arrange
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: DEFAULT_CHARTS.map((chart) =>
+						chart.id === "line-capacity"
+							? { ...chart, xLimit: "other" as ChartSettings["xLimit"] }
+							: chart,
+					),
+				},
+			},
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card("Line capacity");
+	await within(chart).findByRole("img", { name: "Line capacity" });
+	expect(sent("Line.s_nom")).toContainEqual(
+		expect.objectContaining({ limits: { component: { count: 100 } } }),
+	);
+});
+
+test("a chart change the browser cannot save says so", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+		throw new DOMException("Full", "QuotaExceededError");
+	});
+
+	// Act
+	await choose(popover, "Chart type", "Bar");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"This browser did not save the change to the chart.",
+		),
+	).toBeTruthy();
+});
+
+test("a change saved in another tab is kept when this tab saves its own", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const elsewhere = {
+		state: {
+			lists: {
+				gb: {
+					other: DEFAULT_CHARTS.map((chart) =>
+						chart.id === "installed-capacity"
+							? { ...chart, type: "bar" }
+							: chart,
+					),
+				},
+			},
+		},
+		version: 1,
+	};
+	localStorage.setItem("conductor:chart-lists", JSON.stringify(elsewhere));
+	act(() => {
+		window.dispatchEvent(
+			new StorageEvent("storage", { key: "conductor:chart-lists" }),
+		);
+	});
+
+	// Act
+	await choose(
+		await customise("Installed capacity by carrier"),
+		"Chart type",
+		"Bar",
+	);
+
+	// Assert
+	const saved = JSON.parse(
+		localStorage.getItem("conductor:chart-lists") ?? "{}",
+	);
+	expect(saved.state.lists.gb.other).toBeDefined();
+	expect(saved.state.lists.gb.zonal).toBeDefined();
+});
+
+test("a rename to a name left with a list starts the network from its defaults", async () => {
+	// Arrange
+	act(() =>
+		useChartLists.setState({
+			lists: { gb: { renamed: [] } },
+		}),
+	);
+
+	// Act
+	await moveDraftOnRename("gb", "zonal", "renamed");
+
+	// Assert
+	expect(useChartLists.getState().lists.gb?.renamed).toBeUndefined();
+});
+
+test("an output another type holds under a grouping's name leaves a chart shown before a solve", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, buses: 585, carriers: 2 },
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await card("Installed capacity by carrier")).toBeTruthy();
+});
+
+const solved = () => {
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+};
+
+async function writeFormula(title: string) {
+	const popover = await customise(title);
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Write a formula…/ }),
+	);
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+	return popover;
+}
+
+async function apply(popover: HTMLElement, expression: string) {
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		expression,
+	);
+	const button = within(popover).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(button).toBeEnabled());
+	await userEvent.click(button);
+}
+
+test("Write a formula… at the foot of the Value list opens an empty expression in the drawer", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Assert
+	expect(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue("");
+});
+
+test("Edit formula under the Value list opens the card's formula in the formula view", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Curtailment by carrier");
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Edit formula" })).toBe(popover);
+	expect(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue("curtailment(Generator)");
+});
+
+test("Apply changes the card as picking the value would, and survives a reload", async () => {
+	// Arrange
+	solved();
+	const first = await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Dispatch over time by carrier");
+
+	// Act
+	await apply(panel, "Generator.p_nom");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({ group_by: ["component", "carrier"] }),
+		),
+	);
+	expect(
+		sent("Generator.p_nom").some(({ group_by }) => group_by?.includes("time")),
+	).toBe(false);
+	first.unmount();
+	const stored = localStorage.getItem("conductor:chart-lists") ?? "";
+	act(() => useChartLists.setState(useChartLists.getInitialState(), true));
+	localStorage.setItem("conductor:chart-lists", stored);
+	bodies = [];
+	await act(() => useChartLists.persist.rehydrate());
+	await renderWithRouter({ initialLocation: PAGE });
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({ group_by: ["component", "carrier"] }),
+		),
+	);
+	expect(
+		screen.queryByRole("region", { name: "Dispatch over time by carrier" }),
+	).toBeNull();
+});
+
+test("after Apply the card shows loading, not the old formula's chart, until the new answer arrives", async () => {
+	// Arrange
+	solved();
+	const { held, release } = gate();
+	respond = async (body) => {
+		if (body.expression === "Generator.p * 2") await held;
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Dispatch over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Dispatch over time by carrier",
+	});
+	const panel = await writeFormula("Dispatch over time by carrier");
+
+	// Act
+	await apply(panel, "Generator.p * 2");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p * 2").length).toBeGreaterThan(0),
+	);
+	expect(
+		await within(chart).findByRole("status", { name: /^Loading/ }),
+	).toBeTruthy();
+	expect(within(chart).queryByRole("img")).toBeNull();
+	await act(async () => release());
+});
+
+test("a formula that reads results keeps Apply off on an unsolved version, and says why", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		"Generator.p",
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByText("Reads results; solve this version first."),
+	).toBeTruthy();
+	expect(within(panel).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a written formula over a type the network lacks keeps its card, which asks for it", async () => {
+	// Arrange
+	solved();
+	current = { ...current, component_counts: { generators: 1423, carriers: 2 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(panel, "Line.s_nom");
+
+	// Assert
+	await waitFor(() => expect(sent("Line.s_nom").length).toBeGreaterThan(0));
+});
+
+test("a written plain reference can be edited again, and marks its preset card changed", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(panel, "Generator.p_nom");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Installed capacity by carrier" }),
+		).toBeNull(),
+	);
+	const [heading] = screen.getAllByRole("heading", { level: 2 });
+	const title = heading?.textContent ?? "";
+	const changed = await card(title);
+	const popover = await customise(title);
+	expect(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	).toBeTruthy();
+	expect(
+		within(changed).getByRole("button", {
+			name: "Customise, changed from its preset",
+		}),
+	).toBeTruthy();
+});
+
+test("a written formula that sums over components offers no Each component", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(panel, "sum(Generator.p_nom, over=components)");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent("sum(Generator.p_nom, over=components)").length,
+		).toBeGreaterThan(0),
+	);
+	const [heading] = await screen.findAllByRole("heading", { level: 2 });
+	const popover = await customise(heading?.textContent ?? "");
+	expect(await selectOptions(popover, "X axis")).not.toContain(
+		"Each component",
+	);
+});
+
+test("a formula over time written on a pie keeps it off the time axis", async () => {
+	// Arrange
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: [
+						{
+							...(DEFAULT_CHARTS[0] as ChartSettings),
+							id: "pie",
+							preset: null,
+							result: false,
+							value: {
+								id: "attribute:Generator.p_max_pu",
+								name: "Availability",
+								expression: "Generator.p_max_pu",
+								unit: null,
+							},
+							x: "time",
+							colour: null,
+							type: "pie",
+						},
+					],
+				},
+			},
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const [heading] = await screen.findAllByRole("heading", { level: 2 });
+	const panel = await writeFormula(heading?.textContent ?? "");
+
+	// Act
+	await apply(panel, "Generator.p_max_pu * 2");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_max_pu * 2").length).toBeGreaterThan(0),
+	);
+	expect(
+		sent("Generator.p_max_pu * 2").map(({ group_by }) => group_by?.[0]),
+	).not.toContain("time");
+});
+
+test("on an unsolved version a formula over a type the network lacks keeps Apply off, as it may read results", async () => {
+	// Arrange
+	current = { ...current, component_counts: { generators: 1423, carriers: 2 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		"Line.p0",
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByText("Reads results; solve this version first."),
+	).toBeTruthy();
+	expect(within(panel).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a written formula is named by its expression and labelled with the unit the server answers", async () => {
+	// Arrange
+	respond = (body) => ({ ...answer(body), unit: "MW" });
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(panel, "Generator.p_nom * 2");
+
+	// Assert
+	const chart = await card("Generator.p_nom * 2 by carrier");
+	expect(await within(chart).findByText("MW")).toBeTruthy();
+});
+
+test("on an earlier version the Value list offers no Write a formula…, and View formula shows it read-only with no Apply", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal/versions/v6/visualisation",
+	});
+	const popover = await customise("Curtailment by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await screen.findByRole("listbox");
+	expect(screen.queryByRole("button", { name: /Write a formula…/ })).toBeNull();
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "View formula" }),
+	);
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "View formula" })).toBe(popover);
+	expect(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveAttribute("readonly");
+	expect(within(popover).queryByRole("button", { name: "Apply" })).toBeNull();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(popover);
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+});
+
+test("Cancel closes the formula and leaves the card's value as it was", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		" * 2",
+	);
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Cancel" }),
+	);
+
+	// Assert
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	expect(sent("curtailment(Generator) * 2")).toEqual([]);
+});
+
+test("a formula applied over another type heads its card with that type", async () => {
+	// Arrange
+	respond = (body) => ({
+		...answer(body),
+		component_types: body.expression.startsWith("Line")
+			? ["Line"]
+			: ["Generator"],
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(panel, "Line.s_nom");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Installed capacity by carrier" }),
+		).toBeNull(),
+	);
+	const [heading] = screen.getAllByRole("heading", { level: 2 });
+	const chart = await card(heading?.textContent ?? "");
+	expect(await within(chart).findByText("Lines")).toBeTruthy();
+	expect(within(chart).queryByText("852")).toBeNull();
+});
+
+test("on an unsolved version a port of an output family keeps Apply off", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, links: 3, carriers: 2 },
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		"Link.p2",
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByText("Reads results; solve this version first."),
+	).toBeTruthy();
+	expect(within(panel).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a formula applied over one other type moves Component to that type", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(panel, "Line.s_nom");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Installed capacity by carrier" }),
+		).toBeNull(),
+	);
+	const [heading] = screen.getAllByRole("heading", { level: 2 });
+	const popover = await customise(heading?.textContent ?? "");
+	expect(within(popover).getByLabelText("Component")).toHaveTextContent(
+		"Lines",
+	);
+});
+
+test("a formula over several lines keeps its line breaks in the editor, and an unchanged Apply keeps the statistic", async () => {
+	// Arrange
+	const multiline = "Generator.p_nom\n* 2";
+	current = {
+		...current,
+		derived_values: [{ name: "Doubled", expression: multiline }],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Doubled/);
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+	expect(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue(multiline);
+	const button = within(popover).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(button).toBeEnabled());
+
+	// Act
+	await userEvent.click(button);
+
+	// Assert
+	expect(
+		useChartLists
+			.getState()
+			.lists.gb?.zonal?.find(({ value }) => value?.id === "statistic:Doubled")
+			?.value?.expression,
+	).toBe(multiline);
+});
+
+test("Write a formula… swaps the drawer to the formula view, with the expression focused and no other option", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const drawer = await writeFormula("Installed capacity by carrier");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Write a formula" })).toBe(drawer);
+	expect(screen.queryByRole("listbox")).toBeNull();
+	expect(within(drawer).queryByLabelText("Value")).toBeNull();
+	expect(
+		within(drawer).getByRole("button", { name: "Back to Customise" }),
+	).toBeTruthy();
+	await waitFor(() =>
+		expect(
+			within(drawer).getByRole("textbox", { name: "Expression" }),
+		).toHaveFocus(),
+	);
+});
+
+test("Back discards the formula and returns to the form, focusing the Value list", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(drawer).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 3",
+	);
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Back to Customise" }),
+	);
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(drawer);
+	expect(
+		within(drawer).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	await waitFor(() =>
+		expect(within(drawer).getByLabelText("Value")).toHaveFocus(),
+	);
+	expect(sent("Generator.p_nom * 3")).toEqual([]);
+});
+
+test("Apply returns to the form, focuses the Value list and tints its row", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Dispatch over time by carrier");
+
+	// Act
+	await apply(drawer, "Generator.p_nom * 2");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(drawer);
+	const value = within(drawer).getByLabelText("Value");
+	await waitFor(() => expect(value).toHaveFocus());
+	expect(value.closest(".bg-brand-soft")).not.toBeNull();
+	expect(within(drawer).getByTitle("Generator.p_nom * 2")).toBeVisible();
+	expect(
+		within(drawer).getByRole("button", { name: "Edit formula" }),
+	).toBeTruthy();
+});
+
+test("a formula the server's check finds an error in keeps Apply off and says what is wrong", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler({
+			derived_values: [
+				{
+					name: "formula",
+					problems: [
+						{
+							severity: "error",
+							message: "Generator has no attribute p_nomm.",
+							position: 10,
+							end: 16,
+						},
+					],
+				},
+			],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nomm",
+	);
+
+	// Assert
+	expect(
+		await within(popover).findByText("Generator has no attribute p_nomm."),
+	).toBeTruthy();
+	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a formula the check only warns about can be applied", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler({
+			derived_values: [
+				{
+					name: "formula",
+					problems: [
+						{
+							severity: "warning",
+							message: "Some generators have no efficiency.",
+							position: null,
+							end: null,
+						},
+					],
+				},
+			],
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await apply(popover, "Generator.p_nom * Generator.efficiency");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_nom * Generator.efficiency").length,
+		).toBeGreaterThan(0),
+	);
+});
+
+test("a check that fails says why and keeps Apply off", async () => {
+	// Arrange
+	server.use(
+		getCheckNetworkDerivedValuesMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/unavailable",
+					title: "Unavailable",
+					status: 503,
+					detail: "The checker is down.",
+				},
+				{
+					status: 503,
+					headers: { "Content-Type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 2",
+	);
+
+	// Assert
+	expect(
+		await within(popover).findByText(/The checker is down\./),
+	).toBeTruthy();
+	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("Escape in the formula view returns to the form, not out of Customise", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(popover);
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	await waitFor(() =>
+		expect(
+			within(popover).getByRole("button", { name: "Edit formula" }),
+		).toHaveFocus(),
+	);
+});
+
+test("Customise with a formula open has no accessibility violations", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom",
+	);
+	await within(popover).findByText("Checks out");
+	await userEvent.tab();
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+
+	// Assert
+	expect((await axe.run(popover)).violations).toEqual([]);
+});
+
+test("a second Write a formula… in a row starts from an empty box again", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom",
+	);
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Back to Customise" }),
+	);
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Write a formula…/ }),
+	);
+
+	// Assert
+	expect(
+		within(popover).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue("");
+});
+
+test("Apply stays off in a new formula until something is written", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Assert
+	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("a second Apply while the Value row is tinted keeps the tint for its own 1.2 seconds", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Dispatch over time by carrier");
+	await userEvent.type(
+		within(drawer).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 2",
+	);
+	const first = within(drawer).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(first).toBeEnabled());
+	const tinted = () =>
+		within(drawer).getByLabelText("Value").closest(".bg-brand-soft") !== null;
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	await act(async () => fireEvent.click(first));
+	act(() => vi.advanceTimersByTime(900));
+	fireEvent.click(within(drawer).getByRole("button", { name: "Edit formula" }));
+
+	// Act
+	await act(async () =>
+		fireEvent.click(within(drawer).getByRole("button", { name: "Apply" })),
+	);
+	act(() => vi.advanceTimersByTime(1000));
+
+	// Assert
+	expect(tinted()).toBe(true);
+	act(() => vi.advanceTimersByTime(300));
+	expect(tinted()).toBe(false);
+});
+
+test("Back from Edit formula returns the focus to Edit formula", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Back to Customise" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(drawer).getByRole("button", { name: "Edit formula" }),
+		).toHaveFocus(),
+	);
+});
+
+test("closing Customise drops an unapplied formula, so it opens on the form again", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(drawer).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom * 3",
+	);
+
+	// Act
+	await userEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+	const reopened = await customise("Installed capacity by carrier");
+
+	// Assert
+	expect(
+		within(reopened).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
+	expect(within(reopened).getByLabelText("Value")).toBeTruthy();
+});
+
+test("the formula view's footer holds Cancel and Apply alone", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await writeFormula("Installed capacity by carrier");
+
+	// Assert
+	expect(
+		within(drawer).queryByRole("button", { name: "Reset to preset" }),
+	).toBeNull();
+	expect(within(drawer).getByRole("button", { name: "Cancel" })).toBeTruthy();
+	expect(within(drawer).getByRole("button", { name: "Apply" })).toBeTruthy();
+});
+
+test("a written formula takes the name given above it, which Edit formula shows again", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Dispatch over time by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Name" }),
+		"Coal capacity",
+	);
+
+	// Act
+	await apply(panel, "Generator.p_nom * 2");
+
+	// Assert
+	await screen.findByRole("heading", { name: /^Coal capacity/ });
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Edit formula" }),
+	);
+	expect(within(panel).getByRole("textbox", { name: "Name" })).toHaveValue(
+		"Coal capacity",
+	);
+});
+
+test("a written formula's limit line keeps the formula's case", async () => {
+	// Arrange
+	respond = (body) =>
+		body.expression === "Line.s_nom * 2"
+			? {
+					...answer(body),
+					component_types: ["Line"],
+					keys: [
+						{
+							by: "component",
+							values: Array.from({ length: 20 }, (_, at) => `line ${at}`),
+							total: 852,
+							has_other: false,
+						},
+					],
+					series: [
+						{
+							groups: [],
+							values: Array.from({ length: 20 }, () => 5),
+							negative: null,
+						},
+					],
+				}
+			: answer(body);
+	current = { ...current, component_counts: { lines: 852 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Line capacity");
+
+	// Act
+	await apply(panel, "Line.s_nom * 2");
+
+	// Assert
+	expect(
+		await screen.findByText("Top 100 of 852 lines, by Line.s_nom * 2"),
+	).toBeInTheDocument();
+});

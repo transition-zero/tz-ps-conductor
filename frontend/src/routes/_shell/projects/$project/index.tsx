@@ -1,19 +1,35 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { loadProjectPage, ProjectPage } from "#/features/projects/project-page";
-import { ShellError } from "#/features/shell/shell-error";
-import { ShellNotFound } from "#/features/shell/shell-not-found";
-import { ShellPending } from "#/features/shell/shell-pending";
+import { createFileRoute, notFound } from "@tanstack/react-router";
+import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import {
+	ProjectPage,
+	projectNetworksQueryOptions,
+} from "@/features/projects/project-page";
+import { validateProjectSearch } from "@/features/projects/utils";
+import { isApiNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute("/_shell/projects/$project/")({
-	loader: ({ context, params }) =>
-		loadProjectPage(context.queryClient, params.project),
-	component: ProjectRoute,
-	pendingComponent: ShellPending,
-	errorComponent: ShellError,
-	notFoundComponent: ShellNotFound,
+	codeSplitGroupings: [["component", "pendingComponent"]],
+	validateSearch: validateProjectSearch,
+	beforeLoad: async ({ context, params }) => {
+		try {
+			await context.queryClient.query({
+				...getGetProjectQueryOptions(params.project),
+				staleTime: "static",
+			});
+		} catch (error) {
+			if (isApiNotFound(error)) throw notFound();
+			throw error;
+		}
+	},
+	loader: ({ context: { queryClient }, params, cause }) =>
+		cause === "enter"
+			? Promise.allSettled([
+					queryClient.query({
+						...projectNetworksQueryOptions(params.project),
+						staleTime: "static",
+					}),
+				])
+			: undefined,
+	component: ProjectPage,
+	pendingComponent: ProjectPage,
 });
-
-function ProjectRoute() {
-	const { project } = Route.useParams();
-	return <ProjectPage project={project} />;
-}

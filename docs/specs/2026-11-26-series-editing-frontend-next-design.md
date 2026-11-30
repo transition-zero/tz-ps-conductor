@@ -92,6 +92,12 @@ Each is argued, with the options not taken, on epic #2644. All were decided by t
 21. **A draft-only series' step count** (27 Nov): its values' length, then the axis its series part rests on, then the network's timesteps when the network is at that version; otherwise no count.
 22. **Re-apply's wording for a removal over a static value** (27 Nov): "# series removal is left out: that value is no longer a series."
 23. **How a draft edit is marked in the grid** (27 Nov): the amber corner mark, not the Main board's tinted cell; a Design change.
+24. **The full page's read** (27 Nov): each of the page's 8 components' series is read whole (decision 6), and the time window pans and zooms them with no new read. #2652's acceptance criterion is amended to match.
+25. **Add series over a series the draft removes** (27 Nov): it starts from the component's static value, though the removed series shows as unset (decision 9, C1). Add series is off for a component with no static value.
+26. **The full page's undrawn states and small wording** (27 Nov), as built:
+    - A failed read borrows the panel's "Could not read the series." alert with Retry; no match reads "No generators match."; a type with no series attribute reads "No attribute of these generators takes a series.".
+    - Download's item is "CSV of the N matched"; "Clear filters" always shows, as drawn; filter labels are field names, as drawn.
+    - A paste that takes no cell, because every pasted cell fell on a column with no series or past the grid's edge, shows only what it left out as the notice's title, such as "1 pasted cell on a column with no series left out.".
 
 ### Calls made in the mockups
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import shutil
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -282,6 +283,7 @@ def test_a_file_name_is_read_from_the_import_folder(
     assert started["status"] in ("queued", "running", "succeeded")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows chmod cannot deny reading")
 def test_an_unreadable_file_in_the_import_folder_is_a_tool_error_that_names_it(
     call_tool: CallTool, import_folder: Path
 ) -> None:
