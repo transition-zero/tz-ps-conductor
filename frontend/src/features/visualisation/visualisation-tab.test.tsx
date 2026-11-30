@@ -2780,6 +2780,61 @@ test("Show all on a bar chart grows it a row at a time, and scrolls it inside th
 	expect(axis).toHaveTextContent("0");
 });
 
+test("a filtered title the header cuts off shows its every clause on hover", async () => {
+	// Arrange
+	clipEvery(HTMLSpanElement);
+	const words =
+		"Installed capacity by carrier for coal, gas and oil, excluding x and y";
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [
+					{
+						...(DEFAULT_CHARTS.find(
+							({ id }) => id === "installed-capacity",
+						) as ChartSettings),
+						filter: {
+							match: "all",
+							conditions: [
+								{
+									id: "a",
+									key: "carrier",
+									operator: "in",
+									values: ["coal", "gas", "oil"],
+								},
+								{
+									id: "b",
+									key: "bus",
+									operator: "not in",
+									values: ["x", "y"],
+								},
+							],
+						},
+					},
+				],
+			},
+		},
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const heading = await screen.findByRole("heading", { name: words });
+	const title = heading.firstElementChild as HTMLElement;
+
+	// Act
+	act(() => {
+		for (const { callback, target } of resizers)
+			if (target === title) callback([], {} as ResizeObserver);
+	});
+	await user.hover(title);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent(words),
+	);
+});
+
 test("a card title the header cuts off shows in full on hover, and takes the keyboard's focus", async () => {
 	// Arrange
 	clipEvery(HTMLSpanElement);

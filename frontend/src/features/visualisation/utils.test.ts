@@ -1,6 +1,7 @@
 import type {
 	ComponentTypeDescription,
 	FieldDescription,
+	FilterConditionOperator,
 	GroupedSeries,
 	GroupedValues,
 	GroupKey,
@@ -9,10 +10,7 @@ import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/g
 import { expect, test } from "vitest";
 import { calmColour } from "@/features/networks/utils";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
-import {
-	type FilterOperator,
-	filterCaption,
-} from "@/features/visualisation/filters";
+import { filterCaption } from "@/features/visualisation/filters";
 import {
 	availableCharts,
 	type ChartSettings,
@@ -576,6 +574,11 @@ const DESCRIPTIONS: ComponentTypeDescription[] = [
 				display_name: "From bus",
 				references: reference("Bus"),
 			},
+			{
+				...field("bus1", { value_type: "string" }),
+				display_name: "To bus",
+				references: reference("Bus"),
+			},
 		],
 		port_families: [],
 		referenced_by: [],
@@ -612,7 +615,7 @@ function reference(type: string): FieldDescription["references"] {
 	};
 }
 
-type Rows = [string, FilterOperator, ...(string | null)[]][];
+type Rows = [string, FilterConditionOperator, ...(string | null)[]][];
 
 function filtered(
 	rows: Rows,
@@ -722,7 +725,7 @@ test.each<[string, Rows, string]>([
 			["control", "in", "PV"],
 			["carrier", "in", "solar"],
 		],
-		"Installed capacity by carrier for solar, where control is PV at 1 bus in DE with p nom under 50 MW, where p nom extendable is no",
+		"Installed capacity by carrier for solar, where control is PV, at 1 bus in DE with p nom under 50 MW, where p nom extendable is no",
 	],
 	[
 		"rows not applied add nothing",
@@ -741,7 +744,7 @@ test.each<[string, Rows, string]>([
 	expect(written).toBe(expected);
 });
 
-test.each<[FilterOperator, string]>([
+test.each<[FilterConditionOperator, string]>([
 	[">=", "at least"],
 	["<", "under"],
 	["<=", "at most"],
@@ -806,7 +809,7 @@ test.each<[string, Rows, ChartSettings["filter"]["match"], string | undefined]>(
 			"names a yes/no field and its answer",
 			[["p_nom_extendable", "in", "True"]],
 			"all",
-			"Filtered to P nom extendable: yes",
+			"Filtered to p nom extendable: yes",
 		],
 		[
 			"says a number row's comparison",
@@ -918,7 +921,7 @@ test.each<[string, Rows, string]>([
 			["carrier", "in", "nuclear"],
 			["bus", "in", "b1", "b2"],
 		],
-		"Installed capacity by carrier where carrier is nuclear, or at 2 buses",
+		"Installed capacity by carrier where carrier is nuclear, or bus at 2 buses",
 	],
 	[
 		"is none of names up to two left out",
@@ -1031,4 +1034,102 @@ test("a measure of one type applies the card's rows", () => {
 
 	// Assert
 	expect(query.filter?.component_type).toBe("Generator");
+});
+
+test.each<[string, string]>([
+	["one named component", 'Generator["g1"].p_nom'],
+	["one component named by its name", 'Generator[name="g1"].p_nom'],
+])("a formula that reads only %s applies no row", (_, expression) => {
+	// Arrange
+	const settings = filtered([["carrier", "in", "solar"]], "all", {
+		value: { id: `formula:${expression}`, name: "f", expression, unit: null },
+	});
+
+	// Act
+	const query = valueQuery(settings);
+	const written = title(settings);
+
+	// Assert
+	expect(query).not.toHaveProperty("filter");
+	expect(written).not.toContain("solar");
+});
+
+test("a formula that reads a named component beside the whole type applies its rows", () => {
+	// Arrange
+	const expression = 'Generator.p_nom - Generator["g1"].p_nom';
+	const settings = filtered([["carrier", "in", "solar"]], "all", {
+		value: { id: `formula:${expression}`, name: "f", expression, unit: null },
+	});
+
+	// Act
+	const query = valueQuery(settings);
+
+	// Assert
+	expect(query.filter?.component_type).toBe("Generator");
+});
+
+test.each<[string, Rows, string, string]>([
+	[
+		"no bus alone",
+		[["bus0", "in", null]],
+		"Line capacity with no bus",
+		"Filtered to no bus",
+	],
+	[
+		"buses and no bus",
+		[["bus0", "in", "a", "b", null]],
+		"Line capacity at 2 buses or no bus",
+		"Filtered to 2 buses or no bus",
+	],
+	[
+		"no bus left out",
+		[["bus0", "not in", null]],
+		"Line capacity with any bus",
+		"Filtered to all with any bus",
+	],
+	[
+		"a bus and no bus left out",
+		[["bus0", "not in", "a", null]],
+		"Line capacity, excluding 1 bus and no bus",
+		"Filtered to all but 1 bus and no bus",
+	],
+])("a bus row with %s says so", (_, rows, written, caption) => {
+	// Arrange
+	const settings = filtered(rows, "all", line());
+
+	// Act
+	const said = [title(settings), filterCaption(i18n, settings, WORDS)];
+
+	// Assert
+	expect(said).toEqual([written, caption]);
+});
+
+test.each<[ChartSettings["filter"]["match"], string]>([
+	["all", "Line capacity from bus at 2 buses, to bus at 3 buses"],
+	["any", "Line capacity where from bus at 2 buses, or to bus at 3 buses"],
+])("two bus rows in %s mode each say which end they are", (match, expected) => {
+	// Act
+	const written = title(
+		filtered(
+			[
+				["bus0", "in", "a", "b"],
+				["bus1", "in", "c", "d", "e"],
+			],
+			match,
+			line(),
+		),
+	);
+
+	// Assert
+	expect(written).toBe(expected);
+});
+
+test("the title keeps a tiny number from reading as 0", () => {
+	// Act
+	const written = title(filtered([["p_nom", ">", "0.000000000000000000001"]]));
+
+	// Assert
+	expect(written).toBe(
+		"Installed capacity by carrier with p nom over 0.000000000000000000001 MW",
+	);
 });

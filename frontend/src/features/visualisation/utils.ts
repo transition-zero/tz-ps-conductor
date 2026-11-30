@@ -670,7 +670,7 @@ export function canReset(settings: ChartSettings): boolean {
 export function titleOf(
 	i18n: I18n,
 	settings: ChartSettings,
-	words?: FilterWords,
+	words: FilterWords,
 ): string {
 	return filterTitle(i18n, baseTitle(i18n, settings), settings, words);
 }

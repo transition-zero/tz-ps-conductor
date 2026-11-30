@@ -1242,6 +1242,10 @@ msgid "{label} {first} to {last} of {of}"
 msgstr "{label} {first} to {last} of {of}"
 
 #: src/features/visualisation/filters.ts
+msgid "{label} {phrase}"
+msgstr "{label} {phrase}"
+
+#: src/features/visualisation/filters.ts
 msgid "{label} between {from} and {to}"
 msgstr "{label} between {from} and {to}"
 
@@ -1690,6 +1694,14 @@ msgstr "{skipped, plural, one {# column not imported} other {# columns not impor
 #: src/features/visualisation/run-summary.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
+
+#: src/features/visualisation/filters.ts
+msgid "{some} and {none}"
+msgstr "{some} and {none}"
+
+#: src/features/visualisation/filters.ts
+msgid "{some} or {none}"
+msgstr "{some} or {none}"
 
 #: src/features/series/fit.ts
 msgid "{source}'s timestep {row} is not a date and time."
@@ -2234,6 +2246,10 @@ msgstr "All networks in this project"
 msgid "All projects"
 msgstr "All projects"
 
+#: src/features/visualisation/filters.ts
+msgid "all with any {one}"
+msgstr "all with any {one}"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "already deleted in {on}"
 msgstr "already deleted in {on}"
@@ -2349,9 +2365,10 @@ msgstr "as modelled"
 msgid "As modelled"
 msgstr "As modelled"
 
+#. placeholder {0}: counted(i18n, row)
 #: src/features/visualisation/filters.ts
-msgid "at {buses}"
-msgstr "at {buses}"
+msgid "at {0}"
+msgstr "at {0}"
 
 #: src/features/map/map-legend.tsx
 msgid "At each bus"
@@ -2492,6 +2509,10 @@ msgstr "Bug report opened on GitHub"
 #: src/features/home/start-cards.tsx
 msgid "Build your first network"
 msgstr "Build your first network"
+
+#: src/features/visualisation/filters.ts
+msgid "bus"
+msgstr "bus"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -4174,9 +4195,10 @@ msgstr "every minute"
 msgid "Every unit"
 msgstr "Every unit"
 
+#. placeholder {0}: counted(i18n, row)
 #: src/features/visualisation/filters.ts
-msgid "excluding {buses}"
-msgstr "excluding {buses}"
+msgid "excluding {0}"
+msgstr "excluding {0}"
 
 #: src/features/visualisation/filters.ts
 msgid "excluding {named}"
@@ -5549,6 +5571,10 @@ msgstr "No {noun} match"
 #: src/features/series/series-page.tsx
 msgid "No {noun} match."
 msgstr "No {noun} match."
+
+#: src/features/visualisation/filters.ts
+msgid "no {one}"
+msgstr "no {one}"
 
 #: src/features/series/series-page.tsx
 msgid "No attribute of these {noun} takes a series."
@@ -8939,6 +8965,14 @@ msgstr "With == the total is held at the constant; a cap needs <=."
 #: src/features/series/series-page-filters.tsx
 msgid "With a series"
 msgstr "With a series"
+
+#: src/features/visualisation/filters.ts
+msgid "with any {one}"
+msgstr "with any {one}"
+
+#: src/features/visualisation/filters.ts
+msgid "with no {one}"
+msgstr "with no {one}"
 
 #: src/features/series/series-page-filters.tsx
 msgid "With or without"
