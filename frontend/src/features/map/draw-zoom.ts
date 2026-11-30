@@ -7,6 +7,7 @@ import {
 	CLUSTER_RADIUS_PX,
 	FULL_SPACING_PX,
 	type MapKind,
+	type MapType,
 	MERGED_PX,
 } from "@/features/map/constants";
 import {
@@ -22,13 +23,20 @@ import {
 	type BranchSymbol,
 	branchSymbol,
 	type Leg,
+	lineEnds,
 	type Network,
 	project,
 	type Spot,
 } from "@/features/map/network";
 import type { Selection } from "@/features/map/selection";
 
-export type Fade = { lit: ReadonlySet<string>; fade: number; edges: boolean };
+export type Fade = {
+	lit: ReadonlySet<string>;
+	fade: number;
+	edges: boolean;
+	/** A type tab's type, whose ghosts this fade leaves at full strength. */
+	tab?: MapType;
+};
 
 type SpotPoint = { id: string; buses: number; mw: number };
 type Gathered = { buses: number; mw: number };
@@ -169,6 +177,26 @@ export function drawZoom(
 		});
 	}
 
+	let liveAt: Map<string, Spot> | undefined;
+	let crowd: KDBush | undefined;
+	const fullAt = (at: Position) => {
+		liveAt ??= new Map(lone.map((spot) => [spot.at.join(","), spot]));
+		const live = liveAt.get(at.join(","));
+		if (live !== undefined) return full.has(live.id);
+		if (index === null || network.spots.length === 0) return true;
+		if (crowd === undefined) {
+			const taken = [
+				...network.spots.map((spot) => pixels(spot.at)),
+				...bubbles.map((bubble) => pixels(bubble.geometry.coordinates)),
+			];
+			crowd = new KDBush(taken.length);
+			for (const [x, y] of taken) crowd.add(x, y);
+			crowd.finish();
+		}
+		const [x, y] = pixels(at);
+		return crowd.within(x, y, FULL_SPACING_PX).length === 0;
+	};
+
 	const endOf = (spot: Spot): End => {
 		const end = gathered.get(spot.id) ?? {
 			key: `bus ${spot.id}`,
@@ -185,6 +213,7 @@ export function drawZoom(
 			width: number;
 			offsetInPixels: number;
 			selected: boolean;
+			marked: boolean;
 			fade: number;
 		}
 	>[] = [];
@@ -195,6 +224,7 @@ export function drawZoom(
 			width: number;
 			offsetInPixels: number;
 			selected: boolean;
+			marked: boolean;
 			fade: number;
 		}
 	>[] = [];
@@ -251,6 +281,7 @@ export function drawZoom(
 			width: branch.width,
 			offsetInPixels: branch.offset,
 			selected: picked(`${branch.type}s`, branch.name),
+			marked: network.marked[`${branch.type}s`].has(branch.name),
 			fade,
 		};
 		if (branch.type === "link") {
@@ -281,10 +312,7 @@ export function drawZoom(
 				);
 			continue;
 		}
-		const ends: [Position, Position] =
-			first.from.id > first.to.id
-				? [first.to.at, first.from.at]
-				: [first.from.at, first.to.at];
+		const ends = lineEnds(first);
 		lines.push(
 			feature(
 				{ type: "LineString", coordinates: ends },
@@ -335,6 +363,21 @@ export function drawZoom(
 		collection(
 			features.map((f) => feature(f.geometry, { ...f.properties, drawing })),
 		);
+	const ghostly = <G, P>(
+		features: Feature<G, P>[],
+		typeOf: (properties: P) => MapType,
+	) =>
+		collection(
+			features.map((f) =>
+				feature(f.geometry, {
+					...f.properties,
+					fade:
+						faded === null || faded.tab === typeOf(f.properties)
+							? 1
+							: faded.fade,
+				}),
+			),
+		);
 	return {
 		drawing,
 		bubbles: collection(hidden.has("buses") ? [] : bubbles),
@@ -354,6 +397,7 @@ export function drawZoom(
 							selected:
 								selected?.type === "buses" &&
 								spot.names.includes(selected.name),
+							marked: spot.names.some((name) => network.marked.buses.has(name)),
 							fade: spotFade(spot),
 						},
 					),
@@ -398,9 +442,29 @@ export function drawZoom(
 							selected: held.some(({ name }) =>
 								picked(`${marker.properties.type}s`, name),
 							),
+							marked: held.some(({ name }) =>
+								network.marked[`${marker.properties.type}s`].has(name),
+							),
 						},
 					};
 				}),
+		),
+		ghostBuses: ghostly(
+			hidden.has("buses") ? [] : network.ghosts.buses,
+			() => "buses",
+		),
+		ghostBranches: ghostly(
+			network.ghosts.branches.filter(
+				({ properties }) => !hidden.has(`${properties.type}s`),
+			),
+			({ type }) => `${type}s`,
+		),
+		ghostMarkers: ghostly(
+			network.ghosts.markers.filter(
+				({ properties, geometry }) =>
+					!hidden.has(`${properties.type}s`) && fullAt(geometry.coordinates),
+			),
+			({ type }) => `${type}s`,
 		),
 	};
 }

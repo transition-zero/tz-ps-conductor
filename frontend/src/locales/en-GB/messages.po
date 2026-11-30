@@ -2102,6 +2102,14 @@ msgstr "Added in the draft; edit it in Components"
 msgid "Added in your draft"
 msgstr "Added in your draft"
 
+#: src/features/map/map-legend.tsx
+msgid "Added or changed"
+msgstr "Added or changed"
+
+#: src/features/map/map-legend.tsx
+msgid "Added or changed in your draft"
+msgstr "Added or changed in your draft"
+
 #: src/features/component-panel/form-panel.tsx
 msgid "Adding to draft…"
 msgstr "Adding to draft…"
@@ -6345,12 +6353,17 @@ msgstr "Remove the {label} series"
 
 #: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
+#: src/features/map/map-legend.tsx
 msgid "Removed"
 msgstr "Removed"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "removed · {note}"
 msgstr "removed · {note}"
+
+#: src/features/map/map-legend.tsx
+msgid "Removed in your draft, drawn where it was saved"
+msgstr "Removed in your draft, drawn where it was saved"
 
 #: src/components/rename-dialog.tsx
 #: src/features/components/import-dialog.tsx
@@ -8758,6 +8771,10 @@ msgstr "Your component edits sit on {was}."
 #: src/features/drafts/use-stale-words.ts
 msgid "Your constraint edits sit on {was}."
 msgstr "Your constraint edits sit on {was}."
+
+#: src/features/map/map-legend.tsx
+msgid "Your draft"
+msgstr "Your draft"
 
 #: src/features/constraints/constraint-draft.ts
 msgid "Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft."

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { Color, expression } from "@maplibre/maplibre-gl-style-spec";
 import {
 	getEditComponentsWithFormDataMockHandler,
 	getEditComponentsWithJsonMockHandler,
@@ -13,7 +16,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import type { DraftEntry } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
@@ -21,6 +24,7 @@ import {
 	loadDraft,
 	writeDraft,
 } from "@/features/drafts/store";
+import { DIM } from "@/features/map/constants";
 import { PYPSA } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -1105,5 +1109,648 @@ describe("under a bus filter", () => {
 		await waitFor(() => expect(names("buses")).toContain("N2"));
 		expect(screen.getAllByText("N2 bus").length).toBeGreaterThan(0);
 		expect(tab(/^Lines/)).toHaveTextContent("Lines2");
+	});
+});
+
+describe("marks and ghosts", () => {
+	const remove = (
+		type: string,
+		name: string,
+		referrers: { type: string; name: string }[] = [],
+	): DraftEntry => ({
+		op: "delete",
+		type,
+		name,
+		cascade: referrers.length > 0,
+		referrers,
+	});
+
+	const MOVE_CAPITAL: DraftEntry = {
+		op: "update",
+		type: "buses",
+		name: "Capital",
+		patch: { x: 12 },
+		before: { x: 11 },
+	};
+
+	const ghosts = (kind: "buses" | "branches" | "markers") =>
+		features(`ghost-${kind}`);
+
+	const ghostNames = (kind: "buses" | "branches" | "markers") =>
+		ghosts(kind).map((each) => String(each.properties.name));
+
+	const marked = (id: string) =>
+		features(id)
+			.filter((each) => each.properties.marked === true)
+			.map((each) => String(each.properties.name ?? each.properties.bus));
+
+	const LIGHT = {
+		draft: "rgb(161 118 13)",
+		selected: "#3568d6",
+		foreground: "#1c1917",
+	};
+
+	// The ink is read from the stylesheet when the canvas mounts.
+	function themed() {
+		const sheet = document.createElement("style");
+		sheet.textContent = readFileSync(
+			resolve(import.meta.dirname, "../../styles.css"),
+			"utf8",
+		);
+		document.head.append(sheet);
+		onTestFinished(() => sheet.remove());
+	}
+
+	const style = (id: string) =>
+		mapDouble.layers.get(id) as {
+			layout: Record<string, unknown>;
+			paint: Record<string, unknown>;
+			filter?: unknown;
+		};
+
+	function evaluate(value: unknown, properties: Record<string, unknown>) {
+		const parsed = expression.createExpression(value, "test");
+		if (parsed.result === "error")
+			throw new Error(parsed.value.map((error) => error.message).join("; "));
+		return parsed.value.evaluate({ zoom: 8 }, { type: "Point", properties });
+	}
+
+	const CHANGE_C_S: DraftEntry = {
+		op: "update",
+		type: "lines",
+		name: "c-s",
+		patch: { s_nom: 400 },
+		before: { s_nom: 300 },
+	};
+
+	const CHANGE_WIND: DraftEntry = {
+		op: "update",
+		type: "generators",
+		name: "wind",
+		patch: { p_nom: 150 },
+		before: { p_nom: 100 },
+	};
+
+	async function draftRows() {
+		await userEvent.click(screen.getByRole("button", { name: "Legend" }));
+		const legend = within(
+			await screen.findByRole("dialog", { name: "Legend" }),
+		);
+		return legend
+			.getAllByRole("listitem")
+			.filter(
+				(item) =>
+					item.closest("section")?.querySelector("h3")?.textContent ===
+					"Your draft",
+			)
+			.map((item) => item.textContent);
+	}
+
+	test("added and changed features are marked, with a legend entry", async () => {
+		// Arrange
+		themed();
+		seed([...ADD_EAST, CHANGE_C_S, CHANGE_WIND]);
+
+		// Act
+		await openMap();
+
+		// Assert
+		await waitFor(() => expect(names("buses")).toContain("East"));
+		expect(marked("buses")).toEqual(["East"]);
+		expect(marked("branches").sort()).toEqual(["c-s", "n-e"]);
+		expect(marked("markers")).toEqual(["North"]);
+		const MARKED = { marked: true };
+		expect(evaluate(style("branch-lines").paint["line-color"], MARKED)).toBe(
+			LIGHT.draft,
+		);
+		expect(
+			evaluate(style("branch-lines").paint["line-color"], { marked: false }),
+		).toBe(LIGHT.foreground);
+		expect(evaluate(style("link-lines").paint["line-color"], MARKED)).toBe(
+			LIGHT.draft,
+		);
+		expect(evaluate(style("bus-dots").paint["circle-color"], MARKED)).toBe(
+			LIGHT.draft,
+		);
+		expect(evaluate(style("buses").layout["icon-image"], MARKED)).toBe(
+			`node|${LIGHT.draft}|fill`,
+		);
+		expect(
+			String(evaluate(style("marker-marks").layout["icon-image"], MARKED)),
+		).toMatch(`ring|${LIGHT.draft}|outline|`);
+		expect(ghostNames("buses")).toEqual([]);
+		expect(await draftRows()).toEqual(["Added or changed"]);
+	});
+
+	test("the draft mark is the Split table's, as a colour the map parses, in each theme", async () => {
+		// Arrange
+		themed();
+		seed([CHANGE_C_S]);
+		await openMap();
+		await waitFor(() => expect(marked("branches")).toEqual(["c-s"]));
+		const colour = () =>
+			String(
+				evaluate(style("branch-lines").paint["line-color"], { marked: true }),
+			);
+		expect(colour()).toBe(LIGHT.draft);
+		expect(Color.parse(colour())).toBeDefined();
+
+		// Act
+		onTestFinished(() => document.documentElement.classList.remove("dark"));
+		act(() => document.documentElement.classList.add("dark"));
+
+		// Assert
+		await waitFor(() => expect(colour()).toBe("rgb(253 148 98)"));
+		expect(Color.parse(colour())).toBeDefined();
+	});
+
+	test("deleted features draw as ghosts at their saved geometry, with a legend entry", async () => {
+		// Arrange
+		seed([
+			MOVE_CAPITAL,
+			remove("lines", "n-c"),
+			remove("generators", "wind"),
+			remove("buses", "South", [{ type: "lines", name: "c-s" }]),
+		]);
+
+		// Act
+		await openMap();
+
+		// Assert
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["South"]));
+		expect(ghosts("buses")[0]?.geometry.coordinates).toEqual([11.5, 48]);
+		expect(names("buses")).not.toContain("South");
+		expect(ghostNames("branches").sort()).toEqual(["c-s", "n-c"]);
+		const line = (name: string) =>
+			ghosts("branches").find((each) => each.properties.name === name)?.geometry
+				.coordinates;
+		expect(line("n-c")).toEqual([
+			[11, 51],
+			[10, 54],
+		]);
+		expect(line("c-s")).toEqual([
+			[11, 51],
+			[11.5, 48],
+		]);
+		expect(names("branches")).toEqual([]);
+		expect(ghosts("markers").map((each) => each.properties.glyph)).toEqual([
+			"generator",
+		]);
+		expect(ghosts("markers")[0]?.geometry.coordinates).toEqual([10, 54]);
+		expect(features("markers")).toEqual([]);
+		expect(await draftRows()).toEqual(["Added or changed", "Removed"]);
+	});
+
+	test("a ghost is drawn in layers the pointer cannot pick", async () => {
+		// Arrange
+		seed([remove("buses", "South", [{ type: "lines", name: "c-s" }])]);
+		const { router } = await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["South"]));
+		const layers = [...mapDouble.layers.entries()]
+			.filter(([, layer]) =>
+				String((layer as { source?: string }).source).startsWith("ghost-"),
+			)
+			.map(([id]) => id);
+
+		// Act
+		click("ghost-buses", ghosts("buses")[0]);
+
+		// Assert
+		expect(layers.length).toBeGreaterThan(0);
+		for (const id of layers)
+			expect(mapDouble.props?.interactiveLayerIds).not.toContain(id);
+		expect(router.state.location.search).toEqual({});
+		expect(screen.queryByRole("complementary")).toBeNull();
+	});
+
+	test("a bus filter dims every ghost off its bus, and a type's tab dims every ghost but its own type's", async () => {
+		// Arrange
+		seed([remove("buses", "South", [{ type: "lines", name: "c-s" }])]);
+		await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["South"]));
+		expect(ghosts("branches")[0]?.properties.fade).toBe(1);
+
+		// Act
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(named("buses", "Capital")?.properties.fade).toBeLessThan(1),
+		);
+		for (const kind of ["buses", "branches"] as const)
+			expect(ghosts(kind)[0]?.properties.fade).toBe(
+				named("buses", "Capital")?.properties.fade,
+			);
+
+		// Act
+		await userEvent.click(
+			screen.getAllByRole("button", { name: "Clear filter" })[0] as HTMLElement,
+		);
+		await userEvent.click(tab(/^Lines/));
+
+		// Assert
+		await waitFor(() =>
+			expect(ghosts("buses")[0]?.properties.fade).toBe(DIM.tab),
+		);
+		expect(ghosts("branches")[0]?.properties.fade).toBe(1);
+	});
+
+	async function hide(...kinds: string[]) {
+		await userEvent.click(
+			await screen.findByRole("button", { name: "Show on map" }),
+		);
+		const popover = within(
+			await screen.findByRole("dialog", { name: "Show on the map" }),
+		);
+		for (const kind of kinds)
+			await userEvent.click(popover.getByRole("checkbox", { name: kind }));
+		await userEvent.keyboard("{Escape}");
+	}
+
+	test("hiding lines hides their marks and ghosts, and the legend names neither", async () => {
+		// Arrange
+		seed([CHANGE_C_S, remove("lines", "n-c")]);
+		await openMap();
+		await waitFor(() => expect(ghostNames("branches")).toEqual(["n-c"]));
+
+		// Act
+		await hide("Lines");
+
+		// Assert
+		await waitFor(() => expect(ghosts("branches")).toEqual([]));
+		expect(names("branches")).toEqual([]);
+		expect(await draftRows()).toEqual([]);
+	});
+
+	test("hiding buses and generators hides their ghosts", async () => {
+		// Arrange
+		seed([
+			remove("buses", "South", [{ type: "lines", name: "c-s" }]),
+			remove("generators", "wind"),
+		]);
+		await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["South"]));
+		expect(ghosts("markers")).toHaveLength(1);
+
+		// Act
+		await hide("Buses", "Generators");
+
+		// Assert
+		await waitFor(() => expect(ghosts("buses")).toEqual([]));
+		expect(ghosts("markers")).toEqual([]);
+		expect(ghostNames("branches")).toEqual(["c-s"]);
+	});
+
+	test("a ghost marker draws only where its saved spot would draw in full, and a ghost bus at every zoom", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [
+						{ name: "North", x: 10, y: 54 },
+						{ name: "Near", x: 10.01, y: 54 },
+						{ name: "Gone", x: 10, y: 54.01 },
+					],
+					generators: [
+						{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 },
+						{ name: "sun", bus: "Gone", carrier: "solar", p_nom: 50 },
+					],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		seed([
+			remove("generators", "wind"),
+			remove("buses", "Gone", [{ type: "generators", name: "sun" }]),
+		]);
+		const zoom = (to: number) =>
+			act(() => fireMapEvent("onZoom", { viewState: { zoom: to } }));
+		await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["Gone"]));
+
+		for (const [to, drawn] of [
+			[8, "bubble"],
+			[11, "dot"],
+		] as const) {
+			// Act
+			zoom(to);
+
+			// Assert
+			await waitFor(() =>
+				expect(
+					drawn === "bubble"
+						? features("bubbles").length
+						: features("buses").filter((each) => !each.properties.full).length,
+				).toBeGreaterThan(0),
+			);
+			expect(ghosts("markers")).toEqual([]);
+			expect(ghostNames("buses")).toEqual(["Gone"]);
+		}
+
+		// Act
+		zoom(14);
+
+		// Assert
+		await waitFor(() => expect(ghosts("markers")).toHaveLength(2));
+		expect(ghostNames("buses")).toEqual(["Gone"]);
+	});
+
+	test("a ghost bus at a bus left at its place is outlined a ring wider than it", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [
+						{ name: "North", x: 10, y: 54 },
+						{ name: "North battery", x: 10, y: 54 },
+						{ name: "Capital", x: 11, y: 51 },
+					],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		seed([remove("buses", "North battery")]);
+
+		// Act
+		await openMap();
+
+		// Assert
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["North battery"]));
+		const live = named("buses", "North");
+		const ghost = ghosts("buses")[0];
+		expect(ghost?.geometry.coordinates).toEqual(live?.geometry.coordinates);
+		const size = (id: string, properties: Record<string, unknown>) =>
+			Number(evaluate(style(id).layout["icon-size"], properties));
+		expect(size("ghost-buses", ghost?.properties ?? {})).toBeGreaterThan(
+			size("buses", live?.properties ?? {}),
+		);
+	});
+
+	test("a deleted generator leaves its marker's group, which selects the one left", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [{ name: "North", x: 10, y: 54 }],
+					generators: [
+						{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 },
+						{ name: "gust", bus: "North", carrier: "wind", p_nom: 500 },
+					],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		seed([remove("generators", "gust")]);
+		const { router } = await openMap();
+		await waitFor(() => expect(ghosts("markers")).toHaveLength(1));
+
+		// Act
+		click("markers", features("markers")[0]);
+
+		// Assert
+		expect(features("markers")).toHaveLength(1);
+		expect(features("markers")[0]?.properties.count).toBe(1);
+		expect(router.state.location.search).toEqual({
+			selected: "generators/wind",
+		});
+		const live = features("markers")[0]?.properties ?? {};
+		const ghost = ghosts("markers")[0]?.properties ?? {};
+		const size = (id: string, properties: Record<string, unknown>) =>
+			Number(evaluate(style(id).layout["icon-size"], properties));
+		const centre = (id: string, properties: Record<string, unknown>) =>
+			(evaluate(style(id).layout["icon-offset"], properties) as number[]).map(
+				(each) => each * size(id, properties),
+			);
+		expect(size("ghost-markers", ghost)).toBeGreaterThan(size("markers", live));
+		const [gx = 0, gy = 0] = centre("ghost-markers", ghost);
+		const [lx = 0, ly = 0] = centre("markers", live);
+		expect(gx).toBeCloseTo(lx);
+		expect(gy).toBeCloseTo(ly);
+	});
+
+	test("a ghost line keeps the side its saved line drew on, in a reversed parallel pair", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [
+						{ name: "Alpha", x: 10, y: 54 },
+						{ name: "Zulu", x: 11, y: 51 },
+					],
+					lines: [
+						{ name: "l1", bus0: "Zulu", bus1: "Alpha", s_nom: 100 },
+						{ name: "l2", bus0: "Zulu", bus1: "Alpha", s_nom: 100 },
+					],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		await openMap();
+		await waitFor(() => expect(names("branches")).toContain("l1"));
+		const saved = named("branches", "l1");
+
+		// Act
+		act(() => {
+			writeDraft("gb", "zonal", {
+				baseVersion: "v2",
+				entries: [remove("lines", "l1")],
+			});
+		});
+
+		// Assert
+		await waitFor(() => expect(ghostNames("branches")).toEqual(["l1"]));
+		expect(saved?.properties.offsetInPixels).not.toBe(0);
+		expect(ghosts("branches")[0]?.geometry.coordinates).toEqual(
+			saved?.geometry.coordinates,
+		);
+		expect(ghosts("branches")[0]?.properties.offsetInPixels).toBe(
+			saved?.properties.offsetInPixels,
+		);
+	});
+
+	test("selecting a changed line or marker keeps its draft mark", async () => {
+		// Arrange
+		themed();
+		seed([CHANGE_C_S, CHANGE_WIND]);
+		await openMap();
+		await waitFor(() => expect(marked("branches")).toEqual(["c-s"]));
+
+		// Act
+		click("branch-hits", named("branches", "c-s"));
+
+		// Assert
+		await waitFor(() =>
+			expect(named("branches", "c-s")?.properties.selected).toBe(true),
+		);
+		const line = named("branches", "c-s")?.properties ?? {};
+		expect(line.marked).toBe(true);
+		expect(evaluate(style("branch-selection").paint["line-color"], line)).toBe(
+			LIGHT.draft,
+		);
+		expect(
+			Number(evaluate(style("branch-selection").paint["line-opacity"], line)),
+		).toBeGreaterThan(0);
+		const link = { selected: true, marked: true, fade: 1 };
+		expect(evaluate(style("link-selection").paint["line-color"], link)).toBe(
+			LIGHT.draft,
+		);
+
+		// Act
+		click("markers", features("markers")[0]);
+
+		// Assert
+		await waitFor(() =>
+			expect(features("markers")[0]?.properties.selected).toBe(true),
+		);
+		const marker = features("markers")[0]?.properties ?? {};
+		expect(marker.marked).toBe(true);
+		expect(evaluate(style("marker-ring").layout["icon-image"], marker)).toBe(
+			`ring|${LIGHT.selected}|outline|${LIGHT.draft}`,
+		);
+	});
+
+	test("a kept marker's mark draws above the bubbles, as its glyph does", async () => {
+		// Arrange
+		seed([CHANGE_WIND]);
+
+		// Act
+		await openMap();
+		await waitFor(() => expect(marked("markers")).toEqual(["North"]));
+
+		// Assert
+		const kept = { marked: true, kept: true, selected: false };
+		expect(evaluate(style("marker-marks").filter, kept)).toBe(false);
+		expect(evaluate(style("marker-marks-kept").filter, kept)).toBe(true);
+		const order = [...mapDouble.layers.keys()];
+		expect(order.indexOf("marker-marks-kept")).toBeGreaterThan(
+			order.indexOf("markers-kept"),
+		);
+		expect(order.indexOf("marker-marks-kept")).toBeGreaterThan(
+			order.indexOf("bubbles"),
+		);
+	});
+
+	test("an edit drawn nowhere on the canvas names no mark in the legend", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [
+						{ name: "North", x: 10, y: 54 },
+						{ name: "Nowhere", x: null, y: null },
+					],
+					loads: [{ name: "demand", bus: "Nowhere", p_set: 10 }],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		seed([
+			{
+				op: "update",
+				type: "loads",
+				name: "demand",
+				patch: { p_set: 20 },
+				before: { p_set: 10 },
+			},
+		]);
+
+		// Act
+		await openMap();
+		await waitFor(() => expect(names("buses")).toEqual(["North"]));
+
+		// Assert
+		expect(await draftRows()).toEqual([]);
+	});
+
+	test("deleting every bus still draws the canvas, fitted to their ghosts", async () => {
+		// Arrange
+		seed([
+			remove("buses", "North", [
+				{ type: "lines", name: "n-c" },
+				{ type: "generators", name: "wind" },
+			]),
+			remove("buses", "Capital", [{ type: "lines", name: "c-s" }]),
+			remove("buses", "South"),
+		]);
+
+		// Act
+		await openMap();
+
+		// Assert
+		await waitFor(() =>
+			expect(ghostNames("buses")).toEqual(["North", "Capital", "South"]),
+		);
+		expect(names("buses")).toEqual([]);
+		expect(screen.getByTestId("map")).toBeInTheDocument();
+		expect(screen.queryByText("This network has no buses")).toBeNull();
+		expect(mapDouble.props?.initialViewState?.bounds).toEqual([
+			[10, 48],
+			[11.5, 54],
+		]);
+	});
+
+	test("a line the draft adds and a cascade then takes leaves no ghost", async () => {
+		// Arrange
+		seed([
+			...ADD_EAST,
+			remove("buses", "North", [
+				{ type: "lines", name: "n-c" },
+				{ type: "lines", name: "n-e" },
+				{ type: "generators", name: "wind" },
+			]),
+		]);
+
+		// Act
+		await openMap();
+
+		// Assert
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["North"]));
+		expect(ghostNames("branches")).toEqual(["n-c"]);
+		expect(names("branches")).toEqual(["c-s"]);
+	});
+
+	test("a stale draft draws no marks and no ghosts", async () => {
+		// Arrange
+		seed([...ADD_EAST, remove("lines", "c-s")], { baseVersion: "v1" });
+
+		// Act
+		await openMap();
+
+		// Assert
+		await screen.findByRole("region", { name: "Stale draft" });
+		expect(names("branches")).toContain("c-s");
+		expect(ghostNames("branches")).toEqual([]);
+		expect(marked("buses")).toEqual([]);
+		expect(marked("branches")).toEqual([]);
+	});
+
+	test("Save keeps the marks and ghosts drawn until the saved version's map is loaded", async () => {
+		// Arrange
+		seed([...ADD_EAST, remove("lines", "c-s")]);
+		const { release } = serveSave();
+		await openMap();
+		await waitFor(() => expect(ghostNames("branches")).toEqual(["c-s"]));
+
+		// Act
+		await saveVersion();
+		await waitFor(() => expect(mapReads).toContain("v3"));
+		await act(() => delay(50));
+
+		// Assert
+		expect(ghostNames("branches")).toEqual(["c-s"]);
+		expect(marked("buses")).toEqual(["East"]);
+
+		// Act
+		release();
+
+		// Assert
+		await waitFor(() => expect(ghostNames("branches")).toEqual([]));
+		expect(marked("buses")).toEqual([]);
+		expect(mapDouble.mounts).toBe(1);
 	});
 });

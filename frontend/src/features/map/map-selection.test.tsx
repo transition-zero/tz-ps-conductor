@@ -2218,6 +2218,9 @@ test("the selection and its kept buses are drawn above the bubbles and their cou
 	const order = [...mapDouble.layers.keys()];
 
 	// Assert
+	expect(order).toEqual(
+		expect.arrayContaining(["bubbles", "bubble-counts", "marker-marks"]),
+	);
 	const top = Math.max(
 		order.indexOf("bubbles"),
 		order.indexOf("bubble-counts"),
@@ -2234,11 +2237,13 @@ test("the selection and its kept buses are drawn above the bubbles and their cou
 		"bus-kept",
 		"bus-selection",
 		"markers-kept",
+		"marker-marks-kept",
 		"marker-counts-kept",
 		"marker-ring",
 	];
 	for (const id of above) expect(order.indexOf(id)).toBeGreaterThan(top);
 	expect(order.slice(top + 1)).toEqual([...ABOVE_BUBBLES, "marker-ring"]);
+	expect(order.indexOf("marker-marks")).toBeLessThan(top);
 	expect(
 		features("markers").find((f) => f.properties.selected)?.properties.kept,
 	).toBe(true);
