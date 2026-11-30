@@ -159,10 +159,7 @@ function valueChange(
 	// The chart system draws a pie's slices from a grouping on its x axis alone.
 	const offered = asPie
 		? groupings
-		: [
-				...(choice.shape.time ? ["time"] : []),
-				...(choice.shape.components ? groupings : [NONE]),
-			];
+		: [...(choice.shape.time ? ["time"] : []), ...groupings, NONE];
 	const nextX = offered.includes(x)
 		? x
 		: groups.has("component")
@@ -398,7 +395,8 @@ function CustomiseOptions({
 				? groupings
 				: [
 						...(shape.time ? [{ value: "time", label: t`Time` }] : []),
-						...(shape.components ? groupings : [none]),
+						...groupings,
+						none,
 					],
 			groupings,
 		};

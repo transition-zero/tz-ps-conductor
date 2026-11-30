@@ -470,6 +470,7 @@ test("before a solve the Value list holds inputs only, and Time and the grouping
 		"Carrier",
 		"Bus",
 		"Each component",
+		"None",
 	]);
 	expect(await selectOptions(popover, "Colour by")).toEqual([
 		"None",
@@ -599,6 +600,7 @@ test("a formula spanning types says Several types and offers Component type", as
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Component type",
 		"Each component",
+		"None",
 	]);
 });
 
@@ -920,6 +922,27 @@ test("a pie offers and sends its X axis alone", async () => {
 	);
 });
 
+test("an X axis of None sends the colour alone, for one stacked column", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await choose(popover, "X axis", "None");
+	await choose(popover, "Chart type", "Stacked column");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({
+				group_by: ["carrier"],
+				limits: { carrier: { count: 12, other: true } },
+			}),
+		),
+	);
+	expect(await card("p_nom, coloured by carrier")).toBeTruthy();
+});
+
 test("a pie sends its smaller slices as one Other slice until Others is turned off", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1005,6 +1028,7 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Bus 0",
 		"Each component",
+		"None",
 	]);
 });
 
@@ -1503,6 +1527,7 @@ test("the groupings follow the types the answer names", async () => {
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Bus 0",
 		"Each component",
+		"None",
 	]);
 });
 
@@ -1706,6 +1731,7 @@ test("a statistic with a measure of no stated type groups by Each component alon
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Time",
 		"Each component",
+		"None",
 	]);
 	await act(async () => release());
 });
