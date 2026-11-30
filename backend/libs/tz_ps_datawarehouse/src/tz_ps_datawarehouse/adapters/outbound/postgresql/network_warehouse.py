@@ -40,6 +40,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TypeColumns,
     VersionId,
     VersionInfo,
     build_column_document,
@@ -229,22 +230,44 @@ class _VersionRows(NamedTuple):
         )
 
     def list_series(self, *, are_outputs: bool) -> list[Row[Any]]:
-        """``is_output`` was fixed when each row was written, from the framework registered
-        then."""
-        return [
-            row
-            for row in self.parameters
-            if row.value_kind == SERIES and row.is_output is are_outputs
-        ]
+        return _list_series_rows(self.parameters, are_outputs=are_outputs)
 
     def list_held_series(self, *, are_outputs: bool) -> tuple[HeldSeries, ...]:
-        return tuple(
-            sorted(
-                HeldSeries(_build_series_identity(row), row.length)
-                for row in self.list_series(are_outputs=are_outputs)
-                if row.length
-            )
+        return _build_held_series(self.parameters, are_outputs=are_outputs)
+
+
+class _SeriesRows(NamedTuple):
+    """One version's value rows that are not a scalar, with no series number among them,
+    and nothing of its components: what a read of its series needs and no more."""
+
+    found: VersionAt
+    parameters: list[Row[Any]]
+    record: Row[Any]
+
+    def build_record(self, key: NetworkKey) -> NetworkRecord:
+        return build_network_record(key, self.record)
+
+    def list_series(self, *, are_outputs: bool) -> list[Row[Any]]:
+        return _list_series_rows(self.parameters, are_outputs=are_outputs)
+
+    def list_held_series(self, *, are_outputs: bool) -> tuple[HeldSeries, ...]:
+        return _build_held_series(self.parameters, are_outputs=are_outputs)
+
+
+def _list_series_rows(parameters: list[Row[Any]], *, are_outputs: bool) -> list[Row[Any]]:
+    """``is_output`` was fixed when each row was written, from the framework registered
+    then."""
+    return [row for row in parameters if row.value_kind == SERIES and row.is_output is are_outputs]
+
+
+def _build_held_series(parameters: list[Row[Any]], *, are_outputs: bool) -> tuple[HeldSeries, ...]:
+    return tuple(
+        sorted(
+            HeldSeries(_build_series_identity(row), row.length)
+            for row in _list_series_rows(parameters, are_outputs=are_outputs)
+            if row.length
         )
+    )
 
 
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
@@ -547,7 +570,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         are_outputs: bool,
     ) -> NetworkRecord:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, selection)
         held = rows.list_series(are_outputs=are_outputs)
         if not are_outputs and selection is not None and selection.includes_results:
             held = [*held, *rows.list_series(are_outputs=True)]
@@ -584,14 +607,29 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, None)
         return SeriesIndex(rows.build_record(key), rows.list_held_series(are_outputs=False))
 
     async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, None)
         return SeriesIndex(rows.build_record(key), rows.list_held_series(are_outputs=True))
+
+    async def _read_series_rows(
+        self, key: NetworkKey, version_id: VersionId | None, selection: SeriesSelection | None
+    ) -> _SeriesRows:
+        """The rows the selection's own series can be among, and neither a component row
+        nor a scalar."""
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            record = await _get_record_row(connection, key, network, version_id)
+            narrowed = _build_value_selection(selection, build_network_record(key, record))
+            parameters = await connection.execute(
+                build_parameter_values_query(found.lineage, narrowed)
+            )
+            return _SeriesRows(found, list(parameters), record)
 
     async def _read_version_without_series(
         self, key: NetworkKey, version_id: VersionId | None
@@ -862,6 +900,39 @@ def _build_record_identity(key: NetworkKey, found: VersionAt) -> str:
 
 def _build_series_identity(row: Row[Any]) -> SeriesIdentity:
     return SeriesIdentity(row.component_type, row.component_name, row.attribute)
+
+
+def _build_value_selection(
+    selection: SeriesSelection | None, record: NetworkRecord
+) -> ValueSelection:
+    """The value rows a ``SeriesSelection``'s own series can be among, as the rows to read.
+    It narrows to no fewer rows than the selection keeps, and the caller's own
+    ``is_selected`` still decides what the read answers: a component type the record does
+    not count holds no row for either of them.
+    """
+    if selection is None:
+        return ValueSelection()
+    stored_types = [
+        component_type
+        for component_type in record.component_counts
+        if selection.is_type_selected(component_type)
+    ]
+    return ValueSelection(
+        frozenset(stored_types) if selection.component_types else None,
+        [
+            ComponentKey(component_name, component_type)
+            for component_type in stored_types
+            for component_name in selection.component_names
+        ]
+        if selection.component_names
+        else None,
+        {
+            component_type: TypeColumns(component_type, selection.attributes)
+            for component_type in stored_types
+        }
+        if selection.attributes
+        else None,
+    )
 
 
 async def _read_values(
