@@ -967,6 +967,42 @@ test("a chart over hourly snapshots opens on the first week, and Reset zoom show
 	]);
 });
 
+test("a chart whose first week holds no values opens on the whole period", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	respond = (body) => {
+		const answered = answer(body);
+		return body.time?.limit === 168
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", { name: /^Time window/ }),
+		).toHaveTextContent("1 Jan – 30 Jan 2011"),
+	);
+	expect(within(chart).queryByText("Nothing to chart")).toBeNull();
+	expect(
+		within(chart).queryByRole("button", { name: "Reset zoom" }),
+	).toBeNull();
+});
+
 test("a chart over daily snapshots opens on the whole period", async () => {
 	// Arrange
 	asModelled(

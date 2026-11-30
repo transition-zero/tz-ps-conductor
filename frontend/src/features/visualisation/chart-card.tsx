@@ -308,6 +308,17 @@ export function ChartCard({
 	);
 	const refreshing = useRefreshRetired(project, name, current, query.error);
 	const error = refreshing ? null : query.error;
+	// A first week with no values opens on the whole period, where later snapshots may hold some.
+	if (
+		askedZoom === undefined &&
+		opening !== null &&
+		!query.isPlaceholderData &&
+		view?.empty &&
+		error === null
+	) {
+		setAsked(null);
+		setShown(null);
+	}
 
 	const drawn = view && error === null && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
