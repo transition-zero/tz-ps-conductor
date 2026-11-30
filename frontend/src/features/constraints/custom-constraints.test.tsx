@@ -398,7 +398,7 @@ describe("the panel", () => {
 	});
 });
 
-test("a network with no custom constraints says so", async () => {
+test("a network with no custom constraints shows its grid with only Add a constraint", async () => {
 	// Arrange
 	arrange({ supportsConstraints: true, constraints: [] });
 
@@ -406,7 +406,10 @@ test("a network with no custom constraints says so", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	expect(await screen.findByText("No custom constraints")).toBeVisible();
+	expect(
+		await screen.findByRole("button", { name: "Add a constraint" }),
+	).toBeVisible();
+	expect(screen.queryByText("No custom constraints")).toBeNull();
 	expect(
 		screen.getByRole("heading", { level: 1, name: "Custom constraints" }),
 	).toHaveTextContent("Custom constraints0");
