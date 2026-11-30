@@ -6,7 +6,6 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
-    MapDescription,
     NetworkModel,
     RunMethod,
     SolveOptions,
@@ -21,7 +20,6 @@ from tz_ps_pypsa._constants import (
     SNAPSHOT_WEIGHTING_NAMES,
 )
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
-from tz_ps_pypsa.map_description import PYPSA_MAP_DESCRIPTION
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
@@ -52,10 +50,6 @@ class PyPSAFramework(Framework):
     @property
     def methods(self) -> tuple[RunMethod, ...]:
         return PYPSA_METHODS
-
-    @property
-    def map_description(self) -> MapDescription:
-        return PYPSA_MAP_DESCRIPTION
 
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:

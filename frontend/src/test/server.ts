@@ -1,8 +1,10 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
-import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import {
+	getGetComponentColumnsMockHandler,
+	getListComponentsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSnapshotWeightingsMockHandler,
 	getGetNetworkVersionMockHandler,
@@ -25,7 +27,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { setupServer } from "msw/node";
-import { networkMap } from "@/test/network-map";
+import { buildColumnsBody, networkMap } from "@/test/network-map";
 
 const empty = { items: [], total: 0, limit: 200, offset: 0 };
 const askedVersion = (request: Request) =>
@@ -77,10 +79,9 @@ export const server = setupServer(
 		version_id: askedVersion(request),
 		series: {},
 	})),
-	getGetNetworkMapMockHandler(({ request }) => ({
-		...networkMap({}),
-		version_id: askedVersion(request),
-	})),
+	getGetComponentColumnsMockHandler(({ request }) =>
+		buildColumnsBody(networkMap({}), new URL(request.url)),
+	),
 	getListComponentsMockHandler(({ request }) => ({
 		version_id: askedVersion(request),
 		items: [],
