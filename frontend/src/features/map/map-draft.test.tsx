@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { expression } from "@maplibre/maplibre-gl-style-spec";
+import { Color, expression } from "@maplibre/maplibre-gl-style-spec";
 import {
 	getEditComponentsWithFormDataMockHandler,
 	getEditComponentsWithJsonMockHandler,
@@ -1145,7 +1145,7 @@ describe("marks and ghosts", () => {
 			.map((each) => String(each.properties.name ?? each.properties.bus));
 
 	const LIGHT = {
-		draft: "#b8860b",
+		draft: "rgb(161 118 13)",
 		selected: "#3568d6",
 		foreground: "#1c1917",
 	};
@@ -1242,6 +1242,28 @@ describe("marks and ghosts", () => {
 		expect(await draftRows()).toEqual(["Added or changed"]);
 	});
 
+	test("the draft mark is the Split table's, as a colour the map parses, in each theme", async () => {
+		// Arrange
+		themed();
+		seed([CHANGE_C_S]);
+		await openMap();
+		await waitFor(() => expect(marked("branches")).toEqual(["c-s"]));
+		const colour = () =>
+			String(
+				evaluate(style("branch-lines").paint["line-color"], { marked: true }),
+			);
+		expect(colour()).toBe(LIGHT.draft);
+		expect(Color.parse(colour())).toBeDefined();
+
+		// Act
+		onTestFinished(() => document.documentElement.classList.remove("dark"));
+		act(() => document.documentElement.classList.add("dark"));
+
+		// Assert
+		await waitFor(() => expect(colour()).toBe("rgb(253 148 98)"));
+		expect(Color.parse(colour())).toBeDefined();
+	});
+
 	test("deleted features draw as ghosts at their saved geometry, with a legend entry", async () => {
 		// Arrange
 		seed([
@@ -1301,7 +1323,7 @@ describe("marks and ghosts", () => {
 		expect(screen.queryByRole("complementary")).toBeNull();
 	});
 
-	test("a bus filter dims the ghosts with everything off its bus, and so does a type's tab", async () => {
+	test("a bus filter dims every ghost off its bus, and a type's tab dims every ghost but its own type's", async () => {
 		// Arrange
 		seed([remove("buses", "South", [{ type: "lines", name: "c-s" }])]);
 		await openMap();
@@ -1333,9 +1355,9 @@ describe("marks and ghosts", () => {
 
 		// Assert
 		await waitFor(() =>
-			expect(ghosts("branches")[0]?.properties.fade).toBe(DIM.tab),
+			expect(ghosts("buses")[0]?.properties.fade).toBe(DIM.tab),
 		);
-		expect(ghosts("buses")[0]?.properties.fade).toBe(DIM.tab);
+		expect(ghosts("branches")[0]?.properties.fade).toBe(1);
 	});
 
 	async function hide(...kinds: string[]) {
@@ -1382,6 +1404,60 @@ describe("marks and ghosts", () => {
 		await waitFor(() => expect(ghosts("buses")).toEqual([]));
 		expect(ghosts("markers")).toEqual([]);
 		expect(ghostNames("branches")).toEqual(["c-s"]);
+	});
+
+	test("a ghost marker draws only where its saved spot would draw in full, and a ghost bus at every zoom", async () => {
+		// Arrange
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...networkMap({
+					buses: [
+						{ name: "North", x: 10, y: 54 },
+						{ name: "Near", x: 10.01, y: 54 },
+						{ name: "Gone", x: 10, y: 54.01 },
+					],
+					generators: [
+						{ name: "wind", bus: "North", carrier: "wind", p_nom: 100 },
+						{ name: "sun", bus: "Gone", carrier: "solar", p_nom: 50 },
+					],
+				}),
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		seed([
+			remove("generators", "wind"),
+			remove("buses", "Gone", [{ type: "generators", name: "sun" }]),
+		]);
+		const zoom = (to: number) =>
+			act(() => fireMapEvent("onZoom", { viewState: { zoom: to } }));
+		await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["Gone"]));
+
+		for (const [to, drawn] of [
+			[8, "bubble"],
+			[11, "dot"],
+		] as const) {
+			// Act
+			zoom(to);
+
+			// Assert
+			await waitFor(() =>
+				expect(
+					drawn === "bubble"
+						? features("bubbles").length
+						: features("buses").filter((each) => !each.properties.full).length,
+				).toBeGreaterThan(0),
+			);
+			expect(ghosts("markers")).toEqual([]);
+			expect(ghostNames("buses")).toEqual(["Gone"]);
+		}
+
+		// Act
+		zoom(14);
+
+		// Assert
+		await waitFor(() => expect(ghosts("markers")).toHaveLength(2));
+		expect(ghostNames("buses")).toEqual(["Gone"]);
 	});
 
 	test("a ghost bus at a bus left at its place is outlined a ring wider than it", async () => {
