@@ -31,7 +31,7 @@ export function useMapDrawing({
 	);
 	const tabFade = useMemo(
 		() =>
-			tabType !== null && tabType !== "buses"
+			tabType !== null
 				? {
 						lit: new Set(network.ports[tabType].flatMap(({ buses }) => buses)),
 						fade: DIM.tab,

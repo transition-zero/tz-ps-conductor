@@ -1384,6 +1384,29 @@ describe("marks and ghosts", () => {
 		expect(ghosts("branches")[0]?.properties.fade).toBe(1);
 	});
 
+	test("the Buses tab dims every ghost but a bus's, and leaves every live bus lit", async () => {
+		// Arrange
+		seed([
+			remove("buses", "South", [{ type: "lines", name: "c-s" }]),
+			remove("generators", "wind"),
+		]);
+		await openMap();
+		await waitFor(() => expect(ghostNames("buses")).toEqual(["South"]));
+
+		// Act
+		await userEvent.click(tab(/^Buses/));
+
+		// Assert
+		await waitFor(() =>
+			expect(ghosts("branches")[0]?.properties.fade).toBe(DIM.tab),
+		);
+		expect(ghosts("markers")[0]?.properties.fade).toBe(DIM.tab);
+		expect(ghosts("buses")[0]?.properties.fade).toBe(1);
+		expect(features("buses").map((each) => each.properties.fade)).toEqual([
+			1, 1,
+		]);
+	});
+
 	async function hide(...kinds: string[]) {
 		await userEvent.click(
 			await screen.findByRole("button", { name: "Show on map" }),
