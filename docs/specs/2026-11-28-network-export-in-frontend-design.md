@@ -41,13 +41,19 @@ The backend is done: the job, cancel, the file route and the failure reasons all
 ## Changes by package
 
 - `frontend/src/features/networks/`:
-  - `use-export-network.ts`: submit, poll and Cancel, using the SDK's `exports` hooks with `refetchInterval`, as the import panel polls (`import-network-panel.tsx:94`);
-  - `export-tray-row.tsx`: the rows of screen 4;
+  - `use-export-network.ts`: submits an export through the SDK's `exports` hook and lists it in the tray; a refused start toasts the server's detail;
+  - `export-trackers.tsx`: `ExportTrackers`, mounted once in `routes/_shell.tsx`, polls each listed export with `refetchInterval`, as the import panel polls (`import-network-panel.tsx:94`). It saves the file in the tab that started it. After `CANT_CHECK_AFTER` failed polls it polls at `LOST_POLL_MS`, shared with the import panel, and every answered poll resets the count. A 404 `export-not-found` ends the row as failed;
+  - `export-tray-row.tsx`: the rows of screen 4, and Cancel. The states are running, can't check (Stop following), failed (including the 404 row, "The export is no longer on the server."), cancelled, Exported, Ready for a row restored after a reload, and "no longer on the server" for a file gone. Export again sits on the Exported, failed and file-gone rows;
   - `use-export-tray.ts`: the store (Decision 8);
-  - the failure words in `utils.ts`;
-  - the item in `network-menu.tsx` (Decision 1).
+  - `export-menu-items.tsx`: the menu items, one per exportable format, or Unavailable or loading;
+  - `use-exportable-formats.ts`: the formats of a framework from the capabilities;
+  - the failure words and `exportableFormats` in `utils.ts`;
+  - `network-menu.tsx`: the networks table's row menu takes the items (Decision 1);
+  - `constants.ts`: `EXPORT_POLL_MS` and `LOST_POLL_MS`.
 - `frontend/src/features/shell/network-menu.tsx`: the placeholder becomes the export items (screens 1–3, 6).
 - `frontend/src/features/shell/activity-tray.tsx`: lists export rows.
+- `frontend/src/routes/_shell.tsx`: mounts `ExportTrackers`.
+- `frontend/src/ui/dropdown-menu.tsx`: a `tone` prop on `DropdownMenuShortcut`, for the warning-coloured "Saved version" note.
 - `frontend/src/lib/save-file.ts`: a `downloadFile(url, name)` link helper beside `saveFile`.
 - `frontend/src/locales/`: the new messages.
 - `frontend/e2e/`: one export journey (Decision 10).

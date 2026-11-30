@@ -6,7 +6,11 @@ import {
 	getGetExportQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/exports/exports";
 import { useEffect, useRef } from "react";
-import { EXPORT_POLL_MS } from "@/features/networks/constants";
+import {
+	CANT_CHECK_AFTER,
+	EXPORT_POLL_MS,
+	LOST_POLL_MS,
+} from "@/features/networks/constants";
 import {
 	type ExportEntry,
 	startedHere,
@@ -32,8 +36,14 @@ export function ExportTrackers() {
 function TrackedExport({ id }: { id: ExportEntry["id"] }) {
 	const saves = startedHere(id);
 	const { t } = useLingui();
+	const lost = useExportTray(
+		(state) =>
+			(state.entries.find((entry) => entry.id === id)?.failedPolls ?? 0) >=
+			CANT_CHECK_AFTER,
+	);
 	const {
 		data: exported,
+		dataUpdatedAt,
 		error,
 		errorUpdateCount,
 	} = useQuery(
@@ -44,7 +54,9 @@ function TrackedExport({ id }: { id: ExportEntry["id"] }) {
 				refetchInterval: (query) =>
 					query.state.data && isFinished(query.state.data.status)
 						? false
-						: EXPORT_POLL_MS,
+						: lost
+							? LOST_POLL_MS
+							: EXPORT_POLL_MS,
 				// A hidden tab or a minimised window still saves the file it started.
 				refetchIntervalInBackground: saves,
 			},
@@ -63,8 +75,10 @@ function TrackedExport({ id }: { id: ExportEntry["id"] }) {
 		} else for (let i = 0; i < failures; i++) pollFailed(id);
 	}, [id, error, errorUpdateCount]);
 
+	// Every answered poll resets the failure count, even one equal to the last, which keeps
+	// the same `exported` object.
 	useEffect(() => {
-		if (!exported) return;
+		if (dataUpdatedAt === 0 || !exported) return;
 		const { update, markSaved } = useExportTray.getState();
 		update(exported);
 		if (!isFinished(exported.status) || !takeStarted(exported.id)) return;
@@ -73,7 +87,7 @@ function TrackedExport({ id }: { id: ExportEntry["id"] }) {
 		markSaved(exported.id);
 		const file = exported.file_name;
 		toast.add({ title: t`Exported ${file}`, type: "success" });
-	}, [exported, t]);
+	}, [exported, dataUpdatedAt, t]);
 
 	return null;
 }
