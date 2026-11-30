@@ -117,8 +117,8 @@ export interface RailLanes {
 	below: number[];
 	joining: number[];
 	// The lane a draft's dashed line runs down: above this row's dot, and below it too
-	// where `below` says so.
-	draft?: { lane: number; below: boolean };
+	// where `below` says so. `accent` draws it as the line joining A and B.
+	draft?: { lane: number; below: boolean; accent?: boolean };
 }
 
 function singleLane(top: boolean, bottom: boolean): RailLanes {
@@ -160,15 +160,17 @@ export function VersionHistoryRail({
 	const middle = height / 2;
 	const own = laneX(lanes.lane);
 	const line = (accent: boolean, drafted = false) =>
-		drafted
-			? {
-					className: "stroke-draft-mark",
-					strokeWidth: 1.25,
-					strokeDasharray: "3 2.5",
-				}
-			: accent
-				? { className: "stroke-brand", strokeWidth: 2 }
-				: { className: "stroke-border-strong", strokeWidth: 1.25 };
+		drafted && lanes.draft?.accent === true
+			? { className: "stroke-brand", strokeWidth: 2 }
+			: drafted
+				? {
+						className: "stroke-draft-mark",
+						strokeWidth: 1.25,
+						strokeDasharray: "3 2.5",
+					}
+				: accent
+					? { className: "stroke-brand", strokeWidth: 2 }
+					: { className: "stroke-border-strong", strokeWidth: 1.25 };
 	const drafted = lanes.draft?.lane;
 	return (
 		<svg
@@ -225,7 +227,7 @@ export function VersionHistoryRail({
 					/>
 				);
 			})}
-			{draftMark ? (
+			{draftMark && pick === undefined ? (
 				<rect
 					x={own - 2}
 					y={middle - 7}

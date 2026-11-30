@@ -1,7 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
+import { linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { useId } from "react";
 import type { DraftRecord } from "@/features/drafts/record";
+import { DRAFT_PICK } from "@/features/history/constants";
 import { type DraftRests, DraftRow } from "@/features/history/draft-row";
 import {
 	accentSpan,
@@ -34,9 +36,13 @@ export interface PanelDraft {
 	name: string;
 	record: DraftRecord;
 	rests: DraftRests;
+	picked: boolean;
+	onPick: (() => void) | undefined;
 }
 
 export function VersionPanel({
+	project,
+	name,
 	items,
 	error,
 	onRetry,
@@ -45,6 +51,8 @@ export function VersionPanel({
 	onPick,
 	draft,
 }: {
+	project: string;
+	name: string;
 	items: readonly NetworkVersion[] | undefined;
 	error: unknown;
 	onRetry: () => void;
@@ -62,6 +70,10 @@ export function VersionPanel({
 	);
 	const { rows, laneCount } = joined;
 	const span = accentSpan(history.rows, pair);
+	const drafted =
+		draft?.picked === true && joined.base !== -1
+			? { lane: joined.lane, accent: true }
+			: { lane: joined.lane };
 	const picks = [pair.from, pair.to].filter((id) => id !== null).length;
 
 	return (
@@ -118,7 +130,7 @@ export function VersionPanel({
 										joining: [],
 										...(joined.base === -1
 											? {}
-											: { draft: { lane: joined.lane, below: true } }),
+											: { draft: { ...drafted, below: true } }),
 									}}
 								/>
 							)}
@@ -135,29 +147,54 @@ export function VersionPanel({
 									...(row.overtaken ? [t`overtaken`] : []),
 									...(source === undefined ? [] : [t`restored from ${from}`]),
 								];
+								const shared = {
+									version,
+									ring:
+										version.version_id === current
+											? ("current" as const)
+											: undefined,
+									lanes: {
+										lane: row.lane,
+										count: laneCount,
+										above: row.above,
+										below: row.below,
+										joining: row.joining,
+										...(index > joined.base
+											? {}
+											: {
+													draft: {
+														...drafted,
+														below: index < joined.base,
+													},
+												}),
+									},
+									note: notes.length === 0 ? undefined : notes.join(" · "),
+								};
+								// The token always means the draft, so a version saved under its
+								// spelling cannot be picked; its row opens it instead.
+								if (version.version_id === DRAFT_PICK) {
+									return (
+										<VersionHistoryRow
+											key={version.version_id}
+											{...shared}
+											link={
+												version.version_id === current
+													? linkOptions({
+															to: "/projects/$project/networks/$name",
+															params: { project, name },
+														})
+													: linkOptions({
+															to: "/projects/$project/networks/$name/versions/$version",
+															params: { project, name, version: DRAFT_PICK },
+														})
+											}
+										/>
+									);
+								}
 								return (
 									<VersionHistoryRow
 										key={version.version_id}
-										version={version}
-										ring={
-											version.version_id === current ? "current" : undefined
-										}
-										lanes={{
-											lane: row.lane,
-											count: laneCount,
-											above: row.above,
-											below: row.below,
-											joining: row.joining,
-											...(index > joined.base
-												? {}
-												: {
-														draft: {
-															lane: joined.lane,
-															below: index < joined.base,
-														},
-													}),
-										}}
-										note={notes.length === 0 ? undefined : notes.join(" · ")}
+										{...shared}
 										pick={
 											version.version_id === pair.from
 												? "A"

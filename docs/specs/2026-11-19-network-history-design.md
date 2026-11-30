@@ -26,7 +26,7 @@ Read it for behaviour; nothing is ported from it. `frontend/src/features/version
 
 **Out of scope:**
 - **Comparing across networks** (the design's All networks): a follow-up epic with a new endpoint (decision 2).
-- **Comparing a draft:** no "Compare · Draft" until the draft can be picked. The draft itself shows as a row (the draft slot, below).
+- **Comparing a draft with any version but its base** (epic #2769, decision 10).
 - **Copies:** no list of a network's copies.
 - **Paging** the version list (#655).
 - **Editing** a version's title or message.
@@ -68,14 +68,20 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
   - The row reads "Draft", "N unsaved changes" (the crumb chip's count) and "on vN", the version it rests on, with no time or author. Its rail has an amber bar and a dashed amber line down to the base.
   - It sits at the top of the panel. The dashed line joins Current's lane, running down through any overtaken rows above Current, and takes a lane of its own, joined into Current, when a row above Current uses Current's lane. It joins only while the draft's components and series rest on Current.
   - A draft on an earlier version reads "Drafted on vN" with no line. A draft whose series rest on another version than its components, whichever versions those are, reads "Needs Re-apply" with no line.
-  - It has no actions beyond picking, and picking lands with the comparison.
-  - A reader sees the row too.
+  - It has no actions beyond picking. A reader sees the row too, and can pick it.
+- **Picking the draft** (epic #2769, decisions 9, 13, 14, 16, 19): only a draft whose components and series rest on Current, with Current in the list, can be picked, and only as Compare.
+  - The URL holds it as `?to=~draft`. The token always means the draft, so a saved version with that id is never Base or Compare, nor a default pick, a step or a server compare; its row opens its own page. On Base the token is an unknown id.
+  - Picking it, by its row or by Newer from the newest row, sets the whole pair: Base its base, Compare the draft. Clicking a saved row while it is picked puts that row in its place, and clicking Base leaves Compare empty; clicking the draft again takes it out of Compare. Older from it steps to the newest saved row other than Base. Swap is off while it is picked.
+  - Its row is a button named by its parts ("Draft, 2 unsaved changes, on v7"), described as Compare while picked. Picked, it draws the B token in place of its bar, and the accent line runs down its own line to Base.
+  - On arrival, the route waits for the stored draft to be read before it judges the token. A URL pairing it with another Base is rewritten to its base; with no draft that can be picked, the token is dropped as an unknown id is.
+  - A Save that writes a version moves Compare onto that version, even while part of the draft is left. A Save that writes nothing clears Compare, even while part of the draft is left, as do a Discard, an Undo to no changes and another tab taking the draft away. A failed Save keeps it.
+  - The readout says "Draft" with an amber dot where the number goes, linking to the network's Overview, and the header "Compare · Draft".
 
 ### From History to a version, and back to Current
 
 - **The path:** pick two versions → click a version name beside Base or Compare ("GB zonal **v4**") → that version's page, read-only → **Restore this version…** in the tab bar → Overview at the new Current, as today.
 - **The version name is the link,** drawn in the link colour like Open table →, with an underline on hover and focus. It opens that version's Overview (`versions/$version`), or the network's Overview when the version is Current. Its accessible name holds its visible text: "Open GB zonal v4".
-- **Rows only pick;** nothing else on History opens a version, and History has no Restore.
+- **Rows only pick;** nothing else on History opens a version, and History has no Restore. The one exception is a saved row spelled as the draft token, which opens its own page (see Picking the draft).
 - The other ways to a version stay as they are: an Overview card row and the version switcher.
 - **On History the tab bar shows Solve:** History is a route on the network, and `?version=` only seeds the picks.
 - Restore itself is unchanged: today's tab-bar dialog, its 409/412 handling and where it lands. The review found that its `If-Match` follows a live query while the dialog is open; that is a note for whoever next changes `restore-version.tsx`, not part of this epic.
@@ -93,6 +99,7 @@ Everything is keyed on `version_id`. "Parent" is `parent_version_id`; "Current" 
 
 ### What counts as a change
 
+- **The draft is compared in the client,** never by the server (epic #2769, decision 10). The comparison is the one the server would answer once the draft is saved, built from the draft and reads at its base: the rows of the types it renames, deletes from or writes saved components' series of, and of those that name a renamed component; the base's custom constraints; and, when the draft renames, deletes or edits saved components' series, its series index. Only those reads hold the table back, and only before its first table: while an edit's new reads load, the last comparison stays in place, until the draft stops being Compare. The draft is compared only while Base is still Current; a Save in flight keeps the pick when Current moves on, but shows no comparison. A rename is one removed and one added, and, as a guard the editor makes unreachable, a name both removed and added is one changed; rewrites the references to it as the server does (a reference whose type another field holds, as a Shape's `idx`, only where that field names the renamed type), and moves the component's series; a delete, cascades included, drops them; a series the draft writes that the base does not hold is added, and a written series takes the place of the attribute's static value. Series are matched by identity and length as the server matches them, so an edit of a held series counts in the draft's chip but is no difference here. The table is built again on each edit, in this tab or another. Both sides name the base, which is Current. The Compare side's values and Open table link to the live network's tabs, where the draft is shown; the Base side's values are plain text, with no link, since a link to Current's version opens those same live tabs.
 - **Equality is the API's,** never a comparison of display strings: each section's `changed` flag and its `added`/`removed`/`changed` collections. "No differences" shows only when every section is unchanged, **from rung 3 on**; until rung 4 draws them, rung 3 lists the other changed sections by name ("Also changed: time axis, series").
 - **Time axis:** when it changed and some summary differs, Snapshots, Start and End are all drawn (decision 10A), the equal ones muted as context and not counted. With the same count, start and end but `changed`: one row, "Labels differ", as `frontend/` says (`compare-sections.tsx:283-315`). No snapshots reads "None".
 - **Weightings with the same summary but `changed`:** "Values differ".

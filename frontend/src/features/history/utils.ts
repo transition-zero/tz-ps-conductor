@@ -6,6 +6,9 @@ import type {
 	NetworkVersionComparison,
 	WeightingSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { type DraftRecord, restsOn } from "@/features/drafts/record";
+import { changeCount } from "@/features/drafts/utils";
+import { DRAFT_PICK } from "@/features/history/constants";
 
 export interface HistorySearch {
 	from?: string;
@@ -49,10 +52,15 @@ function pairEnding(
 	items: readonly NetworkVersion[],
 	id: string | null | undefined,
 ): Pair | null {
-	const shown = items.find((item) => item.version_id === id);
+	const shown =
+		id === DRAFT_PICK
+			? undefined
+			: items.find((item) => item.version_id === id);
 	if (shown === undefined) return null;
 	const parent = items.find(
-		(item) => item.version_id === shown.parent_version_id,
+		(item) =>
+			item.version_id === shown.parent_version_id &&
+			item.version_id !== DRAFT_PICK,
 	);
 	return parent === undefined
 		? { from: null, to: shown.version_id }
@@ -86,18 +94,43 @@ export function changesPair(
 		: { from: parent, to: id };
 }
 
+// The version a draft can be compared with: its base, while the whole draft rests on
+// Current, holds a change and `items` lists Current under an id other than the token.
+// Null when the draft cannot be picked.
+export function draftPickBase(
+	record: DraftRecord | undefined,
+	current: string | null | undefined,
+	items: readonly NetworkVersion[],
+): string | null {
+	return record !== undefined &&
+		current != null &&
+		current !== DRAFT_PICK &&
+		changeCount(record) > 0 &&
+		restsOn(record, current) &&
+		items.some((item) => item.version_id === current)
+		? record.baseVersion
+		: null;
+}
+
 // `from`/`to` win over `version`, and `version` over Current; an empty `from` or `to`
 // is a cleared pick, while an id not in the list is ignored. When `from` or `to` is
-// given and names nothing, the default pair applies, not `version`.
+// given and names nothing, the default pair applies, not `version`. `to` naming the
+// draft pairs it with `draftBase`, whatever `from` says; without one it is unknown.
 export function resolvePair(
 	search: HistorySearch,
 	items: readonly NetworkVersion[],
 	current: string | null | undefined,
+	draftBase: string | null = null,
 ): Pair {
 	const known = (id: string | undefined) =>
-		id !== undefined && items.some((item) => item.version_id === id)
+		id !== undefined &&
+		id !== DRAFT_PICK &&
+		items.some((item) => item.version_id === id)
 			? id
 			: null;
+	if (search.to === DRAFT_PICK && known(draftBase ?? undefined) !== null) {
+		return { from: draftBase, to: DRAFT_PICK };
+	}
 	if (search.from !== undefined || search.to !== undefined) {
 		const from = known(search.from);
 		const to = known(search.to);
@@ -120,7 +153,16 @@ export function pickVersion(
 	pair: Pair,
 	oldest: string | null,
 	id: string,
+	draftBase: string | null = null,
 ): Pair {
+	if (id === DRAFT_PICK) {
+		return pair.to === DRAFT_PICK
+			? { ...pair, to: null }
+			: { from: draftBase, to: DRAFT_PICK };
+	}
+	if (pair.to === DRAFT_PICK) {
+		return { from: pair.from, to: pair.from === id ? null : id };
+	}
 	if (pair.from === id) return { ...pair, from: null };
 	if (pair.to === id) return { ...pair, to: null };
 	if (pair.from === null) return { ...pair, from: id };
@@ -263,12 +305,18 @@ export function railToDraft(
 }
 
 // The accent line joins A and B only along one lane: both on it, and every row
-// between them on it too.
+// between them on it too. The draft's own line carries its accent.
 export function accentSpan(
 	rows: readonly HistoryRow[],
 	pair: Pair,
 ): [number, number] | null {
-	if (pair.from === null || pair.to === null || pair.from === pair.to) {
+	if (
+		pair.from === null ||
+		pair.to === null ||
+		pair.from === pair.to ||
+		pair.to === DRAFT_PICK ||
+		pair.from === DRAFT_PICK
+	) {
 		return null;
 	}
 	const ends = [pair.from, pair.to].map((id) =>
