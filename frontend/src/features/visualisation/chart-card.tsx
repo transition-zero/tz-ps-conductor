@@ -192,15 +192,6 @@ export function ChartCard({
 	// Undefined until a zoom: the chart opens on the first week of a sub-daily period.
 	const [askedZoom, setAsked] = useState<ChartWindow | null>();
 	const [shownZoom, setShown] = useState<ChartWindow | null>();
-	const opening = useMemo(
-		() =>
-			overTime && settings.resolution === "as-modelled"
-				? openingWindow(period)
-				: null,
-		[overTime, settings.resolution, period],
-	);
-	const asked = askedZoom === undefined ? opening : askedZoom;
-	const shown = shownZoom === undefined ? opening : shownZoom;
 	const [resets, setResets] = useState(0);
 	const customiseRef = useRef<HTMLButtonElement>(null);
 	const noSnapshots = overTime && period.length === 0;
@@ -210,6 +201,18 @@ export function ChartCard({
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
 	const shape = JSON.stringify(valueQuery(settings, undefined, panels));
+	// The chart whose first week held no values, which opens on the whole period instead.
+	const [emptyWeek, setEmptyWeek] = useState<string>();
+	const firstWeek = useMemo(
+		() =>
+			overTime && settings.resolution === "as-modelled"
+				? openingWindow(period)
+				: null,
+		[overTime, settings.resolution, period],
+	);
+	const opening = emptyWeek === shape ? null : firstWeek;
+	const asked = askedZoom === undefined ? opening : askedZoom;
+	const shown = shownZoom === undefined ? opening : shownZoom;
 	const [caps, setCaps] = useState<{
 		shape: string;
 		points: Record<string, number>;
@@ -308,7 +311,6 @@ export function ChartCard({
 	);
 	const refreshing = useRefreshRetired(project, name, current, query.error);
 	const error = refreshing ? null : query.error;
-	// A first week with no values opens on the whole period, where later snapshots may hold some.
 	if (
 		askedZoom === undefined &&
 		shownZoom === undefined &&
@@ -316,12 +318,8 @@ export function ChartCard({
 		!query.isPlaceholderData &&
 		view?.empty &&
 		error === null
-	) {
-		setAsked(null);
-		setShown(null);
-		// The chart reads its window only when it mounts.
-		setResets((count) => count + 1);
-	}
+	)
+		setEmptyWeek(shape);
 
 	const drawn = view && error === null && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.

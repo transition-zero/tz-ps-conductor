@@ -1019,6 +1019,47 @@ test("a chart whose first week holds no values opens on the whole period", async
 	).toBeNull();
 });
 
+test("a chart changed from outside after an empty first week tries the first week again", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	respond = (body) => {
+		const answered = answer(body);
+		return body.aggregate === "mean" && body.time?.limit === 168
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+	const [settings] = useChartLists.getState().lists.gb?.zonal ?? [];
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	const dates = () =>
+		within(chart).getByRole("button", { name: /^Time window/ });
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
+
+	// Act
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: [{ ...(settings as ChartSettings), aggregate: "sum" }],
+				},
+			},
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
+});
+
 test("a chart moved back to As modelled from outside the card opens on its first week", async () => {
 	// Arrange
 	asModelled(
