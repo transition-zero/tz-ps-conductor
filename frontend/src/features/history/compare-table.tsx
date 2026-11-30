@@ -691,8 +691,14 @@ export function CompareTable({
 		return (
 			<Empty className="flex-none gap-1 py-16">
 				<EmptyHeader className="gap-1">
-					<EmptyTitle className="font-semibold">{t`No differences`}</EmptyTitle>
-					<EmptyDescription>{t`These versions hold the same inputs.`}</EmptyDescription>
+					<EmptyTitle className="font-semibold">
+						{draft ? t`No differences to show` : t`No differences`}
+					</EmptyTitle>
+					<EmptyDescription>
+						{draft
+							? t`Your draft's changes don't change anything this comparison lists.`
+							: t`These versions hold the same inputs.`}
+					</EmptyDescription>
 				</EmptyHeader>
 			</Empty>
 		);
