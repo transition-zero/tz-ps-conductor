@@ -268,6 +268,15 @@ from tz_ps_models.types import (
     validate_storable_text,
 )
 from tz_ps_models.version import AuthoringStep, CopiedFrom, VersionId, VersionInfo
+from tz_ps_models.workflow import (
+    WorkflowCopiedFrom,
+    WorkflowKey,
+    WorkflowRecord,
+    WorkflowSave,
+    WorkflowVersionInfo,
+    build_workflow_code_key,
+    hash_workflow_code,
+)
 from tz_ps_models.workflow_run import (
     RequiredStep,
     StepRecord,
@@ -420,6 +429,13 @@ __all__ = [
     "ValueType",
     "VersionId",
     "VersionInfo",
+    "WorkflowCopiedFrom",
+    "WorkflowKey",
+    "WorkflowRecord",
+    "WorkflowSave",
+    "WorkflowVersionInfo",
+    "build_workflow_code_key",
+    "hash_workflow_code",
     "WorkflowRunStatus",
     "WorkflowRunRecord",
     "WorkflowRunRequest",

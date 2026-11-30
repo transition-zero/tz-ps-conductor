@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from tz_ps_models import NetworkKey, SeriesIdentity, VersionId
+from tz_ps_models import NetworkKey, SeriesIdentity, VersionId, WorkflowKey
 
 
 class NetworkNotFoundError(KeyError):
@@ -42,7 +42,10 @@ class RunValuesNotKeptError(RuntimeError):
 
 
 class VersionNotFoundError(KeyError):
-    def __init__(self, key: NetworkKey, version_id: VersionId) -> None:
+    """``key`` names a network or a stored workflow: one fact has one slug, so a
+    workflow's missing version is reported as a network's is (decision 6 of #1438)."""
+
+    def __init__(self, key: NetworkKey | WorkflowKey, version_id: VersionId) -> None:
         super().__init__(
             f"no version {version_id!r} for project {key.project!r}, name {key.name!r}"
         )
@@ -84,6 +87,50 @@ class VersionConflictError(RuntimeError):
         self.expected = expected
         self.found = found
         self.expected_import_id = expected_import_id
+
+
+class WorkflowNotFoundError(KeyError):
+    def __init__(self, key: WorkflowKey) -> None:
+        super().__init__(f"no workflow for project {key.project!r}, name {key.name!r}")
+        self.key = key
+
+
+class WorkflowAlreadyExistsError(KeyError):
+    def __init__(self, key: WorkflowKey) -> None:
+        super().__init__(f"workflow already exists for project {key.project!r}, name {key.name!r}")
+        self.key = key
+
+
+class WorkflowChangedError(RuntimeError):
+    """Raised when a workflow moved on between the read a write derived from and the write
+    itself. The detail ends with the remedy, because milestone 4 has no frontend to write
+    one: decision 6 of #1438.
+
+    Not a KeyError, as ``VersionConflictError`` is not: both versions exist, and the write
+    is refused by a precondition.
+    """
+
+    def __init__(self, key: WorkflowKey, expected: VersionId, found: VersionId) -> None:
+        super().__init__(_build_workflow_changed_detail(key, expected, found))
+        self.key = key
+        self.expected = expected
+        self.found = found
+
+
+def _build_workflow_changed_detail(key: WorkflowKey, expected: VersionId, found: VersionId) -> str:
+    """``VersionId.LATEST`` names no version a caller read, so the stale-version wording
+    would tell a person to reload a workflow nobody changed."""
+    if expected == VersionId.LATEST:
+        return (
+            f"a save of the workflow {key.name!r} of the project {key.project!r} must name the "
+            f"version it was read at, and {VersionId.LATEST!r} names none. Read the workflow "
+            "again, and pass the version id it answers."
+        )
+    return (
+        f"the workflow {key.name!r} of the project {key.project!r} changed after you "
+        f"opened version {expected!r}; it is now at version {found!r}. Reload it, and "
+        "make the edit again."
+    )
 
 
 class ProjectNotFoundError(KeyError):

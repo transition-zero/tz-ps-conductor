@@ -10,10 +10,10 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     DuplicateWarehouseKindError,
-    LogCap,
     Persistence,
     StorageConfig,
     WarehouseBackend,
+    WarehouseDependencies,
     WarehouseKind,
     WarehouseSettings,
     build_persistence,
@@ -32,6 +32,7 @@ from tz_ps_testing.announced_entry_point import (
     AnnouncedEntryPoint,
     build_announced_entry_point,
 )
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 ELSEWHERE = "ELSEWHERE"
 
@@ -64,9 +65,10 @@ class ElsewhereBackend(NonVersionedBackend):
     kind = ELSEWHERE
     settings_type: type[WarehouseSettings] = ElsewhereSettings
 
-    def build_persistence(self, storage: StorageConfig, log_cap: LogCap) -> Persistence:
-        jobs = ElsewhereJobs(storage.get_warehouse_settings(ElsewhereSettings).tidy_cron)
-        return replace(super().build_persistence(storage, log_cap), scheduled_jobs=jobs)
+    def build_persistence(self, dependencies: WarehouseDependencies) -> Persistence:
+        settings = dependencies.storage.get_warehouse_settings(ElsewhereSettings)
+        jobs = ElsewhereJobs(settings.tidy_cron)
+        return replace(super().build_persistence(dependencies), scheduled_jobs=jobs)
 
 
 class SettingslessBackend:
@@ -104,7 +106,7 @@ def test_a_kind_another_package_announces_is_chosen_by_the_config(
     storage = StorageConfig(warehouse_kind=ELSEWHERE, root_path=str(tmp_path))
 
     # Act
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
     warehouse.projects.create(ProjectModel(name="acme"))
 
     # Assert
@@ -119,7 +121,9 @@ def test_the_scheduled_jobs_of_an_announced_kind_reach_its_persistence(
 
     # Act
     persistence = build_persistence(
-        StorageConfig(warehouse_kind=ELSEWHERE, root_path=str(tmp_path))
+        build_warehouse_dependencies(
+            StorageConfig(warehouse_kind=ELSEWHERE, root_path=str(tmp_path))
+        )
     )
 
     # Assert
@@ -205,7 +209,7 @@ def test_an_announced_kind_reads_a_setting_of_its_own(
     )
 
     # Act
-    persistence = build_persistence(storage)
+    persistence = build_persistence(build_warehouse_dependencies(storage))
 
     # Assert
     try:

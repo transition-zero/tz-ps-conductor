@@ -59,6 +59,7 @@ from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 FRAMEWORK = "series_rows_fw"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -129,7 +130,7 @@ def storage(postgresql_url: str, tmp_path: Path) -> StorageConfig:
 def warehouse(
     storage: StorageConfig, record_postgresql_run: Callable[[str], None]
 ) -> Iterator[Warehouse]:
-    built = build_warehouse(storage)
+    built = build_warehouse(build_warehouse_dependencies(storage))
     try:
         built.projects.create(ProjectModel(name=KEY.project))
         record_postgresql_run(RUN)
@@ -746,7 +747,7 @@ def test_a_whole_model_save_whose_parent_moved_meanwhile_builds_its_change_again
     leave the output series out."""
     # Arrange
     warehouse.networks.add(_solved_network(), "create network")
-    other = build_warehouse(storage)
+    other = build_warehouse(build_warehouse_dependencies(storage))
 
     async def drop_the_outputs_first(call: int) -> None:
         if call == 1:

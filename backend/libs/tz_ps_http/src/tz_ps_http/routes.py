@@ -8,6 +8,7 @@ import mimetypes
 from collections.abc import (
     AsyncIterator,
     Callable,
+    Collection,
     Coroutine,
     Iterable,
     Iterator,
@@ -15,7 +16,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, replace
 from functools import partial
 from operator import attrgetter
 from threading import Lock
@@ -34,11 +35,14 @@ from starlette.datastructures import Headers
 from starlette.routing import Match
 from starlette.types import Receive, Scope, Send
 from tz_ps_datawarehouse import (
+    ComponentsChange,
     ComponentsChangeRefusedError,
     ImportStore,
     NetworkNotFoundError,
     ProjectNotFoundError,
+    PutComponent,
     RunFilter,
+    SeriesChange,
     SeriesChangeRefusedError,
     UnknownResultError,
     VersionConflictError,
@@ -2408,7 +2412,9 @@ def _write_batch_form(
     _validate_operation_bodies(batch.operations)
     holder = projects.get(project)
     network = holder.get_network_without_series_values(name)
-    edits = _build_edits(network, batch.operations, if_match)
+    edits = _build_edits(
+        network, batch.operations, if_match, defers_held_series=parts.streamed is not None
+    )
     changes_constraints = _set_constraints(network, batch)
     if parts.streamed is None:
         version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
@@ -2426,7 +2432,10 @@ def _write_batch_form(
             staging_id=get_correlation_id(request),
             expected_version_id=expected,
             base_version_id=read,
-            components_change=network.build_components_change(),
+            components_change=edits.build_components_change_replacing_series(
+                network.build_components_change()
+            ),
+            prepare_change=edits.build_series_change_to_write,
         )
         _validate_no_change_at_read_version(network, batch, written)
     version_id = written.version.version_id
@@ -2448,7 +2457,12 @@ def _list_form_write_guards(
         return [
             _validate_if_match(if_match),
             _refuse_a_stale_read_before_a_refusal(network, if_match),
-            _validate_base_version_after_a_write_refusal(holder, network.name, if_match),
+            _validate_base_version_after_a_write_refusal(
+                holder,
+                network.name,
+                if_match,
+                (ComponentsChangeRefusedError, SeriesChangeRefusedError, BatchRefusedError),
+            ),
             _locate_network_values_problems(edits.written_by),
         ]
     return [
@@ -2468,7 +2482,12 @@ def _list_form_write_guards(
             holder,
             network.name,
             read,
-            (ComponentsChangeRefusedError, SeriesChangeRefusedError, MalformedSeriesChangeError),
+            (
+                ComponentsChangeRefusedError,
+                SeriesChangeRefusedError,
+                MalformedSeriesChangeError,
+                BatchRefusedError,
+            ),
         ),
     ]
 
@@ -2519,8 +2538,10 @@ def _build_edits(
     network: Network,
     operations: Sequence[schemas.ComponentOperation],
     if_match: VersionId | None,
+    *,
+    defers_held_series: bool = False,
 ) -> _ComponentEdits:
-    edits = _ComponentEdits(network)
+    edits = _ComponentEdits(network, defers_held_series=defers_held_series)
     with _refuse_a_stale_read_before_a_refusal(network, if_match):
         for index, operation in enumerate(operations):
             with _locate_operation(index):
@@ -2639,10 +2660,16 @@ def _build_version_description(description: str | None, request: Request) -> str
 
 class _ComponentEdits:
     """Applies a batch's operations to a network held in memory, which nothing saves
-    until every operation has applied."""
+    until every operation has applied.
 
-    def __init__(self, network: Network) -> None:
+    One that ``defers_held_series`` takes a value for an attribute holding a series, for
+    ``build_series_change_to_write`` to check against the series change sent with it."""
+
+    def __init__(self, network: Network, *, defers_held_series: bool = False) -> None:
         self._network = network
+        self._defers_held_series = defers_held_series
+        self._values_set: list[_ValueSet] = []
+        self._put_keys: set[tuple[str, str]] = set()
         self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
         self._deleted: list[tuple[int, str, str]] = []
         self._removed: list[ComponentModel] = []
@@ -2666,9 +2693,9 @@ class _ComponentEdits:
             self.components.append(None)
             return
         if operation.op is schemas.ComponentOperationKind.CREATE:
-            component = self._create(declared, operation.name, body)
+            component = self._create(index, declared, operation.name, body)
         else:
-            component = self._update(declared, operation.name, body)
+            component = self._update(index, declared, operation.name, body)
         self.written_by[(component.component_type, component.name)] = index
         self.components.append(_build_component_body(component, self._spellings))
 
@@ -2699,7 +2726,11 @@ class _ComponentEdits:
                     self._network.validate_no_required_referrers(component_type, component_name)
 
     def _create(
-        self, declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
+        self,
+        index: int,
+        declared: ComponentType,
+        component_name: str,
+        body: schemas.ComponentUpdate,
     ) -> ComponentModel:
         if "name" in body.model_fields_set and body.name != component_name:
             failure = AttributeFailure("name", "a create takes its name from the operation")
@@ -2707,20 +2738,126 @@ class _ComponentEdits:
                 f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
             )
         with validate_component_numbers(self._network, declared, component_name, body.attributes):
-            return _add_component_from_body(
+            created = _add_component_from_body(
                 self._network, declared.name, component_name, body.attributes
             )
+        self._values_set.extend(
+            _ValueSet(index, created.component_type, created.name, created.name, attribute)
+            for attribute in body.attributes
+        )
+        return created
+
+    def build_components_change_replacing_series(
+        self, change: ComponentsChange
+    ) -> ComponentsChange:
+        """``change`` with each put naming the attributes it holds a value the batch set for,
+        in place of any series the series change removes under its name."""
+        replaced: dict[tuple[str, str], set[str]] = {}
+        for named in self._values_set:
+            if (identity := named.identity) is not None:
+                key = (identity.component_type, identity.component_name)
+                replaced.setdefault(key, set()).add(identity.attribute)
+        self._put_keys = {
+            (put.component.component_type, put.component.name) for put in change.put_components
+        }
+        return replace(
+            change,
+            put_components=tuple(
+                _build_put_replacing_series(
+                    put, replaced.get((put.component.component_type, put.component.name), set())
+                )
+                for put in change.put_components
+            ),
+        )
+
+    def build_series_change_to_write(self, change: SeriesChange) -> SeriesChange:
+        """``change`` less each removal whose component no put rewrites, and which holds the
+        value the batch set for it, so a request sent again changes nothing. Refuses a
+        value set over a held series the change does not remove. Called after
+        ``build_components_change_replacing_series``."""
+        self._validate_held_series_removed(change.removed_series)
+        kept = frozenset(
+            identity
+            for identity in change.removed_series
+            if not self._holds_the_value_set(identity)
+        )
+        if kept != change.removed_series:
+            self._validate_still_at_read_version()
+        return replace(change, removed_series=kept)
+
+    def _validate_still_at_read_version(self) -> None:
+        """A removal is dropped on what the batch read, so a version another writer has
+        landed since may hold the series again."""
+        read = VersionId(_get_version_id(self._network))
+        current = VersionId(
+            self._network.project.get_network_record(self._network.name).version.version_id
+        )
+        if current != read:
+            key = NetworkKey(project=self._network.project_name, name=self._network.name)
+            raise VersionConflictError(key, read, current)
+
+    def _holds_the_value_set(self, identity: SeriesIdentity) -> bool:
+        key = (identity.component_type, identity.component_name)
+        if key in self._put_keys or identity not in {named.identity for named in self._values_set}:
+            return False
+        held = self._network.find_component(*key)
+        return held is not None and identity.attribute in held.list_held_attributes()
+
+    def _validate_held_series_removed(self, removed: Collection[SeriesIdentity]) -> None:
+        kept: dict[int, list[_ValueSet]] = {}
+        for named in self._values_set:
+            if named.is_deferred and named.identity is not None and named.identity not in removed:
+                kept.setdefault(named.index, []).append(named)
+        for index, operation_named in sorted(kept.items()):
+            with _locate_operation(index):
+                _validate_no_held_series_named(
+                    operation_named[0].component_type,
+                    operation_named[0].named_as,
+                    [named.attribute for named in operation_named],
+                    _HELD_SERIES_REMEDY_IN_A_FORM,
+                )
 
     def _update(
-        self, declared: ComponentType, component_name: str, body: schemas.ComponentUpdate
+        self,
+        index: int,
+        declared: ComponentType,
+        component_name: str,
+        body: schemas.ComponentUpdate,
     ) -> ComponentModel:
         held = _get_component(self._network, declared, component_name)
-        _validate_no_held_series_named(held, body.attributes)
+        component_type, held_name = held.component_type, held.name
+        named = _list_held_series_named(held, body.attributes)
+        if not self._defers_held_series:
+            _validate_no_held_series_named(component_type, held_name, named)
         changed, cleared = _split_merge_patch(body, held)
-        with validate_component_numbers(self._network, declared, held.name, body.attributes):
-            return self._network.update_component(
-                held.component_type, held.name, set=changed, clear=cleared
+        with validate_component_numbers(self._network, declared, held_name, body.attributes):
+            updated = self._network.update_component(
+                component_type, held_name, set=changed, clear=cleared
             )
+        for pending in self._list_values_set_of(component_type, held_name):
+            pending.component_name = updated.name
+        set_here = dict.fromkeys(
+            [*named, *(attribute for attribute in changed if attribute != "name")]
+        )
+        self._values_set.extend(
+            _ValueSet(
+                index,
+                component_type,
+                held_name,
+                updated.name,
+                attribute,
+                is_deferred=attribute in named,
+            )
+            for attribute in set_here
+        )
+        return updated
+
+    def _list_values_set_of(self, component_type: str, component_name: str) -> list[_ValueSet]:
+        return [
+            named
+            for named in self._values_set
+            if (named.component_type, named.component_name) == (component_type, component_name)
+        ]
 
     def _delete(
         self, index: int, declared: ComponentType, component_name: str, *, cascade: bool
@@ -2732,11 +2869,43 @@ class _ComponentEdits:
             removed = [self._network.remove_component(held.component_type, held.name)]
         self._removed.extend(removed)
         for component in removed:
+            for pending in self._list_values_set_of(component.component_type, component.name):
+                pending.component_name = None
             self.written_by.pop((component.component_type, component.name), None)
             self._deleted.append((index, component.component_type, component.name))
             self.removed.append(
                 _build_removed_component(component.component_type, component.name, self._spellings)
             )
+
+
+@dataclass
+class _ValueSet:
+    """A value the batch set, by a create or an update; one an update sets over a held
+    series ``is_deferred`` until the series change is checked.
+    ``component_name`` follows the component through every later rename in the batch, so
+    a component given its old name cannot answer for it, and is None once the batch
+    deletes it, when the value and the series go with it. ``named_as`` is the name the
+    operation addressed."""
+
+    index: int
+    component_type: str
+    named_as: str
+    component_name: str | None
+    attribute: str
+    is_deferred: bool = False
+
+    @property
+    def identity(self) -> SeriesIdentity | None:
+        if self.component_name is None:
+            return None
+        return SeriesIdentity(self.component_type, self.component_name, self.attribute)
+
+
+def _build_put_replacing_series(put: PutComponent, attributes: Collection[str]) -> PutComponent:
+    held = put.component.list_held_attributes()
+    return replace(
+        put, replaced_series=frozenset(attribute for attribute in attributes if attribute in held)
+    )
 
 
 def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
@@ -2803,8 +2972,9 @@ def _validate_base_version_after_a_write_refusal(
     ),
 ) -> Iterator[None]:
     """``write_series`` checks its change against the current version before
-    ``expected_version_id``, so a change that lost a race to another writer arrives as a
-    refusal, not as a VersionConflictError."""
+    ``expected_version_id``, and a form checks its deferred values against the version it
+    read, so a change that lost a race to another writer arrives as a refusal, not as a
+    VersionConflictError."""
     try:
         yield
     except refusals as refusal:
@@ -3824,24 +3994,37 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
         )
 
 
-def _validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> None:
-    """A component body never shows a series, so a client naming an attribute that
-    holds one cannot know it would replace or clear it."""
-    failures = tuple(
-        AttributeFailure(
-            attribute, "holds a series; change or remove it with PATCH on the network's series"
-        )
+def _list_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> list[str]:
+    return [
+        attribute
         for attribute in attributes
         if (parameter := held.find_parameter(attribute)) is not None
         and parameter.value_kind is ValueKind.SERIES
+    ]
+
+
+_HELD_SERIES_REMEDY = "change or remove it with PATCH on the network's series"
+
+_HELD_SERIES_REMEDY_IN_A_FORM = "remove the series in the same request or leave out the value"
+
+
+def _validate_no_held_series_named(
+    component_type: str,
+    component_name: str,
+    attributes: Sequence[str],
+    remedy: str = _HELD_SERIES_REMEDY,
+) -> None:
+    """``attributes`` are those a request names that hold a series. A component body never
+    shows a series, so a client naming one cannot know it would replace or clear it,
+    unless the same request removes that series."""
+    if not attributes:
+        return
+    raise InvalidComponentAttributesError(
+        f"invalid attributes for {component_type} {component_name!r}: "
+        + ", ".join(attributes)
+        + " hold a series",
+        tuple(AttributeFailure(attribute, f"holds a series; {remedy}") for attribute in attributes),
     )
-    if failures:
-        raise InvalidComponentAttributesError(
-            f"invalid attributes for {held.component_type} {held.name!r}: "
-            + ", ".join(failure.attribute for failure in failures)
-            + " hold a series",
-            failures,
-        )
 
 
 def _split_merge_patch(

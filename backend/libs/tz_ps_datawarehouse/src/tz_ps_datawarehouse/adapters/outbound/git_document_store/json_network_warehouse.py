@@ -75,6 +75,7 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
+    build_replaced_series,
     holds_changes,
     is_kept_in_place,
     list_renamed_series,
@@ -597,7 +598,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             created_at,
             reader.build_narrowed(comparison.changed),
             carried,
-            change.removed_series & comparison.changed,
+            (change.removed_series & comparison.changed) - build_replaced_series(new.components),
             series_sources=new.series_sources,
         )
         version = self._build_version_info(path, created_at, NetworkStatus(document["status"]))
