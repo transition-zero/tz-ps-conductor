@@ -108,25 +108,27 @@ async function expectDraftComparison(compare: Locator) {
 	await expect(
 		compare.getByRole("link", { name: "Open zonal Draft" }),
 	).toBeVisible();
-	const added = compare.getByRole("button", { name: "1 component added" });
-	await expect(added).toHaveCount(2);
-	for (const [index, type, name] of [
-		[0, "Buses", "East"],
-		[1, "Lines", "North-East"],
+	await expect(
+		compare.getByRole("button", { name: "1 component added" }),
+	).toHaveCount(2);
+	for (const [token, type, name] of [
+		["buses", "Buses", "East"],
+		["lines", "Lines", "North-East"],
 	] as const) {
+		const group = compare.locator(`[data-type="${token}"]`);
 		await expect(
-			compare.getByRole("heading", { name: type, level: 3 }),
+			group.getByRole("heading", { name: type, level: 3 }),
 		).toBeVisible();
-		await added.nth(index).click();
+		await group.getByRole("button", { name: "1 component added" }).click();
 		await expect(
-			compare
+			group
 				.getByRole("table", { name: `${type} · Components added` })
 				.getByRole("rowheader", { name, exact: true }),
 		).toBeVisible();
 	}
 }
 
-test("a bus and a line drafted in Components show on the Map, and History compares the draft with the version it was made from", async ({
+test("a bus and a line drafted in Components show on the Map, and History compares the draft with the version it was made from, and a reload keeps the pick", async ({
 	page,
 	request,
 }) => {
@@ -134,7 +136,6 @@ test("a bus and a line drafted in Components show on the Map, and History compar
 	const { network, seed } = await networkWithTwoBuses(request);
 	await page.goto(`${network}/components/buses`);
 	await draftBus(page, "East", "14", "52");
-	await tabs(page).getByRole("link", { name: "Components" }).click();
 	await page.getByRole("link", { name: /^Lines/ }).click();
 	await draftLine(page, "North-East", "North", "East", "200");
 
