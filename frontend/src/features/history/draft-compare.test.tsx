@@ -30,7 +30,6 @@ import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import { draftComparison } from "@/features/history/draft-comparison";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -434,6 +433,41 @@ test("a cascade delete removes its referrers with it and leaves out a create it 
 	).toEqual(["North"]);
 });
 
+test("a draft that removes a name by cascade and renames another component onto it shows one changed component", async () => {
+	// Arrange
+	seed({
+		entries: [
+			{
+				op: "delete",
+				type: "buses",
+				name: "West",
+				cascade: true,
+				referrers: [{ type: "generators", name: "g2" }],
+			},
+			{
+				op: "update",
+				type: "generators",
+				name: "g1",
+				patch: { name: "g2" },
+				before: { name: "g1" },
+			},
+		],
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: COMPARE_DRAFT });
+
+	// Assert
+	const generators = await group("Generators");
+	expect(rowNames(await opened(/1 component removed/, generators))).toEqual([
+		"g1",
+	]);
+	expect(
+		cells(await opened(/1 change to p_nom/, generators), "g2").slice(0, 2),
+	).toEqual(["10", "50"]);
+	expect(generators.queryByRole("button", { name: /added/ })).toBeNull();
+});
+
 test("Compare · Draft lists the custom constraints the draft adds, changes and removes", async () => {
 	// Arrange
 	seed({
@@ -713,40 +747,6 @@ test("a read that failed for a rename no longer blocks the comparison once the r
 	).toEqual(["East"]);
 });
 
-test("a renamed component is added with its saved fields and the edits the draft gives it", () => {
-	// Arrange
-	const record = {
-		baseVersion: "v7",
-		entries: [
-			{
-				op: "update" as const,
-				type: "lines",
-				name: "s-w",
-				patch: { name: "south-west", s_nom: 200 },
-				before: { name: "s-w", s_nom: 100 },
-			},
-		],
-		series: {},
-	};
-
-	// Act
-	const compared = draftComparison(record, {
-		version: version(7),
-		network: current,
-		series: {},
-		rows: new Map([["lines", rows.lines ?? []]]),
-		renamed: new Map([["lines", { componentType: "Line", incoming: [] }]]),
-	});
-
-	// Assert
-	expect(compared.components.lines?.added).toEqual([
-		{ name: "south-west", body: { bus0: "South", bus1: "West", s_nom: 200 } },
-	]);
-	expect(compared.components.lines?.removed).toEqual([
-		{ name: "s-w", body: { bus0: "South", bus1: "West", s_nom: 100 } },
-	]);
-});
-
 function requested() {
 	const urls: URL[] = [];
 	const listener = ({ request }: { request: Request }) => {
@@ -875,54 +875,6 @@ test("a series drafted for a created component needs no read of the base's serie
 				pathname.endsWith("series:index") || pathname.includes("/components/"),
 		),
 	).toEqual([]);
-});
-
-test("as a guard, a name the draft both removes and adds is merged into one changed component", () => {
-	// Arrange
-	const record = {
-		baseVersion: "v7",
-		entries: [
-			{
-				op: "delete" as const,
-				type: "buses",
-				name: "West",
-				cascade: false,
-				referrers: [],
-			},
-			{
-				op: "update" as const,
-				type: "buses",
-				name: "South",
-				patch: { name: "West" },
-				before: { name: "South" },
-			},
-		],
-		series: {},
-	};
-
-	// Act
-	const compared = draftComparison(record, {
-		version: version(7),
-		network: current,
-		series: {},
-		rows: new Map([["buses", rows.buses ?? []]]),
-		renamed: new Map([["buses", { componentType: "Bus", incoming: [] }]]),
-	});
-
-	// Assert
-	expect(compared.components.buses).toEqual({
-		added: [],
-		removed: [{ name: "South", body: { x: 3, y: 4 } }],
-		changed: [
-			{
-				name: "West",
-				fields: [
-					{ field: "x", from: 0, to: 3 },
-					{ field: "y", from: 0, to: 4 },
-				],
-			},
-		],
-	});
 });
 
 async function draftButton() {

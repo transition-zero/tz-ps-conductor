@@ -263,8 +263,8 @@ function components(
 		for (const [type, names] of held)
 			for (const name of names.keys())
 				if (findEntry(draft, { type, name }) === undefined) edit(type, name);
-	// A guard: the editor refuses a name both removed and added, but should one reach
-	// here, it is shown as one changed component.
+	// A stale draft's cascade can remove a name that the current version no longer holds,
+	// which the editor then lets another component be renamed onto: one changed component.
 	for (const [type, names] of removed)
 		for (const [name, body] of names) {
 			const after = added.get(type)?.get(name);
