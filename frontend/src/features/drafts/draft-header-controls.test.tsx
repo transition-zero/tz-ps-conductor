@@ -1717,7 +1717,7 @@ test("a confirmed Discard sends draft_discarded once", async () => {
 	);
 
 	// Assert
-	await expectChip(/^V3$/);
+	await expectChip("V3 · Edit 3");
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(track.mock.calls).toEqual([["draft_discarded"]]);
 });
