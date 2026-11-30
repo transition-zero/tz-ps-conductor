@@ -719,8 +719,14 @@ class ComponentPage(BaseModel):
 
 
 ColumnValues = list[bool | int | float | str | None]
-"""One attribute's value for each component of a page, in the order of ``name``. A value a
-column cannot publish, such as a number that is not finite, answers null."""
+"""One attribute's value for each component of a page, in the order of ``name``.
+
+A number, a text or a boolean is the component's own value. ``"Series"`` and ``"Curve"``
+say that the component holds a value of a shape a column cannot carry, and ``"Infinity"``,
+``"-Infinity"`` and ``"NaN"`` spell a number JSON cannot carry, as an ``ExtendedFloat``
+does. A null says that the component holds no value of the attribute, or holds one whose
+type is not the attribute's.
+"""
 
 
 class ComponentTypeColumns(BaseModel):

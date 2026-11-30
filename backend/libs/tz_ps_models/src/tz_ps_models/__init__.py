@@ -258,6 +258,8 @@ from tz_ps_models.solve_options import (
 )
 from tz_ps_models.step_preview import PREVIEW_ROW_LIMIT, PreviewTable, StepPreview
 from tz_ps_models.types import (
+    HELD_AS_CURVE,
+    HELD_AS_SERIES,
     ExtendedFloat,
     NamedModel,
     NetworkStatus,
@@ -279,6 +281,8 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "HELD_AS_CURVE",
+    "HELD_AS_SERIES",
     "ExtendedFloat",
     "FloatArray",
     "NamedModel",

@@ -1844,6 +1844,28 @@ components:
       type: string
       enum: [mean, min, max]
       description: One number worked out from every value of one series.
+    ColumnValue:
+      description: >-
+        One entry of a column, for the component at the same position in `name`.
+
+
+        A number, a string or a boolean is the component's own stored value, read as that
+        attribute's own value type. The strings `Series` and `Curve` say that the component
+        holds the attribute as a series or as a curve, which a column carries neither of:
+        `aggregate` answers a number worked out from a series, and
+        `GET /projects/{project}/networks/{name}/components` answers a curve's own
+        breakpoints. The strings `Infinity`, `-Infinity` and `NaN` spell a number JSON
+        cannot carry, as `ExtendedFloat` does.
+
+
+        A null says that the component holds no value of the attribute, or holds one whose
+        type is not the attribute's.
+      oneOf:
+        - {type: number}
+        - {type: string}
+        - {type: boolean}
+        - {type: 'null'}
+
     ComponentTypeColumns:
       type: object
       required: [name, columns, total]
@@ -1861,12 +1883,7 @@ components:
             port of a port family asked for, keyed by the attribute's own name.
           additionalProperties:
             type: array
-            items:
-              oneOf:
-                - {type: number}
-                - {type: string}
-                - {type: boolean}
-                - {type: 'null'}
+            items: {$ref: '#/components/schemas/ColumnValue'}
         total:
           type: integer
           minimum: 0
@@ -7854,15 +7871,15 @@ paths:
         `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
         do, and the type must be one `type` names. An attribute is named as the attributes
         of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
-        values are read as that attribute's own value type: a number that is not finite
-        answers null, and so does a text that is not a string. A `port_family` adds each
-        member a component of the page holds as a column of its own, named as the member
-        is.
+        values are read as that attribute's own value type, as `ColumnValue` describes. A
+        `port_family` adds each member a component of the page holds as a column of its
+        own, named as the member is.
 
-        An attribute held as a series answers null, because a column reads no series value.
-        `aggregate` answers a number worked out from every value of each such series
-        instead, beside the columns, over the series' whole length; without it the body
-        carries no `aggregates`. An attribute held as a constant answers that one number.
+        An attribute held as a series answers `Series`, because a column reads no series
+        value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+        out from every value of each series among the attributes read, beside the columns,
+        over the series' whole length; without it the body carries no `aggregates`. An
+        attribute held as a constant answers that one number.
         `GET /projects/{project}/networks/{name}/series:index` says which series the
         version holds.
 

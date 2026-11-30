@@ -148,7 +148,9 @@ class TestTheSections:
 
 
 class TestWhatAValueAnswers:
-    def test_an_attribute_held_as_a_series_answers_null(self, client: TestClient) -> None:
+    def test_an_attribute_held_as_a_series_answers_the_series_sentinel(
+        self, client: TestClient
+    ) -> None:
         # Arrange
         _save(_build_network_with_two_kinds_of_series())
 
@@ -159,7 +161,55 @@ class TestWhatAValueAnswers:
         assert response.status_code == 200, response.text
         section = response.json()["types"]["loads"]
         assert section["name"] == ["city", "works"]
-        assert section["columns"]["p_set"] == [None, 40.0]
+        assert section["columns"]["p_set"] == ["Series", 40.0]
+
+    def test_a_series_and_an_attribute_the_component_lacks_are_told_apart(
+        self, client: TestClient
+    ) -> None:
+        """The one null of a column says that the component holds no value, so a caller
+        reading a column needs no second read to tell that case from a series."""
+        # Arrange
+        network = _build_network_with_two_kinds_of_series()
+        network.add_component("Load", "spare", bus="north")
+        _save(network)
+
+        # Act
+        response = get(client, _columns_url(type="loads", attribute="loads.p_set"))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        section = response.json()["types"]["loads"]
+        assert section["name"] == ["city", "spare", "works"]
+        assert section["columns"]["p_set"] == ["Series", None, 40.0]
+
+    def test_an_attribute_held_as_a_curve_answers_the_curve_sentinel(
+        self, client: TestClient
+    ) -> None:
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        network.add_component("Bus", "north")
+        network.add_component("Generator", "wind", bus="north")
+        generator = network.find_component("Generator", "wind")
+        assert generator is not None
+        generator.set_parameter(
+            Parameter(
+                attribute="capital_cost",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 50.0),
+                values=(900.0, 1400.0),
+            )
+        )
+        network.add_component("Generator", "gas", bus="north")
+        _save(network)
+
+        # Act
+        response = get(client, _columns_url(type="generators", attribute="generators.capital_cost"))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        section = response.json()["types"]["generators"]
+        assert section["name"] == ["gas", "wind"]
+        assert section["columns"]["capital_cost"] == [None, "Curve"]
 
     def test_an_attribute_held_as_a_constant_answers_its_one_number(
         self, client: TestClient
@@ -182,19 +232,25 @@ class TestWhatAValueAnswers:
         assert response.status_code == 200, response.text
         assert response.json()["types"]["loads"]["columns"]["p_set"] == [40.0]
 
-    def test_a_number_that_is_not_finite_answers_null(self, client: TestClient) -> None:
+    def test_a_number_that_is_not_finite_answers_the_sentinel_the_component_answers(
+        self, client: TestClient
+    ) -> None:
+        """A column spells it as ``list_components`` spells it, so one stored value does
+        not read as a number in one read and as a null in the other."""
         # Arrange
         network = Network(name="baseline", framework="pypsa")
         network.add_component("Bus", "north")
-        network.add_component("Generator", "gas", bus="north", p_nom=math.inf)
+        network.add_component("Generator", "gas", bus="north", p_nom_max=math.inf)
         _save(network)
 
         # Act
-        response = get(client, _columns_url(type="generators", attribute="generators.p_nom"))
+        response = get(client, _columns_url(type="generators", attribute="generators.p_nom_max"))
 
         # Assert
         assert response.status_code == 200, response.text
-        assert response.json()["types"]["generators"]["columns"]["p_nom"] == [None]
+        assert response.json()["types"]["generators"]["columns"]["p_nom_max"] == ["Infinity"]
+        items = get(client, components_url("generators")).json()["items"]
+        assert [item.get("p_nom_max") for item in items] == ["Infinity"]
 
     def test_a_port_held_as_the_empty_text_answers_it_and_not_a_null(
         self, client: TestClient
@@ -307,7 +363,7 @@ class TestAPortFamily:
         body = response.json()
         assert body["types"]["links"]["columns"] == {
             "bus2": ["heat"],
-            "efficiency2": [None],
+            "efficiency2": ["Series"],
         }
         assert body["aggregates"] == {"mean": {"links": {"efficiency2": {"electrolyser": 2.0}}}}
 
@@ -346,7 +402,7 @@ class TestAPortFamily:
         # Assert
         assert response.status_code == 200, response.text
         body = response.json()
-        assert body["types"]["links"]["columns"]["efficiency2"] == [None]
+        assert body["types"]["links"]["columns"]["efficiency2"] == ["Series"]
         assert body["aggregates"] == {"mean": {"links": {"efficiency2": {"electrolyser": 2.0}}}}
 
     def test_without_the_family_a_port_is_no_column(self, client: TestClient) -> None:
@@ -378,7 +434,7 @@ class TestTheAggregates:
         # Assert
         assert response.status_code == 200, response.text
         body = response.json()
-        assert body["types"]["loads"]["columns"]["p_set"] == [None, 40.0]
+        assert body["types"]["loads"]["columns"]["p_set"] == ["Series", 40.0]
         assert body["aggregates"] == {"mean": {"loads": {"p_set": {"city": 3.0}}}}
 
     def test_one_read_answers_each_aggregate_it_names(self, client: TestClient) -> None:

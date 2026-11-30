@@ -11,7 +11,7 @@ Feature: Reading chosen attributes as columns, and an aggregate of each series
   Scenario: A reader asks for the attributes one screen draws
     When the columns "bus" and "p_set" of the loads are read
     Then each load answers the bus it sits on
-    And each load answers no demand, because a column reads no series value
+    And each load says its demand is a series, which a column does not carry
 
   Scenario: A reader asks for the average and the peak demand of each load
     When the mean and the max of the loads' demand are read

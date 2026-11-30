@@ -7,7 +7,12 @@ from typing import Any
 import pytest
 import tz_ps_pypsa
 from pytest_bdd import given, then, when
-from tz_ps_models import SeriesAggregate, TypeColumns, UnknownAttributeError
+from tz_ps_models import (
+    HELD_AS_SERIES,
+    SeriesAggregate,
+    TypeColumns,
+    UnknownAttributeError,
+)
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.component_columns import ColumnsRequest, ComponentColumns
@@ -103,10 +108,10 @@ def columns_then_each_answers_its_bus(columns_context: ColumnsContext) -> None:
     assert section.columns["bus"] == [_BUS] * len(_DEMAND)
 
 
-@then("each load answers no demand, because a column reads no series value")
-def columns_then_a_series_answers_nothing(columns_context: ColumnsContext) -> None:
+@then("each load says its demand is a series, which a column does not carry")
+def columns_then_a_series_says_so(columns_context: ColumnsContext) -> None:
     (section,) = _columns_of(columns_context).sections
-    assert section.columns["p_set"] == [None] * len(_DEMAND)
+    assert section.columns["p_set"] == [HELD_AS_SERIES] * len(_DEMAND)
 
 
 @then("each load answers the average of its own demand")

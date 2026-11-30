@@ -894,15 +894,15 @@ export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
- * values are read as that attribute's own value type: a number that is not finite
- * answers null, and so does a text that is not a string. A `port_family` adds each
- * member a component of the page holds as a column of its own, named as the member
- * is.
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
  *
- * An attribute held as a series answers null, because a column reads no series value.
- * `aggregate` answers a number worked out from every value of each such series
- * instead, beside the columns, over the series' whole length; without it the body
- * carries no `aggregates`. An attribute held as a constant answers that one number.
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
@@ -969,15 +969,15 @@ export type GetComponentColumnsQueryError = ErrorType<void | Error>
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
- * values are read as that attribute's own value type: a number that is not finite
- * answers null, and so does a text that is not a string. A `port_family` adds each
- * member a component of the page holds as a column of its own, named as the member
- * is.
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
  *
- * An attribute held as a series answers null, because a column reads no series value.
- * `aggregate` answers a number worked out from every value of each such series
- * instead, beside the columns, over the series' whole length; without it the body
- * carries no `aggregates`. An attribute held as a constant answers that one number.
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
@@ -1006,15 +1006,15 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
- * values are read as that attribute's own value type: a number that is not finite
- * answers null, and so does a text that is not a string. A `port_family` adds each
- * member a component of the page holds as a column of its own, named as the member
- * is.
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
  *
- * An attribute held as a series answers null, because a column reads no series value.
- * `aggregate` answers a number worked out from every value of each such series
- * instead, beside the columns, over the series' whole length; without it the body
- * carries no `aggregates`. An attribute held as a constant answers that one number.
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
@@ -1043,15 +1043,15 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
- * values are read as that attribute's own value type: a number that is not finite
- * answers null, and so does a text that is not a string. A `port_family` adds each
- * member a component of the page holds as a column of its own, named as the member
- * is.
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
  *
- * An attribute held as a series answers null, because a column reads no series value.
- * `aggregate` answers a number worked out from every value of each such series
- * instead, beside the columns, over the series' whole length; without it the body
- * carries no `aggregates`. An attribute held as a constant answers that one number.
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
@@ -1074,15 +1074,15 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
- * values are read as that attribute's own value type: a number that is not finite
- * answers null, and so does a text that is not a string. A `port_family` adds each
- * member a component of the page holds as a column of its own, named as the member
- * is.
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
  *
- * An attribute held as a series answers null, because a column reads no series value.
- * `aggregate` answers a number worked out from every value of each such series
- * instead, beside the columns, over the series' whole length; without it the body
- * carries no `aggregates`. An attribute held as a constant answers that one number.
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
@@ -1142,15 +1142,15 @@ export type GetComponentColumnsSuspenseQueryError = ErrorType<void | Error>
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
- * values are read as that attribute's own value type: a number that is not finite
- * answers null, and so does a text that is not a string. A `port_family` adds each
- * member a component of the page holds as a column of its own, named as the member
- * is.
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
  *
- * An attribute held as a series answers null, because a column reads no series value.
- * `aggregate` answers a number worked out from every value of each such series
- * instead, beside the columns, over the series' whole length; without it the body
- * carries no `aggregates`. An attribute held as a constant answers that one number.
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
@@ -1173,15 +1173,15 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
- * values are read as that attribute's own value type: a number that is not finite
- * answers null, and so does a text that is not a string. A `port_family` adds each
- * member a component of the page holds as a column of its own, named as the member
- * is.
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
  *
- * An attribute held as a series answers null, because a column reads no series value.
- * `aggregate` answers a number worked out from every value of each such series
- * instead, beside the columns, over the series' whole length; without it the body
- * carries no `aggregates`. An attribute held as a constant answers that one number.
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
@@ -1204,15 +1204,15 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
- * values are read as that attribute's own value type: a number that is not finite
- * answers null, and so does a text that is not a string. A `port_family` adds each
- * member a component of the page holds as a column of its own, named as the member
- * is.
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
  *
- * An attribute held as a series answers null, because a column reads no series value.
- * `aggregate` answers a number worked out from every value of each such series
- * instead, beside the columns, over the series' whole length; without it the body
- * carries no `aggregates`. An attribute held as a constant answers that one number.
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *
@@ -1235,15 +1235,15 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
  * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
- * values are read as that attribute's own value type: a number that is not finite
- * answers null, and so does a text that is not a string. A `port_family` adds each
- * member a component of the page holds as a column of its own, named as the member
- * is.
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
  *
- * An attribute held as a series answers null, because a column reads no series value.
- * `aggregate` answers a number worked out from every value of each such series
- * instead, beside the columns, over the series' whole length; without it the body
- * carries no `aggregates`. An attribute held as a constant answers that one number.
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
  * `GET /projects/{project}/networks/{name}/series:index` says which series the
  * version holds.
  *

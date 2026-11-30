@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models import (
+    HELD_AS_CURVE,
+    HELD_AS_SERIES,
     ComponentKey,
     ComponentKeyPage,
     ComponentSelection,
@@ -21,12 +23,21 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
-from tz_ps_models.values import is_series_value
+from tz_ps_models.values import is_series_value, normalise_extended_float
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 
 ColumnValue = float | int | str | bool | None
-"""What one entry of a column can be. Every other stored value answers None."""
+"""What one entry of a column can be.
+
+A number, a text or a boolean is the component's own value. ``HELD_AS_SERIES`` and
+``HELD_AS_CURVE`` say that the component holds a value of a shape the column cannot
+carry, and an ``ExtendedFloat`` sentinel spells a number JSON cannot carry. None says
+that the component holds no value of this attribute, or holds one whose type is not the
+attribute's.
+"""
+
+_SENTINELS = frozenset({HELD_AS_SERIES, HELD_AS_CURVE})
 
 
 @dataclass(frozen=True)
@@ -190,16 +201,37 @@ def _build_spelling_order(component: Mapping[str, Any], declared_name: str) -> t
 
 
 def _build_held_values(document: NetworkDocument) -> dict[SeriesIdentity, Any]:
-    """A series answers None, because this read reads no value; a constant in the
-    parameters block answers its one number, as it stands in for the attribute's value."""
-    held: dict[SeriesIdentity, Any] = {series.identity: None for series in document.series}
-    for parameter in document.document.get("parameters") or []:
-        if parameter.get("value_kind") == ValueKind.CONSTANT.value:
-            identity = SeriesIdentity(
-                parameter["component_type"], parameter["component_name"], parameter["attribute"]
-            )
-            held[identity] = parameter["values"][0]
+    """What the parameters block holds for an attribute, in place of the component's own
+    value: a constant answers its one number, and a series or a curve answers the sentinel
+    that says which, because a column carries neither.
+
+    The series come from ``document.series`` rather than from the parameters block, which
+    also holds the series a solve wrote.
+    """
+    held: dict[SeriesIdentity, Any] = {
+        series.identity: HELD_AS_SERIES for series in document.series
+    }
+    for parameter in _iterate_parameters_of_kind(document, ValueKind.CURVE):
+        held[_build_parameter_identity(parameter)] = HELD_AS_CURVE
+    for parameter in _iterate_parameters_of_kind(document, ValueKind.CONSTANT):
+        held[_build_parameter_identity(parameter)] = parameter["values"][0]
     return held
+
+
+def _iterate_parameters_of_kind(
+    document: NetworkDocument, value_kind: ValueKind
+) -> Iterator[Mapping[str, Any]]:
+    return (
+        parameter
+        for parameter in document.document.get("parameters") or []
+        if parameter.get("value_kind") == value_kind.value
+    )
+
+
+def _build_parameter_identity(parameter: Mapping[str, Any]) -> SeriesIdentity:
+    return SeriesIdentity(
+        parameter["component_type"], parameter["component_name"], parameter["attribute"]
+    )
 
 
 def _build_columns(
@@ -268,10 +300,12 @@ def _build_value(
 
 
 def _as_column_value(value: Any, value_type: ValueType | None) -> ColumnValue:
-    """Read as the attribute's own type, so a number stored as one of JSON's sentinel
-    spellings for an infinity answers None rather than that text."""
+    """Read as the attribute's own type. A sentinel passes through, because it says which
+    shape the component holds rather than carrying a value of that shape."""
     if value is None:
         return None
+    if isinstance(value, str) and value in _SENTINELS:
+        return value
     if value_type is ValueType.STRING:
         return value if isinstance(value, str) else None
     if value_type is ValueType.BOOL:
@@ -279,7 +313,9 @@ def _as_column_value(value: Any, value_type: ValueType | None) -> ColumnValue:
     return _as_number(value)
 
 
-def _as_number(value: Any) -> float | int | None:
+def _as_number(value: Any) -> ColumnValue:
+    """A number that is not finite answers its ``ExtendedFloat`` sentinel, as the
+    component's own body answers it, so None is left for a value the component lacks."""
     if isinstance(value, bool):
         return None
     try:
@@ -287,5 +323,6 @@ def _as_number(value: Any) -> float | int | None:
     except (TypeError, ValueError, OverflowError):
         return None
     if not math.isfinite(number):
-        return None
+        sentinel: ColumnValue = normalise_extended_float(number)
+        return sentinel
     return value if isinstance(value, int) else number

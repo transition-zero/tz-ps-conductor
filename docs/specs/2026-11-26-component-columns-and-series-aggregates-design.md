@@ -134,15 +134,24 @@ a list of `number | string | boolean | null`. The frontend learns which attribut
 from `GET /frameworks/{framework}/component-types/{type}`, which already publishes each
 attribute's value type, and caches that for each framework.
 
-### 5. A column answers the attribute's one stored value, and `null` for a series
+### 5. A column answers the attribute's one stored value, and a sentinel for a series
+
+> **Amended after the build, on the owner's decision.** A column answers a sentinel, not
+> `null`: `Series` where the component holds the attribute as a series, `Curve` where it
+> holds a curve, and an `ExtendedFloat` sentinel for a number JSON cannot carry. `null` then
+> says one thing, that the component holds no value of the attribute.
+>
+> The first choice below sent a caller to `GET …/series:index` to tell a series from an
+> absent value. It does not hold, for three reasons. `null` carried five meanings at once:
+> not set, held as a series, held as a curve, a number that is not finite, and a value whose
+> type is not the attribute's. The published `ExtendedFloat` schema already states that
+> "null is reserved for genuinely absent fields", so this read broke a rule the contract
+> states about itself. And `GET …/components`, the row-shaped read of the same stored data,
+> already tells those shapes apart, so the two reads of one value disagreed.
 
 A column answers the value whether it sits on the component or in the document's parameters
 block as a constant, which is what the map read does today. An attribute held as a series
-answers `null`, because this read reads no series value.
-
-A caller that needs to tell a series apart from an absent value reads `GET …/series:index`,
-which answers the length of each series and reads no value. That is the read whose job this
-is, and it is cheap.
+answers its sentinel, because this read reads no series value.
 
 ### 6. A port family is a query parameter
 
@@ -259,7 +268,7 @@ GET /api/projects/demo/networks/model/components:columns
       "name": ["industrial_south", "residential_north"],
       "columns": {
         "bus": ["bus_0", "bus_1"],
-        "p_set": [null, null]
+        "p_set": ["Series", "Series"]
       }
     }
   },
@@ -271,13 +280,14 @@ GET /api/projects/demo/networks/model/components:columns
 }
 ```
 
-`loads.p_set` answers `null` in its column for each component, because the network holds it
-as a series, and its mean comes back under `aggregates`.
+`loads.p_set` answers `Series` in its column for each component, because the network holds
+it as a series, and its mean comes back under `aggregates`.
 
 The rules the body keeps from the map read:
 
 - Every array holds one entry for each component, in name order, in code-point order.
-- A number that is not finite answers `null`, and so does a text value that is not a string.
+- A number that is not finite answers its `ExtendedFloat` sentinel, as a component's own
+  body answers it. A text value that is not a string answers `null`.
 - An unconnected `bus0` answers `""`, as `list_components` answers it.
 - A type the network holds none of answers empty arrays.
 - Where two stored spellings of one type hold the same name, the declared spelling wins,

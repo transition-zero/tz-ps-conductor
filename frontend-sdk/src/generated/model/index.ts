@@ -69,6 +69,7 @@ export * from './changedDerivedValue.ts';
 export * from './changedSeries.ts';
 export * from './checkedConstraint.ts';
 export * from './checkedDerivedValue.ts';
+export * from './columnValue.ts';
 export * from './comparedComponent.ts';
 export * from './comparedComponentBody.ts';
 export * from './comparedDerivedValue.ts';

@@ -1,13 +1,17 @@
 import { describe, expect, test } from "vitest";
 import { buildMapData } from "@/features/map/map-reads";
 
-function columnsBody(aggregates: Record<string, Record<string, number>>) {
+function columnsBody(
+	aggregates: Record<string, Record<string, number>>,
+	// What the API answers where a component holds the attribute as a series.
+	p_set: (number | string | null)[] = ["Series", "Series"],
+) {
 	return {
 		version_id: "v1",
 		types: {
 			loads: {
 				name: ["constructor", "demand"],
-				columns: { p_set: [null, null], bus: ["north", "south"] },
+				columns: { p_set, bus: ["north", "south"] },
 				total: 2,
 			},
 		},
@@ -28,6 +32,22 @@ describe("buildMapData", () => {
 		);
 
 		expect(data.loads.p_set).toEqual([7, 42]);
+	});
+
+	test("a component holding the attribute as a number keeps that number", () => {
+		const data = buildMapData(
+			columnsBody({ p_set: { demand: 42 } }, [5, "Series"]) as never,
+		);
+
+		expect(data.loads.p_set).toEqual([5, 42]);
+	});
+
+	test("a component that holds no value of the attribute draws nothing", () => {
+		const data = buildMapData(
+			columnsBody({ p_set: { demand: 42 } }, [null, "Series"]) as never,
+		);
+
+		expect(data.loads.p_set).toEqual([null, 42]);
 	});
 });
 

@@ -52,8 +52,9 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ColumnValue } from './columnValue.ts';
 
 /**
  * One column for each attribute asked for of this type, and one for each used port of a port family asked for, keyed by the attribute's own name.
  */
-export type ComponentTypeColumnsColumns = {[key: string]: (number | string | boolean | null)[]};
+export type ComponentTypeColumnsColumns = {[key: string]: ColumnValue[]};
