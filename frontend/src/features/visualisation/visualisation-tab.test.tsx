@@ -859,7 +859,7 @@ test("a card sends the request its settings describe, and prints its caption and
 	).toBeTruthy();
 	expect(within(chart).getByText("Largest 12 of 489 by carrier")).toBeTruthy();
 	expect(within(chart).getByText("Generators")).toBeTruthy();
-	expect(within(chart).getByText("1,423")).toBeTruthy();
+	expect(within(chart).queryByText("1,423")).toBeNull();
 	expect(within(chart).getByText("Other")).toBeTruthy();
 	expect(within(chart).getByText("Gas")).toBeTruthy();
 });
@@ -2796,13 +2796,13 @@ test("a card under 448px wide moves Show data and Full view into its menu, and i
 	).toBeVisible();
 	await user.keyboard("{Escape}");
 	const glyph = within(chart).getByRole("img", {
-		name: "Generators · 1,423",
+		name: "Generators",
 	});
 	act(() => glyph.focus());
 	await waitFor(() =>
 		expect(
 			document.querySelector("[data-slot=tooltip-content]"),
-		).toHaveTextContent("Generators · 1,423"),
+		).toHaveTextContent("Generators"),
 	);
 	expect(within(chart).queryByText("Generators")).toBeNull();
 });

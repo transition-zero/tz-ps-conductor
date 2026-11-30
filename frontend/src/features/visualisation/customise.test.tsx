@@ -996,7 +996,6 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 		"banner",
 	);
 	expect(header).toHaveTextContent("Lines");
-	expect(header).toHaveTextContent("852");
 	await waitFor(() =>
 		expect(sent("Line.s_nom * 2")).toContainEqual(
 			expect.objectContaining({ group_by: ["component"] }),
@@ -2160,7 +2159,7 @@ test("Cancel closes the formula and leaves the card's value as it was", async ()
 	expect(sent("curtailment(Generator) * 2")).toEqual([]);
 });
 
-test("a formula applied over another type heads its card with that type and its count", async () => {
+test("a formula applied over another type heads its card with that type", async () => {
 	// Arrange
 	respond = (body) => ({
 		...answer(body),
@@ -2183,7 +2182,7 @@ test("a formula applied over another type heads its card with that type and its 
 	const [heading] = screen.getAllByRole("heading", { level: 2 });
 	const chart = await card(heading?.textContent ?? "");
 	expect(await within(chart).findByText("Lines")).toBeTruthy();
-	expect(within(chart).getByText("852")).toBeTruthy();
+	expect(within(chart).queryByText("852")).toBeNull();
 });
 
 test("on an unsolved version a port of an output family keeps Apply off", async () => {
