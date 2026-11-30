@@ -90,7 +90,9 @@ export function TypeCardHeader({
 						value={quickFilter}
 						onChange={(event) => onQuickFilterChange(event.target.value)}
 						onKeyDown={(event) => {
-							if (event.key === "Escape") onQuickFilterChange("");
+							if (event.key !== "Escape" || quickFilter === "") return;
+							event.preventDefault();
+							onQuickFilterChange("");
 						}}
 						placeholder={t`Filter rows`}
 						aria-label={t`Filter rows`}

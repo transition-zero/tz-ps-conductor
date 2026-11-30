@@ -4,7 +4,14 @@ import { notFound, useBlocker, useNavigate } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import {
 	ComponentPanel,
@@ -22,6 +29,7 @@ import {
 	draftOnlySeries,
 	gridFields,
 	referenceFields,
+	stepsOf,
 	type TypeSeries,
 	withSeries,
 } from "@/features/components/utils";
@@ -31,6 +39,7 @@ import { seriesAt, seriesPartAt } from "@/features/drafts/series-draft";
 import { readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { singular } from "@/features/drafts/utils";
 import {
 	type InspectorTarget,
@@ -47,6 +56,7 @@ import { Skeleton } from "@/ui/skeleton";
 
 const NO_SERIES: TypeSeries = {};
 const NO_FIELDS: FieldDescription[] = [];
+const VIEWPORT = '[data-slot="scroll-area-viewport"]';
 
 const keepFocus = (node: HTMLElement | null) => {
 	if (document.activeElement === document.body)
@@ -132,11 +142,11 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const record = useDraftRecord(
 		target.project,
 		target.name,
-		target.pinned === undefined,
+		target.pinned === undefined && target.held === undefined,
 	);
 	// The draft's series count only on the version shown.
 	const part = seriesPartAt(
-		seriesPart(record),
+		seriesPart(target.held ?? record),
 		series.data?.version_id ?? "",
 		undefined,
 	);
@@ -145,11 +155,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			withSeries(saved, draftOnlySeries(saved, part, target.type, undefined)),
 		[saved, part, target.type],
 	);
-	const draft = useDraft(
+	const live = useDraft(
 		target.project,
 		target.name,
-		target.pinned === undefined,
+		target.pinned === undefined && target.held === undefined,
 	);
+	const draft = target.held ?? live;
 	const componentType = description.data?.component_type;
 	const colours = useMemo(
 		() => carrierColours(draft, carriers.data?.items ?? []),
@@ -206,16 +217,84 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		fields,
 		rows: scopeRows,
 	});
-	// Edit and Apply wait for the series of the version the rows are of.
+	// The form and Apply wait for the series of the version the rows are of.
 	const upToDate = scope !== undefined && series.data?.version_id === versionId;
-	// The row as Edit opened it; undefined in view mode.
+	// The row as the form opened it; undefined in view mode.
 	const [editRow, setEditRow] = useState<DraftRow>();
-	// The scope Edit last had, kept while a refresh takes `scope` away, so the form
+	// Remounts the form, so it seeds again from the row an Apply or a Discard left.
+	const [opened, setOpened] = useState(0);
+	const [allGroups, setAllGroups] = useState<ReadonlySet<string>>(new Set());
+	// A reseed remounts the form's scroll area, which is put back where the form had it.
+	const scrolled = useRef(0);
+	const reseeded = useCallback((node: HTMLElement | null) => {
+		keepFocus(node);
+		const viewport = node?.querySelector(VIEWPORT);
+		if (viewport) viewport.scrollTop = scrolled.current;
+	}, []);
+	// A stale draft writes onto its own base, so it is re-applied before anything edits.
+	const stale = useStaleDraft(
+		target.project,
+		target.name,
+		target.pinned === undefined,
+	);
+	// The form seeds once, so it waits for the framework's types its references need.
+	const editable =
+		target.pinned === undefined &&
+		target.held === undefined &&
+		stale === undefined &&
+		upToDate &&
+		typeItems !== undefined &&
+		types.error === null &&
+		row !== undefined &&
+		row.status !== "created" &&
+		row.status !== "deleted";
+	// What the form seeds from, its series included: by content, as the draft rebuilds
+	// every row on any change.
+	const seedOf = (each: DraftRow) =>
+		JSON.stringify([
+			each.status,
+			each.changed,
+			each.body,
+			fields.map((field) => [
+				field.name,
+				Object.hasOwn(held, field.name) &&
+					Object.hasOwn(held[field.name] ?? {}, each.key),
+				stepsOf(held, field.name, each.key) ?? null,
+				seriesAt(part?.removed, {
+					type: target.type,
+					attribute: field.name,
+					component: each.key,
+				}) !== undefined,
+			]),
+		]);
+	const [seededFrom, setSeededFrom] = useState<string>();
+	if (editable && editRow === undefined) {
+		setEditRow(row);
+		setSeededFrom(seedOf(row));
+	}
+	const unsaved = useInspector((state) => state.unsaved);
+	// With nothing typed, the form follows its component: it goes when the component
+	// does, opens at an earlier version, a Save holds it or the draft goes stale, and
+	// seeds again when the draft or a new version changes it, as Undo does.
+	if (
+		editRow !== undefined &&
+		!unsaved &&
+		(row === undefined ||
+			target.pinned !== undefined ||
+			target.held !== undefined ||
+			stale !== undefined ||
+			row.status === "created" ||
+			row.status === "deleted" ||
+			(upToDate && seedOf(row) !== seededFrom))
+	) {
+		setEditRow(undefined);
+		setOpened((count) => count + 1);
+	}
+	// The scope the form last had, kept while a refresh takes `scope` away, so the form
 	// stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
 	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
-	const unsaved = useInspector((state) => state.unsaved);
 	const asking = useInspector((state) => state.asking !== null);
 	useBeforeUnload(unsaved);
 	const blocker = useBlocker({
@@ -231,11 +310,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	// reads the blocker through a ref to see Back pressed while it waited.
 	const blockerRef = useRef(blocker);
 	blockerRef.current = blocker;
-	// Ends the edit and runs what waits on Discard your input?, as Discard does and as an
+	// Reseeds the form and runs what waits on Discard your input?, as Discard does and as an
 	// Apply that lands does, leaving nothing to discard. One runs one navigation, and the
 	// blocked one wins.
 	const leave = () => {
 		setEditRow(undefined);
+		setOpened((count) => count + 1);
 		const current = blockerRef.current;
 		if (current.status === "blocked") {
 			useInspector.setState({ unsaved: false, asking: null });
@@ -265,14 +345,44 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		name: target.component,
 		body: children,
 	});
+	const draftCues = (each: DraftRow) => {
+		const notes: string[] = [];
+		const removed = new Set(
+			fields
+				.map((field) => field.name)
+				.filter(
+					(attribute) =>
+						seriesAt(part?.removed, {
+							type: target.type,
+							attribute,
+							component: each.key,
+						}) !== undefined,
+				),
+		);
+		return {
+			notes,
+			removed,
+			...(each.body.name !== each.key && { savedAs: each.key }),
+		};
+	};
 
 	let mode: PanelMode;
 	let state: string;
-	// The form outlasts a refresh that fails or finds the component gone, so its input
-	// is kept and Apply says what became of the component.
-	if (editRow !== undefined && panelScope !== undefined) {
+	// A form holding input outlasts a refresh that fails or finds the component gone, so
+	// its input is kept and Apply says what became of the component.
+	if (
+		editRow !== undefined &&
+		panelScope !== undefined &&
+		(unsaved || !error)
+	) {
 		state = "edit";
-		mode = { kind: "edit", row: editRow };
+		const { removed, ...cues } = draftCues(editRow);
+		mode = {
+			kind: "edit",
+			row: editRow,
+			...cues,
+			drafted: new Set([...editRow.changed, ...removed]),
+		};
 	} else if (error) {
 		state = "error";
 		mode = status(
@@ -316,46 +426,25 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		);
 	} else {
 		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
-		const notes =
-			row.status === "created" ||
-			(row.status === undefined && row.changed.length === 0)
-				? []
-				: [t`The map shows the saved version until you save.`];
-		if (row.status === "deleted") notes.push(t`Deleted in the draft`);
+		const cues = draftCues(row);
+		if (row.status === "deleted") cues.notes.push(t`Deleted in the draft`);
 		if (row.status === "created")
-			notes.push(t`Added in the draft; edit it in Components`);
-		const editable =
-			target.pinned === undefined &&
-			upToDate &&
-			row.status !== "created" &&
-			row.status !== "deleted";
-		const removedBy = part?.removed;
-		const removed = new Set(
-			fields
-				.map((field) => field.name)
-				.filter(
-					(attribute) =>
-						seriesAt(removedBy, {
-							type: target.type,
-							attribute,
-							component: row.key,
-						}) !== undefined,
-				),
-		);
-		mode = {
-			kind: "view",
-			row,
-			notes,
-			removed,
-			...(row.body.name !== row.key && { savedAs: row.key }),
-			...(editable && { onEdit: () => setEditRow(row) }),
-		};
+			cues.notes.push(t`Added in the draft; edit it in Components`);
+		mode = { kind: "view", row, ...cues };
 	}
 
 	return (
 		<aside
 			tabIndex={-1}
 			aria-labelledby={title}
+			onScrollCapture={(event) => {
+				if (
+					mode.kind === "edit" &&
+					event.target instanceof Element &&
+					event.target.matches(VIEWPORT)
+				)
+					scrolled.current = event.target.scrollTop;
+			}}
 			onKeyDown={(event) => {
 				if (event.key === "Tab") {
 					const modal = event.currentTarget.closest<HTMLElement>(
@@ -366,60 +455,76 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				if (event.key !== "Escape") return;
 				event.stopPropagation();
 				if (mode.kind !== "edit") target.onClose();
-				// The form's own Escape returns to view mode; focus outside the form has none.
+				// The form's own Escape runs `onCancel`.
 				else if (!(event.target as HTMLElement).closest("form"))
-					useInspector.getState().guard(() => setEditRow(undefined));
+					useInspector.getState().guard(target.onClose);
 			}}
 			className="flex min-h-0 flex-1 flex-col outline-none"
 		>
-			<ComponentPanel
-				mode={mode}
-				description={description.data}
-				fields={fields}
-				series={held}
-				colours={colours}
-				headingId={title}
-				onClose={target.onClose}
-				closeContainer={target.container}
-				bodyKey={state}
-				bodyRef={keepFocus}
-				footer={
-					target.pinned === undefined ? undefined : (
-						<p className="text-foreground-secondary text-xs">
-							{t`An earlier version is read-only.`}
-						</p>
-					)
-				}
-				editing={panelScope}
-				writable={upToDate}
-				noun={{
-					one: typeNounOne(target.type) ?? singular(componentType ?? ""),
-					other: typeNoun(target.type),
-				}}
-				liveRow={(edited) =>
-					overlayRows(
-						readDraft(target.project, target.name),
-						target.type,
-						componentType ?? "",
-						items ?? [],
-						references,
-					).find((each) => each.key === edited.key)
-				}
-				onOpenSeries={(edited, field) =>
-					void navigate(
-						seriesPageLink(target.project, target.name, null, target.type, {
-							attribute: field.name,
-							name: edited.body.name,
-							component: edited.body.name,
-						}),
-					)
-				}
-				onUnsavedChange={setUnsaved}
-				onDone={leave}
-				onCancel={() =>
-					useInspector.getState().guard(() => setEditRow(undefined))
-				}
-			/>
+			{/* Each seed of the form, and the view giving way to it, keeps focus in the panel. */}
+			<div
+				key={`${opened}/${mode.kind === "edit"}`}
+				ref={reseeded}
+				className="contents"
+			>
+				<ComponentPanel
+					mode={mode}
+					description={description.data}
+					fields={fields}
+					series={held}
+					colours={colours}
+					headingId={title}
+					onClose={target.onClose}
+					closeContainer={target.container}
+					bodyKey={state}
+					bodyRef={keepFocus}
+					footer={
+						target.pinned === undefined ? undefined : (
+							<p className="text-foreground-secondary text-xs">
+								{t`An earlier version is read-only.`}
+							</p>
+						)
+					}
+					editing={panelScope}
+					writable={upToDate && stale === undefined}
+					noun={{
+						one: typeNounOne(target.type) ?? singular(componentType ?? ""),
+						other: typeNoun(target.type),
+					}}
+					liveRow={(edited) =>
+						overlayRows(
+							readDraft(target.project, target.name),
+							target.type,
+							componentType ?? "",
+							items ?? [],
+							references,
+						).find((each) => each.key === edited.key)
+					}
+					onOpenSeries={(edited, field) =>
+						void navigate(
+							seriesPageLink(target.project, target.name, null, target.type, {
+								attribute: field.name,
+								name: edited.body.name,
+								component: edited.body.name,
+							}),
+						)
+					}
+					onUnsavedChange={setUnsaved}
+					allGroups={allGroups}
+					onAllGroupsChange={(group, all) =>
+						setAllGroups((current) => {
+							if (current.has(group) === all) return current;
+							const next = new Set(current);
+							if (all) next.add(group);
+							else next.delete(group);
+							return next;
+						})
+					}
+					onDone={leave}
+					onCancel={() => useInspector.getState().guard(target.onClose)}
+					standing
+				/>
+			</div>
 			<DiscardDialog
 				open={asking || blocker.status === "blocked"}
 				onKeep={() => {

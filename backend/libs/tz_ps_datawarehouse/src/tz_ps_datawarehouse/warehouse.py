@@ -193,6 +193,15 @@ class PutComponent:
     """Input series of the parent that the component holds under its own key, each with the
     same attribute: its own series, or those of a component it renames."""
 
+    replaced_series: frozenset[str] = frozenset()
+    """Attributes whose value the caller set in this change, to take the place of any
+    series of that attribute under this component's name that the series change written
+    with this put removes; one the series change does not remove changes nothing. An
+    implementer refuses the change for an attribute the component holds no value for or
+    keeps a series of; otherwise it keeps that value when it removes the series, and drops
+    the component's value for every other removal, without comparing it with the
+    parent's."""
+
 
 @dataclass(frozen=True)
 class ComponentsChange:
@@ -647,10 +656,13 @@ class NetworkWarehouse(Protocol):
         applies one, and the two make one version. The series are then checked against,
         and compared with, the document that change makes: a series names a component by
         its name after the change, may name one the change puts, and is refused for one it
-        removes. A series the change carries under a renamed component's key is compared
-        and replaced under that key. A components change that removes, puts or describes
-        anything always writes a version; one that does none of these is no change. One
-        that does not fit raises ComponentsChangeRefusedError, before anything is written.
+        removes. A removal drops the component's own value for that attribute too, unless
+        the change puts the component naming that attribute in ``replaced_series``: that
+        value then stays in place of the series. A series the change carries under a
+        renamed component's key is compared and replaced under that key. A components
+        change that removes, puts or describes anything always writes a version; one that
+        does none of these is no change. One that does not fit raises
+        ComponentsChangeRefusedError, before anything is written.
 
         ``expected_version_id`` guards the tip as ``update``'s does when a version is
         written. A change that changes nothing against the current version writes

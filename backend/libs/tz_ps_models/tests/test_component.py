@@ -467,6 +467,29 @@ class TestListAttributeNames:
         assert component.list_attribute_names() == ["v_nom", "carrier"]
 
 
+class TestListHeldAttributes:
+    def test_a_value_of_any_type_and_an_unmapped_column_are_held_and_a_series_is_not(
+        self,
+    ) -> None:
+        # Arrange
+        component = _BusLike(
+            name="b1", component_type="Bus", carrier="AC", unmapped={"country": "DE"}
+        )
+        component.set_parameter(
+            Parameter(attribute="x_pu", values=(0.1,), value_kind=ValueKind.CONSTANT)
+        )
+        component.set_parameter(
+            Parameter(attribute="v_mag_pu_set", values=(1.0, 1.1)),
+            capable=frozenset({"v_mag_pu_set"}),
+        )
+
+        # Act
+        held = component.list_held_attributes()
+
+        # Assert
+        assert held == ["carrier", "country", "x_pu"]
+
+
 def _generator_type() -> ComponentType:
     return ComponentType(
         name="Generator",
