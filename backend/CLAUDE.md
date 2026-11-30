@@ -854,18 +854,15 @@ DuckDB binds that solver alone.
 - **Every `COPY ... TO` through the bridge carries `PARQUET_COPY_OPTIONS`**
   (`tz_ps_duckdb_filesystem`), in whichever package writes it. Without it a retried
   attempt fails with an IO error.
-- **Every connection over a bridge filesystem applies `build_connection_settings`**
-  (`tz_ps_duckdb_filesystem`), in whichever package opens it, so a solve and a publish
-  carry the same settings over the same parquet. It holds the memory limit, the spill
-  directory and `preserve_insertion_order=false`. Without the last one the parquet writer
-  holds each finished row group until its turn in the query's row order, a buffer that
-  does not spill, so a wide machine fails a write a narrow one completes.
-- **A statement over one of these objects must not group the whole object.** The rows of
-  a series are interleaved with every other series', so a `GROUP BY` over the object holds
-  state for every series at once, and a `list()` of the values does not spill.
-  `postgresql._crossings` stages `STAGED_VALUE_BATCH` values at a time for this reason, and
-  `test_warehouse_memory.py` holds the cost. Reading is safe at any size: every reader
-  joins on the series identity and puts each value at the place its timestep index names.
+- **A connection over a bridge filesystem takes its settings from
+  `build_connection_settings`** (`tz_ps_duckdb_filesystem`), in whichever package opens it,
+  so a solve and a publish carry the same ones over the same parquet. The exception is a
+  connection a caller opens with no limits, which keeps every DuckDB default: a solve given
+  no `SolveLimits` is the one such caller.
+- **A statement over one of these objects must not group the whole object,** because the
+  rows of one series are interleaved with every other series'. `postgresql._crossings`
+  stages a batch at a time for this reason. Reading is safe at any size: every reader joins
+  on the series identity and puts each value at the place its timestep index names.
 - **Do not cap `threads` to make a write fit its limit.** It works, and it is DuckDB's own
   first suggestion, but it leaves a grouped aggregate fewer partitions, each then too large
   for the limit, which fails the PostgreSQL staging write.
