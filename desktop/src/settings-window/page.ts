@@ -788,10 +788,18 @@ element("apply-later").addEventListener(
 );
 bridge.onPending((pending, result) => {
 	showPending(pending);
+	if (pending !== undefined) {
+		return;
+	}
 	if (result !== undefined && "message" in result) {
 		showRefusal(result.message);
+		void load();
+		return;
 	}
-	void load();
+	void bridge.view().then((fresh) => {
+		view = fresh;
+		render();
+	});
 });
 element("warning-cancel").addEventListener("click", () => {
 	warning.hidden = true;

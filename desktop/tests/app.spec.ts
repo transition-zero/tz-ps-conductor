@@ -1910,7 +1910,7 @@ test("Update Gurobi installs the pinned version, and Save names the new folder w
 	await app.close();
 });
 
-test("Add Gurobi… is disabled while a deferred Remove waits, and enabled in the same window once it applies", async () => {
+test("Add Gurobi… is disabled while a deferred Remove waits, and enabled once it applies, with an unsaved edit kept throughout", async () => {
 	// Arrange
 	skipWithoutGurobiPin();
 	const { folder, licence } = installedGurobi();
@@ -1932,6 +1932,14 @@ test("Add Gurobi… is disabled while a deferred Remove waits, and enabled in th
 	await expect(settings.locator("#pending")).toBeVisible({ timeout: 5_000 });
 	await expect(add).toBeVisible();
 	await expect(add).toBeDisabled();
+	await settings.getByRole("tab", { name: "Advanced" }).click();
+	await settings.getByLabel("Tries").fill("5");
+	// The pending restart counts the runs again every 10 s.
+	await settings.waitForTimeout(11_000);
+	await expect(settings.getByLabel("Tries")).toHaveValue("5");
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeEnabled();
 
 	// Act
 	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
@@ -1939,7 +1947,9 @@ test("Add Gurobi… is disabled while a deferred Remove waits, and enabled in th
 	// Assert
 	await expect.poll(() => backendPids().length).toBe(2);
 	await expect(settings.locator("#pending")).toBeHidden();
+	await settings.getByRole("tab", { name: "Solving" }).click();
 	await expect(add).toBeEnabled();
+	await expect(settings.getByLabel("Tries")).toHaveValue("5");
 	await app.close();
 });
 

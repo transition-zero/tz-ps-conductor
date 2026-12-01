@@ -577,7 +577,11 @@ export class SettingsController {
 	): SettingsErrors {
 		const { machine } = this.#options;
 		const settings = readOwnedSettings(this.#apply(document, changes));
-		const all: SettingsErrors = validateSettings(settings, machine);
+		const all: SettingsErrors = validateSettings(
+			settings,
+			machine,
+			this.#options.platform,
+		);
 		const solves = settings["durable.worker_concurrency"];
 		if (
 			Object.hasOwn(changes, "durable.worker_concurrency") &&
@@ -597,7 +601,11 @@ export class SettingsController {
 				all["storage.root_path"] = error;
 			}
 		}
-		const licenceError = this.#checkLicence(settings);
+		const licence = settings["gurobi.licence_file"];
+		const licenceError =
+			typeof licence === "string"
+				? this.gurobiLicenceError(licence)
+				: undefined;
 		if (licenceError !== undefined) {
 			all["gurobi.licence_file"] = licenceError;
 		}
@@ -612,10 +620,9 @@ export class SettingsController {
 	}
 
 	/** An install or a removal deletes the folder, and a licence file inside it. */
-	#checkLicence(settings: OwnedSettings): string | undefined {
-		const licence = settings["gurobi.licence_file"];
+	gurobiLicenceError(licence: string): string | undefined {
 		const gurobi = this.#options.gurobi;
-		if (gurobi === undefined || typeof licence !== "string") {
+		if (gurobi === undefined) {
 			return undefined;
 		}
 		const { home, platform } = this.#options;

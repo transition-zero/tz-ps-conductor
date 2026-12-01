@@ -1392,3 +1392,19 @@ test("refuses a licence file inside the solvers folder, which an install or a re
 	expect(saved).toMatchObject({ outcome: "invalid" });
 	expect(readConfig()).toEqual({});
 });
+
+test("refuses a picked licence file inside the solvers folder before anything is downloaded", () => {
+	// Arrange
+	const inside = path.join(gurobiFolder(), "gurobi.lic");
+	const { controller } = control({ gurobi: gurobiSupport() });
+
+	// Act
+	const refused = controller.gurobiLicenceError(inside);
+	const allowed = controller.gurobiLicenceError(licenceFile());
+
+	// Assert
+	expect(refused).toBe(
+		"Keep the licence file outside Conductor's Gurobi folder",
+	);
+	expect(allowed).toBeUndefined();
+});

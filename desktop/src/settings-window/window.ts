@@ -187,6 +187,10 @@ export class SettingsWindow {
 		if (licenceFile === undefined || shown?.isDestroyed()) {
 			return { outcome: "cancelled" };
 		}
+		const refusal = controller.gurobiLicenceError(licenceFile);
+		if (refusal !== undefined) {
+			return { outcome: "refused", message: refusal };
+		}
 		const result = await this.#installGurobi((progress, signal) =>
 			controller.installGurobi(progress, signal),
 		);
