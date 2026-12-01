@@ -87,6 +87,7 @@ globalThis.ResizeObserver ??= class {
 };
 Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.getAnimations ??= () => [];
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 // jsdom defines scrollTo but only to report it is not implemented; the router
 // calls it on every navigation.
 window.scrollTo = () => {};

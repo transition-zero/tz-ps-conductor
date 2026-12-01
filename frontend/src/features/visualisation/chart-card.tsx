@@ -1,5 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type {
 	GroupedValues,
 	Network,
@@ -18,7 +22,10 @@ import {
 } from "react";
 import {
 	Chart,
+	ChartStoreContext,
 	type ChartWindow,
+	createChartStore,
+	formatWindow,
 	HEIGHT,
 	openingWindow,
 	timeQuery,
@@ -30,6 +37,10 @@ import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { typeLabel } from "@/features/networks/utils";
 import { RunControls } from "@/features/runs/run-controls";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import {
+	ChartCardExport,
+	ChartCardExportSubmenu,
+} from "@/features/visualisation/chart-card-export";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { ChartData } from "@/features/visualisation/chart-data";
 import {
@@ -45,6 +56,7 @@ import {
 	Customise,
 	type CustomiseCatalogue,
 } from "@/features/visualisation/customise";
+import { useChartExport } from "@/features/visualisation/use-chart-export";
 import {
 	resetChart,
 	updateChart,
@@ -57,6 +69,8 @@ import {
 	type ChartView,
 	captionOf,
 	chartView,
+	dataCsv,
+	dataTable,
 	limitTexts,
 	nameOf,
 	titleOf,
@@ -219,6 +233,17 @@ export function ChartCard({
 	}
 	const asked = askedZoom === undefined ? opening : askedZoom;
 	const shown = shownZoom === undefined ? opening : shownZoom;
+	// The chart reads its window only when it mounts, so each mount gets a store of its own.
+	const chartKey = `${resets}:${opening?.length}`;
+	const [mounted, setMounted] = useState(() => ({
+		key: chartKey,
+		store: createChartStore(shown),
+	}));
+	let store = mounted.store;
+	if (mounted.key !== chartKey) {
+		store = createChartStore(shown);
+		setMounted({ key: chartKey, store });
+	}
 	const [caps, setCaps] = useState<{
 		shape: string;
 		points: Record<string, number>;
@@ -463,16 +488,22 @@ export function ChartCard({
 		(along ? along.total > X_LIMIT : settings.xLimit !== "largest");
 	const total = along && i18n.number(along.total);
 	const top = i18n.number(X_LIMIT);
+	const limitLine =
+		limited && along
+			? settings.xLimit === "all"
+				? t`All ${total} ${noun}, by ${by}`
+				: t`Top ${top} of ${total} ${noun}, by ${by}`
+			: undefined;
+	const keyLimits = chart
+		? limitTexts(
+				i18n,
+				chart.keys.filter((key) => !limited || key !== along),
+			)
+		: [];
 	// A failed Show all keeps its way back to the largest groups.
 	const limits = limited && (
 		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
-			{along && (
-				<span>
-					{settings.xLimit === "all"
-						? t`All ${total} ${noun}, by ${by}`
-						: t`Top ${top} of ${total} ${noun}, by ${by}`}
-				</span>
-			)}
+			{limitLine && <span>{limitLine}</span>}
 			{settings.xLimit === "all" || !along ? (
 				<ChartCardLimit onClick={() => setLimit("largest")}>
 					{t`Show the top ${top}`}
@@ -489,6 +520,49 @@ export function ChartCard({
 		<ComponentGlyph glyph={componentType.display.glyph} />
 	);
 	const dataDisabled = settings.value === null || noSnapshots;
+	const tableRequest = beyond
+		? wholeDrawn
+		: last.current?.chart === identity
+			? last.current.request
+			: asking;
+	const queryClient = useQueryClient();
+	const exporter = useChartExport({
+		network: name,
+		title,
+		subtitle: [
+			[several ? t`Several types` : typeName, caption]
+				.filter(Boolean)
+				.join(" · "),
+			(overTime || answered?.varies_over_time) &&
+				formatWindow(i18n, period, overTime ? shown : null),
+		].filter((line): line is string => typeof line === "string" && line !== ""),
+		notes: [limitLine, ...keyLimits].filter((line) => line !== undefined),
+		csv: async () =>
+			dataCsv(
+				dataTable(
+					i18n,
+					await queryClient.fetchQuery(
+						valuesQueryOptions(project, name, network, {
+							...tableRequest,
+							limits: {},
+						}),
+					),
+					settings,
+					period,
+					carriers,
+					shown,
+				),
+				overTime,
+			),
+		chart: chart && {
+			type: settings.type,
+			title,
+			...chart.props,
+			height,
+			period: overTime ? period : undefined,
+		},
+		store,
+	});
 	return (
 		<section
 			ref={ref}
@@ -577,6 +651,13 @@ export function ChartCard({
 							{showData ? t`Hide data` : t`Show data`}
 						</TooltipContent>
 					</Tooltip>
+					<ChartCardExport
+						disabled={dataDisabled || exporter.busy}
+						noImage={!chart}
+						onExport={exporter.run}
+						folded={folded}
+						className={menu && MOVED}
+					/>
 					{fullHeight === undefined && (
 						<ChartCardFullView
 							project={project}
@@ -593,9 +674,7 @@ export function ChartCard({
 							// Opened from the menu, the hidden trigger cannot take the focus back.
 							finalFocus={() =>
 								(narrow &&
-									card?.querySelector<HTMLElement>(
-										"[data-slot=dropdown-menu-trigger]",
-									)) ||
+									card?.querySelector<HTMLElement>("[data-chart-menu]")) ||
 								true
 							}
 							type={several ? t`Several types` : typeName}
@@ -611,6 +690,11 @@ export function ChartCard({
 								>
 									{showData ? t`Hide data` : t`Show data`}
 								</DropdownMenuItem>
+								<ChartCardExportSubmenu
+									disabled={dataDisabled || exporter.busy}
+									noImage={!chart}
+									onExport={exporter.run}
+								/>
 								<DropdownMenuItem onClick={() => setFullView(true)}>
 									{t`Full view`}
 								</DropdownMenuItem>
@@ -622,19 +706,19 @@ export function ChartCard({
 			</header>
 			<div className="flex min-w-0 flex-col gap-2 p-4">
 				{chart ? (
-					<Chart
-						// The chart reads its window only when it mounts.
-						key={`${resets}:${opening?.length}`}
-						initialWindow={shown}
-						type={settings.type}
-						title={title}
-						{...chart.props}
-						height={height}
-						maxHeight={fullHeight === undefined ? MAX_HEIGHT : undefined}
-						period={overTime ? period : undefined}
-						silhouette={overTime ? wholeView?.silhouette : undefined}
-						onWindowChange={overTime ? onWindowChange : undefined}
-					/>
+					<ChartStoreContext value={store}>
+						<Chart
+							key={chartKey}
+							type={settings.type}
+							title={title}
+							{...chart.props}
+							height={height}
+							maxHeight={fullHeight === undefined ? MAX_HEIGHT : undefined}
+							period={overTime ? period : undefined}
+							silhouette={overTime ? wholeView?.silhouette : undefined}
+							onWindowChange={overTime ? onWindowChange : undefined}
+						/>
+					</ChartStoreContext>
 				) : (
 					state
 				)}
@@ -642,10 +726,7 @@ export function ChartCard({
 				{chart ? (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
 						{limits}
-						{limitTexts(
-							i18n,
-							chart.keys.filter((key) => !limited || key !== along),
-						).map((line) => (
+						{keyLimits.map((line) => (
 							<span key={line}>{line}</span>
 						))}
 						<p className="truncate" title={caption ?? undefined}>
@@ -663,13 +744,7 @@ export function ChartCard({
 								name={name}
 								network={network}
 								current={current}
-								request={
-									beyond
-										? wholeDrawn
-										: last.current?.chart === identity
-											? last.current.request
-											: asking
-								}
+								request={tableRequest}
 								settings={settings}
 								window={shown}
 								period={period}
@@ -681,6 +756,7 @@ export function ChartCard({
 					</div>
 				)}
 			</div>
+			{exporter.frame}
 		</section>
 	);
 }
