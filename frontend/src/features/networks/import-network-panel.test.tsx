@@ -340,6 +340,19 @@ test("the steps follow the import, and success opens the network", async () => {
 	).toBeNull();
 });
 
+test("the dialog lists the three steps of the import, and no Done row", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	current = anImport({ status: "running", phase: "reading" });
+
+	// Act
+	const { dialog } = await startImport();
+
+	// Assert
+	expect(dialog.getAllByRole("listitem")).toHaveLength(3);
+	expect(dialog.queryByText("Done")).toBeNull();
+});
+
 test("Cancel import cancels it, and the dialog reads Import cancelled", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
