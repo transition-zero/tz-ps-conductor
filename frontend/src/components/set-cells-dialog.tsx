@@ -40,8 +40,9 @@ export type SetCellsColumn =
 			placeholder?: string;
 			// Undefined while the choices are read.
 			choices?: readonly string[];
-			// The message that refuses the text, which holds the dialog open.
-			check?: (text: string) => string | undefined;
+			// Whether the value must be one of the choices. Set then refuses any other
+			// name, and waits while the choices are read.
+			isNameRequired?: boolean;
 	  }
 	| { kind: "text"; label: string; placeholder?: string }
 	// Columns of more than one type, which no single control fits.
@@ -104,12 +105,22 @@ function SetCellsForm({
 	const { t } = useLingui();
 	const id = useId();
 	const [refusal, setRefusal] = useState<string>();
+	const unnamed = t`No name matches.`;
+	const refusalOf = (text: string) => {
+		if (column.kind === "number") return column.check?.(text);
+		if (column.kind !== "choices" || column.isNameRequired !== true)
+			return undefined;
+		const trimmed = text.trim();
+		return trimmed === "" || column.choices?.includes(trimmed) !== false
+			? undefined
+			: unnamed;
+	};
 	const form = useForm({
 		defaultValues: {
 			text: column.kind === "bool" ? String(column.initial) : "",
 		},
 		onSubmit: ({ value }) => {
-			const refused = checkOf(column)?.(value.text);
+			const refused = refusalOf(value.text);
 			if (refused === undefined) onSet(value.text);
 			else setRefusal(refused);
 		},
@@ -167,7 +178,7 @@ function SetCellsForm({
 				<Button type="button" variant="ghost" size="lg" onClick={onCancel}>
 					{t`Cancel`}
 				</Button>
-				<Button type="submit" size="lg">
+				<Button type="submit" size="lg" disabled={namesUnread(column)}>
 					{t`Set`}
 				</Button>
 			</DialogFooter>
@@ -175,10 +186,10 @@ function SetCellsForm({
 	);
 }
 
-const checkOf = (column: SetCellsColumn) =>
-	column.kind === "number" || column.kind === "choices"
-		? column.check
-		: undefined;
+const namesUnread = (column: SetCellsColumn) =>
+	column.kind === "choices" &&
+	column.isNameRequired === true &&
+	column.choices === undefined;
 
 interface ControlProps {
 	id: string;

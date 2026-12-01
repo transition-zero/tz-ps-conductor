@@ -61,29 +61,26 @@ const defaultPlaceholder = (i18n: I18n, field: FieldDescription) => {
 	return defaultText === undefined ? undefined : t`default ${defaultText}`;
 };
 
-// A name outside the menu, while every target was read. A read that failed knows only
-// some of the names, so it refuses none.
-const refusalOfUnnamed =
-	(known: ReadonlySet<string>) =>
-	(text: string): string | undefined =>
-		text.trim() === "" || known.has(text.trim())
-			? undefined
-			: t`No name matches.`;
+// A save refuses a required reference that names nothing, and only warns for an
+// advisory one, so only a required reference binds the value to the menu.
+const isNameRequiredOf = (fields: readonly FieldDescription[]) =>
+	fields.some((field) => field.references?.strength === "required");
 
 function choicesColumn(
 	label: string,
 	placeholder: string | undefined,
 	names: ReferenceNames,
+	fields: readonly FieldDescription[],
 ): SetCellsColumn {
 	const { kinds, sorted } = names;
-	const known = names.names;
+	// A read that failed knows only some of the names, so they bind nothing.
+	const read = names.names !== undefined;
 	return {
 		kind: "choices",
 		label,
-		// The names read so far, which hold what one failed target leaves behind.
-		choices: known === undefined && !names.failed ? undefined : sorted,
+		choices: read || names.failed ? sorted : undefined,
 		placeholder: placeholder ?? t`Choose a ${kinds}`,
-		...(known !== undefined && { check: refusalOfUnnamed(known) }),
+		isNameRequired: !names.failed && isNameRequiredOf(fields),
 	};
 }
 
@@ -98,7 +95,7 @@ function oneColumn(
 		return { kind: "bool", label, initial: field.default === true };
 	const placeholder = defaultPlaceholder(i18n, field);
 	if (kind === "choices" && names !== undefined)
-		return choicesColumn(label, placeholder, names);
+		return choicesColumn(label, placeholder, names, [field]);
 	if (kind === "number")
 		return { kind: "number", label, placeholder, check: refusalOf(field) };
 	return { kind: "text", label, placeholder };
@@ -116,7 +113,7 @@ function manyColumns(
 	if (kind === "choices")
 		return names === undefined
 			? { kind: "mixed" }
-			: choicesColumn(label, undefined, names);
+			: choicesColumn(label, undefined, names, fields);
 	if (kind === "number")
 		return { kind: "number", label, check: refusalOfAny(fields) };
 	return { kind: "text", label };

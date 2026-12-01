@@ -5577,7 +5577,6 @@ msgstr "No matching rows"
 
 #: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
-#: src/features/components/range-column.ts
 #: src/features/components/reference-editor.tsx
 msgid "No name matches."
 msgstr "No name matches."

@@ -2,11 +2,13 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	ComponentBody,
 	FieldDescription,
+	FieldReference,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { delay } from "msw";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
@@ -30,13 +32,19 @@ import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 
-const NAMES_A_BUS: FieldDescription["references"] = {
+const NAMES_A_BUS: FieldReference = {
 	kind: "component",
 	component_types: ["Bus"],
 	type_from_field: null,
 	component_type: null,
-	strength: null,
+	strength: "required",
 	also_catalogue: false,
+};
+
+// A save keeps an advisory reference that names nothing, and only warns.
+const NAMES_A_BUS_LOOSELY: FieldReference = {
+	...NAMES_A_BUS,
+	strength: "advisory",
 };
 
 const FIELDS: FieldDescription[] = [
@@ -179,6 +187,31 @@ function withTwoBusColumns() {
 			references: NAMES_A_BUS,
 		},
 		field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+	]);
+}
+
+function withAdvisoryBus() {
+	withBuses([
+		{
+			...field("bus", { value_type: "string", required: true, rank: 1 }),
+			references: NAMES_A_BUS_LOOSELY,
+		},
+		field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+	]);
+}
+
+// One column takes the framework's standard names and the other does not, so one menu
+// cannot serve both.
+function withUnlikeBusColumns() {
+	withBuses([
+		{
+			...field("bus", { value_type: "string", required: true, rank: 1 }),
+			references: NAMES_A_BUS,
+		},
+		{
+			...field("bus_return", { value_type: "string", rank: 2 }),
+			references: { ...NAMES_A_BUS, also_catalogue: true },
+		},
 	]);
 }
 
@@ -2533,6 +2566,85 @@ test("Set selected cells refuses a name a reference column's menu does not hold"
 	expect(dialog.getByRole("alert")).toHaveTextContent("No name matches.");
 	expect(shown).toBeVisible();
 	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells keeps an advisory reference's unlisted name", async () => {
+	// Arrange
+	withAdvisoryBus();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	const menu = await rightClick("Z1 gas", "bus");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	const picker = dialog.getByRole("combobox", { name: "Bus" });
+	await user.type(picker, "Z");
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await user.clear(picker);
+	await user.type(picker, "Z9");
+	await user.keyboard("{Escape}");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z9" }, { bus: "Z1" })],
+	});
+});
+
+test("Set waits while a required reference's names are read", async () => {
+	// Arrange
+	withBuses();
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "buses") await delay("infinite");
+			return {
+				version_id: "v7",
+				items: GENERATORS,
+				total: GENERATORS.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	const menu = await rightClick("Z1 gas", "bus");
+
+	// Act
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Set" })).toBeDisabled();
+});
+
+test("Set selected cells gives two unlike reference columns no menu", async () => {
+	// Arrange
+	withUnlikeBusColumns();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "bus_return");
+
+	// Act
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Assert
+	expect(dialog.queryByRole("combobox")).toBeNull();
+	expect(
+		dialog.getByText(/columns are of more than one type/),
+	).toBeInTheDocument();
 });
 
 test("Set selected cells gives a text column its box, named for the column", async () => {
