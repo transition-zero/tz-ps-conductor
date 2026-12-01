@@ -61,6 +61,10 @@ In short:
 Decision 11, where a per-component figure lives, stays open, and this work leaves that
 part out.
 
+**One exception to "without reopening them".** Decision 20 below replaces the last
+sentence of decision 9, which said the warehouse would build a value source of its own.
+It names what it replaces and why.
+
 ## The decisions this document settles
 
 ### 12. A stored figure is one metadata key, holding a JSON object as a string
@@ -192,9 +196,10 @@ The two figures therefore declare the expression `Generator.p_nom` and
 A scalar figure is the other way round. Its own expression reduces its cells, and it
 declares no aggregate. Two tests hold the two halves of that rule.
 
-### 22. Which capacity "installed capacity" means on a solved version — **Open, for the owner**
+### 22. Which capacity "installed capacity" means on a solved version
 
-`Generator.p_nom` does not read the same number on every version. `_build_quantity` in
+**Open, for the owner.** `Generator.p_nom` does not read the same number on every
+version. `_build_quantity` in
 `evaluation.py` sends every plain reference through `_find_solved_attribute`, which answers
 `p_nom_opt` where the type declares it and the version holds a result. So:
 
@@ -278,15 +283,31 @@ warehouse, so the warehouse could not reach it.
   same question two answers.
 - **Option B: move `VersionValues` down to `tz_ps_expressions`,** and let both the request
   path and the write read the one implementation.
-- **Option C: inject a figure writer into the warehouse from the composition root.** The
-  conductor would implement it. It cannot work: `tz_ps_runner` publishes a run's version
-  without reaching the conductor, because the runner sits below it, so a result figure
-  would need a second mechanism. This is the reason decision 9 rejected the conductor
-  wrapping each write.
+- **Option C: inject a figure writer into the warehouse from the composition root,**
+  implemented by the conductor.
 
-**Settled: B.** `VersionValues` needs only `tz_ps_models` and `tz_ps_expressions`; its
-module's imports of the warehouse and of the conductor all belong to the conductor-level
-builders beside it, and none of them to the class. So the move is a move, not a rewrite.
+  This does reach a run's publish, which an earlier draft of this decision denied. The
+  runner never imports the conductor, but it does not need to: the root hands it the
+  warehouse it built, as `networks=get_warehouse().networks` in
+  `_build_durable_runner_dependencies`, and `worker.py` publishes through that same
+  object. So a writer inside that object travels to the publish.
+
+  Its costs are two. It adds a seam, a writer type the warehouse declares and the
+  conductor implements. And a warehouse built outside the composition root stores no
+  figure. That includes every warehouse a `tz_ps_testing` fixture builds, so a figure
+  would be absent from most tests by construction.
+
+**Settled: B, by the author of this part, on 2026-11-30.** `VersionValues` needs only
+`tz_ps_models` and `tz_ps_expressions`. Its module's imports of the warehouse and of the
+conductor all belong to the builders beside it, and none to the class. So the move is a
+move, not a rewrite, and one implementation answers the request path and the write.
+
+**This replaces the last sentence of the epic's decision 9,** which reads: "The warehouse
+builds its own value source over the document it is writing, because `VersionValues` lives
+in the conductor, above it." That sentence named option A. It gave a reason that
+this part removes, because `VersionValues` no longer lives above the warehouse. The rest of decision 9
+stands, the hook included. **The epic's own text needs the same edit, which its owner must
+make.**
 
 `tz_ps_expressions.version_values` holds `VersionValues`, `build_version_values` and the
 two reader types. `tz_ps_conductor.derived_value_results` keeps the builders that need a
@@ -294,24 +315,26 @@ conductor type: `build_network_values` over a `NetworkModel` and a handover's ru
 `read_staged_series` over a staged parquet, `build_derived_value_results` and
 `build_reference_preview`.
 
-### 21. Two findings that shape the hook
+### 21. Three findings that shape the hook
 
 **The engine reduces a scalar figure on its own.** `calculate_derived_value` over
-`sum(Generator.p_nom)` answers a 1 by 1 grid holding the number, so the hook needs the
-engine and not the grouping code that `values:query` uses after it. A grouped figure does
-need that grouping, which is why the grouped figures land after the scalar ones.
+`sum(Generator.p_nom)` answers a 1 by 1 grid holding the number. So the hook needs the
+engine alone. It needs none of the code that `values:query` runs after the engine to group
+and to reduce. A grouped figure does need that code, so the grouped figures come last.
 
 **A version that holds no successful solve must hide its results first.** The request path
-calls `VersionValues.build_without_results()` when the version is not solved, so a variable
-such as a capacity reads its input rather than the solved value the version does not hold.
-Without that call the same expression answers 0 with every cell marked held, which is a
-wrong number and not a gap. The hook makes the same call.
+calls `VersionValues.build_without_results()` when the version is not solved. A variable
+such as a capacity then reads its input, not the solved value the version does not hold.
+Without that call the same expression answers 0, with every cell marked held. That is a
+wrong number, and not a gap. The hook makes the same call.
 
 **The held cell count comes from the operand, not from the answer.** A `sum` marks its
-answer held whatever it summed, so `sum(StorageUnit.p_nom)` on a network with no storage
-units answers 0 with `is_held` True. Counting the reduced grid would therefore always give
-1. The count is the held cells of the grid the reduction consumed, which is what decision 7
-needs to tell an empty sum from a true zero.
+answer held whatever it summed. So `sum(StorageUnit.p_nom)` answers 0 with `is_held` True
+on a network with no storage unit. It answers the same on a network with one storage unit
+of 0 MW.
+Counting the reduced grid therefore always gives 1. The count is the held cells of the grid
+the reduction consumed. That is what decision 7 needs, to tell an empty sum from a true
+zero.
 
 ## The figure registry
 
@@ -438,8 +461,6 @@ components, which is a small read it needs for the colours whatever the numbers 
 `figures.py`: the `Figure` type, `FIGURES`, `find_figure`, `list_framework_figures`,
 `MAX_FIGURE_ROWS`.
 
-### `tz_ps_expressions`
-
 `version_values.py`: the `ValueSource` over a stored version, moved down by decision 20.
 
 ### `tz_ps_datawarehouse`
@@ -447,10 +468,19 @@ components, which is a small read it needs for the colours whatever the numbers 
 `_figures.py`: `build_figure_key`, the stored object's codec, and `build_figure_metadata`,
 which works out each figure the write can fill over the document it is about to store.
 
-Each backend's write path calls it at the one place every version of that backend passes
-through: `_write_version` in the git and JSON warehouses, where `_Save.document` is the
-document about to be committed and `_Save.reader` and `_Save.carried_from` hold the
-parquet; and the save in the PostgreSQL warehouse, which holds rows rather than a document.
+**Each backend reaches it at a place of its own.** There is no one write path the three
+share, so this part names each and the next part proves each.
+
+- **The git warehouse:** `_write_version` in `git_json_network_warehouse.py`. Every version
+  it writes passes through it. `_Save.document` is the document about to be committed, and
+  `_Save.reader` and `_Save.carried_from` hold the parquet.
+- **The JSON warehouse:** its own `add`, `update` and `write_series` in
+  `json_network_warehouse.py`. It shares neither `_write_version` nor `_Save` with the git
+  warehouse, and it writes a document with `write_atomically`. So it needs its own call
+  site, or a shared helper that both warehouses call.
+- **The PostgreSQL warehouse:** `_write_version` in `postgresql/network_warehouse.py`. It
+  holds rows rather than a document, so the figure's value source needs a document built
+  from those rows. That is the most expensive of the three.
 
 A grouped figure also needs the key values its rows are grouped by, which
 `value_queries._build_key_values` works out in the conductor today. That moves down with

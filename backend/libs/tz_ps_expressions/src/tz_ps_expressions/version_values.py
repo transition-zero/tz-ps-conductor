@@ -1,10 +1,5 @@
 """The ``ValueSource`` over one stored version: its document for the static values and the
-filters, and two injected readers for the series and the measures an expression names.
-
-It sits here, below the warehouse, because a warehouse write works a figure out over the
-document it is about to store, and a second implementation of this would be a second
-answer to the same question.
-"""
+filters, and two injected readers for the series and the measures an expression names."""
 
 from __future__ import annotations
 
@@ -96,10 +91,10 @@ class VersionValues:
     def objective(self) -> float | None:
         """The stored objective plus the constant a run that sets
         ``include_objective_constant`` holds apart, so the whole objective either way."""
-        objective = as_number(self._metadata.get(OBJECTIVE))
+        objective = _as_number(self._metadata.get(OBJECTIVE))
         if objective is None:
             return None
-        return objective + (as_number(self._metadata.get(OBJECTIVE_CONSTANT)) or 0.0)
+        return objective + (_as_number(self._metadata.get(OBJECTIVE_CONSTANT)) or 0.0)
 
     def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
         if name is None or name not in self._snapshot_weightings:
@@ -140,7 +135,7 @@ class VersionValues:
                 (component_type.lower(), name, attribute)
             )
             if found is None:
-                found = as_number(self._lookup.read_value(component_type, name, attribute))
+                found = _as_number(self._lookup.read_value(component_type, name, attribute))
             if found is not None:
                 values[row] = found
                 is_held[row] = ~np.isnan(values[row])
@@ -218,7 +213,7 @@ def build_version_values(
     )
 
 
-def as_number(value: object) -> float | None:
+def _as_number(value: object) -> float | None:
     """None for a bool, which is an int in Python but never a number a cell holds."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -229,6 +224,5 @@ __all__ = [
     "RunValuesReader",
     "SeriesReader",
     "VersionValues",
-    "as_number",
     "build_version_values",
 ]

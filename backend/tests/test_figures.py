@@ -7,13 +7,13 @@ import pytest
 import tz_ps_pypsa  # noqa: F401
 from tz_ps_expressions import (
     Figure,
+    VersionValues,
     build_version_values,
     calculate_derived_value,
     iterate_references,
     list_framework_figures,
     parse_derived_value,
 )
-from tz_ps_expressions.version_values import VersionValues
 from tz_ps_models import DerivedValue, ProblemSeverity
 from tz_ps_models.expressions import Quantity
 
@@ -30,8 +30,7 @@ def _list_component_types(expression: str) -> list[str]:
     return sorted(found)
 
 
-def _build_values(network: Network, *, hides_results: bool = True) -> VersionValues:
-    """What a write would read of this network: its document, and no series or measures."""
+def _build_values_showing_results(network: Network) -> VersionValues:
     values = build_version_values(
         network.model.serialize_with_series_lengths(),
         lambda selection: {},
@@ -39,7 +38,11 @@ def _build_values(network: Network, *, hides_results: bool = True) -> VersionVal
         is_solved=False,
     )
     assert values is not None
-    return values.build_without_results() if hides_results else values
+    return values
+
+
+def _build_values(network: Network) -> VersionValues:
+    return _build_values_showing_results(network).build_without_results()
 
 
 def _build_pypsa_network() -> Network:
@@ -83,7 +86,6 @@ def test_a_grouped_figure_s_key_is_an_attribute_its_components_hold() -> None:
 
 
 def test_a_scalar_figure_reduces_to_one_number_through_the_engine_alone() -> None:
-    """The write hook needs no grouping code for a scalar figure, only the engine."""
     # Arrange
     network = _build_pypsa_network()
     network.add_component("Generator", "ocgt", bus="b0", carrier="gas", p_nom=40.0)
@@ -95,42 +97,48 @@ def test_a_scalar_figure_reduces_to_one_number_through_the_engine_alone() -> Non
     # Assert
     assert cells.values.shape == (1, 1)
     assert cells.values[0][0] == 140.0
+    assert bool(cells.is_held[0][0]) is True
 
 
 def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read() -> None:
-    """A capacity is a variable: read without hiding, it answers 0 with the cell marked
-    held, which is a wrong number rather than a gap."""
+    """A capacity is a variable, so the engine reads ``p_nom_opt`` where the version holds
+    a result. Read without the hide step, an unsolved version answers 0 with the cell
+    marked held, which is a wrong number and not a gap."""
     # Arrange
     network = _build_pypsa_network()
+    expression = parse_derived_value("sum(Generator.p_nom)")
 
     # Act
-    showing = calculate_derived_value(
-        parse_derived_value("sum(Generator.p_nom)"),
-        _build_values(network, hides_results=False),
-        "pypsa",
-    )
-    hiding = calculate_derived_value(
-        parse_derived_value("sum(Generator.p_nom)"), _build_values(network), "pypsa"
-    )
+    showing = calculate_derived_value(expression, _build_values_showing_results(network), "pypsa")
+    hiding = calculate_derived_value(expression, _build_values(network), "pypsa")
 
     # Assert
     assert showing.values[0][0] == 0.0
+    assert bool(showing.is_held[0][0]) is True
     assert hiding.values[0][0] == 100.0
+    assert bool(hiding.is_held[0][0]) is True
 
 
 def test_a_sum_over_nothing_is_held_so_the_count_comes_from_the_operand() -> None:
-    """`sum` marks its answer held whatever it summed, so counting the reduced grid would
-    always give 1. Decision 7 of the epic needs the operand's count."""
+    """``sum`` marks its answer held whatever it summed, so counting the reduced grid
+    always gives 1. Decision 7 of the epic needs the operand's count, which separates a
+    network holding no storage unit from one holding a storage unit of 0 MW."""
     # Arrange
-    values = _build_values(_build_pypsa_network())
+    without = _build_pypsa_network()
+    with_a_zero = _build_pypsa_network()
+    with_a_zero.add_component("StorageUnit", "idle", bus="b0", carrier="gas", p_nom=0.0)
+    expression = parse_derived_value("sum(StorageUnit.p_nom)")
+    operand = parse_derived_value("StorageUnit.p_nom")
 
     # Act
-    reduced = calculate_derived_value(
-        parse_derived_value("sum(StorageUnit.p_nom)"), values, "pypsa"
-    )
-    operand = calculate_derived_value(parse_derived_value("StorageUnit.p_nom"), values, "pypsa")
+    empty = calculate_derived_value(expression, _build_values(without), "pypsa")
+    zero = calculate_derived_value(expression, _build_values(with_a_zero), "pypsa")
+    no_rows = calculate_derived_value(operand, _build_values(without), "pypsa")
+    one_row = calculate_derived_value(operand, _build_values(with_a_zero), "pypsa")
 
-    # Assert
-    assert reduced.values[0][0] == 0.0
-    assert bool(reduced.is_held[0][0]) is True
-    assert int(operand.is_held.sum()) == 0
+    # Assert. Both sums answer 0 and both are held, so the answer cannot tell them apart.
+    assert (empty.values[0][0], bool(empty.is_held[0][0])) == (0.0, True)
+    assert (zero.values[0][0], bool(zero.is_held[0][0])) == (0.0, True)
+    # The operand does tell them apart.
+    assert int(no_rows.is_held.sum()) == 0
+    assert int(one_row.is_held.sum()) == 1

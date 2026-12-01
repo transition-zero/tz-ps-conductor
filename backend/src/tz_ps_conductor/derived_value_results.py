@@ -1,10 +1,4 @@
-"""Derived values and expression previews worked out from one solved version.
-
-``VersionValues``, what a calculation reads of a version, is in
-``tz_ps_expressions.version_values``, below the warehouse, so that a warehouse write can
-work a figure out through the one implementation. What stays here are the builders that
-need a conductor type: a network in memory, and a staged parquet.
-"""
+"""Derived values and expression previews worked out from one solved version."""
 
 from __future__ import annotations
 
