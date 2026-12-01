@@ -262,7 +262,6 @@ class _ComponentEditRun:
         self.removed: list[ComponentKey] = []
         self.written_by: dict[tuple[str, str], int] = {}
         self._marks_as_read: dict[tuple[str, str], ComponentChangeMark | None] = {}
-        self._has_renamed = False
 
     @property
     def has_changed(self) -> bool:
@@ -272,12 +271,9 @@ class _ComponentEditRun:
         network. Each such component either moved, arrived or went, and the mark it was read
         with says which. Edits that undo each other move nothing, so they answer False.
 
-        A rename answers True whatever its marks say: it moves every reference to the
-        component, on components no edit named, and a swap of two names through a third
-        leaves every name the batch touched holding the mark it was read with.
+        A rename moves every reference to the component, on components no edit named, so
+        ``_update`` reads the mark of each of those before it renames.
         """
-        if self._has_renamed:
-            return True
         return any(self._has_moved(key) for key in self._marks_as_read)
 
     def _has_moved(self, key: tuple[str, str]) -> bool:
@@ -293,6 +289,16 @@ class _ComponentEditRun:
         self._marks_as_read.setdefault(
             (component_type, name), None if held is None else held.build_change_mark()
         )
+
+    def _set_the_marks_of_what_names(self, component_type: str, name: str) -> None:
+        """The mark of every component that names this one, read before a rename moves each
+        of those references, so a batch that renames and renames back answers no change."""
+        for referrer in self._network.list_referrers(component_type, name):
+            self._set_the_mark_as_read(
+                referrer.component_type,
+                referrer.name,
+                self._network.find_component(referrer.component_type, referrer.name),
+            )
 
     def run_edit(self, index: int, edit: ComponentEdit) -> None:
         declared = self._build_declared_edit(edit)
@@ -436,9 +442,9 @@ class _ComponentEditRun:
     def _update(self, index: int, edit: ComponentEdit) -> ComponentModel:
         held = get_component(self._network, edit.component_type, edit.name)
         _validate_no_identity_among_the_attributes(edit, held_name=held.name)
-        if edit.new_name is not None and edit.new_name != held.name:
-            self._has_renamed = True
         component_type, held_name = held.component_type, held.name
+        if edit.new_name is not None and edit.new_name != held_name:
+            self._set_the_marks_of_what_names(component_type, held_name)
         self._set_the_mark_as_read(component_type, held_name, held)
         if edit.new_name is not None:
             # A rename leaves the name it was read under holding nothing, which is a change

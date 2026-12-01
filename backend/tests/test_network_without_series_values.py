@@ -1008,3 +1008,41 @@ def test_a_network_whose_project_was_deleted_answers_no_results(project: Project
     # Assert
     with pytest.raises(ProjectNotFoundError):
         network.has_results()
+
+
+def test_a_save_after_the_project_was_deleted_names_the_project(project: Project) -> None:
+    """The write goes through the project the read already proved, so it asks no second
+    time whether that project is there. What a caller lost is the project."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+    project.delete(cascade=True)
+
+    # Act / Assert
+    with pytest.raises(ProjectNotFoundError):
+        _save(network)
+
+
+def test_a_short_save_asks_no_second_time_whether_the_project_exists(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The reads the check makes belong to the write, which the read already proved the
+    project for. The whole-network path reaches none of them, so only this path counts."""
+    # Arrange
+    asked = _count_project_exists_checks(monkeypatch)
+
+    # Act
+    project.update_components_from_edits(
+        "baseline",
+        [
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="Generator",
+                name="gas",
+                attributes={"p_nom": 120.0},
+            )
+        ],
+    )
+
+    # Assert
+    assert asked == []

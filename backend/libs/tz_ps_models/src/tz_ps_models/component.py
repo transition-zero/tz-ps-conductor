@@ -337,7 +337,7 @@ class ComponentModel(NamedModel):
             _build_mapping_mark(self._explicit_parameters),
         )
 
-    def _build_set_fields_mark(self) -> tuple[tuple[str, Any], ...]:
+    def _build_set_fields_mark(self) -> tuple[Any, ...]:
         # Only the fields that were set, because a type declares about fifty and a component
         # holds a handful: an unset field holds the class's own default, and every write
         # path sets the field it writes. ``unmapped`` always, because it is the one field
@@ -347,10 +347,15 @@ class ComponentModel(NamedModel):
         set_fields = {*self.__pydantic_fields_set__, "unmapped"} & fields.keys()
         # `del` on a declared field leaves its name in the set and takes its value out of
         # __dict__, so a mark that read the value would raise rather than change.
-        return tuple(
-            (name, _build_value_mark(held[name]) if name in held else _DELETED)
-            for name in sorted(set_fields)
-            if name not in held or not _is_the_field_default(fields[name], held[name])
+        # The count, because `del` on a field that was never set leaves its name out of the
+        # set above, and ``__eq__`` reads the fields the component holds rather than the set.
+        return (
+            len(held),
+            *(
+                (name, _build_value_mark(held[name]) if name in held else _DELETED)
+                for name in sorted(set_fields)
+                if name not in held or not _is_the_field_default(fields[name], held[name])
+            ),
         )
 
     @model_serializer(mode="wrap")

@@ -8,7 +8,13 @@ from contextlib import contextmanager
 from typing import Any, NamedTuple
 
 import numpy as np
-from tz_ps_datawarehouse import ComponentsChange, CorruptRecordError, PutComponent
+from tz_ps_datawarehouse import (
+    ComponentsChange,
+    CorruptRecordError,
+    NetworkNotFoundError,
+    ProjectNotFoundError,
+    PutComponent,
+)
 from tz_ps_datawarehouse.errors import VersionConflictError, VersionNotFoundError
 from tz_ps_models import (
     ComponentChangeMark,
@@ -193,8 +199,9 @@ class NetworkWithoutSeriesValues(Network):
             _build_match(component.component_type, component.name)
             for component in self._model.components
         }
+        owner = self._get_the_project_this_network_was_read_through()
         with self._locate_a_replaced_version():
-            stored = self.project.list_unresolved_references(
+            stored = owner.list_unresolved_references(
                 self.name,
                 version_id=read.version_id,
                 strength=ReferenceStrength.REQUIRED,
@@ -224,8 +231,9 @@ class NetworkWithoutSeriesValues(Network):
             if _build_match(key.component_type, key.name) not in self._held_targets
         ]
         if unknown:
+            owner = self._get_the_project_this_network_was_read_through()
             with self._locate_a_replaced_version():
-                answered = self.project.list_held_component_keys(
+                answered = owner.list_held_component_keys(
                     self.name, unknown, version_id=read.version_id
                 )
             found = {_build_match(key.component_type, key.name) for key in answered}
@@ -334,14 +342,15 @@ class NetworkWithoutSeriesValues(Network):
         assert read is not None
         if not self._holds_changes(change):
             return read
-        info = self._get_the_project_this_network_was_read_through().update_components(
-            self.name,
-            change,
-            title=title,
-            description=description,
-            parent_version_id=read.version_id,
-            expected_version_id=expected_version_id,
-        )
+        with self._locate_a_deleted_project():
+            info = self._get_the_project_this_network_was_read_through().update_components(
+                self.name,
+                change,
+                title=title,
+                description=description,
+                parent_version_id=read.version_id,
+                expected_version_id=expected_version_id,
+            )
         # The write changes no component held here, so what the change was built from is
         # what the new version holds.
         self._set_saved_version(info, marks=marks)
@@ -415,6 +424,21 @@ class NetworkWithoutSeriesValues(Network):
         )
 
     @contextmanager
+    def _locate_a_deleted_project(self) -> Iterator[None]:
+        """A write through the project this network was read with asks no second time
+        whether that project is there, so one deleted meanwhile answers that the network is
+        gone. The project is what a caller lost."""
+        from tz_ps_conductor.project import Project  # local import: it imports this module.
+
+        try:
+            yield
+        except NetworkNotFoundError:
+            factory = self._projects or Project.build_default_factory()
+            if factory.has_project(self.project_name):
+                raise
+            raise ProjectNotFoundError(self.project_name) from None
+
+    @contextmanager
     def _locate_a_replaced_version(self) -> Iterator[None]:
         """A backend that keeps one version refuses a read of the version this network read
         once another write replaces it. That is a conflict, not a missing network: a caller
@@ -424,7 +448,9 @@ class NetworkWithoutSeriesValues(Network):
         try:
             yield
         except VersionNotFoundError:
-            record = self.project.get_network_record(self.name)
+            record = self._get_the_project_this_network_was_read_through().get_network_record(
+                self.name
+            )
             raise VersionConflictError(
                 NetworkKey(project=self.project_name, name=self.name),
                 VersionId(read.version_id),

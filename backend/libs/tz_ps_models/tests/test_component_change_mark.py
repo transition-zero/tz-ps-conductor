@@ -303,3 +303,18 @@ def test_a_declared_field_set_to_what_it_holds_unset_leaves_the_mark() -> None:
 
     # Assert
     assert component.build_change_mark() == before
+
+
+def test_deleting_a_field_that_was_never_set_changes_the_mark() -> None:
+    """``del`` leaves the name out of the set fields, so the count of the fields a component
+    holds is what says it is gone. ``__eq__`` reads those fields, and says the same."""
+    # Arrange
+    component = _Declared(name="g", component_type="Generator")
+    before = component.build_change_mark()
+
+    # Act
+    del component.p_nom
+
+    # Assert
+    assert component != _Declared(name="g", component_type="Generator")
+    assert component.build_change_mark() != before
