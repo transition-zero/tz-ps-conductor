@@ -1685,8 +1685,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
         """The commit's stored network document, with no partition extracted.
 
-        A copy of its top level, because the parse is shared and a caller that changes a
-        document replaces one of its keys. What is under that top level refuses a change.
+        A copy of its top level and of each list in it, because the parse is shared: a
+        caller replaces one of a document's keys, and a caller that rewrites its components
+        appends to or sorts the list under that key. Each list holds the mappings the cache
+        holds, and every one of those refuses a change. A list inside one of them, such as
+        an inline series' values, is the cache's own, and copying those would cost a pass
+        over every number a version holds.
         """
         try:
             held = self._reads.read_document_at_path(commit_sha, f"{name_segment}.json")
@@ -1696,7 +1700,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
                 unreadable,
             )
-        return dict(held)
+        return {name: list(value) if type(value) is list else value for name, value in held.items()}
 
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

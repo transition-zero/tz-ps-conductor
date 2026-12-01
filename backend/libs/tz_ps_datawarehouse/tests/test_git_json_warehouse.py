@@ -51,6 +51,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 )
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 from tz_ps_models import (
+    ComponentKey,
     ComponentModel,
     MeasureFailure,
     NetworkKey,
@@ -760,6 +761,31 @@ class TestRecords:
 
         # Assert
         assert warehouse.get_document(KEY).document["components"][0] == stored
+
+    def test_a_caller_that_rewrites_the_components_it_read_leaves_the_next_read(
+        self, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        """A document's own lists are the caller's, so one that appends to or sorts its
+        components reaches no other reader of that commit."""
+        # Arrange
+        network = _network()
+        network.add_or_replace(_component("north"))
+        warehouse._create_the_first_version(network, title="v1")
+        held = warehouse.get_document(KEY).document["components"]
+        stored = list(held)
+
+        # Act
+        held.append({"component_type": "Bus", "name": "ghost"})
+        held.sort(key=lambda body: str(body["name"]))
+
+        # Assert
+        assert warehouse.get_document(KEY).document["components"] == stored
+        assert (
+            warehouse.list_held_component_keys(
+                KEY, [ComponentKey(component_type="Bus", name="ghost")]
+            )
+            == []
+        )
 
     def test_a_caller_cannot_merge_into_a_document_it_read(
         self, warehouse: GitJsonNetworkWarehouse

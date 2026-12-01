@@ -24,6 +24,14 @@ class _Store(ComponentModel):
     series_fields = frozenset({"p_max_pu"})
 
 
+class _TwoOptional(ComponentModel):
+    """Two declared fields a component can hold unset, so a deletion of either leaves the
+    set fields alone."""
+
+    p_nom: float | None = None
+    p_nom_min: float | None = None
+
+
 class _Declared(ComponentModel):
     """A type that declares its attribute, which a generated model does, so the value sits
     in the model's fields and not in its extras."""
@@ -318,3 +326,20 @@ def test_deleting_a_field_that_was_never_set_changes_the_mark() -> None:
     # Assert
     assert component != _Declared(name="g", component_type="Generator")
     assert component.build_change_mark() != before
+
+
+def test_two_components_missing_different_unset_fields_build_different_marks() -> None:
+    """Neither field was ever set, so neither deletion reaches the set fields. A count of
+    what a component holds says that one is gone, not which one, and ``__eq__`` reads
+    which."""
+    # Arrange
+    one = _TwoOptional(name="g", component_type="Generator")
+    two = _TwoOptional(name="g", component_type="Generator")
+
+    # Act
+    del one.p_nom
+    del two.p_nom_min
+
+    # Assert
+    assert one != two
+    assert one.build_change_mark() != two.build_change_mark()

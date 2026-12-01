@@ -442,15 +442,18 @@ class NetworkWithoutSeriesValues(Network):
     def _locate_a_replaced_version(self) -> Iterator[None]:
         """A backend that keeps one version refuses a read of the version this network read
         once another write replaces it. That is a conflict, not a missing network: a caller
-        retries a conflict and gives up on a read that answers nothing."""
+        retries a conflict and gives up on a read that answers nothing. A read through the
+        project this network holds names that project when it is the project that is gone."""
         read = self._version_info
         assert read is not None
         try:
-            yield
+            with self._locate_a_deleted_project():
+                yield
         except VersionNotFoundError:
-            record = self._get_the_project_this_network_was_read_through().get_network_record(
-                self.name
-            )
+            with self._locate_a_deleted_project():
+                record = self._get_the_project_this_network_was_read_through().get_network_record(
+                    self.name
+                )
             raise VersionConflictError(
                 NetworkKey(project=self.project_name, name=self.name),
                 VersionId(read.version_id),

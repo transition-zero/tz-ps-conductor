@@ -69,12 +69,16 @@ storage rules other packages can break.
   the first to finish is the one that is held.
 - **Every mapping of a held document refuses the changes a caller writes by hand**
   (`_git._SharedMapping`): `[]=`, `del`, `|=`, `update`, `setdefault`, `pop`, `popitem` and
-  `clear`. `dict.__init__` still reaches the contents, and nothing calls it by hand. `_read_document_at_commit` answers a mutable top level, because a caller that
-  changes a document replaces one of its keys. **A list inside one is the cache's own and
-  takes a change**, because a tuple would reach a caller where every other backend answers a
-  list, so a caller that rewrites a document's components builds a new list.
-  `GitSettings.parsed_document_bytes` bounds what is held, counted in the JSON a held
-  document was parsed from; a parsed document costs about three times that in memory.
+  `clear`. `dict.__init__` still reaches the contents, and nothing calls it by hand.
+  **`_read_document_at_commit` answers a mutable top level and a list of its own for each
+  list in it**, because a caller replaces a document's key and a caller that rewrites its
+  components appends to or sorts that list. Each list holds the cache's own mappings, which
+  refuse a change, so the copy is one of pointers. A tuple in their place would reach a
+  caller where every other backend answers a list, which 13 tests showed. **A list inside a
+  body, such as an inline series' values, is the cache's own**: copying those would cost a
+  pass over every number a version holds. `GitSettings.parsed_document_bytes` bounds what is
+  held, counted in the JSON a held document was parsed from; a parsed document costs about
+  three times that in memory.
 - **A write that holds a record's payload passes it on rather than parsing the record
   again** (`StoredNetwork.parse_created_at`, `_write_document_onto_held_partitions`). The
   mirror and the non-versioned replacement path each paid a second parse of the whole

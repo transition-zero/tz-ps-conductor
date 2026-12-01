@@ -1010,11 +1010,20 @@ def test_a_network_whose_project_was_deleted_answers_no_results(project: Project
         network.has_results()
 
 
-def test_a_save_after_the_project_was_deleted_names_the_project(project: Project) -> None:
-    """The write goes through the project the read already proved, so it asks no second
-    time whether that project is there. What a caller lost is the project."""
+@pytest.mark.parametrize("reads_every_component", [True, False], ids=["whole", "selected"])
+def test_a_save_after_the_project_was_deleted_names_the_project(
+    project: Project, reads_every_component: bool
+) -> None:
+    """The write and the checks before it go through the project the read already proved, so
+    none of them asks a second time whether that project is there. What a caller lost is the
+    project, and a network read with a selection reaches storage twice more: once for the
+    references of the version and once for the components it does not hold."""
     # Arrange
-    network = project.get_network_without_series_values("baseline")
+    network = (
+        project.get_network_without_series_values("baseline")
+        if reads_every_component
+        else project.get_components_to_edit("baseline", "Generator", ["gas"])
+    )
     network.update_component("Generator", "gas", set={"p_nom": 120.0})
     project.delete(cascade=True)
 
@@ -1030,6 +1039,7 @@ def test_a_short_save_asks_no_second_time_whether_the_project_exists(
     project for. The whole-network path reaches none of them, so only this path counts."""
     # Arrange
     asked = _count_project_exists_checks(monkeypatch)
+    counts = _count_the_reads(monkeypatch)
 
     # Act
     project.update_components_from_edits(
@@ -1045,4 +1055,5 @@ def test_a_short_save_asks_no_second_time_whether_the_project_exists(
     )
 
     # Assert
+    assert counts == {"selected": 1, "whole": 0}, "the batch did not take the short read"
     assert asked == []
