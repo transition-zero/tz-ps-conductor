@@ -19,7 +19,7 @@ vi.mock("@/features/networks/network-overview", async () => {
 				seen.access.push(draftAccess(project, name));
 			}, [project, name]);
 			const { data } = useGetNetwork(project, name);
-			return <p>{`The overview v${data?.version_number}`}</p>;
+			return <p>{`The overview ${data?.version_id}`}</p>;
 		},
 	};
 });
@@ -54,7 +54,6 @@ test("a save whose draft cannot be read offers Reload, which shows the new versi
 				project: "gb",
 				name: "zonal",
 				version_id: `v${version}`,
-				version_number: version,
 			}),
 		);
 	server.use(network(2));
