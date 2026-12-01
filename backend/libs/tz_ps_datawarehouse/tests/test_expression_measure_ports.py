@@ -261,6 +261,63 @@ def test_a_second_row_at_one_timestep_alone_still_reads_their_sum(tmp_path: Path
     assert answer.value == pytest.approx(9.0)
 
 
+def test_a_formula_naming_one_measure_twice_reads_each_row_once(tmp_path: Path) -> None:
+    """Two leaves of one measure name the same rows. The keys they are read by must hold
+    each row once, or the join answers every row of that measure twice."""
+    value, is_held = _read("sum(where(revenue(Line) > 0, revenue(Line)))", tmp_path, ports=2)
+
+    assert is_held
+    assert value == pytest.approx(14.0)
+
+
+def test_a_formula_naming_one_unported_measure_twice_is_not_refused(tmp_path: Path) -> None:
+    """With one row per component a repeated key looks like a repeated timestep, so the
+    read is refused where it should answer."""
+    value, is_held = _read("max(revenue(Line) * 0 + revenue(Line))", tmp_path, ports=1)
+
+    assert is_held
+    assert value == pytest.approx(2.0)
+
+
+def test_a_repeated_timestep_is_refused_for_an_unported_component_beside_a_ported_one(
+    tmp_path: Path,
+) -> None:
+    """One component's two buses do not add up another component's two rows of one bus.
+    Line one holds a row at each of two buses, which the adapter adds up as the engine
+    does. Line two holds two rows of one bus at one timestep, which neither reads as one
+    cell, so the read is refused."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[port], step, 2.0)
+        for step in range(TIMESTEPS)
+        for port in range(2)
+    ]
+    rows.extend(
+        ("measure", "revenue", "Line", "two", BUSES[0], step, 1.0) for step in range(TIMESTEPS)
+    )
+    rows.append(("measure", "revenue", "Line", "two", BUSES[0], 0, 7.0))
+
+    with pytest.raises(MisindexedMeasureError, match="more than one row"):
+        _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+
+def test_an_unported_component_beside_a_ported_one_reads_its_own_row(tmp_path: Path) -> None:
+    """Line one holds 2.0 at each of two buses, which add to 4.0 at each timestep. Line two
+    holds one row of 1.0, which is its own cell, so the largest cell is 4.0."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[port], step, 2.0)
+        for step in range(TIMESTEPS)
+        for port in range(2)
+    ]
+    rows.extend(
+        ("measure", "revenue", "Line", "two", BUSES[0], step, 1.0) for step in range(TIMESTEPS)
+    )
+
+    value, is_held = _read_file("max(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+    assert is_held
+    assert value == pytest.approx(4.0)
+
+
 def test_a_measure_value_that_is_not_a_number_is_a_gap(tmp_path: Path) -> None:
     """A row holding no number is left out, as a series value holding none is, so a total
     adds the hours it has. The reader the engine uses marks the same cell a gap, which

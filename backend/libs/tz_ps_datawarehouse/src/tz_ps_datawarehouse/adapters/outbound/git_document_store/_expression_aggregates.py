@@ -34,7 +34,9 @@ from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
+    _build_lengths_or_raise,
     _open_connection,
+    _parse_series_length,
     build_parameter_identity,
     is_a_series,
     is_held_apart,
@@ -53,6 +55,10 @@ _COMPONENT_TYPE = "component_type"
 
 _NAME = "name"
 
+_ATTRIBUTE = "attribute"
+
+_TIMESTEP = "timestep_index"
+
 _BUS = "bus"
 
 _INLINE = "inline_series"
@@ -62,6 +68,15 @@ _VALUES = "values"
 _SERIES_COLUMNS = "component_type VARCHAR, component_name VARCHAR, attribute VARCHAR"
 
 _KEYS = "expression_measure_keys"
+
+_SERIES_KEYS = "expression_series_keys"
+
+_SHAPE = "expression_measure_shape"
+
+_SHAPE_COLUMNS = (
+    "component_type VARCHAR, component_name VARCHAR, name VARCHAR, buses BIGINT, "
+    "over_time BIGINT, totals BIGINT, repeated BIGINT"
+)
 
 
 def read_expression_aggregate(
@@ -74,6 +89,8 @@ def read_expression_aggregate(
     statement = build_aggregate_statement(plan)
     with _open_connection(limits) as connection:
         _create_series_view(connection, plan, document, stored)
+        _create_series_keys(connection, plan)
+        _validate_series_shape(connection, plan)
         _create_measure_keys(connection, plan)
         shape = _read_measure_shape(connection, plan, run_values)
         _validate_measure_shape(plan, shape)
@@ -87,15 +104,17 @@ class _MeasureShape:
     """What one pass over the measures a plan reads says about their rows."""
 
     is_ported: bool
-    """A component holds a row for more than one bus, so its rows must be added up."""
+    """Some component holds a row for more than one bus, so its rows must be added up.
+    Which components those are stays in the shape table, which the measures view reads."""
     holds_a_total_alone: bool
     """A component holds a measure's total over the horizon and none of its rows over
     time. The engine repeats that total at every timestep and one aggregate reads no cell,
     so a read of it is refused."""
     repeats_a_timestep: bool
-    """A component and bus hold two rows of one timestep, or two totals. The engine adds
-    those rows, and one aggregate reads them apart unless it is already adding a
-    component's ports up, so a read is refused only where it is not."""
+    """A component that holds one bus' rows holds two rows of one timestep, or two totals.
+    The engine adds those rows and one aggregate reads them apart, so the read is refused.
+    A component whose ports are added up is not counted here: adding its ports adds a
+    repeated row the same way the engine does."""
 
 
 def holds_a_measure(plan: AggregatePlan) -> bool:
@@ -221,6 +240,60 @@ def _list_inline_series(
     ]
 
 
+def _create_series_keys(connection: duckdb.DuckDBPyConnection, plan: AggregatePlan) -> None:
+    """One row per series and component a leaf of the plan reads, which the shape check
+    joins. A list each row is tested against costs what the measure keys measured."""
+    connection.execute(
+        f"CREATE TABLE {_SERIES_KEYS} "
+        f"({_COMPONENT_TYPE} VARCHAR, {_ATTRIBUTE} VARCHAR, component_name VARCHAR)"
+    )
+    held = sorted(
+        {
+            (component_type, attribute, name)
+            for (component_type, attribute), names in _build_series_filter(plan).items()
+            for name in names
+        }
+    )
+    if not held:
+        return
+    connection.execute(
+        f"INSERT INTO {_SERIES_KEYS} SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+        "unnest(?::VARCHAR[])",
+        [list(column) for column in zip(*held, strict=True)],
+    )
+
+
+def _validate_series_shape(connection: duckdb.DuckDBPyConnection, plan: AggregatePlan) -> None:
+    """A series whose rows do not hold 0 to its row count less one, once each, is refused.
+
+    ``read_series_arrays`` puts each value at the place its index names, so it refuses such
+    a series; one aggregate would add a repeated row twice and answer a number the engine
+    never answers. The two paths must refuse the same file, and the rule is read from the
+    same two functions.
+
+    One group per series and component the formula reads, which is a few thousand groups,
+    and each counts its own timesteps in a bitstring. ``count(DISTINCT timestep_index)``
+    answers the same number and holds one entry for every cell: it measured three times the
+    time and six times the peak memory of the read it guards.
+
+    A row whose timestep the horizon has not got is left out of the count, so it makes the
+    count smaller than the rows and the series is refused, which is what it is: a series
+    holds 0 to its length less one, and the horizon is as long as the longest series.
+    """
+    if not plan.stored:
+        return
+    counted = _build_counted_timesteps(plan, _build_in_horizon(plan))
+    found = connection.execute(
+        f"SELECT held.{_COMPONENT_TYPE}, held.component_name, held.{_ATTRIBUTE}, count(*), "
+        f"{counted}, min(held.{_TIMESTEP}), max(held.{_TIMESTEP}) "
+        f"FROM {SERIES_TABLE} AS held JOIN {_SERIES_KEYS} AS keys "
+        f"ON lower(held.{_COMPONENT_TYPE}) = keys.{_COMPONENT_TYPE} "
+        f"AND held.{_ATTRIBUTE} = keys.{_ATTRIBUTE} "
+        "AND held.component_name = keys.component_name GROUP BY ALL"
+    ).fetchall()
+    _build_lengths_or_raise([_parse_series_length(row) for row in found])
+
+
 def _create_measure_keys(connection: duckdb.DuckDBPyConnection, plan: AggregatePlan) -> None:
     """One row per measure and component a leaf of the plan reads, which both the shape
     check and the measures view join.
@@ -229,17 +302,21 @@ def _create_measure_keys(connection: duckdb.DuckDBPyConnection, plan: AggregateP
     the file, which measured 5.46 seconds at 8,000 components against 0.032 for the join.
     The keys carry the measure as well as the component, because two leaves of one formula
     can select different components, and a row neither of them reads must not be checked
-    or added up.
+    or added up. Each key goes in once, however many leaves name it: a formula can read one
+    measure twice, as ``sum(where(revenue(Line) > 0, revenue(Line)))`` does, and a key held
+    twice would join every row of that measure twice.
     """
     connection.execute(
         f"CREATE TABLE {_KEYS} ({_COMPONENT_TYPE} VARCHAR, {_NAME} VARCHAR, component_name VARCHAR)"
     )
-    held = [
-        (leaf.component_type.strip().lower(), leaf.name, name)
-        for leaf in plan.stored
-        if leaf.is_measure
-        for name in leaf.components
-    ]
+    held = sorted(
+        {
+            (leaf.component_type.strip().lower(), leaf.name, name)
+            for leaf in plan.stored
+            if leaf.is_measure
+            for name in leaf.components
+        }
+    )
     if not held:
         return
     connection.execute(
@@ -267,7 +344,7 @@ def _validate_measure_shape(plan: AggregatePlan, shape: _MeasureShape) -> None:
         raise MisindexedMeasureError(
             f"a component holds the total of {named} and none of its rows over time"
         )
-    if shape.repeats_a_timestep and not shape.is_ported:
+    if shape.repeats_a_timestep:
         raise MisindexedMeasureError(
             f"a component and bus hold more than one row of {named} at one timestep"
         )
@@ -276,29 +353,35 @@ def _validate_measure_shape(plan: AggregatePlan, shape: _MeasureShape) -> None:
 def _read_measure_shape(
     connection: duckdb.DuckDBPyConnection, plan: AggregatePlan, run_values: Path | None
 ) -> _MeasureShape:
-    """One pass over the rows the plan reads, grouped by component and bus.
+    """One pass over the rows the plan reads, grouped by component and bus, which leaves a
+    table of one row for each measure and component the formula reads.
 
     That is a few thousand groups, where a group per component and timestep would be one
     for every cell of the network, which is what this path exists not to hold.
     """
+    connection.execute(f"CREATE TABLE {_SHAPE} ({_SHAPE_COLUMNS})")
     if run_values is None or not run_values.is_file() or not holds_a_measure(plan):
         return _MeasureShape(is_ported=False, holds_a_total_alone=False, repeats_a_timestep=False)
     bus = f"held.{_BUS}" if _holds_a_bus_column(connection, run_values) else f"NULL AS {_BUS}"
     named = f"{_COMPONENT_TYPE}, component_name, {_NAME}"
     inside = _build_in_horizon(plan)
-    found = connection.execute(
+    connection.execute(
+        f"INSERT INTO {_SHAPE} "
         f"WITH rows AS ({_build_measure_rows(run_values, bus)}), "
         f"per_bus AS (SELECT {named}, {_BUS}, "
         "count(timestep_index) AS over_time, "
         f"count(timestep_index) FILTER (WHERE {inside}) AS inside, "
         "count(*) FILTER (WHERE timestep_index IS NULL) AS totals, "
-        f"{_build_counted_timesteps(plan, inside)} AS timesteps FROM rows GROUP BY ALL), "
-        f"per_component AS (SELECT {named}, count(*) AS buses, sum(over_time) AS over_time, "
+        f"{_build_counted_timesteps(plan, inside)} AS timesteps FROM rows GROUP BY ALL) "
+        f"SELECT {named}, count(*) AS buses, sum(over_time) AS over_time, "
         "max(totals) AS totals, max(inside - timesteps) AS repeated "
-        "FROM per_bus GROUP BY ALL) "
-        "SELECT coalesce(max(buses) > 1, false), "
+        "FROM per_bus GROUP BY ALL"
+    )
+    found = connection.execute(
+        "SELECT coalesce(bool_or(buses > 1), false), "
         f"coalesce(bool_or(over_time = 0 AND ({_build_over_time_filter(plan)})), false), "
-        "coalesce(max(repeated) > 0 OR max(totals) > 1, false) FROM per_component"
+        "coalesce(bool_or((repeated > 0 OR totals > 1) AND buses = 1), false) "
+        f"FROM {_SHAPE}"
     ).fetchone() or (False, False, False)
     return _MeasureShape(
         is_ported=bool(found[0]),
@@ -359,9 +442,33 @@ def _build_measures_select(
     held = f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, value FROM ({rows})"
     if not shape.is_ported:
         return held
+    return f"{_build_single_bus_select(held)} UNION ALL BY NAME {_build_ported_select(held)}"
+
+
+def _build_single_bus_select(held: str) -> str:
+    """A component that holds one bus' rows: each row is its own cell, so nothing is added.
+
+    Only the components the shape table marks as ported go through the sum below. A sum
+    over every measure row would hold one group for every cell of the network, which a
+    file where one component of thousands carries a port measured as out of memory at a
+    128 MB cap, where the same read without that one row answers.
+    """
+    return f"SELECT * FROM ({held}) AS held WHERE NOT {_build_is_ported('held')}"
+
+
+def _build_ported_select(held: str) -> str:
     return (
         f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, "
-        f"sum(value) AS value FROM ({held}) GROUP BY ALL"
+        f"sum(value) AS value FROM ({held}) AS held WHERE {_build_is_ported('held')} GROUP BY ALL"
+    )
+
+
+def _build_is_ported(rows: str) -> str:
+    return (
+        f"EXISTS (SELECT 1 FROM {_SHAPE} AS shape WHERE shape.buses > 1 "
+        f"AND shape.{_COMPONENT_TYPE} = {rows}.{_COMPONENT_TYPE} "
+        f"AND shape.{_NAME} = {rows}.{_NAME} "
+        f"AND shape.component_name = {rows}.component_name)"
     )
 
 
