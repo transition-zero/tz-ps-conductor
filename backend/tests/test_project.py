@@ -734,3 +734,19 @@ class TestWriteSeries:
 
         # Assert
         assert store.written == [ObjectKey("upload/a-request/series.parquet")]
+
+
+def test_a_network_hands_out_a_project_that_reads_its_record_again() -> None:
+    """A network holds the project it was read through, so a record held with it would
+    answer a caller after another writer changed it."""
+    # Arrange
+    owner = Project.create("acme", description="the first description")
+    owner.save_network(_network(name="baseline", project="acme"), title="v1")
+    network = owner.get_network("baseline")
+    assert network.project.description == "the first description"
+
+    # Act
+    Project.get("acme").update_description("the second description")
+
+    # Assert
+    assert network.project.description == "the second description"

@@ -164,8 +164,7 @@ class ProjectHasNetworksError(RuntimeError):
 
 
 class ProjectHasWorkflowsError(RuntimeError):
-    """Raised by delete() when a project still has workflows. A slug of its own, not
-    ``project-has-networks``: each must say what the client has to remove."""
+    """Raised by delete() when a project still has workflows."""
 
     def __init__(self, name: str, workflow_count: int) -> None:
         super().__init__(

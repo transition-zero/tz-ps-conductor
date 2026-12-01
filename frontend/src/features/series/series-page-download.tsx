@@ -4,6 +4,8 @@ import {
 	getNetworkSeriesCsv,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
+import { track } from "@/features/product-tips/track";
+import { seriesTable } from "@/features/series/utils";
 import { problemOf } from "@/lib/errors";
 import { saveFile } from "@/lib/save-file";
 import { Button } from "@/ui/button";
@@ -20,6 +22,7 @@ export interface SeriesPageDownloadProps {
 	project: string;
 	network: string;
 	type: string;
+	componentType: string;
 	attribute: string;
 	output: boolean;
 	// The matched components' saved names, in the page's order.
@@ -36,6 +39,7 @@ export function SeriesPageDownload({
 	project,
 	network,
 	type,
+	componentType,
 	attribute,
 	output,
 	components,
@@ -57,6 +61,10 @@ export function SeriesPageDownload({
 				version,
 			});
 			saveFile(`${type}-${attribute}.csv`, file);
+			track("results_exported", {
+				what: "series",
+				table: seriesTable(componentType, attribute),
+			});
 		} catch (error) {
 			toast.add({
 				title: t`Could not download the series.`,

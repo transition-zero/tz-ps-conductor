@@ -55,6 +55,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const NETWORK = "/projects/gb/networks/zonal";
 const HISTORY = `${NETWORK}/versions`;
@@ -1584,6 +1585,61 @@ test("History loaded directly with an explicit from and to has no Back or Close"
 	// Assert
 	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+});
+
+const compared = (track: ReturnType<typeof startUserpilot>) =>
+	track.mock.calls.filter(([event]) => event === "versions_compared");
+
+test("a pair shown sends versions_compared once", async () => {
+	// Arrange
+	const track = startUserpilot();
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
+	await expectPair("v5", "v6");
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+
+	// Assert
+	expect(compared(track)).toHaveLength(1);
+});
+
+test("picking a pair again sends versions_compared again", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
+	await expectPair("v5", "v6");
+	const swap = () =>
+		userEvent.click(
+			screen.getByRole("button", { name: "Swap Base and Compare" }),
+		);
+
+	// Act
+	await swap();
+	await expectPair("v6", "v5");
+	await swap();
+	await expectPair("v5", "v6");
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+
+	// Assert
+	expect(compared(track)).toHaveLength(3);
+});
+
+test("a comparison that cannot be read sends no versions_compared", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCompareNetworkVersionsMockHandler(() => {
+			throw problem(503, "/problems/unavailable", "Compare is down.");
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
+
+	// Assert
+	expect(await screen.findByText("Compare is down.")).toBeVisible();
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(compared(track)).toEqual([]);
 });
 
 const ADD_EAST = [

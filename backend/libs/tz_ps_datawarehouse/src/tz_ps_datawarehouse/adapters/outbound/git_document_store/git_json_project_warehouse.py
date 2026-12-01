@@ -40,6 +40,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_directory_from_segment,
     build_project_record_path_from_segment,
     encode_project_segment,
+    list_workflow_record_paths,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_networks import (
     get_existing_project_name,
@@ -314,8 +315,28 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             if description is None or description == current.project.description:
                 return current
             return self.update(ProjectModel(name=old, description=description))
+        while (
+            stored := self._start_unless_a_rename_is_pending(old, new_name, description)
+        ) is None:
+            self._finish_every_pending_rename(old, new_name)
+        logger.info("renamed project %r to %r", old, new_name)
+        return stored.build_record(self._read_tally(new_name))
+
+    def _start_unless_a_rename_is_pending(
+        self, old: str, new_name: str, description: str | None
+    ) -> StoredProject | None:
+        """None, having written nothing, for a rename naming either project stopped since
+        the caller finished the pending ones.
+
+        Started over such a rename, this one would move its records onto the ones that
+        rename left behind, and the destination's own project record is not yet there to
+        refuse it. Finishing it takes both projects' locks, so the caller does that
+        outside this one, as ``delete`` does.
+        """
         moves = _git_rename.build_network_moves(self._root, old, new_name)
         with _json_rename.hold_both_projects(self._root, old, new_name):
+            if _git_rename.is_a_rename_pending_naming(self._root, old, new_name):
+                return None
             if not self.exists(old):
                 raise_logged(logger, ProjectNotFoundError(old))
             if self.exists(new_name):
@@ -323,15 +344,13 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
-            stored = _git_rename.rename(
+            return _git_rename.rename(
                 self._root,
                 self._mirror,
                 intent,
                 moves,
                 index=self._index,
             )
-        logger.info("renamed project %r to %r", old, new_name)
-        return stored.build_record(self._read_tally(new_name))
 
     def find_renamed_project(self, name: str, *, as_of: datetime) -> str | None:
         return find_renamed_project(_git_rename.read_aliases(self._root), name, as_of=as_of)
@@ -389,7 +408,9 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             remaining = self._networks.list(name)
             if remaining:
                 raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
-            held = self._workflows.list(name)
+            # By path, not by record: one corrupt document would otherwise make its
+            # project impossible to delete, with or without a cascade.
+            held = list_workflow_record_paths(self._root, name)
             if held:
                 raise_logged(logger, ProjectHasWorkflowsError(name, len(held)))
             # Removed before git's refs, not after: see GitJsonNetworkWarehouse.delete
@@ -421,8 +442,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
                 # The mirror's own listing, as it can hold a network git does not.
                 for key in self._network_mirror.list(name):
                     self._network_mirror.discard_network(key)
-                for record in self._workflows.list(name):
-                    self._workflows.delete_in_a_cascade(record.key)
+                self._workflows.delete_every_record_in_a_cascade(name)
                 self._mirror.discard_project(name)
                 _git.delete_refs(self._root, self._list_refs_naming(name))
                 self._index.delete_project(encode_project_segment(name))

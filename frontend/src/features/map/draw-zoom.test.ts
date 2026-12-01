@@ -1,4 +1,3 @@
-import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { describe, expect, test } from "vitest";
 import {
 	CLUSTER_MAX_ZOOM,
@@ -6,6 +5,7 @@ import {
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { clusterIndex, drawZoom, holds } from "@/features/map/draw-zoom";
+import type { MapData } from "@/features/map/map-reads";
 import { drawNetwork } from "@/features/map/network";
 import { networkMap } from "@/test/network-map";
 
@@ -14,7 +14,7 @@ const FORMAT = {
 	buses: (count: number) => `${count} buses`,
 };
 
-function draw(map: NetworkMap, format = FORMAT) {
+function draw(map: MapData, format = FORMAT) {
 	return drawZoom(drawNetwork(map, format), MAX_ZOOM, null);
 }
 
@@ -40,11 +40,7 @@ function grid(
 	}));
 }
 
-function drawAt(
-	map: NetworkMap,
-	zoom: number,
-	keep: ReadonlySet<string> = NONE,
-) {
+function drawAt(map: MapData, zoom: number, keep: ReadonlySet<string> = NONE) {
 	const network = drawNetwork(map, FORMAT);
 	return drawZoom(network, zoom, clusterIndex(network, keep));
 }

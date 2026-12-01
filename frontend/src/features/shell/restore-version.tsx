@@ -11,6 +11,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
+import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -79,6 +80,7 @@ export function RestoreVersion({
 				versionId: version,
 				data: {},
 			});
+			track("version_restored");
 			const latest = i18n.number(current.data?.version_number ?? 0);
 			toast.add({
 				title: t`Saved v${i18n.number(restored.version_number)}`,

@@ -481,3 +481,49 @@ def test_a_rename_losing_to_a_destination_deleted_beside_it_reports_the_taken_na
             return None
 
     assert isinstance(asyncio.run(run()), WorkflowAlreadyExistsError)
+
+
+def test_two_renames_of_one_source_onto_one_name_report_the_absent_source(
+    postgresql_url: str,
+) -> None:
+    """The loser's own row now holds the new name, so a taken-name check that runs first
+    answers WorkflowAlreadyExistsError for a name this workflow itself took. The port
+    answers the absent source first, which is what the file adapters give: they serialise
+    renames under the project lock, so their loser reads the old name as gone."""
+
+    async def run() -> tuple[list[BaseException | None], list[str]]:
+        async with _open_engine(postgresql_url) as engine:
+            await PostgresqlProjectWarehouse(engine).create(ProjectModel(name=_PROJECT))
+            object_store = InMemoryObjectStore()
+            workflows = PostgresqlWorkflowWarehouse(engine, object_store)
+            first = await workflows.add(_build_save())
+            barrier = asyncio.Barrier(2)
+            rename_the_row = workflow_warehouse._rename_the_row
+
+            async def rename_once_both_have_read(*arguments: object) -> None:
+                await barrier.wait()
+                await rename_the_row(*arguments)  # type: ignore[arg-type]
+
+            workflow_warehouse._rename_the_row = rename_once_both_have_read  # type: ignore[assignment]
+            try:
+
+                async def rename() -> BaseException | None:
+                    try:
+                        await PostgresqlWorkflowWarehouse(engine, object_store).rename(
+                            _KEY, "plan", expected_version_id=first.version.version_id
+                        )
+                    except BaseException as refusal:  # noqa: BLE001
+                        return refusal
+                    return None
+
+                outcomes = list(await asyncio.gather(rename(), rename()))
+            finally:
+                workflow_warehouse._rename_the_row = rename_the_row
+            listed = [record.key.name for record in await workflows.list(_PROJECT)]
+            return outcomes, listed
+
+    outcomes, listed = asyncio.run(run())
+
+    assert [type(found) for found in outcomes].count(WorkflowNotFoundError) == 1
+    assert outcomes.count(None) == 1
+    assert listed == ["plan"]

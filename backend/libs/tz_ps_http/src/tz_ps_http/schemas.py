@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
@@ -9,7 +8,6 @@ from typing import Annotated, Any
 from pydantic import (
     AfterValidator,
     BaseModel,
-    BeforeValidator,
     ConfigDict,
     Field,
     JsonValue,
@@ -66,7 +64,6 @@ from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
-from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
@@ -75,6 +72,7 @@ from tz_ps_workflow.graph import NodeStatus
 from tz_ps_conductor.capabilities import CapabilityReason
 from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
 from tz_ps_conductor.release import ReleaseChannel
+from tz_ps_http.segments import STORED_VERSION_PATTERN
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
@@ -744,94 +742,36 @@ class ComponentPage(BaseModel):
     ] = None
 
 
-def _as_finite_or_none(value: object) -> float | None:
-    held = normalise_metadata_value(value)
-    if isinstance(held, bool | str):
-        return None
-    try:
-        number = float(held)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    return number if math.isfinite(number) else None
+ColumnValues = list[bool | int | float | str | None]
+"""One attribute's value for each component of a page, in the order of ``name``.
+
+A number, a text or a boolean is the component's own value. ``"Series"`` and ``"Curve"``
+say that the component holds a value of a shape a column cannot carry, and ``"Infinity"``,
+``"-Infinity"`` and ``"NaN"`` spell a number JSON cannot carry, as an ``ExtendedFloat``
+does. A null says that the component holds no value of the attribute, or holds one whose
+type is not the attribute's.
+"""
 
 
-def _as_text_or_none(value: object) -> str | None:
-    return value if isinstance(value, str) else None
-
-
-MapNumbers = list[Annotated[float | None, BeforeValidator(_as_finite_or_none)]]
-MapTexts = list[Annotated[str | None, BeforeValidator(_as_text_or_none)]]
-
-
-class MapBuses(BaseModel):
+class ComponentTypeColumns(BaseModel):
     name: list[str]
-    x: MapNumbers
-    y: MapNumbers
-    carrier: MapTexts
-    v_nom: MapNumbers
+    columns: dict[str, ColumnValues]
+    total: int
 
 
-class MapLines(BaseModel):
-    name: list[str]
-    bus0: MapTexts
-    bus1: MapTexts
-    s_nom: MapNumbers
-    length: MapNumbers
-
-
-class MapTransformers(BaseModel):
-    name: list[str]
-    bus0: MapTexts
-    bus1: MapTexts
-    s_nom: MapNumbers
-
-
-class MapLinks(BaseModel):
-    name: list[str]
-    bus0: MapTexts
-    bus1: MapTexts
-    carrier: MapTexts
-    p_nom: MapNumbers
-    ports: dict[str, MapTexts]
-
-
-class MapUnits(BaseModel):
-    name: list[str]
-    bus: MapTexts
-    carrier: MapTexts
-    p_nom: MapNumbers
-
-
-class MapLoads(BaseModel):
-    name: list[str]
-    bus: MapTexts
-    p_set: MapNumbers
-
-
-class MapStores(BaseModel):
-    name: list[str]
-    bus: MapTexts
-    carrier: MapTexts
-    e_nom: MapNumbers
-
-
-class MapCarriers(BaseModel):
-    name: list[str]
-    color: MapTexts
-    nice_name: MapTexts
-
-
-class NetworkMap(BaseModel):
+class ComponentColumns(BaseModel):
     version_id: str
-    buses: MapBuses
-    lines: MapLines
-    transformers: MapTransformers
-    links: MapLinks
-    generators: MapUnits
-    loads: MapLoads
-    storage_units: MapUnits
-    stores: MapStores
-    carriers: MapCarriers
+    types: dict[str, ComponentTypeColumns]
+    """One section for each url token the request named."""
+
+    limit: int | None
+    offset: int
+    aggregates: Annotated[
+        dict[str, dict[str, dict[str, dict[str, float | None]]]] | SkipJsonSchema[None],
+        Field(exclude_if=lambda held: held is None),
+    ] = None
+    """Keyed aggregate, then url token, then attribute, then component name. Absent where
+    the request asked for no aggregate."""
 
 
 class WriteWarning(BaseModel):
@@ -1288,7 +1228,9 @@ class StoredWorkflowCopy(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    version_id: str | None = None
+    # The same pattern the restore segment and the version query carry: `@latest` here
+    # would copy the current version with no `If-Match`, which answers 428.
+    version_id: Annotated[str, Field(pattern=STORED_VERSION_PATTERN)] | None = None
     title: StorableText | None = None
 
 

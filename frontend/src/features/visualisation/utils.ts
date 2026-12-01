@@ -26,15 +26,18 @@ import type {
 	ValueQueryAggregate,
 	ValueQueryLimits,
 } from "@tz-ps-conductor/sdk/generated/model";
+import Papa from "papaparse";
 import {
 	bucketStarts,
 	type ChartEntry,
 	type ChartProps,
 	type ChartWindow,
 	entryColours,
+	parseLabel,
 	type Resolution,
 	STACKED,
 } from "@/components/chart";
+import { guardFormula } from "@/components/data-grid/formula-guard";
 import {
 	isOffered,
 	measureLabel,
@@ -42,7 +45,6 @@ import {
 import { familyMember } from "@/features/components/utils";
 import { calmColour, cssColour } from "@/features/networks/utils";
 import {
-	COLOUR_LIMIT,
 	DEFAULT_CHARTS,
 	FACET_LIMIT,
 	FORMULA_NAMES,
@@ -76,7 +78,7 @@ export interface ChartSettings {
 	resolution: Resolution;
 	type: ChartProps["type"];
 	width: "full" | "half";
-	xLimit: "largest" | "all" | "other";
+	xLimit: "largest" | "all";
 }
 
 export function valueQuery(
@@ -87,8 +89,7 @@ export function valueQuery(
 	const { x, colour, facet, aggregate, value, type, xLimit } = settings;
 	const limits: ValueQueryLimits = {};
 	if (x !== "time" && x !== "" && xLimit !== "all")
-		limits[x] = { count: X_LIMIT, ...(xLimit === "other" && { other: true }) };
-	if (colour !== null) limits[colour] = { count: COLOUR_LIMIT, other: true };
+		limits[x] = { count: X_LIMIT };
 	if (facet !== null) limits[facet] = { count: panels };
 	return {
 		expression: value?.expression ?? "",
@@ -212,6 +213,32 @@ export interface ChartView {
 	empty: boolean;
 }
 
+// With no X axis the first key still runs along each series' values; give each of its
+// groups a series of its own, so that every key is read from `groups`.
+function laidOut(
+	answer: GroupedValues,
+	settings: ChartSettings,
+): GroupedValues {
+	if (settings.x !== "" || answer.keys.length === 0) return answer;
+	return {
+		...answer,
+		series: answer.series.flatMap((series) =>
+			series.values.flatMap((value, at) => {
+				const negative = series.negative?.[at] ?? null;
+				return value === null && negative === null
+					? []
+					: [
+							{
+								groups: [at, ...series.groups],
+								values: [value],
+								negative: series.negative ? [negative] : null,
+							},
+						];
+			}),
+		),
+	};
+}
+
 // The answer's keys by role; over time or with no X axis, no key is the X axis.
 function keyRoles(answer: GroupedValues, settings: ChartSettings) {
 	const grouped = settings.x !== "time" && settings.x !== "";
@@ -274,11 +301,12 @@ const BARS = new Set<ChartSettings["type"]>([
  */
 export function chartView(
 	i18n: I18n,
-	answer: GroupedValues,
+	given: GroupedValues,
 	settings: ChartSettings,
 	period: readonly string[],
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
 ): ChartView {
+	const answer = laidOut(given, settings);
 	const overTime = settings.x === "time";
 	const {
 		along,
@@ -436,12 +464,13 @@ export interface DataTable {
 /** Rows whose bucket overlaps the window, none left all empty, values net of `negative`. */
 export function dataTable(
 	i18n: I18n,
-	answer: GroupedValues,
+	given: GroupedValues,
 	settings: ChartSettings,
 	period: readonly string[],
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
 	window: ChartWindow | null = null,
 ): DataTable {
+	const answer = laidOut(given, settings);
 	const { along, colour, facet, index } = keyRoles(answer, settings);
 	const time = answer.time;
 	const starts = time?.starts;
@@ -958,4 +987,32 @@ export function groupingsOf(
 			.map(({ name, display_name }) => ({ key: name, label: display_name })),
 		{ key: "component", label: i18n._(msg`Each component`) },
 	];
+}
+
+/** The Show data table as CSV: values unformatted, times in ISO 8601. */
+export function dataCsv(table: DataTable, overTime: boolean): string {
+	const iso = (label: string) =>
+		parseLabel(label) === undefined ? label : label.replace(" ", "T");
+	return Papa.unparse({
+		fields: table.columns.map(guardFormula),
+		data: table.rows.map(({ labels, values }) => [
+			...labels.map((label, index) =>
+				guardFormula(
+					overTime && index === labels.length - 1 ? iso(label) : label,
+				),
+			),
+			...values,
+		]),
+	});
+}
+
+export function exportName(
+	network: string,
+	title: string,
+	today: Date,
+): string {
+	const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()]
+		.map((part) => String(part).padStart(2, "0"))
+		.join("-");
+	return `${network} - ${title} - ${date}`.replace(/[\\/:*?"<>|\p{Cc}]/gu, "");
 }

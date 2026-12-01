@@ -421,12 +421,18 @@ async def _validate_the_rename(
     new_name: str,
     expected: VersionId,
 ) -> NoReturn:
-    """The UPDATE matched no row, so the project holds ``new_name``, another rename moved
-    the source away, the workflow moved on, or it was deleted meanwhile."""
+    """The UPDATE matched no row, so another rename moved the source away, the project
+    holds ``new_name``, the workflow moved on, or it was deleted meanwhile.
+
+    The absent source is answered first, as the port says. A source name that no longer
+    names this ``workflow_id`` is absent: two renames of one source onto one name leave
+    the loser's own row under ``new_name``, which the taken-name check would report as a
+    name the project holds.
+    """
+    if await _find_workflow_id(connection, held.project_id, key.name) != held.workflow_id:
+        raise_logged(logger, WorkflowNotFoundError(key))
     if await _find_workflow_id(connection, held.project_id, new_name) is not None:
         raise_logged(logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)))
-    if await _find_workflow_id(connection, held.project_id, key.name) is None:
-        raise_logged(logger, WorkflowNotFoundError(key))
     if await _read_current_version_id(connection, held.workflow_id) == expected:
         # The name was taken when the UPDATE ran and is free again, because a delete of it
         # committed between the two. The version is the one the caller named, so the taken

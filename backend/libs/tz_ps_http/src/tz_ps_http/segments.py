@@ -15,7 +15,7 @@ ENTITY_TAG_PATTERN = r'^"[!#-?A-~][!#-~]*"$'
 
 # A stored version id never starts with `@`: VersionId keeps that for its own sentinels,
 # which a file-backed adapter would resolve and PostgreSQL would look up as a literal.
-_STORED_VERSION_PATTERN = r"^[^@]"
+STORED_VERSION_PATTERN = r"^[^@]"
 _STORED_VERSION_OR_NONE_PATTERN = r"^$|^[^@]"
 
 
@@ -58,7 +58,7 @@ WorkflowNameSegment = Annotated[
 
 
 def parse_version_segment(
-    version_id: Annotated[str, Path(min_length=1, pattern=_STORED_VERSION_PATTERN)],
+    version_id: Annotated[str, Path(min_length=1, pattern=STORED_VERSION_PATTERN)],
 ) -> VersionId:
     return VersionId(version_id)
 

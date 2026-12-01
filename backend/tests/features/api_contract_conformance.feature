@@ -43,8 +43,8 @@ Feature: The running API matches the published contract
   Scenario: Every request field is limited as the app limits it
     Then each request field has the pattern, length, format and values the app gives it
 
-  Scenario: Every header parameter is required as the app requires it
-    Then each header parameter both documents name is required by both or by neither
+  Scenario: Every header parameter is described as the app describes it
+    Then each header parameter both documents name is described the same way by both
 
   Scenario: Every query parameter is described as the app takes it
     Then each operation documents the query parameters the app takes, and no others
