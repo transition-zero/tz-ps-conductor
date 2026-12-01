@@ -3883,21 +3883,25 @@ test.each<[string, Partial<ChartSettings>, string, string]>([
 	},
 );
 
-test("on a Calliope network the Filters tab is disabled and the card sends no filter", async () => {
+test("on a Calliope network Customise has no Filters tab, counts no saved row, and the card sends no filter", async () => {
 	// Arrange
 	current = { ...current, framework: "calliope" };
 	withFilter([row("carrier", ["solar"])]);
 	await renderWithRouter({ initialLocation: PAGE });
+	const button = within(await card("Installed capacity by carrier")).getByRole(
+		"button",
+		{ name: "Customise" },
+	);
 
 	// Act
-	const drawer = await customise("Installed capacity by carrier");
+	await userEvent.click(button);
+	const drawer = await screen.findByRole("dialog", { name: "Customise" });
 
 	// Assert
-	const tab = within(drawer).getByRole("tab", { name: /^Filters/ });
-	expect(tab).toHaveAttribute("aria-disabled", "true");
-	expect(tab).toHaveAccessibleDescription(
-		"Filters are not available for Calliope networks yet.",
-	);
+	expect(button.querySelector("[aria-hidden].rounded-full")).toBeNull();
+	expect(within(drawer).queryByRole("tablist")).toBeNull();
+	expect(within(drawer).queryByRole("tab")).toBeNull();
+	expect(within(drawer).getByText("Component")).toBeTruthy();
 	await settle();
 	expect(sentFilters()).not.toHaveLength(0);
 	expect(sentFilters().every((filter) => filter === undefined)).toBe(true);

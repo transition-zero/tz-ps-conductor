@@ -405,13 +405,11 @@ function CustomiseOptions({
 	const filterable = unfit === undefined;
 	const one = settings.componentType.toLocaleLowerCase();
 	const why =
-		unfit === "framework"
-			? t`Filters are not available for Calliope networks yet.`
-			: unfit === "value"
-				? t`Choose a value first.`
-				: unfit === "named"
-					? t`Filters need a value that reads every ${one}, not one named component.`
-					: t`Filters need a chart of one component type.`;
+		unfit === "value"
+			? t`Choose a value first.`
+			: unfit === "named"
+				? t`Filters need a value that reads every ${one}, not one named component.`
+				: t`Filters need a chart of one component type.`;
 	const filters = appliedConditions(settings, network.framework).length;
 	const typeNoun = typeLabel(
 		catalogue.types.find(
@@ -510,6 +508,246 @@ function CustomiseOptions({
 				onClose={closeFormula}
 			/>
 		);
+	const chartForm = (
+		<ScrollArea className="h-full">
+			<div className="flex flex-col gap-3.5 p-4">
+				<CustomiseSelect
+					id={`${id}-component`}
+					icon={<Blocks />}
+					label={t`Component`}
+					value={settings.componentType}
+					items={catalogue.types.map((type) => ({
+						value: type.component_type,
+						label: typeLabel(type.url_token),
+						glyph: type.display.glyph,
+						// Another type would clear the rows an earlier version cannot change.
+						disabled:
+							readOnly &&
+							settings.filter.conditions.length > 0 &&
+							type.component_type !== settings.componentType,
+					}))}
+					onChange={(next) =>
+						onChange({
+							componentType: next,
+							value: null,
+							result: false,
+							x: "component",
+							colour: null,
+							facet: null,
+							aggregate: "sum",
+							resolution: "as-modelled",
+							type: "column",
+							xLimit: "largest",
+						})
+					}
+				/>
+				<CustomiseOption
+					id={`${id}-value`}
+					icon={<Hash />}
+					label={t`Value`}
+					className={cn(
+						"-mx-2 -my-1.5 rounded-lg px-2 py-1.5 transition-colors duration-300",
+						applied > 0 && "bg-brand-soft",
+					)}
+				>
+					<CustomiseValue
+						id={`${id}-value`}
+						choices={choices}
+						picked={picked}
+						onPick={onValue}
+						onWriteFormula={
+							onApplyFormula && (() => openFormula("", `${id}-value`))
+						}
+					>
+						{value && (
+							<>
+								{plainAttribute(value.expression) === undefined && (
+									<span className="text-primary italic">{FORMULA}</span>
+								)}
+								<span
+									className={cn(
+										"truncate",
+										!current &&
+											plainAttribute(value.expression) === undefined &&
+											"font-mono text-xs",
+									)}
+									title={
+										plainAttribute(value.expression) === undefined ||
+										authored(value)
+											? value.expression
+											: undefined
+									}
+								>
+									{current?.label ?? nameOf(i18n, value)}
+								</span>
+								{(value.unit ?? current?.formula.unit ?? answer?.unit) && (
+									<span className="shrink-0 text-muted-foreground">
+										· {value.unit ?? current?.formula.unit ?? answer?.unit}
+									</span>
+								)}
+							</>
+						)}
+					</CustomiseValue>
+					{value &&
+						(plainAttribute(value.expression) === undefined ||
+							authored(value)) && (
+							<Button
+								variant="ghost"
+								size="xs"
+								className="self-end"
+								id={`${id}-edit`}
+								onClick={() =>
+									openFormula(value.expression, `${id}-edit`, givenName(value))
+								}
+							>
+								{readOnly ? t`View formula` : t`Edit formula`}
+								<ChevronRightIcon data-icon="inline-end" />
+							</Button>
+						)}
+				</CustomiseOption>
+				{value && (
+					<>
+						<CustomiseSelect
+							id={`${id}-x`}
+							icon={<CustomAxisIcon />}
+							label={t`X axis`}
+							value={x}
+							items={axes.x}
+							onChange={onX}
+						/>
+						{!pie && (
+							<>
+								<CustomiseSelect
+									id={`${id}-colour`}
+									icon={<CustomSwatchesIcon />}
+									label={t`Colour by`}
+									value={colour ?? NONE}
+									items={colourItems}
+									onChange={(next) =>
+										onChange({
+											colour: next === NONE ? null : next,
+											facet: facet === next ? null : facet,
+										})
+									}
+								/>
+								<CustomiseSelect
+									id={`${id}-facet`}
+									icon={<Grid2x2 />}
+									label={t`Facet by`}
+									value={facet ?? NONE}
+									items={facetItems}
+									onChange={(next) =>
+										onChange({ facet: next === NONE ? null : next })
+									}
+								/>
+							</>
+						)}
+						<CustomiseSelect
+							id={`${id}-aggregate`}
+							icon={<Sigma />}
+							label={t`Aggregation`}
+							value={settings.aggregate}
+							items={Object.entries(AGGREGATES).map(([key, label]) => ({
+								value: key,
+								label: i18n._(label),
+							}))}
+							onChange={(next) =>
+								onChange({
+									aggregate: next as ChartSettings["aggregate"],
+								})
+							}
+						>
+							{divides(value.expression) && (
+								<p className="text-muted-foreground text-xs">
+									{t`Combines each component's ratio, not the ratio of the totals.`}
+								</p>
+							)}
+						</CustomiseSelect>
+						{x === "time" && (
+							<CustomiseSelect
+								id={`${id}-resolution`}
+								icon={<Clock3 />}
+								label={t`Time resolution`}
+								value={settings.resolution}
+								// The resolution held stays in view when the window rules it out.
+								items={(Object.keys(RESOLUTION_NAMES) as Resolution[]).flatMap(
+									(resolution) =>
+										eligible.includes(resolution) ||
+										resolution === settings.resolution
+											? [
+													{
+														value: resolution,
+														label: i18n._(RESOLUTION_NAMES[resolution]),
+														disabled: !eligible.includes(resolution),
+													},
+												]
+											: [],
+								)}
+								onChange={(next) =>
+									onChange({
+										resolution: next as ChartSettings["resolution"],
+									})
+								}
+							/>
+						)}
+						<CustomiseSelect
+							id={`${id}-type`}
+							icon={<BarChart3 />}
+							label={t`Chart type`}
+							value={settings.type}
+							items={[
+								{
+									value: "bar",
+									label: t`Bar`,
+									icon: <BarChartHorizontal />,
+								},
+								{
+									value: "column",
+									label: t`Column`,
+									icon: <BarChart3 />,
+								},
+								{
+									value: "stacked-column",
+									label: t`Stacked column`,
+									icon: <ChartColumnStacked />,
+								},
+								{
+									value: "pie",
+									label: t`Pie`,
+									icon: <ChartPie />,
+									disabled: axes.groupings.length === 0,
+								},
+								{ value: "line", label: t`Line`, icon: <LineChart /> },
+								{ value: "area", label: t`Area`, icon: <AreaChart /> },
+								{
+									value: "stacked-area",
+									label: t`Stacked area`,
+									icon: <AreaChart />,
+								},
+								{
+									value: "stacked-line",
+									label: t`Stacked line`,
+									icon: <LineChart />,
+								},
+							]}
+							onChange={(next) =>
+								onChange({
+									type: next as ChartSettings["type"],
+									...(next === "pie" && {
+										x: axes.groupings.some((item) => item.value === x)
+											? x
+											: "component",
+										colour: null,
+										facet: null,
+									}),
+								})
+							}
+						/>
+					</>
+				)}
+			</div>
+		</ScrollArea>
+	);
 	return (
 		<>
 			<DrawerHeader>
@@ -520,306 +758,65 @@ function CustomiseOptions({
 					<XIcon />
 				</DrawerClose>
 			</DrawerHeader>
-			<Tabs defaultValue="chart" className="min-h-0 flex-1 gap-0">
-				<TabsList
-					variant="line"
-					className="w-full justify-start gap-4 border-b px-4"
-				>
-					<TabsTrigger value="chart" className="flex-none px-0.5">
-						{t`Chart`}
-					</TabsTrigger>
-					<Tooltip disabled={filterable}>
-						<TooltipTrigger
-							render={
-								<TabsTrigger
-									value="filters"
-									disabled={!filterable}
-									aria-describedby={filterable ? undefined : `${id}-why`}
-									// A disabled tab still takes the pointer, for its reason.
-									className="flex-none px-0.5 aria-disabled:pointer-events-auto"
-								/>
-							}
-						>
-							{t`Filters`}{" "}
-							{filters > 0 && (
-								<span className="min-w-5 rounded-full bg-brand px-1.5 text-brand-foreground text-xs tabular-nums">
-									{i18n.number(filters)}
-								</span>
-							)}
-						</TooltipTrigger>
-						<TooltipContent>{why}</TooltipContent>
-					</Tooltip>
-				</TabsList>
-				{!filterable && (
-					<span id={`${id}-why`} className="sr-only">
-						{why}
-					</span>
-				)}
-				<TabsContent value="filters" className="min-h-0">
-					<ScrollArea className="h-full">
-						<ChartFilters
-							network={network}
-							settings={settings}
-							descriptions={[
-								...catalogue.descriptions,
-								...catalogue.referenced,
-							]}
-							carriers={carriers}
-							typeNoun={typeNoun}
-							readOnly={readOnly}
-							onChange={(filter) => onChange({ filter })}
-						/>
-					</ScrollArea>
-				</TabsContent>
-				<TabsContent value="chart" className="min-h-0">
-					<ScrollArea className="h-full">
-						<div className="flex flex-col gap-3.5 p-4">
-							<CustomiseSelect
-								id={`${id}-component`}
-								icon={<Blocks />}
-								label={t`Component`}
-								value={settings.componentType}
-								items={catalogue.types.map((type) => ({
-									value: type.component_type,
-									label: typeLabel(type.url_token),
-									glyph: type.display.glyph,
-									// Another type would clear the rows an earlier version cannot change.
-									disabled:
-										readOnly &&
-										settings.filter.conditions.length > 0 &&
-										type.component_type !== settings.componentType,
-								}))}
-								onChange={(next) =>
-									onChange({
-										componentType: next,
-										value: null,
-										result: false,
-										x: "component",
-										colour: null,
-										facet: null,
-										aggregate: "sum",
-										resolution: "as-modelled",
-										type: "column",
-										xLimit: "largest",
-									})
+			{unfit === "framework" ? (
+				<div className="min-h-0 flex-1">{chartForm}</div>
+			) : (
+				<Tabs defaultValue="chart" className="min-h-0 flex-1 gap-0">
+					<TabsList
+						variant="line"
+						className="w-full justify-start gap-4 border-b px-4"
+					>
+						<TabsTrigger value="chart" className="flex-none px-0.5">
+							{t`Chart`}
+						</TabsTrigger>
+						<Tooltip disabled={filterable}>
+							<TooltipTrigger
+								render={
+									<TabsTrigger
+										value="filters"
+										disabled={!filterable}
+										aria-describedby={filterable ? undefined : `${id}-why`}
+										// A disabled tab still takes the pointer, for its reason.
+										className="flex-none px-0.5 aria-disabled:pointer-events-auto"
+									/>
 								}
-							/>
-							<CustomiseOption
-								id={`${id}-value`}
-								icon={<Hash />}
-								label={t`Value`}
-								className={cn(
-									"-mx-2 -my-1.5 rounded-lg px-2 py-1.5 transition-colors duration-300",
-									applied > 0 && "bg-brand-soft",
-								)}
 							>
-								<CustomiseValue
-									id={`${id}-value`}
-									choices={choices}
-									picked={picked}
-									onPick={onValue}
-									onWriteFormula={
-										onApplyFormula && (() => openFormula("", `${id}-value`))
-									}
-								>
-									{value && (
-										<>
-											{plainAttribute(value.expression) === undefined && (
-												<span className="text-primary italic">{FORMULA}</span>
-											)}
-											<span
-												className={cn(
-													"truncate",
-													!current &&
-														plainAttribute(value.expression) === undefined &&
-														"font-mono text-xs",
-												)}
-												title={
-													plainAttribute(value.expression) === undefined ||
-													authored(value)
-														? value.expression
-														: undefined
-												}
-											>
-												{current?.label ?? nameOf(i18n, value)}
-											</span>
-											{(value.unit ??
-												current?.formula.unit ??
-												answer?.unit) && (
-												<span className="shrink-0 text-muted-foreground">
-													·{" "}
-													{value.unit ?? current?.formula.unit ?? answer?.unit}
-												</span>
-											)}
-										</>
-									)}
-								</CustomiseValue>
-								{value &&
-									(plainAttribute(value.expression) === undefined ||
-										authored(value)) && (
-										<Button
-											variant="ghost"
-											size="xs"
-											className="self-end"
-											id={`${id}-edit`}
-											onClick={() =>
-												openFormula(
-													value.expression,
-													`${id}-edit`,
-													givenName(value),
-												)
-											}
-										>
-											{readOnly ? t`View formula` : t`Edit formula`}
-											<ChevronRightIcon data-icon="inline-end" />
-										</Button>
-									)}
-							</CustomiseOption>
-							{value && (
-								<>
-									<CustomiseSelect
-										id={`${id}-x`}
-										icon={<CustomAxisIcon />}
-										label={t`X axis`}
-										value={x}
-										items={axes.x}
-										onChange={onX}
-									/>
-									{!pie && (
-										<>
-											<CustomiseSelect
-												id={`${id}-colour`}
-												icon={<CustomSwatchesIcon />}
-												label={t`Colour by`}
-												value={colour ?? NONE}
-												items={colourItems}
-												onChange={(next) =>
-													onChange({
-														colour: next === NONE ? null : next,
-														facet: facet === next ? null : facet,
-													})
-												}
-											/>
-											<CustomiseSelect
-												id={`${id}-facet`}
-												icon={<Grid2x2 />}
-												label={t`Facet by`}
-												value={facet ?? NONE}
-												items={facetItems}
-												onChange={(next) =>
-													onChange({ facet: next === NONE ? null : next })
-												}
-											/>
-										</>
-									)}
-									<CustomiseSelect
-										id={`${id}-aggregate`}
-										icon={<Sigma />}
-										label={t`Aggregation`}
-										value={settings.aggregate}
-										items={Object.entries(AGGREGATES).map(([key, label]) => ({
-											value: key,
-											label: i18n._(label),
-										}))}
-										onChange={(next) =>
-											onChange({
-												aggregate: next as ChartSettings["aggregate"],
-											})
-										}
-									>
-										{divides(value.expression) && (
-											<p className="text-muted-foreground text-xs">
-												{t`Combines each component's ratio, not the ratio of the totals.`}
-											</p>
-										)}
-									</CustomiseSelect>
-									{x === "time" && (
-										<CustomiseSelect
-											id={`${id}-resolution`}
-											icon={<Clock3 />}
-											label={t`Time resolution`}
-											value={settings.resolution}
-											// The resolution held stays in view when the window rules it out.
-											items={(
-												Object.keys(RESOLUTION_NAMES) as Resolution[]
-											).flatMap((resolution) =>
-												eligible.includes(resolution) ||
-												resolution === settings.resolution
-													? [
-															{
-																value: resolution,
-																label: i18n._(RESOLUTION_NAMES[resolution]),
-																disabled: !eligible.includes(resolution),
-															},
-														]
-													: [],
-											)}
-											onChange={(next) =>
-												onChange({
-													resolution: next as ChartSettings["resolution"],
-												})
-											}
-										/>
-									)}
-									<CustomiseSelect
-										id={`${id}-type`}
-										icon={<BarChart3 />}
-										label={t`Chart type`}
-										value={settings.type}
-										items={[
-											{
-												value: "bar",
-												label: t`Bar`,
-												icon: <BarChartHorizontal />,
-											},
-											{
-												value: "column",
-												label: t`Column`,
-												icon: <BarChart3 />,
-											},
-											{
-												value: "stacked-column",
-												label: t`Stacked column`,
-												icon: <ChartColumnStacked />,
-											},
-											{
-												value: "pie",
-												label: t`Pie`,
-												icon: <ChartPie />,
-												disabled: axes.groupings.length === 0,
-											},
-											{ value: "line", label: t`Line`, icon: <LineChart /> },
-											{ value: "area", label: t`Area`, icon: <AreaChart /> },
-											{
-												value: "stacked-area",
-												label: t`Stacked area`,
-												icon: <AreaChart />,
-											},
-											{
-												value: "stacked-line",
-												label: t`Stacked line`,
-												icon: <LineChart />,
-											},
-										]}
-										onChange={(next) =>
-											onChange({
-												type: next as ChartSettings["type"],
-												...(next === "pie" && {
-													x: axes.groupings.some((item) => item.value === x)
-														? x
-														: "component",
-													colour: null,
-													facet: null,
-												}),
-											})
-										}
-									/>
-								</>
-							)}
-						</div>
-					</ScrollArea>
-				</TabsContent>
-			</Tabs>
+								{t`Filters`}{" "}
+								{filters > 0 && (
+									<span className="min-w-5 rounded-full bg-brand px-1.5 text-brand-foreground text-xs tabular-nums">
+										{i18n.number(filters)}
+									</span>
+								)}
+							</TooltipTrigger>
+							<TooltipContent>{why}</TooltipContent>
+						</Tooltip>
+					</TabsList>
+					{!filterable && (
+						<span id={`${id}-why`} className="sr-only">
+							{why}
+						</span>
+					)}
+					<TabsContent value="filters" className="min-h-0">
+						<ScrollArea className="h-full">
+							<ChartFilters
+								network={network}
+								settings={settings}
+								descriptions={[
+									...catalogue.descriptions,
+									...catalogue.referenced,
+								]}
+								carriers={carriers}
+								typeNoun={typeNoun}
+								readOnly={readOnly}
+								onChange={(filter) => onChange({ filter })}
+							/>
+						</ScrollArea>
+					</TabsContent>
+					<TabsContent value="chart" className="min-h-0">
+						{chartForm}
+					</TabsContent>
+				</Tabs>
+			)}
 			{settings.preset !== null && (
 				<DrawerFooter className="flex-row justify-end border-t px-4 py-3">
 					<Button variant="ghost" disabled={!onReset} onClick={onReset}>

@@ -4457,10 +4457,6 @@ msgid "Filters"
 msgstr "Filters"
 
 #: src/features/visualisation/customise.tsx
-msgid "Filters are not available for Calliope networks yet."
-msgstr "Filters are not available for Calliope networks yet."
-
-#: src/features/visualisation/customise.tsx
 msgid "Filters need a chart of one component type."
 msgstr "Filters need a chart of one component type."
 
