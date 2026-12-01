@@ -545,9 +545,9 @@ export class SettingsController {
 	}
 
 	#storage(document: ConfigDocument): Omit<StorageView, "gitFound"> {
-		const { env, home } = this.#options;
+		const { env, home, platform } = this.#options;
 		const folder = path.resolve(readStorageRoot(document, env, home));
-		const defaultFolder = resolveFolder(DEFAULT_ROOT, home);
+		const defaultFolder = resolveFolder(DEFAULT_ROOT, home, platform);
 		return env[ROOT_VARIABLE]
 			? { folder, defaultFolder, fixedBy: ROOT_VARIABLE }
 			: { folder, defaultFolder };
@@ -561,8 +561,8 @@ export class SettingsController {
 		const folder = changes["storage.root_path"];
 		const isDefault =
 			folder !== undefined &&
-			resolveFolder(folder, this.#options.home) ===
-				resolveFolder(DEFAULT_ROOT, this.#options.home);
+			resolveFolder(folder, this.#options.home, this.#options.platform) ===
+				resolveFolder(DEFAULT_ROOT, this.#options.home, this.#options.platform);
 		return applyChanges(
 			document,
 			isDefault ? { ...changes, "storage.root_path": DEFAULT_ROOT } : changes,
@@ -597,6 +597,10 @@ export class SettingsController {
 				all["storage.root_path"] = error;
 			}
 		}
+		const licenceError = this.#checkLicence(settings);
+		if (licenceError !== undefined) {
+			all["gurobi.licence_file"] = licenceError;
+		}
 		const gitError = this.#checkGit(settings, changes);
 		if (gitError !== undefined) {
 			all["storage.warehouse_settings.git_path"] = gitError;
@@ -605,6 +609,25 @@ export class SettingsController {
 		return Object.fromEntries(
 			Object.entries(all).filter(([key]) => checked.has(key as OwnedKey)),
 		);
+	}
+
+	/** An install or a removal deletes the folder, and a licence file inside it. */
+	#checkLicence(settings: OwnedSettings): string | undefined {
+		const licence = settings["gurobi.licence_file"];
+		const gurobi = this.#options.gurobi;
+		if (gurobi === undefined || typeof licence !== "string") {
+			return undefined;
+		}
+		const { home, platform } = this.#options;
+		const relative = path.relative(
+			canonical(gurobi.solversFolder),
+			canonical(path.resolve(expandHome(licence, home, platform))),
+		);
+		return relative !== "" &&
+			!relative.startsWith("..") &&
+			!path.isAbsolute(relative)
+			? "Keep the licence file outside Conductor's Gurobi folder"
+			: undefined;
 	}
 
 	/** The git the backend would run, when the save turns history on or names one. A bare
@@ -625,7 +648,11 @@ export class SettingsController {
 				? undefined
 				: "Git is not installed. Install git, or choose the program.";
 		}
-		const expanded = expandHome(String(program), this.#options.home);
+		const expanded = expandHome(
+			String(program),
+			this.#options.home,
+			this.#options.platform,
+		);
 		if (!expanded.includes("/") && !expanded.includes(path.sep)) {
 			return undefined;
 		}
@@ -723,6 +750,10 @@ const FILE_MANAGERS: Partial<Record<NodeJS.Platform, FileManager>> = {
 	win32: "Explorer",
 };
 
-function resolveFolder(folder: string, home: string): string {
-	return path.resolve(expandHome(folder, home));
+function resolveFolder(
+	folder: string,
+	home: string,
+	platform: NodeJS.Platform,
+): string {
+	return path.resolve(expandHome(folder, home, platform));
 }

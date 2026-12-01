@@ -79,7 +79,6 @@ let shownEndpoint = "";
 /** The Gurobi keys an install or a choice changed, waiting for Save. A key present as
  * `undefined` is removed. */
 let stagedGurobi: Partial<Record<GurobiKey, string | undefined>> = {};
-/** What was staged before Remove, which Undo puts back. */
 let stagedBeforeRemove: typeof stagedGurobi = {};
 let gurobiBusy = false;
 let gurobiProgress: InstallProgress | undefined;
@@ -791,8 +790,8 @@ bridge.onPending((pending, result) => {
 	showPending(pending);
 	if (result !== undefined && "message" in result) {
 		showRefusal(result.message);
-		void load();
 	}
+	void load();
 });
 element("warning-cancel").addEventListener("click", () => {
 	warning.hidden = true;

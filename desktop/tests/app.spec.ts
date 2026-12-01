@@ -1910,6 +1910,39 @@ test("Update Gurobi installs the pinned version, and Save names the new folder w
 	await app.close();
 });
 
+test("Add Gurobi… is disabled while a deferred Remove waits, and enabled in the same window once it applies", async () => {
+	// Arrange
+	skipWithoutGurobiPin();
+	const { folder, licence } = installedGurobi();
+	const { app, backendPids } = await launchOnFakeBackend(
+		{ gurobi: { package_path: folder, licence_file: licence } },
+		{
+			FAKE_BACKEND_RUNS: "queued,running",
+			[GUROBI_STAND_IN_VARIABLE]: writeGurobiStandIn(),
+		},
+	);
+	const settings = await openSettings(app, "Solving");
+	await settings.getByRole("button", { name: "Remove" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await settings
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Apply when they finish" })
+		.click();
+	const add = settings.getByRole("button", { name: "Add Gurobi…" });
+	await expect(settings.locator("#pending")).toBeVisible({ timeout: 5_000 });
+	await expect(add).toBeVisible();
+	await expect(add).toBeDisabled();
+
+	// Act
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+
+	// Assert
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(settings.locator("#pending")).toBeHidden();
+	await expect(add).toBeEnabled();
+	await app.close();
+});
+
 test("Undo puts back a licence chosen before Remove, with Save still enabled", async () => {
 	// Arrange
 	skipWithoutGurobiPin();

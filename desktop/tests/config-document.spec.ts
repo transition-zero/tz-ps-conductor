@@ -687,10 +687,12 @@ test("refuses one Gurobi key without the other, on the key that is missing", () 
 	const noLicence = validateSettings(
 		{ ...DEFAULT_SETTINGS, "gurobi.package_path": "/solvers/gurobipy" },
 		A_32_GIB_MACHINE,
+		"linux",
 	);
 	const noPackage = validateSettings(
 		{ ...DEFAULT_SETTINGS, "gurobi.licence_file": "/me/gurobi.lic" },
 		A_32_GIB_MACHINE,
+		"linux",
 	);
 
 	// Assert
@@ -769,6 +771,7 @@ test("refuses a Gurobi path with a NUL character", () => {
 			"gurobi.licence_file": "/me/gurobi.lic",
 		},
 		A_32_GIB_MACHINE,
+		"linux",
 	);
 
 	// Assert

@@ -1368,3 +1368,27 @@ test("refuses an install while a save is in progress", async () => {
 	expect(refused.outcome).toBe("refused");
 	expect(after.outcome).toBe("installed");
 });
+
+test("refuses a licence file inside the solvers folder, which an install or a removal deletes", async () => {
+	// Arrange
+	const folder = gurobiFolder();
+	const inside = path.join(folder, "gurobi.lic");
+	writeFileSync(inside, "licence");
+	writeConfig({});
+	const { controller } = control({ gurobi: gurobiSupport() });
+	const changes = {
+		"gurobi.package_path": folder,
+		"gurobi.licence_file": inside,
+	};
+
+	// Act
+	const checked = controller.check(changes);
+	const saved = await controller.save(changes);
+
+	// Assert
+	expect(checked.errors["gurobi.licence_file"]).toBe(
+		"Keep the licence file outside Conductor's Gurobi folder",
+	);
+	expect(saved).toMatchObject({ outcome: "invalid" });
+	expect(readConfig()).toEqual({});
+});
