@@ -13,12 +13,13 @@ from tz_ps_expressions import (
     VersionValues,
     build_version_values,
     calculate_derived_value,
-    find_figure,
     iterate_references,
     list_framework_figures,
     parse_derived_value,
 )
 from tz_ps_models import (
+    COMPONENT_KEY,
+    COMPONENT_TYPE_KEY,
     ComponentModel,
     DerivedValue,
     NetworkStatus,
@@ -39,12 +40,29 @@ from tz_ps_conductor.network import Network
 _TIMESTEPS = ("t0", "t1")
 _GENERATOR_NAME = "ccgt"
 _GENERATOR_CAPACITY = 100.0
+_SOLVED_GENERATOR_CAPACITY = 120.0
+"""Apart from the entered capacity above, so a read of the wrong one answers 20 MW out."""
 _GENERATOR_DISPATCH = (96.0, 97.0)
 """What the generator put out in each timestep, which is also the supply the stub answers.
-`p_max_pu` is 1, so the curtailment built-in reads 4 and 3 from the capacity above."""
+`p_max_pu` is 1, so the curtailment built-in reads 24 and 23 from the solved capacity."""
+_LOSS_MAKER_NAME = "dud"
+"""A generator of efficiency 0, which the CO2 figure's `where` guard must leave out: its
+emissions would divide by that 0."""
+_LOSS_MAKER_SUPPLY = (10.0, 10.0)
 _LINE_NAME = "b0-b1"
-_LINE_FLOW = (25.0, 50.0)
+_LINE_FLOW = (-60.0, 50.0)
+"""The larger flow is the negative one, so a figure that dropped `abs` reads 1 p.u., not
+the 1.2 the line is over its capacity by."""
 _LINE_CAPACITY = 50.0
+_EXPECTED_BY_FIGURE = {"co2_emissions": 77.2, "curtailment": 47.0, "peak_line_loading": 1.2}
+_SOLVED_SERIES = {
+    SeriesIdentity("line", _LINE_NAME, "p0"): _LINE_FLOW,
+    SeriesIdentity("generator", _GENERATOR_NAME, "p"): _GENERATOR_DISPATCH,
+}
+_SUPPLY_BY_GENERATOR = {
+    _GENERATOR_NAME: _GENERATOR_DISPATCH,
+    _LOSS_MAKER_NAME: _LOSS_MAKER_SUPPLY,
+}
 
 
 def _list_component_types(expression: str) -> list[str]:
@@ -85,8 +103,13 @@ def _build_solved_pypsa_network() -> Network:
     (line,) = network.model.list_components("Line")
     _set_result(line, "s_nom_opt", (_LINE_CAPACITY,), ValueKind.CONSTANT)
     _set_result(line, "p0", _LINE_FLOW, ValueKind.SERIES)
-    (generator,) = network.model.list_components("Generator")
-    _set_result(generator, "p_nom_opt", (_GENERATOR_CAPACITY,), ValueKind.CONSTANT)
+    network.add_component(
+        "Generator", _LOSS_MAKER_NAME, bus="b0", carrier="gas", p_nom=10.0, efficiency=0.0
+    )
+    (generator,) = [
+        held for held in network.model.list_components("Generator") if held.name == _GENERATOR_NAME
+    ]
+    _set_result(generator, "p_nom_opt", (_SOLVED_GENERATOR_CAPACITY,), ValueKind.CONSTANT)
     _set_result(generator, "p", _GENERATOR_DISPATCH, ValueKind.SERIES)
     network.model.status = NetworkStatus.SUCCEEDED
     network.model.metadata = {"objective": 1.0}
@@ -103,23 +126,31 @@ def _set_result(
 
 
 def _read_series(selection: SeriesSelection) -> dict[SeriesIdentity, Any]:
+    """Keeps only what the selection names, as the warehouse read does, so a read that
+    stopped asking for the results, or for the series it needs, finds none."""
+    if not selection.includes_results:
+        return {}
     return {
-        SeriesIdentity("line", _LINE_NAME, "p0"): np.array(_LINE_FLOW),
-        SeriesIdentity("generator", _GENERATOR_NAME, "p"): np.array(_GENERATOR_DISPATCH),
+        identity: np.array(values)
+        for identity, values in _SOLVED_SERIES.items()
+        if selection.is_selected(identity)
     }
 
 
 def _read_measure(query: RunValuesQuery) -> RunValueTable:
-    """Answers the supply measure alone, and raises for any other name, so a figure that
-    reads a measure this stub does not hold fails rather than reading zero."""
+    """Answers the supply measure alone, so a figure that reads another measure fails here
+    rather than reading zero. The asserts are the shape of the query the warehouse answers:
+    a group for each component, and a value for each timestep."""
     assert query.names == frozenset({"supply"}), query.names
-    group = RunValueGroup(
-        name="supply",
-        group=("Generator", _GENERATOR_NAME),
-        total=sum(_GENERATOR_DISPATCH),
-        values=_GENERATOR_DISPATCH,
+    assert query.group_by == (COMPONENT_TYPE_KEY, COMPONENT_KEY), query.group_by
+    assert query.is_over_time is True
+    assert query.filters[COMPONENT_TYPE_KEY] == frozenset({"Generator"}), query.filters
+    groups = tuple(
+        RunValueGroup(name="supply", group=("Generator", name), total=sum(values), values=values)
+        for name, values in _SUPPLY_BY_GENERATOR.items()
+        if name in query.filters[COMPONENT_KEY]
     )
-    return RunValueTable("pypsa", _TIMESTEPS, (group,))
+    return RunValueTable("pypsa", _TIMESTEPS, groups)
 
 
 def _build_pypsa_network() -> Network:
@@ -198,17 +229,16 @@ def test_a_scalar_figure_reduces_every_axis_through_the_engine_alone(
 
 
 @pytest.mark.parametrize(
-    ("name", "expected"),
-    [("co2_emissions", 77.2), ("curtailment", 7.0), ("peak_line_loading", 1.0)],
+    "figure",
+    [figure for figure in list_framework_figures("pypsa") if not figure.is_grouped],
+    ids=lambda figure: figure.name,
 )
-def test_every_scalar_figure_answers_one_cell_over_a_solved_version(
-    name: str, expected: float
-) -> None:
-    """The three use `where`, `max`, `abs` and a measure, so the case above, over `sum` and
-    `mean` of a plain attribute, does not reach the reductions they are written with."""
+def test_every_scalar_figure_answers_one_cell_over_a_solved_version(figure: Figure) -> None:
+    """The declared three use `where`, `max`, `abs` and a measure, which the case above
+    does not reach."""
     # Arrange
-    figure = find_figure(name)
-    assert figure is not None
+    expected = _EXPECTED_BY_FIGURE.get(figure.name)
+    assert expected is not None, f"{figure.name} needs an expected value in this test"
 
     # Act
     cells = calculate_derived_value(

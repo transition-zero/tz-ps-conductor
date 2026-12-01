@@ -287,16 +287,15 @@ warehouse, so the warehouse could not reach it.
   implemented by the conductor.
 
   This does reach a run's publish. The runner never imports the conductor, and it does not
-  need to. The root hands it the
-  warehouse it built, as `networks=get_warehouse().networks` in
-  `_build_durable_runner_dependencies`. `worker.py` then publishes through that same
+  need to. The root hands it the warehouse it built, as `networks=get_warehouse().networks`
+  in `_build_durable_runner_dependencies`. `worker.py` then publishes through that same
   object, so a writer inside it travels to the publish.
 
-  Its costs are two. It adds a seam, a writer type the warehouse declares and the
-  conductor implements. And a warehouse built outside the composition root stores no
-  figure. That is the `networks` and `projects` fixtures of `tz_ps_testing`, which the
-  warehouse library's own tests and the runner's tests take. Those fixtures all go through
-  `build_warehouse_dependencies`, so one change there would reach them.
+  Its cost is a seam: a writer type the warehouse declares and the conductor implements.
+  A warehouse built outside the composition root would then store no figure, which is the
+  `networks` and `projects` fixtures of `tz_ps_testing`. That part is cheap to answer,
+  because those fixtures all go through `build_warehouse_dependencies`. The seam is the
+  cost that stays.
 
 **Settled: B, by the author of this part, on 2026-11-30.** `VersionValues` needs only
 `tz_ps_models` and `tz_ps_expressions`. Its module's imports of the warehouse and of the
@@ -332,10 +331,9 @@ wrong number, and not a gap. The hook makes the same call.
 **The held cell count comes from the operand, not from the answer.** A `sum` marks its
 answer held whatever it summed. So `sum(StorageUnit.p_nom)` answers 0 with `is_held` True
 on a network with no storage unit. It answers the same on a network with one storage unit
-of 0 MW.
-Counting the reduced grid therefore always gives 1. The count is the held cells of the grid
-the reduction consumed. That is what decision 7 needs, to tell an empty sum from a true
-zero.
+of 0 MW. Counting the reduced grid therefore always gives 1. The count is the held cells of
+the grid the reduction consumed. That is what decision 7 needs, to tell an empty sum from a
+true zero.
 
 ## The figure registry
 
@@ -378,9 +376,10 @@ metadata, and it is the one headline number that works at every size today.
 
 ## The hook
 
-Every version of a network is written by one of four methods of `NetworkWarehouse`: `add`,
-`update`, `write_series` and `update_run_values`. `update` takes its content as one union
-of ten forms, and that union is the switch.
+Three methods of `NetworkWarehouse` write a version: `add`, `update` and `write_series`.
+`update` takes its content as one union of ten forms, and that union is the switch. A
+fourth, `update_run_values`, writes no version: it adds the measures of a version that
+already exists, and the section on each backend says what that costs the hook.
 
 Each write asks which figures it can fill:
 
@@ -475,8 +474,11 @@ share, so this part names each and the next part proves each.
 - **The git warehouse:** `_write_version` in `git_json_network_warehouse.py`. A save of a
   new version passes through it.
 
-  **The hook must read the tree `_write_tree` built, not the fields of `_Save`.** There are
-  two paths through `_write_tree`, and they differ in both the document and the series.
+  **The hook must work each figure out over the series the version will hold, which
+  `_Save.reader` and `_Save.carried_from` do not always name.** There are two paths through
+  `_write_tree`, and they differ in both the document and the series. `_write_tree` takes
+  `_Save` and answers the document it committed, so each figure must be in
+  `_Save.document` before the save is built.
 
   A save that keeps the parent's partitions commits `_Save.document` as it stands.
   `_write_version_and_publish` then sets `carried_from` to None, on the answer
@@ -490,11 +492,10 @@ share, so this part names each and the next part proves each.
   fourth, a `DerivedValuesChange`, keeps them, and the hook's rules above copy the parent's
   result figures for it. So no figure declared today needs the series of a save that keeps
   the partitions. A figure that read an input series would need them, so the next part must
-  read the tree even so.
+  reach the parent commit's tree even so.
 
-  `_publish_onto_held_partitions` writes `_Save.document` to the JSON mirror as well. So the
-  hook must put each figure in the document before the save is built, or the commit and the
-  mirror hold different figures.
+  `_publish_onto_held_partitions` writes `_Save.document` to the JSON mirror as well, so
+  one document with the figures in it reaches the commit and the mirror.
 
   Every other save commits `version_to_write.document`, which `build_version_to_write`,
   `build_version_with_incoming_series` and `build_version_without_removed_series` make from
@@ -504,32 +505,46 @@ share, so this part names each and the next part proves each.
   **Two git methods change a version without `_write_version`.** `update_run_values` and
   `record_measure_failures` write a run values ref beside a commit that exists, through
   `_write_run_values_ref`. That commit's document does not change, so the hook cannot store
-  a figure there. The measures backfill takes this path, and the CO₂ and the curtailment
-  figures each read a measure, so their value arrives after the version is written. The
-  filling job of part 3 fills them.
+  a figure there. The measures backfill takes this path, and the CO₂ figure reads the
+  `supply` measure, so its value arrives after the version is written. The filling job of
+  part 3 fills it. The curtailment figure does not wait: `curtailment` is a built-in, which
+  the engine works out from `p_max_pu`, `p_nom_opt` and `p` on the version itself.
 
-  **Two more git methods commit a version of their own.**
-  `_git._migrate_network_file` commits a record that was written where `NON_VERSIONED`
-  reads it, and `_git_network_rename._commit_the_rename` commits a rename. The rename copies
-  the document, so a stored figure carries over. The migration does not, so the filling job
-  covers it.
-- **The JSON warehouse:** its own `add`, `update` and `write_series` in
-  `json_network_warehouse.py`. It shares neither `_write_version` nor `_Save` with the git
-  warehouse, and it writes a document with `write_atomically`. So it needs its own call
-  site, or a shared helper that both warehouses call.
+  **Three more git methods commit a version of their own.** `_git._migrate_network_file`
+  commits a record that was written where `NON_VERSIONED` reads it,
+  `_git_network_rename._commit_the_rename` commits a network rename, and
+  `_git_rename._commit_the_network` commits one version of each network of a renamed
+  project. Each copies the document it found, and decision 12 stores a figure in the
+  document's metadata, so a figure already there carries over. The filling job covers a
+  record that holds none.
+- **The JSON warehouse:** `_create_the_first_version`, `_write_the_replacement_version` and
+  `_write_the_series_change` in `json_network_warehouse.py`. It shares neither
+  `_write_version` nor `_Save` with the git warehouse, and it writes a document with
+  `write_atomically`. So it needs its own call site, or a shared helper that both
+  warehouses call.
 
-  **It splits the same two ways.** `_write_the_replacement_version` sends a change that keeps
-  the held partitions to `_write_document_onto_held_partitions`, which calls
-  `write_atomically` itself. A hook in `_write_document` alone would miss every such version.
+  **The call site must sit in those three methods, above the document writers.** It splits
+  the same two ways: `_write_the_replacement_version` sends a change that keeps the held
+  partitions to `_write_document_onto_held_partitions`, and every other change to
+  `_write_document`. Both writers are also the git warehouse's mirror: `NetworkMirror
+  .save_network`, `.save_network_over_partitions` and `.save_network_onto_held_partitions`
+  each call one of them (`_json_mirror.py`). A hook in a writer would therefore work every
+  git save's figures out a second time, for the mirror.
+
+  `_write_run_values_successor` writes the record again with `write_atomically`, outside
+  those three. It is the JSON warehouse's measures path, and the filling job answers for it
+  as it does for git's.
 - **The PostgreSQL warehouse:** three entry points, not one. `add` writes through
   `_create_first_version`, `update` through `_write_version`, and a series change through
   `_write_series_version`, which reaches `create_version`.
 
-  **It holds a document only where its caller gave it one.** `add` holds
-  `incoming.document`, and an `update` whose content is a whole `NetworkModel` holds the
-  model. Every other `update` form and every series change build their rows from the parent
-  and the change, so the figure's value source needs a document built from those rows. That
-  is the most expensive of the three.
+  **What it holds of the version differs by path.** `add` holds `incoming.document`, and an
+  `update` whose content is a whole `NetworkModel` or a `StepSave` holds the model. A solve
+  and an inputs change build a document from the parent's keys and the handover's topology
+  (`_changes.build_solved_change`), which holds the components but not every stored series.
+  Every other `update` form and every series change work from rows alone, so the figure's
+  value source needs a document built from those rows. That is the most expensive of the
+  three.
 
 A grouped figure also needs the key values its rows are grouped by, which
 `value_queries._build_key_values` works out in the conductor today. That moves down with
@@ -598,6 +613,11 @@ and a preset is a separate feature.
   their tests.
 - **The measures of a version on PostgreSQL,** which #2794 covers, and which the CO₂ figure
   needs on that backend.
+- **The warehouse needs a dependency on `tz_ps_expressions`.**
+  `libs/tz_ps_datawarehouse/pyproject.toml` declares none, and the hook of part 3 imports
+  the registry and the value source. `backend/CLAUDE.md` says the owner confirms a new
+  runtime dependency, with the group and the reason, so part 3 asks before it edits that
+  file. Size: one line.
 - **`RunValuesReader` is declared twice.** `tz_ps_expressions.version_values` holds one, and
   `tz_ps_runner.fold` holds the same alias. The move of decision 20 did not make the second
   one, and `tz_ps_runner` declares no dependency on `tz_ps_expressions`, so one import would
