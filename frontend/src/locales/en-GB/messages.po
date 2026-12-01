@@ -3352,7 +3352,6 @@ msgid "Current version"
 msgstr "Current version"
 
 #: src/features/components/use-statistic-fields.ts
-#: src/features/visualisation/run-summary.tsx
 msgid "Curtailment"
 msgstr "Curtailment"
 
@@ -4492,6 +4491,10 @@ msgstr "Hide data"
 #: src/features/runs/run-controls.tsx
 msgid "Hide the solver log"
 msgstr "Hide the solver log"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Highest power flow on a line in any snapshot, as a percentage of its optimised capacity."
+msgstr "Highest power flow on a line in any snapshot, as a percentage of its optimised capacity."
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -8277,6 +8280,18 @@ msgstr "Top {top} of {total} {noun}, by {by}"
 #: src/components/chart/readout.tsx
 msgid "Total"
 msgstr "Total"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Total CO₂ emissions"
+msgstr "Total CO₂ emissions"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Total curtailment"
+msgstr "Total curtailment"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Total system cost"
+msgstr "Total system cost"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
