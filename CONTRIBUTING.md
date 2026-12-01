@@ -159,6 +159,15 @@ Emails**. Copy it from there, as its form differs between accounts:
 git config user.email "<your noreply address>"
 ```
 
+An `author.email` or `committer.email` setting, or a `GIT_AUTHOR_EMAIL` or
+`GIT_COMMITTER_EMAIL` variable, overrides that address. Check that both lines below show
+the noreply address:
+
+```bash
+git var GIT_AUTHOR_IDENT
+git var GIT_COMMITTER_IDENT
+```
+
 The hook signs off with the same address, so the trailer matches the author, as the DCO
 check requires. You can also turn on **Block command line pushes that expose my email** on
 that page. It checks a commit's author address, not the text of its message.
