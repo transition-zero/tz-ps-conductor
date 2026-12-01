@@ -7,7 +7,6 @@ import type {
 import { memo } from "react";
 import {
 	ARROW_PX,
-	BADGE_TEXT_PX,
 	BUBBLE_TEXT_PX,
 	BUS_PX,
 	DOT_PX_BY_ZOOM,
@@ -88,17 +87,6 @@ const spreadOffset = (x: string, y: string) =>
 			["*", spread / size, ["number", ["get", y]]],
 		],
 	]);
-
-const badgeOffset = grow(({ size, spread }) => {
-	const corner = ["*", size, ["number", ["get", "badgeCornerInEms"]]];
-	return [
-		"semiliteral",
-		[
-			["+", ["*", spread, ["number", ["get", "badgeXInEms"]]], corner],
-			["-", ["*", spread, ["number", ["get", "badgeYInEms"]]], corner],
-		],
-	];
-});
 
 const dashes = ({ on, off }: { on: number; off: number }) =>
 	[
@@ -263,24 +251,6 @@ export const MapLayers = memo(function MapLayers({
 	const busPaint: SymbolLayerSpecification["paint"] = {
 		"icon-opacity": ["case", ["get", "shown"], FADE, 0],
 		...labelPaint,
-	};
-	const countLayout: SymbolLayerSpecification["layout"] = {
-		"text-field": ["get", "label"],
-		"text-font": FONT,
-		"text-size": BADGE_TEXT_PX,
-		"text-offset": badgeOffset,
-		"text-allow-overlap": true,
-		"text-ignore-placement": true,
-		"icon-image": `badge|${ink.foreground}`,
-		"icon-text-fit": "both",
-		"icon-text-fit-padding": [0, 2.5, 0, 2.5],
-		"icon-allow-overlap": true,
-		"icon-ignore-placement": true,
-	};
-	const countPaint: SymbolLayerSpecification["paint"] = {
-		"text-color": ink.halo,
-		"text-opacity": FADE,
-		"icon-opacity": FADE,
 	};
 	return (
 		<>
@@ -457,13 +427,6 @@ export const MapLayers = memo(function MapLayers({
 					filter={["all", MARKED, NOT_SELECTED, NOT_KEPT]}
 					layout={markRing}
 					paint={{ "icon-opacity": FADE }}
-				/>
-				<Layer
-					id={LAYER["marker-counts"]}
-					type="symbol"
-					filter={["all", [">", ["get", "count"], 1], ["!", ON_TOP]]}
-					layout={countLayout}
-					paint={countPaint}
 				/>
 			</Source>
 			<Source id="bubbles" type="geojson" data={drawn.bubbles}>
@@ -653,14 +616,6 @@ export const MapLayers = memo(function MapLayers({
 				filter={["all", MARKED, NOT_SELECTED, KEPT]}
 				layout={markRing}
 				paint={{ "icon-opacity": FADE }}
-			/>
-			<Layer
-				id={LAYER["marker-counts-kept"]}
-				source="markers"
-				type="symbol"
-				filter={["all", [">", ["get", "count"], 1], ON_TOP]}
-				layout={countLayout}
-				paint={countPaint}
 			/>
 			<Layer
 				id={LAYER["marker-ring"]}

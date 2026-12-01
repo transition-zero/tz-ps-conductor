@@ -52,8 +52,32 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { SeriesAggregate } from './seriesAggregate.ts';
 
-export type GetNetworkMapParams = {
+export type GetComponentColumnsParams = {
+  /**
+   * The url token of a component type to read. Repeatable. A token the framework does not declare is refused with 422 `unknown-component-type`.
+   * @minItems 1
+   * @items.minLength 1
+   */
+  type: string[];
+  /** An attribute to answer as a column, named `<url token>.<attribute>`. Repeatable. A name that names no type this read answers is refused with 422 `unknown-component-type`, and an attribute the type neither declares nor grows as a port with 422 `unknown-attribute`. */
+  attribute?: string[];
+  /** A port family whose members each become a column, named as the member is. A member is an attribute the family's `pattern` matches, as `GET /frameworks/{framework}/component-types/{type}` publishes that pattern, so a member carries a port number or a dimension as its framework declares. Repeatable. A name that names no type this read answers is refused with 422 `unknown-component-type`, and a family the type does not declare with 422 `unknown-attribute`. */
+  port_family?: string[];
+  /** Which aggregate to answer over each series among the attributes read. Repeatable. Without it the body carries no `aggregates`. */
+  aggregate?: SeriesAggregate[];
   /** Read this version rather than the latest. */
   version?: string;
+  /**
+   * At most this many components of each type. Without it, every component.
+   * @minimum 1
+   * @maximum 200
+   */
+  limit?: number;
+  /**
+   * Skip this many components of each type before the page.
+   * @minimum 0
+   */
+  offset?: number;
 };
