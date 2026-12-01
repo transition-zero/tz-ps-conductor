@@ -356,6 +356,35 @@ test("a statistic is shown short, with float noise as 0, and in full on hover", 
 	).toHaveAttribute("title", "3,672,190.85489");
 });
 
+test("a statistic's hover shows every digit, even when the tile shows them all", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	countReads(getGetNetworkOutputSeriesMockHandler, [0.00012345, 0.5, 1]);
+	await open();
+
+	// Act
+	await user.click(chip("Z2 wind", "p"));
+
+	// Assert
+	const shown = await panel();
+	await within(shown).findByRole("grid", { name: "Values of p" });
+	expect(
+		within(shown).getByText("0.0001235", { selector: "dd" }),
+	).toHaveAttribute("title", "0.00012345");
+	expect(within(shown).getByText("1", { selector: "dd" })).toHaveAttribute(
+		"title",
+		"1",
+	);
+});
+
 test("a failed read shows the server's detail, and Retry reads it again", async () => {
 	// Arrange
 	const user = userEvent.setup();

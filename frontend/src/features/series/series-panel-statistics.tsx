@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import type { SeriesStatistics } from "./series-read";
 
@@ -30,7 +29,7 @@ export function SeriesPanelStatistics({
 					? { maximumFractionDigits: 0 }
 					: { maximumSignificantDigits: 4 },
 			),
-			shownNumber(i18n, value),
+			i18n.number(value, { maximumFractionDigits: 100 }),
 		];
 	};
 	const tiles: [string, [string, string?]][] = [
@@ -58,7 +57,7 @@ export function SeriesPanelStatistics({
 					</dt>
 					<dd
 						className="m-0 truncate text-end text-sm tabular-nums"
-						title={full !== shown ? full : undefined}
+						title={full}
 					>
 						{shown}
 					</dd>
