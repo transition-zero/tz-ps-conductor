@@ -730,6 +730,24 @@ test.each<[string, Rows, string]>([
 		"Installed capacity by carrier for solar, where control is PV, at 1 bus, where bus country is DE, with p nom under 50 MW, where p nom extendable is no",
 	],
 	[
+		"consecutive where clauses share one where",
+		[
+			["p_nom_extendable", "in", "True"],
+			["bus.country", "in", "DE"],
+			["control", "in", "PV"],
+		],
+		"Installed capacity by carrier where control is PV, bus country is DE and p nom extendable is yes",
+	],
+	[
+		"a run of where clauses after another clause takes one comma",
+		[
+			["bus.country", "in", "DE"],
+			["control", "in", "PV"],
+			["carrier", "in", "solar"],
+		],
+		"Installed capacity by carrier for solar, where control is PV and bus country is DE",
+	],
+	[
 		"rows not applied add nothing",
 		[
 			["carrier", "in"],
@@ -1153,7 +1171,7 @@ test.each<[string, ChartSettings["filter"]["match"], string, string]>([
 	[
 		"and",
 		"all",
-		"Line capacity where from bus country is DE, where to bus country is FR",
+		"Line capacity where from bus country is DE and to bus country is FR",
 		"Filtered to 1 from bus country and 1 to bus country",
 	],
 	[
