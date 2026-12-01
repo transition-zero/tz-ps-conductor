@@ -9,7 +9,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from tz_ps_http.config import HttpServerConfig, parse_host_name
+from tz_ps_http.config import HttpServerConfig, as_host_name
 
 # Exactly these names, not the whole 127.0.0.0/8 range: a rebinding attack can point a
 # domain at any address in it.
@@ -48,7 +48,7 @@ class CrossSitePolicy:
     def find_refusal(self, method: str, headers: Iterable[tuple[bytes, bytes]]) -> Refusal | None:
         values = _build_header_values(headers)
         host = values.get("host", [])
-        if len(host) != 1 or parse_host_name(host[0]) not in self.hosts:
+        if len(host) != 1 or as_host_name(host[0]) not in self.hosts:
             return Refusal(
                 RefusalKind.MISDIRECTED,
                 f"this server does not answer for the host {', '.join(host) or '(none)'!r}",
@@ -83,7 +83,7 @@ def build_cross_site_policy(config: HttpServerConfig) -> CrossSitePolicy | None:
     if loopback:
         hosts = set(LOOPBACK_NAMES)
     else:
-        hosts = {name for entry in config.allowed_hosts if (name := parse_host_name(entry))}
+        hosts = {name for entry in config.allowed_hosts if (name := as_host_name(entry))}
         if not hosts:
             return None
     origins = {origin for entry in config.allowed_origins if (origin := _as_origin(entry))}

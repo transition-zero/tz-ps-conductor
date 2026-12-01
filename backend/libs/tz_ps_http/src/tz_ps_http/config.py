@@ -16,7 +16,7 @@ DEFAULT_LIVE_EVALUATION_MAX_VALUES = 250_000
 DEFAULT_LIVE_EVALUATION_MAX_COMPONENTS = 1_000
 
 
-def parse_host_name(value: str) -> str | None:
+def as_host_name(value: str) -> str | None:
     """The lower-case name in a ``Host`` header, without brackets or port. Names are
     compared whole, so ``localhost.evil.example`` is not ``localhost``."""
     if value.startswith("["):
@@ -59,8 +59,8 @@ class HttpServerConfig(Config):
     # turns both checks off on a non-loopback host.
     @field_validator("allowed_hosts")
     @classmethod
-    def _check_allowed_hosts(cls, hosts: list[str]) -> list[str]:
-        unreadable = [host for host in hosts if parse_host_name(host) is None]
+    def _validate_allowed_hosts(cls, hosts: list[str]) -> list[str]:
+        unreadable = [host for host in hosts if as_host_name(host) is None]
         if unreadable:
             raise ValueError(f"allowed_hosts: not a host name: {unreadable}")
         return hosts
