@@ -38,6 +38,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_workflow_code_entry_name,
     encode_project_segment,
     encode_segment,
+    parse_workflow_segments,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
     JsonWorkflowWarehouse,
@@ -59,16 +60,16 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
     def build_current_ref(cls, project_segment: str, name_segment: str) -> str:
         return f"{_REF_PREFIX}/{project_segment}/{name_segment}/current"
 
-    def _delete_record(self, key: WorkflowKey, path: Path) -> None:
+    def _delete_record(self, path: Path) -> None:
         """The ref goes first, the opposite order to ``_write_document``. A cascade that
-        stops here retries by listing documents, so a document removed first would leave a
-        ref nothing goes back for, and the next add at this key would commit onto the
-        deleted workflow's history."""
-        ref = self._build_ref(key)
+        stops here retries by listing the record paths, so a document removed first would
+        leave a ref nothing goes back for, and the next add at this key would commit onto
+        the deleted workflow's history."""
+        ref = self.build_current_ref(*parse_workflow_segments(path))
         held = _git.find_ref_sha(self._root, ref)
         if held is not None:
             _git.update_refs(self._root, [_git.RefUpdate(ref, _git.UNBORN, held)])
-        super()._delete_record(key, path)
+        super()._delete_record(path)
 
     def _rename_the_record(
         self, key: WorkflowKey, moved: WorkflowKey, document: StoredWorkflowDocument
@@ -149,12 +150,15 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         """
         ref = self._build_ref(document.key)
         held = _git.find_ref_sha(self._root, ref)
+        # The source ref brought up to the document first: its raw tip can hold a commit
+        # for a version no read answers, or miss one the document holds.
+        self._commit(_build_source_document(document, moved_from))
         self._write_commit(
             ref,
             document,
             parent=_git.find_ref_sha(self._root, self._build_ref(moved_from)),
             expected=held,
-            title=f"moved from {moved_from.name!r} to {document.name!r}",
+            title=_build_move_title(moved_from, document.key),
         )
         try:
             super()._write_document(document)
@@ -273,6 +277,22 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         name cannot reach a commit under that name."""
         code = self._read_version_code(document.key, code_hash)
         return _git.write_object(self._root, code.encode("utf-8"))
+
+
+def _build_source_document(
+    document: StoredWorkflowDocument, moved_from: WorkflowKey
+) -> StoredWorkflowDocument:
+    """The moved document under the name it came from, so one ``_commit`` call brings the
+    source ref up to every version the move is about to carry."""
+    return document.model_copy(update={"project": moved_from.project, "name": moved_from.name})
+
+
+def _build_move_title(moved_from: WorkflowKey, moved: WorkflowKey) -> str:
+    """A project rename moves each workflow under its own name, so naming the workflow on
+    both sides would read ``moved from 'raise-gas' to 'raise-gas'``."""
+    if moved_from.name == moved.name:
+        return f"moved from project {moved_from.project!r} to {moved.project!r}"
+    return f"moved from {moved_from.name!r} to {moved.name!r}"
 
 
 def _build_document_up_to(document: StoredWorkflowDocument, count: int) -> StoredWorkflowDocument:
