@@ -8,7 +8,6 @@ import mimetypes
 from collections.abc import (
     AsyncIterator,
     Callable,
-    Collection,
     Coroutine,
     Iterable,
     Iterator,
@@ -16,11 +15,11 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager, ExitStack, contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict
 from functools import partial
 from operator import attrgetter
 from threading import Lock
-from typing import Annotated, Any, Final, TypeVar, override
+from typing import Annotated, Any, Final, NamedTuple, TypeVar, override
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, status
@@ -35,14 +34,11 @@ from starlette.datastructures import Headers
 from starlette.routing import Match
 from starlette.types import Receive, Scope, Send
 from tz_ps_datawarehouse import (
-    ComponentsChange,
     ComponentsChangeRefusedError,
     ImportStore,
     NetworkNotFoundError,
     ProjectNotFoundError,
-    PutComponent,
     RunFilter,
-    SeriesChange,
     SeriesChangeRefusedError,
     UnknownResultError,
     VersionConflictError,
@@ -55,7 +51,6 @@ from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_
 from tz_ps_models import (
     RESULTS_RUN_ID,
     UNASSIGNED_PROJECT_TOKEN,
-    AttributeFailure,
     AuthoringStep,
     ComponentModel,
     ComponentSelection,
@@ -112,20 +107,17 @@ from tz_ps_models import (
     UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
-    ValueKind,
     ValueQuery,
-    ValueShapeError,
     VersionId,
     VersionInfo,
     WorkflowRunRecord,
     list_incoming_references,
-    list_negative_capacities,
     validate_storable_text,
 )
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.project import serialize_project_name
-from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
+from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
     ExportExecutor,
     ImportExecutor,
@@ -157,7 +149,6 @@ from tz_ps_conductor import (
     ComponentNotFoundError,
     DuplicateComponentError,
     ImportStagingSpace,
-    InvalidComponentAttributesError,
     Network,
     NetworkExports,
     NetworkImports,
@@ -176,7 +167,15 @@ from tz_ps_conductor import (
 )
 from tz_ps_conductor.capabilities import Capabilities
 from tz_ps_conductor.component_columns import ColumnsRequest, validate_request
-from tz_ps_conductor.component_handle import build_value_shape_error
+from tz_ps_conductor.component_edits import (
+    ComponentEdit,
+    ComponentEditKind,
+    ComponentEditOutcome,
+    ComponentEditsToWrite,
+    ComponentEditWarning,
+    ComponentEditWarningKind,
+    build_default_title,
+)
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_capabilities,
@@ -186,7 +185,11 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_workflow_run_store,
 )
-from tz_ps_conductor.errors import MalformedSeriesChangeError, NetworkNotSolvedError
+from tz_ps_conductor.errors import (
+    ComponentEditRefusedError,
+    MalformedSeriesChangeError,
+    NetworkNotSolvedError,
+)
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
@@ -209,8 +212,8 @@ from tz_ps_conductor.version_comparison import (
 from tz_ps_http import schemas
 from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.component_checks import (
+    list_numbers_json_cannot_carry,
     validate_component_name,
-    validate_component_numbers,
     validate_no_series,
 )
 from tz_ps_http.config import HttpServerConfig
@@ -1061,12 +1064,14 @@ def _build_draft_network(
     """Refused as the draft's batch would be refused, but for the custom constraints: a
     draft carries none, and its batch sends the ones the editor holds."""
     _validate_operation_bodies(draft.operations)
-    network = holder.get_network_without_series_values(name, version_id=VersionId(draft.version_id))
-    edits = _build_edits(network, draft.operations, None)
-    if edits.has_changed:
-        with _locate_network_values_problems(edits.written_by):
-            network.validate(constraints=False)
-    return network
+    version_id = VersionId(draft.version_id)
+    spellings = ComponentTypeSpellings.build_for_framework(
+        holder.get_network_record(name, version_id=version_id).framework_name
+    )
+    with _locate_the_batch_refusal(None, version_id):
+        return holder.build_draft_network(
+            name, _build_component_edits(draft.operations, spellings), version_id=version_id
+        )
 
 
 @router.post(
@@ -2024,51 +2029,6 @@ def _count_components_by_url_token(
 # -- components --------------------------------------------------------------
 
 
-def _add_component_from_body(
-    network: Network, component_type: str, name: str, attributes: dict[str, object]
-) -> ComponentModel:
-    curves = {k: v for k, v in attributes.items() if is_curve_value(v)}
-    scalars = {k: v for k, v in attributes.items() if k not in curves}
-    try:
-        network.add_component(component_type, name, **scalars)
-    except InvalidComponentAttributesError as refusal:
-        failures = (
-            *refusal.failures,
-            *_find_curve_failures(network, component_type, name, scalars, curves, refusal),
-        )
-        raise build_value_shape_error(component_type, name, failures) from refusal
-    handle = network.get_component_handle(component_type, name)
-    if curves:
-        handle.set_curve(**curves)
-    return handle.component
-
-
-def _find_curve_failures(
-    network: Network,
-    component_type: str,
-    name: str,
-    scalars: dict[str, object],
-    curves: dict[str, CurvePoints],
-    scalar_refusal: InvalidComponentAttributesError,
-) -> tuple[AttributeFailure, ...]:
-    # A curve is written to a built component, and the scalar refusal means none was built,
-    # so the curves are checked on a scratch network holding the scalars that were accepted.
-    # When a refused scalar was required the scratch build fails too, and the curves are
-    # left unchecked.
-    refused = {failure.attribute.split(".")[0] for failure in scalar_refusal.failures}
-    scratch = Network(name=network.name, framework=network.framework_name)
-    try:
-        scratch.add_component(
-            component_type, name, **{k: v for k, v in scalars.items() if k not in refused}
-        )
-        scratch.get_component_handle(component_type, name).set_curve(**curves)
-    except InvalidComponentAttributesError:
-        return ()
-    except ValueShapeError as curve_refusal:
-        return curve_refusal.failures
-    return ()
-
-
 class _JsonBodyRoute(APIRoute):
     """Refuses a body that is not JSON before FastAPI decodes it, which it does ahead of
     any dependency."""
@@ -2096,19 +2056,27 @@ def create_component(
 ) -> schemas.ComponentWrite:
     validate_component_name(body.name)
     validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
-    network = _get_network_without_series_values(project, name, projects)
-    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    declared = _get_path_component_type(spellings, component_type)
+    holder = projects.get(project)
+    read = _get_batch_read(holder, name)
+    declared = _get_path_component_type(read.spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
-    with validate_component_numbers(network, declared, body.name, body.attributes):
-        component = _add_component_from_body(network, declared.name, body.name, body.attributes)
-    with _validate_if_match(if_match):
-        info = network.save(
+    with _validate_if_match(if_match), _locate_the_item_refusal(if_match):
+        outcome = holder.update_components_from_edits(
+            name,
+            [
+                ComponentEdit(
+                    kind=ComponentEditKind.CREATE,
+                    component_type=declared.name,
+                    name=body.name,
+                    attributes=dict(body.attributes),
+                    refused_attributes=tuple(list_numbers_json_cannot_carry(body.attributes)),
+                )
+            ],
             title=f"add {component_type} {body.name}",
             description=build_request_note(request),
             expected_version_id=if_match,
         )
-    _set_etag(response, info.version_id)
+    _set_etag(response, outcome.version_id)
     response.headers["Location"] = _build_path(
         "projects",
         serialize_project_name(project),
@@ -2118,15 +2086,7 @@ def create_component(
         component_type,
         body.name,
     )
-    return schemas.ComponentWrite(
-        version_id=info.version_id,
-        component=_build_component_body(component, spellings),
-        warnings=[
-            *_list_reference_warnings(network, written=[component], removed=[]),
-            *_list_capacity_warnings([component]),
-        ],
-        removed=[],
-    )
+    return _build_component_write(outcome, read.spellings)
 
 
 router.add_api_route(
@@ -2167,31 +2127,65 @@ def delete_component(
     if_match: IfMatch = None,
     cascade: bool = False,
 ) -> schemas.ComponentWrite:
-    network = _get_network_without_series_values(project, name, projects)
-    spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-    held = _get_component(
-        network, _get_path_component_type(spellings, component_type), component_name
-    )
-    _refuse_a_stale_if_match(network, if_match)
-    if cascade:
-        removed = network.remove_component_and_dependents(held.component_type, held.name)
-    else:
-        network.validate_no_required_referrers(held.component_type, held.name)
-        removed = [network.remove_component(held.component_type, held.name)]
-    with _validate_if_match(if_match):
-        info = network.save(
-            title=_build_delete_title(component_type, held.name, len(removed) - 1),
+    holder = projects.get(project)
+    read = _get_batch_read(holder, name)
+    declared = _get_path_component_type(read.spellings, component_type)
+    # Before any refusal that depends on the network's content: a client that read an older
+    # version may no longer see that refusal after re-reading.
+    _validate_the_if_match_is_current(read.version_id, if_match)
+    with _validate_if_match(if_match), _locate_the_item_refusal(if_match):
+        applied = holder.build_components_change_from_edits(
+            name,
+            [
+                ComponentEdit(
+                    kind=ComponentEditKind.DELETE,
+                    component_type=declared.name,
+                    name=component_name,
+                    removes_dependents=cascade,
+                )
+            ],
+        )
+        info = holder.update_components(
+            name,
+            applied.change,
+            title=_build_delete_title(component_type, component_name, len(applied.removed) - 1),
             description=build_request_note(request),
+            parent_version_id=applied.read_version_id,
             expected_version_id=if_match,
         )
     _set_etag(response, info.version_id)
+    return _build_write_of_the_removed(applied, info.version_id, read.spellings)
+
+
+def _build_component_write(
+    outcome: ComponentEditOutcome, spellings: ComponentTypeSpellings
+) -> schemas.ComponentWrite:
+    written = next((body for body in outcome.components if body is not None), None)
     return schemas.ComponentWrite(
-        version_id=info.version_id,
-        component=None,
-        warnings=_list_reference_warnings(network, written=[], removed=removed),
+        version_id=outcome.version_id,
+        component=None if written is None else _build_written_body(written, spellings),
+        warnings=[_build_write_warning(warning) for warning in outcome.warnings],
         removed=[
-            _build_removed_component(component.component_type, component.name, spellings)
-            for component in removed
+            schemas.RemovedComponent(
+                type=spellings.get_declared_type(key.component_type).url_token, name=key.name
+            )
+            for key in outcome.removed
+        ],
+    )
+
+
+def _build_write_of_the_removed(
+    applied: ComponentEditsToWrite, version_id: str, spellings: ComponentTypeSpellings
+) -> schemas.ComponentWrite:
+    return schemas.ComponentWrite(
+        version_id=version_id,
+        component=None,
+        warnings=[_build_write_warning(warning) for warning in applied.warnings],
+        removed=[
+            schemas.RemovedComponent(
+                type=spellings.get_declared_type(key.component_type).url_token, name=key.name
+            )
+            for key in applied.removed
         ],
     )
 
@@ -2209,41 +2203,6 @@ def _build_delete_title(url_token: str, component_name: str, referrers: int) -> 
     if not referrers:
         return title
     return f"{title} and {referrers} referrer{'' if referrers == 1 else 's'}"
-
-
-def _list_reference_warnings(
-    network: Network, *, written: list[ComponentModel], removed: list[ComponentModel]
-) -> list[schemas.WriteWarning]:
-    """Only the dangling references a write caused: those its written components hold, and
-    those that name a component it removed."""
-    held = {(component.component_type, component.name) for component in written}
-    gone = {(component.component_type.strip().lower(), component.name) for component in removed}
-    return [
-        schemas.WriteWarning(
-            type="unresolved-advisory-reference",
-            location=unresolved.location,
-            message=unresolved.message,
-        )
-        for unresolved in network.list_unresolved_references()
-        if unresolved.strength is ReferenceStrength.ADVISORY
-        and (
-            (unresolved.component_type, unresolved.name) in held
-            or any(
-                (target.strip().lower(), unresolved.value) in gone
-                for target in unresolved.target_types
-            )
-        )
-    ]
-
-
-def _list_capacity_warnings(components: list[ComponentModel]) -> list[schemas.WriteWarning]:
-    return [
-        schemas.WriteWarning(
-            type="negative-capacity", location=negative.location, message=negative.message
-        )
-        for component in components
-        for negative in list_negative_capacities(component)
-    ]
 
 
 @router.get(
@@ -2392,12 +2351,24 @@ def edit_components(
     if_match: IfMatch = None,
 ) -> schemas.ComponentBatchWrite:
     _validate_operation_bodies(batch.operations)
-    network = _get_network_without_series_values(project, name, projects)
-    edits = _build_edits(network, batch.operations, if_match)
-    changes_constraints = _set_constraints(network, batch)
-    version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
-    _set_etag(response, version_id)
-    return _build_batch_write(network, edits, version_id)
+    holder = projects.get(project)
+    read = _get_batch_read(holder, name)
+    with (
+        _validate_if_match(if_match),
+        _locate_the_batch_refusal(
+            if_match, read.version_id, replaces_constraints=batch.constraints is not None
+        ),
+    ):
+        outcome = holder.update_components_from_edits(
+            name,
+            _build_component_edits(batch.operations, read.spellings),
+            title=batch.title,
+            description=_build_version_description(batch.description, request),
+            constraints=_build_sent_constraints(batch),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, outcome.version_id)
+    return _build_batch_write(outcome, read.spellings, outcome.version_id)
 
 
 def _write_batch_form(
@@ -2411,65 +2382,92 @@ def _write_batch_form(
     batch = _parse_batch_part(parts.leading)
     _validate_operation_bodies(batch.operations)
     holder = projects.get(project)
-    network = holder.get_network_without_series_values(name)
-    edits = _build_edits(
-        network, batch.operations, if_match, defers_held_series=parts.streamed is not None
-    )
-    changes_constraints = _set_constraints(network, batch)
+    read = _get_batch_read(holder, name)
     if parts.streamed is None:
-        version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
-        return version_id, _build_batch_write(network, edits, version_id)
-    read = VersionId(_get_version_id(network)) if batch.constraints is not None else None
+        # A form with no series is the batch route's write, so it writes as that route does.
+        with (
+            _validate_if_match(if_match),
+            _locate_the_batch_refusal(
+                if_match, read.version_id, replaces_constraints=batch.constraints is not None
+            ),
+        ):
+            outcome = holder.update_components_from_edits(
+                name,
+                _build_component_edits(batch.operations, read.spellings),
+                title=batch.title,
+                description=_build_version_description(batch.description, request),
+                constraints=_build_sent_constraints(batch),
+                expected_version_id=if_match,
+            )
+        return outcome.version_id, _build_batch_write(outcome, read.spellings, outcome.version_id)
+    with (
+        _validate_if_match(if_match),
+        _locate_the_batch_refusal(
+            if_match,
+            read.version_id,
+            replaces_constraints=batch.constraints is not None,
+            stale_wins_over=() if batch.constraints is not None else _A_VALUES_PROBLEM,
+        ),
+    ):
+        edits = _build_component_edits(batch.operations, read.spellings)
+        applied = holder.build_components_change_from_edits(
+            name, edits, constraints=_build_sent_constraints(batch), defers_held_series=True
+        )
+    base = applied.read_version_id if batch.constraints is not None else None
     with ExitStack() as guards:
-        for guard in _list_form_write_guards(holder, network, batch, edits, read, if_match):
+        for guard in _list_form_write_guards(holder, name, batch, applied, base, if_match):
             guards.enter_context(guard)
-        expected = _build_form_write_guard(network, batch, if_match)
         written = holder.write_series(
             name,
             parts.streamed,
-            title=_build_batch_title(batch, changes_constraints),
+            title=_build_batch_title(
+                batch, edits, changes_constraints=applied.is_constraints_changed
+            ),
             description=_build_version_description(batch.description, request),
             staging_id=get_correlation_id(request),
-            expected_version_id=expected,
-            base_version_id=read,
-            components_change=edits.build_components_change_replacing_series(
-                network.build_components_change()
-            ),
-            prepare_change=edits.build_series_change_to_write,
+            expected_version_id=_build_form_write_guard(applied, batch, if_match),
+            base_version_id=base,
+            components_change=applied.change,
+            prepare_change=applied.prepare_series_change,
         )
-        _validate_no_change_at_read_version(network, batch, written)
-    version_id = written.version.version_id
-    return version_id, _build_batch_write(network, edits, version_id)
+        _validate_no_change_at_read_version(holder, name, applied, batch, written)
+    return written.version.version_id, _build_batch_write(
+        applied, read.spellings, written.version.version_id
+    )
 
 
 def _list_form_write_guards(
     holder: Project,
-    network: Network,
+    name: str,
     batch: schemas.ComponentBatch,
-    edits: _ComponentEdits,
+    applied: ComponentEditsToWrite,
     read: VersionId | None,
     if_match: VersionId | None,
 ) -> list[AbstractContextManager[None]]:
-    """A form without constraints keeps the order it had before them, so a value problem
-    under a stale If-Match is answered 412 there; one with constraints answers it 422, as
-    the JSON route does."""
+    """The refusals the series write itself meets. The edits applied before this, so what
+    passes through here is what ``write_series`` raises, and the check of a value the edits
+    set over a series the change keeps, which runs as the change is prepared.
+
+    That check is located against the edit that set the value, and a stale If-Match wins
+    over it, as it wins over any other refusal of a form.
+    """
+    locate_the_deferred_refusal = _locate_the_batch_refusal(None, applied.read_version_id)
     if batch.constraints is None:
         return [
             _validate_if_match(if_match),
-            _refuse_a_stale_read_before_a_refusal(network, if_match),
+            _refuse_a_stale_read_before_a_refusal(applied.read_version_id, if_match),
             _validate_base_version_after_a_write_refusal(
                 holder,
-                network.name,
+                name,
                 if_match,
                 (ComponentsChangeRefusedError, SeriesChangeRefusedError, BatchRefusedError),
             ),
-            _locate_network_values_problems(edits.written_by),
+            locate_the_deferred_refusal,
         ]
     return [
         _validate_if_match(if_match),
-        _locate_network_values_problems(edits.written_by),
         _refuse_a_stale_read_before_a_refusal(
-            network,
+            applied.read_version_id,
             if_match,
             (
                 BatchRefusedError,
@@ -2480,7 +2478,7 @@ def _list_form_write_guards(
         ),
         _validate_base_version_after_a_write_refusal(
             holder,
-            network.name,
+            name,
             read,
             (
                 ComponentsChangeRefusedError,
@@ -2489,26 +2487,23 @@ def _list_form_write_guards(
                 BatchRefusedError,
             ),
         ),
+        locate_the_deferred_refusal,
     ]
 
 
-def _list_constraint_refusals(batch: schemas.ComponentBatch) -> tuple[type[Exception], ...]:
-    """Answered 412 under a stale If-Match only for a batch that sends constraints, since
-    one that does not reads the version's own and refuses them as it always has."""
-    if batch.constraints is None:
-        return ()
-    return (InvalidConstraintsError, ConstraintsNotSupportedError)
-
-
 def _validate_no_change_at_read_version(
-    network: Network, batch: schemas.ComponentBatch, written: SeriesWriteSummary
+    holder: Project,
+    name: str,
+    applied: ComponentEditsToWrite,
+    batch: schemas.ComponentBatch,
+    written: SeriesWriteSummary,
 ) -> None:
     """A write that changes nothing answers the current version whatever it is guarded on,
     so a form that sends constraints checks here that nothing moved since its read."""
-    read = VersionId(_get_version_id(network))
+    read = applied.read_version_id
     found = written.version.version_id
     if batch.constraints is not None and not written.created and found != read:
-        key = NetworkKey(project=network.project_name, name=network.name)
+        key = NetworkKey(project=holder.name, name=name)
         raise VersionConflictError(key, read, VersionId(found))
 
 
@@ -2534,76 +2529,71 @@ def _validate_operation_bodies(operations: Sequence[schemas.ComponentOperation])
             _validate_operation_body(operation)
 
 
-def _build_edits(
-    network: Network,
-    operations: Sequence[schemas.ComponentOperation],
-    if_match: VersionId | None,
-    *,
-    defers_held_series: bool = False,
-) -> _ComponentEdits:
-    edits = _ComponentEdits(network, defers_held_series=defers_held_series)
-    with _refuse_a_stale_read_before_a_refusal(network, if_match):
-        for index, operation in enumerate(operations):
-            with _locate_operation(index):
-                edits.apply(index, operation)
-        edits.validate_no_required_referrers()
+class _BatchRead(NamedTuple):
+    """What a component write reads before it names its edits: the version it is about to
+    change, and how that network's framework spells its component types."""
+
+    version_id: VersionId
+    spellings: ComponentTypeSpellings
+
+
+def _get_batch_read(holder: Project, name: str) -> _BatchRead:
+    record = holder.get_network_record(name)
+    return _BatchRead(
+        VersionId(record.version.version_id),
+        ComponentTypeSpellings.build_for_framework(record.framework_name),
+    )
+
+
+_EDIT_KIND_BY_OPERATION: Final = {
+    schemas.ComponentOperationKind.CREATE: ComponentEditKind.CREATE,
+    schemas.ComponentOperationKind.UPDATE: ComponentEditKind.UPDATE,
+    schemas.ComponentOperationKind.DELETE: ComponentEditKind.DELETE,
+}
+
+
+def _build_component_edits(
+    operations: Sequence[schemas.ComponentOperation], spellings: ComponentTypeSpellings
+) -> list[ComponentEdit]:
+    edits = []
+    for index, operation in enumerate(operations):
+        with _locate_operation(index):
+            edits.append(_build_component_edit(operation, spellings))
     return edits
 
 
-def _set_constraints(network: Network, batch: schemas.ComponentBatch) -> bool:
+def _build_component_edit(
+    operation: schemas.ComponentOperation, spellings: ComponentTypeSpellings
+) -> ComponentEdit:
+    declared = spellings.get_component_type_by_url_token(operation.type)
+    body = operation.body or schemas.ComponentUpdate()
+    if "component_type" in body.model_fields_set:
+        _validate_component_type_matches(declared, body.component_type)
+    return ComponentEdit(
+        kind=_EDIT_KIND_BY_OPERATION[operation.op],
+        component_type=declared.name,
+        name=operation.name,
+        attributes=_build_edit_attributes(body),
+        new_name=body.name if "name" in body.model_fields_set else None,
+        removes_dependents=operation.cascade,
+        refused_attributes=tuple(list_numbers_json_cannot_carry(body.attributes)),
+    )
+
+
+def _build_edit_attributes(body: schemas.ComponentUpdate) -> dict[str, Any]:
+    """A ``name`` sent as ``null`` stays in the attributes, so the write refuses it as it
+    refuses any cleared name. ``new_name`` carries a rename and cannot carry that."""
+    attributes = dict(body.attributes)
+    if "name" in body.model_fields_set and body.name is None:
+        attributes["name"] = None
+    return attributes
+
+
+def _build_sent_constraints(batch: schemas.ComponentBatch) -> list[CustomConstraint] | None:
+    """``None`` leaves the version's own constraints, and an empty list removes every one."""
     if batch.constraints is None:
-        return False
-    held = network.constraints
-    network.constraints = [_build_custom_constraint(sent) for sent in batch.constraints]
-    return network.constraints != held
-
-
-def _save_edits(
-    network: Network,
-    changes_constraints: bool,
-    edits: _ComponentEdits,
-    batch: schemas.ComponentBatch,
-    request: Request,
-    if_match: VersionId | None,
-) -> str:
-    if not (changes_constraints or edits.has_changed):
-        return _get_version_id(network)
-    with (
-        _validate_if_match(if_match),
-        _locate_network_values_problems(edits.written_by),
-        _refuse_a_stale_read_before_a_refusal(network, if_match, _list_constraint_refusals(batch)),
-    ):
-        _validate_if_match_names_read(network, batch, if_match)
-        return network.save(
-            title=_build_batch_title(batch, changes_constraints),
-            description=_build_version_description(batch.description, request),
-            expected_version_id=_build_expected_version_id(network, batch, if_match),
-        ).version_id
-
-
-def _build_expected_version_id(
-    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
-) -> VersionId | None:
-    """A batch that sends constraints is guarded on the version they were checked against,
-    as `PUT …/constraints` is, so a save landing meanwhile is a conflict, not lost."""
-    if batch.constraints is None:
-        return if_match
-    return VersionId(_get_version_id(network))
-
-
-def _validate_if_match_names_read(
-    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
-) -> None:
-    """A batch that sends constraints writes only onto the version it read, so an If-Match
-    naming another refuses its write. The network is validated first, so a refusal of its
-    content is answered as the contract publishes it."""
-    if batch.constraints is None or if_match is None:
-        return
-    read = VersionId(_get_version_id(network))
-    if if_match != read:
-        network.validate()
-        current = network.project.get_network_record(network.name).version.version_id
-        raise PreconditionFailedError(if_match, current)
+        return None
+    return [_build_custom_constraint(sent) for sent in batch.constraints]
 
 
 # A guard naming no stored version, which no write passes and a write that changes nothing
@@ -2612,306 +2602,69 @@ _NO_WRITE = VersionId("@no-write")
 
 
 def _build_form_write_guard(
-    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
+    applied: ComponentEditsToWrite, batch: schemas.ComponentBatch, if_match: VersionId | None
 ) -> VersionId | None:
     """A form whose If-Match names another version than its read may only change nothing,
     which answers the version it read; a write is refused with 412."""
     if batch.constraints is None:
         return if_match
-    read = VersionId(_get_version_id(network))
+    read = applied.read_version_id
     if if_match is None or if_match == read:
         return read
     return _NO_WRITE
 
 
 def _build_batch_write(
-    network: Network, edits: _ComponentEdits, version_id: str
+    written: ComponentEditOutcome | ComponentEditsToWrite,
+    spellings: ComponentTypeSpellings,
+    version_id: str,
 ) -> schemas.ComponentBatchWrite:
     return schemas.ComponentBatchWrite(
         version_id=version_id,
-        components=edits.components,
-        warnings=[
-            *_list_reference_warnings(
-                network, written=edits.list_written_components(), removed=edits.list_removed()
-            ),
-            *_list_capacity_warnings(edits.list_written_components()),
+        components=[
+            None if body is None else _build_written_body(body, spellings)
+            for body in written.components
         ],
-        removed=edits.removed,
+        warnings=[_build_write_warning(warning) for warning in written.warnings],
+        removed=[
+            schemas.RemovedComponent(
+                type=spellings.get_declared_type(key.component_type).url_token, name=key.name
+            )
+            for key in written.removed
+        ],
     )
 
 
-def _build_batch_title(batch: schemas.ComponentBatch, changes_constraints: bool) -> str:
+_WARNING_TYPE_BY_KIND: Final = {
+    ComponentEditWarningKind.ADVISORY_REFERENCE: "unresolved-advisory-reference",
+    ComponentEditWarningKind.NEGATIVE_CAPACITY: "negative-capacity",
+}
+
+
+def _build_write_warning(warning: ComponentEditWarning) -> schemas.WriteWarning:
+    return schemas.WriteWarning(
+        type=_WARNING_TYPE_BY_KIND[warning.kind],
+        location=warning.location,
+        message=warning.message,
+    )
+
+
+def _build_batch_title(
+    batch: schemas.ComponentBatch, edits: Sequence[ComponentEdit], *, changes_constraints: bool
+) -> str:
+    """A form writes series as well as components, so a form that changed neither a
+    component nor a constraint names what is left."""
     if batch.title is not None:
         return batch.title
-    count = len(batch.operations)
-    components = f"edit {count} component{'' if count == 1 else 's'}"
-    if count and not changes_constraints:
-        return components
-    if not count:
-        return "replace constraints" if changes_constraints else "update series"
-    return f"{components} and replace constraints"
+    if not edits and not changes_constraints:
+        return "update series"
+    return build_default_title(edits, changes_constraints=changes_constraints)
 
 
 def _build_version_description(description: str | None, request: Request) -> str:
     if description and description.strip():
         return description
     return build_request_note(request)
-
-
-class _ComponentEdits:
-    """Applies a batch's operations to a network held in memory, which nothing saves
-    until every operation has applied.
-
-    One that ``defers_held_series`` takes a value for an attribute holding a series, for
-    ``build_series_change_to_write`` to check against the series change sent with it."""
-
-    def __init__(self, network: Network, *, defers_held_series: bool = False) -> None:
-        self._network = network
-        self._defers_held_series = defers_held_series
-        self._values_set: list[_ValueSet] = []
-        self._put_keys: set[tuple[str, str]] = set()
-        self._spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
-        self._deleted: list[tuple[int, str, str]] = []
-        self._removed: list[ComponentModel] = []
-        self.components: list[schemas.ComponentBody | None] = []
-        self.removed: list[schemas.RemovedComponent] = []
-        self.written_by: dict[tuple[str, str], int] = {}
-        self._loaded = _index_components(network)
-
-    @property
-    def has_changed(self) -> bool:
-        """Against the end state, so operations that undo each other change nothing."""
-        return _index_components(self._network) != self._loaded
-
-    def apply(self, index: int, operation: schemas.ComponentOperation) -> None:
-        declared = self._spellings.get_component_type_by_url_token(operation.type)
-        body = operation.body or schemas.ComponentUpdate()
-        if "component_type" in body.model_fields_set:
-            _validate_component_type_matches(declared, body.component_type)
-        if operation.op is schemas.ComponentOperationKind.DELETE:
-            self._delete(index, declared, operation.name, cascade=operation.cascade)
-            self.components.append(None)
-            return
-        if operation.op is schemas.ComponentOperationKind.CREATE:
-            component = self._create(index, declared, operation.name, body)
-        else:
-            component = self._update(index, declared, operation.name, body)
-        self.written_by[(component.component_type, component.name)] = index
-        self.components.append(_build_component_body(component, self._spellings))
-
-    def list_written_components(self) -> list[ComponentModel]:
-        """As the batch leaves them: one it wrote and then deleted, or left as loaded, is not
-        among them."""
-        held = (self._network.find_component(*key) for key in self.written_by)
-        return [
-            component
-            for component in held
-            if component is not None
-            and component != self._loaded.get((component.component_type, component.name))
-        ]
-
-    def list_removed(self) -> list[ComponentModel]:
-        """Only those the network held before the batch."""
-        return [
-            component
-            for component in self._removed
-            if (component.component_type, component.name) in self._loaded
-        ]
-
-    def validate_no_required_referrers(self) -> None:
-        """Against the batch's end state, so a bus deleted with what requires it passes."""
-        for index, component_type, component_name in self._deleted:
-            if self._network.find_component(component_type, component_name) is None:
-                with _locate_operation(index):
-                    self._network.validate_no_required_referrers(component_type, component_name)
-
-    def _create(
-        self,
-        index: int,
-        declared: ComponentType,
-        component_name: str,
-        body: schemas.ComponentUpdate,
-    ) -> ComponentModel:
-        if "name" in body.model_fields_set and body.name != component_name:
-            failure = AttributeFailure("name", "a create takes its name from the operation")
-            raise InvalidComponentAttributesError(
-                f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
-            )
-        with validate_component_numbers(self._network, declared, component_name, body.attributes):
-            created = _add_component_from_body(
-                self._network, declared.name, component_name, body.attributes
-            )
-        self._values_set.extend(
-            _ValueSet(index, created.component_type, created.name, created.name, attribute)
-            for attribute in body.attributes
-        )
-        return created
-
-    def build_components_change_replacing_series(
-        self, change: ComponentsChange
-    ) -> ComponentsChange:
-        """``change`` with each put naming the attributes it holds a value the batch set for,
-        in place of any series the series change removes under its name."""
-        replaced: dict[tuple[str, str], set[str]] = {}
-        for named in self._values_set:
-            if (identity := named.identity) is not None:
-                key = (identity.component_type, identity.component_name)
-                replaced.setdefault(key, set()).add(identity.attribute)
-        self._put_keys = {
-            (put.component.component_type, put.component.name) for put in change.put_components
-        }
-        return replace(
-            change,
-            put_components=tuple(
-                _build_put_replacing_series(
-                    put, replaced.get((put.component.component_type, put.component.name), set())
-                )
-                for put in change.put_components
-            ),
-        )
-
-    def build_series_change_to_write(self, change: SeriesChange) -> SeriesChange:
-        """``change`` less each removal whose component no put rewrites, and which holds the
-        value the batch set for it, so a request sent again changes nothing. Refuses a
-        value set over a held series the change does not remove. Called after
-        ``build_components_change_replacing_series``."""
-        self._validate_held_series_removed(change.removed_series)
-        kept = frozenset(
-            identity
-            for identity in change.removed_series
-            if not self._holds_the_value_set(identity)
-        )
-        if kept != change.removed_series:
-            self._validate_still_at_read_version()
-        return replace(change, removed_series=kept)
-
-    def _validate_still_at_read_version(self) -> None:
-        """A removal is dropped on what the batch read, so a version another writer has
-        landed since may hold the series again."""
-        read = VersionId(_get_version_id(self._network))
-        current = VersionId(
-            self._network.project.get_network_record(self._network.name).version.version_id
-        )
-        if current != read:
-            key = NetworkKey(project=self._network.project_name, name=self._network.name)
-            raise VersionConflictError(key, read, current)
-
-    def _holds_the_value_set(self, identity: SeriesIdentity) -> bool:
-        key = (identity.component_type, identity.component_name)
-        if key in self._put_keys or identity not in {named.identity for named in self._values_set}:
-            return False
-        held = self._network.find_component(*key)
-        return held is not None and identity.attribute in held.list_held_attributes()
-
-    def _validate_held_series_removed(self, removed: Collection[SeriesIdentity]) -> None:
-        kept: dict[int, list[_ValueSet]] = {}
-        for named in self._values_set:
-            if named.is_deferred and named.identity is not None and named.identity not in removed:
-                kept.setdefault(named.index, []).append(named)
-        for index, operation_named in sorted(kept.items()):
-            with _locate_operation(index):
-                _validate_no_held_series_named(
-                    operation_named[0].component_type,
-                    operation_named[0].named_as,
-                    [named.attribute for named in operation_named],
-                    _HELD_SERIES_REMEDY_IN_A_FORM,
-                )
-
-    def _update(
-        self,
-        index: int,
-        declared: ComponentType,
-        component_name: str,
-        body: schemas.ComponentUpdate,
-    ) -> ComponentModel:
-        held = _get_component(self._network, declared, component_name)
-        component_type, held_name = held.component_type, held.name
-        named = _list_held_series_named(held, body.attributes)
-        if not self._defers_held_series:
-            _validate_no_held_series_named(component_type, held_name, named)
-        changed, cleared = _split_merge_patch(body, held)
-        with validate_component_numbers(self._network, declared, held_name, body.attributes):
-            updated = self._network.update_component(
-                component_type, held_name, set=changed, clear=cleared
-            )
-        for pending in self._list_values_set_of(component_type, held_name):
-            pending.component_name = updated.name
-        set_here = dict.fromkeys(
-            [*named, *(attribute for attribute in changed if attribute != "name")]
-        )
-        self._values_set.extend(
-            _ValueSet(
-                index,
-                component_type,
-                held_name,
-                updated.name,
-                attribute,
-                is_deferred=attribute in named,
-            )
-            for attribute in set_here
-        )
-        return updated
-
-    def _list_values_set_of(self, component_type: str, component_name: str) -> list[_ValueSet]:
-        return [
-            named
-            for named in self._values_set
-            if (named.component_type, named.component_name) == (component_type, component_name)
-        ]
-
-    def _delete(
-        self, index: int, declared: ComponentType, component_name: str, *, cascade: bool
-    ) -> None:
-        held = _get_component(self._network, declared, component_name)
-        if cascade:
-            removed = self._network.remove_component_and_dependents(held.component_type, held.name)
-        else:
-            removed = [self._network.remove_component(held.component_type, held.name)]
-        self._removed.extend(removed)
-        for component in removed:
-            for pending in self._list_values_set_of(component.component_type, component.name):
-                pending.component_name = None
-            self.written_by.pop((component.component_type, component.name), None)
-            self._deleted.append((index, component.component_type, component.name))
-            self.removed.append(
-                _build_removed_component(component.component_type, component.name, self._spellings)
-            )
-
-
-@dataclass
-class _ValueSet:
-    """A value the batch set, by a create or an update; one an update sets over a held
-    series ``is_deferred`` until the series change is checked.
-    ``component_name`` follows the component through every later rename in the batch, so
-    a component given its old name cannot answer for it, and is None once the batch
-    deletes it, when the value and the series go with it. ``named_as`` is the name the
-    operation addressed."""
-
-    index: int
-    component_type: str
-    named_as: str
-    component_name: str | None
-    attribute: str
-    is_deferred: bool = False
-
-    @property
-    def identity(self) -> SeriesIdentity | None:
-        if self.component_name is None:
-            return None
-        return SeriesIdentity(self.component_type, self.component_name, self.attribute)
-
-
-def _build_put_replacing_series(put: PutComponent, attributes: Collection[str]) -> PutComponent:
-    held = put.component.list_held_attributes()
-    return replace(
-        put, replaced_series=frozenset(attribute for attribute in attributes if attribute in held)
-    )
-
-
-def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]:
-    return {
-        (component.component_type, component.name): component for component in network.components
-    }
 
 
 def _validate_operation_body(operation: schemas.ComponentOperation) -> None:
@@ -2948,7 +2701,7 @@ def _locate_operation(index: int) -> Iterator[None]:
 
 @contextmanager
 def _refuse_a_stale_read_before_a_refusal(
-    network: Network,
+    read: VersionId,
     if_match: VersionId | None,
     refusals: tuple[type[Exception], ...] = (BatchRefusedError, SeriesChangeRefusedError),
 ) -> Iterator[None]:
@@ -2956,8 +2709,8 @@ def _refuse_a_stale_read_before_a_refusal(
     try:
         yield
     except refusals as refusal:
-        if if_match is not None and if_match != _get_version_id(network):
-            raise PreconditionFailedError(if_match, _get_version_id(network)) from refusal
+        if if_match is not None and if_match != read:
+            raise PreconditionFailedError(if_match, read) from refusal
         raise
 
 
@@ -2987,21 +2740,135 @@ def _validate_base_version_after_a_write_refusal(
         raise
 
 
+_A_VALUES_PROBLEM: Final = (InvalidNetworkValuesError,)
+"""A refusal a stale If-Match wins over in the series form, which keeps the order it had
+before it could send constraints."""
+
+
 @contextmanager
-def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -> Iterator[None]:
+def _locate_the_batch_refusal(
+    if_match: VersionId | None,
+    read_version_id: VersionId,
+    *,
+    replaces_constraints: bool = False,
+    stale_wins_over: tuple[type[Exception], ...] = (),
+) -> Iterator[None]:
+    """Answers each refusal of a batch as the contract publishes it. A version conflict
+    passes through to ``_validate_if_match``, as it does from any other write.
+
+    ``component_batches.feature`` and ``component_batch_constraints.feature`` pin the
+    order: a stale If-Match wins over an operation's own refusal; a value problem of the
+    network wins over a stale If-Match, except in a series form that sends no constraints;
+    and a batch that changes nothing answers its version whatever If-Match says.
+    """
+    try:
+        yield
+    except ComponentEditRefusedError as refused:
+        raise _build_batch_refusal(
+            refused,
+            if_match,
+            replaces_constraints=replaces_constraints,
+            stale_wins_over=stale_wins_over,
+        ) from refused.cause
+    except BatchRefusedError as refusal:
+        # Raised while the edits are built, before anything is read.
+        if if_match is not None and if_match != read_version_id:
+            raise PreconditionFailedError(if_match, read_version_id) from refusal
+        raise
+
+
+def _build_batch_refusal(
+    refused: ComponentEditRefusedError,
+    if_match: VersionId | None,
+    *,
+    replaces_constraints: bool,
+    stale_wins_over: tuple[type[Exception], ...],
+) -> Exception:
+    cause = refused.cause
+    read = refused.read_version_id
+    stale = _find_the_stale_version(
+        refused,
+        if_match,
+        replaces_constraints=replaces_constraints,
+        stale_wins_over=stale_wins_over,
+    )
+    if stale is not None:
+        return PreconditionFailedError(stale, str(read))
+    if isinstance(cause, InvalidNetworkValuesError):
+        return BatchRefusedError(
+            cause, relocated=_build_relocated_problems(cause, refused.written_by)
+        )
+    if isinstance(cause, (InvalidConstraintsError, ConstraintsNotSupportedError)):
+        return cause
+    if refused.edit_index is None:
+        return cause
+    field = next(
+        (field for error_type, field in _FIELD_BY_ERROR if isinstance(cause, error_type)), None
+    )
+    return BatchRefusedError(cause, operation=f"operations[{refused.edit_index}]", field=field)
+
+
+def _build_relocated_problems(
+    refused: InvalidNetworkValuesError, written_by: Mapping[tuple[str, str], int]
+) -> dict[str, str]:
     """A problem held by a component no operation wrote keeps its own location.
 
     Reads the three fields of each problem: a component name may hold a ``.``, so the
     location cannot be split back into its parts."""
+    return {
+        problem.location: f"operations[{index}].{problem.attribute}"
+        for problem in refused.problems
+        if (index := written_by.get((problem.component_type, problem.name))) is not None
+    }
+
+
+def _find_the_stale_version(
+    refused: ComponentEditRefusedError,
+    if_match: VersionId | None,
+    *,
+    replaces_constraints: bool,
+    stale_wins_over: tuple[type[Exception], ...],
+) -> VersionId | None:
+    """The client's version when a stale ``If-Match`` wins over this refusal, and None when
+    the refusal itself is the answer.
+
+    A refusal of the write's own edit loses to a stale version, and a refusal the version
+    carries wins: a value problem of the network, and the version's own constraints, which
+    a write that replaces them has read. ``stale_wins_over`` names the value problems the
+    form keeps the older order for.
+    """
+    read = refused.read_version_id
+    if read is None or if_match is None or if_match == read:
+        return None
+    cause = refused.cause
+    if isinstance(cause, InvalidNetworkValuesError):
+        return if_match if isinstance(cause, stale_wins_over) else None
+    if isinstance(cause, (InvalidConstraintsError, ConstraintsNotSupportedError)):
+        # A write that does not send constraints reads the version's own and refuses them as
+        # it always has, whatever If-Match says.
+        return if_match if replaces_constraints else None
+    return if_match if refused.edit_index is not None else None
+
+
+@contextmanager
+def _locate_the_item_refusal(if_match: VersionId | None) -> Iterator[None]:
+    """An item route answers the refusal of its one edit as it answers any other error.
+
+    A refusal of this write's own edit belongs to the version the conductor read, which
+    another writer may have replaced since this route compared ``If-Match``. The client's
+    version is then the stale one, and that is what it is told, so its retry reads the
+    version that refused it. The refusal carries that version, as a batch's does, so no
+    second read of the record decides this, and the two routes read one rule.
+    """
     try:
         yield
-    except InvalidNetworkValuesError as refused:
-        relocated = {
-            problem.location: f"operations[{index}].{problem.attribute}"
-            for problem in refused.problems
-            if (index := written_by.get((problem.component_type, problem.name))) is not None
-        }
-        raise BatchRefusedError(refused, relocated=relocated) from refused
+    except ComponentEditRefusedError as refused:
+        stale = _find_the_stale_version(
+            refused, if_match, replaces_constraints=False, stale_wins_over=()
+        )
+        if stale is not None:
+            raise PreconditionFailedError(stale, str(refused.read_version_id)) from refused
+        raise refused.cause from refused
 
 
 @router.get(
@@ -3998,49 +3865,9 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
         )
 
 
-def _list_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> list[str]:
-    return [
-        attribute
-        for attribute in attributes
-        if (parameter := held.find_parameter(attribute)) is not None
-        and parameter.value_kind is ValueKind.SERIES
-    ]
-
-
 _HELD_SERIES_REMEDY = "change or remove it with PATCH on the network's series"
 
 _HELD_SERIES_REMEDY_IN_A_FORM = "remove the series in the same request or leave out the value"
-
-
-def _validate_no_held_series_named(
-    component_type: str,
-    component_name: str,
-    attributes: Sequence[str],
-    remedy: str = _HELD_SERIES_REMEDY,
-) -> None:
-    """``attributes`` are those a request names that hold a series. A component body never
-    shows a series, so a client naming one cannot know it would replace or clear it,
-    unless the same request removes that series."""
-    if not attributes:
-        return
-    raise InvalidComponentAttributesError(
-        f"invalid attributes for {component_type} {component_name!r}: "
-        + ", ".join(attributes)
-        + " hold a series",
-        tuple(AttributeFailure(attribute, f"holds a series; {remedy}") for attribute in attributes),
-    )
-
-
-def _split_merge_patch(
-    patch: schemas.ComponentUpdate, held: ComponentModel
-) -> tuple[dict[str, Any], list[str]]:
-    """A ``name`` other than the held one is passed on as a change, which renames."""
-    named = dict(patch.attributes)
-    if "name" in patch.model_fields_set and patch.name != held.name:
-        named["name"] = patch.name
-    changed = {attribute: value for attribute, value in named.items() if value is not None}
-    cleared = [attribute for attribute, value in named.items() if value is None]
-    return changed, cleared
 
 
 def _get_component(
@@ -4056,12 +3883,12 @@ def _get_component(
     )
 
 
-def _refuse_a_stale_if_match(network: Network, if_match: VersionId | None) -> None:
-    """Raise 412 when `If-Match` names another version. Call this before any refusal that
-    depends on the network's content: a client that read an older version may no longer
-    see that refusal after re-reading."""
-    if if_match is not None and if_match != _get_version_id(network):
-        raise PreconditionFailedError(if_match, _get_version_id(network))
+def _validate_the_if_match_is_current(read: VersionId, if_match: VersionId | None) -> None:
+    """Raise 412 when `If-Match` names another version than ``read``. Call this before any
+    refusal that depends on the network's content: a client that read an older version may
+    no longer see that refusal after re-reading."""
+    if if_match is not None and if_match != read:
+        raise PreconditionFailedError(if_match, read)
 
 
 def _get_version_id(network: Network) -> str:
@@ -4070,18 +3897,17 @@ def _get_version_id(network: Network) -> str:
     return version_id
 
 
-def _build_component_body(
-    component: ComponentModel, spellings: ComponentTypeSpellings
-) -> schemas.ComponentBody:
-    """A component stored under a different casing (`bus`) still goes out under the
-    declared spelling (`Bus`), because the write path compares the discriminator
-    exactly."""
-    declared = spellings.get_declared_type(component.component_type)
-    return _build_declared_body(component.serialize_write_body(), declared)
-
-
 def _build_declared_body(body: dict[str, Any], declared: ComponentType) -> schemas.ComponentBody:
     return {**body, "component_type": declared.name}
+
+
+def _build_written_body(
+    body: Mapping[str, Any], spellings: ComponentTypeSpellings
+) -> schemas.ComponentBody:
+    """A component stored under a different casing (`bus`) still goes out under the declared
+    spelling (`Bus`), because the write path compares the discriminator exactly."""
+    declared = spellings.get_declared_type(str(body["component_type"]))
+    return _build_declared_body(dict(body), declared)
 
 
 # -- imports -----------------------------------------------------------------
@@ -4483,7 +4309,7 @@ def create_run(
     if_match: IfMatch = None,
 ) -> schemas.Run:
     network = _get_network_without_series_values(project, name, projects)
-    _refuse_a_stale_if_match(network, if_match)
+    _validate_the_if_match_is_current(VersionId(_get_version_id(network)), if_match)
     asked = body or schemas.RunCreate()
     submitted = network.solve(
         method=asked.method,
