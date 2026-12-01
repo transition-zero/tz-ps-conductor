@@ -1391,8 +1391,11 @@ def test_the_solver_offers_exactly_the_solvers_installed_here_but_gurobi_without
     offered = _solver().build_solve_options(declared)
 
     # Assert
+    # linopy's own licensed list would open a gurobipy.Env() here.
+    others = [name for name in linopy.solvers.available_solvers if name != "gurobi"]
+    statuses = linopy.solvers.check_solver_licenses(*others) if others else {}
     assert offered.get_option("solver").allowed_values == tuple(
-        name for name in linopy.licensed_solvers if name != "gurobi"
+        name for name in others if statuses[name].ok
     )
 
 

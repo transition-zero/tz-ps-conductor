@@ -45,7 +45,8 @@ def _read_config(
 
 def _build_installed(tmp_path: Path) -> tuple[Path, Path]:
     package = tmp_path / "solvers" / "gurobipy-14.0.0-cp313"
-    package.mkdir(parents=True)
+    (package / "gurobipy").mkdir(parents=True)
+    (package / "gurobipy" / "__init__.py").write_text("", encoding="utf-8")
     licence = tmp_path / "gurobi.lic"
     licence.write_text("LICENSEID=1\n", encoding="utf-8")
     return package, licence
@@ -97,7 +98,7 @@ def test_a_missing_package_folder_leaves_gurobi_out_with_a_warning(
     ]
 
 
-def test_a_missing_package_folder_leaves_another_gurobipy_on_the_path_unoffered(
+def test_a_missing_package_folder_leaves_another_gurobipy_and_an_inherited_licence_unoffered(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
 ) -> None:
     # Arrange
@@ -106,6 +107,7 @@ def test_a_missing_package_folder_leaves_another_gurobipy_on_the_path_unoffered(
     (competing / "gurobipy" / "__init__.py").write_text("", encoding="utf-8")
     monkeypatch.syspath_prepend(str(competing))
     _, licence = _build_installed(tmp_path)
+    monkeypatch.setenv(_LICENCE_VARIABLE, str(licence))
     config = _read_config(
         monkeypatch,
         write_config,
@@ -137,12 +139,42 @@ _CANNOT_DENY_ACCESS = pytest.mark.skipif(
 )
 
 
+def test_a_package_folder_without_gurobipy_leaves_gurobi_out_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    write_config: WriteConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    _, licence = _build_installed(tmp_path)
+    empty = tmp_path / "solvers" / "gurobipy-unzipped-elsewhere"
+    empty.mkdir()
+    config = _read_config(
+        monkeypatch,
+        write_config,
+        tmp_path,
+        {"package_path": str(empty), "licence_file": str(licence)},
+    )
+
+    # Act
+    with caplog.at_level(logging.WARNING, logger="tz_ps_conductor.gurobi_config"):
+        configure_gurobi(config)
+
+    # Assert
+    assert (str(empty) in sys.path, _LICENCE_VARIABLE in os.environ) == (False, False)
+    assert [record.levelno for record in caplog.records if str(empty) in record.message] == [
+        logging.WARNING
+    ]
+
+
 @_CANNOT_DENY_ACCESS
+@pytest.mark.parametrize("denied", ["folder", "parent"])
 def test_a_package_folder_that_cannot_be_read_leaves_gurobi_out_with_a_warning(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     write_config: WriteConfig,
     caplog: pytest.LogCaptureFixture,
+    denied: str,
 ) -> None:
     # Arrange
     package, licence = _build_installed(tmp_path)
@@ -155,7 +187,7 @@ def test_a_package_folder_that_cannot_be_read_leaves_gurobi_out_with_a_warning(
 
     # Act
     with (
-        _untraversable(package.parent),
+        _untraversable(package if denied == "folder" else package.parent),
         caplog.at_level(logging.WARNING, logger="tz_ps_conductor.gurobi_config"),
     ):
         configure_gurobi(config)

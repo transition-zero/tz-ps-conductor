@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.machinery
 import logging
 import os
 import sys
@@ -47,19 +48,21 @@ class GurobiConfig(Config):
 def configure_gurobi(config: GurobiConfig) -> None:
     """Must run before ``PyPSASolver`` is created or anything imports ``gurobipy``. The
     licence variable is set even to a missing licence file, so the file Gurobi reads and
-    the file the solve options check are the same one, but not when the package folder is
-    missing, so another ``gurobipy`` on the path is not offered."""
+    the file the solve options check are the same one. When ``gurobipy`` cannot be found in
+    the package folder, the variable is cleared, so neither another ``gurobipy`` on the
+    path nor an inherited licence is offered."""
     if config.package_path is None or config.licence_file is None:
         return
     package = str(config.package_path)
-    # os.path, not Path: on Python 3.13 Path.is_dir raises on a folder it cannot read.
-    if not os.path.isdir(package):
+    if importlib.machinery.PathFinder.find_spec("gurobipy", [package]) is None:
         logger.warning(
-            "the Gurobi package folder %s does not exist or cannot be read; Gurobi is not offered",
+            "gurobipy cannot be found in the Gurobi package folder %s; Gurobi is not offered",
             package,
         )
+        os.environ.pop(_LICENCE_FILE_VARIABLE, None)
         return
     sys.path[:] = [package, *(entry for entry in sys.path if entry != package)]
+    # os.path, not Path: on Python 3.13 Path.is_file raises under a folder it cannot read.
     if not os.path.isfile(config.licence_file):
         logger.warning(
             "the Gurobi licence file %s does not exist or cannot be read; Gurobi is not "
