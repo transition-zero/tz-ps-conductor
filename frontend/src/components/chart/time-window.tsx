@@ -92,12 +92,21 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 			right,
 		];
 	};
+	const apart = firstMonth < lastMonth;
+	const bounds = (side: 0 | 1): [number, number] => [
+		side === 1 && apart ? addMonths(firstMonth, 1) : firstMonth,
+		side === 0 && apart ? addMonths(lastMonth, -1) : lastMonth,
+	];
+	const clamp = (side: 0 | 1, month: number) => {
+		const [low, high] = bounds(side);
+		return Math.min(high, Math.max(low, month));
+	};
 	const move = (side: 0 | 1) => (date: Date) => {
-		const month = monthOf(date.getTime());
+		const month = clamp(side, monthOf(date.getTime()));
 		setMonths(([left, right]) =>
 			side === 0
-				? [month, month < right ? right : addMonths(month, 1)]
-				: [month > left ? left : addMonths(month, -1), month],
+				? [month, clamp(1, Math.max(right, addMonths(month, 1)))]
+				: [clamp(0, Math.min(left, addMonths(month, -1))), month],
 		);
 	};
 
@@ -153,6 +162,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 		// An unfinished date reads as "", and a date input lets a typed day past min or max through.
 		const day = Date.parse(`${value}T00:00Z`);
 		if (Number.isNaN(day) || day < firstDay || day > lastDay) return;
+		if (edge === "fromDay" ? day > toDay : day < fromDay) return;
 		if (edge === "fromDay") onFrom(day);
 		else onTo(day + DAY - 1);
 		move(edge === "fromDay" ? 0 : 1)(new Date(day));
@@ -187,25 +197,21 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const days = Math.round((toDay - fromDay) / DAY) + 1;
 	const hours = Math.round((timeAt(last) - timeAt(start) + step) / HOUR);
 	const daysText = plural(days, { one: "# day", other: "# days" });
-	const size = hour
-		? t`${daysText} · ${plural(hours, { one: "# hour", other: "# hours" })}`
-		: daysText;
+	const size =
+		hour && step % HOUR === 0
+			? t`${daysText} · ${plural(hours, { one: "# hour", other: "# hours" })}`
+			: daysText;
 	const oneYear =
 		new Date(firstMonth).getUTCFullYear() ===
 		new Date(lastMonth).getUTCFullYear();
-	const apart = firstMonth < lastMonth;
 	const calendar = (side: 0 | 1) => (
 		<Calendar
 			className="flex-1"
 			mode="range"
 			timeZone="UTC"
 			captionLayout={oneYear ? "dropdown-months" : "dropdown"}
-			startMonth={
-				new Date(side === 1 && apart ? addMonths(firstMonth, 1) : firstMonth)
-			}
-			endMonth={
-				new Date(side === 0 && apart ? addMonths(lastMonth, -1) : lastMonth)
-			}
+			startMonth={new Date(bounds(side)[0])}
+			endMonth={new Date(bounds(side)[1])}
 			disabled={[{ before: new Date(firstDay) }, { after: new Date(lastDay) }]}
 			month={new Date(months[side])}
 			onMonthChange={move(side)}

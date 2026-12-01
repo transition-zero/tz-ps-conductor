@@ -1,5 +1,5 @@
 import axe from "axe-core";
-import { expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChartWindow } from "@/components/chart";
 import {
 	Chart,
@@ -154,6 +154,22 @@ test("a typed To day ends the window on that day's last snapshot", async () => {
 	// Assert
 	expect(store.getState().window).toEqual({ offset: 0, length: 29 * 24 });
 	expect(months()).toEqual(["0", "1"]);
+});
+
+test("a typed From day after To, or To day before From, is not applied", async () => {
+	// Arrange
+	const store = await openWindow(YEAR_2013);
+	setWindow("2013-01-05", "2013-09-09");
+
+	// Act
+	setDay("From", "2013-10-20");
+	setDay("To", "2013-01-01");
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 4 * 24, length: 248 * 24 });
+	expect(screen.getByLabelText("From")).toHaveValue("2013-01-05");
+	expect(screen.getByLabelText("To")).toHaveValue("2013-09-09");
+	expect(months()).toEqual(["0", "8"]);
 });
 
 test("a typed day outside the snapshots, or left unfinished, is not applied", async () => {
@@ -472,6 +488,45 @@ test("daily snapshots show their days, their size in days and no times", async (
 	expect(screen.queryByLabelText("From time")).toBeNull();
 	expect(screen.queryByLabelText("To time")).toBeNull();
 	expect(screen.getByText("12 days")).toBeInTheDocument();
+});
+
+test("snapshots under an hour apart show their size in days only", async () => {
+	// Act
+	await openWindow(stamps("2013-01-01T00:00", 7, HOUR / 2));
+
+	// Assert
+	expect(screen.getByText("1 day")).toBeInTheDocument();
+	expect(screen.queryByText(/hour/)).toBeNull();
+});
+
+describe("in a browser west of Greenwich", () => {
+	beforeEach(() => {
+		vi.stubEnv("TZ", "America/Los_Angeles");
+	});
+	afterEach(() => {
+		vi.unstubAllEnvs();
+	});
+
+	test("the calendars still pick and disable UTC days", async () => {
+		// Arrange
+		const store = await openWindow(stamps("2013-01-03T00:00", 360 * 24));
+
+		// Act
+		setWindow("2013-01-05", "2013-09-09");
+
+		// Assert
+		expect(store.getState().window).toEqual({
+			offset: 2 * 24,
+			length: 248 * 24,
+		});
+		expect(screen.getByLabelText("From")).toHaveValue("2013-01-05");
+		expect(
+			screen.getAllByRole("button", { name: / 2 January 2013/ })[0],
+		).toBeDisabled();
+		expect(
+			screen.getAllByRole("button", { name: / 3 January 2013/ })[0],
+		).toBeEnabled();
+	});
 });
 
 test("To in an hour the clocks repeat ends on its second run", async () => {
