@@ -693,11 +693,17 @@ function installedVersion(
 		: undefined;
 }
 
+/** The real path of `folder`, or of its nearest existing ancestor with the rest joined
+ * on, so a path that does not exist yet still compares equal to one that does. */
 function canonical(folder: string): string {
+	const resolved = path.resolve(folder);
 	try {
-		return realpathSync.native(folder);
+		return realpathSync.native(resolved);
 	} catch {
-		return path.resolve(folder);
+		const parent = path.dirname(resolved);
+		return parent === resolved
+			? resolved
+			: path.join(canonical(parent), path.basename(resolved));
 	}
 }
 
