@@ -69,4 +69,14 @@ def configure_gurobi(config: GurobiConfig) -> None:
             "offered until it does",
             config.licence_file,
         )
+    else:
+        try:
+            with open(config.licence_file, "rb"):
+                pass
+        except OSError:
+            logger.warning(
+                "the Gurobi licence file %s cannot be read; a solve with Gurobi fails "
+                "until it can be",
+                config.licence_file,
+            )
     os.environ[_LICENCE_FILE_VARIABLE] = str(config.licence_file)

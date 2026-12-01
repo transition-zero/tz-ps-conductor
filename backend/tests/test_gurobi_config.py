@@ -232,6 +232,39 @@ def test_a_licence_file_that_cannot_be_read_is_still_named_with_a_warning(
     ]
 
 
+@_CANNOT_DENY_ACCESS
+def test_a_licence_file_that_denies_reading_is_still_named_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    write_config: WriteConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    package, _ = _build_installed(tmp_path)
+    licence = tmp_path / "gurobi.lic"
+    licence.write_text("LICENSEID=1\n", encoding="utf-8")
+    config = _read_config(
+        monkeypatch,
+        write_config,
+        tmp_path,
+        {"package_path": str(package), "licence_file": str(licence)},
+    )
+
+    # Act
+    licence.chmod(0)
+    try:
+        with caplog.at_level(logging.WARNING, logger="tz_ps_conductor.gurobi_config"):
+            configure_gurobi(config)
+    finally:
+        licence.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+    # Assert
+    assert os.environ[_LICENCE_VARIABLE] == str(licence)
+    assert [record.levelno for record in caplog.records if str(licence) in record.message] == [
+        logging.WARNING
+    ]
+
+
 def test_a_missing_licence_file_is_still_named_with_a_warning(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

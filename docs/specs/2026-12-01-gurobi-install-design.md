@@ -96,13 +96,15 @@ keeps **Solver** for the part of Conductor that solves a network:
 }
 ```
 
-- An absent section is no Gurobi config. A present section needs both fields, `extra="forbid"`, and each must be an
-  absolute path (`~` expanded, as `storage.root_path` is). A relative path, or a section
-  with one field, is an `InvalidConfigError` at start-up, which the desktop's save rolls
-  back.
+- An absent section, or an empty one (`"gurobi": {}`), is no Gurobi config. A non-empty
+  section needs both fields, `extra="forbid"`, and each must be an absolute path (`~`
+  expanded, as `storage.root_path` is). A relative path, or a section with one field, is
+  an `InvalidConfigError` at start-up, which the desktop's save rolls back.
 - Neither path has to exist. A package folder in which `gurobipy` cannot be found, or a
-  licence file that is missing or inaccessible, is logged as a warning and leaves Gurobi
-  out; it never stops the backend, so a deleted folder cannot stop the app from starting.
+  licence file that does not exist, is logged as a warning and leaves Gurobi out. A licence
+  file that exists but cannot be opened for reading is logged as a warning too, but Gurobi
+  stays offered and a solve with it fails with Gurobi's own error. Neither stops the
+  backend, so a deleted folder cannot stop the app from starting.
 
 **Start-up.** Before the solver registry loads its entry points, the composition root
 reads `GurobiConfig`. When the section is present and `gurobipy` can be found in
