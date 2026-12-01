@@ -21,7 +21,7 @@ import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, typePlural } from "@/features/networks/utils";
 import { RunControls } from "@/features/runs/run-controls";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
@@ -368,11 +368,13 @@ export function ChartCard({
 	const filtered = filterCaption(i18n, settings, words);
 	const problem = problemOf(error);
 	const filterable = isFilterable(settings);
-	const typeNoun = typeLabel(
-		catalogue.types.find(
-			({ component_type }) => component_type === settings.componentType,
-		)?.url_token ?? settings.componentType,
-	).toLocaleLowerCase();
+	const typeNoun = typePlural(catalogue.framework, settings.componentType);
+	// A filter that keeps no component answers no rows; one whose components hold no
+	// value answers rows of nulls, which is Nothing to chart.
+	const noRows =
+		query.data !== undefined &&
+		!query.isPlaceholderData &&
+		query.data.series.length === 0;
 	let state: ReactNode = null;
 	if (settings.value === null)
 		state = (
@@ -396,7 +398,8 @@ export function ChartCard({
 			</ChartCardState>
 		);
 	else if (
-		view?.empty &&
+		noRows &&
+		!chart &&
 		error === null &&
 		appliedConditions(sending).length > 0
 	)
@@ -412,6 +415,8 @@ export function ChartCard({
 								updateChart(network, id, {
 									filter: { ...settings.filter, conditions: [] },
 								});
+								// The button goes with its state, so the focus goes to Customise.
+								customiseRef.current?.focus();
 							}}
 						>
 							<FunnelXIcon />
@@ -445,11 +450,7 @@ export function ChartCard({
 				}
 			>
 				<p>{problem.detail}</p>
-				<p>
-					{filterable
-						? t`Narrow it with a filter.`
-						: t`Narrow the formula with a selection.`}
-				</p>
+				{filterable && current && <p>{t`Narrow it with a filter.`}</p>}
 			</ChartCardState>
 		);
 	else if (problem?.type === "/problems/invalid-derived-values")

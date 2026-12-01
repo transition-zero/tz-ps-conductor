@@ -157,7 +157,11 @@ export function ChartFilters({
 				taken={taken()}
 				disabled={readOnly}
 				trigger={
-					<Button variant="outline" className="self-start border-dashed">
+					<Button
+						variant="outline"
+						className="self-start border-dashed"
+						data-add-filter
+					>
 						<PlusIcon />
 						{t`Add filter`}
 					</Button>

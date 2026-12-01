@@ -5554,7 +5554,6 @@ msgstr "NaN"
 msgid "Narrow it with a filter."
 msgstr "Narrow it with a filter."
 
-#: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/chart-data.tsx
 msgid "Narrow the formula with a selection."
 msgstr "Narrow the formula with a selection."

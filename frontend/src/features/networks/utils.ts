@@ -86,6 +86,17 @@ export function typeLabel(token: string): string {
 	return known[token] ?? tokenLabel(token);
 }
 
+/** A component type's plural in lower case, as "generators", from the framework's types. */
+export function typePlural(
+	types: readonly ComponentTypeSummary[],
+	type: string,
+): string {
+	const token = types.find(
+		({ component_type }) => component_type === type,
+	)?.url_token;
+	return (token ? typeLabel(token) : type).toLocaleLowerCase();
+}
+
 // One of a type, for a count of one; undefined for a type it does not know.
 export function typeSingularLabel(token: string): string | undefined {
 	const known: Record<string, string> = {

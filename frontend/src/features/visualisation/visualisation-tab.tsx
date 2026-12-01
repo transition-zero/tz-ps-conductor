@@ -274,6 +274,7 @@ function VisualisationTabCharts({
 		types: (summaries.data?.items ?? []).filter(
 			({ url_token }) => (counts[url_token] ?? 0) > 0,
 		),
+		framework: summaries.data?.items ?? [],
 		descriptions: descriptions.flatMap((description) =>
 			description.data ? [description.data] : [],
 		),

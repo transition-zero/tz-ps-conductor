@@ -4065,6 +4065,9 @@ test("on an earlier version an empty filtered card offers no Clear filters", asy
 	).toBeNull();
 });
 
+const DETAIL =
+	"the formula reads 31,200,000 values, more than the 25,000,000 one query may read; narrow it with a selection";
+
 function tooLarge() {
 	const chart = respond;
 	respond = (body) => {
@@ -4074,7 +4077,7 @@ function tooLarge() {
 					type: "/problems/query-too-large",
 					title: "Too large",
 					status: 422,
-					detail: "This formula reads too many values.",
+					detail: DETAIL,
 				},
 				{
 					status: 422,
@@ -4108,7 +4111,7 @@ test("Too much data offers Add a filter, which opens Customise on the Filters ta
 	).toBeTruthy();
 });
 
-test("Too much data on a card a filter cannot narrow keeps its own advice", async () => {
+test("Too much data on a card a filter cannot narrow shows the server's detail alone", async () => {
 	// Arrange
 	tooLarge();
 	withFilter([], "all", {
@@ -4125,24 +4128,11 @@ test("Too much data on a card a filter cannot narrow keeps its own advice", asyn
 	const big = await card("mixed by carrier");
 
 	// Assert
-	expect(
-		await within(big).findByText("Narrow the formula with a selection."),
-	).toBeTruthy();
+	expect(await within(big).findByText(DETAIL)).toBeTruthy();
+	expect(within(big).queryByText(/^Narrow/)).toBeNull();
 	expect(
 		within(big).queryByRole("button", { name: "Add a filter" }),
 	).toBeNull();
-});
-
-test("the filtered card states have no accessibility violations", async () => {
-	// Arrange
-	emptyWhenFiltered();
-	withFilter([row("carrier", ["coal"])]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const filtered = await card("Installed capacity by carrier for coal");
-	await within(filtered).findByText("No generators match these filters");
-
-	// Assert
-	expect((await axe.run(document.body)).violations).toEqual([]);
 });
 
 test("on an earlier version Too much data offers no Add a filter", async () => {
@@ -4156,8 +4146,291 @@ test("on an earlier version Too much data offers no Add a filter", async () => {
 
 	// Assert
 	const big = await card("Installed capacity by carrier");
-	expect(await within(big).findByText("Too much data")).toBeTruthy();
+	expect(await within(big).findByText(DETAIL)).toBeTruthy();
+	expect(within(big).queryByText("Narrow it with a filter.")).toBeNull();
 	expect(
 		within(big).queryByRole("button", { name: "Add a filter" }),
 	).toBeNull();
+});
+
+test("a filtered answer whose components hold no value says Nothing to chart, not that none match", async () => {
+	// Arrange
+	const chart = respond;
+	respond = (body) =>
+		body.aggregate !== "count" && body.filter
+			? {
+					...answer(body),
+					keys: [
+						{ by: "carrier", values: ["coal"], total: 1, has_other: false },
+					],
+					series: [{ groups: [], values: [null], negative: null }],
+				}
+			: chart(body);
+	withFilter([row("carrier", ["coal"])]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const filtered = await card("Installed capacity by carrier for coal");
+	expect(await within(filtered).findByText("Nothing to chart")).toBeTruthy();
+	expect(
+		within(filtered).queryByText("No generators match these filters"),
+	).toBeNull();
+});
+
+test("the no-match state follows the request sent, so emptying a row keeps it through the pause", async () => {
+	// Arrange
+	emptyWhenFiltered();
+	withFilter([row("carrier", ["coal"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const filtered = await card("Installed capacity by carrier for coal");
+	await within(filtered).findByText("No generators match these filters");
+	const drawer = await filtersTab("Installed capacity by carrier for coal");
+	const dialog = await picker(drawer, "Carrier values");
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("checkbox", { name: "coal" }));
+
+	// Assert
+	expect(
+		within(await card("Installed capacity by carrier")).getByText(
+			"No generators match these filters",
+		),
+	).toBeTruthy();
+});
+
+test("Clear filters gives the focus to the card's Customise", async () => {
+	// Arrange
+	emptyWhenFiltered();
+	withFilter([row("carrier", ["coal"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const filtered = await card("Installed capacity by carrier for coal");
+	const clear = await within(filtered).findByRole("button", {
+		name: "Clear filters",
+	});
+	act(() => clear.focus());
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	const after = await card("Installed capacity by carrier");
+	await waitFor(() =>
+		expect(document.activeElement).toBe(
+			within(after).getAllByRole("button", { name: /^Customise/ })[0],
+		),
+	);
+});
+
+test("in full view Clear filters gives the focus to the full view's Customise", async () => {
+	// Arrange
+	emptyWhenFiltered();
+	withFilter([row("carrier", ["coal"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		within(await card("Installed capacity by carrier for coal")).getByRole(
+			"button",
+			{ name: "Full view" },
+		),
+	);
+	const full = await screen.findByRole("dialog", {
+		name: /Installed capacity/,
+	});
+	const clear = await within(full).findByRole("button", {
+		name: "Clear filters",
+	});
+	act(() => clear.focus());
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(document.activeElement).toBe(
+			within(full).getAllByRole("button", { name: /^Customise/ })[0],
+		),
+	);
+});
+
+test("Clear filters sends the unfiltered request at once, and an edit still waiting never goes", async () => {
+	// Arrange
+	emptyWhenFiltered();
+	withFilter([row("carrier", ["coal"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const filtered = await card("Installed capacity by carrier for coal");
+	const clear = await within(filtered).findByRole("button", {
+		name: "Clear filters",
+	});
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	const owner = { project: "gb", name: "zonal", framework: "pypsa" };
+	act(() =>
+		updateChart(owner, "installed-capacity", {
+			filter: { match: "all", conditions: [row("carrier", ["coal", "gas"])] },
+		}),
+	);
+	const before = bodies.length;
+
+	// Act
+	fireEvent.click(clear);
+	await settle();
+	const atOnce = bodies.slice(before).map(({ filter }) => filter);
+	await act(() => vi.advanceTimersByTime(400));
+	await settle();
+
+	// Assert
+	expect(atOnce).toContain(undefined);
+	expect(
+		bodies.some(({ filter }) =>
+			filter?.conditions?.[0]?.values?.includes("gas"),
+		),
+	).toBe(false);
+});
+
+test("a type the version holds none of still names its components in the plural", async () => {
+	// Arrange
+	current = { ...current, component_counts: { lines: 5 } };
+	emptyWhenFiltered();
+	withFilter([row("carrier", ["coal"])], "all", {
+		value: {
+			id: "formula:Generator.p_nom",
+			name: "written",
+			expression: "Generator.p_nom",
+			unit: null,
+		},
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await within(await card(/^written by carrier/)).findByText(
+			"No generators match these filters",
+		),
+	).toBeTruthy();
+});
+
+test("Add a filter keeps an open drawer's formula draft", async () => {
+	// Arrange
+	tooLarge();
+	await renderWithRouter({ initialLocation: PAGE });
+	const big = await card("Installed capacity by carrier");
+	await within(big).findByText("Narrow it with a filter.");
+	const panel = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		"Generator.p_nom",
+	);
+
+	// Act
+	await userEvent.click(
+		within(big).getByRole("button", { name: "Add a filter" }),
+	);
+
+	// Assert
+	expect(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+	).toHaveTextContent("Generator.p_nom");
+});
+
+test("Customise opened on the Filters tab puts the focus on Add filter", async () => {
+	// Arrange
+	tooLarge();
+	await renderWithRouter({ initialLocation: PAGE });
+	const big = await card("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(
+		await within(big).findByRole("button", { name: "Add a filter" }),
+	);
+
+	// Assert
+	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	await waitFor(() =>
+		expect(document.activeElement).toBe(
+			within(drawer).getByRole("button", { name: "Add filter" }),
+		),
+	);
+});
+
+test("Add a filter in full view opens Customise on the Filters tab", async () => {
+	// Arrange
+	tooLarge();
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		within(await card("Installed capacity by carrier")).getByRole("button", {
+			name: "Full view",
+		}),
+	);
+	const full = await screen.findByRole("dialog", {
+		name: /Installed capacity/,
+	});
+
+	// Act
+	await userEvent.click(
+		await within(full).findByRole("button", { name: "Add a filter" }),
+	);
+
+	// Assert
+	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	expect(within(drawer).getByRole("tab", { name: /^Filters/ })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+});
+
+test("both filtered card states have no accessibility violations", async () => {
+	// Arrange
+	const chart = respond;
+	respond = (body) => {
+		if (body.aggregate === "count") return chart(body);
+		if (body.expression === "Generator.marginal_cost")
+			throw HttpResponse.json(
+				{
+					type: "/problems/query-too-large",
+					title: "Too large",
+					status: 422,
+					detail: DETAIL,
+				},
+				{
+					status: 422,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		return body.filter
+			? {
+					...answer(body),
+					keys: [{ by: "carrier", values: [], total: 0, has_other: false }],
+					series: [],
+				}
+			: chart(body);
+	};
+	const preset = (id: string) =>
+		DEFAULT_CHARTS.find((chart) => chart.id === id) as ChartSettings;
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: [
+						{
+							...preset("installed-capacity"),
+							filter: { match: "all", conditions: [row("carrier", ["coal"])] },
+						},
+						preset("marginal-cost"),
+					],
+				},
+			},
+		}),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await within(await card("Installed capacity by carrier for coal")).findByText(
+		"No generators match these filters",
+	);
+	await within(await card("Marginal cost by carrier")).findByText(
+		"Narrow it with a filter.",
+	);
+
+	// Assert
+	expect((await axe.run(document.body)).violations).toEqual([]);
 });

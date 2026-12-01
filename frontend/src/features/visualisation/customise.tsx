@@ -32,7 +32,7 @@ import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { networkPreview } from "@/features/expressions/preview";
 import { FloatingField } from "@/features/forms/floating-field";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, typePlural } from "@/features/networks/utils";
 import { ChartFilters } from "@/features/visualisation/chart-filters";
 import {
 	APPLIED_TINT,
@@ -119,7 +119,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface CustomiseCatalogue {
+	// The types the network holds components of.
 	types: readonly ComponentTypeSummary[];
+	// Every type the framework describes.
+	framework: readonly ComponentTypeSummary[];
 	descriptions: readonly ComponentTypeDescription[];
 	// The types the held types reference but the network holds none of, for filters
 	// through a reference.
@@ -200,10 +203,10 @@ export function Customise(props: CustomiseProps) {
 	const [open, setOpen] = useState(props.defaultOpen ?? false);
 	const asked = props.filtersAsked ?? 0;
 	const [seen, setSeen] = useState(asked);
-	const [onFilters, setOnFilters] = useState(false);
+	const [tab, setTab] = useState<CustomiseTab>("chart");
 	if (asked !== seen) {
 		setSeen(asked);
-		setOnFilters(true);
+		setTab("filters");
 		setOpen(true);
 	}
 	const onApplyFormula = (expression: string, named: string) => {
@@ -250,11 +253,11 @@ export function Customise(props: CustomiseProps) {
 			{...props}
 			open={open}
 			onOpenChange={(next) => {
-				if (next) setOnFilters(false);
+				if (next) setTab("chart");
 				setOpen(next);
 			}}
-			tab={onFilters ? "filters" : "chart"}
-			fresh={seen}
+			tab={tab}
+			onTab={setTab}
 			onApplyFormula={readOnly ? undefined : onApplyFormula}
 			refusal={refusal}
 		/>
@@ -264,12 +267,10 @@ export function Customise(props: CustomiseProps) {
 function CustomiseDrawer({
 	open,
 	onOpenChange,
-	fresh,
+
 	folded = false,
 	...props
 }: CustomiseOptionsProps & {
-	// Changes when Add a filter opens the drawer, which starts the form afresh.
-	fresh: number;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }) {
@@ -334,10 +335,12 @@ function CustomiseDrawer({
 				ref={popup}
 				// Component, the first option, takes the focus, as Add chart's card needs.
 				initialFocus={() =>
-					popup.current?.querySelector<HTMLElement>("[role=combobox]") ?? true
+					popup.current?.querySelector<HTMLElement>(
+						props.tab === "filters" ? "[data-add-filter]" : "[role=combobox]",
+					) ?? true
 				}
 			>
-				<CustomiseOptions key={`${opens}:${fresh}`} {...props} />
+				<CustomiseOptions key={opens} {...props} />
 			</DrawerContent>
 		</Drawer>
 	);
@@ -353,8 +356,11 @@ const givenName = (formula: Formula) =>
 		? formula.name
 		: "";
 
+type CustomiseTab = "chart" | "filters";
+
 interface CustomiseOptionsProps extends CustomiseProps {
-	tab: "chart" | "filters";
+	tab: CustomiseTab;
+	onTab: (tab: CustomiseTab) => void;
 	// Undefined on an earlier version, whose formula is only read.
 	onApplyFormula?: (expression: string, name: string) => void;
 	refusal: (expression: string) => string | undefined;
@@ -363,6 +369,7 @@ interface CustomiseOptionsProps extends CustomiseProps {
 function CustomiseOptions({
 	settings,
 	tab,
+	onTab,
 	catalogue,
 	carriers,
 	network,
@@ -428,11 +435,7 @@ function CustomiseOptions({
 				? t`Filters need a value that reads every ${one}, not one named component.`
 				: t`Filters need a chart of one component type.`;
 	const filters = appliedConditions(settings).length;
-	const typeNoun = typeLabel(
-		catalogue.types.find(
-			({ component_type }) => component_type === settings.componentType,
-		)?.url_token ?? settings.componentType,
-	).toLocaleLowerCase();
+	const typeNoun = typePlural(catalogue.framework, settings.componentType);
 	const choices = valueChoices(
 		i18n,
 		groupLabels,
@@ -535,7 +538,11 @@ function CustomiseOptions({
 					<XIcon />
 				</DrawerClose>
 			</DrawerHeader>
-			<Tabs defaultValue={tab} className="min-h-0 flex-1 gap-0">
+			<Tabs
+				value={tab}
+				onValueChange={(next) => onTab(next as CustomiseTab)}
+				className="min-h-0 flex-1 gap-0"
+			>
 				<TabsList
 					variant="line"
 					className="w-full justify-start gap-4 border-b px-4"
