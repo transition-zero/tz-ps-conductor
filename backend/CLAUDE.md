@@ -363,8 +363,10 @@ section keeps only what none of them states.
   version back after the write either: a failed read answers an error for a version that
   was written.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
-  and `offset` beside `items`.** `RunLogLimit` is not `PageLimit`: its 10,000 is the
-  default `LogCap` (1,000 head and 9,000 tail lines), so a whole log takes about one read.
+  and `offset` beside `items`.** A component read takes `ComponentPageLimit` instead
+  (`list_components`, `get_component_columns`). `RunLogLimit` is not `PageLimit`: its
+  10,000 is the default `LogCap` (1,000 head and 9,000 tail lines), so a whole log takes
+  about one read.
 - **A `tz_ps_http` schema that reuses a domain model puts it on the wire** (`RunLogLine`,
   `NetworkRef`), so a change to that model is a contract change.
 - **A route holding a network builds `ComponentTypeSpellings` from that network's
