@@ -8,10 +8,21 @@ import {
 	getGetNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse } from "msw";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { useTypeList } from "@/features/components/use-type-list";
+import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
 import { captureDownloads } from "@/test/download";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	cleanup,
@@ -1159,6 +1170,41 @@ describe("under a base path", () => {
 	});
 });
 
+test("the folded filter filters the rows, says so on its button, and Escape clears before it closes", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Show the filter" }),
+	);
+	const popout = within(
+		await screen.findByRole("dialog", { name: "Filter rows" }),
+	);
+
+	// Act
+	await userEvent.type(
+		popout.getByRole("searchbox", { name: "Filter rows" }),
+		"wind",
+	);
+	await waitFor(() => expect(shownNames()).toEqual(["Z3 wind"]));
+	const filtered = screen.getByRole("button", {
+		name: "Show the filter, rows filtered",
+	});
+	await userEvent.keyboard("{Escape}");
+	const clearedOpen = screen.queryByRole("dialog", { name: "Filter rows" });
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(filtered).toBeVisible();
+	expect(clearedOpen).not.toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Filter rows" })).toBeNull(),
+	);
+	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+		"",
+	);
+	expect(shownNames()).toHaveLength(GENERATORS.length);
+});
+
 test("a new type opens with an empty filter and every row", async () => {
 	// Arrange
 	arrange({
@@ -1197,6 +1243,55 @@ test("a new type opens with an empty filter and every row", async () => {
 });
 
 describe("the type switcher", () => {
+	test("on a wide window is a plain title while the list shows, and a menu once it is hidden", async () => {
+		// Arrange
+		const real = window.matchMedia;
+		vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+			...real(query),
+			matches: query === "(min-width: 64rem)",
+		}));
+		onTestFinished(() => {
+			vi.mocked(window.matchMedia).mockRestore();
+			useTypeList.setState({ hidden: false });
+		});
+		await open();
+		const title = () => within(screen.getByRole("heading", { level: 1 }));
+		const plain = title().queryByRole("button");
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Hide components list" }),
+		);
+
+		// Assert
+		expect(plain).toBeNull();
+		expect(title().getByRole("button", { name: /^Generators/ })).toBeVisible();
+	});
+
+	test("shows each type's edits in the draft, as the list does", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v7",
+			entries: [
+				{ op: "create", type: "generators", name: "G9", id: "g9", body: {} },
+			],
+			series: {},
+		});
+		await open();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
+
+		// Assert
+		const menu = within(await screen.findByRole("menu"));
+		expect(
+			menu.getByRole("menuitem", { name: /^Generators/ }),
+		).toHaveTextContent("1 edited in your draft");
+		expect(
+			menu.getByRole("menuitem", { name: /^Loads/ }),
+		).not.toHaveTextContent("edited in your draft");
+	});
+
 	test("lists the types with their counts and opens the one picked", async () => {
 		// Arrange
 		const { router } = await open();

@@ -443,26 +443,19 @@ function exportValue(
 const headerOf = (field: FieldDescription) =>
 	isStatisticName(field.name) ? field.display_name : field.name;
 
-// About 7px a character of the header's 12.5px type, plus padding, the filter button
-// and the ⓘ; a series label needs 190.
-function columnWidth(
-	field: FieldDescription,
-	series: TypeSeries,
-	counted: boolean,
-): number {
-	return Math.max(
-		headerWidth(field, counted),
-		Object.hasOwn(series, field.name) ? 190 : 136,
-	);
+// About 6.5px a character of the header's 12.5px type, plus its padding, menu button and
+// sort arrow, the ⓘ and the series badge; 136 also holds a pill of "105,120 steps".
+function columnWidth(field: FieldDescription, counted: boolean): number {
+	return Math.max(headerWidth(field, counted), 136);
 }
 
 // Fitting a column to its content measures the cells, as the header renders after it.
 function headerWidth(field: FieldDescription, counted = false): number {
 	return (
-		headerOf(field).length * 7.5 +
-		72 +
-		(hasFieldHelp(field) ? 30 : 0) +
-		(counted ? 80 : 0)
+		headerOf(field).length * 6.5 +
+		90 +
+		(hasFieldHelp(field) ? 20 : 0) +
+		(counted ? 36 : 0)
 	);
 }
 
@@ -1047,7 +1040,7 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(field, series, counted > 0),
+				initialWidth: columnWidth(field, counted > 0),
 				minWidth: headerWidth(field, counted > 0),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
