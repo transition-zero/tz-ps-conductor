@@ -10,10 +10,11 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, insert, select
+from sqlalchemy import Row, Select, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from tz_ps_expressions import build_figure_metadata
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -51,7 +52,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
-from tz_ps_datawarehouse.adapters.outbound._figures import WrittenSeries, build_figure_metadata
+from tz_ps_datawarehouse.adapters.outbound._figures import WrittenSeries
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -791,6 +792,30 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
         raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        if not figures:
+            return
+        async with self._engine.begin() as connection:
+            network = await _lock_network(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            await connection.execute(
+                update(VERSION)
+                .where(
+                    VERSION.c.network_id == found.row.network_id,
+                    VERSION.c.version_number == found.row.version_number,
+                )
+                .values(metadata={**found.row.metadata, **figures})
+            )
+        logger.info(
+            "stored %d figure(s) on version %s of network %r (project %r)",
+            len(figures),
+            version_id,
+            key.name,
+            key.project,
+        )
 
     async def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId

@@ -11,6 +11,7 @@ from typing import Any, NamedTuple, Protocol
 
 from sqlalchemy import Row, Table, insert, update
 from sqlalchemy.ext.asyncio import AsyncConnection
+from tz_ps_expressions import build_figure_metadata
 from tz_ps_models import (
     AuthoringStep,
     ComponentKey,
@@ -20,7 +21,6 @@ from tz_ps_models import (
     VersionId,
 )
 
-from tz_ps_datawarehouse.adapters.outbound._figures import build_figure_metadata
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
     SeriesInVersion,

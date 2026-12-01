@@ -1,0 +1,132 @@
+"""The figures filling job: a version stored before its framework provided a figure, or
+one whose write could not work it out, gains it here (#2801, decision 5)."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterator, Mapping
+
+from tz_ps_datawarehouse import Warehouse
+from tz_ps_expressions import (
+    Figure,
+    build_document_with_figures,
+    build_figure_key,
+    find_stored_figure,
+    list_framework_figures,
+)
+from tz_ps_models import NetworkKey, NetworkRecord, NetworkStatus, VersionId
+from tz_ps_models.values import MetadataValue
+from tz_ps_ports import FiguresWritten, set_log_context
+
+from tz_ps_conductor.derived_value_results import read_version_series
+from tz_ps_conductor.series_patch import SeriesStagingSpace
+
+logger = logging.getLogger(__name__)
+
+_PAGE = 200
+
+
+class FiguresBackfill:
+    """Reads each version through the warehouse, as a page does, and stores what it works
+    out with ``write_figures``, which keeps the version's id."""
+
+    def __init__(self, warehouse: Warehouse, staging_space: SeriesStagingSpace) -> None:
+        self._networks = warehouse.networks
+        self._projects = warehouse.projects
+        self._staging_space = staging_space
+
+    def list_networks_missing_figures(self) -> list[tuple[str, str]]:
+        return [
+            (key.project, key.name) for key in self._iterate_networks() if self._is_missing_any(key)
+        ]
+
+    def write_missing_figures(self, project: str, name: str) -> FiguresWritten:
+        key = NetworkKey(project=project, name=name)
+        with set_log_context(job=f"figures:{project}/{name}"):
+            try:
+                return FiguresWritten(project, name, self._write_missing_figures(key))
+            except Exception as failure:
+                logger.exception("could not fill the figures of network %r", name)
+                return FiguresWritten(project, name, 0, f"{type(failure).__name__}: {failure}")
+
+    def _write_missing_figures(self, key: NetworkKey) -> int:
+        filled = 0
+        for version in self._list_versions(key):
+            filled += len(self._write_the_version_s_figures(key, version))
+        return filled
+
+    def _write_the_version_s_figures(
+        self, key: NetworkKey, version: VersionId
+    ) -> Mapping[str, str]:
+        """What this version gained. A figure the job cannot work out is stored as "not
+        worked out" under its own hash, so the next pass leaves it alone."""
+        stored = self._networks.get_document(key, version_id=version)
+        wanted = _list_missing_figures(stored.record)
+        if not wanted:
+            return {}
+        record = stored.record
+        built = build_document_with_figures(
+            stored.document,
+            read_series=lambda selection: read_version_series(
+                self._networks, self._staging_space, record, selection
+            ),
+            read_run_values=lambda query: self._networks.read_run_values(
+                key, query, version_id=version
+            ),
+            fills_results=record.version.status is NetworkStatus.SUCCEEDED,
+        )
+        figures = {
+            build_figure_key(figure.name): held
+            for figure in wanted
+            if isinstance(
+                held := (built.get("metadata") or {}).get(build_figure_key(figure.name)), str
+            )
+        }
+        self._networks.write_figures(key, figures, version_id=version)
+        return figures
+
+    def _iterate_networks(self) -> Iterator[NetworkKey]:
+        for project in self._list_projects():
+            for summary in self._projects.list_network_records(project):
+                yield summary.key
+
+    def _list_projects(self) -> list[str]:
+        return [record.project.name for record in self._projects.list()]
+
+    def _list_versions(self, key: NetworkKey) -> list[VersionId]:
+        return [version.version_id for version in self._networks.list_versions(key)]
+
+    def _is_missing_any(self, key: NetworkKey) -> bool:
+        """False for a network no read can reach, which the job cannot fill either."""
+        try:
+            return any(
+                _list_missing_figures(self._networks.get_record(key, version_id=version))
+                for version in self._list_versions(key)
+            )
+        except Exception:
+            logger.warning("could not read which figures network %r holds", key.name, exc_info=True)
+            return False
+
+
+def _list_missing_figures(record: NetworkRecord) -> list[Figure]:
+    """Each figure the version's framework provides that the version answers with neither
+    a value nor the marker of its own expression."""
+    return [
+        figure
+        for figure in list_framework_figures(record.framework_name)
+        if not figure.is_grouped
+        if _is_missing(record.metadata.get(build_figure_key(figure.name)), figure)
+    ]
+
+
+def _is_missing(held: MetadataValue | None, figure: Figure) -> bool:
+    if not isinstance(held, str):
+        return True
+    stored = find_stored_figure(held)
+    return stored is None or stored.expression_hash != figure.hash_expression()
+
+
+def read_figure_status(record: NetworkRecord) -> list[str]:
+    """The name of each figure the version is still to gain, for a reader that shows a
+    dash and a reason until the job reaches it."""
+    return [figure.name for figure in _list_missing_figures(record)]

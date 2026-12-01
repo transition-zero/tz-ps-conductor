@@ -38,6 +38,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple, TypeVar
 
 from pydantic import ValidationError
+from tz_ps_expressions import build_document_with_figures
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -86,10 +87,7 @@ from tz_ps_datawarehouse.adapters.outbound._components_change import (
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
-from tz_ps_datawarehouse.adapters.outbound._figures import (
-    WrittenSeries,
-    build_document_with_figures,
-)
+from tz_ps_datawarehouse.adapters.outbound._figures import WrittenSeries
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
@@ -209,6 +207,7 @@ logger = logging.getLogger(__name__)
 _WriteResult = TypeVar("_WriteResult")
 
 _STATUS = "status"
+_METADATA = "metadata"
 """The stored document's own status field, which every network document holds."""
 
 
@@ -1669,7 +1668,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
 
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
-        """The commit's stored network document, with no partition extracted."""
+        """The commit's stored network document, with no partition extracted, and the
+        figures added to the version after it (#2801). A commit is written once, so a
+        figure the filling job worked out lives in a ref beside it."""
         content = self._reads.read_blob_at_path(commit_sha, f"{name_segment}.json")
         try:
             document: dict[str, Any] = json.loads(content)
@@ -1679,7 +1680,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
                 unreadable,
             )
-        return document
+        return _git.build_document_with_added_figures(self._root, commit_sha, document)
 
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1721,6 +1722,49 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             key.name,
             key.project,
         )
+
+    def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        if not figures:
+            return
+        commit_sha = self._get_commit_sha(key, version_id)
+        expected = _git.find_figures_ref_sha(self._root, commit_sha)
+        held = {**_git.read_added_figures(self._root, commit_sha), **figures}
+        self._write_after_any_pending_rename(
+            lambda: self._write_figures_ref(key, commit_sha, held, expected)
+        )
+        logger.info(
+            "stored %d figure(s) on version %s of network %r (project %r)",
+            len(figures),
+            version_id,
+            key.name,
+            key.project,
+        )
+
+    def _write_figures_ref(
+        self, key: NetworkKey, commit_sha: str, figures: Mapping[str, str], expected: str
+    ) -> None:
+        """Under the lock a delete holds, so no ref outlives its version, and a write that
+        read figures another has since replaced raises."""
+        with self._mirror.hold(key):
+            refs = self._read_refs_of(key, commit_sha)
+            if self._is_a_rename_pending(key, refs):
+                raise _PendingRenameError(key.project)
+            current_sha = self._find_current_sha(key, refs)
+            if current_sha is None:
+                raise_logged(logger, NetworkNotFoundError(key))
+            if not self._has_version(key, VersionId(commit_sha), refs):
+                raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
+            _git.write_figures_ref(
+                self._root,
+                commit_sha,
+                json.dumps(dict(figures)).encode("utf-8"),
+                expected=expected,
+            )
+            self._records.discard_record(commit_sha)
+            if current_sha == commit_sha:
+                self._publish_version(key, *_build_segments(key), commit_sha)
 
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
@@ -2000,7 +2044,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if sha in shas
         ]
         added = _git.list_run_values_refs_naming(refs.list_under(_git.RUN_VALUES_REFS_PREFIX), shas)
-        return [*attempts, *(ref for ref, _ in added)]
+        figures = _git.list_figures_refs_naming(refs.list_under(_git.FIGURES_REFS_PREFIX), shas)
+        return [*attempts, *(ref for ref, _ in [*added, *figures])]
 
     def exists(self, key: NetworkKey) -> bool:
         project, name = _build_segments(key)

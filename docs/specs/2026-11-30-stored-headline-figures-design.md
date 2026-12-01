@@ -483,6 +483,42 @@ This work builds the simple form, which works every figure out on every write pa
 fill it. Take the optimisation when a save's time shows it. Size: about 120 lines in
 `tz_ps_datawarehouse._figures`, plus its tests.
 
+### 26. A figure a version gains later is stored beside it, and read as its own
+
+The write stores a figure in the version's document, and a version is written once: a git
+commit and a PostgreSQL version row are both immutable. So the filling job cannot write
+into the document a version already holds, and decision 4 of the epic puts a figure in that
+version's metadata.
+
+**Settled: a write of its own, `NetworkWarehouse.write_figures`, which every read merges.**
+A stored figure therefore reads as part of `record.metadata`, whatever holds it. Decision 4
+stands, and no reader learns a second place to look.
+
+Each backend stores it where it already stores something beside a version:
+
+- **git:** a ref per version, `refs/.../figures/<commit sha>`, holding the JSON object of
+  metadata keys. That is where a version's run values already go when the measures backfill
+  adds them, and `_read_document_at_commit` and `load_network_from_commit` merge it into
+  every read. A delete of the version takes the ref, as it takes the run values ref.
+- **the JSON warehouse:** the record's own payload, rewritten in place, as
+  `_write_run_values_successor` rewrites it for the run values.
+- **PostgreSQL:** the version row's metadata column.
+
+Rejected: a new version, which would put a row in the user's history for a number they did
+not change; and a side store the readers would have to ask about, which decision 4 settled.
+
+### 27. A figure the job cannot work out needs no failure table
+
+The measures backfill records each measure it could not work out, so it does not try again
+until `APPLICATION_VERSION` moves. A figure needs no such record: decision 6 already stores
+the hash of the expression beside the value, and decision 12 stores `value: null` for a
+figure that was not worked out. A null value under the current hash therefore says "tried,
+and not worked out", and the job leaves it alone until the expression moves.
+
+So this part adds no schema revision. The epic's decision 5 expected one, for "whatever
+column or field holds the figure", and the metadata of decision 4 holds it on every
+backend.
+
 ## The filling job
 
 A version that holds no figure, or holds one marked "not worked out", needs one. A

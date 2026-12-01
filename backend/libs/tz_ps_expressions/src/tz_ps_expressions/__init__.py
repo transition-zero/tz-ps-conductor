@@ -74,6 +74,13 @@ from tz_ps_expressions.reads import (
     is_over_time,
     list_measure_reads,
 )
+from tz_ps_expressions.stored_figures import (
+    StoredFigure,
+    build_document_with_figures,
+    build_figure_key,
+    build_figure_metadata,
+    find_stored_figure,
+)
 from tz_ps_expressions.version_values import (
     RunValuesReader,
     SeriesValuesReader,
@@ -114,11 +121,15 @@ __all__ = [
     "Sense",
     "SeriesValuesReader",
     "Shape",
+    "StoredFigure",
     "TIME",
     "ValueSource",
     "VersionValues",
     "build_constraint_shape",
     "build_derived_shape",
+    "build_document_with_figures",
+    "build_figure_key",
+    "build_figure_metadata",
     "build_version_values",
     "calculate_cell_count",
     "calculate_derived_value",
@@ -126,6 +137,7 @@ __all__ = [
     "find_attribute_facts",
     "find_built_in",
     "find_figure",
+    "find_stored_figure",
     "find_measure",
     "has_a_measure_read",
     "has_a_series_read",

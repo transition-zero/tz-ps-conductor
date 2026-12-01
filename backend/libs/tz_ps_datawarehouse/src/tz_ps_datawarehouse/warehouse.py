@@ -914,6 +914,21 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        """Store each of ``figures`` on version ``version_id``, in the metadata every read
+        of that version answers, in place of what it held under that name.
+
+        The version keeps its id and everything else it holds: this is how a figure a
+        write could not work out gains its value later (#2801, decision 5). A key is
+        ``build_figure_key(name)`` and its value the stored object of decision 12; a
+        caller that holds neither writes nothing here.
+
+        Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
     ) -> None:
@@ -1200,6 +1215,10 @@ class AsyncNetworkWarehouse(Protocol):
 
     async def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None: ...
+
+    async def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
     ) -> None: ...
 
     async def record_measure_failures(

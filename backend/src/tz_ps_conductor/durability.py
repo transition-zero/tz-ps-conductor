@@ -23,11 +23,19 @@ from tz_ps_durable_runner import (
     mark_stranded_jobs_failed,
     start_durable_runtime,
     stop_durable_runtime,
+    submit_figures_backfill,
     submit_measures_backfill,
     submit_stranded_exports,
     submit_stranded_imports,
 )
-from tz_ps_ports import ExportSteps, ImportSteps, ObjectStore, ScheduledJobs, WorkflowRuns
+from tz_ps_ports import (
+    ExportSteps,
+    FiguresSteps,
+    ImportSteps,
+    ObjectStore,
+    ScheduledJobs,
+    WorkflowRuns,
+)
 from tz_ps_runner import (
     HandoverSpace,
     Runner,
@@ -58,6 +66,9 @@ class DurableRunnerDependencies:
     workflow_runs: WorkflowRuns | None
     workflow_run_store: WorkflowRunStore
     heartbeats: ExecutorHeartbeatStore
+    figures: FiguresSteps | None = None
+    """The figures filling job, which gives each stored version the figures its framework
+    provides and its write could not work out."""
     scheduled_jobs: ScheduledJobs | None = None
 
 
@@ -100,6 +111,7 @@ def start_durable_runner(
             exports=dependencies.exports,
             workflow_runs=dependencies.workflow_runs,
             measures=MeasuresBackfill(runner, dependencies.solvers, handover),
+            figures=dependencies.figures,
             scheduled_jobs=dependencies.scheduled_jobs,
         )
     )
@@ -110,6 +122,7 @@ def start_durable_runner(
     discard_orphan_handovers(handover, dependencies.runs)
     if submits_measures_backfill:
         _submit_the_measures_backfill(dependencies.networks)
+        _submit_the_figures_job(dependencies.figures)
     return runner
 
 
@@ -121,6 +134,16 @@ def _submit_the_measures_backfill(networks: NetworkWarehouse) -> None:
     except Exception:
         # The backfill must not stop the server from starting; the next start-up queues it.
         logger.exception("could not queue the measures backfill")
+
+
+def _submit_the_figures_job(figures: FiguresSteps | None) -> None:
+    if figures is None:
+        return
+    try:
+        submit_figures_backfill()
+    except Exception:
+        # As the measures backfill: a job must not stop the server from starting.
+        logger.exception("could not queue the figures filling job")
 
 
 def stop_durable_runner() -> None:

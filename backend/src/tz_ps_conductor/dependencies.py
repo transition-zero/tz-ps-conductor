@@ -75,6 +75,7 @@ from tz_ps_conductor.durability import (
 )
 from tz_ps_conductor.errors import InvalidConfigError
 from tz_ps_conductor.export_space import ExportSpace
+from tz_ps_conductor.figures_backfill import FiguresBackfill
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
@@ -495,6 +496,7 @@ def _build_durable_runner_dependencies(
         workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
+        figures=FiguresBackfill(get_warehouse(), get_series_staging_space()),
         scheduled_jobs=_find_scheduled_jobs(),
     )
 

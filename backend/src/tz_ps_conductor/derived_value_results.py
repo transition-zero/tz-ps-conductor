@@ -3,9 +3,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import numpy as np
-from tz_ps_datawarehouse import RunValuesNotKeptError
+from tz_ps_datawarehouse import NetworkWarehouse, RunValuesNotKeptError
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
 from tz_ps_expressions import (
     ConstraintCheckError,
@@ -30,7 +31,10 @@ from tz_ps_models import (
     DerivedValueResult,
     ExpressionMode,
     FloatArray,
+    NetworkDocument,
     NetworkModel,
+    NetworkRecord,
+    NetworkStatus,
     RunValuesQuery,
     RunValueTable,
     SeriesIdentity,
@@ -45,8 +49,13 @@ from tz_ps_models.expressions import (
     Quantity,
 )
 
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.errors import RunValuesNotHeldError
-from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
+from tz_ps_conductor.series_patch import (
+    SeriesChangeStaging,
+    SeriesStagingSpace,
+    _apply_limits,
+)
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -129,6 +138,48 @@ def _build_result(
     except RunValuesNotKeptError:
         problem = ConstraintProblem(index, held.name, _NO_MEASURES)
     return DerivedValueResult(held, None, problem)
+
+
+def build_stored_version_values(
+    networks: NetworkWarehouse, staging_space: SeriesStagingSpace, stored: NetworkDocument
+) -> VersionValues | None:
+    """The ``ValueSource`` over a version the warehouse holds: its document, the series
+    each expression names read through a staged parquet, and its run values.
+
+    None where the framework cannot work a derived value out yet, as
+    ``build_version_values`` answers it.
+    """
+    record = stored.record
+    version = record.version.version_id
+    return build_version_values(
+        stored.document,
+        lambda selection: read_version_series(networks, staging_space, record, selection),
+        lambda query: networks.read_run_values(record.key, query, version_id=version),
+        is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+    )
+
+
+def read_version_series(
+    networks: NetworkWarehouse,
+    staging_space: SeriesStagingSpace,
+    record: NetworkRecord,
+    selection: SeriesSelection,
+) -> dict[SeriesIdentity, FloatArray]:
+    """The series the selection names, read through a staged parquet so no number becomes
+    a Python float on the way."""
+    staging = staging_space.build_staging(
+        str(uuid4()), ComponentTypeSpellings.build_for_framework(record.framework_name)
+    )
+    try:
+        networks.write_input_series(
+            record.key,
+            staging.staged_parquet,
+            version_id=record.version.version_id,
+            selection=selection,
+        )
+        return read_staged_series(staging, len(record.timesteps))
+    finally:
+        staging.discard()
 
 
 def read_staged_series(

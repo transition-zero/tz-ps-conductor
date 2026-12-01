@@ -86,6 +86,10 @@ logger = logging.getLogger(__name__)
 REF_ROOT = "refs/tz-ps-warehouse"
 ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
 RUN_VALUES_REFS_PREFIX = f"{REF_ROOT}/run-values/"
+FIGURES_REFS_PREFIX = f"{REF_ROOT}/figures/"
+"""A version's figures added after its commit (#2801): a blob of the JSON object whose
+keys are metadata keys. A commit is written once, so a figure the write could not work
+out arrives here."""
 """Where a version's run values live once added after its commit, keyed by the commit, so
 the version keeps its id. A ref there wins over the commit's own run values file."""
 
@@ -988,7 +992,11 @@ def load_network_from_commit(
     reads: CachedReads, name_segment: str, commit_sha: str, limits: DuckdbLimits
 ) -> NetworkModel:
     """The segments in a ref are one-way, so names come from the stored network."""
-    document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
+    document = build_document_with_added_figures(
+        reads.root,
+        commit_sha,
+        json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json")),
+    )
     if not holds_a_partition(document):
         return parse_stored_network(document, {})
     with tempfile.TemporaryDirectory() as scratch:
@@ -1035,6 +1043,62 @@ def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
 
 def build_run_values_ref(commit_sha: str) -> str:
     return f"{RUN_VALUES_REFS_PREFIX}{commit_sha}"
+
+
+def build_figures_ref(commit_sha: str) -> str:
+    return f"{FIGURES_REFS_PREFIX}{commit_sha}"
+
+
+def write_figures_ref(root: Path, commit_sha: str, figures: bytes, *, expected: str) -> None:
+    """Points the version's figures ref at ``figures``' bytes. Raises GitCommandError when
+    the ref no longer holds ``expected``, which the caller read before it built them."""
+    blob_sha = write_object(root, figures)
+    update_refs(root, [RefUpdate(build_figures_ref(commit_sha), blob_sha, expected)])
+
+
+def find_figures_ref_sha(root: Path, commit_sha: str) -> str:
+    """The blob the version's figures ref holds, or ``UNBORN`` where it holds none."""
+    return find_ref_sha(root, build_figures_ref(commit_sha)) or UNBORN
+
+
+def read_added_figures(root: Path, commit_sha: str) -> dict[str, str]:
+    """Each figure added to the version after its commit, by metadata key. Empty where it
+    holds none, or where the blob is not the object this writes."""
+    sha = find_ref_sha(root, build_figures_ref(commit_sha))
+    if sha is None:
+        return {}
+    try:
+        held = json.loads(read_blob(root, sha))
+    except (GitCommandError, ValueError):
+        logger.warning("the figures of commit %s cannot be read, so the version holds none", sha)
+        return {}
+    if not isinstance(held, dict):
+        return {}
+    return {str(key): str(value) for key, value in held.items()}
+
+
+def build_document_with_added_figures(
+    root: Path, commit_sha: str, document: dict[str, Any]
+) -> dict[str, Any]:
+    """``document`` with the figures added to the version after its commit in its
+    metadata. Every read of a version's document goes through here, so a figure the
+    filling job worked out reads as the version's own (#2801)."""
+    added = read_added_figures(root, commit_sha)
+    if not added:
+        return document
+    return {**document, "metadata": {**(document.get("metadata") or {}), **added}}
+
+
+def list_figures_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """As ``list_run_values_refs_naming``, for the figures added to one of ``commit_shas``."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(FIGURES_REFS_PREFIX)
+        and ref.removeprefix(FIGURES_REFS_PREFIX) in commit_shas
+    ]
 
 
 def list_run_values_refs_naming(
@@ -1652,7 +1716,8 @@ def _list_refs_a_recreated_network_replaces(
     shas = {sha for _, sha in versions}
     attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
     added = list_run_values_refs_naming(list_refs(root, RUN_VALUES_REFS_PREFIX), shas)
-    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added]]
+    figures = list_figures_refs_naming(list_refs(root, FIGURES_REFS_PREFIX), shas)
+    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added, *figures]]
 
 
 def _is_network_at_git_tip(

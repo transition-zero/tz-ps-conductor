@@ -37,6 +37,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 
+from tz_ps_expressions import build_document_with_figures, build_figure_metadata
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -83,11 +84,7 @@ from tz_ps_datawarehouse.adapters.outbound._components_change import (
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
-from tz_ps_datawarehouse.adapters.outbound._figures import (
-    WrittenSeries,
-    build_document_with_figures,
-    build_figure_metadata,
-)
+from tz_ps_datawarehouse.adapters.outbound._figures import WrittenSeries
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
@@ -1163,6 +1160,22 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             version_id,
             key.name,
             key.project,
+        )
+
+    def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        if not figures:
+            return
+        with self._hold_existing_record(key) as path:
+            self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            document = self._build_document(payload, path)
+            metadata = {**(document.get("metadata") or {}), **figures}
+            updated = {**payload, "network": {**document, "metadata": metadata}}
+            write_atomically(path, json.dumps(updated, indent=2) + "\n")
+        logger.info(
+            "stored %d figure(s) on network %r (project %r)", len(figures), key.name, key.project
         )
 
     def record_measure_failures(

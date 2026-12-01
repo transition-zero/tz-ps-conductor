@@ -18,6 +18,7 @@ import tz_ps_pypsa  # noqa: F401
 from tz_ps_datawarehouse import (
     ComponentsChange,
     DerivedValuesChange,
+    NetworkNotFoundError,
     NetworkWarehouse,
     ProjectWarehouse,
     PutComponent,
@@ -25,10 +26,16 @@ from tz_ps_datawarehouse import (
     SnapshotWeightingsChange,
     SolveResult,
     TimestepsChange,
+    VersionNotFoundError,
 )
-from tz_ps_datawarehouse.adapters.outbound import _figures
-from tz_ps_datawarehouse.adapters.outbound._figures import build_figure_key
-from tz_ps_expressions import Figure, FigureAnswer, version_values
+from tz_ps_expressions import (
+    Figure,
+    FigureAnswer,
+    StoredFigure,
+    build_figure_key,
+    stored_figures,
+    version_values,
+)
 from tz_ps_models import (
     Aggregate,
     ComponentKey,
@@ -42,6 +49,7 @@ from tz_ps_models import (
     RunAttempt,
     SeriesIdentity,
     ValueKind,
+    VersionId,
 )
 from tz_ps_models.expressions import Cells
 from tz_ps_ports import StoredObject
@@ -98,7 +106,7 @@ def declared(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Figure]]:
     """The figures the stub framework provides. A test appends to it before it writes."""
     held = list(DECLARED)
     monkeypatch.setattr(
-        _figures, "list_framework_figures", lambda framework: list(held) if framework else []
+        stored_figures, "list_framework_figures", lambda framework: list(held) if framework else []
     )
     yield held
 
@@ -269,7 +277,7 @@ class TestTheWriteThatStoresAFigure:
         self, warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch, count: int
     ) -> None:
         # Arrange
-        monkeypatch.setattr(_figures, "MAX_EXPRESSION_CELLS", 0)
+        monkeypatch.setattr(stored_figures, "MAX_EXPRESSION_CELLS", 0)
 
         # Act
         info = warehouse.update(KEY, _build_capacity_change(80.0), "an edit over the limit")
@@ -353,7 +361,7 @@ class TestTheWriteThatStoresAFigure:
         """JSON holds no infinity, and the encode runs outside the refusal, so an unguarded
         non-finite answer would fail the whole version write."""
         # Arrange
-        monkeypatch.setattr(_figures, "calculate_figure", _answer_infinity)
+        monkeypatch.setattr(stored_figures, "calculate_figure", _answer_infinity)
 
         # Act
         info = warehouse.update(KEY, _build_capacity_change(80.0), "an edit")
@@ -545,6 +553,93 @@ def _build_capacity_change(capacity: float) -> ComponentsChange:
             PutComponent(generator, frozenset({SeriesIdentity("Generator", "gas", "p_max_pu")})),
         )
     )
+
+
+@pytest.mark.usefixtures("needs_series")
+class TestTheFiguresAFillingJobWrites:
+    """``write_figures`` is how a figure a write could not work out gains its value: the
+    version keeps its id and everything else it holds."""
+
+    def test_a_written_figure_reaches_every_read_of_that_version(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        version = warehouse.get_record(KEY).version.version_id
+        filled = StoredFigure(42.0, 7, CAPACITY.hash_expression()).serialize()
+
+        # Act
+        warehouse.write_figures(KEY, {build_figure_key("capacity"): filled}, version_id=version)
+
+        # Assert
+        assert _read_figures(warehouse)["capacity"] == {
+            "value": 42.0,
+            "held_cells": 7,
+            "hash": CAPACITY.hash_expression(),
+            "rows": None,
+        }
+        assert (
+            warehouse.get_version(KEY, version_id=version).network.metadata[
+                build_figure_key("capacity")
+            ]
+            == filled
+        )
+
+    def test_it_keeps_the_version_and_its_other_figures(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Arrange
+        before = warehouse.get_record(KEY).version
+
+        # Act
+        warehouse.write_figures(
+            KEY,
+            {build_figure_key("capacity"): StoredFigure(42.0, 7, "other").serialize()},
+            version_id=before.version_id,
+        )
+
+        # Assert
+        after = warehouse.get_record(KEY).version
+        assert (after.version_id, after.version_number) == (
+            before.version_id,
+            before.version_number,
+        )
+        assert _read_figures(warehouse)["dispatch"]["value"] == 2.0 * count
+
+    def test_a_second_write_replaces_what_the_first_stored(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        # Arrange
+        version = warehouse.get_record(KEY).version.version_id
+        key = build_figure_key("capacity")
+
+        # Act
+        warehouse.write_figures(
+            KEY, {key: StoredFigure(1.0, 1, "a").serialize()}, version_id=version
+        )
+        warehouse.write_figures(
+            KEY, {key: StoredFigure(2.0, 2, "b").serialize()}, version_id=version
+        )
+
+        # Assert
+        assert _read_figures(warehouse)["capacity"]["value"] == 2.0
+
+    def test_a_version_the_network_does_not_hold_is_refused(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        with pytest.raises(VersionNotFoundError):
+            warehouse.write_figures(
+                KEY,
+                {build_figure_key("capacity"): StoredFigure(1.0, 1, "a").serialize()},
+                version_id=VersionId("0" * 32),
+            )
+
+    def test_a_network_no_project_holds_is_refused(self, warehouse: NetworkWarehouse) -> None:
+        with pytest.raises(NetworkNotFoundError):
+            warehouse.write_figures(
+                NetworkKey(project=KEY.project, name="nonesuch"),
+                {build_figure_key("capacity"): StoredFigure(1.0, 1, "a").serialize()},
+                version_id=VersionId.LATEST,
+            )
 
 
 def _build_generator() -> ComponentModel:
