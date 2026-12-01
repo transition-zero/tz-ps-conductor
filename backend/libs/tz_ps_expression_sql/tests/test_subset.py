@@ -48,7 +48,9 @@ REFUSED = [
         "sum(where(Generator.p and Generator.p_nom, Generator.p))",
         "and, or and not join conditions alone",
     ),
-    ("sum(supply(Generator) + Generator.p > 0)", "a condition answers no value"),
+    ("sum(supply(Generator) + Generator.p > 0)", "a condition counted as a value"),
+    ("mean(Generator.p > 5)", "a condition counted as a value"),
+    ("mean(not Generator.p > 5)", "a condition counted as a value"),
     ("sum(supply())", "a measure with no selection"),
     ("mean(supply() * 2)", "a measure with no selection"),
 ]

@@ -219,7 +219,7 @@ def _open_attached_without_parquet(
 ) -> Iterator[duckdb.DuckDBPyConnection]:
     with _open_connection(attachment.limits) as connection:
         load_postgres(connection)
-        _add_database(connection, attachment)
+        _add_read_only_database(connection, attachment)
         yield connection
 
 
@@ -248,13 +248,24 @@ def _open_attached(
 
 
 def _add_database(connection: duckdb.DuckDBPyConnection, attachment: PostgresqlAttachment) -> None:
+    _add_database_with(connection, attachment, "TYPE postgres")
+
+
+def _add_read_only_database(
+    connection: duckdb.DuckDBPyConnection, attachment: PostgresqlAttachment
+) -> None:
+    """A read never writes through the attachment, so the session cannot."""
+    _add_database_with(connection, attachment, "TYPE postgres, READ_ONLY")
+
+
+def _add_database_with(
+    connection: duckdb.DuckDBPyConnection, attachment: PostgresqlAttachment, options: str
+) -> None:
     """DuckDB's error names the URL with its password, so ``from None`` also keeps the
     original error out of the traceback."""
     import duckdb
 
     try:
-        connection.execute(
-            f"ATTACH {encode_sql_literal(attachment.url)} AS {ATTACHED} (TYPE postgres)"
-        )
+        connection.execute(f"ATTACH {encode_sql_literal(attachment.url)} AS {ATTACHED} ({options})")
     except duckdb.Error as error:
         raise type(error)(str(error).replace(attachment.url, attachment.masked_url)) from None

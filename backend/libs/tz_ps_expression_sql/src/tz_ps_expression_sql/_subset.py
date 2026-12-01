@@ -46,7 +46,7 @@ _NOT_YET = "which one aggregate does not do yet"
 @dataclass(frozen=True)
 class UnsupportedPart:
     """Why one aggregate cannot answer a formula, and where in the formula's text the
-    reason sits, so a caller can log or show it."""
+    reason sits."""
 
     reason: str
     position: int
@@ -101,7 +101,9 @@ def _find_unsupported_operand(node: Expression) -> UnsupportedPart | None:
         case Call():
             return _find_unsupported_call(node)
         case Comparison() | LogicalOperation() | LogicalNot():
-            return _build_part("a condition answers no value of its own", node)
+            return _build_part(
+                f"a condition counted as a value, as a mean counts one, {_NOT_YET}", node
+            )
 
 
 def _find_unsupported_reference(node: Quantity | Selection) -> UnsupportedPart | None:

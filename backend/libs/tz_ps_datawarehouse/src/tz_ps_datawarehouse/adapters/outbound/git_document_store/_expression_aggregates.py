@@ -161,7 +161,7 @@ def _write_inline_series(
 ) -> None:
     """One statement for each series, binding that series' own numbers. No value becomes a
     Python object of its own, and one series bounds what this holds, where a row at a time
-    held every value of the version and inserted at about 15,000 rows a second.
+    held every value of the version at once.
 
     DuckDB reads a NaN in the array as NULL, which is the gap a series carries, and keeps
     an infinity as the number it is.
@@ -212,16 +212,16 @@ def _create_measures_view(
 def _build_measures_select(
     connection: duckdb.DuckDBPyConnection, plan: AggregatePlan, run_values: Path | None
 ) -> str:
-    names = sorted({leaf.name for leaf in plan.stored if leaf.is_measure})
-    if not names or run_values is None or not run_values.is_file():
+    read = _build_measure_filter(plan)
+    if not read or run_values is None or not run_values.is_file():
         return build_empty_measures_select()
     literal = encode_sql_literal(run_values.as_posix())
     rows = (
         f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, value "
-        f"FROM read_parquet({literal}) WHERE kind = 'measure' "
-        f"AND {_NAME} IN ({_build_named_filter(names)}) AND value IS NOT NULL"
+        f"FROM read_parquet({literal}) WHERE kind = 'measure' AND {read} "
+        "AND value IS NOT NULL"
     )
-    if not _holds_a_ported_measure(connection, run_values, names):
+    if not _holds_a_ported_measure(connection, run_values, read):
         return rows
     return (
         f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, "
@@ -229,10 +229,24 @@ def _build_measures_select(
     )
 
 
+def _build_measure_filter(plan: AggregatePlan) -> str:
+    """The measures the plan reads, by component type as well as by name. A measure of
+    another type can hold a row for each bus it connects, and reading its rows in would
+    make the adding below cost one group for every component and timestep of that type."""
+    return " OR ".join(
+        f"(lower({_COMPONENT_TYPE}) = lower({encode_sql_literal(leaf.component_type)}) "
+        f"AND {_NAME} = {encode_sql_literal(leaf.name)})"
+        for leaf in sorted(
+            (leaf for leaf in plan.stored if leaf.is_measure),
+            key=lambda leaf: (leaf.component_type, leaf.name),
+        )
+    )
+
+
 def _holds_a_ported_measure(
-    connection: duckdb.DuckDBPyConnection, run_values: Path, names: Sequence[str]
+    connection: duckdb.DuckDBPyConnection, run_values: Path, read: str
 ) -> bool:
-    """Whether a measure the plan names holds more than one row of one component and
+    """Whether a measure the plan reads holds more than one row of one component and
     timestep, which a framework writes once for each bus a branch connects.
 
     ``RUN_VALUES_COLUMNS`` records a row's identity as its component type, its component
@@ -248,8 +262,8 @@ def _holds_a_ported_measure(
     (found,) = connection.execute(
         f"SELECT count(*) FROM (SELECT {_COMPONENT_TYPE}, component_name, {_NAME} FROM "
         f"(SELECT DISTINCT {_COMPONENT_TYPE}, component_name, {_NAME}, {_BUS} "
-        f"FROM read_parquet({literal}) WHERE kind = 'measure' "
-        f"AND {_NAME} IN ({_build_named_filter(names)})) GROUP BY ALL HAVING count(*) > 1)"
+        f"FROM read_parquet({literal}) WHERE kind = 'measure' AND {read}) "
+        "GROUP BY ALL HAVING count(*) > 1)"
     ).fetchone() or (0,)
     return bool(found)
 
@@ -261,7 +275,3 @@ def _holds_a_bus_column(connection: duckdb.DuckDBPyConnection, run_values: Path)
         "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [run_values.as_posix(), _BUS]
     ).fetchone() or (0,)
     return bool(found)
-
-
-def _build_named_filter(names: Sequence[str]) -> str:
-    return ", ".join(encode_sql_literal(name) for name in names)

@@ -790,10 +790,11 @@ class NetworkWarehouse(Protocol):
         """``plan`` worked out over one stored version's values, and that version's record,
         read in one step.
 
-        An implementer runs the plan where the values sit, so none of a stored number
-        becomes a Python object and the cost does not grow with the network. It covers every
-        series the version holds, inline in its document or apart from it, and the measures a
-        run wrote.
+        An implementer runs the plan where the values sit, so a series held apart makes no
+        Python object of a stored number, and the cost grows far more slowly than the
+        network. A series the document holds inline is already Python objects by the time
+        this call sees it. The read covers every series the version holds, inline or apart,
+        and the measures a run wrote.
 
         The answer must equal what ``tz_ps_expressions`` would work out from the same values,
         gaps, weightings and refusals included. ``tz_ps_expression_sql``'s conformance suite

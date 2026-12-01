@@ -145,12 +145,24 @@ def test_the_generator_builds_formulas_that_read_a_filtered_reference() -> None:
     assert sum("[" in text for text in GENERATED) > FORMULA_COUNT // 4
 
 
-def test_a_plan_answers_most_of_the_generated_formulas(
+def test_most_of_the_generated_formulas_are_answered_both_ways(
     build_plan: Callable[[str], AggregatePlan | UnsupportedPart],
+    calculate_engine: Callable[[str], tuple[float | None, bool]],
 ) -> None:
-    """The shape gate admits every one of these, and the planner then refuses some on what
-    only the network says, such as a sum of two measures multiplied. This holds the share
-    that reaches a statement, so it cannot fall away unnoticed."""
-    answered = sum(not isinstance(build_plan(text), UnsupportedPart) for text in GENERATED)
+    """The shape gate admits every one of these. The planner then refuses some on what only
+    the network says, such as a sum of two measures multiplied, and the language refuses a
+    few more. This counts the ones that reach a statement and the engine alike, so that
+    share cannot fall away unnoticed."""
+    answered = 0
+    for text in GENERATED:
+        if isinstance(build_plan(text), UnsupportedPart):
+            continue
+        try:
+            calculate_engine(text)
+        except ConstraintCheckError:
+            continue
+        except DivisionByZeroError:
+            pass
+        answered += 1
 
     assert answered > FORMULA_COUNT * 3 // 4

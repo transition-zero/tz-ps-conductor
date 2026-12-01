@@ -458,22 +458,33 @@ def open_series_connection(
         yield connection
 
 
+@contextmanager
 def _open_connection(
     limits: DuckdbLimits,
     parquet: StoredObject | None = None,
     named: Mapping[str, StoredObject] | None = None,
-) -> duckdb.DuckDBPyConnection:
+) -> Iterator[duckdb.DuckDBPyConnection]:
     """``parquet`` registers the filesystem that resolves ``SERIES_URL``, and each of
-    ``named`` beside it, so a statement can name an object without holding its key."""
+    ``named`` beside it, so a statement can name an object without holding its key.
+
+    The connection spills into a folder of its own, removed after it closes, because two
+    connections that share one corrupt each other's blocks. Nothing serialises these
+    reads: a compiled aggregate takes no lock, and a second process on the same storage
+    root spills under it too.
+    """
     import duckdb
 
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
-    connection = duckdb.connect()
-    for setting, value in limits.settings:
-        connection.execute(f"SET {setting}={encode_sql_literal(value)}")
-    if parquet is not None:
-        connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
-    return connection
+    with TemporaryDirectory(dir=limits.temp_directory) as spilling:
+        connection = duckdb.connect()
+        try:
+            for setting, value in limits.build_settings_in(Path(spilling)):
+                connection.execute(f"SET {setting}={encode_sql_literal(value)}")
+            if parquet is not None:
+                connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
+            yield connection
+        finally:
+            connection.close()
 
 
 def _list_series(

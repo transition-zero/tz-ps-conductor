@@ -179,6 +179,7 @@ Each refusal names itself. The ones worth knowing:
 | A three-argument `where` | Its otherwise value needs an outer join |
 | A reference naming one component | It answers without the component dimension |
 | A measure with no selection, such as `sum(supply())` | It reads every component that holds the measure, across types |
+| A condition counted as a value, such as `mean(Generator.p > 5)` | A share of hours is not compiled yet. The engine answers it, so the route still does |
 | A formula over two component types | Alignment across types is not compiled yet |
 | A step through a reference to a value that varies over time | See below |
 
@@ -318,6 +319,9 @@ frontend: the route, its body and its answer are as they were.
 - **A three-argument `where`, `objective()`, `total_timestep_weight()`, a stepped reference
   over time, a formula over two component types, and a measure with no selection.** Each is
   refused by name today.
+- **A condition counted as a value,** which is how a share of hours is written:
+  `mean(Generator.p > 5)`. The engine answers it, and the plan already builds a condition's
+  SQL, its hours and its weighting, so this is the cheapest of the shapes left.
 - **A figure worked out at a write,** which is what epic #2801 needs and what the compiled
   path makes nearly free.
 
@@ -346,34 +350,52 @@ temporary directory grew while the read ran.
 
 Four things these show.
 
-**The peak follows the cap, not the network.** The engine's peak on a formula of this shape
-is measured at 3.8 GiB on the issue and grows with the network; this one is roughly two to
-three times whatever the connection is allowed, so an operator sizing
-`storage.duckdb_memory_limit_bytes` must leave that headroom, and must leave room on the
-disk the temp directory sits on as well.
+**The peak grows far more slowly than the network.** At a fixed 256 MB cap, the CO₂ figure
+over four network sizes:
+
+| Generators | Values read | Time | Peak RSS | MiB on disk |
+| --- | --- | --- | --- | --- |
+| 330 | 2,890,800 | 0.73 s | 244 MiB | 0 |
+| 661 | 5,790,360 | 0.71 s | 334 MiB | 0 |
+| 1,321 | 11,571,960 | 0.89 s | 437 MiB | 120 |
+| 2,643 | 23,152,680 | 1.50 s | 448 MiB | 397 |
+
+Eight times the network costs 1.8 times the memory, and the rest goes to the temp
+directory, which does grow with the network. The engine's own peak grows with it in step,
+and the issue measures that at 3.8 GiB. So the claim this part makes is that the peak is a
+small multiple of the cap and nearly flat in the network, not that it is fixed.
 
 **The CO₂ figure answers at all,** which it does not through the engine, where the measure
-read runs out of DuckDB memory.
+read runs out of DuckDB memory. Every other number here answers the same on both paths.
 
 **A short horizon is the costly case, not a long one.** A series of at most
 `DEFAULT_MAX_INLINE_SERIES_LENGTH` values stays in the document, so a network of 168
-snapshots keeps every series inline, and those values travel into DuckDB through one
-statement. Inserting them one row at a time instead measured 42.40 s and 1,180 MiB for the
-same read, against 1.57 s and 536 MiB.
+snapshots keeps every series inline, and those values travel into DuckDB one statement per
+series. Inserting them one row at a time instead measured 42.40 s and 1,180 MiB for the
+same read, against 1.57 s and 536 MiB. The values of an inline series are already Python
+objects in the parsed document, so that read holds one per value whatever the statement
+does; a series held apart holds none.
 
 **A fallback must not read its leaf twice.** The leaf that falls back names the components
 the version stores it for in a part of its own. Reading its own rows again instead made
 DuckDB hold all of them: the same read then needed more than a 64 MB cap and answered
 nothing at all, where it now answers in 0.46 s.
 
+**What an operator must size for.** The compiled read takes no lock, where the engine's
+path holds the one-at-a-time evaluation lock. So the API's share is the count of requests at
+once times the peak above, and the temp directory's share is that count times the spill
+above. Each connection spills into a directory of its own: two that share one write the
+same file names, and one then answers an IO error about a corrupt temporary file while the
+other runs.
+
 **How closely the two paths agree.** The answer is the same number at each cap, to about
-13 significant figures, and the same number the engine gives on the same values. The last
-digits move because DuckDB adds in a different order at each cap, and in another order again
-than numpy's own pairwise sum, which is why the conformance suites compare with a tolerance
-and not bit for bit. The tolerance holds for values of one scale. A formula whose terms
-cancel each other out, such as a series holding 1e16 beside 1 and -1e16, can answer a
-different number on each path by more than that tolerance, and neither answer is the more
-correct one. The port's docstring records this.
+13 significant figures, and the same number the engine gives on the same values wherever the
+engine answers at all. The last digits move because DuckDB adds in a different order at each
+cap, and in another order again than numpy's own pairwise sum, which is why the conformance
+suites compare with a tolerance and not bit for bit. The tolerance holds for values of one
+scale. A formula whose terms cancel each other out, such as a series holding 1e16 beside 1
+and -1e16, can answer a different number on each path by more than that tolerance, and
+neither answer is the more correct one. The port's docstring records this.
 
 The script is not committed: it is a measurement, not a test. The tests that hold the
 property are the lowered cell limit and the in-memory series read in

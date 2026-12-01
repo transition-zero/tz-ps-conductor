@@ -38,7 +38,9 @@ TIMESTEPS = 4
 
 ENERGY_WEIGHTING = "generators"
 
-SNAPSHOT_WEIGHTINGS = {ENERGY_WEIGHTING: [1.0, 2.0, 1.0, 3.0], "objective": [2.0, 2.0, 2.0, 2.0]}
+SNAPSHOT_WEIGHTINGS = {ENERGY_WEIGHTING: [1.0, 2.0, 1.0, 3.0], "objective": [4.0, 1.0, 2.0, 1.0]}
+"""The two weightings hold different numbers, so a mean that divides money by the energy
+weighting answers a different number from one that divides it by the objective's."""
 
 OBJECTIVE = 4321.5
 
@@ -61,6 +63,7 @@ SERIES: dict[tuple[str, str, str], list[float]] = {
     ("Generator", "g0", "p"): [10.0, 30.0, 0.0, 5.0],
     ("Generator", "g2", "p"): [0.0, 20.0, 7.5, 1.0],
     ("Generator", "g3", "p"): [4.0, 4.0, 4.0, 4.0],
+    ("Bus", "north", "marginal_price"): [30.0, 45.0, 0.0, 60.0],
     ("Generator", "g0", "p_max_pu"): [1.0, 1.0, 0.5, 1.0],
     ("Generator", "g1", "p_max_pu"): [math.nan, math.nan, math.nan, math.nan],
     ("Generator", "g2", "p_max_pu"): [0.25, 0.5, 1.0, 1.0],
@@ -105,7 +108,11 @@ MEASURES_OVER_TIME: dict[tuple[str, str], list[float]] = {
     ("supply", "g2"): [0.0, 24.0, 9.0, 1.2],
     ("opex", "g0"): [600.0, 1800.0, 0.0, 300.0],
     ("opex", "g1"): [25.0, 50.0, 75.0, 100.0],
+    ("revenue", "g0"): [120.0, 360.0, 0.0, 60.0],
+    ("revenue", "g2"): [0.0, 240.0, 90.0, 12.0],
 }
+"""``revenue`` is money, so a reduction over time weighs it by the objective weighting and
+not by the one that counts energy."""
 
 MEASURE_TOTALS: dict[tuple[str, str], float] = {
     ("optimal_capacity", "g0"): 80.0,

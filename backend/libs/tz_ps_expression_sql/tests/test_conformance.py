@@ -60,6 +60,13 @@ FORMULAS = [
     "sum(where(1 > 2, 1 / 0) + Generator.p_nom)",
     "max(where(1 > 2, 1 / 0) + Generator.p)",
     "sum(Generator.p + where(1 < 0, 1 / 0))",
+    "mean(revenue(Generator))",
+    "sum(revenue(Generator))",
+    "mean(Bus.marginal_price)",
+    "sum(Bus.marginal_price)",
+    "mean(supply(Generator) + revenue(Generator))",
+    "mean(revenue(Generator) + supply(Generator))",
+    "mean(where(Generator.efficiency > 0, revenue(Generator)))",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
 ]
@@ -72,6 +79,10 @@ is an infinity. numpy answers false for every comparison that reads a NaN, and t
 
 Three divide two numbers under a condition that reads no component. The condition holds
 for no cell, so neither path refuses them.
+
+Seven read money or a bus price, which reduce over time by the objective weighting and
+not by the one that counts energy. Only a mean divides by a weighting, and a value that
+reads money keeps money's weighting however the two are added, so each order is here.
 
 Four more hold a rule that is easy to get wrong. ``sum(Generator.p_max_pu)`` reads one
 component that stores no series and one that stores a series of nothing but gaps. The two

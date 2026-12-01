@@ -40,7 +40,6 @@ tz_ps_conductor.project:Project.compare_versions
 tz_ps_conductor.project:Project.slice_timesteps
 tz_ps_conductor.release:_channel_of
 tz_ps_conductor.root_lock:_lock
-tz_ps_conductor.series_patch:_apply_limits
 tz_ps_conductor.series_read:_query_series
 tz_ps_conductor.telemetry:_ExportPipeline.shutdown
 tz_ps_conductor.update_check:UpdatesConfig._apply_environment

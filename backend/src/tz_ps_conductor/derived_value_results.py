@@ -57,7 +57,7 @@ from tz_ps_models.expressions import (
 from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor.errors import RunValuesNotHeldError
-from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
+from tz_ps_conductor.series_patch import SeriesChangeStaging, open_limited_connection
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -102,8 +102,6 @@ class VersionValues:
 
     @property
     def timestep_count(self) -> int:
-        """The width of a value that varies over time, which a compiled aggregate needs to
-        lay the snapshot weighting out beside the values."""
         return self._timestep_count
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
@@ -333,12 +331,10 @@ def read_staged_series(
 ) -> dict[SeriesIdentity, npt.NDArray[np.float64]]:
     """Each series the staged parquet holds, as one array of the time axis's length, with
     no number becoming a Python float. A timestep a series holds no value at is NaN."""
-    import duckdb
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
     ordering = "component_type, component_name, attribute"
-    with duckdb.connect() as connection:
-        _apply_limits(connection, staging.limits)
+    with open_limited_connection(staging.limits) as connection:
         connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_parquet))
         identities = connection.execute(
             f"SELECT {ordering} FROM read_parquet('{SERIES_URL}') GROUP BY ALL ORDER BY ALL"
