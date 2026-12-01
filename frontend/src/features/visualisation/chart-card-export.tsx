@@ -19,6 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface ChartCardExportProps {
 	disabled: boolean;
+	noImage: boolean;
 	onExport: (format: ExportFormat) => void;
 	/** Whether the header shows the trigger as an icon, named by its tooltip. */
 	folded?: boolean;
@@ -26,15 +27,16 @@ export interface ChartCardExportProps {
 }
 
 function ChartCardExportItems({
+	noImage,
 	onExport,
-}: Pick<ChartCardExportProps, "onExport">) {
+}: Pick<ChartCardExportProps, "noImage" | "onExport">) {
 	const { t } = useLingui();
 	return (
 		<>
-			<DropdownMenuItem onClick={() => onExport("png")}>
+			<DropdownMenuItem disabled={noImage} onClick={() => onExport("png")}>
 				{t`Download PNG`}
 			</DropdownMenuItem>
-			<DropdownMenuItem onClick={() => onExport("svg")}>
+			<DropdownMenuItem disabled={noImage} onClick={() => onExport("svg")}>
 				{t`Download SVG`}
 			</DropdownMenuItem>
 			<DropdownMenuItem onClick={() => onExport("csv")}>
@@ -46,6 +48,7 @@ function ChartCardExportItems({
 
 export function ChartCardExport({
 	disabled,
+	noImage,
 	onExport,
 	folded = false,
 	className,
@@ -68,7 +71,7 @@ export function ChartCardExport({
 				<TooltipContent>{t`Export`}</TooltipContent>
 			</Tooltip>
 			<DropdownMenuContent align="end">
-				<ChartCardExportItems onExport={onExport} />
+				<ChartCardExportItems noImage={noImage} onExport={onExport} />
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
@@ -77,8 +80,9 @@ export function ChartCardExport({
 /** Export as a narrow card's menu holds it. */
 export function ChartCardExportSubmenu({
 	disabled,
+	noImage,
 	onExport,
-}: Pick<ChartCardExportProps, "disabled" | "onExport">) {
+}: Pick<ChartCardExportProps, "disabled" | "noImage" | "onExport">) {
 	const { t } = useLingui();
 	return (
 		<DropdownMenuSub>
@@ -86,7 +90,7 @@ export function ChartCardExportSubmenu({
 				{t`Export`}
 			</DropdownMenuSubTrigger>
 			<DropdownMenuSubContent>
-				<ChartCardExportItems onExport={onExport} />
+				<ChartCardExportItems noImage={noImage} onExport={onExport} />
 			</DropdownMenuSubContent>
 		</DropdownMenuSub>
 	);

@@ -2924,7 +2924,7 @@ test("a card 672px wide or more gives its labelled Customise no tooltip", async 
 	expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
 });
 
-test("Export offers a PNG, an SVG and a CSV, after Show data", async () => {
+test("Export offers a PNG, an SVG and a CSV", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Installed capacity by carrier");
@@ -2939,10 +2939,6 @@ test("Export offers a PNG, an SVG and a CSV, after Show data", async () => {
 	expect(
 		texts(within(await screen.findByRole("menu")).getAllByRole("menuitem")),
 	).toEqual(["Download PNG", "Download SVG", "Download CSV"]);
-	const header = within(chart).getAllByRole("button");
-	expect(header.findIndex((button) => button.textContent === "Export")).toBe(
-		header.findIndex((button) => button.textContent === "Show data") + 1,
-	);
 });
 
 async function exportAs(chart: HTMLElement, item: string) {

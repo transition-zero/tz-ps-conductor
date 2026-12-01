@@ -608,6 +608,7 @@ export function ChartCard({
 					</Tooltip>
 					<ChartCardExport
 						disabled={dataDisabled || exporter.busy}
+						noImage={!chart}
 						onExport={exporter.run}
 						folded={folded}
 						className={menu && MOVED}
@@ -646,6 +647,7 @@ export function ChartCard({
 								</DropdownMenuItem>
 								<ChartCardExportSubmenu
 									disabled={dataDisabled || exporter.busy}
+									noImage={!chart}
 									onExport={exporter.run}
 								/>
 								<DropdownMenuItem onClick={() => setFullView(true)}>

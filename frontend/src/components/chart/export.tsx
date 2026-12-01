@@ -68,7 +68,7 @@ export function ChartExport({
 				return;
 			}
 			settled = drawn;
-			if (performance.now() - started > DRAW_TIMEOUT) {
+			if (!drawn && performance.now() - started > DRAW_TIMEOUT) {
 				done.current.onError(new Error("The chart was not drawn in time."));
 				return;
 			}
@@ -79,9 +79,9 @@ export function ChartExport({
 	return createPortal(
 		<div
 			ref={frame}
-			aria-hidden
 			inert
-			className="light fixed top-0 flex flex-col gap-2 bg-card text-foreground"
+			// No scroll container here: a sticky pinned axis would stick to the viewport.
+			className="light fixed top-0 flex flex-col gap-2 bg-card text-foreground [&_[data-slot=chart-pinned-axis]]:static"
 			style={{
 				left: -2 * WIDTH,
 				width: WIDTH,
@@ -89,21 +89,14 @@ export function ChartExport({
 				fontFamily: FONT,
 			}}
 		>
-			<p data-export-text className="font-semibold text-base">
+			<p data-export-text className="truncate font-semibold text-base">
 				{title}
 			</p>
-			<p data-export-text className="text-muted-foreground text-xs">
+			<p data-export-text className="truncate text-muted-foreground text-xs">
 				{subtitle}
 			</p>
 			<ChartStoreContext value={store}>
-				<Chart
-					{...chart}
-					width={undefined}
-					maxHeight={undefined}
-					silhouette={undefined}
-					onWindowChange={undefined}
-					timeWindowControl={false}
-				/>
+				<Chart {...chart} timeWindowControl={false} />
 			</ChartStoreContext>
 		</div>,
 		document.body,
@@ -162,9 +155,9 @@ function composeChartSvg(frame: HTMLElement): string {
 					.replace("<svg", `<svg x="${x}" y="${y}"`),
 			);
 		} else if (element.matches(".ts-chart-canvas")) {
-			const canvas =
-				element.querySelector<HTMLCanvasElement>(".ts-chart-canvas__base") ??
-				element.querySelector<HTMLCanvasElement>(".ts-chart-canvas__scene");
+			const canvas = element.querySelector<HTMLCanvasElement>(
+				".ts-chart-canvas__base",
+			);
 			if (canvas)
 				parts.push(
 					`<image x="${x}" y="${y}" width="${box.width}" height="${box.height}" href="${canvas.toDataURL()}"/>`,
@@ -179,9 +172,11 @@ function composeChartSvg(frame: HTMLElement): string {
 			const decoration = style.textDecorationLine.includes("line-through")
 				? ' text-decoration="line-through"'
 				: "";
-			// Clipped to its box, as a truncated label is on the card.
+			// Clipped to its box only when truncated, as on the card; another font may run wider.
+			const overflow =
+				element.scrollWidth > element.clientWidth ? "" : ' overflow="visible"';
 			parts.push(
-				`<svg x="${x}" y="${y}" width="${box.width}" height="${box.height}"><text y="${box.height / 2}" dominant-baseline="central" font-size="${style.fontSize}" font-weight="${style.fontWeight}" fill="${style.color}"${decoration}>${xml(element.textContent ?? "")}</text></svg>`,
+				`<svg x="${x}" y="${y}" width="${box.width}" height="${box.height}"${overflow}><text y="${box.height / 2}" dominant-baseline="central" font-size="${style.fontSize}" font-weight="${style.fontWeight}" fill="${style.color}"${decoration}>${xml(element.textContent ?? "")}</text></svg>`,
 			);
 		}
 	}

@@ -351,10 +351,11 @@ export function formatWindow(
 	labels: readonly string[],
 	timeWindow: ChartWindow | null,
 ): string | undefined {
-	const times = parseLabels(labels);
-	if (!times?.length) return undefined;
-	const [start, end] = windowBounds(timeWindow, times.length);
+	const [start, end] = windowBounds(timeWindow, labels.length);
 	const last = end - 1;
+	const lastTime = parseLabel(labels[last] ?? "");
+	if (parseLabel(labels[start] ?? "") === undefined || lastTime === undefined)
+		return undefined;
 	const hour = (snapshotStep(labels) ?? DAY) < DAY;
 	const labelOf = (position: number) => labels[position] ?? "";
 	const sameDay = labelOf(start).slice(0, 10) === labelOf(last).slice(0, 10);
@@ -363,7 +364,7 @@ export function formatWindow(
 		? hour
 			? i18n._(
 					msg`${formatLabel(i18n, labelOf(start), { hour })} – ${i18n.date(
-						new Date(times[last] ?? 0),
+						new Date(lastTime),
 						{
 							hour: "2-digit",
 							minute: "2-digit",

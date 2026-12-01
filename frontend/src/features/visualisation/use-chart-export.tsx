@@ -63,6 +63,7 @@ export function useChartExport(source: ChartExportSource): {
 				});
 			else {
 				const svg = await draw();
+				setDrawing(undefined);
 				if (format === "svg")
 					file = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
 				else file = await chartPng(svg);

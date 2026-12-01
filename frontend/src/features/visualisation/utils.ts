@@ -33,7 +33,7 @@ import {
 	type ChartProps,
 	type ChartWindow,
 	entryColours,
-	parseLabels,
+	parseLabel,
 	type Resolution,
 	STACKED,
 } from "@/components/chart";
@@ -992,7 +992,7 @@ export function groupingsOf(
 /** The Show data table as CSV: values unformatted, times in ISO 8601. */
 export function dataCsv(table: DataTable, overTime: boolean): string {
 	const iso = (label: string) =>
-		parseLabels([label]) ? label.replace(" ", "T") : label;
+		parseLabel(label) === undefined ? label : label.replace(" ", "T");
 	return Papa.unparse({
 		fields: table.columns.map(guardFormula),
 		data: table.rows.map(({ labels, values }) => [
@@ -1001,7 +1001,7 @@ export function dataCsv(table: DataTable, overTime: boolean): string {
 					overTime && index === labels.length - 1 ? iso(label) : label,
 				),
 			),
-			...values.map((value) => (value === null ? "" : String(value))),
+			...values,
 		]),
 	});
 }
