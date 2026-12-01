@@ -20,8 +20,14 @@ import {
 	DEFAULT_ROOT,
 	expandHome,
 	FORMER_DEFAULT_ROOT,
+	readConfigSource,
 	saveMovedConfigFile,
 } from "./config-document.ts";
+import {
+	gurobiPackagePath,
+	SOLVERS_FOLDER,
+	sweepSolversFolder,
+} from "./gurobi.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
@@ -190,6 +196,7 @@ function run(): void {
 	} catch (error) {
 		console.error(`The config file was not saved: ${(error as Error).message}`);
 	}
+	sweepSolvers();
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let offeringLog = false;
@@ -772,6 +779,22 @@ function refuseStart(
 		});
 		app.quit();
 	});
+}
+
+/** A document that cannot be read may name the installed Gurobi, so nothing is swept. */
+function sweepSolvers(): void {
+	const source = readConfigSource(process.env, homedir());
+	const document = source.kind === "unreadable" ? undefined : source.document;
+	if (document === undefined) {
+		console.error(
+			"The solvers folder was not swept: the config document cannot be read",
+		);
+		return;
+	}
+	sweepSolversFolder(
+		path.join(app.getPath("userData"), SOLVERS_FOLDER),
+		gurobiPackagePath(document, homedir()),
+	);
 }
 
 /** In place on Windows and in an AppImage. electron-updater's MacUpdater needs a signed
