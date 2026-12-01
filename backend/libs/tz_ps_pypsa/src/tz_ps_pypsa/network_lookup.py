@@ -156,10 +156,7 @@ class NetworkLookup:
         declared = _find_type(component_type)
         if declared is not None:
             attribute = build_filter_attributes(declared).get(attribute, attribute)
-        held = component.find_value(attribute)
-        if isinstance(held, float):
-            return held
-        return self.read(component, attribute)
+        return self._read_comparable(component, attribute)
 
     def _list_components(self, component_type: str) -> dict[str, ComponentModel]:
         if self._network is None:
@@ -202,8 +199,8 @@ class NetworkLookup:
         return None if target is None else self._read_comparable(target, wanted.step)
 
     def _read_comparable(self, component: ComponentModel, attribute: str) -> object:
-        """As ``read_value`` reads it: a constant held as a parameter is its value, and a
-        number's default written as text, such as ``"Infinity"``, is a number."""
+        """A constant held as a parameter is its value, and a number's default written as
+        text, such as ``"Infinity"``, is a number."""
         stored = component.find_value(attribute)
         if isinstance(stored, float):
             return stored
