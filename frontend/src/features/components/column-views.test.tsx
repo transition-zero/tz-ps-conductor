@@ -10,7 +10,7 @@ import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -347,19 +347,77 @@ test("the menu lists Unit Commitment after Essential, with its column count", as
 
 test("the menu leaves Unit Commitment out for a type with no unit-commitment fields", async () => {
 	// Arrange
-	await open();
+	arrange({
+		fields: {
+			buses: [
+				field("carrier", { value_type: "string", rank: 1 }),
+				field("v_nom", { group: "capacity", default: 1, rank: 2 }),
+				field("x", { group: "electrical" }),
+			],
+		},
+		rows: { buses: [{ component_type: "Bus", name: "B1", v_nom: 110 }] },
+	});
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	await screen.findByTestId(gridTestId.cell("B1", "name"));
 
 	// Act
 	const menu = await openMenu();
 
 	// Assert
 	expect(
-		menu.getAllByRole("menuitemcheckbox").map((item) => item.textContent),
+		menu
+			.getAllByRole("menuitemcheckbox")
+			.map((item) => item.getAttribute("aria-label")),
 	).toEqual([
-		expect.stringContaining("Essential"),
-		expect.stringContaining("Modified"),
-		expect.stringContaining("Default columns"),
+		"Essential, 3 columns",
+		"Modified, 2 columns",
+		"Default columns, 3 columns",
 	]);
+});
+
+test("on a Calliope Tech the menu lists Unit Commitment, and it shows the integer dispatch fields beside Essential", async () => {
+	// Arrange
+	arrange({
+		framework: "calliope",
+		types: CALLIOPE,
+		counts: { techs: 1 },
+		fields: {
+			techs: [
+				field("base_tech", { value_type: "string", required: true }),
+				field("flow_cap_max", { group: "capacity", rank: 1 }),
+				field("integer_dispatch", {
+					group: "unit_commitment",
+					value_type: "bool",
+					default: false,
+				}),
+				field("force_async_flow", {
+					group: "unit_commitment",
+					value_type: "bool",
+					default: false,
+				}),
+			],
+		},
+		rows: {
+			techs: [{ component_type: "Tech", name: "T1", base_tech: "supply" }],
+		},
+	});
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/techs` });
+	await screen.findByTestId(gridTestId.cell("T1", "name"));
+
+	// Act
+	await pick(/^Unit Commitment/);
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toEqual([
+			"name",
+			"base_tech",
+			"flow_cap_max",
+			"integer_dispatch",
+			"force_async_flow",
+		]),
+	);
+	expect(viewButton()).toHaveAccessibleName("View: Unit Commitment");
 });
 
 test("a stored Essential and unit-commitment set reads as Unit Commitment", async () => {
