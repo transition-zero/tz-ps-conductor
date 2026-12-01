@@ -458,6 +458,77 @@ test("reads the owned keys from the document, and the default for each it leaves
 	});
 });
 
+test("reads both Gurobi keys from the document, and neither when the section is absent", () => {
+	// Act
+	const present = readOwnedSettings({
+		gurobi: {
+			package_path: "/solvers/gurobipy",
+			licence_file: "/me/gurobi.lic",
+		},
+	});
+	const absent = readOwnedSettings({});
+
+	// Assert
+	expect(present["gurobi.package_path"]).toBe("/solvers/gurobipy");
+	expect(present["gurobi.licence_file"]).toBe("/me/gurobi.lic");
+	expect(absent["gurobi.package_path"]).toBeUndefined();
+	expect(absent["gurobi.licence_file"]).toBeUndefined();
+});
+
+test("writes both Gurobi keys into the gurobi section", () => {
+	// Act
+	const written = saved(
+		{ storage: { root_path: "/data" } },
+		{
+			"gurobi.package_path": "/solvers/gurobipy",
+			"gurobi.licence_file": "/me/gurobi.lic",
+		},
+	);
+
+	// Assert
+	expect(written).toEqual({
+		storage: { root_path: "/data" },
+		gurobi: {
+			package_path: "/solvers/gurobipy",
+			licence_file: "/me/gurobi.lic",
+		},
+	});
+});
+
+test("removing both Gurobi keys removes the section, and keeps what else it holds", () => {
+	// Arrange
+	const both = {
+		"gurobi.package_path": undefined,
+		"gurobi.licence_file": undefined,
+	};
+
+	// Act
+	const pruned = saved(
+		{
+			storage: { root_path: "/data" },
+			gurobi: {
+				package_path: "/solvers/gurobipy",
+				licence_file: "/me/gurobi.lic",
+			},
+		},
+		both,
+	);
+	const kept = saved(
+		{
+			gurobi: {
+				package_path: "/solvers/gurobipy",
+				licence_file: "/me/gurobi.lic",
+				other: 1,
+			},
+		},
+		both,
+	);
+
+	// Assert
+	expect(pruned).toEqual({ storage: { root_path: "/data" } });
+	expect(kept).toEqual({ gurobi: { other: 1 } });
+});
+
 test("creates a missing document at the backend's default path", () => {
 	// Arrange
 	const source = readConfigSource({}, home);
@@ -608,6 +679,49 @@ test("refuses each owned key outside the backend's rules", () => {
 		"telemetry.endpoint",
 	]);
 	expect(errors["telemetry.endpoint"]).not.toContain("secret");
+});
+
+test("refuses one Gurobi key without the other, on the key that is missing", () => {
+	// Act
+	const noLicence = validateSettings(
+		{ ...DEFAULT_SETTINGS, "gurobi.package_path": "/solvers/gurobipy" },
+		A_32_GIB_MACHINE,
+	);
+	const noPackage = validateSettings(
+		{ ...DEFAULT_SETTINGS, "gurobi.licence_file": "/me/gurobi.lic" },
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(Object.keys(noLicence)).toEqual(["gurobi.licence_file"]);
+	expect(Object.keys(noPackage)).toEqual(["gurobi.package_path"]);
+});
+
+test("refuses a relative Gurobi path, and accepts an absolute one or one under ~", () => {
+	// Act
+	const relative = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"gurobi.package_path": "solvers/gurobipy",
+			"gurobi.licence_file": "gurobi.lic",
+		},
+		A_32_GIB_MACHINE,
+	);
+	const absolute = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"gurobi.package_path": path.resolve("solvers", "gurobipy"),
+			"gurobi.licence_file": "~/gurobi.lic",
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(Object.keys(relative).sort()).toEqual([
+		"gurobi.licence_file",
+		"gurobi.package_path",
+	]);
+	expect(absolute).toEqual({});
 });
 
 test("refuses usage data with no endpoint, and a git path without version history", () => {

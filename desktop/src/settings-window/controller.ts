@@ -1,3 +1,4 @@
+import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import {
 	applyChanges,
@@ -18,6 +19,12 @@ import {
 	validateSettings,
 	writeConfigDocument,
 } from "../config-document.ts";
+import type {
+	InstallOptions,
+	InstallProgress,
+	InstallResult,
+	WheelPin,
+} from "../gurobi.ts";
 import { ROOT_VARIABLE, readStorageRoot } from "../settings.ts";
 import {
 	type ApplyResult,
@@ -34,6 +41,7 @@ import {
 } from "../supervisor.ts";
 import type {
 	FileManager,
+	GurobiView,
 	Pending,
 	PendingListener,
 	SaveResult,
@@ -60,6 +68,8 @@ const SHOWN_KEYS: readonly OwnedKey[] = [
 	"durable.max_attempts",
 	"durable.backoff_seconds",
 	"durable.backoff_rate",
+	"gurobi.package_path",
+	"gurobi.licence_file",
 ];
 
 /** The labels of the window's controls, which a rollback names. */
@@ -78,7 +88,19 @@ const SETTING_NAMES: Record<OwnedKey, string> = {
 	"durable.max_attempts": "Tries",
 	"durable.backoff_seconds": "First wait",
 	"durable.backoff_rate": "Multiply each wait by",
+	"gurobi.package_path": "Gurobi",
+	"gurobi.licence_file": "Gurobi",
 };
+
+/** What installing Gurobi needs. Gurobi is unavailable without a `pin` for this platform
+ * and the payload's `python`, which unzips the wheel. */
+export interface GurobiOptions {
+	readonly pin: WheelPin | undefined;
+	readonly python: string | undefined;
+	readonly solversFolder: string;
+	install(options: InstallOptions): Promise<InstallResult>;
+	remove(folder: string): void;
+}
 
 export interface SettingsControllerOptions {
 	readonly env: NodeJS.ProcessEnv;
@@ -90,6 +112,7 @@ export interface SettingsControllerOptions {
 	countRuns(): Promise<number | undefined>;
 	/** Whether the backend finds a git with no `storage.warehouse_settings.git_path`. */
 	isGitInstalled(): boolean;
+	readonly gurobi?: GurobiOptions;
 	/** Called as an apply begins, before the backend stops. */
 	onApplying(): void;
 	onPending: PendingListener;
@@ -104,6 +127,10 @@ interface PendingRestart {
 	readonly kept: KeptDocument;
 	/** Every key the waiting saves changed. */
 	readonly keys: readonly OwnedKey[];
+	/** Installed Gurobi folders the waiting saves stopped naming. */
+	readonly obsolete: readonly string[];
+	/** What the last waiting save wrote. */
+	readonly written: ConfigDocument;
 	readonly shown: Pending;
 }
 
@@ -144,6 +171,7 @@ export class SettingsController {
 				gitFound: this.#options.isGitInstalled(),
 			},
 			fileManager: FILE_MANAGERS[platform] ?? "Files",
+			gurobi: this.#gurobiView(readOwnedSettings(document)),
 			...(this.#pending === undefined ? {} : { pending: this.#pending.shown }),
 		};
 	}
@@ -201,6 +229,37 @@ export class SettingsController {
 		return this.#queue(() => this.#saveWhenFinished(changes));
 	}
 
+	/** The text of the confirmation before a download; `undefined` when Gurobi cannot be
+	 * added. */
+	gurobiTerms(): string | undefined {
+		const pin = this.#installable()?.pin;
+		return pin === undefined
+			? undefined
+			: `This downloads Gurobi (gurobipy ${pin.version}, about ${Math.round(pin.sizeBytes / 1e6)} MB) from PyPI. Your Gurobi licence and Gurobi's terms apply.`;
+	}
+
+	async installGurobi(
+		onProgress: (progress: InstallProgress) => void,
+		signal: AbortSignal,
+	): Promise<InstallResult> {
+		const gurobi = this.#installable();
+		if (gurobi === undefined) {
+			return {
+				outcome: "refused",
+				message: "Gurobi cannot be added on this computer",
+			};
+		}
+		onProgress({ receivedBytes: 0, totalBytes: gurobi.pin.sizeBytes });
+		return gurobi.install({
+			pin: gurobi.pin,
+			solversFolder: gurobi.solversFolder,
+			python: gurobi.python,
+			fetch: globalThis.fetch,
+			signal,
+			onProgress,
+		});
+	}
+
 	dropPending(): void {
 		clearTimeout(this.#poll);
 		this.#poll = undefined;
@@ -245,12 +304,22 @@ export class SettingsController {
 		const pending = this.#pending;
 		this.dropPending();
 		this.#options.onApplying();
+		const written = this.#apply(source.document, changes);
 		const result = await applySettings(
 			this.#options.backend,
 			source.path,
-			this.#apply(source.document, changes),
+			written,
 			pending?.kept,
 		);
+		if (result.outcome === "applied") {
+			this.#deleteObsolete(
+				[
+					...(pending?.obsolete ?? []),
+					...this.#obsoleteFolders(source.document, changes),
+				],
+				written,
+			);
+		}
 		return describeResult(
 			result,
 			[...(pending?.keys ?? []), ...keysOf(changes)],
@@ -266,8 +335,9 @@ export class SettingsController {
 			return source;
 		}
 		const kept = this.#pending?.kept ?? keepDocument(source.path);
+		const written = this.#apply(source.document, changes);
 		try {
-			writeConfigDocument(source.path, this.#apply(source.document, changes));
+			writeConfigDocument(source.path, written);
 		} catch (error) {
 			return describeResult(
 				{ outcome: "not written", error: error as Error },
@@ -280,6 +350,11 @@ export class SettingsController {
 			file: source.path,
 			kept,
 			keys: [...(this.#pending?.keys ?? []), ...keysOf(changes)],
+			obsolete: [
+				...(this.#pending?.obsolete ?? []),
+				...this.#obsoleteFolders(source.document, changes),
+			],
+			written,
 			shown,
 		};
 		this.#schedule();
@@ -328,10 +403,92 @@ export class SettingsController {
 			pending.file,
 			pending.kept,
 		);
+		if (result.outcome === "applied") {
+			this.#deleteObsolete(pending.obsolete, pending.written);
+		}
 		this.#options.onPending(
 			undefined,
 			describeResult(result, pending.keys, pending.file),
 		);
+	}
+
+	#installable():
+		| (GurobiOptions & { readonly pin: WheelPin; readonly python: string })
+		| undefined {
+		const gurobi = this.#options.gurobi;
+		return gurobi?.pin === undefined || gurobi.python === undefined
+			? undefined
+			: { ...gurobi, pin: gurobi.pin, python: gurobi.python };
+	}
+
+	#gurobiView(settings: OwnedSettings): GurobiView {
+		const { home } = this.#options;
+		const installable = this.#installable();
+		const packagePath = settings["gurobi.package_path"];
+		const licence = settings["gurobi.licence_file"];
+		const licenceFound =
+			typeof licence === "string" && isFile(expandHome(licence, home));
+		if (packagePath === undefined && licence === undefined) {
+			return installable === undefined
+				? { kind: "unavailable" }
+				: {
+						kind: "managed",
+						pinnedVersion: installable.pin.version,
+						installedVersion: undefined,
+						licenceFound: false,
+					};
+		}
+		const installed =
+			installable === undefined || typeof packagePath !== "string"
+				? undefined
+				: installedVersion(
+						installable.solversFolder,
+						expandHome(packagePath, home),
+					);
+		return installable === undefined || installed === undefined
+			? { kind: "hand-set", licenceFound }
+			: {
+					kind: "managed",
+					pinnedVersion: installable.pin.version,
+					installedVersion: installed,
+					licenceFound,
+				};
+	}
+
+	/** The installed folder `changes` moves the document away from. A folder set by hand
+	 * is never listed. */
+	#obsoleteFolders(
+		document: ConfigDocument,
+		changes: Partial<OwnedSettings>,
+	): string[] {
+		const gurobi = this.#options.gurobi;
+		const old = readOwnedSettings(document)["gurobi.package_path"];
+		if (
+			gurobi === undefined ||
+			!Object.hasOwn(changes, "gurobi.package_path") ||
+			typeof old !== "string"
+		) {
+			return [];
+		}
+		const folder = path.resolve(expandHome(old, this.#options.home));
+		return installedVersion(gurobi.solversFolder, folder) === undefined
+			? []
+			: [folder];
+	}
+
+	/** Not a folder the document written by the save still names, which a removal and a
+	 * new install of the same version leave in place. */
+	#deleteObsolete(folders: readonly string[], written: ConfigDocument): void {
+		const named = readOwnedSettings(written)["gurobi.package_path"];
+		const keep =
+			typeof named === "string"
+				? canonical(path.resolve(expandHome(named, this.#options.home)))
+				: undefined;
+		for (const folder of new Set(folders)) {
+			if (canonical(folder) !== keep) {
+				this.#options.gurobi?.remove(folder);
+			}
+		}
 	}
 
 	#storage(document: ConfigDocument): Omit<StorageView, "gitFound"> {
@@ -425,6 +582,35 @@ export class SettingsController {
 
 const POLL_MS = 10_000;
 const ROLLED_BACK = "so Conductor went back to the previous settings.";
+
+function isFile(file: string): boolean {
+	try {
+		return statSync(file).isFile();
+	} catch {
+		return false;
+	}
+}
+
+/** The version in the name of `folder`, when it is a direct child of the solvers folder
+ * that an install makes, and otherwise `undefined`. Links are followed, so a path that
+ * reaches the folder another way still matches. */
+function installedVersion(
+	solversFolder: string,
+	folder: string,
+): string | undefined {
+	const resolved = path.resolve(folder);
+	return canonical(path.dirname(resolved)) === canonical(solversFolder)
+		? /^gurobipy-(.+)-cp\d+$/.exec(path.basename(resolved))?.[1]
+		: undefined;
+}
+
+function canonical(folder: string): string {
+	try {
+		return realpathSync.native(folder);
+	} catch {
+		return path.resolve(folder);
+	}
+}
 
 function keysOf(changes: Partial<OwnedSettings>): OwnedKey[] {
 	return Object.keys(changes) as OwnedKey[];

@@ -68,6 +68,8 @@ export interface OwnedSettings {
 	readonly "logging.file.level": string;
 	readonly "telemetry.enabled": boolean;
 	readonly "telemetry.endpoint": string | undefined;
+	readonly "gurobi.package_path": string | undefined;
+	readonly "gurobi.licence_file": string | undefined;
 }
 
 export type OwnedKey = keyof OwnedSettings;
@@ -87,6 +89,8 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 	"logging.file.level": "INFO",
 	"telemetry.enabled": false,
 	"telemetry.endpoint": undefined,
+	"gurobi.package_path": undefined,
+	"gurobi.licence_file": undefined,
 };
 
 const OWNED_KEYS = Object.keys(DEFAULT_SETTINGS) as OwnedKey[];
@@ -434,7 +438,37 @@ export function validateSettings(
 		errors["storage.warehouse_settings.git_path"] =
 			"Used only with version history on";
 	}
+	for (const key of GUROBI_KEYS) {
+		const error = checkGurobiPath(settings, key);
+		if (error !== undefined) {
+			errors[key] = error;
+		}
+	}
 	return errors;
+}
+
+const GUROBI_KEYS = ["gurobi.package_path", "gurobi.licence_file"] as const;
+
+/** The backend refuses one key without the other, and a path that is not absolute once
+ * `~` is expanded. */
+function checkGurobiPath(
+	settings: OwnedSettings,
+	key: (typeof GUROBI_KEYS)[number],
+): string | undefined {
+	const value = settings[key];
+	const other =
+		settings[GUROBI_KEYS.find((name) => name !== key) as typeof key];
+	if (value === undefined) {
+		return other === undefined
+			? undefined
+			: key === "gurobi.package_path"
+				? "Set the Gurobi folder too, or remove the licence file"
+				: "Set the licence file too, or remove the Gurobi folder";
+	}
+	return typeof value === "string" &&
+		(path.isAbsolute(value) || value === "~" || value.startsWith("~/"))
+		? undefined
+		: "Use an absolute path";
 }
 
 /** Never repeats the endpoint, which can carry a password. */

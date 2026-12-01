@@ -7,6 +7,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
@@ -23,6 +24,7 @@ import {
 	test,
 } from "@playwright/test";
 import { calculateSolveMemory } from "../src/config-document.ts";
+import { findGurobiPin, GUROBI_STAND_IN_VARIABLE } from "../src/gurobi.ts";
 import { NO_USERPILOT_VARIABLE } from "../src/product-tips.ts";
 import {
 	BACKEND_VARIABLE,
@@ -1690,6 +1692,83 @@ function listFiles(folder: string): string[] {
 		.filter((name) => !TRANSIENT_FILE.test(name))
 		.sort();
 }
+
+const GUROBI_TERMS =
+	"This downloads Gurobi (gurobipy 14.0.0, about 17 MB) from PyPI. Your Gurobi licence and Gurobi's terms apply.";
+
+test("Add Gurobi… installs into the solvers folder, and Save writes both keys and restarts the backend once", async () => {
+	// Arrange
+	test.skip(
+		findGurobiPin(process.platform, process.arch) === undefined,
+		"No Gurobi wheel is pinned for this platform",
+	);
+	const standIn = path.join(scratch, "gurobi-stand-in.mjs");
+	writeFileSync(
+		standIn,
+		`import { mkdirSync } from "node:fs";
+import path from "node:path";
+export async function install({ pin, solversFolder, onProgress }) {
+	const folder = path.join(solversFolder, \`gurobipy-\${pin.version}-\${pin.pythonTag}\`);
+	mkdirSync(path.join(folder, "gurobipy"), { recursive: true });
+	onProgress?.({ receivedBytes: 1, totalBytes: 2 });
+	return { outcome: "installed", folder };
+}
+`,
+	);
+	const licence = path.join(scratch, "gurobi.lic");
+	writeFileSync(licence, "licence");
+	const { app, page, backendPids, userData } = await launchOnFakeBackend(
+		{ other: { kept: true } },
+		{ [GUROBI_STAND_IN_VARIABLE]: standIn },
+	);
+	await app.evaluate(({ dialog }, chosen) => {
+		const seen = globalThis as { messages?: unknown[] };
+		seen.messages = [];
+		dialog.showMessageBox = (async (
+			...args: Parameters<typeof dialog.showMessageBox>
+		) => {
+			seen.messages?.push(args.at(-1));
+			return { response: 1, checkboxChecked: false };
+		}) as typeof dialog.showMessageBox;
+		dialog.showOpenDialog = (async () => ({
+			canceled: false,
+			filePaths: [chosen],
+		})) as typeof dialog.showOpenDialog;
+	}, licence);
+	const settings = await openSettings(app, "Solving");
+	await expect(settings.locator("#gurobi-status")).toHaveText("Not added");
+
+	// Act
+	await settings.getByRole("button", { name: "Add Gurobi…" }).click();
+	await expect(settings.locator("#gurobi-status")).toHaveText(
+		`14.0.0 · ${licence}`,
+	);
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	const messages = await app.evaluate(
+		() => (globalThis as { messages?: unknown[] }).messages,
+	);
+	expect(messages).toEqual([
+		expect.objectContaining({
+			detail: GUROBI_TERMS,
+			buttons: ["Cancel", "Choose licence file…"],
+		}),
+	]);
+	await expect.poll(() => backendPids().length).toBe(2);
+	await expect(page.getByText("fake backend")).toBeVisible();
+	const folder = path.join(
+		realpathSync(userData),
+		"solvers",
+		"gurobipy-14.0.0-cp313",
+	);
+	expect(readSettingsFile()).toEqual({
+		other: { kept: true },
+		gurobi: { package_path: folder, licence_file: licence },
+	});
+	expect(existsSync(path.join(folder, "gurobipy"))).toBe(true);
+	await app.close();
+});
 
 test("refuses to start, making no new folder, when the move fails", async () => {
 	// Arrange

@@ -5,15 +5,20 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { CONFIG_VARIABLE, DEFAULT_SETTINGS } from "../src/config-document.ts";
+import type { InstallOptions, InstallResult, WheelPin } from "../src/gurobi.ts";
 import { ROOT_VARIABLE } from "../src/settings.ts";
 import type { Pending, SaveResult } from "../src/settings-window/bridge.ts";
-import { SettingsController } from "../src/settings-window/controller.ts";
+import {
+	type GurobiOptions,
+	SettingsController,
+} from "../src/settings-window/controller.ts";
 import {
 	BackendStartError,
 	RootInUseError,
@@ -64,12 +69,14 @@ function control({
 	runs = 0,
 	trial = LISTENING,
 	gitInstalled = true,
+	gurobi,
 }: {
 	env?: NodeJS.ProcessEnv;
 	/** Undefined while the backend is down. */
 	runs?: number | undefined | (() => number | undefined);
 	trial?: TrialStart;
 	gitInstalled?: boolean;
+	gurobi?: GurobiOptions;
 } = {}) {
 	const calls: string[] = [];
 	const started: unknown[] = [];
@@ -92,6 +99,7 @@ function control({
 		},
 		countRuns: async () => (typeof runs === "function" ? runs() : runs),
 		isGitInstalled: () => gitInstalled,
+		...(gurobi === undefined ? {} : { gurobi }),
 		onApplying: () => calls.push("applying"),
 		onPending: (shown, result) => pending.push([shown, result]),
 		pollMs: POLL_MS,
@@ -127,6 +135,7 @@ test("shows the document's settings over the defaults, and the machine, from a f
 			gitFound: true,
 		},
 		fileManager: "Finder",
+		gurobi: { kind: "unavailable" },
 	});
 });
 
@@ -852,4 +861,375 @@ test("refuses version history turned on with no git, and leaves the backend's ow
 	});
 	expect(untouched.errors).toEqual({});
 	expect(fallback.view().storage.gitFound).toBe(false);
+});
+
+const PIN: WheelPin = {
+	version: "14.0.0",
+	pythonTag: "cp313",
+	url: "http://127.0.0.1/gurobipy.whl",
+	sizeBytes: 16_661_329,
+	sha256: "0".repeat(64),
+};
+const PYTHON = "/payload/python/bin/python3";
+
+function solversFolder() {
+	return path.join(scratch, "userData", "solvers");
+}
+
+function gurobiFolder(name = "gurobipy-14.0.0-cp313") {
+	const folder = path.join(solversFolder(), name);
+	mkdirSync(folder, { recursive: true });
+	return folder;
+}
+
+function licenceFile(exists = true) {
+	const file = path.join(scratch, "gurobi.lic");
+	if (exists) {
+		writeFileSync(file, "licence");
+	}
+	return file;
+}
+
+function gurobiSupport(
+	over: Partial<GurobiOptions> = {},
+): GurobiOptions & { removed: string[] } {
+	const removed: string[] = [];
+	return {
+		pin: PIN,
+		python: PYTHON,
+		solversFolder: solversFolder(),
+		install: async () => ({ outcome: "installed", folder: gurobiFolder() }),
+		remove: (folder) => {
+			removed.push(folder);
+		},
+		...over,
+		removed,
+	};
+}
+
+function writeGurobiConfig(packagePath: string, licence: string) {
+	writeConfig({
+		gurobi: { package_path: packagePath, licence_file: licence },
+	});
+}
+
+test("shows Gurobi as unavailable with no pin for the platform, or no payload Python", () => {
+	// Arrange
+	const noPin = control({ gurobi: gurobiSupport({ pin: undefined }) });
+	const noPython = control({ gurobi: gurobiSupport({ python: undefined }) });
+
+	// Act
+	const views = [noPin, noPython].map(({ controller }) => controller.view());
+
+	// Assert
+	expect(views.map((view) => view.gurobi)).toEqual([
+		{ kind: "unavailable" },
+		{ kind: "unavailable" },
+	]);
+});
+
+test("shows Gurobi as not added, with the pinned version, when the document has no section", () => {
+	// Arrange
+	const { controller } = control({ gurobi: gurobiSupport() });
+
+	// Act
+	const { gurobi } = controller.view();
+
+	// Assert
+	expect(gurobi).toMatchObject({
+		kind: "managed",
+		pinnedVersion: "14.0.0",
+		installedVersion: undefined,
+	});
+});
+
+test("shows the installed version, and whether the licence file is there", () => {
+	// Arrange
+	writeGurobiConfig(gurobiFolder(), licenceFile());
+	const present = control({ gurobi: gurobiSupport() }).controller.view();
+	rmSync(licenceFile());
+
+	// Act
+	const missing = control({ gurobi: gurobiSupport() }).controller.view();
+
+	// Assert
+	expect(present.gurobi).toEqual({
+		kind: "managed",
+		pinnedVersion: "14.0.0",
+		installedVersion: "14.0.0",
+		licenceFound: true,
+	});
+	expect(missing.gurobi).toMatchObject({
+		installedVersion: "14.0.0",
+		licenceFound: false,
+	});
+});
+
+test("shows an installed version that is not the pinned one, for the window to offer an update", () => {
+	// Arrange
+	writeGurobiConfig(gurobiFolder("gurobipy-13.0.1-cp313"), licenceFile());
+	const { controller } = control({ gurobi: gurobiSupport() });
+
+	// Act
+	const { gurobi } = controller.view();
+
+	// Assert
+	expect(gurobi).toMatchObject({
+		kind: "managed",
+		pinnedVersion: "14.0.0",
+		installedVersion: "13.0.1",
+	});
+});
+
+test("shows a package folder outside the solvers folder as hand-set", () => {
+	// Arrange
+	writeGurobiConfig(
+		path.join(scratch, "elsewhere", "gurobipy-14.0.0-cp313"),
+		licenceFile(),
+	);
+	const { controller } = control({ gurobi: gurobiSupport() });
+
+	// Act
+	const { gurobi } = controller.view();
+
+	// Assert
+	expect(gurobi).toEqual({ kind: "hand-set", licenceFound: true });
+});
+
+test("recognises a folder in the solvers folder that the document reaches through a link", () => {
+	// Arrange
+	const folder = gurobiFolder();
+	const link = path.join(scratch, "linked");
+	symlinkSync(path.dirname(folder), link);
+	writeGurobiConfig(path.join(link, path.basename(folder)), licenceFile());
+	const { controller } = control({ gurobi: gurobiSupport() });
+
+	// Act
+	const { gurobi } = controller.view();
+
+	// Assert
+	expect(gurobi).toMatchObject({ kind: "managed", installedVersion: "14.0.0" });
+});
+
+test("shows the Gurobi the document names as hand-set, with no buttons to offer, when it cannot be installed", () => {
+	// Arrange
+	writeGurobiConfig(gurobiFolder(), licenceFile());
+	const { controller } = control({
+		gurobi: gurobiSupport({ python: undefined }),
+	});
+
+	// Act
+	const { gurobi } = controller.view();
+
+	// Assert
+	expect(gurobi).toEqual({ kind: "hand-set", licenceFound: true });
+});
+
+test("deletes the installed folder once a save that removes Gurobi is applied", async () => {
+	// Arrange
+	const folder = gurobiFolder();
+	writeGurobiConfig(folder, licenceFile());
+	const support = gurobiSupport();
+	const { controller } = control({ gurobi: support });
+
+	// Act
+	const result = await controller.save({
+		"gurobi.package_path": undefined,
+		"gurobi.licence_file": undefined,
+	});
+
+	// Assert
+	expect(result).toEqual({ outcome: "applied" });
+	expect(readConfig()).toEqual({});
+	expect(support.removed).toEqual([folder]);
+});
+
+test("keeps the installed folder when the save that removes Gurobi is rolled back", async () => {
+	// Arrange
+	const folder = gurobiFolder();
+	writeGurobiConfig(folder, licenceFile());
+	const support = gurobiSupport();
+	const { controller } = control({
+		gurobi: support,
+		trial: {
+			outcome: "refused",
+			error: new BackendStartError("invalid config", {
+				code: 3,
+				signal: null,
+			}),
+		},
+	});
+
+	// Act
+	const result = await controller.saveNow({
+		"gurobi.package_path": undefined,
+		"gurobi.licence_file": undefined,
+	});
+
+	// Assert
+	expect(result).toMatchObject({ outcome: "rolled back" });
+	expect(support.removed).toEqual([]);
+});
+
+test("deletes the old folder once an update is applied, and the new one is kept", async () => {
+	// Arrange
+	const old = gurobiFolder("gurobipy-13.0.1-cp313");
+	writeGurobiConfig(old, licenceFile());
+	const fresh = gurobiFolder();
+	const support = gurobiSupport();
+	const { controller } = control({ gurobi: support });
+
+	// Act
+	await controller.save({ "gurobi.package_path": fresh });
+
+	// Assert
+	expect(support.removed).toEqual([old]);
+	expect(readConfig().gurobi.package_path).toBe(fresh);
+});
+
+test("does not delete a folder the save still names, when Gurobi is removed and added again", async () => {
+	// Arrange
+	const folder = gurobiFolder();
+	writeGurobiConfig(folder, licenceFile());
+	const support = gurobiSupport();
+	const { controller } = control({ gurobi: support });
+
+	// Act
+	await controller.save({
+		"gurobi.package_path": folder,
+		"gurobi.licence_file": licenceFile(),
+	});
+
+	// Assert
+	expect(support.removed).toEqual([]);
+});
+
+test("never deletes a hand-set package folder", async () => {
+	// Arrange
+	writeGurobiConfig(
+		path.join(scratch, "elsewhere", "gurobipy-14.0.0-cp313"),
+		licenceFile(),
+	);
+	const support = gurobiSupport();
+	const { controller } = control({ gurobi: support });
+
+	// Act
+	await controller.save({
+		"gurobi.package_path": undefined,
+		"gurobi.licence_file": undefined,
+	});
+
+	// Assert
+	expect(support.removed).toEqual([]);
+});
+
+test("deletes the folder only after the restart that a waiting save asks for", async () => {
+	// Arrange
+	const folder = gurobiFolder();
+	writeGurobiConfig(folder, licenceFile());
+	const support = gurobiSupport();
+	let runs = 1;
+	const { controller } = control({ gurobi: support, runs: () => runs });
+
+	// Act
+	await controller.saveWhenFinished({
+		"gurobi.package_path": undefined,
+		"gurobi.licence_file": undefined,
+	});
+	await polls(3);
+	const whileWaiting = [...support.removed];
+	runs = 0;
+	await polls(6);
+
+	// Assert
+	expect(whileWaiting).toEqual([]);
+	expect(support.removed).toEqual([folder]);
+});
+
+test("installs the pinned wheel under the solvers folder with the payload Python, and passes progress and cancel through, starting at zero", async () => {
+	// Arrange
+	const seen: InstallOptions[] = [];
+	const support = gurobiSupport({
+		install: async (options): Promise<InstallResult> => {
+			seen.push(options);
+			options.onProgress?.({ receivedBytes: 5, totalBytes: 10 });
+			return { outcome: "installed", folder: gurobiFolder() };
+		},
+	});
+	const { controller } = control({ gurobi: support });
+	const progress: unknown[] = [];
+	const signal = new AbortController().signal;
+
+	// Act
+	const result = await controller.installGurobi(
+		(shown) => progress.push(shown),
+		signal,
+	);
+
+	// Assert
+	expect(result).toEqual({ outcome: "installed", folder: gurobiFolder() });
+	expect(seen[0]).toMatchObject({
+		pin: PIN,
+		python: PYTHON,
+		solversFolder: solversFolder(),
+		signal,
+	});
+	expect(progress).toEqual([
+		{ receivedBytes: 0, totalBytes: PIN.sizeBytes },
+		{ receivedBytes: 5, totalBytes: 10 },
+	]);
+});
+
+test("refuses to install when Gurobi is unavailable", async () => {
+	// Arrange
+	const { controller } = control();
+
+	// Act
+	const result = await controller.installGurobi(
+		() => {},
+		new AbortController().signal,
+	);
+
+	// Assert
+	expect(result.outcome).toBe("refused");
+});
+
+test("words the terms from the pin, rounding the download to whole megabytes", () => {
+	// Arrange
+	const { controller } = control({ gurobi: gurobiSupport() });
+
+	// Act
+	const terms = controller.gurobiTerms();
+
+	// Assert
+	expect(terms).toBe(
+		"This downloads Gurobi (gurobipy 14.0.0, about 17 MB) from PyPI. Your Gurobi licence and Gurobi's terms apply.",
+	);
+});
+
+test("names Gurobi in a rollback", async () => {
+	// Arrange
+	const { controller } = control({
+		gurobi: gurobiSupport(),
+		trial: {
+			outcome: "refused",
+			error: new BackendStartError("invalid 'gurobi' config", {
+				code: 3,
+				signal: null,
+			}),
+		},
+	});
+
+	// Act
+	const result = await controller.saveNow({
+		"gurobi.package_path": gurobiFolder(),
+		"gurobi.licence_file": licenceFile(),
+	});
+
+	// Assert
+	expect(result).toEqual({
+		outcome: "rolled back",
+		message:
+			"The server refused the new Gurobi, so Conductor went back to the previous settings.",
+	});
 });
