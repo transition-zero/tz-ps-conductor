@@ -3673,10 +3673,6 @@ msgstr "Does not contain"
 msgid "Does not equal"
 msgstr "Does not equal"
 
-#: src/features/networks/import-network-panel.tsx
-msgid "Done"
-msgstr "Done"
-
 #: src/features/networks/export-tray-row.tsx
 #: src/features/series/series-page-download.tsx
 #: src/features/series/series-panel.tsx
