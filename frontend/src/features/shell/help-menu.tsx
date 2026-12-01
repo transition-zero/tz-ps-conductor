@@ -10,6 +10,7 @@ import { Button } from "@/ui/button";
 import {
 	BookOpenIcon,
 	BugIcon,
+	ExternalLinkIcon,
 	LifeBuoyIcon,
 	LightbulbIcon,
 	MessageSquareIcon,
@@ -76,6 +77,7 @@ export function HelpMenu() {
 						>
 							<BookOpenIcon />
 							{t`Documentation`}
+							<ExternalLinkIcon className="ms-auto size-3.5! text-muted-foreground!" />
 						</a>
 						<div className="-mx-1 my-1 h-px bg-border" />
 						{kinds.map(([value, Icon, label]) => (
