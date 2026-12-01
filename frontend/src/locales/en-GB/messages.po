@@ -1949,6 +1949,10 @@ msgstr "+{0} more"
 msgid "±Infinity count"
 msgstr "±Infinity count"
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "<0>{keeps}</0> of {of} {typeNoun}"
+msgstr "<0>{keeps}</0> of {of} {typeNoun}"
+
 #: src/features/expressions/expression-editor.tsx
 msgid "⌃Space or ⌥Space lists the names you can use."
 msgstr "⌃Space or ⌥Space lists the names you can use."
@@ -2370,6 +2374,10 @@ msgstr "Any"
 #: src/features/series/copy-series-dialog.tsx
 msgid "Any attribute"
 msgstr "Any attribute"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Any filter can match. Switch to every."
+msgstr "Any filter can match. Switch to every."
 
 #: src/features/visualisation/filters.ts
 msgid "Any of: {list}"
@@ -4158,6 +4166,14 @@ msgstr "Empty"
 msgid "Empty network"
 msgstr "Empty network"
 
+#: src/features/visualisation/filters.ts
+msgid "empty text"
+msgstr "empty text"
+
+#: src/features/visualisation/filter-values.tsx
+msgid "Empty text"
+msgstr "Empty text"
+
 #: src/features/history/compare-table.tsx
 msgid "End"
 msgstr "End"
@@ -4289,6 +4305,10 @@ msgstr "every {type}"
 #: src/features/components/column-chooser.tsx
 msgid "Every component needs a name, so it can't be hidden"
 msgstr "Every component needs a name, so it can't be hidden"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Every filter must match. Switch to any."
+msgstr "Every filter must match. Switch to any."
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "every minute"
@@ -4427,6 +4447,10 @@ msgstr "Fill in the required fields to save."
 #: src/features/series/series-page-filters.tsx
 msgid "Filter {noun}"
 msgstr "Filter {noun}"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Filter {position}"
+msgstr "Filter {position}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Filter input"
@@ -6080,10 +6104,6 @@ msgstr "Objective"
 msgctxt "snapshot weighting"
 msgid "Objective"
 msgstr "Objective"
-
-#: src/features/visualisation/chart-filters.tsx
-msgid "of {of} {typeNoun}"
-msgstr "of {of} {typeNoun}"
 
 #: src/features/visualisation/filters.ts
 msgid "of {value}"
@@ -7948,6 +7968,10 @@ msgstr "The copy keeps the source’s framework and time axis."
 #: src/features/series/copy-series-dialog.tsx
 msgid "The copy was not saved to your draft. Try again once the draft is up to date."
 msgstr "The copy was not saved to your draft. Try again once the draft is up to date."
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "The count could not be read."
+msgstr "The count could not be read."
 
 #: src/features/visualisation/filter-values.tsx
 msgid "The counts could not be read."

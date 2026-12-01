@@ -32,7 +32,11 @@ import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { networkPreview } from "@/features/expressions/preview";
 import { FloatingField } from "@/features/forms/floating-field";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
-import { typeLabel } from "@/features/networks/utils";
+import {
+	typeLabel,
+	typeNoun as typeNounOf,
+	typeNounOne,
+} from "@/features/networks/utils";
 import { ChartFilters } from "@/features/visualisation/chart-filters";
 import {
 	APPLIED_TINT,
@@ -403,7 +407,11 @@ function CustomiseOptions({
 	const solved = network.results_run_id != null;
 	const unfit = unfilterable(settings, network.framework);
 	const filterable = unfit === undefined;
-	const one = settings.componentType.toLocaleLowerCase();
+	const token = catalogue.types.find(
+		({ component_type }) => component_type === settings.componentType,
+	)?.url_token;
+	const one =
+		(token && typeNounOne(token)) ?? settings.componentType.toLocaleLowerCase();
 	const why =
 		unfit === "value"
 			? t`Choose a value first.`
@@ -411,11 +419,9 @@ function CustomiseOptions({
 				? t`Filters need a value that reads every ${one}, not one named component.`
 				: t`Filters need a chart of one component type.`;
 	const filters = appliedConditions(settings, network.framework).length;
-	const typeNoun = typeLabel(
-		catalogue.types.find(
-			({ component_type }) => component_type === settings.componentType,
-		)?.url_token ?? settings.componentType,
-	).toLocaleLowerCase();
+	const typeNoun = token
+		? typeNounOf(token)
+		: settings.componentType.toLocaleLowerCase();
 	const choices = valueChoices(
 		i18n,
 		groupLabels,

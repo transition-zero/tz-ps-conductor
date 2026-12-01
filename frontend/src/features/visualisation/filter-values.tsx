@@ -36,7 +36,6 @@ export interface FilterValuesProps {
 	onChange: (values: (string | null)[]) => void;
 }
 
-/** A text row's values: its chips, and the picker that chooses them, with counts. */
 export function FilterValues({
 	network,
 	settings,
@@ -68,7 +67,11 @@ export function FilterValues({
 	const carrierOf = (value: string | null) =>
 		field.key === "carrier" && value !== null ? carriers.get(value) : undefined;
 	const labelOf = (value: string | null) =>
-		value === null ? t`No value` : (carrierOf(value)?.label ?? value);
+		value === null
+			? t`No value`
+			: value === ""
+				? t`Empty text`
+				: (carrierOf(value)?.label ?? value);
 	const plural = nounFor(i18n, field.noun, 2);
 	const every = {
 		component_type: settings.componentType,

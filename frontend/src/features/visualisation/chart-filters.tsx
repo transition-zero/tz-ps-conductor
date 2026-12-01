@@ -1,4 +1,4 @@
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type {
 	FilterConditionOperator,
@@ -58,6 +58,7 @@ import {
 	InputGroupText,
 } from "@/ui/input-group";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 // What the number box takes as typed: digits, commas, one decimal point, a leading minus.
 const TYPED = /^-?[\d,]*\.?\d*$/;
@@ -74,7 +75,6 @@ export interface ChartFiltersProps {
 	onChange: (filter: ChartFilter) => void;
 }
 
-/** Customise's Filters tab: the card's rows, how they join, and how many they keep. */
 export function ChartFilters({
 	network,
 	settings,
@@ -132,12 +132,18 @@ export function ChartFilters({
 									size="xs"
 									className="rounded-full"
 									disabled={readOnly}
+									aria-describedby={`${condition.id}-joins`}
 									onClick={() =>
 										set({ match: match === "all" ? "any" : "all" })
 									}
 								>
 									{match === "all" ? t`and` : t`or`}
 								</Button>
+								<span id={`${condition.id}-joins`} className="sr-only">
+									{match === "all"
+										? t`Every filter must match. Switch to any.`
+										: t`Any filter can match. Switch to every.`}
+								</span>
 								<span className="h-px flex-1 bg-border" />
 							</div>
 						)}
@@ -145,6 +151,7 @@ export function ChartFilters({
 							network={network}
 							settings={settings}
 							condition={condition}
+							position={index + 1}
 							field={field}
 							groups={groups}
 							taken={taken(condition.id)}
@@ -220,14 +227,22 @@ function ChartFiltersMatch({
 		answer && answeredNumber(answer.series[0]?.values[0] ?? null);
 	const n = count(kept.data);
 	const m = count(total.data);
+	if (kept.isError || total.isError)
+		return (
+			<p className="text-muted-foreground text-sm">{t`The count could not be read.`}</p>
+		);
 	if (n == null || m == null) return <span />;
+	const keeps = i18n.number(n);
 	const of = i18n.number(m);
 	return (
 		<p className="text-muted-foreground text-sm">
-			<strong className="font-semibold text-base text-foreground tabular-nums">
-				{i18n.number(n)}
-			</strong>{" "}
-			{t`of ${of} ${typeNoun}`}
+			<Trans>
+				<strong className="font-semibold text-base text-foreground tabular-nums">
+					{keeps}
+				</strong>{" "}
+				{/* biome-ignore lint/style/noJsxLiterals: the message holds markup */}
+				of {of} {typeNoun}
+			</Trans>
 		</p>
 	);
 }
@@ -236,6 +251,7 @@ function ChartFiltersRow({
 	network,
 	settings,
 	condition,
+	position,
 	field,
 	groups,
 	taken,
@@ -249,6 +265,7 @@ function ChartFiltersRow({
 	network: Network;
 	settings: ChartSettings;
 	condition: ChartFilterCondition;
+	position: number;
 	field: FilterField | undefined;
 	groups: FilterFieldGroup[];
 	taken: ReadonlySet<string>;
@@ -298,7 +315,12 @@ function ChartFiltersRow({
 	);
 	const locked = readOnly || field === undefined;
 	return (
-		<div className="flex flex-col gap-2 rounded-lg border p-2">
+		// biome-ignore lint/a11y/useSemanticElements: a fieldset would restyle the row
+		<div
+			role="group"
+			aria-label={t`Filter ${position}`}
+			className="flex flex-col gap-2 rounded-lg border p-2"
+		>
 			<div className="flex min-w-0 items-center gap-2">
 				<ChartFiltersAttributes
 					groups={groups}
@@ -308,6 +330,7 @@ function ChartFiltersRow({
 					name={t`${label} attribute`}
 					className="min-w-0 flex-1 justify-start font-normal"
 					current={field}
+					tip={`${label} · ${shown.key}`}
 					onPick={onField}
 				>
 					<span className="min-w-0 truncate">{label}</span>{" "}
@@ -512,6 +535,7 @@ function ChartFiltersAttributes({
 	disabled,
 	name,
 	className,
+	tip,
 	children,
 	onPick,
 }: {
@@ -523,6 +547,8 @@ function ChartFiltersAttributes({
 	// A combobox takes no name from its content.
 	name: string;
 	className: string;
+	// The closed control truncates its label and key; this shows both whole.
+	tip?: string;
 	children: ReactNode;
 	onPick: (field: FilterField) => void;
 }) {
@@ -544,13 +570,20 @@ function ChartFiltersAttributes({
 				if (field) onPick(field);
 			}}
 		>
-			<ComboboxTrigger
-				aria-label={name}
-				disabled={disabled}
-				className={buttonVariants({ variant: "outline", className })}
-			>
-				{children}
-			</ComboboxTrigger>
+			<Tooltip disabled={tip === undefined || open}>
+				<TooltipTrigger
+					render={
+						<ComboboxTrigger
+							aria-label={name}
+							disabled={disabled}
+							className={buttonVariants({ variant: "outline", className })}
+						/>
+					}
+				>
+					{children}
+				</TooltipTrigger>
+				<TooltipContent>{tip}</TooltipContent>
+			</Tooltip>
 			<ComboboxContent className="flex min-w-96 flex-col">
 				<ComboboxInput
 					showTrigger={false}

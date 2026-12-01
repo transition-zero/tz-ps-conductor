@@ -409,6 +409,7 @@ function valueName(
 		const one = singular(i18n, row);
 		return i18n._(msg`no ${one}`);
 	}
+	if (value === "") return i18n._(msg`empty text`);
 	if (row.kind === "carrier")
 		return (words.carriers.get(value)?.label ?? value).toLocaleLowerCase();
 	if (row.kind === "bool")

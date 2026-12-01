@@ -210,7 +210,8 @@ function VisualisationTabCharts({
 		...(holdsCarriers ? [carriers] : []),
 	];
 	const failed = refreshing ? [] : reads.filter((read) => read.isError);
-	// A type whose description fails leaves out only the charts that read it.
+	// A type whose description fails leaves out only the charts that read it, and a
+	// referenced type's only its filter attributes; either shows the banner.
 	const undescribed = [...descriptions, ...referenced].filter(
 		(read) => read.isError,
 	);
