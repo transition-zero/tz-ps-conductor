@@ -7,6 +7,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { nextInRange } from "@/components/data-grid/cell-range";
 import type { CellRange } from "@/components/data-grid/use-cell-range";
 
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
@@ -133,22 +134,34 @@ export function PopupEditor<TRow>({
 			close={(move, kept) => {
 				const at = node.rowIndex;
 				const before = node.data;
+				const range = context?.selected();
 				stopEditing();
 				if (at === null) return;
+				const inRange =
+					move === undefined || node.id === undefined || range === undefined
+						? undefined
+						: nextInRange(range, { rowId: node.id, colId }, move);
+				const toColumn =
+					(inRange === undefined ? null : api.getColumn(inRange.colId)) ??
+					column;
 				const step =
 					move === undefined || node.rowPinned ? 0 : move === "down" ? 1 : -1;
 				const to =
-					step === 0 ? node : (api.getDisplayedRowAtIndex(at + step) ?? node);
-				const stays = to === node;
+					inRange === undefined
+						? step === 0
+							? node
+							: (api.getDisplayedRowAtIndex(at + step) ?? node)
+						: (api.getRowNode(inRange.rowId) ?? node);
+				const stays = to === node && toColumn === column;
 				if (!stays || !eGridCell.contains(document.activeElement))
-					focusCell(api, to, column);
+					focusCell(api, to, toColumn);
 				if (kept !== undefined && before !== undefined && !kept.landed(before))
 					followKept(
 						api,
 						node,
 						kept,
 						stays ? undefined : to,
-						column,
+						toColumn,
 						eGridCell.closest(".ag-root-wrapper"),
 					);
 			}}

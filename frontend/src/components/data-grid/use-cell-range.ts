@@ -1,8 +1,10 @@
 import type {
 	CellClassParams,
 	CellClassRules,
+	CellPosition,
 	Column,
 	GridApi,
+	TabToNextCellParams,
 } from "ag-grid-community";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -10,6 +12,7 @@ import {
 	type CellCoord,
 	cellCoordFromEvent,
 	cellRangeStore,
+	nextInRange,
 	onCellItself,
 	onMac,
 	type Rectangle,
@@ -39,7 +42,36 @@ const ARROWS: Record<string, Step> = {
 // Each this many pixels the pointer is past the rows adds a row a frame to a held drag.
 const SCROLL_STEP = 16;
 
-const NAVIGATION_KEYS = new Set(["Tab", "Home", "End", "PageUp", "PageDown"]);
+// Tab is absent: it moves within a range, and a Tab out of one ends it as the focus leaves.
+const NAVIGATION_KEYS = new Set(["Home", "End", "PageUp", "PageDown"]);
+
+// Past any edge; `extendBy` clamps it to the last row or column.
+const FAR = Number.MAX_SAFE_INTEGER;
+
+function pageRows(grid: GridApi): number {
+	const { top, bottom } = grid.getVerticalPixelRange();
+	const height = grid.getDisplayedRowAtIndex(0)?.rowHeight ?? 0;
+	return height > 0 ? Math.max(1, Math.floor((bottom - top) / height)) : 1;
+}
+
+// How far a key held with Shift extends the range, as in a spreadsheet: Cmd/Ctrl takes
+// an arrow to the edge, and Home or End to the first or last cell rather than the row's.
+function extentOf(
+	grid: GridApi,
+	key: string,
+	command: boolean,
+): Step | undefined {
+	const arrow = ARROWS[key];
+	if (arrow !== undefined)
+		return command ? { rows: arrow.rows * FAR, cols: arrow.cols * FAR } : arrow;
+	if (key === "Home" || key === "End") {
+		const edge = key === "Home" ? -FAR : FAR;
+		return { rows: command ? edge : 0, cols: edge };
+	}
+	if (!command && (key === "PageUp" || key === "PageDown"))
+		return { rows: (key === "PageUp" ? -1 : 1) * pageRows(grid), cols: 0 };
+	return undefined;
+}
 
 // A column with no value, such as the checkbox column or one of buttons, holds
 // nothing to copy or set.
@@ -338,19 +370,17 @@ export function useCellRange<TRow>({
 			if (moved) repaint();
 		}
 
-		function extendBy(grid: GridApi<TRow>, step: Step, toEnd = false) {
+		function extendBy(grid: GridApi<TRow>, step: Step) {
 			const start = store.current()?.focus ?? focusedCoord(grid);
 			const ids = rangeColumnIds(grid);
 			if (start === undefined || !ids.includes(start.colId)) return;
 			const started = store.current() === undefined && store.startAt(start);
-			const lastRow = grid.getDisplayedRowCount() - 1;
-			const reach = toEnd ? Math.max(lastRow, ids.length) : 1;
-			const colIndex = ids.indexOf(start.colId) + step.cols * reach;
+			const colIndex = ids.indexOf(start.colId) + step.cols;
 			const colId =
 				ids[Math.min(ids.length - 1, Math.max(0, colIndex))] ?? start.colId;
 			const rowIndex = Math.min(
-				lastRow,
-				Math.max(0, start.rowIndex + step.rows * reach),
+				grid.getDisplayedRowCount() - 1,
+				Math.max(0, start.rowIndex + step.rows),
 			);
 			grid.ensureIndexVisible(rowIndex);
 			grid.ensureColumnVisible(colId);
@@ -744,6 +774,9 @@ export function useCellRange<TRow>({
 			const command = (event.ctrlKey || event.metaKey) && !event.altKey;
 			const key = shortcutLetter(event);
 			const step = ARROWS[event.key];
+			const extent = event.shiftKey
+				? extentOf(grid, event.key, command)
+				: undefined;
 			const {
 				onClear: clear,
 				onFillDown: fillDown,
@@ -797,8 +830,8 @@ export function useCellRange<TRow>({
 				spaced.rowIds.length * spaced.colIds.length > 1
 			) {
 				handled = space?.(spaced) === true;
-			} else if (step !== undefined && event.shiftKey) {
-				extendBy(grid, step, command);
+			} else if (extent !== undefined) {
+				extendBy(grid, extent);
 				handled = true;
 			} else {
 				if (
@@ -970,6 +1003,47 @@ export function useCellRange<TRow>({
 				}
 				selectCells(grid, cells);
 				pending = cells;
+			},
+			// Tab within a range of more than one cell moves along its rows, wrapping, and
+			// keeps it; while editing it passes cells it cannot edit, since the grid would
+			// otherwise step past them again and again.
+			tabToNextCell({
+				backwards,
+				editing,
+				previousCellPosition: previous,
+				nextCellPosition,
+			}: TabToNextCellParams<TRow>): CellPosition | boolean {
+				const fallback = nextCellPosition ?? false;
+				const grid = api();
+				const range = grid === undefined ? undefined : rangeOf(grid, shown());
+				const rowId =
+					previous.rowPinned == null
+						? grid?.getDisplayedRowAtIndex(previous.rowIndex)?.id
+						: undefined;
+				if (grid === undefined || range === undefined || rowId === undefined)
+					return fallback;
+				const next = nextInRange(
+					range,
+					{ rowId, colId: previous.column.getColId() },
+					backwards ? "left" : "right",
+					({ rowId, colId }) => {
+						const node = grid.getRowNode(rowId);
+						const column = grid.getColumn(colId);
+						return (
+							!editing ||
+							(node !== undefined && column?.isCellEditable(node) === true)
+						);
+					},
+				);
+				const rowIndex =
+					next === undefined
+						? undefined
+						: grid.getRowNode(next.rowId)?.rowIndex;
+				const column =
+					next === undefined ? undefined : grid.getColumn(next.colId);
+				return rowIndex == null || column == null
+					? fallback
+					: { rowIndex, column, rowPinned: null };
 			},
 			// The selected rectangle alone, never the focused cell in its place.
 			selected(): CellRange | undefined {

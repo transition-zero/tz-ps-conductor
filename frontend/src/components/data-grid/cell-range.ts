@@ -193,3 +193,40 @@ export function onMac(): boolean {
 		/Mac|iP(hone|ad)/.test(navigator.platform)
 	);
 }
+
+export interface CellId {
+	rowId: string;
+	colId: string;
+}
+
+/**
+ * The cell after `at` in a range of more than one cell, wrapping as a spreadsheet does:
+ * down and up run along a column and on to the next, right and left along a row. Cells
+ * `takes` refuses are passed over; none when no other cell is taken or `at` is outside.
+ */
+export function nextInRange(
+	range: { rowIds: readonly string[]; colIds: readonly string[] },
+	at: CellId,
+	move: "down" | "up" | "right" | "left",
+	takes: (cell: CellId) => boolean = () => true,
+): CellId | undefined {
+	const rows = range.rowIds.length;
+	const cols = range.colIds.length;
+	const row = range.rowIds.indexOf(at.rowId);
+	const col = range.colIds.indexOf(at.colId);
+	const total = rows * cols;
+	if (total < 2 || row < 0 || col < 0) return undefined;
+	const byColumn = move === "down" || move === "up";
+	const forward = move === "down" || move === "right";
+	const from = byColumn ? col * rows + row : row * cols + col;
+	for (let step = 1; step < total; step++) {
+		const index = (from + (forward ? step : total - step)) % total;
+		const rowId =
+			range.rowIds[byColumn ? index % rows : Math.floor(index / cols)];
+		const colId =
+			range.colIds[byColumn ? Math.floor(index / rows) : index % cols];
+		if (rowId === undefined || colId === undefined) return undefined;
+		if (takes({ rowId, colId })) return { rowId, colId };
+	}
+	return undefined;
+}
