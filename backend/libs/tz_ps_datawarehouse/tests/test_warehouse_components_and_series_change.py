@@ -30,6 +30,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     ComponentType,
+    CustomConstraint,
     Framework,
     NetworkKey,
     NetworkModel,
@@ -353,6 +354,103 @@ class TestOneVersionHoldsTheComponentsAndTheirSeries:
         assert _values_of(mirrored, GAS2)["p_min_pu"] == _series(count, 3.0)
 
 
+def _build_gas_holding(attribute: str, value: float, p_nom: float = 50.0) -> ComponentModel:
+    gas = _build_generator(GAS, p_nom)
+    setattr(gas, attribute, value)
+    return gas
+
+
+class TestARemovalAndAValueTheChangeSetsForTheSameAttribute:
+    def test_the_version_holds_the_value_and_no_series(
+        self, warehouse: NetworkWarehouse, count: int, tmp_path: Path
+    ) -> None:
+        # Arrange
+        put = PutComponent(
+            _build_gas_holding("p_max_pu", 0.5), replaced_series=frozenset({"p_max_pu"})
+        )
+
+        # Act
+        written = _write(
+            warehouse,
+            _series_change({}, frozenset({_identity(GAS)})),
+            ComponentsChange(put_components=(put,)),
+        )
+
+        # Assert
+        gas = _read(warehouse, written).find_component(GAS)
+        assert gas is not None
+        assert (gas.find_value("p_max_pu"), gas.find_parameter("p_max_pu")) == (0.5, None)
+        assert _read_handover_lengths(warehouse, written.version.version_id, tmp_path) == {
+            _identity(WIND): count
+        }
+
+    def test_a_value_the_change_carries_unchanged_goes_with_the_removal(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Arrange
+        holding = PutComponent(_build_gas_holding("p_min_pu", 0.2), frozenset({_identity(GAS)}))
+        warehouse.update(KEY, ComponentsChange(put_components=(holding,)), "set p_min_pu")
+        edited = PutComponent(
+            _build_gas_holding("p_min_pu", 0.2, p_nom=60.0), frozenset({_identity(GAS)})
+        )
+
+        # Act
+        written = _write(
+            warehouse,
+            _series_change({}, frozenset({_identity(GAS, "p_min_pu")})),
+            ComponentsChange(put_components=(edited,)),
+        )
+
+        # Assert
+        gas = _read(warehouse, written).find_component(GAS)
+        assert gas is not None
+        assert gas.find_value("p_min_pu") is None
+        assert gas.find_value("p_nom") == 60.0
+
+    def test_a_value_a_renamed_component_carries_goes_with_a_removal_under_its_new_name(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Arrange
+        holding = PutComponent(_build_gas_holding("p_min_pu", 0.2), frozenset({_identity(GAS)}))
+        warehouse.update(KEY, ComponentsChange(put_components=(holding,)), "set p_min_pu")
+        renamed = _build_generator(GAS2)
+        renamed.p_min_pu = 0.2
+        rename = ComponentsChange(
+            removed_components=frozenset({GAS}),
+            put_components=(PutComponent(renamed, frozenset({_identity(GAS)})),),
+        )
+
+        # Act
+        written = _write(
+            warehouse, _series_change({}, frozenset({_identity(GAS2, "p_min_pu")})), rename
+        )
+
+        # Assert
+        gas2 = _read(warehouse, written).find_component(GAS2)
+        assert gas2 is not None
+        assert gas2.find_value("p_min_pu") is None
+
+    def test_a_value_the_change_respells_goes_with_the_removal(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Arrange
+        holding = PutComponent(_build_gas_holding("p_min_pu", 1), frozenset({_identity(GAS)}))
+        warehouse.update(KEY, ComponentsChange(put_components=(holding,)), "set p_min_pu")
+        respelt = PutComponent(_build_gas_holding("p_min_pu", 1.0), frozenset({_identity(GAS)}))
+
+        # Act
+        written = _write(
+            warehouse,
+            _series_change({}, frozenset({_identity(GAS, "p_min_pu")})),
+            ComponentsChange(put_components=(respelt,)),
+        )
+
+        # Assert
+        gas = _read(warehouse, written).find_component(GAS)
+        assert gas is not None
+        assert gas.find_value("p_min_pu") is None
+
+
 class TestTheSeriesAreComparedWithTheDocumentTheChangeMakes:
     def test_a_series_equal_to_the_one_a_renamed_component_carries_is_unchanged(
         self, warehouse: NetworkWarehouse, count: int
@@ -385,6 +483,23 @@ class TestTheSeriesAreComparedWithTheDocumentTheChangeMakes:
         assert (written.created, written.unchanged) == (True, frozenset({_identity(WIND)}))
         assert written.version.version_id != before
         assert _read(warehouse, written).find_component(SOLAR) is not None
+
+    def test_a_components_change_of_constraints_alone_writes_a_version_holding_them(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Arrange
+        cap = CustomConstraint(name="cap", expression="sum(Generator.p_nom) <= 500")
+
+        # Act
+        written = _write(
+            warehouse,
+            _series_change({_identity(WIND): _series(count, 10.0)}),
+            ComponentsChange(constraints=(cap,)),
+        )
+
+        # Assert
+        assert written.created
+        assert _read(warehouse, written).constraints == (cap,)
 
     def test_an_empty_components_change_and_unchanged_series_write_no_version(
         self, warehouse: NetworkWarehouse, count: int
@@ -433,6 +548,42 @@ class TestAChangeThatDoesNotFitWritesNothing:
 
         # Assert
         assert [refused.identity for refused in raised.value.refused] == [_identity(GAS)]
+        assert warehouse.get_record(KEY).version.version_id == before
+
+    @pytest.mark.parametrize(
+        ("put", "reason"),
+        [
+            pytest.param(
+                PutComponent(
+                    _build_generator(GAS),
+                    frozenset({_identity(GAS)}),
+                    replaced_series=frozenset({"p_max_pu"}),
+                ),
+                "replaces the series 'p_max_pu' and keeps it",
+                id="kept",
+            ),
+            pytest.param(
+                PutComponent(_build_generator(GAS), replaced_series=frozenset({"p_max_pu"})),
+                "replaces the series 'p_max_pu' with no value of its own",
+                id="no-value",
+            ),
+        ],
+    )
+    def test_a_put_that_replaces_a_series_it_keeps_or_holds_no_value_for_is_refused(
+        self, warehouse: NetworkWarehouse, count: int, put: PutComponent, reason: str
+    ) -> None:
+        # Arrange
+        before = warehouse.get_record(KEY).version.version_id
+
+        # Act
+        with pytest.raises(ComponentsChangeRefusedError, match=reason):
+            _write(
+                warehouse,
+                _series_change({}, frozenset({_identity(GAS)})),
+                ComponentsChange(put_components=(put,)),
+            )
+
+        # Assert
         assert warehouse.get_record(KEY).version.version_id == before
 
     def test_a_series_for_a_component_the_network_lacks_after_the_change_is_refused(

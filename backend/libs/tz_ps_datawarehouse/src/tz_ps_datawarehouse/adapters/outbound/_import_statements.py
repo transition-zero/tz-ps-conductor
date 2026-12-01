@@ -11,6 +11,7 @@ from tz_ps_models import ImportOutcome, ImportPhase, ImportStatus, NetworkImport
 
 from tz_ps_datawarehouse.adapters.outbound._import_records import serialize_warnings
 from tz_ps_datawarehouse.adapters.outbound._job_statements import JobStatements
+from tz_ps_datawarehouse.adapters.outbound._located_messages import serialize_problems
 
 
 class ImportStatements(JobStatements):
@@ -33,6 +34,7 @@ class ImportStatements(JobStatements):
             staged_file=request.staged_file,
             title=request.title,
             description=request.description,
+            network_description=request.network_description,
             status=submitted.status.value,
             created_at=self._serialize_time(submitted.created_at),
         )
@@ -105,6 +107,7 @@ class ImportStatements(JobStatements):
                 "failure_reason": None if failure_reason is None else failure_reason.value,
                 "failure_detail": outcome.detail,
                 "load_failure_reason": outcome.load_failure_reason,
+                "problems": serialize_problems(outcome.problems),
                 "warnings": serialize_warnings(outcome.warnings),
                 "dropped_warnings": outcome.dropped_warnings,
             },

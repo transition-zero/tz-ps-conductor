@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import pytest
 from tz_ps_calliope import CalliopeFramework
+from tz_ps_files_calliope.constraint_refusals import UnresolvedConstraintsError
 from tz_ps_files_calliope.custom_constraints import build_compiled_constraints
 from tz_ps_files_calliope.loader import load_calliope_model
-from tz_ps_models import CustomConstraint, FailureReason, NetworkModel
-from tz_ps_ports import SolveError
+from tz_ps_models import CustomConstraint, NetworkModel
 from tz_ps_testing.paths import BACKEND
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
@@ -17,27 +17,27 @@ def _load_with_constraint(name: str, expression: str) -> NetworkModel:
     return model
 
 
-def test_a_constraint_with_no_variable_is_refused_as_invalid_naming_it() -> None:
+def test_a_constraint_with_no_variable_is_refused_naming_it() -> None:
     # Arrange
     model = _load_with_constraint("nothing", 'sum(TechNode[techs="ghost"].flow_cap) <= 5')
 
     # Act
-    with pytest.raises(SolveError) as raised:
+    with pytest.raises(UnresolvedConstraintsError) as raised:
         build_compiled_constraints(model)
 
     # Assert
-    assert raised.value.reason is FailureReason.INVALID
+    assert [refusal.name for refusal in raised.value.refusals] == ["nothing"]
     assert "`nothing`" in str(raised.value)
 
 
-def test_a_sum_of_total_timestep_weight_alone_is_refused_as_invalid() -> None:
+def test_a_sum_of_total_timestep_weight_alone_is_refused() -> None:
     # Arrange
     model = _load_with_constraint("weight_only", "sum(total_timestep_weight()) <= 1")
 
     # Act
-    with pytest.raises(SolveError) as raised:
+    with pytest.raises(UnresolvedConstraintsError) as raised:
         build_compiled_constraints(model)
 
     # Assert
-    assert raised.value.reason is FailureReason.INVALID
+    assert [refusal.name for refusal in raised.value.refusals] == ["weight_only"]
     assert "`weight_only`" in str(raised.value)

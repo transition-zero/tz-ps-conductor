@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: The part of the newest release's version to bump (the first release is 0.1.0)
+        description: The part of the newest release's version to bump (before the first release, the part of 0.0.0)
         type: choice
         options: [major, minor, patch]
         required: true

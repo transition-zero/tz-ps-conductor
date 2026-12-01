@@ -108,4 +108,4 @@ def test_every_pull_request_goes_to_a_maintainer_team() -> None:
     # Assert
     # A fork's pull request needs a named reviewer, so the catch-all pattern has to own one.
     catch_all = [owners for pattern, *owners in rules if pattern == "*"]
-    assert catch_all == [["@transition-zero/software-team"]]
+    assert catch_all == [["@transition-zero/tz-conductor-admins"]]
