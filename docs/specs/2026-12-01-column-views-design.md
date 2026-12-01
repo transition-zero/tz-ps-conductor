@@ -41,15 +41,18 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 ## How the views are derived
 
 - **Identity columns** are Name, the required fields, and each input field that names a
-  component of a type in the `nodes` section (a PyPSA Bus, a Calliope Node), read from
-  the framework's type list.
+  component of a type in the `nodes` section (a PyPSA Bus, a Calliope Node), port family
+  members such as a Link's `bus2` among them, read from the framework's type list
+  (`identityColumns`).
 - **Results** is the identity columns and every output column the grid lists, port
   family members among them. A type that declares no output has no Results entry.
 - **Statistics** is the identity columns, every measure the framework offers the type,
   and the network's custom statistics. It can be picked while a run's measures are still
   computed; their cells wait. It waits, reading "Loading…", until the framework's
   measures and the network at the rows' version (which lists the custom statistics) are
-  read. Where the server keeps no run measures, Statistics is disabled with the
+  read, and says "Couldn't read the statistics." where either read failed: it is never
+  picked from a list that may be another version's or incomplete. Where the server keeps
+  no run measures, Statistics is disabled with the
   `run_measures` capability's `detail`, which wins over the solve reason, and it is
   listed on every type: the measures list is then never read, so what a type offers is
   unknown. Otherwise a type with no measure and no custom statistic has no Statistics
@@ -61,10 +64,19 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   the inputs reads Custom. Picking a view stores exactly its columns. Any choice a person
   makes drops the old app's `#solved` choice, so its outputs never join a view picked
   since; with no choice made, they join the choice once the version's outputs and the
-  type's description are both in.
-- **The Map's component table** reads the same stored choice. A choice holding no input
-  but the required ones, as Results and Statistics store, shows the Map table its
-  default columns instead, and nothing is written from that read.
+  type's description are both in. The old key is removed only once the new choice is
+  stored, so where storage refuses it the old key stays for the choice that is.
+- **A stored choice a table cannot show is set aside.** The Map's component table reads
+  the same stored choice as the Components grid. A choice that names a column the table
+  does not list (an output or statistic) and holds no listed input outside the identity
+  columns, as Results and Statistics store, shows the table its default columns instead,
+  and nothing is written from that read. The rule applies on the Map table always, and
+  on the Components grid while the version has no succeeded solve. A column a person
+  toggles then is stored with the names the table does not list, so the Components
+  grid's choice keeps its outputs. A choice that names nothing unlisted, such as every
+  column unticked on the Map, is shown as it is.
+- **Export.** The Global constraints' results sit beside mu, so "CSV (all columns)"
+  waits for their read, and "CSV (shown columns)" waits only while mu is shown.
 - **Default columns** is `defaultColumns`: inputs only.
 
 ## Why this is not trivial

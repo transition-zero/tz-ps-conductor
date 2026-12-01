@@ -1,7 +1,9 @@
 import {
 	type ComponentBody,
+	type ComponentTypeSummary,
 	type FieldDescription,
 	ParameterGroup,
+	TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { isSet, type TypeSeries } from "@/features/components/utils";
 
@@ -13,8 +15,8 @@ export interface ViewSource {
 	// The output and statistic columns the grid lists once the version has a solve.
 	outputs: readonly FieldDescription[];
 	statistics: readonly FieldDescription[];
-	// The component types others are placed at, as Bus and Node.
-	places: ReadonlySet<string>;
+	// From `identityColumns`.
+	identity: ReadonlySet<string>;
 }
 
 const namesOf = (
@@ -27,17 +29,31 @@ const namesOf = (
 			.map((field) => field.name),
 	);
 
-// The required fields and those that name where a component is placed.
-const beside = (
-	{ fields, places }: ViewSource,
-	columns: readonly FieldDescription[],
-) =>
-	new Set([
-		...namesOf(fields, ({ references }) =>
-			(references?.component_types ?? []).some((type) => places.has(type)),
+/**
+ * The required fields of `fields`, and each that names a component of a type in the
+ * `nodes` section, such as a Bus or a Node: what Results and Statistics keep beside
+ * their own columns.
+ */
+export function identityColumns(
+	fields: readonly FieldDescription[],
+	types: readonly ComponentTypeSummary[],
+): ReadonlySet<string> {
+	const places = new Set(
+		types.flatMap((each) =>
+			each.display.section.slug === TypeSection.nodes
+				? [each.component_type]
+				: [],
 		),
-		...columns.map((field) => field.name),
-	]);
+	);
+	return namesOf(fields, ({ references }) =>
+		(references?.component_types ?? []).some((type) => places.has(type)),
+	);
+}
+
+const beside = (
+	{ identity }: ViewSource,
+	columns: readonly FieldDescription[],
+) => new Set([...identity, ...columns.map((field) => field.name)]);
 
 // A view that a type cannot offer answers undefined, and the menu leaves it out.
 const VIEWS = {

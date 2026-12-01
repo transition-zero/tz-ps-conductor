@@ -887,10 +887,7 @@ export function outputKeysOf(outputs: ComponentOutputs | undefined): string[] {
 	return [...keys];
 }
 
-export const outputFamilyOf = (
-	description: ComponentTypeDescription,
-	name: string,
-) =>
+const outputFamilyOf = (description: ComponentTypeDescription, name: string) =>
 	description.port_families.find(
 		(each) => !each.input && new RegExp(each.pattern).test(name),
 	);

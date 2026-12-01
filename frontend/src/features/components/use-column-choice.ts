@@ -88,16 +88,27 @@ export interface OutputColumns {
 	known: boolean;
 }
 
+export interface ListedColumns {
+	names: ReadonlySet<string>;
+	// From `identityColumns`.
+	identity: ReadonlySet<string>;
+}
+
 // The columns a person chose for a type in this browser, else `defaults`; `pinned`
 // always shows. Choosing undefined goes back to the defaults. A revealed column shows
 // beside the defaults without storing them as a choice the person never made. The last
-// element is the choice as stored, undefined while there is none.
+// element is the choice as stored, undefined while there is none or it is set aside.
+//
+// Given `listed`, a choice that names a column the table does not list, and no listed
+// input outside the identity columns, as Results and Statistics store, is set aside for
+// `defaults`, and a choice made then keeps the names the table does not list.
 export function useColumnChoice(
 	framework: string,
 	type: string,
 	defaults: ReadonlySet<string>,
 	pinned: ReadonlySet<string>,
 	outputs: OutputColumns,
+	listed?: ListedColumns,
 ) {
 	const key = storageKey(framework, type);
 	const { names, known } = outputs;
@@ -116,25 +127,40 @@ export function useColumnChoice(
 		setChosen(current);
 	}
 	const { visible, revealed } = current;
+	const unlisted =
+		listed === undefined || visible === undefined
+			? []
+			: [...visible].filter((name) => !listed.names.has(name));
+	const setAside =
+		listed !== undefined &&
+		visible !== undefined &&
+		unlisted.length > 0 &&
+		[...visible].every(
+			(name) => !listed.names.has(name) || listed.identity.has(name),
+		);
 	const choose = (next: ReadonlySet<string> | undefined) => {
-		writeChoice(key, next);
+		const kept =
+			setAside && next !== undefined ? new Set([...next, ...unlisted]) : next;
 		// A waiting old key would add its outputs to the choice made here once they are
-		// known, or come back as the whole choice when none is stored.
-		writeChoice(key + LEGACY_SUFFIX, undefined);
+		// known, or come back as the whole choice when none is stored. Where the choice
+		// could not be stored, the old key stays for the one that is.
+		if (writeChoice(key, kept)) writeChoice(key + LEGACY_SUFFIX, undefined);
 		setChosen({
 			key,
-			visible: next && new Set(next),
+			visible: kept && new Set(kept),
 			waiting: false,
 			revealed: NONE,
 		});
 	};
 	const reveal = (column: string) => {
-		if (visible !== undefined) choose(new Set([...visible, column]));
+		if (visible !== undefined && !setAside)
+			choose(new Set([...visible, column]));
 		else setChosen({ ...current, revealed: new Set([...revealed, column]) });
 	};
+	const shown = setAside ? undefined : visible;
 	const withPinned = useMemo(
-		() => new Set([...(visible ?? defaults), ...revealed, ...pinned]),
-		[visible, defaults, revealed, pinned],
+		() => new Set([...(shown ?? defaults), ...revealed, ...pinned]),
+		[shown, defaults, revealed, pinned],
 	);
-	return [withPinned, choose, reveal, visible] as const;
+	return [withPinned, choose, reveal, shown] as const;
 }

@@ -22,6 +22,7 @@ import type {
 import { TooltipButton } from "@/components/tooltip-button";
 import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
+import { identityColumns } from "@/features/components/column-views";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DraftMark } from "@/features/components/draft-mark";
 import {
@@ -278,22 +279,23 @@ export function MapTable({
 			),
 		[fields],
 	);
-	const [chosenColumns, choose, , stored] = useColumnChoice(
+	const columns = useMemo(
+		() =>
+			description.data === undefined
+				? undefined
+				: {
+						names: new Set(fields.map((each) => each.name)),
+						identity: identityColumns(fields, typeItems ?? []),
+					},
+		[description.data, fields, typeItems],
+	);
+	const [visible, choose] = useColumnChoice(
 		"pypsa",
 		type,
 		defaults,
 		required,
 		NO_OUTPUTS,
-	);
-	// The Components grid's Results and Statistics store no input but the required ones,
-	// which would leave this table only its names.
-	const visible = useMemo(
-		() =>
-			stored !== undefined &&
-			!fields.some((each) => each.required !== true && stored.has(each.name))
-				? new Set([...defaults, ...required])
-				: chosenColumns,
-		[stored, fields, defaults, required, chosenColumns],
+		columns,
 	);
 	const scope = useTypeEditScope({
 		project,

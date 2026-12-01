@@ -990,6 +990,87 @@ test("a column choice holding no input of its own, as Results picked on the Comp
 	expect(localStorage.getItem(key)).toBe(JSON.stringify(["marginal_price"]));
 });
 
+test("a Link's choice from Results on the Components grid, its buses and an output, leaves the table its default columns", async () => {
+	// Arrange
+	const toBus = {
+		kind: "component" as const,
+		component_types: ["Bus"],
+		type_from_field: null,
+		component_type: null,
+		strength: null,
+		also_catalogue: false,
+	};
+	serveNetwork({
+		fields: {
+			...FIELDS,
+			links: (FIELDS.links ?? []).map((each) =>
+				each.name.startsWith("bus") ? { ...each, references: toBus } : each,
+			),
+		},
+		rows: ROWS,
+		ports: { links: [{ ...BUS_PORTS, references: toBus }] },
+	});
+	localStorage.setItem(
+		"conductor.columns.pypsa/links",
+		JSON.stringify(["bus0", "bus1", "bus2", "p0"]),
+	);
+	await openSplit();
+
+	// Act
+	await userEvent.click(tab(/^Links/));
+
+	// Assert
+	const links = await screen.findByRole("grid", { name: "Links" });
+	expect(
+		await within(links).findByRole("columnheader", { name: /^p_nom/ }),
+	).toBeInTheDocument();
+});
+
+test("unticking every column the table lists leaves it without them", async () => {
+	// Arrange
+	await openSplit();
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	const header = (name: RegExp) =>
+		within(grid).queryByRole("columnheader", { name });
+	await waitFor(() => expect(header(/^v_nom/)).toBeInTheDocument());
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Show v_nom" }),
+	);
+	await userEvent.click(screen.getByRole("checkbox", { name: "Show x" }));
+
+	// Assert
+	await waitFor(() => expect(header(/^v_nom/)).not.toBeInTheDocument());
+	expect(header(/^x/)).not.toBeInTheDocument();
+});
+
+test("a column toggled on the table's defaults keeps the outputs the Components grid's choice names", async () => {
+	// Arrange
+	const key = "conductor.columns.pypsa/buses";
+	localStorage.setItem(key, JSON.stringify(["marginal_price"]));
+	await openSplit();
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	await within(grid).findByRole("columnheader", { name: /^x/ });
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Show x" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(grid).queryByRole("columnheader", { name: /^x/ }),
+		).not.toBeInTheDocument(),
+	);
+	expect(new Set(JSON.parse(localStorage.getItem(key) ?? "[]"))).toEqual(
+		new Set(["v_nom", "marginal_price"]),
+	);
+});
+
 test("Columns hides and shows a column", async () => {
 	// Arrange
 	await openSplit();

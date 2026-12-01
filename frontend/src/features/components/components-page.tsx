@@ -7,10 +7,9 @@ import {
 	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
-import {
-	type ComponentBody,
-	type FieldDescription,
-	TypeSection,
+import type {
+	ComponentBody,
+	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
@@ -37,6 +36,7 @@ import { ColumnChooser } from "@/features/components/column-chooser";
 import {
 	COLUMN_VIEWS,
 	type ColumnView,
+	identityColumns,
 	matchingViews,
 	viewColumns,
 } from "@/features/components/column-views";
@@ -648,6 +648,7 @@ export function ComponentsPageCard({
 		fields: statisticFields,
 		measuresKnown,
 		measuresOff,
+		measuresFailed,
 		probe,
 	} = useStatisticFields(
 		framework,
@@ -703,6 +704,14 @@ export function ComponentsPageCard({
 			),
 		[fields],
 	);
+	const identity = useMemo(
+		() => identityColumns(fields, typeItems ?? []),
+		[fields, typeItems],
+	);
+	const listedNames = useMemo(
+		() => new Set(shownFields.map((each) => each.name)),
+		[shownFields],
+	);
 	const [visible, choose, reveal, chosen] = useColumnChoice(
 		framework,
 		type,
@@ -713,17 +722,10 @@ export function ComponentsPageCard({
 			names: outputNames,
 			known: outputKeys.length > 0 && description.data !== undefined,
 		},
-	);
-	const places = useMemo(
-		() =>
-			new Set(
-				(typeItems ?? []).flatMap((each) =>
-					each.display.section.slug === TypeSection.nodes
-						? [each.component_type]
-						: [],
-				),
-			),
-		[typeItems],
+		// A version with no solve lists none of the outputs Results or Statistics store.
+		solved || description.data === undefined
+			? undefined
+			: { names: listedNames, identity },
 	);
 	const views = useMemo(() => {
 		const source = {
@@ -734,16 +736,18 @@ export function ComponentsPageCard({
 				(each) => each.is_output && !isStatisticName(each.name),
 			),
 			statistics: statisticFields,
-			places,
+			identity,
 		};
 		return COLUMN_VIEWS.map(
 			(each) => [each, viewColumns(each, source)] as const,
 		);
-	}, [fields, draftRows, series, withResults, statisticFields, places]);
+	}, [fields, draftRows, series, withResults, statisticFields, identity]);
 	const solveFirst = t`Solve the network to see results.`;
 	// The framework's measures, and the custom statistics of the rows' own version.
+	const statisticsFailed =
+		measuresFailed || (statisticSource === undefined && atRows.isError);
 	const statisticsKnown =
-		measuresKnown && (statisticSource !== undefined || atRows.isError);
+		measuresKnown && statisticSource !== undefined && !statisticsFailed;
 	const offered = views.flatMap(([view, columns]): OfferedView[] => {
 		const statistics = view === "statistics";
 		if (statistics && measuresOff !== undefined)
@@ -751,6 +755,8 @@ export function ComponentsPageCard({
 		if (columns === undefined && (!statistics || statisticsKnown)) return [];
 		if ((statistics || view === "results") && !solved)
 			return [{ view, columns, reason: solveFirst }];
+		if (statistics && statisticsFailed)
+			return [{ view, columns, reason: t`Couldn't read the statistics.` }];
 		return [
 			{
 				view,
@@ -763,10 +769,6 @@ export function ComponentsPageCard({
 		reason === undefined && columns !== undefined
 			? [[view, columns] as const]
 			: [],
-	);
-	const listedNames = useMemo(
-		() => new Set(shownFields.map((each) => each.name)),
-		[shownFields],
 	);
 	const matchedViews = showsGrid
 		? matchingViews(chosen, visible, listedNames, pickable, [
@@ -821,10 +823,14 @@ export function ComponentsPageCard({
 	});
 	const statisticsWait =
 		statistics.loading ||
-		(globals?.loading === true &&
-			Object.keys(globals.beside).some((field) => visible.has(field))) ||
 		waitingOnMeasures ||
 		(waitingOnNetwork && networkFailure === null);
+	// The Global constraints' results sit beside mu, so only an export holding mu waits.
+	const allColumnsWait = statisticsWait || globals?.loading === true;
+	const shownColumnsWait =
+		statisticsWait ||
+		(globals?.loading === true &&
+			Object.keys(globals.beside).some((field) => visible.has(field)));
 	const shownOutputs = useMemo(
 		() => withStatistics(outputValues, drafted, statistics.values),
 		[outputValues, drafted, statistics.values],
@@ -1561,7 +1567,8 @@ export function ComponentsPageCard({
 									filtered={narrowed}
 									shownColumns={shownColumnCount}
 									allColumns={allColumnCount}
-									disabled={!showsGrid || statisticsWait}
+									disabled={!showsGrid || shownColumnsWait}
+									allColumnsDisabled={allColumnsWait}
 									onExport={exportCsv}
 								/>
 								{version === undefined && (
@@ -1702,7 +1709,7 @@ export function ComponentsPageCard({
 										{t`Duplicate`}
 									</SelectionBarAction>
 									<SelectionBarAction
-										disabled={statisticsWait}
+										disabled={shownColumnsWait}
 										onClick={exportTicked}
 									>
 										<DownloadIcon />

@@ -69,6 +69,8 @@ export function useStatisticFields(
 	measuresKnown: boolean;
 	// The server's word on why it keeps no run measures, where it keeps none.
 	measuresOff: string | undefined;
+	// The measures the type is offered could not be read, so they are unknown.
+	measuresFailed: boolean;
 	// A measure any run of the framework has, whose read tells the run's backfill.
 	probe: string | undefined;
 } {
@@ -144,6 +146,9 @@ export function useStatisticFields(
 			runMeasures === undefined || keepsMeasures
 				? undefined
 				: runMeasures.detail,
+		measuresFailed:
+			(runMeasures === undefined && capabilities.isError) ||
+			(keepsMeasures && published === undefined && measures.isError),
 		probe,
 	};
 }

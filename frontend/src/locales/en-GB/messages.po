@@ -3308,6 +3308,7 @@ msgstr "Couldn't read the components this type refers to. Close and try again."
 msgid "Couldn't read the file. Choose it again."
 msgstr "Couldn't read the file. Choose it again."
 
+#: src/features/components/components-page.tsx
 #: src/features/components/use-statistic-fields.ts
 #: src/features/components/use-statistic-values.ts
 msgid "Couldn't read the statistics."

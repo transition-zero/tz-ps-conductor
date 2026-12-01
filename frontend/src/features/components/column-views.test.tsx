@@ -16,7 +16,10 @@ import {
 	getGetNetworkDerivedValueResultsMockHandler,
 	getGetNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import {
@@ -758,7 +761,7 @@ test("a view picked while the old app's solved choice waits stays that view when
 	expect(viewButton()).toHaveAccessibleName("View: Essential");
 });
 
-test("a view kept only in memory, as storage refuses it and the old choice's removal, stays that view when a solve lands", async () => {
+test("a view kept only in memory, as storage refuses it, stays that view when a solve lands, and the old choice stays stored", async () => {
 	// Arrange
 	const choice = "conductor.columns.pypsa/links";
 	localStorage.setItem(choice, JSON.stringify(["bus0", "bus1"]));
@@ -771,16 +774,7 @@ test("a view kept only in memory, as storage refuses it and the old choice's rem
 		.mockImplementation((key) => {
 			if (key === choice) throw new DOMException("Full", "QuotaExceededError");
 		});
-	const keep = vi
-		.spyOn(Storage.prototype, "removeItem")
-		.mockImplementation((key) => {
-			if (key === `${choice}#solved`)
-				throw new DOMException("Blocked", "SecurityError");
-		});
-	onTestFinished(() => {
-		refuse.mockRestore();
-		keep.mockRestore();
-	});
+	onTestFinished(() => refuse.mockRestore());
 	const fields = [
 		...LINK_FIELDS,
 		field("p0", { group: "operation", rank: 1, pairedInput: "bus0" }),
@@ -792,6 +786,7 @@ test("a view kept only in memory, as storage refuses it and the old choice's rem
 	});
 	await pick(/^Essential/);
 	await waitFor(() => expect(leafColumns()).toContain("efficiency"));
+	expect(localStorage.getItem(`${choice}#solved`)).not.toBeNull();
 
 	// Act
 	arrange({
@@ -1308,6 +1303,87 @@ test("Statistics waits, saying it is loading, until the network at the rows' ver
 			name: "Statistics, 5 columns",
 		}),
 	).not.toHaveAttribute("aria-disabled", "true");
+});
+
+const failed = (detail: string) =>
+	HttpResponse.json(
+		{ type: "/problems/internal", title: "Failed", status: 500, detail },
+		{
+			status: 500,
+			headers: { "content-type": "application/problem+json" },
+		},
+	);
+
+test("where the network at the rows' version cannot be read, Statistics says so and cannot be picked", async () => {
+	// Arrange
+	arrangeStatistics();
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) =>
+			new URL(request.url).searchParams.has("version")
+				? failed("The network can't be read.")
+				: undefined,
+		),
+	);
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	const statistics = menu.getByRole("menuitemcheckbox", {
+		name: /^Statistics/,
+	});
+	await waitFor(() =>
+		expect(statistics).toHaveAccessibleDescription(
+			"Couldn't read the statistics.",
+		),
+	);
+	expect(statistics).toHaveAttribute("aria-disabled", "true");
+});
+
+test("where the framework's measures cannot be listed, Statistics says so and cannot be picked", async () => {
+	// Arrange
+	arrangeStatistics();
+	server.use(
+		getGetFrameworkMeasuresMockHandler(() => {
+			throw failed("The measures can't be listed.");
+		}),
+	);
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	const statistics = menu.getByRole("menuitemcheckbox", {
+		name: /^Statistics/,
+	});
+	await waitFor(() =>
+		expect(statistics).toHaveAccessibleDescription(
+			"Couldn't read the statistics.",
+		),
+	);
+	expect(statistics).toHaveAttribute("aria-disabled", "true");
+});
+
+test("on a version no solve wrote, a stored choice of the required fields and outputs shows Default columns' columns", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: WITH_OUTPUT },
+		rows: { generators: ROWS },
+		series: SERIES,
+	});
+	localStorage.setItem(CHOICE, JSON.stringify(["p", "p_nom_opt"]));
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toEqual(DEFAULTS));
+	expect(JSON.parse(localStorage.getItem(CHOICE) ?? "")).toEqual([
+		"p",
+		"p_nom_opt",
+	]);
 });
 
 test("the menu leaves Results out for a type with no output fields", async () => {

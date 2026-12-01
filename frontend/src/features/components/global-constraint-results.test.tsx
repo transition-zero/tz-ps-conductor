@@ -506,6 +506,44 @@ test("Export does not wait for the results read while mu and its figures are hid
 	);
 });
 
+test("with mu hidden, CSV (all columns) waits for the results read and then holds them, while CSV (shown columns) does not wait", async () => {
+	// Arrange
+	solved();
+	localStorage.clear();
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getGetNetworkResultsMockHandler(async () => {
+			await held;
+			return results([APPLIED, NOT_APPLIED]);
+		}),
+	);
+	await open();
+	const exportButton = screen.getByRole("button", { name: "Export" });
+	await waitFor(() => expect(exportButton).toBeEnabled());
+	await userEvent.click(exportButton);
+	const menu = within(await screen.findByRole("menu"));
+	const all = menu.getByRole("menuitem", { name: /^CSV \(all columns\)/ });
+	expect(all).toHaveAttribute("aria-disabled", "true");
+	expect(
+		menu.getByRole("menuitem", { name: /^CSV \(shown columns\)/ }),
+	).not.toHaveAttribute("aria-disabled", "true");
+
+	// Act
+	release();
+	await waitFor(() => expect(all).not.toHaveAttribute("aria-disabled", "true"));
+	await userEvent.click(all);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect((await downloads[0]?.text)?.split(/\r?\n/).slice(0, 2)).toEqual([
+		'"name","type","constant","mu","value","slack","binding"',
+		'"co2_limit","primary_energy","20","-82.4","18.2","0","1"',
+	]);
+});
+
 test("Export waits while a read that failed after one that answered is tried again", async () => {
 	// Arrange
 	solved();
