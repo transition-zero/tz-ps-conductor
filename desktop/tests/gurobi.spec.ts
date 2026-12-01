@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -14,16 +15,18 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "@playwright/test";
 import { PYTHON_BUILD, PYTHONS } from "../scripts/payload.ts";
 import {
 	findGurobiPin,
 	GUROBI_PINS,
 	gurobiFolderName,
-	gurobiPackagePath,
 	type InstallOptions,
 	type InstallProgress,
+	type InstallResult,
 	installGurobi,
+	sweepSolversAtStartUp,
 	sweepSolversFolder,
 	type WheelPin,
 } from "../src/gurobi.ts";
@@ -355,6 +358,94 @@ test.describe("install", () => {
 			"__init__.py",
 		]);
 	});
+
+	test("keeps the folder already there when the new one cannot take its place", async () => {
+		test.skip(windows, STAND_IN_SKIP);
+		// Arrange
+		mkdirSync(path.join(solvers, FOLDER, "gurobipy"), { recursive: true });
+		writeFileSync(path.join(solvers, FOLDER, "gurobipy", "stale.py"), "");
+
+		// Act
+		const result = await install(pinFor("gurobipy.whl"), {
+			python: standIn("exit 0"),
+		});
+
+		// Assert
+		expect(result.outcome).toBe("refused");
+		expect(entries(path.join(solvers, FOLDER, "gurobipy"))).toEqual([
+			"stale.py",
+		]);
+		expect(entries(solvers)).toEqual([FOLDER]);
+	});
+
+	test("reports a replacement that fails after a cancel as refused, not cancelled", async () => {
+		test.skip(windows, STAND_IN_SKIP);
+		test.skip(process.getuid?.() === 0, "root ignores folder permissions");
+		// Arrange
+		mkdirSync(path.join(solvers, FOLDER), { recursive: true });
+		const started = path.join(scratch as string, "started");
+		const python = standIn(
+			[`mkdir -p "$6"`, `chmod a-w '${solvers}'`, `touch '${started}'`].join(
+				"\n",
+			),
+		);
+		const cancel = new AbortController();
+		let result: InstallResult;
+
+		// Act
+		const installing = install(pinFor("gurobipy.whl"), {
+			python,
+			signal: cancel.signal,
+		});
+		try {
+			await expect.poll(() => existsSync(started)).toBe(true);
+			// The renames retry for over a second, so this lands while they do.
+			await delay(300);
+			cancel.abort();
+			result = await installing;
+		} finally {
+			chmodSync(solvers, 0o755);
+		}
+
+		// Assert
+		expect(result).toEqual({
+			outcome: "refused",
+			message: expect.stringContaining("EACCES"),
+		});
+	});
+
+	test("names a replaced folder it cannot delete as unfinished, not as a backup", async () => {
+		test.skip(windows, "folder permissions");
+		test.skip(process.getuid?.() === 0, "root ignores folder permissions");
+		// Arrange
+		const held = path.join(solvers, FOLDER, "gurobipy");
+		mkdirSync(held, { recursive: true });
+		writeFileSync(path.join(held, "stale.py"), "");
+		chmodSync(held, 0o555);
+		let result: InstallResult;
+		let left: string[];
+
+		// Act
+		try {
+			result = await install(pinFor("gurobipy.whl"));
+			left = entries(solvers);
+		} finally {
+			for (const entry of readdirSync(solvers, {
+				recursive: true,
+				withFileTypes: true,
+			})) {
+				if (entry.isDirectory()) {
+					chmodSync(path.join(entry.parentPath, entry.name), 0o755);
+				}
+			}
+		}
+
+		// Assert
+		expect(result.outcome).toBe("installed");
+		expect(left.filter((name) => name !== FOLDER)).toEqual([
+			expect.stringContaining(".partial-"),
+		]);
+	});
 });
 
 test.describe("sweep", () => {
@@ -370,7 +461,14 @@ test.describe("sweep", () => {
 		}
 	}
 
-	test("removes partials, backups and every Gurobi folder but the configured one", () => {
+	function writeConfig(text: string): string {
+		const folder = path.join(path.dirname(solvers), "tz-ps-conductor");
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(path.join(folder, "config.json"), text);
+		return folder;
+	}
+
+	test("at start-up removes partials, backups and every Gurobi folder but the one the config names", () => {
 		// Arrange
 		makeFolders(
 			"gurobipy-13.0.0-cp313",
@@ -379,25 +477,77 @@ test.describe("sweep", () => {
 			`${FOLDER}.backup-d4e5f6`,
 			"other",
 		);
-		const document = {
-			gurobi: {
-				package_path: "~/solvers/gurobipy-13.0.0-cp313",
-				licence_file: "~/gurobi.lic",
-			},
-		};
+		writeConfig(
+			JSON.stringify({
+				gurobi: {
+					package_path: "~/solvers/gurobipy-13.0.0-cp313",
+					licence_file: "~/gurobi.lic",
+				},
+			}),
+		);
 
 		// Act
-		sweepSolversFolder(
-			solvers,
-			gurobiPackagePath(document, path.dirname(solvers)),
-		);
+		sweepSolversAtStartUp({}, path.dirname(solvers), solvers);
 
 		// Assert
 		expect(entries(solvers)).toEqual(["gurobipy-13.0.0-cp313", "other"]);
 	});
 
+	test("at start-up removes every Gurobi folder when there is no config file", () => {
+		// Arrange
+		makeFolders(FOLDER, "other");
+
+		// Act
+		sweepSolversAtStartUp({}, path.dirname(solvers), solvers);
+
+		// Assert
+		expect(entries(solvers)).toEqual(["other"]);
+	});
+
+	test("at start-up keeps every Gurobi folder while the config file cannot be read", () => {
+		// Arrange
+		makeFolders(FOLDER);
+		writeConfig("{ not json");
+
+		// Act
+		sweepSolversAtStartUp({}, path.dirname(solvers), solvers);
+
+		// Assert
+		expect(entries(solvers)).toEqual([FOLDER]);
+	});
+
+	test("at start-up keeps every Gurobi folder while the config folder cannot be reached", () => {
+		test.skip(windows, "folder permissions");
+		test.skip(process.getuid?.() === 0, "root ignores folder permissions");
+		// Arrange
+		makeFolders(FOLDER);
+		const folder = writeConfig("{}");
+		chmodSync(folder, 0o000);
+
+		// Act
+		try {
+			sweepSolversAtStartUp({}, path.dirname(solvers), solvers);
+		} finally {
+			chmodSync(folder, 0o755);
+		}
+
+		// Assert
+		expect(entries(solvers)).toEqual([FOLDER]);
+	});
+
+	test("does not restore a backup a finished replacement left", () => {
+		// Arrange
+		makeFolders(path.join(`${FOLDER}.partial-a1b2c3`, "gurobipy"));
+
+		// Act
+		sweepSolversFolder(solvers, path.join(solvers, FOLDER));
+
+		// Assert
+		expect(entries(solvers)).toEqual([]);
+	});
+
 	test("keeps the configured folder named with other letter case", () => {
-		test.skip(process.platform !== "darwin", "a case-insensitive file system");
+		test.skip(process.platform === "linux", "a case-sensitive file system");
 		// Arrange
 		makeFolders(FOLDER, "gurobipy-13.0.0-cp313");
 

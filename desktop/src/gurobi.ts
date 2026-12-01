@@ -19,6 +19,7 @@ import {
 	type ConfigDocument,
 	expandHome,
 	isMapping,
+	readConfigSource,
 } from "./config-document.ts";
 
 export interface WheelPin {
@@ -99,8 +100,7 @@ export function gurobiFolderName(pin: WheelPin): string {
 	return `${PREFIX}${pin.version}-${pin.pythonTag}`;
 }
 
-/** `gurobi.package_path`, `~` expanded, when the document sets one. */
-export function gurobiPackagePath(
+function gurobiPackagePath(
 	document: ConfigDocument,
 	home: string,
 ): string | undefined {
@@ -130,6 +130,7 @@ async function install(options: InstallOptions): Promise<InstallResult> {
 	const name = gurobiFolderName(pin);
 	const folder = path.join(solversFolder, name);
 	let staging: string | undefined;
+	let publishing = false;
 	try {
 		mkdirSync(solversFolder, { recursive: true });
 		staging = mkdtempSync(path.join(solversFolder, `${name}${STAGING}`));
@@ -138,10 +139,12 @@ async function install(options: InstallOptions): Promise<InstallResult> {
 		await download(options, wheel);
 		await unzip(options.python, wheel, unzipped, signal);
 		signal?.throwIfAborted();
-		await publish(unzipped, folder);
+		publishing = true;
+		await publish(unzipped, folder, staging);
 		return { outcome: "installed", folder };
 	} catch (error) {
-		if (signal?.aborted) {
+		// Publishing cannot be cancelled, so its failure is reported as it is.
+		if (signal?.aborted && !publishing) {
 			return { outcome: "cancelled" };
 		}
 		return { outcome: "refused", message: (error as Error).message };
@@ -244,7 +247,11 @@ function unzip(
 
 /** The old folder is moved aside, not deleted, so a folder Windows holds open fails
  * before anything changes, and the start-up sweep restores a backup a crash left. */
-async function publish(unzipped: string, folder: string): Promise<void> {
+async function publish(
+	unzipped: string,
+	folder: string,
+	staging: string,
+): Promise<void> {
 	const backup = `${folder}${BACKUP}${randomBytes(4).toString("hex")}`;
 	let backedUp = true;
 	try {
@@ -270,7 +277,14 @@ async function publish(unzipped: string, folder: string): Promise<void> {
 		throw error;
 	}
 	if (backedUp) {
-		removeQuietly(backup);
+		// Only a backup no replacement has committed to keeps its name, so the sweep
+		// never restores one this left.
+		const committed = path.join(staging, path.basename(backup));
+		try {
+			await renameWithRetry(backup, committed);
+		} catch {
+			removeQuietly(backup);
+		}
 	}
 }
 
@@ -287,6 +301,37 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
 			await delay(wait);
 		}
 	}
+}
+
+/** Sweeps with the folder the config document names. An absent document counts as
+ * naming none; one that cannot be read or reached skips the sweep, since it may name the
+ * installed folder. */
+export function sweepSolversAtStartUp(
+	env: NodeJS.ProcessEnv,
+	home: string,
+	solversFolder: string,
+): void {
+	const source = readConfigSource(env, home);
+	const document = source.kind === "unreadable" ? undefined : source.document;
+	if (
+		document === undefined ||
+		(source.kind === "file" && !isReachable(source.path))
+	) {
+		console.error(
+			"The solvers folder was not swept: the config document cannot be read",
+		);
+		return;
+	}
+	sweepSolversFolder(solversFolder, gurobiPackagePath(document, home));
+}
+
+function isReachable(file: string): boolean {
+	try {
+		statSync(file);
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT";
+	}
+	return true;
 }
 
 /** Deletes every `gurobipy-*` entry except the configured folder, `keep`, and an entry
