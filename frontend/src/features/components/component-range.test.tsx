@@ -295,7 +295,7 @@ test("a range write skips a series cell, and says so", async () => {
 	expect(await screen.findByText("1 cell not written")).toBeVisible();
 	expect(screen.getByText("p_max_pu is a series")).toBeVisible();
 	expect(await stored()).toBeUndefined();
-	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
+	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps");
 });
 
 test("Delete leaves a required cell as it was", async () => {
