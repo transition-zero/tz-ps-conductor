@@ -33,7 +33,6 @@ export function useChartExport(source: ChartExportSource): {
 	const [busy, setBusy] = useState(false);
 	const [drawing, setDrawing] = useState<{
 		chart: ChartProps;
-		title: string;
 		subtitle: string;
 		state: ReturnType<ChartStore["getState"]>;
 		resolve: (svg: string) => void;
@@ -45,7 +44,6 @@ export function useChartExport(source: ChartExportSource): {
 			if (!source.chart) throw new Error("No chart is drawn.");
 			setDrawing({
 				chart: source.chart,
-				title: source.title,
 				subtitle: source.subtitle,
 				state: source.store.getState(),
 				resolve,
@@ -97,7 +95,6 @@ export function useChartExport(source: ChartExportSource): {
 			<ChartExport
 				chart={drawing.chart}
 				state={drawing.state}
-				title={drawing.title}
 				subtitle={drawing.subtitle}
 				onDrawn={drawing.resolve}
 				onError={drawing.reject}

@@ -308,7 +308,7 @@ msgstr "{0, plural, one {Unsaved edits to # series this import replaces} other {
 #. placeholder {0}: formatLabel(i18n, labelOf(start), { hour })
 #. placeholder {0}: formatLabel(i18n, labelOf(start), { year: !sameYear })
 #. placeholder {1}: formatLabel(i18n, labelOf(last))
-#. placeholder {1}: i18n.date( new Date(times[last] ?? 0), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC", }, )
+#. placeholder {1}: i18n.date( new Date(lastTime), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC", }, )
 #: src/components/chart/time.ts
 msgid "{0} – {1}"
 msgstr "{0} – {1}"

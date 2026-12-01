@@ -3124,6 +3124,51 @@ test("Download SVG saves the chart drawn light, under its title and a subtitle o
 	expect(document.querySelector(".light[inert]")).toBeNull();
 });
 
+test("Download SVG leaves out an entry hidden on the card", async () => {
+	// Arrange
+	respond = (body) =>
+		body.group_by?.join() === "bus,carrier"
+			? {
+					...answer(body),
+					keys: [
+						{ by: "bus", values: ["bus 0"], total: 1, has_other: false },
+						{
+							by: "carrier",
+							values: ["carrier a", "carrier b"],
+							total: 2,
+							has_other: false,
+						},
+					],
+					series: [0, 1].map((carrier) => ({
+						groups: [carrier],
+						values: [carrier + 1],
+						negative: null,
+					})),
+				}
+			: answer(body);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await userEvent.click(
+		await within(chart).findByRole("button", {
+			name: "carrier a",
+			pressed: true,
+		}),
+	);
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	expect(
+		root.querySelectorAll("svg.ts-chart rect[data-ts-key*=bar]"),
+	).toHaveLength(1);
+});
+
 test("Download SVG of a faceted chart holds every panel, each under its title", async () => {
 	// Arrange
 	withPerBus();

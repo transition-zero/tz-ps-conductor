@@ -11,7 +11,7 @@ A user can take a chart out of Conductor, to share with colleagues or put in a r
 - **Export** sits in the card header after **Show data**, with the `Download` icon and the same `HEADER_TOGGLE` / `HEADER_LABEL` classes, so it collapses to an icon below `@2xl` like Show data.
 - The menu is a `DropdownMenu` aligned to the end, with three plain text items and no icons, as in `series-page-download.tsx`: **Download PNG**, **Download SVG**, **Download CSV**.
 - **Nothing goes to the clipboard.** There is no copy image or copy data action.
-- **Disabled whenever Show data is** (`dataDisabled`).
+- **Disabled whenever Show data is** (`dataDisabled`). While the card draws no chart (an error, an empty state, loading), only **Download CSV** is enabled.
 - **While an export is being made, the Export trigger is disabled**, as the series Download menu disables its trigger while busy. No spinner in the menu.
 - **On a narrow card** (`@max-md`), Export moves into the ⋯ menu with Show data and Full view, as an **Export ›** submenu holding the same three items.
 - **Full view's header** has Export too.
@@ -27,6 +27,7 @@ A user can take a chart out of Conductor, to share with colleagues or put in a r
 - **Fixed width 1200 px** (PNG 2400 px); height follows the content.
 - **Faceted cards** export every panel in one image, laid out in the card's grid, with one shared legend.
 - **The SVG names a system sans-serif font stack** and embeds no font file.
+- **A very tall chart can be past the browser's canvas limit at 2×.** Its PNG then fails into the toast, which points to the SVG.
 
 ## CSV
 
@@ -39,7 +40,7 @@ A user can take a chart out of Conductor, to share with colleagues or put in a r
 
 ## Failure
 
-- A failed export shows the app's error toast, **"Could not export the chart."**, with the reason as its description, as the series download does.
+- A failed export shows the app's error toast, **"Could not export the chart."**, as the series download does. A CSV's description is the server's reason; a PNG's is "The browser could not draw the image. Try again, or download the SVG."; an SVG's is "The browser could not draw the chart. Try again."
 
 ## Usage event
 

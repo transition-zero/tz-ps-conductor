@@ -77,7 +77,6 @@ export function ChartCardExport({
 	);
 }
 
-/** Export as a narrow card's menu holds it. */
 export function ChartCardExportSubmenu({
 	disabled,
 	noImage,

@@ -295,10 +295,13 @@ export function ChartPanel({
 			)}
 			{type === "pie" ? (
 				<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-					<span className="font-semibold text-base text-foreground">
+					<span
+						data-export-text
+						className="font-semibold text-base text-foreground"
+					>
 						{formatTick(i18n, total)}
 					</span>
-					{unit && <span>{unit}</span>}
+					{unit && <span data-export-text>{unit}</span>}
 				</div>
 			) : (
 				unit &&

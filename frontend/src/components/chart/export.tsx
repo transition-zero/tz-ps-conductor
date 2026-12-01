@@ -19,7 +19,6 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 export interface ChartExportProps {
 	chart: ChartProps;
 	state: Pick<ChartState, "hidden" | "window" | "shareY">;
-	title: string;
 	subtitle: string;
 	onDrawn: (svg: string) => void;
 	onError: (error: unknown) => void;
@@ -33,7 +32,6 @@ export interface ChartExportProps {
 export function ChartExport({
 	chart,
 	state,
-	title,
 	subtitle,
 	onDrawn,
 	onError,
@@ -81,7 +79,7 @@ export function ChartExport({
 			ref={frame}
 			inert
 			// No scroll container here: a sticky pinned axis would stick to the viewport.
-			className="light fixed top-0 flex flex-col gap-2 bg-card text-foreground [&_[data-slot=chart-pinned-axis]]:static"
+			className="light fixed top-0 flex flex-col gap-2 bg-card text-foreground [&_[data-slot=chart-pinned-axis]]:relative"
 			style={{
 				left: -2 * WIDTH,
 				width: WIDTH,
@@ -90,7 +88,7 @@ export function ChartExport({
 			}}
 		>
 			<p data-export-text className="truncate font-semibold text-base">
-				{title}
+				{chart.title}
 			</p>
 			<p data-export-text className="truncate text-muted-foreground text-xs">
 				{subtitle}
@@ -152,16 +150,21 @@ function composeChartSvg(frame: HTMLElement): string {
 				// The root declares the namespace; a serializer may declare it twice here.
 				serializeChartSvg(element)
 					.replaceAll(` xmlns="${SVG_NS}"`, "")
+					// The root names the font once; the library repeats it on every node.
+					.replaceAll(/ font-family="[^"]*"/g, "")
 					.replace("<svg", `<svg x="${x}" y="${y}"`),
 			);
 		} else if (element.matches(".ts-chart-canvas")) {
 			const canvas = element.querySelector<HTMLCanvasElement>(
 				".ts-chart-canvas__base",
 			);
-			if (canvas)
-				parts.push(
-					`<image x="${x}" y="${y}" width="${box.width}" height="${box.height}" href="${canvas.toDataURL()}"/>`,
-				);
+			const image = canvas?.toDataURL();
+			// A canvas past the browser's size limit gives "data:,".
+			if (!image || image === "data:,")
+				throw new Error("A canvas plot could not be read.");
+			parts.push(
+				`<image x="${x}" y="${y}" width="${box.width}" height="${box.height}" href="${image}"/>`,
+			);
 		} else if (element.hasAttribute("data-export-swatch")) {
 			parts.push(
 				style.borderTopStyle === "dashed"
