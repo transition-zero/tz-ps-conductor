@@ -572,6 +572,23 @@ A tile reads one of four things, and the words differ:
 The Network overview takes the same three sentences for the pair of figures it adds. The
 epic's design pages draw none of these states, so they follow the tiles' own pattern.
 
+### 31. The held cell count reaches the tiles through the stored figure, not the query
+
+Decision 7 of the epic puts the count in the answer and in the stored figure, so that a
+reader can show a dash and a reason for an empty sum. The stored figure carries it, and the
+tiles read the stored figure, so the reader the decision names is served.
+
+The `values:query` answer needs no count for a grouped read: a group whose cells are all
+gaps already answers `null` rather than a number, because the answer carries each group's
+held state (`_build_combined` and `_build_numbers`). A chart therefore cannot mistake an
+empty group for a zero.
+
+One case is left. A scalar query answers the reduced cell, and a `sum` of nothing is a held
+0, so `values:query` answers `0` where the stored figure says "0, of no held cell". No
+reader asks that of the route now that the tiles read the stored figure, so this part does
+not add the field. Size: one field on `GroupedSeries` and its schema, the count in place of
+the boolean in `_build_combined`, and the contract tests: about 80 lines.
+
 ## The readers
 
 **The four tiles on the Visualisation tab** read `network.metadata`, which every route that
@@ -722,12 +739,14 @@ the grouped figures, after the scalar ones.
 
 ### `tz_ps_conductor`
 
-The filling job's steps, beside `measures_backfill.py`. `value_queries.py` carries the
-held cell count into the answer.
+`figures_backfill.py`: the filling job's steps, beside `measures_backfill.py`.
+`derived_value_results.py` gains `build_stored_version_values` and `read_version_series`,
+which `Project` and the job both read, so the job reads a stored version exactly as a
+request does.
 
 ### `tz_ps_http`
 
-The framework figures read, and the held cell count on the values answer.
+The framework figures read, with the hash and the component tokens of decision 29.
 
 ### `contracts/openapi`
 
@@ -736,11 +755,17 @@ need no change: the contract already types one as a string.
 
 ### `frontend`
 
-The tiles read the stored figures and the framework figure list. The Network overview's
-installed capacity reads the two grouped figures. The three tile expressions leave
-`RUN_FIGURES` in `features/visualisation/run-summary.tsx`. `EMISSIONS` stays in
-`features/visualisation/constants.ts`, because the chart preset of the same name reads it,
-and a preset is a separate feature.
+`features/visualisation/stored-figure.ts`: what a version's metadata holds for one figure,
+and the rule of decision 13, which reads a figure under another hash as absent.
+
+The tiles read it, beside the framework figure list, and `run-summary.tsx` posts nothing.
+The Network overview's installed capacity adds the two grouped figures by carrier and
+reads one component listing, for the carrier colours and words.
+
+`FIGURE_LABELS` holds each tile's words and `INSTALLED_CAPACITY` the two figures the
+overview draws, both by name: decision 15 keeps the words in the frontend. `EMISSIONS`
+stays in `features/visualisation/constants.ts`, because the chart preset of the same name
+reads it, and a preset is a separate feature.
 
 ## Test plan
 
