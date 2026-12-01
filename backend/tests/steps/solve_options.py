@@ -72,17 +72,30 @@ def _(
     )
 
 
+def _forget_the_gurobi_licence_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A delenv of an absent variable records nothing to restore, so it is set first.
+    monkeypatch.setenv(_GUROBI_LICENCE_VARIABLE, "unset")
+    monkeypatch.delenv(_GUROBI_LICENCE_VARIABLE)
+
+
+@given("no Gurobi licence file is named")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    _forget_the_gurobi_licence_file(monkeypatch)
+
+
 @then(
     parsers.parse(
         'option "{name}" is a string defaulting to "{default}", offering the solvers licensed '
-        "here but gurobi, which no licence file names"
+        "here but gurobi"
     )
 )
 def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
     option = _find_option(lifecycle_context, name)
     assert (option["value_type"], option["default"]) == ("string", default), option
-    licensed = [solver for solver in linopy.licensed_solvers if solver != _GUROBI]
-    assert option["allowed_values"] == licensed, option
+    # linopy's own licensed list would open a gurobipy.Env() here.
+    others = [solver for solver in linopy.solvers.available_solvers if solver != _GUROBI]
+    statuses = linopy.solvers.check_solver_licenses(*others) if others else {}
+    assert option["allowed_values"] == [solver for solver in others if statuses[solver].ok], option
 
 
 @given("the config names a Gurobi package folder and a licence file that exists")
@@ -93,12 +106,11 @@ def _(
     tmp_path: Path,
     default_storage: dict[str, object],
 ) -> None:
-    # The start-up changes the path and the variable for the whole process; a delenv of an
-    # absent variable records nothing to restore, so it is set first. linopy caches which
-    # solvers are installed for the process, so it reads them before the stand-in is there.
+    # The start-up changes the path and the variable for the whole process. linopy caches
+    # which solvers are installed for the process, so it reads them before the stand-in is
+    # there.
     monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.setenv(_GUROBI_LICENCE_VARIABLE, "unset")
-    monkeypatch.delenv(_GUROBI_LICENCE_VARIABLE)
+    _forget_the_gurobi_licence_file(monkeypatch)
     list(linopy.available_solvers)
     request.addfinalizer(functools.partial(_restore_gurobipy, sys.modules.get("gurobipy")))
     package_path = tmp_path / "solvers" / "gurobipy-14.0.0-cp313"

@@ -2,11 +2,18 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from tz_ps_models import Framework
+from tz_ps_ports import SolverDependencies
+from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_solver_pypsa.solver import PyPSASolver
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 from tz_ps_conductor.dependencies import ENV_VAR, get_config
 from tz_ps_conductor.errors import InvalidConfigError
@@ -63,7 +70,7 @@ def test_the_section_puts_the_package_first_on_the_import_path_and_names_the_lic
     assert (sys.path[0], os.environ[_LICENCE_VARIABLE]) == (str(package), str(licence))
 
 
-def test_a_missing_package_folder_is_left_off_the_import_path_with_a_warning(
+def test_a_missing_package_folder_leaves_gurobi_out_with_a_warning(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     write_config: WriteConfig,
@@ -84,9 +91,111 @@ def test_a_missing_package_folder_is_left_off_the_import_path_with_a_warning(
         configure_gurobi(config)
 
     # Assert
-    assert str(missing) not in sys.path
-    assert os.environ[_LICENCE_VARIABLE] == str(licence)
+    assert (str(missing) in sys.path, _LICENCE_VARIABLE in os.environ) == (False, False)
     assert [record.levelno for record in caplog.records if str(missing) in record.message] == [
+        logging.WARNING
+    ]
+
+
+def test_a_missing_package_folder_leaves_another_gurobipy_on_the_path_unoffered(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+) -> None:
+    # Arrange
+    competing = tmp_path / "site-packages"
+    (competing / "gurobipy").mkdir(parents=True)
+    (competing / "gurobipy" / "__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(competing))
+    _, licence = _build_installed(tmp_path)
+    config = _read_config(
+        monkeypatch,
+        write_config,
+        tmp_path,
+        {"package_path": str(tmp_path / "gurobipy-removed"), "licence_file": str(licence)},
+    )
+    configure_gurobi(config)
+    solver = PyPSASolver(SolverDependencies(object_store=InMemoryObjectStore()))
+
+    # Act
+    offered = solver.build_solve_options(Framework.get(FRAMEWORK_NAME).solve_options)
+
+    # Assert
+    assert "gurobi" not in (offered.get_option("solver").allowed_values or ())
+
+
+@contextmanager
+def _untraversable(folder: Path) -> Iterator[None]:
+    folder.chmod(0)
+    try:
+        yield
+    finally:
+        folder.chmod(stat.S_IRWXU)
+
+
+_CANNOT_DENY_ACCESS = pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="Windows chmod and the root user cannot deny reading",
+)
+
+
+@_CANNOT_DENY_ACCESS
+def test_a_package_folder_that_cannot_be_read_leaves_gurobi_out_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    write_config: WriteConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    package, licence = _build_installed(tmp_path)
+    config = _read_config(
+        monkeypatch,
+        write_config,
+        tmp_path,
+        {"package_path": str(package), "licence_file": str(licence)},
+    )
+
+    # Act
+    with (
+        _untraversable(package.parent),
+        caplog.at_level(logging.WARNING, logger="tz_ps_conductor.gurobi_config"),
+    ):
+        configure_gurobi(config)
+
+    # Assert
+    assert (str(package) in sys.path, _LICENCE_VARIABLE in os.environ) == (False, False)
+    assert [record.levelno for record in caplog.records if str(package) in record.message] == [
+        logging.WARNING
+    ]
+
+
+@_CANNOT_DENY_ACCESS
+def test_a_licence_file_that_cannot_be_read_is_still_named_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    write_config: WriteConfig,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    package, _ = _build_installed(tmp_path)
+    licence = tmp_path / "locked" / "gurobi.lic"
+    licence.parent.mkdir()
+    licence.write_text("LICENSEID=1\n", encoding="utf-8")
+    config = _read_config(
+        monkeypatch,
+        write_config,
+        tmp_path,
+        {"package_path": str(package), "licence_file": str(licence)},
+    )
+
+    # Act
+    with (
+        _untraversable(licence.parent),
+        caplog.at_level(logging.WARNING, logger="tz_ps_conductor.gurobi_config"),
+    ):
+        configure_gurobi(config)
+
+    # Assert
+    assert os.environ[_LICENCE_VARIABLE] == str(licence)
+    assert [record.levelno for record in caplog.records if str(licence) in record.message] == [
         logging.WARNING
     ]
 
@@ -236,4 +345,38 @@ def test_a_tilde_naming_an_unknown_user_is_invalid_config(
 
     # Act / Assert
     with pytest.raises(InvalidConfigError, match="no-such-user-for-gurobi"):
+        get_config(GurobiConfig)
+
+
+@pytest.mark.parametrize(
+    "section",
+    [
+        pytest.param({"package_path": None}, id="one null"),
+        pytest.param({"package_path": None, "licence_file": None}, id="both null"),
+    ],
+)
+def test_a_field_given_as_null_is_invalid_config(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    write_config: WriteConfig,
+    section: dict[str, object],
+) -> None:
+    # Arrange
+    monkeypatch.setenv(ENV_VAR, str(write_config(tmp_path, {"gurobi": section})))
+
+    # Act / Assert
+    with pytest.raises(InvalidConfigError, match="package_path"):
+        get_config(GurobiConfig)
+
+
+def test_a_path_holding_a_nul_character_is_invalid_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+) -> None:
+    # Arrange
+    package, licence = _build_installed(tmp_path)
+    section = {"package_path": str(package), "licence_file": f"{licence}\x00.lic"}
+    monkeypatch.setenv(ENV_VAR, str(write_config(tmp_path, {"gurobi": section})))
+
+    # Act / Assert
+    with pytest.raises(InvalidConfigError, match="licence_file"):
         get_config(GurobiConfig)

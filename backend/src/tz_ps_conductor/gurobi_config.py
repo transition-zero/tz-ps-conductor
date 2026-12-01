@@ -24,9 +24,11 @@ class GurobiConfig(Config):
 
     @field_validator("package_path", "licence_file")
     @classmethod
-    def _validate_absolute(cls, value: Path | None) -> Path | None:
+    def _validate_path(cls, value: Path | None) -> Path | None:
         if value is None:
-            return None
+            raise ValueError("leave the field out rather than give it as null")
+        if "\x00" in str(value):
+            raise ValueError("a path cannot hold a NUL character")
         try:
             expanded = value.expanduser()
         except RuntimeError as exc:
@@ -43,21 +45,25 @@ class GurobiConfig(Config):
 
 
 def configure_gurobi(config: GurobiConfig) -> None:
-    """Must run before anything imports ``gurobipy`` or reads which solvers are licensed.
-    The licence variable is set even to a missing file, so the file Gurobi reads and the
-    file the solve options check are the same one."""
+    """Must run before ``PyPSASolver`` is created or anything imports ``gurobipy``. The
+    licence variable is set even to a missing licence file, so the file Gurobi reads and
+    the file the solve options check are the same one, but not when the package folder is
+    missing, so another ``gurobipy`` on the path is not offered."""
     if config.package_path is None or config.licence_file is None:
         return
     package = str(config.package_path)
-    if not config.package_path.is_dir():
+    # os.path, not Path: on Python 3.13 Path.is_dir raises on a folder it cannot read.
+    if not os.path.isdir(package):
         logger.warning(
-            "the Gurobi package folder %s does not exist; Gurobi is not offered", package
+            "the Gurobi package folder %s does not exist or cannot be read; Gurobi is not offered",
+            package,
         )
-    else:
-        sys.path[:] = [package, *(entry for entry in sys.path if entry != package)]
-    if not config.licence_file.is_file():
+        return
+    sys.path[:] = [package, *(entry for entry in sys.path if entry != package)]
+    if not os.path.isfile(config.licence_file):
         logger.warning(
-            "the Gurobi licence file %s does not exist; Gurobi is not offered until it does",
+            "the Gurobi licence file %s does not exist or cannot be read; Gurobi is not "
+            "offered until it does",
             config.licence_file,
         )
     os.environ[_LICENCE_FILE_VARIABLE] = str(config.licence_file)

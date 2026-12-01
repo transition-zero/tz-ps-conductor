@@ -8,10 +8,11 @@
 Feature: Choosing how a run is solved
 
   Scenario: A framework publishes the options its solve takes
-    Given a running API against an empty warehouse
+    Given no Gurobi licence file is named
+    And a running API against an empty warehouse
     When the solve options of framework "pypsa" are read
     Then the API answers 200
-    And option "solver" is a string defaulting to "highs", offering the solvers licensed here but gurobi, which no licence file names
+    And option "solver" is a string defaulting to "highs", offering the solvers licensed here but gurobi
     And option "algorithm" offers simplex, ipm, ipx, hipo and pdlp, declares no default, and applies only when "solver" is "highs"
     And option "solver_options" accepts only these keys, and applies only when "solver" is "highs"
       | key                          |

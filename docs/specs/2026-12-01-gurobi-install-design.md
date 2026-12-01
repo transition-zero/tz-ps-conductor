@@ -100,16 +100,18 @@ keeps **Solver** for the part of Conductor that solves a network:
   absolute path (`~` expanded, as `storage.root_path` is). A relative path, or a section
   with one field, is an `InvalidConfigError` at start-up, which the desktop's save rolls
   back.
-- Neither path has to exist. A missing package folder or licence file is logged as a
-  warning and leaves Gurobi out; it never stops the backend, so a deleted folder cannot
+- Neither path has to exist. A missing or unreadable package folder or licence file is
+  logged as a warning and leaves Gurobi out; it never stops the backend, so a deleted folder cannot
   stop the app from starting.
 
 **Start-up.** Before the solver registry loads its entry points, the composition root
 reads `GurobiConfig`. When the section is present, it:
 
-1. inserts `package_path` at the front of `sys.path`, when the folder exists;
-2. sets `os.environ["GRB_LICENSE_FILE"]` to `licence_file`, whether or not it exists, so
-   the file Gurobi reads and the file the menu checks are always the same.
+1. moves `package_path` to the front of `sys.path`, when the folder exists;
+2. sets `os.environ["GRB_LICENSE_FILE"]` to `licence_file` when the package folder exists,
+   whether or not the licence file does, so the file Gurobi reads and the file the menu
+   checks are always the same. With the folder missing it sets nothing, so another
+   `gurobipy` on the path is not offered.
 
 When the section is absent, the backend changes neither, so an operator can still set
 `GRB_LICENSE_FILE` themselves.

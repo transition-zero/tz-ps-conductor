@@ -1428,7 +1428,6 @@ def test_an_installed_solver_without_a_licence_is_not_offered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-
     _install_solvers(monkeypatch, installed=("highs", "cplex"), licensed=("highs",))
     declared = Framework.get(FRAMEWORK_NAME).solve_options
 
@@ -1462,7 +1461,6 @@ def test_gurobi_is_offered_while_importable_and_its_licence_file_exists(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
-
     _put_gurobipy_on_path(monkeypatch, tmp_path)
     _write_licence(monkeypatch, tmp_path)
     _install_solvers(monkeypatch, installed=("gurobi", "highs"), licensed=("gurobi", "highs"))
@@ -1478,7 +1476,6 @@ def test_gurobi_is_not_offered_on_linopys_word_alone(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
-
     _put_gurobipy_on_path(monkeypatch, tmp_path)
     monkeypatch.delenv(_GUROBI_LICENCE_VARIABLE, raising=False)
     _install_solvers(monkeypatch, installed=("gurobi", "highs"), licensed=("gurobi", "highs"))
@@ -1494,7 +1491,6 @@ def test_the_offer_of_gurobi_follows_its_licence_file_between_two_builds(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
-
     _put_gurobipy_on_path(monkeypatch, tmp_path)
     licence = _write_licence(monkeypatch, tmp_path)
     _install_solvers(monkeypatch, installed=("highs",), licensed=("highs",))
@@ -1514,7 +1510,6 @@ def test_a_folder_is_not_a_gurobi_licence_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
-
     _put_gurobipy_on_path(monkeypatch, tmp_path)
     monkeypatch.setenv(_GUROBI_LICENCE_VARIABLE, str(tmp_path))
     _install_solvers(monkeypatch, installed=("gurobi", "highs"), licensed=("gurobi", "highs"))
@@ -1530,7 +1525,6 @@ def test_gurobi_is_not_offered_when_gurobipy_cannot_be_imported(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
-
     find_spec = importlib.util.find_spec
 
     def find_spec_without_gurobipy(name: str, package: str | None = None) -> Any:
@@ -1547,7 +1541,7 @@ def test_gurobi_is_not_offered_when_gurobipy_cannot_be_imported(
     assert offered == ("highs",)
 
 
-def test_no_licence_is_probed_when_gurobi_is_the_only_other_solver_installed(
+def test_no_licence_is_probed_when_gurobi_is_the_only_solver_installed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
