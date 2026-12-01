@@ -17,7 +17,9 @@ export type ExportFormat = "png" | "svg" | "csv";
 export interface ChartExportSource {
 	network: string;
 	title: string;
-	subtitle: string;
+	subtitle: string[];
+	/** The card's lines on what the chart leaves out. */
+	notes: string[];
 	csv: () => Promise<string>;
 	/** Left out while the card draws no chart. */
 	chart?: ChartProps;
@@ -33,7 +35,8 @@ export function useChartExport(source: ChartExportSource): {
 	const [busy, setBusy] = useState(false);
 	const [drawing, setDrawing] = useState<{
 		chart: ChartProps;
-		subtitle: string;
+		subtitle: string[];
+		notes: string[];
 		state: ReturnType<ChartStore["getState"]>;
 		resolve: (svg: string) => void;
 		reject: (error: unknown) => void;
@@ -45,6 +48,7 @@ export function useChartExport(source: ChartExportSource): {
 			setDrawing({
 				chart: source.chart,
 				subtitle: source.subtitle,
+				notes: source.notes,
 				state: source.store.getState(),
 				resolve,
 				reject,
@@ -96,6 +100,7 @@ export function useChartExport(source: ChartExportSource): {
 				chart={drawing.chart}
 				state={drawing.state}
 				subtitle={drawing.subtitle}
+				notes={drawing.notes}
 				onDrawn={drawing.resolve}
 				onError={drawing.reject}
 			/>

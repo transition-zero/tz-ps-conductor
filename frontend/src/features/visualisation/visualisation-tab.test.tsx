@@ -3090,7 +3090,7 @@ test("a card under 448px wide moves Export into its menu, as a submenu of the sa
 	);
 });
 
-test("Download SVG saves the chart drawn light, under its title and a subtitle of its type, caption and dates", async () => {
+test("Download SVG saves the chart drawn light, under its title and a subtitle of its type and caption", async () => {
 	// Arrange
 	document.documentElement.classList.add("dark");
 	onTestFinished(() => document.documentElement.classList.remove("dark"));
@@ -3118,10 +3118,113 @@ test("Download SVG saves the chart drawn light, under its title and a subtitle o
 	);
 	expect(lines.slice(0, 2)).toEqual([
 		"Installed capacity by carrier",
-		"Generators · Sum of p_nom by carrier · 1 Jan – 2 Jan 2011",
+		"Generators · Sum of p_nom by carrier",
 	]);
+	expect(lines.join()).not.toMatch(/2011/);
 	expect(root.querySelectorAll(":scope > svg.ts-chart")).toHaveLength(1);
 	expect(document.querySelector(".light[inert]")).toBeNull();
+});
+
+test("Download SVG of a chart over time names its date range on a line of its own", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	await within(chart).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	const lines = [...root.querySelectorAll(":scope > svg > text")].map(
+		(text) => text.textContent,
+	);
+	expect(lines[2]).toMatch(/^1 Jan.*2011$/);
+	expect(lines[1]).not.toMatch(/2011/);
+});
+
+test("Download SVG wraps a title too long for one line, as the export frame does", async () => {
+	// Arrange
+	const rects = vi
+		.spyOn(Range.prototype, "getBoundingClientRect")
+		.mockImplementation(function (this: Range) {
+			return new DOMRect(0, this.startOffset < 10 ? 0 : 20, 1, 1);
+		});
+	onTestFinished(() => rects.mockRestore());
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const title = new DOMParser()
+		.parseFromString((await downloads[0]?.text) ?? "", "image/svg+xml")
+		.documentElement.querySelector(":scope > svg > text");
+	expect(
+		[...(title?.querySelectorAll("tspan") ?? [])].map(
+			(line) => line.textContent,
+		),
+	).toEqual(["Installed", "capacity by carrier"]);
+});
+
+test("Download SVG of a chart limited to its largest groups says so under the plot", async () => {
+	// Arrange
+	respond = (body) =>
+		body.expression === "Generator.p_nom" && body.group_by?.[0] === "bus"
+			? {
+					...answer(body),
+					keys: [
+						{
+							by: "bus",
+							values: Array.from({ length: 20 }, (_, index) => `bus ${index}`),
+							total: 585,
+							has_other: false,
+						},
+						{ by: "carrier", values: ["c0"], total: 13, has_other: false },
+					],
+					series: [
+						{
+							groups: [0],
+							values: Array.from({ length: 20 }, () => 5),
+							negative: Array.from({ length: 20 }, () => 0),
+						},
+					],
+				}
+			: answer(body);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await within(chart).findByText("Top 100 of 585 bus groups, by p_nom");
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	const lines = [...root.querySelectorAll(":scope > svg > text")].map(
+		(text) => text.textContent,
+	);
+	expect(lines).toEqual(
+		expect.arrayContaining([
+			"Top 100 of 585 bus groups, by p_nom",
+			"Largest 1 of 13 by carrier",
+		]),
+	);
 });
 
 test("Download SVG leaves out an entry hidden on the card", async () => {

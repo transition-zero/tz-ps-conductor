@@ -1006,10 +1006,6 @@ export function dataCsv(table: DataTable, overTime: boolean): string {
 	});
 }
 
-/**
- * A file name for a chart: `<network> - <title> - <YYYY-MM-DD>`, less what a file name
- * cannot hold.
- */
 export function exportName(
 	network: string,
 	title: string,

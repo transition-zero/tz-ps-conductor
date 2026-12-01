@@ -19,7 +19,8 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 export interface ChartExportProps {
 	chart: ChartProps;
 	state: Pick<ChartState, "hidden" | "window" | "shareY">;
-	subtitle: string;
+	subtitle: readonly string[];
+	notes: readonly string[];
 	onDrawn: (svg: string) => void;
 	onError: (error: unknown) => void;
 }
@@ -33,6 +34,7 @@ export function ChartExport({
 	chart,
 	state,
 	subtitle,
+	notes,
 	onDrawn,
 	onError,
 }: ChartExportProps) {
@@ -87,15 +89,30 @@ export function ChartExport({
 				fontFamily: FONT,
 			}}
 		>
-			<p data-export-text className="truncate font-semibold text-base">
+			<p data-export-text className="wrap-anywhere font-semibold text-base">
 				{chart.title}
 			</p>
-			<p data-export-text className="truncate text-muted-foreground text-xs">
-				{subtitle}
-			</p>
+			{subtitle.map((line) => (
+				<p
+					key={line}
+					data-export-text
+					className="wrap-anywhere text-muted-foreground text-xs"
+				>
+					{line}
+				</p>
+			))}
 			<ChartStoreContext value={store}>
 				<Chart {...chart} timeWindowControl={false} />
 			</ChartStoreContext>
+			{notes.map((line) => (
+				<p
+					key={line}
+					data-export-text
+					className="wrap-anywhere text-muted-foreground text-xs"
+				>
+					{line}
+				</p>
+			))}
 		</div>,
 		document.body,
 	);
@@ -132,6 +149,29 @@ const xml = (text: string) =>
 		.replaceAll("<", "&lt;")
 		.replaceAll(">", "&gt;")
 		.replaceAll('"', "&quot;");
+
+/** The lines the browser wrapped an element's text into, found from where each character sits. */
+function linesOf(element: Element): string[] {
+	const text = element.firstChild;
+	if (element.childNodes.length !== 1 || !(text instanceof Text))
+		return [element.textContent ?? ""];
+	const range = document.createRange();
+	const lines: string[] = [];
+	let top = Number.NEGATIVE_INFINITY;
+	let offset = 0;
+	for (const character of text.data) {
+		range.setStart(text, offset);
+		offset += character.length;
+		range.setEnd(text, offset);
+		const at = range.getBoundingClientRect().top;
+		if (at > top + 1) {
+			lines.push("");
+			top = at;
+		}
+		lines[lines.length - 1] += character;
+	}
+	return lines.length > 1 ? lines.map((line) => line.trim()) : [text.data];
+}
 
 function composeChartSvg(frame: HTMLElement): string {
 	const origin = frame.getBoundingClientRect();
@@ -181,8 +221,19 @@ function composeChartSvg(frame: HTMLElement): string {
 			// Clipped to its box only when truncated, as on the card; another font may run wider.
 			const overflow =
 				element.scrollWidth > element.clientWidth ? "" : ' overflow="visible"';
+			const lines = linesOf(element);
+			const step = box.height / lines.length;
+			const text =
+				lines.length === 1
+					? xml(lines[0] ?? "")
+					: lines
+							.map(
+								(line, index) =>
+									`<tspan x="0" y="${step * (index + 0.5)}" dy=".35em">${xml(line)}</tspan>`,
+							)
+							.join("");
 			parts.push(
-				`<svg x="${x}" y="${y}" width="${box.width}" height="${box.height}"${overflow}><text y="${box.height / 2}" dy=".35em" font-size="${style.fontSize}" font-weight="${style.fontWeight}" fill="${style.color}"${decoration}>${xml(element.textContent ?? "")}</text></svg>`,
+				`<svg x="${x}" y="${y}" width="${box.width}" height="${box.height}"${overflow}><text y="${box.height / 2}" dy=".35em" font-size="${style.fontSize}" font-weight="${style.fontWeight}" fill="${style.color}"${decoration}>${text}</text></svg>`,
 			);
 		}
 	}

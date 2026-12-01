@@ -464,7 +464,7 @@ function ChartLayout({
 				drawn[0] && draw(drawn[0], 0)
 			)}
 			{facets && facets.total > facets.panels.length && (
-				<span className="text-muted-foreground text-xs">
+				<span data-export-text className="text-muted-foreground text-xs">
 					{t`Showing ${shown} of ${of} · open full view for all`}
 				</span>
 			)}

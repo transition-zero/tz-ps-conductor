@@ -20,12 +20,13 @@ A user can take a chart out of Conductor, to share with colleagues or put in a r
 
 `@tanstack/charts` 1.5.0 ships `@tanstack/charts/export` (`serializeChartSvg`, `renderChartImage`). It exports only what TanStack draws: the plot and its axes. The title, legend, unit and pie total are our HTML overlays and are not in its output. So:
 
-- **We compose one SVG:** the card title, a subtitle (component type · the card's caption · the date range shown), the unit, the plot from `serializeChartSvg`, and a legend drawn from the same entries as the card's legend. **The PNG is that SVG rasterised** at `scale: 2`.
+- **We compose one SVG:** the card title, a subtitle (component type · the card's caption, then the date range shown), the unit, the plot from `serializeChartSvg`, and a legend drawn from the same entries as the card's legend. **The PNG is that SVG rasterised** at `scale: 2`.
 - **Left out:** the header buttons, the date pill, the overview strip and hover overlays (the readout and the hover dots `<svg>`). Export targets the chart's own `svg.ts-chart`, not the first `<svg>` in the card.
 - **What's on screen:** a zoomed card exports the zoomed window, and the subtitle names that range.
 - **Always light**, whatever the app theme: an offscreen copy of the chart is drawn in a light-themed container and serialized. A dark rectangle in a white report looks broken.
 - **Fixed width 1200 px** (PNG 2400 px); height follows the content.
-- **Faceted cards** export every panel in one image, laid out in the card's grid, with one shared legend.
+- **Faceted cards** export every panel the card shows in one image, in two columns as a card 1200 px wide lays them out, with one shared legend. The card's lines on what it leaves out ("Top N of M", "Largest N of M", "Showing N of M") go under the plot.
+- **The title and subtitle wrap** rather than truncate, and the date range has a line of its own, named only when the value varies over time.
 - **The SVG names a system sans-serif font stack** and embeds no font file.
 - **A very tall chart can be past the browser's canvas limit at 2×.** Its PNG then fails into the toast, which points to the SVG.
 

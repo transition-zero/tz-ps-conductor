@@ -450,16 +450,22 @@ export function ChartCard({
 		(along ? along.total > X_LIMIT : settings.xLimit !== "largest");
 	const total = along && i18n.number(along.total);
 	const top = i18n.number(X_LIMIT);
+	const limitLine =
+		limited && along
+			? settings.xLimit === "all"
+				? t`All ${total} ${noun}, by ${by}`
+				: t`Top ${top} of ${total} ${noun}, by ${by}`
+			: undefined;
+	const keyLimits = chart
+		? limitTexts(
+				i18n,
+				chart.keys.filter((key) => !limited || key !== along),
+			)
+		: [];
 	// A failed Show all keeps its way back to the largest groups.
 	const limits = limited && (
 		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
-			{along && (
-				<span>
-					{settings.xLimit === "all"
-						? t`All ${total} ${noun}, by ${by}`
-						: t`Top ${top} of ${total} ${noun}, by ${by}`}
-				</span>
-			)}
+			{limitLine && <span>{limitLine}</span>}
 			{settings.xLimit === "all" || !along ? (
 				<ChartCardLimit onClick={() => setLimit("largest")}>
 					{t`Show the top ${top}`}
@@ -486,12 +492,13 @@ export function ChartCard({
 		network: name,
 		title,
 		subtitle: [
-			several ? t`Several types` : typeName,
-			caption,
-			formatWindow(i18n, period, overTime ? shown : null),
-		]
-			.filter(Boolean)
-			.join(" · "),
+			[several ? t`Several types` : typeName, caption]
+				.filter(Boolean)
+				.join(" · "),
+			(overTime || answered?.varies_over_time) &&
+				formatWindow(i18n, period, overTime ? shown : null),
+		].filter((line): line is string => typeof line === "string" && line !== ""),
+		notes: [limitLine, ...keyLimits].filter((line) => line !== undefined),
 		csv: async () =>
 			dataCsv(
 				dataTable(
@@ -681,10 +688,7 @@ export function ChartCard({
 				{chart ? (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
 						{limits}
-						{limitTexts(
-							i18n,
-							chart.keys.filter((key) => !limited || key !== along),
-						).map((line) => (
+						{keyLimits.map((line) => (
 							<span key={line}>{line}</span>
 						))}
 						<p className="truncate" title={caption ?? undefined}>
