@@ -965,6 +965,14 @@ test.each<[string, Rows, string]>([
 		],
 		"Installed capacity by carrier where p nom is over 100 MW, or p nom extendable is yes",
 	],
+	[
+		"an equals row says is and its number",
+		[
+			["p_nom", "=", "100"],
+			["carrier", "in", "solar"],
+		],
+		"Installed capacity by carrier where carrier is solar, or p nom is 100 MW",
+	],
 ])("the title in or mode: %s", (_, rows, expected) => {
 	// Act
 	const written = title(filtered(rows, "any"));
@@ -1198,6 +1206,26 @@ test.each<[string, ChartSettings["filter"]["match"], string, string]>([
 		expect(said).toEqual([written, caption]);
 	},
 );
+
+test("rows left out through two ends to one field say which end they are", () => {
+	// Arrange
+	const settings = filtered(
+		[
+			["bus0.country", "not in", "DE"],
+			["bus1.country", "not in", "FR"],
+		],
+		"all",
+		line(),
+	);
+
+	// Act
+	const written = title(settings);
+
+	// Assert
+	expect(written).toBe(
+		"Line capacity where from bus country is not DE and to bus country is not FR",
+	);
+});
 
 test("one row in or mode reads as a row in and mode", () => {
 	// Arrange
