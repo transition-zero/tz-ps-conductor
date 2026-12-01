@@ -75,6 +75,7 @@ from tz_ps_workflow.graph import NodeStatus
 from tz_ps_conductor.capabilities import CapabilityReason
 from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
 from tz_ps_conductor.release import ReleaseChannel
+from tz_ps_http.segments import STORED_VERSION_PATTERN
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
@@ -1288,7 +1289,9 @@ class StoredWorkflowCopy(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str
-    version_id: str | None = None
+    # The same pattern the restore segment and the version query carry: `@latest` here
+    # would copy the current version with no `If-Match`, which answers 428.
+    version_id: Annotated[str, Field(pattern=STORED_VERSION_PATTERN)] | None = None
     title: StorableText | None = None
 
 

@@ -166,8 +166,11 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
             expected=held,
             title=f"moved from {moved_from.name!r} to {document.name!r}",
         )
-        self._commit(document)
+        # Inside the try, unlike the plain write above: the move commit has already
+        # published the new name's ref, so a failure here would leave that name holding a
+        # ref with no document, and refuse every later add there.
         try:
+            self._commit(document)
             super()._write_document(document)
         except Exception:
             self._write_previous_ref(ref, held)

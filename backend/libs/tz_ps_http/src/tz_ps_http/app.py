@@ -153,6 +153,7 @@ from tz_ps_http.schemas import (
     build_problem_schemas,
     build_streamed_body_schemas,
 )
+from tz_ps_http.segments import ENTITY_TAG_PATTERN
 from tz_ps_http.workflow_routes import router as workflow_router
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
@@ -1028,7 +1029,7 @@ def _set_openapi_description(app: FastAPI) -> None:
         # A route reading its body as it streams names its schema by hand, so none files it.
         schemas.update(build_streamed_body_schemas())
         _remove_validation_responses(document, silent_about_validation)
-        _set_the_if_match_as_required(document)
+        _correct_the_if_match_parameter(document)
         return document
 
     app.openapi = openapi  # type: ignore[method-assign]
@@ -1044,12 +1045,24 @@ route enforces.
 """
 
 
-def _set_the_if_match_as_required(document: dict[str, Any]) -> None:
+_IF_MATCH_SCHEMA: Final[dict[str, Any]] = {"type": "string", "pattern": ENTITY_TAG_PATTERN}
+"""The contract's own schema for the header: one strong entity-tag.
+
+``parse_if_match`` reads the field as a ``list[str]`` so a repeated one is refused rather
+than read, and FastAPI describes that as an array. The document must publish the shape a
+client sends, so it goes back to the contract's string here.
+"""
+
+
+def _correct_the_if_match_parameter(document: dict[str, Any]) -> None:
+    """The served ``If-Match`` back to the contract: one patterned string, and required on
+    each operation that answers 428 without it."""
     for operation in _iterate_operations(document):
-        if operation.get("operationId") not in _IF_MATCH_IS_REQUIRED:
-            continue
         for parameter in operation.get("parameters", []):
-            if parameter.get("in") == "header" and parameter.get("name", "").lower() == "if-match":
+            if parameter.get("in") != "header" or parameter.get("name", "").lower() != "if-match":
+                continue
+            parameter["schema"] = dict(_IF_MATCH_SCHEMA)
+            if operation.get("operationId") in _IF_MATCH_IS_REQUIRED:
                 parameter["required"] = True
 
 

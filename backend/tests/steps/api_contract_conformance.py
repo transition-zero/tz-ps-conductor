@@ -348,10 +348,12 @@ def _(conformance_context: ConformanceContext) -> None:
     assert not differing, f"contract and app describe query parameters differently: {differing}"
 
 
-@then("each header parameter both documents name is required by both or by neither")
+@then("each header parameter both documents name is described the same way by both")
 def _(conformance_context: ConformanceContext) -> None:
     """A header the contract marks required and the app serves as optional lets a client
-    that was generated from the contract omit it and meet a refusal every time."""
+    that was generated from the contract omit it and meet a refusal every time. The shape
+    goes with it: a header the app describes as an array, where the contract declares one
+    patterned string, makes a generated client send a field the route refuses."""
     contract, served = conformance_context.contract, conformance_context.served
     differing = {
         (contract["paths"][path][method]["operationId"], name): (documented[name], serving[name])
@@ -365,15 +367,23 @@ def _(conformance_context: ConformanceContext) -> None:
         for name in documented.keys() & serving.keys()
         if documented[name] != serving[name]
     }
-    assert not differing, f"contract and app require header parameters differently: {differing}"
+    assert not differing, f"contract and app describe header parameters differently: {differing}"
 
 
-def _header_parameters(spec: dict[str, Any], path: str, method: str) -> dict[str, bool]:
+def _header_parameters(
+    spec: dict[str, Any], path: str, method: str
+) -> dict[str, tuple[bool, frozenset[str], str | None]]:
+    """Each header's required flag, the types its schema accepts, and its pattern."""
     operation = spec["paths"][path][method]
     parameters = [*spec["paths"][path].get("parameters", []), *operation.get("parameters", [])]
     resolved = [_resolve(spec, parameter) or {} for parameter in parameters]
     return {
-        parameter["name"].lower(): bool(parameter.get("required"))
+        parameter["name"].lower(): (
+            bool(parameter.get("required")),
+            # A header cannot carry a null; FastAPI adds one to every `X | None` default.
+            frozenset(_types(spec, parameter.get("schema", {})) - {"null"}),
+            (_resolve(spec, parameter.get("schema", {})) or {}).get("pattern"),
+        )
         for parameter in resolved
         if parameter.get("in") == "header"
     }

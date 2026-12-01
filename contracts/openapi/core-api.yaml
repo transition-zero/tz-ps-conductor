@@ -4266,7 +4266,12 @@ components:
         name: {type: string}
         version_id:
           type: [string, 'null']
-          description: The version to copy. Left out, the workflow's current version.
+          pattern: '^[^@]'
+          description: >-
+            The version to copy. Left out, the workflow's current version, which the
+            request must then name in `If-Match`. A value starting with `@` is refused:
+            `VersionId` keeps those tokens for its own sentinels, and no stored version
+            holds one, so `@latest` would copy the current version with no `If-Match`.
         title: {type: [string, 'null']}
 
     WorkflowRunStep:
@@ -9453,6 +9458,11 @@ paths:
               schema: {$ref: '#/components/schemas/StoredWorkflowVersionPage'}
         '404':
           description: Workflow not found (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The workflow name is not a name (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

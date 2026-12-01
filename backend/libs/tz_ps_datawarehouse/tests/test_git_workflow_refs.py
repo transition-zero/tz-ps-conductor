@@ -257,3 +257,40 @@ def test_a_rename_whose_source_document_delete_fails_leaves_the_source_ref_in_pl
     moved = _git.find_ref_sha(tmp_path, ref)
     assert moved is not None
     assert held in _list_commits_from(tmp_path, moved)
+
+
+def test_a_save_that_moves_a_workflow_leaves_no_destination_ref_when_its_commit_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The move commit publishes the new name's ref before the version's commit runs. A
+    failure there must take that ref back: ``_rename_the_record`` restores the source's ref
+    alone, so the destination would keep a ref with no document, and
+    ``_validate_no_stored_history`` then refuses every later add at that name."""
+    # Arrange
+    workflows = _open(tmp_path)
+    first = workflows.add(_save("# first\n", "First"))
+    moved = WorkflowKey(_KEY.project, "raise-gas-fast")
+    new_ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(moved.project), encode_segment(moved.name)
+    )
+    commit = GitJsonWorkflowWarehouse._commit
+
+    def fail_the_version_commit(self: GitJsonWorkflowWarehouse, document: object) -> None:
+        if getattr(document, "name", None) == moved.name:
+            raise OSError("stopped")
+        commit(self, document)  # type: ignore[arg-type]
+
+    # Act
+    with monkeypatch.context() as patch:
+        patch.setattr(GitJsonWorkflowWarehouse, "_commit", fail_the_version_commit)
+        with pytest.raises(OSError):
+            workflows.save(
+                WorkflowSave(key=moved, code="# moved\n", title="Moved"),
+                expected_version_id=first.version.version_id,
+                moved_from=_KEY.name,
+            )
+
+    # Assert
+    assert _git.find_ref_sha(tmp_path, new_ref) is None
+    retried = workflows.rename(_KEY, moved.name, expected_version_id=first.version.version_id)
+    assert retried.key == moved

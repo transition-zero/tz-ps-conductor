@@ -324,6 +324,54 @@ def test_a_copy_of_a_named_version_takes_no_if_match(client: TestClient) -> None
     assert answered.json()["version"]["copied_from"]["version_id"] == first
 
 
+def test_a_copy_naming_the_latest_sentinel_as_its_version_answers_422(
+    client: TestClient,
+) -> None:
+    """`@latest` would reach the warehouse as `VersionId.LATEST` and copy the current
+    version with no `If-Match`, which this route answers 428 for. The restore segment and
+    the version query refuse `@` already, and the body field now does too."""
+    _create(client)
+
+    answered = _copy(client, {"name": _MOVED_NAME, "version_id": "@latest"})
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/validation-failed")
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_copy_whose_if_match_names_another_version_than_its_body_answers_422(
+    client: TestClient,
+) -> None:
+    """Nothing changed, so the 412 wording ("it is now at version ...") would be false and
+    reloading would not help: the request disagrees with itself."""
+    first = _create(client).json()["version"]["version_id"]
+    second = client.put(
+        _WORKFLOW,
+        json={"title": "Second", "workflow": _FORM},
+        headers={"If-Match": f'"{first}"'},
+    )
+    assert second.status_code == 200, second.text
+    current = second.json()["version"]["version_id"]
+
+    answered = _copy(client, {"name": _MOVED_NAME, "version_id": first}, if_match=current)
+
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow")
+    assert [held["location"] for held in body.get("errors", [])] == ["body.version_id"]
+    assert first in answered.text and current in answered.text
+    assert get(client, _MOVED).status_code == 404
+
+
+def test_a_versions_read_of_a_name_that_is_not_a_name_answers_422(client: TestClient) -> None:
+    """The name segment carries a pattern, so the route answers 422 and the contract says
+    so, as the read of one workflow already does."""
+    answered = get(client, f"{_WORKFLOWS}/Bad_Name/versions")
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/validation-failed")
+
+
 def test_a_copy_of_code_that_no_longer_reads_back_answers_409_workflow_unreadable(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

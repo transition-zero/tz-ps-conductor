@@ -1,13 +1,12 @@
-"""The HTTP routes of a stored workflow.
-
-Each route calls the `ProjectWorkflows` methods of the same name, so the HTTP API is a
+"""Each route calls the `ProjectWorkflows` methods of the same name, so the HTTP API is a
 translation of the fluent API and nothing here reaches the warehouse: that is what #817
 asks for.
 
-**Every write to a workflow carries ``If-Match``.** A network write takes it or leaves it,
-and a write without it writes over the current version. #817 says one person edits a
-workflow at a time, which that cannot keep, so a write with no header answers 428
-(decision 5 of #1438).
+**A save, a restore and a copy of the current version carry ``If-Match``.** A network
+write takes it or leaves it, and a write without it writes over the current version. #817
+says one person edits a workflow at a time, which that cannot keep, so one of these with
+no header answers 428 (decision 5 of #1438). A create takes no header, and nor does a copy
+whose body names the version it takes.
 """
 
 from __future__ import annotations
@@ -50,7 +49,7 @@ def build_project_workflows(
     project: Annotated[str, Depends(parse_project_segment)],
 ) -> ProjectWorkflows:
     """Raises ProjectNotFoundError for a project that does not exist, before the route
-    body runs. A test overrides this dependency to hand the routes its own warehouse."""
+    body runs."""
     return ProjectWorkflows.get(project)
 
 
@@ -148,7 +147,7 @@ def get_workflow(
     "/projects/{project}/workflows/{name}/versions",
     operation_id="list_workflow_versions",
     response_model=schemas.StoredWorkflowVersionPage,
-    responses=schemas.build_problem_responses(404),
+    responses=schemas.build_problem_responses(404, 422),
     tags=_TAGS,
     description="Every version of the workflow, oldest first. The history is one straight line.",
 )
@@ -260,9 +259,17 @@ def _read_the_copy_precondition(
     """A copy that names no version takes the current one, so it carries ``If-Match`` as a
     save does: without it the copy could take a version written after the editor read the
     workflow (decision 5 of #1438). A copy that names a version needs no header, and a
-    header given with one must still name the version the copy takes."""
+    header naming another version is the request disagreeing with itself, which is not the
+    workflow having changed.
+    """
     if body.version_id is None:
         return _get_if_match(name, if_match)
+    if if_match is not None and if_match != body.version_id:
+        raise InvalidWorkflowError(
+            "body.version_id",
+            f"If-Match names version {str(if_match)!r} and the copy takes version "
+            f"{body.version_id!r}; a copy takes the version its header names",
+        )
     return if_match
 
 
