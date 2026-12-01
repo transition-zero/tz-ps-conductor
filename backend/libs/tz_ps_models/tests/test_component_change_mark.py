@@ -32,6 +32,14 @@ class _TwoOptional(ComponentModel):
     p_nom_min: float | None = None
 
 
+class _ArrayDefault(ComponentModel):
+    """A type whose declared series field holds an array when the component sets nothing."""
+
+    series_fields = frozenset({"weights"})
+
+    weights: Any = np.array([1.0, 2.0])
+
+
 class _Declared(ComponentModel):
     """A type that declares its attribute, which a generated model does, so the value sits
     in the model's fields and not in its extras."""
@@ -366,3 +374,19 @@ def test_a_cached_property_does_not_hide_a_deleted_field() -> None:
     # Assert
     assert one != two
     assert one.build_change_mark() != two.build_change_mark()
+
+
+def test_a_field_whose_default_is_an_array_marks_rather_than_raising() -> None:
+    """``numpy`` answers an array for ``==``, so a plain comparison against such a default
+    would raise before the component could be edited."""
+    # Arrange
+    default = _ArrayDefault(component_type="Store", name="held")
+    changed = _ArrayDefault(component_type="Store", name="held", weights=np.array([3.0, 4.0]))
+    same = _ArrayDefault(component_type="Store", name="held", weights=np.array([1.0, 2.0]))
+
+    # Act
+    marks = [component.build_change_mark() for component in (default, changed, same)]
+
+    # Assert
+    assert marks[0] != marks[1]
+    assert marks[0] == marks[2]

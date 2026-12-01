@@ -414,8 +414,10 @@ def _build_rules_from_types(
 
 
 def _iterate_declared_rules(component_type: ComponentType) -> Iterator[ComponentReferenceRule]:
-    for parameter_type in component_type.parameter_types:
-        rule = _build_rule(component_type, parameter_type.name, parameter_type.references)
+    # The same declarations the model layer's own walk reads, so no backend can check a
+    # reference that walk does not.
+    for attribute, reference in component_type.build_component_references().declared:
+        rule = _build_rule(component_type, attribute, reference)
         if rule is not None:
             yield rule
 

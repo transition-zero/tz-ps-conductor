@@ -1012,11 +1012,11 @@ class _HeldArray:
 
 def _is_the_field_default(field: FieldInfo, value: Any) -> bool:
     """A field set to what it holds unset says nothing, and ``__eq__`` compares the values
-    rather than which fields were set, so the mark must read them the same way."""
+    rather than which fields were set, so the mark reads them through ``__eq__``'s own
+    comparison. A plain ``==`` would raise for a field whose default is an array."""
     if field.default_factory is not None:
         return False
-    default = field.get_default()
-    return type(default) is type(value) and bool(default == value)
+    return is_same_value(field.get_default(), value)
 
 
 def _build_mapping_mark(held: Mapping[str, Any]) -> tuple[tuple[str, Any], ...]:
@@ -1254,12 +1254,18 @@ class ComponentType(NamedModel):
 
     def build_component_references(self) -> ComponentReferences:
         """Every attribute this type declares that can name a component, with its reference,
-        and whether a port family grows such an attribute too."""
+        and whether a port family grows such an attribute too.
+
+        Reads the declaration ``find_reference`` reads, which is the last of a name declared
+        more than once, and leaves out a name a component carries as its identity, which a
+        component's metadata does not hold.
+        """
         return ComponentReferences(
             tuple(
-                (parameter_type.name, parameter_type.references)
-                for parameter_type in self.parameter_types
-                if parameter_type.references is not None
+                (name, parameter_type.references)
+                for name, parameter_type in self._parameter_types_by_name.items()
+                if name not in NOT_ATTRIBUTES
+                and parameter_type.references is not None
                 and parameter_type.references.kind is ReferenceKind.COMPONENT
             ),
             any(

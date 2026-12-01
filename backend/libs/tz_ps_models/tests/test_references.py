@@ -162,3 +162,42 @@ class TestListUnresolvedReferences:
 
         # Assert
         assert unresolved == []
+
+
+def test_a_name_declared_twice_is_read_as_find_reference_reads_it() -> None:
+    """A type that declares one name twice holds the last declaration, which is what
+    ``find_reference`` answers, so the walk must not read the first one's reference."""
+    # Arrange
+    names_a_bus = FieldReference(
+        kind=ReferenceKind.COMPONENT,
+        component_types=("Bus",),
+        strength=ReferenceStrength.REQUIRED,
+    )
+    declared = _type("Node", _field("target", names_a_bus), _field("target"))
+
+    # Act
+    walked = declared.build_component_references().declared
+
+    # Assert
+    assert declared.find_reference("target") is None
+    assert walked == ()
+
+
+def test_a_reference_declared_on_a_name_a_component_carries_is_not_checked() -> None:
+    """``name`` is part of a component's identity, which its metadata does not hold, so a
+    reference declared there names nothing to check."""
+    # Arrange
+    names_a_bus = FieldReference(
+        kind=ReferenceKind.COMPONENT,
+        component_types=("Bus",),
+        strength=ReferenceStrength.REQUIRED,
+    )
+    declared = (_type("Bus"), _type("Node", _field("name", names_a_bus)))
+    held = (ComponentModel(component_type="Node", name="lonely"),)
+
+    # Act
+    unresolved = list_unresolved_references(held, declared, {})
+
+    # Assert
+    assert unresolved == []
+    assert declared[1].build_component_references().declared == ()

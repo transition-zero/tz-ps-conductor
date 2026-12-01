@@ -112,6 +112,9 @@ DECLARED = (
     _type("Line", _field("type", _NAMES_A_LINE_TYPE)),
     _type("Shape", _field("component"), _field("idx", _NAMES_THE_CHOSEN_TYPE)),
     _type("Store", _field("at", _NAMES_A_BUS_OR_A_CARRIER)),
+    # Declares its reference on the name a component carries as its identity, which a
+    # component's metadata does not hold, so the model layer checks nothing there.
+    _type("Lonely", _field("name", _NAMES_A_BUS)),
     # Two families match `busN`, and `bus2` is declared with no reference of its own:
     # `ComponentType.find_reference` answers the declared field first, then the first
     # family, so a backend must do the same.
@@ -252,6 +255,9 @@ HELD_COMPONENTS = (
     # The same, naming nothing: each attribute is unresolved once, against the chosen type
     # alone, and a reader reading both fields would answer each twice.
     _component("Dual", "lost", component="Bus", at="void", port2="void"),
+    # Its type declares a reference on `name`, which a stored body carries and a component's
+    # metadata does not, so no bus called `void` is looked for.
+    _component("Lonely", "void"),
 )
 
 
@@ -489,6 +495,19 @@ def test_a_rule_set_of_chosen_types_alone_is_answered(
 
     # Assert
     assert [each.location for each in stored] == ["Shape.on_line.idx"]
+
+
+def test_a_reference_declared_on_an_identity_field_is_answered_by_no_backend(
+    warehouse: NetworkWarehouse,
+) -> None:
+    """``Lonely`` declares its reference on ``name``, and holds the name ``void``, which no
+    Bus holds. A stored body carries that name and a component's metadata does not, so the
+    model layer looks for no Bus, and each backend must answer the same."""
+    # Act
+    stored = warehouse.list_unresolved_references(KEY)
+
+    # Assert
+    assert [each.location for each in stored if each.component_type == "Lonely"] == []
 
 
 def test_a_rule_naming_an_identity_field_as_its_type_source_answers_nothing(
