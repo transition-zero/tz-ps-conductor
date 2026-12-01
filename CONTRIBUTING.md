@@ -149,6 +149,20 @@ name and address. `git commit -s` adds one too, and the hook never adds a second
 `git commit --no-verify` does not bypass the hook: `--no-verify` skips the `pre-commit` and
 `commit-msg` hook types, and not this one.
 
+**Commit with your GitHub noreply address.** Anyone can read this repository's history:
+the name and address of each commit's author and committer, and every line of its
+message, `Signed-off-by` and `Co-authored-by` trailers included. Before your first commit
+here, set git's address to the noreply one shown under your own GitHub **Settings >
+Emails**. Copy it from there, as its form differs between accounts:
+
+```bash
+git config user.email "<your noreply address>"
+```
+
+The hook signs off with the same address, so the trailer matches the author, as the DCO
+check requires. You can also turn on **Block command line pushes that expose my email** on
+that page. It checks a commit's author address, not the text of its message.
+
 The DCO workflow checks every commit a pull request adds, and fails when one carries no
 trailer. `scripts/check_dco.sh` runs the same check in a terminal:
 
