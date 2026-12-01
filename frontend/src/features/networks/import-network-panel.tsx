@@ -720,12 +720,7 @@ function ImportProgress({
 		else onEnded();
 	}, [id, isOpen, imported, onSucceeded, onNameTaken, onEnded, summary, title]);
 
-	const steps = [
-		t`Waiting`,
-		t`Reading the file`,
-		t`Saving components`,
-		t`Done`,
-	];
+	const steps = [t`Waiting`, t`Reading the file`, t`Saving components`];
 	const stopped = !imported?.started_at
 		? 0
 		: imported.failure_reason === "network-file-unreadable"
@@ -742,7 +737,6 @@ function ImportProgress({
 					? 2
 					: 1
 				: 0;
-	const shown = ended ? steps.slice(0, 3) : steps;
 
 	const cancelImport = async () => {
 		setProblem(undefined);
@@ -785,7 +779,7 @@ function ImportProgress({
 			</DialogHeader>
 			<div>
 				<ul>
-					{shown.map((label, i) => (
+					{steps.map((label, i) => (
 						<li
 							key={label}
 							aria-current={i === at ? "step" : undefined}
