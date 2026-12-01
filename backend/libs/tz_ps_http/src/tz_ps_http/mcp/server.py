@@ -25,6 +25,7 @@ from tz_ps_models import (
     NetworkRecord,
     ProjectRecord,
     SeriesIdentity,
+    SeriesSelection,
     SeriesSummary,
     TypeVisibility,
     VersionId,
@@ -448,10 +449,10 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         ctx: Context,
         project: str,
         network: str,
+        expected_version_id: str,
         timesteps: list[str] | None = None,
         span: TimeSpan | None = None,
         csv: TimeCsv | None = None,
-        expected_version_id: str | None = None,
     ) -> SavedVersion:
         """Replace a network's time axis, as a new version.
 
@@ -479,8 +480,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         ctx: Context,
         project: str,
         network: str,
+        expected_version_id: str,
         components: list[ComponentToAdd],
-        expected_version_id: str | None = None,
     ) -> SavedVersion:
         """Add a batch of components to a network, saved as one version.
 
@@ -516,8 +517,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         ctx: Context,
         project: str,
         network: str,
+        expected_version_id: str,
         series: list[SeriesToWrite],
-        expected_version_id: str | None = None,
     ) -> SavedVersion:
         """Write time series onto components that exist, saved as one version.
 
@@ -528,15 +529,15 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
-            validate_current_version(owner, network, expected_version_id)
-            record = owner.get_network_record(network)
+            before = validate_current_version(owner, network, expected_version_id)
+            record = owner.get_network_record(network, version_id=before)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
             summary = owner.write_series(
                 network,
                 _build_series_patch(spellings, series),
                 title="write series",
                 description=build_version_note(ctx),
-                expected_version_id=as_expected_version(expected_version_id),
+                expected_version_id=before,
             )
         return {
             "project": owner.name,
@@ -615,9 +616,10 @@ def _build_instructions(settings: McpSettings) -> str:
         "import a network file with import_network_file, then wait for it with get_import. "
         "To edit a network: add_components, update_components, remove_components, "
         "write_series, set_timesteps, slice_timesteps and update_constraints each save one "
-        "version for the whole batch. Pass the version_id you last read as "
-        "expected_version_id, so an edit someone made meanwhile in the UI is not built "
-        "over; a refusal names the current version. list_versions, compare_versions and "
+        "version for the whole batch. Every tool that changes a network requires "
+        "expected_version_id, the version_id you last read with get_network or "
+        "list_components, so an edit someone made meanwhile in the UI is not built over; "
+        "a refusal names the current version. list_versions, compare_versions and "
         "restore_version work with the history. "
         "If you change incompatible timesteps to import a model, tell the user what changed "
         "and what they can no longer model or solve. For investment periods, say what "
@@ -753,8 +755,13 @@ def _build_summarised_series(
 
 def _list_component_bodies(page: NetworkNoSeries, component_type: str) -> list[dict[str, Any]]:
     lengths: dict[str, dict[str, int]] = {}
+    of_type = SeriesSelection(
+        component_types=frozenset({component_type}),
+        attributes=frozenset(),
+        component_names=frozenset(),
+    )
     for held in page.series:
-        if held.identity.component_type == component_type:
+        if of_type.is_selected(held.identity):
             lengths.setdefault(held.identity.component_name, {})[held.identity.attribute] = (
                 held.length
             )

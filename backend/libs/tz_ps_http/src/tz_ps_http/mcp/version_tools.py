@@ -125,8 +125,8 @@ def add_version_tools(server: MCPServer) -> None:
         ctx: Context,
         project: str,
         network: str,
+        expected_version_id: str,
         version_id: str,
-        expected_version_id: str | None = None,
         title: str | None = None,
     ) -> SavedVersion:
         """Save an earlier version's content as a new version on top of the current one,

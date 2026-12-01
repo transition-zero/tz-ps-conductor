@@ -313,7 +313,15 @@ def _call(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> dict
     return answer
 
 
+_WRITES = frozenset({"add_components", "update_components", "remove_components", "write_series"})
+
+
 def _call_tool(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> CallToolResult:
+    """A write is sent at the network's current version unless the step names one."""
+    if tool in _WRITES and "expected_version_id" not in arguments:
+        current = Project.get(arguments["project"]).get_network_record(arguments["network"])
+        arguments = {**arguments, "expected_version_id": str(current.version.version_id)}
+
     async def call() -> CallToolResult:
         async with Client(build_mcp_server(mcp_context.settings)) as client:
             return await client.call_tool(tool, arguments)

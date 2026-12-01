@@ -42,6 +42,13 @@ def _content(result: CallToolResult) -> Any:
     return result.structured_content
 
 
+def _edit(call_tool: CallTool, name: str, arguments: dict[str, Any]) -> CallToolResult:
+    """Calls a tool that changes a network at the version it holds now, unless the
+    arguments name one."""
+    current = Project.get(arguments["project"]).get_network_record(arguments["network"])
+    return call_tool(name, {"expected_version_id": str(current.version.version_id), **arguments})
+
+
 def _create_network(call_tool: CallTool) -> None:
     _content(call_tool("create_project", {"name": "iberia"}))
     _content(
@@ -60,7 +67,8 @@ def test_a_network_built_through_the_tools_holds_its_components_and_series(
 
     # Act
     added = _content(
-        call_tool(
+        _edit(
+            call_tool,
             "add_components",
             {
                 "project": "iberia",
@@ -78,7 +86,8 @@ def test_a_network_built_through_the_tools_holds_its_components_and_series(
         )
     )
     written = _content(
-        call_tool(
+        _edit(
+            call_tool,
             "write_series",
             {
                 "project": "iberia",
@@ -115,7 +124,8 @@ def test_add_components_refuses_the_whole_batch_when_one_component_is_refused(
     _create_network(call_tool)
 
     # Act
-    result = call_tool(
+    result = _edit(
+        call_tool,
         "add_components",
         {
             "project": "iberia",
@@ -138,7 +148,8 @@ def test_set_timesteps_replaces_the_axis_as_a_new_version(call_tool: CallTool) -
 
     # Act
     saved = _content(
-        call_tool(
+        _edit(
+            call_tool,
             "set_timesteps",
             {"project": "iberia", "network": "zonal", "timesteps": ["2040-01-01 00:00"]},
         )
@@ -320,8 +331,10 @@ def test_add_components_refuses_what_the_component_routes_refuse(
     _create_network(call_tool)
 
     # Act
-    result = call_tool(
-        "add_components", {"project": "iberia", "network": "zonal", "components": [component]}
+    result = _edit(
+        call_tool,
+        "add_components",
+        {"project": "iberia", "network": "zonal", "components": [component]},
     )
 
     # Assert
@@ -352,7 +365,8 @@ def test_write_series_refuses_an_empty_series_and_a_series_named_twice(
     # Arrange
     _create_network(call_tool)
     _content(
-        call_tool(
+        _edit(
+            call_tool,
             "add_components",
             {
                 "project": "iberia",
@@ -367,7 +381,9 @@ def test_write_series_refuses_an_empty_series_and_a_series_named_twice(
     before = Project.get("iberia").get_network_record("zonal").version.version_id
 
     # Act
-    result = call_tool("write_series", {"project": "iberia", "network": "zonal", "series": series})
+    result = _edit(
+        call_tool, "write_series", {"project": "iberia", "network": "zonal", "series": series}
+    )
 
     # Assert
     assert result.is_error
@@ -398,12 +414,18 @@ def test_add_components_refuses_a_number_that_is_not_finite(
     # Arrange
     _create_network(call_tool)
     component = {"type": "Bus", "name": "madrid", "attributes": {"v_nom": math.inf}}
+    current = Project.get("iberia").get_network_record("zonal").version.version_id
 
     # Act
     refusal = _call_without_json(
         mcp_settings,
         "add_components",
-        {"project": "iberia", "network": "zonal", "components": [component]},
+        {
+            "project": "iberia",
+            "network": "zonal",
+            "components": [component],
+            "expected_version_id": str(current),
+        },
     )
 
     # Assert

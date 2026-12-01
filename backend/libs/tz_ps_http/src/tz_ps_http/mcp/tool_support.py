@@ -87,12 +87,13 @@ def build_version_note(ctx: Context) -> str:
     return build_request_note(request) if isinstance(request, Request) else ""
 
 
-def validate_current_version(owner: Project, network: str, expected: str | None) -> VersionId:
-    """Answers the network's current version, which a write given ``expected`` must start
-    from. The write passes ``expected`` on as well, so one landing between this read and the
-    write is refused by the warehouse."""
+def validate_current_version(owner: Project, network: str, expected: str) -> VersionId:
+    """Every tool that changes a network takes the version its client last read, so a
+    client cannot write over an edit made since, such as one in the UI. The write passes
+    the answer on as well, so one landing between this read and the write is refused by
+    the warehouse."""
     current = owner.get_network_record(network).version.version_id
-    if expected is not None and VersionId(expected) != current:
+    if VersionId(expected) != current:
         raise StaleVersionError(network, expected, str(current))
     return current
 

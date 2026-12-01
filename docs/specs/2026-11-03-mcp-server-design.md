@@ -177,10 +177,11 @@ its history. Each edit batch is one version, and one that changes nothing writes
   become Python floats. No tool reads a series' values: an hourly year is about 50,000
   tokens of JSON, which would crowd out everything else a client holds.
 - `update_components` sets and clears static attributes, and renames through `name`. It
-  refuses an attribute that holds a series, as the component routes do.
+  refuses to set or clear an attribute that holds a series, as the component routes do.
 - `remove_components` refuses a component another one requires unless the batch removes
-  that one too, or `cascade` removes every component that requires it. It answers each
-  component it took out.
+  that one too, or `cascade` removes every component that requires it. An entry an
+  earlier entry's cascade already took out is passed over. It answers each component it
+  took out, once.
 - `slice_timesteps` and `update_constraints` write as `POST …/timesteps:slice` and
   `PUT …/constraints` do. `update_constraints` replaces the whole list.
 - `copy_component_values` copies the attributes it names from one component onto others,
@@ -192,11 +193,13 @@ its history. Each edit batch is one version, and one that changes nothing writes
   `compare_versions` answers names and changed fields, not the whole bodies the HTTP
   comparison answers.
 
-Every write takes `expected_version_id`, `add_components`, `write_series` and
-`set_timesteps` included. A write given one checks it against the current version before
-it reads anything, and a stale one is a tool error that names the current version. The
-write then passes the version it read to the warehouse, so one that lands in between,
-such as an edit in the UI, is refused rather than written over. `destructiveHint` marks
+Every tool that changes a network requires `expected_version_id`, `add_components`,
+`write_series` and `set_timesteps` included, so a client always reads a network before it
+changes it. A tool that creates a project or a network takes none. A write checks the
+version against the current one before it reads anything, and a stale one is a tool error
+that names the current version. The write then passes the version it read to the
+warehouse, so one that lands in between, such as an edit in the UI, is refused rather
+than written over. `destructiveHint` marks
 the removals, the restore and the edits that replace values.
 
 A function under `@server.tool` is named by the tool name it publishes, so the verb test

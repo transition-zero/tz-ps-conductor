@@ -78,8 +78,8 @@ def add_edit_tools(server: MCPServer) -> None:
         ctx: Context,
         project: str,
         network: str,
+        expected_version_id: str,
         components: list[ComponentToUpdate],
-        expected_version_id: str | None = None,
     ) -> SavedVersion:
         """Change a batch of components a network holds, saved as one version.
 
@@ -106,7 +106,9 @@ def add_edit_tools(server: MCPServer) -> None:
                 validate_no_held_series_named(
                     current.component_type,
                     current.name,
-                    list_held_series_named(current, attributes),
+                    list_held_series_named(
+                        current, {**attributes, **dict.fromkeys(component.get("clear", []))}
+                    ),
                     "change or remove it with write_series",
                 )
                 with validate_component_numbers(held, declared, current.name, attributes):
@@ -128,15 +130,17 @@ def add_edit_tools(server: MCPServer) -> None:
         ctx: Context,
         project: str,
         network: str,
+        expected_version_id: str,
         components: list[ComponentToRemove],
         cascade: bool = False,
-        expected_version_id: str | None = None,
     ) -> RemovedComponents:
         """Remove a batch of components from a network, saved as one version.
 
         A component another one requires, such as the bus a load names, is refused unless
         the batch removes that one too, or ``cascade`` is true, which also removes every
-        component that requires it. ``removed`` lists every component taken out.
+        component that requires it. An entry an earlier entry's cascade already took out
+        is passed over; one the network did not hold is refused. ``removed`` lists every
+        component taken out, once.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -146,6 +150,8 @@ def add_edit_tools(server: MCPServer) -> None:
             removed: list[ComponentModel] = []
             for component in components:
                 declared = get_declared_type(spellings, component["type"])
+                if _is_removed_by_cascade(removed, declared, component["name"]):
+                    continue
                 if cascade:
                     removed.extend(
                         held.remove_component_and_dependents(declared.name, component["name"])
@@ -175,8 +181,8 @@ def add_edit_tools(server: MCPServer) -> None:
         ctx: Context,
         project: str,
         network: str,
+        expected_version_id: str,
         keep: list[str],
-        expected_version_id: str | None = None,
     ) -> SlicedVersion:
         """Keep only the timesteps labelled ``keep``, in axis order, cutting every series
         and snapshot weighting to them, as one new version with no results. Keeping every
@@ -204,8 +210,8 @@ def add_edit_tools(server: MCPServer) -> None:
         ctx: Context,
         project: str,
         network: str,
+        expected_version_id: str,
         constraints: list[ConstraintToWrite],
-        expected_version_id: str | None = None,
     ) -> SavedVersion:
         """Replace the network's whole list of custom constraints with ``constraints``, as
         one new version with no results. Send the constraints to keep as well; an empty
@@ -228,10 +234,10 @@ def add_edit_tools(server: MCPServer) -> None:
         ctx: Context,
         project: str,
         network: str,
+        expected_version_id: str,
         source: NamedComponent,
         targets: list[NamedComponent],
         attributes: list[str],
-        expected_version_id: str | None = None,
     ) -> SavedVersion:
         """Copy the values ``attributes`` name from ``source`` onto each of ``targets``,
         static values and series alike, as one new version. The server copies them, so
@@ -269,6 +275,16 @@ def add_edit_tools(server: MCPServer) -> None:
                     components_change=held.build_components_change(),
                 ).version.version_id
         return build_saved_version(owner.name, network, saved, before)
+
+
+def _is_removed_by_cascade(
+    removed: list[ComponentModel], declared: ComponentType, name: str
+) -> bool:
+    """A batch may name a component an earlier entry's cascade already took out."""
+    return any(
+        gone.name == name and gone.component_type.casefold() == declared.name.casefold()
+        for gone in removed
+    )
 
 
 def _holds_series(component: ComponentModel, attribute: str) -> bool:
