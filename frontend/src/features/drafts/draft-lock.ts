@@ -11,6 +11,7 @@ import {
 	draftsIdle,
 	draftsSettled,
 	dropUnstored,
+	markRetired,
 	onSuperseded,
 	retireDraft,
 	reviveDraft,
@@ -911,7 +912,8 @@ export async function holdHandover<T>(
 
 // A rename's hold of the new name's lock, kept through the rename and the move: `token`
 // is the fence the move checks. `handOff` leaves the claim that follows the rename
-// ADOPT_MS to adopt it; `cancel` lets it go at once.
+// ADOPT_MS to adopt it; `cancel` lets it go at once. A `cancel` before `handOff` is a
+// rename that was not made: a retirement mark the hold's fence cleared is put back.
 export interface Reserving {
 	token?: string;
 	cancel: () => void;
@@ -959,17 +961,25 @@ export async function reserveDraft(
 					};
 					kept = ours;
 					reserved.set(key, ours);
+					let unmarked = false;
+					let handedOff = false;
 					const letGo = () => {
 						if (reserved.get(key) !== ours) return;
 						ours.onLost();
 						clearTimeout(ours.timer);
-						release();
+						if (unmarked && !handedOff)
+							void markRetired(project, to).finally(release);
+						else release();
 					};
 					void takeDraftWrites(
 						project,
 						to,
 						() => reserved.get(key) === ours,
 						ours.grantedTime,
+						undefined,
+						() => {
+							unmarked = true;
+						},
 					).then((fenced) => {
 						if (
 							!fenced ||
@@ -987,6 +997,7 @@ export async function reserveDraft(
 							token: writerToken(project, to),
 							cancel: letGo,
 							handOff: () => {
+								handedOff = true;
 								if (reserved.get(key) !== ours || ours.timer !== undefined)
 									return;
 								ours.timer = setTimeout(letGo, ADOPT_MS);

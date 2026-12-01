@@ -49,6 +49,9 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 - If the browser will not store the new name's writer token, or this tab still has the new name claimed or held for another rename, the rename is not sent either. A failure during the move itself still renames the network, and the draft stays under the old name with a notice.
 - The writer keeps the new name's lock through the rename and the move. The claim that follows the rename adopts it. If no claim does within 10 s of the move, or the person has left the page, the lock is released.
 - After the move, an edit still made under the old name is refused with a notice, also where the draft stayed under the old name. A move that lands stores a mark in the `meta` store, so a tab that has not yet heard of the rename has its edit refused there too. A claim of a network made later under the old name clears the mark.
+- The server saves a new version for a rename, which differs from the version before it only in the name. The writer reads the version the rename's answer reports, and where its parent is the version a part of the draft rests on, the move puts that part on the rename's version. So the draft is not stale after the rename, in the writer or in a reader that follows it, since the reader reads the moved draft. A draft that was already behind before the rename rests on an earlier version, so it stays stale. Where the read fails, or the answer reports a later save, the draft moves on its own version.
+- The hold of the new name clears that name's mark, from an earlier rename away from it. A rename the server refuses, or saves under another name, puts the mark back as it lets the hold go. A tab without Web Locks that missed the notice then still has its edit there refused.
+- Without Web Locks, a write that found the mark refuses only the edits made before a claim of a network made later under the old name. An edit made after the claim lands in the write that follows.
 
 ## Changes by package
 
@@ -86,7 +89,7 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 | Every editing control, and every server-direct write on the network, is read-only in a reader | Vitest per surface: grid, panels, map inspector and table, series panel and page, constraints, draft bar, menus |
 | Readers follow a save to the new version | e2e: save in the writer; the reader shows the new version, with no Stale band |
 | Without Web Locks, conflicting writes are refused, not merged | Vitest, store with `navigator.locks` absent |
-| A rename in place holds the new name first, moves the draft there, and its readers follow | Vitest, lock + store: the hold, its refusals and release, an edit under each name after the move; Overview header: a refused hold sends no rename; a reader follows a rename and back |
+| A rename in place holds the new name first, moves the draft there, and its readers follow | Vitest, lock + store: the hold, its refusals and release, an edit under each name after the move; Overview header: a refused hold sends no rename; a reader follows a rename and back, and reads no further name once it has left; a draft on the renamed version moves onto the rename's version, one behind it stays stale |
 | Sub-issue 4 changes no single-writer behaviour | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
 
 ## What sub-issue 1 leaves to later parts

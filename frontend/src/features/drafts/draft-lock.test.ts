@@ -2575,6 +2575,38 @@ test("a rename's hold of the new name outlasts a server slower than a claim has 
 	expect(await heldNow(NEW_LOCK)).toBe(true);
 });
 
+test("a rename's hold let go before the draft moves puts back the new name's retirement mark", async () => {
+	// Arrange
+	await claimed("writer");
+	storeInIndexedDb("conductor", "meta", "retired/p/m", true);
+	const reservation = await reserved();
+
+	// Act
+	reservation.cancel();
+
+	// Assert
+	await waitFor(async () => expect(await heldNow(NEW_LOCK)).toBe(false));
+	await draftsSettled();
+	expect(storedInIndexedDb("conductor", "meta", "retired/p/m")).toBe(true);
+});
+
+test("a rename's hold let go after the draft moves leaves the new name unretired", async () => {
+	// Arrange
+	await claimed("writer");
+	await edit("g1", 20);
+	storeInIndexedDb("conductor", "meta", "retired/p/m", true);
+	const reservation = await reserved();
+	await moveDraftOnRename("p", "n", "m", reservation);
+
+	// Act
+	reservation.cancel();
+
+	// Assert
+	await waitFor(async () => expect(await heldNow(NEW_LOCK)).toBe(false));
+	await draftsSettled();
+	expect(storedInIndexedDb("conductor", "meta", "retired/p/m")).toBeUndefined();
+});
+
 test("a rename's hold no claim adopts is let go ten seconds after the draft moves", async () => {
 	// Arrange
 	await claimed("writer");
@@ -3095,6 +3127,37 @@ test("without Web Locks, an edit whose write found the old name retired stays re
 	// Assert
 	expect(await writing).toBe("refused");
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+});
+
+test("without Web Locks, an edit made once a claim of a network under a renamed one's old name came back lands, while the write that found the old name retired is in flight", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const unclaim = await claimed("writer");
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	storeInIndexedDb("conductor", "meta", "retired/p/n", true);
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	const releaseReads = holdIndexedDbReads();
+	onTestFinished(releaseReads);
+	const writing = edit("g1", 20);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	other.post({ kind: "renamed", key: "p/n", to: "m" });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	unclaim();
+	claimDraft("p", "n");
+
+	// Act
+	const fresh = edit("g2", 30);
+	releaseReads();
+
+	// Assert
+	expect(await writing).toBe("refused");
+	expect(await fresh).toBe("stored");
+	await draftsSettled();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: [expect.objectContaining({ name: "g2" })],
+	});
 });
 
 test("without Web Locks, a write queued before a claim of a network made under a renamed one's old name came back does not refuse the edits after it", async () => {

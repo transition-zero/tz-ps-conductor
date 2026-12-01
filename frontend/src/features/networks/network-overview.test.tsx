@@ -504,6 +504,65 @@ test("renaming in place takes the network's draft to the new name, on the versio
 	expect(current.version_id).not.toBe("v2");
 });
 
+// The rename's version is made on the one the PATCH found current.
+function renameVersionOn(parent: string) {
+	server.use(
+		getGetNetworkVersionMockHandler(({ params }) => ({
+			...version(String(params.versionId), Number(params.versionId.slice(1))),
+			parent_version_id: params.versionId === "v3" ? parent : null,
+		})),
+	);
+}
+
+test("renaming in place moves a draft made on the version it renamed onto the rename's version, so it is not stale", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFTED);
+	updateSucceeds();
+	renameVersionOn("v2");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", {
+		name: "V2 · Draft · 1 change, open versions",
+	});
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "zonal-2030" }),
+	).toBeVisible();
+	await act(() => draftsSettled());
+	expect(storedDraft("zonal-2030")).toMatchObject({
+		...DRAFTED,
+		baseVersion: "v3",
+	});
+	expect(
+		await screen.findByRole("button", {
+			name: "V3 · Draft · 1 change, open versions",
+		}),
+	).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
+});
+
+test("renaming in place leaves a draft made on an earlier version than the one it renamed stale", async () => {
+	// Arrange
+	const behind = { ...DRAFTED, baseVersion: "v1" };
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), behind);
+	updateSucceeds();
+	renameVersionOn("v2");
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "Stale draft" }),
+	).toBeVisible();
+	await act(() => draftsSettled());
+	expect(storedDraft("zonal-2030")).toMatchObject(behind);
+});
+
 test("renaming onto a name that already holds a draft keeps both drafts where they were", async () => {
 	// Arrange
 	const theirs = { ...DRAFTED, baseVersion: "v9", entries: [] };
@@ -767,6 +826,46 @@ test("closing the tab while a rename in place is sent asks first", async () => {
 	expect(leaving.defaultPrevented).toBe(true);
 	await act(async () => answer());
 	expect(await screen.findByText("Network renamed")).toBeVisible();
+});
+
+test("a reader that leaves while it follows a rename reads no name the network is renamed to after", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const read = readOfZonal2030Held();
+	const asked: string[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ params }) => {
+			asked.push(String(params.name));
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	await userEvent.click(screen.getByRole("link", { name: "Conductor" }));
+	await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+	current = { ...current, name: "zonal-2040" };
+	const heard = heardElsewhere("gb/zonal-2030", "zonal-2040");
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2030",
+		to: "zonal-2040",
+	});
+	await heard;
+
+	// Act
+	await act(async () => read.answer());
+	await new Promise((resolve) => setTimeout(resolve, 50));
+
+	// Assert
+	expect(asked).not.toContain("zonal-2040");
+	expect(router.state.location.pathname).toBe("/");
 });
 
 test("a reader that follows a rename renamed again while it reads lands on the latest name", async () => {

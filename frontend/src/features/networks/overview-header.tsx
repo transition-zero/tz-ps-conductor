@@ -157,6 +157,7 @@ export function OverviewHeader({
 					name,
 					saved.name,
 					saved.name === to ? reservation : unreserved,
+					saved.version_id ?? undefined,
 				);
 				return saved;
 			})(),
