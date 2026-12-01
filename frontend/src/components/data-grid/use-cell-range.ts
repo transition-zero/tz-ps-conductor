@@ -10,6 +10,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
 	CELL_RANGE_CLASS,
 	type CellCoord,
+	type CellId,
 	cellCoordFromEvent,
 	cellRangeStore,
 	nextInRange,
@@ -384,7 +385,7 @@ export function useCellRange<TRow>({
 					: undefined;
 			if (grid === undefined || range === undefined || rowId === undefined)
 				return fallback;
-			const stops = ({ rowId, colId }: { rowId: string; colId: string }) => {
+			const stops = ({ rowId, colId }: CellId) => {
 				const node = grid.getRowNode(rowId);
 				const column = grid.getColumn(colId);
 				return (
@@ -418,7 +419,9 @@ export function useCellRange<TRow>({
 			if (grid === undefined || grid.isDestroyed()) return;
 			const at = store.rectangle();
 			const wide =
-				at !== undefined && at.colIds.length * (at.bottom - at.top + 1) > 1;
+				enabled &&
+				at !== undefined &&
+				at.colIds.length * (at.bottom - at.top + 1) > 1;
 			if (wide === tabbing) return;
 			tabbing = wide;
 			grid.setGridOption("tabToNextCell", wide ? tabWithin : undefined);
@@ -441,10 +444,17 @@ export function useCellRange<TRow>({
 				grid.getDisplayedRowCount() - 1,
 				Math.max(0, start.rowIndex + step.rows),
 			);
-			grid.ensureIndexVisible(rowIndex);
-			grid.ensureColumnVisible(colId);
+			// After Shift/Ctrl+Space the moving corner sits at the far edge while the focus
+			// stays put; following it on the axis the step leaves alone would jump there.
+			const focused = focusedCoord(grid);
+			const focusRow =
+				step.rows !== 0 || focused === undefined ? rowIndex : focused.rowIndex;
+			const focusCol =
+				step.cols !== 0 || focused === undefined ? colId : focused.colId;
+			grid.ensureIndexVisible(focusRow);
+			grid.ensureColumnVisible(focusCol);
 			changed(store.extendTo({ rowIndex, colId }) || started);
-			grid.setFocusedCell(rowIndex, colId);
+			grid.setFocusedCell(focusRow, focusCol);
 			return true;
 		}
 
@@ -855,6 +865,13 @@ export function useCellRange<TRow>({
 					: undefined;
 			let handled: boolean;
 			if (
+				event.key === " " &&
+				command &&
+				event.shiftKey &&
+				onCellItself(event.target)
+			) {
+				handled = selectAll(grid);
+			} else if (
 				event.key === " " &&
 				(command || event.shiftKey) &&
 				onCellItself(event.target)

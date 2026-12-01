@@ -6,14 +6,14 @@ export interface CellCoord {
 	colId: string;
 }
 
-interface Corner {
+export interface CellId {
 	rowId: string;
 	colId: string;
 }
 
 interface Range {
-	anchor: Corner;
-	focus: Corner;
+	anchor: CellId;
+	focus: CellId;
 	// The rows between the corners when the range was made.
 	rowIds: ReadonlySet<string>;
 }
@@ -72,7 +72,7 @@ export function cellCoordFromEvent(event: Event): CellCoord | undefined {
 export const onCellItself = (target: EventTarget | null) =>
 	target instanceof HTMLElement && target.classList.contains("ag-cell");
 
-const same = (a: Corner | undefined, b: Corner) =>
+const same = (a: CellId | undefined, b: CellId) =>
 	a?.rowId === b.rowId && a.colId === b.colId;
 
 // The corners are held as row ids, not positions, so a row added or removed above the
@@ -82,17 +82,17 @@ const same = (a: Corner | undefined, b: Corner) =>
 export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 	let range: Range | undefined;
 
-	function corner(coord: CellCoord): Corner | undefined {
+	function corner(coord: CellCoord): CellId | undefined {
 		const rowId = rows.idAt(coord.rowIndex);
 		return rowId === undefined ? undefined : { rowId, colId: coord.colId };
 	}
 
-	function coord(at: Corner): CellCoord | undefined {
+	function coord(at: CellId): CellCoord | undefined {
 		const rowIndex = rows.indexOf(at.rowId);
 		return rowIndex === undefined ? undefined : { rowIndex, colId: at.colId };
 	}
 
-	function between(a: Corner, b: Corner): Set<string> | undefined {
+	function between(a: CellId, b: CellId): Set<string> | undefined {
 		const from = rows.indexOf(a.rowId);
 		const to = rows.indexOf(b.rowId);
 		if (from === undefined || to === undefined) return undefined;
@@ -192,11 +192,6 @@ export function onMac(): boolean {
 		typeof navigator !== "undefined" &&
 		/Mac|iP(hone|ad)/.test(navigator.platform)
 	);
-}
-
-export interface CellId {
-	rowId: string;
-	colId: string;
 }
 
 /**

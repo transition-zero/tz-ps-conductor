@@ -13,7 +13,8 @@ import type { CellRange } from "@/components/data-grid/use-cell-range";
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
 // writes a value into a row. `close` returns focus to the cell, even from a portal the
 // editor opened, or to the cell below or above it, as Enter and Shift+Enter do in a
-// spreadsheet (see `enterMove`); past the first or last row it stays. An editor that
+// spreadsheet (see `enterMove`); past the first or last row it stays. Inside a range of
+// more than one cell it moves within the range, wrapping on to the next column. An editor that
 // has just written an edit passes `kept`, so the focus follows a re-sort that edit
 // causes. It opens over its cell, whose size `cell` gives, so an editor that fills it
 // reads as the cell itself.
@@ -313,7 +314,7 @@ function followKept<TRow>(
 				: landed(api.getRowNode(kept.rowId)));
 		if (at === undefined) return;
 		done();
-		const row = next ?? at;
+		const row = next?.rowIndex != null ? next : at;
 		const focused = api.getFocusedCell();
 		const active = document.activeElement;
 		if (

@@ -1622,6 +1622,53 @@ test("Tab and Shift+Tab move the focus within a range, row by row, keeping it", 
 	expect(inRange("p1", "name")).toBe(true);
 });
 
+test("Shift+Arrow after Ctrl+Space keeps the focus on its row, not the column's last", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("300"));
+	await userEvent.keyboard("{Control>}[Space]{/Control}");
+	await waitFor(() => expect(inRange("p3", "capacity")).toBe(true));
+
+	// Act
+	await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "name"))).toHaveFocus(),
+	);
+	expect(inRange("p1", "name")).toBe(true);
+	expect(inRange("p3", "name")).toBe(true);
+});
+
+test("Ctrl+Shift+Space selects every cell", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("300"));
+
+	// Act
+	await userEvent.keyboard("{Control>}{Shift>}[Space]{/Shift}{/Control}");
+
+	// Assert
+	await waitFor(() => expect(inRange("p1", "name")).toBe(true));
+	expect(inRange("p3", "capacity")).toBe(true);
+});
+
 const MANY_PLANTS: Plant[] = Array.from({ length: 6 }, (_, index) => ({
 	id: `m${index}`,
 	name: `Plant ${index}`,
@@ -1805,6 +1852,109 @@ test("a Tab pressed straight after a range is made moves within it", async () =>
 		expect(screen.getByTestId(gridTestId.cell("p1", "name"))).toHaveFocus(),
 	);
 	expect(inRange("p1", "capacity")).toBe(true);
+});
+
+const Rename = createContext<(from: string, to: string) => void>(() => {});
+
+function RenamingEditor({ row, close }: DataGridEditorProps<Plant>) {
+	const rename = useContext(Rename);
+	const input = useRef<HTMLInputElement>(null);
+	useLayoutEffect(() => {
+		input.current?.focus();
+	}, []);
+	return (
+		<input
+			ref={input}
+			aria-label={`Name of ${row.name}`}
+			defaultValue={row.name}
+			onKeyDown={(event) => {
+				if (event.key !== "Enter") return;
+				const to = event.currentTarget.value;
+				rename(row.name, to);
+				close("down", { landed: (each) => each.name === to, rowId: to });
+			}}
+		/>
+	);
+}
+
+function RenamingGrid() {
+	const [rows, setRows] = useState(PLANTS);
+	return (
+		<Rename
+			value={(from, to) =>
+				setRows((all) =>
+					all.map((each) =>
+						each.name === from ? { ...each, name: to } : each,
+					),
+				)
+			}
+		>
+			<DataGrid
+				aria-label="Plants"
+				rowId={(plant) => plant.name}
+				columns={[
+					{
+						field: "name",
+						headerName: "Name",
+						editable: true,
+						editor: RenamingEditor,
+					},
+					{ field: "capacity", headerName: "Capacity" },
+				]}
+				rows={rows}
+				cellRange
+				sort={{ colId: "name", direction: "asc" }}
+				sortOnClient
+			/>
+		</Rename>
+	);
+}
+
+test("Enter after a rename that re-sorts within a range moves to the next column of the renamed row", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	render(<RenamingGrid />);
+	await user.click(await screen.findByText("520"));
+	await user.keyboard("{Shift>}{ArrowLeft}{/Shift}{Enter}");
+	const input = await screen.findByRole("textbox", { name: "Name of Alqueva" });
+	await user.clear(input);
+
+	// Act
+	await user.type(input, "Zeta{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("Zeta", "capacity")),
+		).toHaveFocus(),
+	);
+});
+
+test("Tab after range selection is turned off moves as the grid's own Tab does", async () => {
+	// Arrange
+	const grid = (cellRange: boolean) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange={cellRange}
+		/>
+	);
+	const { rerender } = render(grid(true));
+	await userEvent.click(await screen.findByText("Alqueva"));
+	await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	await waitFor(() => expect(inRange("p1", "capacity")).toBe(true));
+	rerender(grid(false));
+	await userEvent.click(await screen.findByText("520"));
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "name"))).toHaveFocus(),
+	);
 });
 
 const READ_ONLY_MIDDLE: DataGridColumn<Plant>[] = [

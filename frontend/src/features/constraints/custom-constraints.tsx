@@ -550,7 +550,18 @@ function NameEditor({
 			onCommitRange={
 				range === undefined || setCells === undefined
 					? undefined
-					: (text) => setCells(range, text)
+					: (text) =>
+							// The edited row claims the name before the others it is written to.
+							setCells(
+								{
+									...range,
+									rowIds: [
+										tickId(row),
+										...range.rowIds.filter((id) => id !== tickId(row)),
+									],
+								},
+								text,
+							)
 			}
 			onKeep={() => {}}
 			close={close}
@@ -1295,12 +1306,10 @@ export function CustomConstraints({
 		);
 		return { cells: written, wrote: written.length > 0 };
 	};
-	const clear = (range: CellRange) => {
-		writeCells(allCells(range, ""), warnSkipped);
-	};
 	const setCells = (range: CellRange, text: string) => {
 		writeCells(allCells(range, text), warnSkipped);
 	};
+	const clear = (range: CellRange) => setCells(range, "");
 	const fillDown = (range: CellRange) => {
 		const [first, ...below] = range.rowIds;
 		const top = byKey.get(first ?? "");

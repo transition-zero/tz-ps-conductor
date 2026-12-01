@@ -673,7 +673,7 @@ test("Ctrl+Enter in a Description editor sets the text into the range, in one Un
 	);
 });
 
-test("Ctrl+Enter in a Name editor renames one row of the range and refuses the repeat", async () => {
+test("Ctrl+Enter in a Name editor renames the edited row and refuses the repeat on the others", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -694,12 +694,12 @@ test("Ctrl+Enter in a Name editor renames one row of the range and refuses the r
 		),
 	).toBeVisible();
 	expect((await stored())?.constraints).toEqual([
-		update("wind_share", { name: "shared" }, { name: "wind_share" }),
+		update("gas_cap", { name: "shared" }, { name: "gas_cap" }),
 	]);
 	await waitFor(() =>
-		expect(cell("wind_share", "name")).toHaveTextContent("shared"),
+		expect(cell("gas_cap", "name")).toHaveTextContent("shared"),
 	);
-	expect(cell("gas_cap", "name")).toHaveTextContent("gas_cap");
+	expect(cell("wind_share", "name")).toHaveTextContent("wind_share");
 });
 
 test("a paste into Name renames each row it can, and lists the names it refuses with why, in one Undo", async () => {
