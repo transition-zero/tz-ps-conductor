@@ -1664,6 +1664,7 @@ msgstr "{step}, {start} to {end}"
 msgid "{steps, plural, one {# hourly step} other {# hourly steps}}"
 msgstr "{steps, plural, one {# hourly step} other {# hourly steps}}"
 
+#: src/features/components/utils.ts
 #: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "{steps, plural, one {# step} other {# steps}}"
