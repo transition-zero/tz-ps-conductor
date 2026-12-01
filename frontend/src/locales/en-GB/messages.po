@@ -2045,6 +2045,10 @@ msgstr "Add a row"
 msgid "Add another name"
 msgstr "Add another name"
 
+#: src/features/networks/network-card.tsx
+msgid "Add bus"
+msgstr "Add bus"
+
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Add chart"
 msgstr "Add chart"
@@ -2069,10 +2073,6 @@ msgstr "Add files"
 #: src/features/components/add-menu.tsx
 msgid "Add in a panel…"
 msgstr "Add in a panel…"
-
-#: src/features/networks/network-card.tsx
-msgid "Add one in Components."
-msgstr "Add one in Components."
 
 #: src/features/runs/solve-option-field.tsx
 msgid "Add option"
