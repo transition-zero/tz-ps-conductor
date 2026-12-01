@@ -22,7 +22,7 @@ export interface ChartDataProps {
 	name: string;
 	network: Network;
 	current: boolean;
-	/** The chart's own request; the table keeps only its limit on the colour. */
+	/** The chart's own request; the table drops its limits. */
 	request: ValueQuery;
 	settings: ChartSettings;
 	window: ChartWindow | null;
@@ -50,13 +50,8 @@ export function ChartData({
 	fullView = false,
 }: ChartDataProps) {
 	const { t, i18n } = useLingui();
-	const limits = Object.fromEntries(
-		Object.entries(request.limits ?? {}).filter(
-			([key]) => key === settings.colour,
-		),
-	);
 	const query = useQuery(
-		valuesQueryOptions(project, name, network, { ...request, limits }),
+		valuesQueryOptions(project, name, network, { ...request, limits: {} }),
 	);
 	const table = useMemo(
 		() =>

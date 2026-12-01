@@ -1,12 +1,15 @@
-import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import {
+	getGetComponentColumnsMockHandler,
+	getListComponentsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
+	ComponentColumns,
+	ComponentTypeColumns,
 	FieldDescription,
-	NetworkMap,
 	PortFamily,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesIndexMockHandler,
@@ -18,11 +21,13 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import type { PathParams } from "msw";
+import type { MapData } from "@/features/map/map-reads";
 import { PYPSA } from "@/test/components";
 import { renderWithRouter, screen } from "@/test/render";
 import { server } from "@/test/server";
 
-type Sections = Omit<NetworkMap, "version_id">;
+type Sections = Omit<MapData, "version_id">;
 type Row<S> = { [K in keyof S]?: S[K] extends (infer V)[] ? V : unknown };
 type Port = `bus${number}`;
 type Rows = { [K in keyof Sections]?: Row<Sections[K]>[] } & {
@@ -46,7 +51,7 @@ const COLUMNS: { [K in keyof Sections]: string[] } = {
 	carriers: ["name", "color", "nice_name"],
 };
 
-export function networkMap(rows: Rows): NetworkMap {
+export function networkMap(rows: Rows): MapData {
 	const sections = Object.fromEntries(
 		Object.entries(COLUMNS).map(([section, base]) => {
 			const items = (rows[section as keyof Sections] ?? []) as Record<
@@ -75,18 +80,84 @@ export function networkMap(rows: Rows): NetworkMap {
 			];
 		}),
 	);
-	return { version_id: "v2", ...sections } as NetworkMap;
+	return { version_id: "v2", ...sections } as MapData;
 }
 
-export function serveMap(map: NetworkMap) {
+type MapResolver = (info: {
+	request: Request;
+	params: PathParams;
+}) => MapData | Promise<MapData>;
+
+/**
+ * The map's one read, answered from one fixture or from whichever one a resolver gives
+ * for each request, as the API answers it: a section for each type the request names,
+ * holding the attributes it names.
+ * @example
+ * server.use(...mapHandlers(({ request }) => atVersion(request) === "v3" ? MOVED : HERE));
+ */
+export function mapHandlers(map: MapData | MapResolver) {
+	return [
+		getGetComponentColumnsMockHandler(async (info) => {
+			const held = typeof map === "function" ? await map(info) : map;
+			return buildColumnsBody(held, new URL(info.request.url));
+		}),
+	];
+}
+
+export function serveMap(map: MapData) {
 	const requested: URL[] = [];
 	server.use(
-		getGetNetworkMapMockHandler(({ request }) => {
-			requested.push(new URL(request.url));
+		...mapHandlers((info) => {
+			requested.push(new URL(info.request.url));
 			return map;
 		}),
 	);
 	return requested;
+}
+
+/** As the API answers it: the attributes asked for, and the used ports of a family. */
+export function buildColumnsBody(map: MapData, url: URL): ComponentColumns {
+	const held = map as unknown as Record<string, Record<string, unknown[]>>;
+	const wanted = url.searchParams.getAll("attribute");
+	const families = url.searchParams.getAll("port_family");
+	const offset = Number(url.searchParams.get("offset") ?? 0);
+	const limit = url.searchParams.has("limit")
+		? Number(url.searchParams.get("limit"))
+		: null;
+	const end = limit === null ? undefined : offset + limit;
+	const types: Record<string, ComponentTypeColumns> = {};
+	for (const token of url.searchParams.getAll("type")) {
+		const section = held[token];
+		const names = (section?.name ?? []) as string[];
+		const columns = new Map<string, unknown[]>();
+		for (const qualified of wanted) {
+			const [named, attribute] = qualified.split(".");
+			if (named === token && attribute !== undefined && section?.[attribute])
+				columns.set(attribute, section[attribute]);
+		}
+		if (families.includes(`${token}.bus`))
+			for (const [port, values] of Object.entries(
+				(section?.ports ?? {}) as Record<string, unknown[]>,
+			))
+				columns.set(port, values);
+		types[token] = {
+			name: names.slice(offset, end),
+			columns: Object.fromEntries(
+				[...columns].map(([attribute, values]) => [
+					attribute,
+					values.slice(offset, end) as (number | string | boolean | null)[],
+				]),
+			),
+			total: names.length,
+		};
+	}
+	return {
+		version_id: url.searchParams.get("version") ?? map.version_id,
+		types,
+		limit,
+		offset,
+		...(url.searchParams.has("aggregate") ? { aggregates: {} } : {}),
+	};
 }
 
 export const NETWORK = "/projects/gb/networks/zonal";
@@ -143,6 +214,9 @@ export function serveNetwork(components?: {
 			}),
 		),
 	);
+	// The map decides that a framework has no map from its component types, so a PyPSA
+	// network under test must answer them whether or not the test serves components.
+	server.use(getListFrameworkComponentTypesMockHandler({ items: PYPSA }));
 	if (components === undefined) return listed;
 	const { fields, rows, ports = {} } = components;
 	server.use(
@@ -150,7 +224,6 @@ export function serveNetwork(components?: {
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 			series: {},
 		})),
-		getListFrameworkComponentTypesMockHandler({ items: PYPSA }),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
 			component_type:
 				PYPSA.find((each) => each.url_token === params.type)?.component_type ??

@@ -13,7 +13,13 @@ import { DRAFT_STORE, draftKey, loadDraft } from "@/features/drafts/store";
 import { useDraftMap } from "@/features/map/use-draft-map";
 import { problemOf } from "@/lib/errors";
 import { indexedDbReads, storeInIndexedDb } from "@/test/indexed-db";
-import { field, networkMap, serveMap, serveNetwork } from "@/test/network-map";
+import {
+	buildColumnsBody,
+	field,
+	networkMap,
+	serveMap,
+	serveNetwork,
+} from "@/test/network-map";
 import { act, renderHook, waitFor } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -39,7 +45,7 @@ const MAP = networkMap({
 	loads: [{ name: "london", bus: "south", p_set: 812.5 }],
 });
 
-const MAP_URL = "*/projects/:project/networks/:name/map";
+const MAP_URL = "*/projects/:project/networks/:name/components\\:columns";
 
 const unavailable = () =>
 	HttpResponse.json(
@@ -232,7 +238,10 @@ test("a network with no map fails with the map's own problem and reads no types"
 	server.use(
 		http.get(MAP_URL, () =>
 			HttpResponse.json(
-				{ type: "/problems/map-not-supported", title: "No map" },
+				{
+					type: "/problems/unknown-component-type",
+					title: "Unknown component type",
+				},
 				{ status: 422 },
 			),
 		),
@@ -246,7 +255,7 @@ test("a network with no map fails with the map's own problem and reads no types"
 	await waitFor(() => expect(result.current.status).toBe("failed"));
 	if (result.current.status !== "failed") return;
 	expect(problemOf(result.current.error)?.type).toBe(
-		"/problems/map-not-supported",
+		"/problems/unknown-component-type",
 	);
 	expect(frameworks).toEqual([]);
 });
@@ -299,7 +308,11 @@ test("a failed read is tried again", async () => {
 	arrange({ baseVersion: "v2", entries: [RENAME] });
 	let failing = true;
 	server.use(
-		http.get(MAP_URL, () => (failing ? unavailable() : HttpResponse.json(MAP))),
+		http.get(MAP_URL, ({ request }) =>
+			failing
+				? unavailable()
+				: HttpResponse.json(buildColumnsBody(MAP, new URL(request.url))),
+		),
 	);
 	const { result } = await render();
 	await waitFor(() => expect(result.current.status).toBe("failed"));

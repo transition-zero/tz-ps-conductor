@@ -143,13 +143,15 @@ class GitBackend(_FileWarehouseBackend):
         )
 
         storage = dependencies.storage
-        _git.configure_git(storage.get_warehouse_settings(GitSettings).git_path)
+        settings = storage.get_warehouse_settings(GitSettings)
+        _git.configure_git(settings.git_path)
         root = storage.resolved_root_path
         networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
             root,
             storage.max_inline_series_length,
             storage.duckdb_limits,
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
+            parsed_document_bytes=settings.parsed_document_bytes,
         )
         workflows = git_json_workflow_warehouse.GitJsonWorkflowWarehouse(
             root,

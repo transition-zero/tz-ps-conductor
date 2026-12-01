@@ -153,7 +153,7 @@ class NetworkMirror:
             self._warehouse._write_document_onto_held_partitions(
                 path,
                 document,
-                StoredNetwork.created_at_in(path),
+                StoredNetwork.payload_in(path),
                 keeps_run_values=keeps_run_values,
             )
             return int(path.stat().st_mtime_ns)

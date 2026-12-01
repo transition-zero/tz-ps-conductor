@@ -603,6 +603,7 @@ export function SeriesPage({
 						project={project}
 						network={name}
 						type={type}
+						componentType={componentType}
 						attribute={field.name}
 						output={output}
 						components={(output ? matched.filter(holds) : matched).map(

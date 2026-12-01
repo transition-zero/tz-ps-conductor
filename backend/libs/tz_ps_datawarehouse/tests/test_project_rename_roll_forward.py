@@ -24,7 +24,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_ware
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
+    ProjectAlreadyExistsError,
     ProjectNotFoundError,
+    WorkflowAlreadyExistsError,
     WorkflowNotFoundError,
 )
 from tz_ps_models import (
@@ -413,3 +415,100 @@ def test_a_project_rename_is_refused_whole_when_a_workflow_cannot_be_read(
     assert [key.name for key in networks.list(OLD.project)] == [OLD.name]
     # A build of the warehouse still works, because there is no intent to finish.
     _open(tmp_path)
+
+
+def test_a_delete_that_overtakes_the_roll_forward_removes_no_source_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A delete takes the project lock before its record lock, as every workflow write
+    does, and refuses under it while a rename of the project is pending. Without that the
+    delete could remove the record the rename is moving, and the roll-forward would then
+    raise with the networks already moved."""
+    # Arrange
+    old_key = WorkflowKey(OLD.project, "raise-gas")
+    projects, _ = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    workflows = _open_workflows(tmp_path)
+    workflows.add(_save(old_key, "# first\n", "First"))
+    with monkeypatch.context() as patch:
+        patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+    overtaken = JsonWorkflowWarehouse(
+        tmp_path, partial(has_json_project, tmp_path), lambda project: None
+    )
+
+    # Act
+    with pytest.raises(WorkflowNotFoundError):
+        overtaken.delete(old_key)
+
+    # Assert
+    _open(tmp_path)
+    assert [record.key.name for record in workflows.list(NEW.project)] == ["raise-gas"]
+
+
+def test_a_move_onto_another_workflows_record_keeps_both_histories(tmp_path: Path) -> None:
+    """Two renames onto one project name: the first stopped after it moved its workflow
+    and before it wrote the project record, so the second finds a destination document that
+    is not its own copy. Deleting the source there would lose a history nothing else
+    holds."""
+    # Arrange
+    projects, _ = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    projects.create(ProjectModel(name="other"))
+    workflows = _open_workflows(tmp_path)
+    workflows.add(_save(WorkflowKey(OLD.project, "plan"), "# acme\n", "Acme"))
+    workflows.add(_save(WorkflowKey("other", "plan"), "# other\n", "Other"))
+
+    # Act
+    with pytest.raises(WorkflowAlreadyExistsError):
+        workflows.update_project(WorkflowKey("other", "plan"), OLD.project)
+
+    # Assert
+    assert workflows.read_code(WorkflowKey("other", "plan")) == "# other\n"
+    assert workflows.read_code(WorkflowKey(OLD.project, "plan")) == "# acme\n"
+
+
+def test_a_rename_onto_a_name_a_stopped_rename_is_moving_to_finishes_that_one_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``acme -> zenith`` stopped before it wrote zenith's own project record, so that
+    record is not there to refuse ``other -> zenith``. The check under both project locks
+    catches the intent that the pre-lock roll-forward missed, and the retry finishes it, so
+    the second rename is refused rather than moving its records onto acme's."""
+    # Arrange
+    projects, _ = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    projects.create(ProjectModel(name="other"))
+    workflows = _open_workflows(tmp_path)
+    workflows.add(_save(WorkflowKey(OLD.project, "plan"), "# acme\n", "Acme"))
+    workflows.add(_save(WorkflowKey("other", "plan"), "# other\n", "Other"))
+    with monkeypatch.context() as patch:
+        patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+
+    # Act: the pre-lock roll-forward misses the intent, as it does when the second rename
+    # passes it before the first rename writes one.
+    with monkeypatch.context() as patch:
+        _skip_the_first_roll_forward(patch)
+        with pytest.raises(ProjectAlreadyExistsError):
+            projects.rename("other", NEW.project)
+
+    # Assert
+    assert workflows.read_code(WorkflowKey("other", "plan")) == "# other\n"
+    assert workflows.read_code(WorkflowKey(NEW.project, "plan")) == "# acme\n"
+
+
+def _skip_the_first_roll_forward(patch: pytest.MonkeyPatch) -> None:
+    """The retry's own call must run, or the loop under the lock would never make
+    progress."""
+    finish = JsonProjectWarehouse._finish_every_pending_rename
+    calls: list[tuple[str, ...]] = []
+
+    def finish_after_the_first(warehouse: JsonProjectWarehouse, *names: str) -> None:
+        calls.append(names)
+        if len(calls) > 1:
+            finish(warehouse, *names)
+
+    patch.setattr(JsonProjectWarehouse, "_finish_every_pending_rename", finish_after_the_first)
