@@ -29,7 +29,8 @@ const VIEWS = {
 		namesOf(
 			fields,
 			(field) =>
-				Object.hasOwn(series, field.name) ||
+				// A removed series can leave its attribute behind, holding none.
+				Object.keys(series[field.name] ?? {}).length > 0 ||
 				rows.some((row) => isSet(row, field.name)),
 		),
 } satisfies Record<
@@ -50,24 +51,27 @@ export function viewColumns(
 }
 
 /**
- * The first of `views` whose columns are those `shown`, compared over the columns the
- * chooser lists; `defaults` when no choice is stored, or as the last match; else
- * "custom".
+ * Each of `views`, then `defaults`, whose input columns are those `shown`; outputs and
+ * statistics never count. With no choice stored, `defaults` comes first, and a column
+ * revealed beside the defaults matches nothing. None matching reads Custom.
  */
-export function activeView<View extends string>(
+export function matchingViews<View extends string>(
 	chosen: ReadonlySet<string> | undefined,
 	shown: ReadonlySet<string>,
-	listed: ReadonlySet<string>,
+	inputs: ReadonlySet<string>,
 	views: readonly (readonly [View, ReadonlySet<string>])[],
 	defaults: readonly [View, ReadonlySet<string>],
-): View | "custom" {
-	if (chosen === undefined) return defaults[0];
+): View[] {
 	const within = (columns: ReadonlySet<string>) =>
-		new Set([...columns].filter((name) => listed.has(name)));
+		new Set([...columns].filter((name) => inputs.has(name)));
 	const now = within(shown);
-	const found = [...views, defaults].find(([, columns]) => {
+	const matches = ([, columns]: readonly [View, ReadonlySet<string>]) => {
 		const each = within(columns);
 		return each.size === now.size && [...each].every((name) => now.has(name));
-	});
-	return found?.[0] ?? "custom";
+	};
+	const found = views.filter(matches).map(([view]) => view);
+	if (!matches(defaults)) return chosen === undefined ? [] : found;
+	return chosen === undefined
+		? [defaults[0], ...found]
+		: [...found, defaults[0]];
 }

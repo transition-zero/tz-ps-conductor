@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useContext } from "react";
 import { PopupContainer } from "@/components/popup-container";
@@ -5,11 +6,10 @@ import type { ColumnView } from "@/features/components/column-views";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
+	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuGroup,
 	DropdownMenuLabel,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
 	DropdownMenuShortcut,
 	DropdownMenuTrigger,
@@ -19,22 +19,24 @@ import { ChevronDown, LayersIcon } from "@/ui/icons";
 export type PickedView = ColumnView | "default";
 
 export interface ViewPickerEntry {
-	view: ColumnView;
+	view: PickedView;
+	// The grid's columns under the view, Name among them.
 	count: number;
 }
 
 export interface ViewPickerProps {
-	active: PickedView | "custom";
-	views: readonly ViewPickerEntry[];
-	defaultCount: number;
+	// Every view whose columns are those shown, the trigger naming the first; none
+	// reads Custom.
+	matched: readonly PickedView[];
+	// In menu order, Default columns last.
+	entries: readonly ViewPickerEntry[];
 	disabled: boolean;
 	onPick: (view: PickedView) => void;
 }
 
 export function ViewPicker({
-	active,
-	views,
-	defaultCount,
+	matched,
+	entries,
 	disabled,
 	onPick,
 }: ViewPickerProps) {
@@ -46,15 +48,32 @@ export function ViewPicker({
 		default: t`Default columns`,
 		custom: t`Custom`,
 	};
-	const name = labels[active];
-	const item = (view: PickedView, count: number) => (
-		<DropdownMenuRadioItem key={view} value={view} closeOnClick>
-			{labels[view]}
-			<DropdownMenuShortcut className="me-5 tracking-normal tabular-nums">
-				{i18n.number(count)}
-			</DropdownMenuShortcut>
-		</DropdownMenuRadioItem>
-	);
+	const name = labels[matched[0] ?? "custom"];
+	const item = ({ view, count }: ViewPickerEntry) => {
+		const label = labels[view];
+		return (
+			<DropdownMenuCheckboxItem
+				key={view}
+				checked={matched.includes(view)}
+				onCheckedChange={() => onPick(view)}
+				closeOnClick
+				aria-label={plural(count, {
+					one: `${label}, # column`,
+					other: `${label}, # columns`,
+				})}
+			>
+				{label}
+				<DropdownMenuShortcut
+					aria-hidden
+					className="me-5 tracking-normal tabular-nums"
+				>
+					{i18n.number(count)}
+				</DropdownMenuShortcut>
+			</DropdownMenuCheckboxItem>
+		);
+	};
+	const views = entries.filter((each) => each.view !== "default");
+	const reset = entries.find((each) => each.view === "default");
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -64,7 +83,6 @@ export function ViewPicker({
 						variant="ghost"
 						size="default"
 						aria-label={t`View: ${name}`}
-						title={t`View`}
 						className="@max-sm/toolbar:px-1.5"
 					/>
 				}
@@ -78,15 +96,14 @@ export function ViewPicker({
 			</DropdownMenuTrigger>
 			<DropdownMenuContent container={container} align="end" className="w-60">
 				<DropdownMenuGroup>
-					<DropdownMenuLabel>{t`Table view`}</DropdownMenuLabel>
-					<DropdownMenuRadioGroup
-						value={active}
-						onValueChange={(view: PickedView) => onPick(view)}
-					>
-						{views.map(({ view, count }) => item(view, count))}
-						<DropdownMenuSeparator />
-						{item("default", defaultCount)}
-					</DropdownMenuRadioGroup>
+					<DropdownMenuLabel>{t`View`}</DropdownMenuLabel>
+					{views.map(item)}
+					{reset !== undefined && (
+						<>
+							<DropdownMenuSeparator />
+							{item(reset)}
+						</>
+					)}
 				</DropdownMenuGroup>
 			</DropdownMenuContent>
 		</DropdownMenu>

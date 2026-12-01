@@ -724,6 +724,10 @@ msgstr "{count, plural, one {{compact} change} other {{compact} changes}}"
 msgid "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"
 msgstr "{count, plural, one {{header}: # row names a {label} this network doesn't have} other {{header}: # rows name a {label} this network doesn't have}}"
 
+#: src/features/components/view-picker.tsx
+msgid "{count, plural, one {{label}, # column} other {{label}, # columns}}"
+msgstr "{count, plural, one {{label}, # column} other {{label}, # columns}}"
+
 #: src/features/series/series-page.tsx
 msgid "{count, plural, one {{shownCount} of # timestep · {from} to {to}} other {{shownCount} of # timesteps · {from} to {to}}}"
 msgstr "{count, plural, one {{shownCount} of # timestep · {from} to {to}} other {{shownCount} of # timesteps · {from} to {to}}}"
@@ -7597,10 +7601,6 @@ msgstr "System"
 #: src/features/projects/projects-page.tsx
 msgid "Table"
 msgstr "Table"
-
-#: src/features/components/view-picker.tsx
-msgid "Table view"
-msgstr "Table view"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"

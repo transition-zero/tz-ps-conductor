@@ -34,8 +34,8 @@ import { AddMenu } from "@/features/components/add-menu";
 import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import {
-	activeView,
 	COLUMN_VIEWS,
+	matchingViews,
 	viewColumns,
 } from "@/features/components/column-views";
 import { ComponentGrid } from "@/features/components/component-grid";
@@ -730,22 +730,29 @@ export function ComponentsPageCard({
 			return columns === undefined ? [] : [[each, columns] as const];
 		});
 	}, [fields, bodies, series]);
-	const listedNames = useMemo(
-		() => new Set(listed.map((each) => each.name)),
-		[listed],
+	const inputNames = useMemo(
+		() => new Set(fields.map((each) => each.name)),
+		[fields],
 	);
-	const shownView = activeView(chosen, visible, listedNames, views, [
+	const matchedViews = matchingViews(chosen, visible, inputNames, views, [
 		"default",
 		defaults,
 	]);
-	const listedCount = (columns: ReadonlySet<string>) =>
-		[...columns].filter((each) => listedNames.has(each)).length;
-	const pickView = (picked: PickedView) =>
-		choose(
-			picked === "default"
-				? undefined
-				: views.find(([each]) => each === picked)?.[1],
-		);
+	// A view sets the inputs; the outputs and statistics shown stay as they are.
+	const shownBeside = [...visible].filter((each) => !inputNames.has(each));
+	const gridCount = (columns: ReadonlySet<string>) =>
+		1 + listed.filter((each) => columns.has(each.name)).length;
+	const viewEntries = [
+		...views.map(([view, columns]) => ({
+			view,
+			count: gridCount(new Set([...columns, ...shownBeside])),
+		})),
+		{ view: "default" as const, count: gridCount(defaults) },
+	];
+	const pickView = (picked: PickedView) => {
+		const columns = views.find(([each]) => each === picked)?.[1];
+		choose(columns && new Set([...columns, ...shownBeside]));
+	};
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
 	// A chosen statistic counts before it is listed, as only that read lists it.
 	const showsStatistic =
@@ -1496,12 +1503,8 @@ export function ComponentsPageCard({
 									/>
 								)}
 								<ViewPicker
-									active={shownView}
-									views={views.map(([view, columns]) => ({
-										view,
-										count: listedCount(columns),
-									}))}
-									defaultCount={listedCount(defaults)}
+									matched={matchedViews}
+									entries={viewEntries}
 									disabled={!showsGrid}
 									onPick={pickView}
 								/>

@@ -135,6 +135,8 @@ export function useColumnChoice(
 				? new Set([...next].filter((name) => !names.has(name)))
 				: next;
 		writeChoice(key, kept);
+		// A waiting old key would come back as the whole choice on the next read.
+		if (next === undefined) writeChoice(key + LEGACY_SUFFIX, undefined);
 		writeAware(key, nextAware);
 		setChosen({
 			key,

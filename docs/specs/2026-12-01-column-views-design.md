@@ -14,8 +14,9 @@ instead of ticking columns one by one. The built-in views are:
   replaces the Results switch.
 - **Statistics**: the type's statistic (measure) columns, once the version has a succeeded solve.
 
-Optionally, a person can save the current column set as a named view of their own,
-stored in their browser's localStorage, keyed by framework and component type.
+A person can also save the current column set as a named view of their own, stored in
+their browser's localStorage, keyed by framework and component type; saved views are the
+epic's last rung (decision 10).
 
 Both frameworks (PyPSA and Calliope) are covered. Out of scope: views shared between
 people or stored on the server, views in the URL, and changes to which columns
@@ -45,15 +46,14 @@ people or stored on the server, views in the URL, and changes to which columns
   did not survive the move to the new frontend: `column-chooser.tsx` on `main` has groups,
   search, "Reset column widths" and "Default columns" only
   (`frontend/src/features/components/column-chooser.tsx:34-261`).
-- **Ben's design differs from this brief.** His prototype has Essentials · Advanced · All
-  (`pypsa-studio/src/pypsa/column-views.ts:6-14`), as hard-coded lists for 8 PyPSA types
-  (:16-25) with a fallback to every input (:40). It treats `start_up_cost` and
-  `min_up_time` as "rarely needed" (:32), the opposite of a Unit Commitment view. Its
-  placement (a View dropdown in the Columns popover footer, `ColumnsPicker.tsx:95-103`),
-  its menu (presets with a column count and a check, `ViewPicker.tsx:179-186`) and its
-  "Custom" label for a set that matches no view (`ViewPicker.tsx:36-40`) carry over.
-  Saved views exist in its code but are not shown (`lib/saved-views.ts:9, 40-42`); they
-  are keyed by type only, not framework, and have no version.
+- **The earlier design prototype differs from this brief.** It has Essentials · Advanced ·
+  All, as hard-coded lists for 8 PyPSA types with a fallback to every input. It treats
+  `start_up_cost` and `min_up_time` as "rarely needed", the opposite of a Unit Commitment
+  view. Its menu (presets with a column count and a check) and its "Custom" label for a
+  set that matches no view carry over. Its placement, a View dropdown in the Columns
+  popover's footer, does not: the picker is a View select in the toolbar beside Columns
+  (decision 11). Saved views exist in its code but are not shown; they are keyed by type
+  only, not framework, and have no version.
 - **The metadata is uneven across frameworks.** `FieldDescription` carries `required`,
   `default`, `is_output`, `series_support`, `default_rank`, `group` and `paired_input`
   (`backend/libs/tz_ps_http/src/tz_ps_http/schemas.py:976-991`), and
@@ -90,10 +90,10 @@ people or stored on the server, views in the URL, and changes to which columns
 
 ## Changes by package
 
-- `backend/libs/tz_ps_calliope`: `default_rank` on key fields per base_tech (if decision 2 is A).
+- `backend/libs/tz_ps_calliope`: `default_rank` on key fields per base_tech.
 - `frontend/src/features/components`: a pure `viewColumns(view, …)` over the type
   description, rows, series index, outputs and statistics; a View picker; wiring into
-  `useColumnChoice` and the Columns popover; the saved-views store (if decision 10 is A).
+  `useColumnChoice` and the Columns popover; the saved-views store.
 - `frontend/e2e/components-grid.spec.ts`: a journey through the views.
 - `docs/specs/2026-12-01-column-views-design.md`: the design.
 
@@ -108,6 +108,6 @@ people or stored on the server, views in the URL, and changes to which columns
 | With no Results switch, Default columns shows inputs only after a solve | vitest with a succeeded solve |
 | Toggling a column after a view reads Custom | vitest on the picker |
 | A column set stored before this epic still loads | vitest on `useColumnChoice` |
-| Calliope Essential is non-trivial | backend test on the Calliope description (if decision 2 is A) |
+| Calliope Essential is non-trivial | backend test on the Calliope description |
 | A saved view survives a reload and is scoped to framework and type | vitest on the store; Playwright reload |
 | A person picks each view on a real network | Playwright journey in `components-grid.spec.ts` |
