@@ -3,9 +3,12 @@ import { Link } from "@tanstack/react-router";
 import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model";
 import { useContext } from "react";
 import { PopupContainer } from "@/components/popup-container";
+import { DraftEditsBadge } from "@/features/components/draft-edits-badge";
 import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
 import { useCustomConstraints } from "@/features/constraints/use-custom-constraints";
+import { typeCounts } from "@/features/drafts/draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
 import { componentTypeLink } from "@/features/shell/tab-links";
@@ -63,22 +66,35 @@ export function TypeSwitcher({
 	const wide = useMediaQuery("(min-width: 64rem)");
 	const listShown = !listHidden && wide && !listCovered;
 	const glyph = current?.glyph;
-	const item = ({ token, glyph: shape, count }: ListedType) => (
-		<DropdownMenuItem
-			key={token}
-			render={<Link {...componentTypeLink(project, name, version, token)} />}
-			className={cn(
-				"h-9 gap-2.5 rounded-md px-2.5 text-sm",
-				token === type ? "bg-accent font-medium" : "text-foreground-secondary",
-			)}
-		>
-			<ComponentGlyph glyph={shape} />
-			<span className="min-w-0 flex-1 truncate">{typeLabel(token)}</span>
-			<span className="text-xs text-foreground-faint tabular-nums">
-				{i18n.number(count)}
-			</span>
-		</DropdownMenuItem>
+	const record = useDraftRecord(project, name, version === null);
+	const edits = typeCounts(
+		record && {
+			baseVersion: record.baseVersion,
+			entries: [...record.entries, ...(record.constraints ?? [])],
+		},
 	);
+	const item = ({ token, glyph: shape, count }: ListedType) => {
+		const held = edits.get(token);
+		return (
+			<DropdownMenuItem
+				key={token}
+				render={<Link {...componentTypeLink(project, name, version, token)} />}
+				className={cn(
+					"h-9 gap-2.5 rounded-md px-2.5 text-sm",
+					token === type
+						? "bg-accent font-medium"
+						: "text-foreground-secondary",
+				)}
+			>
+				<ComponentGlyph glyph={shape} />
+				<span className="min-w-0 flex-1 truncate">{typeLabel(token)}</span>
+				{held !== undefined && <DraftEditsBadge count={held} />}
+				<span className="text-xs text-foreground-faint tabular-nums">
+					{i18n.number(count)}
+				</span>
+			</DropdownMenuItem>
+		);
+	};
 
 	const face = (
 		<>

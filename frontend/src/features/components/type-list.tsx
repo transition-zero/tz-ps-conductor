@@ -5,6 +5,7 @@ import type {
 	TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useState } from "react";
+import { DraftEditsBadge } from "@/features/components/draft-edits-badge";
 import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
 import { useCustomConstraints } from "@/features/constraints/use-custom-constraints";
@@ -87,7 +88,6 @@ export function TypeList({
 		child = false,
 	) => {
 		const held = edits.get(token);
-		const edited = held === undefined ? undefined : i18n.number(held);
 		return (
 			<li key={token}>
 				<Link
@@ -103,15 +103,7 @@ export function TypeList({
 				>
 					<ComponentGlyph glyph={glyph} />
 					<span className="min-w-0 flex-1 truncate">{typeLabel(token)}</span>
-					{edited !== undefined && (
-						<span
-							title={t`${edited} edited in your draft`}
-							className="rounded-full bg-warning/18 px-1.5 text-xs font-medium text-foreground tabular-nums"
-						>
-							<span aria-hidden>{edited}</span>
-							<span className="sr-only">{t`${edited} edited in your draft`}</span>
-						</span>
-					)}
+					{held !== undefined && <DraftEditsBadge count={held} />}
 					<span className="text-xs text-muted-foreground tabular-nums">
 						{i18n.number(count)}
 					</span>

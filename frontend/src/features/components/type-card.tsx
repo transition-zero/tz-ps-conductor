@@ -1,6 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model";
-import { type ComponentProps, type ReactNode, useContext } from "react";
+import {
+	type ComponentProps,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { PopupContainer } from "@/components/popup-container";
 import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useTypeList } from "@/features/components/use-type-list";
@@ -52,6 +59,21 @@ export function TypeCardHeader({
 }: TypeCardHeaderProps) {
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
+	const toolbar = useRef<HTMLDivElement>(null);
+	const searchButton = useRef<HTMLButtonElement>(null);
+	const [searchOpen, setSearchOpen] = useState(false);
+	// A toolbar that widens past the fold shows the inline filter and hides the
+	// pop-out's button, which would leave the pop-out hanging from nothing.
+	useEffect(() => {
+		const bar = toolbar.current;
+		if (!searchOpen || !bar) return;
+		const watch = new ResizeObserver(() => {
+			if (searchButton.current?.checkVisibility?.() === false)
+				setSearchOpen(false);
+		});
+		watch.observe(bar);
+		return () => watch.disconnect();
+	}, [searchOpen]);
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
 	const filter = (className: string, autoFocus = false) => (
@@ -77,7 +99,10 @@ export function TypeCardHeader({
 		</InputGroup>
 	);
 	return (
-		<div className="@container/toolbar flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
+		<div
+			ref={toolbar}
+			className="@container/toolbar flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2"
+		>
 			<div className="flex flex-1 items-center gap-3">
 				<div
 					className={cn(
@@ -116,10 +141,11 @@ export function TypeCardHeader({
 					/>
 				</h1>
 				{filter("w-auto min-w-40 shrink basis-55 @max-4xl/toolbar:hidden")}
-				<Popover>
+				<Popover open={searchOpen} onOpenChange={setSearchOpen}>
 					<PopoverTrigger
 						render={
 							<Button
+								ref={searchButton}
 								variant="ghost"
 								size="icon-sm"
 								aria-label={

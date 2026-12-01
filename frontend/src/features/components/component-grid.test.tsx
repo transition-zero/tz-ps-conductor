@@ -19,8 +19,10 @@ import {
 } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useTypeList } from "@/features/components/use-type-list";
+import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
 import { captureDownloads } from "@/test/download";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	cleanup,
@@ -1264,6 +1266,30 @@ describe("the type switcher", () => {
 		// Assert
 		expect(plain).toBeNull();
 		expect(title().getByRole("button", { name: /^Generators/ })).toBeVisible();
+	});
+
+	test("shows each type's edits in the draft, as the list does", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v7",
+			entries: [
+				{ op: "create", type: "generators", name: "G9", id: "g9", body: {} },
+			],
+			series: {},
+		});
+		await open();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
+
+		// Assert
+		const menu = within(await screen.findByRole("menu"));
+		expect(
+			menu.getByRole("menuitem", { name: /^Generators/ }),
+		).toHaveTextContent("1 edited in your draft");
+		expect(
+			menu.getByRole("menuitem", { name: /^Loads/ }),
+		).not.toHaveTextContent("edited in your draft");
 	});
 
 	test("lists the types with their counts and opens the one picked", async () => {

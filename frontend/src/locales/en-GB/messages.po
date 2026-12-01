@@ -1011,7 +1011,7 @@ msgstr "{dropped, plural, one {# more warning was not kept; the server log holds
 msgid "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
 msgstr "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
 
-#: src/features/components/type-list.tsx
+#: src/features/components/draft-edits-badge.tsx
 msgid "{edited} edited in your draft"
 msgstr "{edited} edited in your draft"
 
@@ -3713,7 +3713,7 @@ msgstr "Drafted on v{on}"
 msgid "Drag {title}"
 msgstr "Drag {title}"
 
-#: src/components/side-panel-edge.tsx
+#: src/features/components/grid-beside-panel.tsx
 #: src/features/map/map-pane.tsx
 msgid "Drag to resize · double-click to reset"
 msgstr "Drag to resize · double-click to reset"
@@ -6459,7 +6459,7 @@ msgstr "Reset to preset"
 msgid "Reset zoom"
 msgstr "Reset zoom"
 
-#: src/components/side-panel-edge.tsx
+#: src/features/components/grid-beside-panel.tsx
 msgid "Resize panel"
 msgstr "Resize panel"
 

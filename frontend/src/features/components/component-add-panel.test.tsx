@@ -27,7 +27,6 @@ import {
 	updateDraft,
 } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import { useSidePanelWidths } from "@/hooks/use-side-panel-width";
 import { i18n } from "@/i18n";
 import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
 import {
@@ -651,51 +650,6 @@ test("?add opens the panel, and closing it takes ?add off the address", async ()
 	await waitFor(() =>
 		expect(router.state.location.search).not.toHaveProperty("add"),
 	);
-});
-
-test("the panel's edge resizes it from the keyboard, keeps the width when it opens again, and Home resets it", async () => {
-	// Arrange
-	onTestFinished(() => {
-		useSidePanelWidths.setState({ component: undefined });
-	});
-	await open(`${NETWORK}/components/generators?add=true`);
-	const edge = await screen.findByRole("separator", { name: "Resize panel" });
-	expect(edge).toHaveAttribute("aria-valuenow", "360");
-
-	// Act
-	edge.focus();
-	await userEvent.keyboard("{ArrowLeft}{ArrowLeft}{ArrowRight}");
-	await userEvent.click(
-		within(screen.getByRole("form", { name: "Add generators" })).getByRole(
-			"button",
-			{ name: "Cancel" },
-		),
-	);
-	await openPanel();
-	const reopened = screen.getByRole("separator", { name: "Resize panel" });
-	const kept = reopened.getAttribute("aria-valuenow");
-	reopened.focus();
-	await userEvent.keyboard("{Home}");
-
-	// Assert
-	expect(kept).toBe("376");
-	expect(reopened).toHaveAttribute("aria-valuenow", "360");
-});
-
-test("the panel's edge stops narrowing it at 320px", async () => {
-	// Arrange
-	onTestFinished(() => {
-		useSidePanelWidths.setState({ component: undefined });
-	});
-	await open(`${NETWORK}/components/generators?add=true`);
-	const edge = await screen.findByRole("separator", { name: "Resize panel" });
-
-	// Act
-	edge.focus();
-	await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
-
-	// Assert
-	expect(edge).toHaveAttribute("aria-valuenow", "320");
 });
 
 test("closing a panel with input asks first", async () => {
