@@ -9,6 +9,7 @@ One tab edits a network's draft; any number of other tabs read it. A modeller ca
 - **Writer:** the tab that holds the network's draft lock. It edits, saves, discards and re-applies as today.
 - **Readers:** every other tab on that network. They show the draft live, and can select, copy cells, open panels and charts, download and move between pages, but make no draft write.
 - **Take over:** a reader can take the lock; the old writer becomes a reader.
+- **The writer leaves:** when the writer's tab closes or reloads, a visible reader takes the lock at once. A hidden reader holds no request for the lock, and withdraws one it holds when it is hidden; it asks for the lock when it is shown. So a reloaded writer, which is visible, normally gets editing back, and a hidden tab with no visible peer stays a reader until it is shown. A Take over keeps its request while its tab is hidden.
 - Electron windows opened from the app count as tabs: they share the session, so they share IndexedDB and the locks (`desktop/src/main.ts:669-675`).
 - Out of scope: server-side concurrency (another person, another desktop app or an API client writing a version). The version and `If-Match` checks and Re-apply stay as they are. The server-direct edits that are not drafts (time axis, weightings, name and description) are writer only in this epic (decision 11), but keep their `If-Match` checks.
 
@@ -72,7 +73,7 @@ Line numbers in this document are those of `main` at 62e7ec62a, before this epic
 | A reader shows the writer's edits live | Vitest, store + IndexedDB double: a write in tab A is read in tab B; e2e: grid edit in one page appears in another |
 | Take over makes the reader the writer and the old writer a reader, with its dialogs closed and its settled edits kept | Vitest, lock + store; e2e journey |
 | The old writer's late writes after a steal are refused | Vitest, store: a queued write after steal stores nothing |
-| Closing the writer frees the lock | e2e: close the page; the other takes the lock or offers it |
+| Closing the writer frees the lock; only a visible reader takes it at once | Vitest, lock double: a hidden reader leaves the lock to the reloaded writer, and takes it once shown; e2e: close the page; the other takes the lock |
 | Every editing control, and every server-direct write on the network, is read-only in a reader | Vitest per surface: grid, panels, map inspector and table, series panel and page, constraints, draft bar, menus |
 | Readers follow a save to the new version | e2e: save in the writer; the reader shows the new version, with no Stale band |
 | Without Web Locks, conflicting writes are refused, not merged | Vitest, store with `navigator.locks` absent |

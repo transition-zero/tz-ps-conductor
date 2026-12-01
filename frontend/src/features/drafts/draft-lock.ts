@@ -50,6 +50,9 @@ interface Claim {
 	// Ends the lock while this tab holds it.
 	release?: () => void;
 	queued?: AbortController;
+	// Asks for the lock once the tab is shown: a hidden reader leaves it to a visible
+	// tab, such as the writer's tab reloaded.
+	unseen: boolean;
 	// Leaving the network, until what it has in flight settles.
 	leaving: boolean;
 	// The Take over request it is handing over to, `from` its taker; `cancelled` once
@@ -57,7 +60,7 @@ interface Claim {
 	handing?: { id: string; from?: string; cancelled: boolean };
 	// Take over requests heard while the tab still fences, answered once it writes.
 	awaiting: Set<string>;
-	// When the lock it holds was granted.
+	// When the lock it holds, or last held, was granted.
 	grantedTime?: number;
 	// After a refused fence: the claim waits for the lock again only while another tab
 	// holds it, or once a Take over or a release elsewhere starts it.
@@ -92,6 +95,7 @@ const held = new Map<string, Set<Promise<unknown>>>();
 const saves = new Map<string, Set<() => void>>();
 let channel: BroadcastChannel | undefined;
 let self: Promise<string | undefined> | undefined;
+let watching = false;
 
 // Absent outside a secure context.
 const locks = (): LockManager | undefined =>
@@ -274,6 +278,7 @@ function hold(
 	const grantedTime = Date.now();
 	return new Promise<void>((release) => {
 		claim.release = release;
+		claim.grantedTime = grantedTime;
 		claim.parked = false;
 		const current = () =>
 			claim.release === release && claims.get(key) === claim;
@@ -289,7 +294,6 @@ function hold(
 				: fencing
 		).then((fenced) => {
 			if (current() && fenced) {
-				claim.grantedTime = grantedTime;
 				setDraftAccess(claim.project, claim.network, "writer");
 				if (claim.asking) post({ kind: "taken", key });
 			} else if (current()) {
@@ -361,11 +365,43 @@ function failed(key: string, claim: Claim, error: unknown) {
 	});
 }
 
-// Waits for the lock, so a reader becomes the writer once the writer's tab closes. A
-// grant that comes while another tab takes over goes to that tab, if it waits too.
+const hidden = () => document.visibilityState === "hidden";
+
+// A Take over waits on the queued request whether the tab is shown or not.
+function withdraw(claim: Claim) {
+	if (claim.queued === undefined || claim.taking !== undefined) return;
+	claim.queued.abort();
+	claim.queued = undefined;
+	claim.unseen = true;
+}
+
+function seen() {
+	for (const [key, claim] of claims) {
+		if (hidden()) {
+			withdraw(claim);
+		} else if (claim.unseen) {
+			claim.unseen = false;
+			queue(key, claim);
+		}
+	}
+}
+
+function watch() {
+	if (watching) return;
+	watching = true;
+	document.addEventListener("visibilitychange", seen);
+}
+
+// Waits for the lock, so a reader becomes the writer once the writer's tab closes, but
+// only while the tab is shown. A grant that comes while another tab takes over goes to
+// that tab, if it waits too.
 function queue(key: string, claim: Claim) {
 	const manager = locks();
 	if (manager === undefined || claim.queued !== undefined) return;
+	if (hidden() && claim.taking === undefined) {
+		claim.unseen = true;
+		return;
+	}
 	const controller = new AbortController();
 	claim.queued = controller;
 	// A request a steal ends lets its callback run on.
@@ -398,6 +434,7 @@ function queue(key: string, claim: Claim) {
 
 function open(key: string, claim: Claim) {
 	listen();
+	watch();
 	const manager = locks();
 	if (manager === undefined) {
 		setDraftAccess(claim.project, claim.network, "writer");
@@ -418,6 +455,7 @@ function close(key: string, claim: Claim) {
 	claims.delete(key);
 	claim.queued?.abort();
 	claim.queued = undefined;
+	claim.unseen = false;
 	claim.taking?.abort();
 	stopYielding(claim);
 	closeDialogs(claim);
@@ -650,6 +688,7 @@ export function claimDraft(project: string, network: string): () => void {
 			users: 0,
 			leaving: false,
 			parked: false,
+			unseen: false,
 			promised: [],
 			asked: [],
 			awaiting: new Set(),
@@ -675,6 +714,7 @@ export function claimDraft(project: string, network: string): () => void {
 		ours.taking?.abort();
 		ours.queued?.abort();
 		ours.queued = undefined;
+		ours.unseen = false;
 		void settled(key).then(async () => {
 			if (ours.users === 0 && claims.get(key) === ours) {
 				close(key, ours);
@@ -754,6 +794,7 @@ export async function takeOverDraft(
 		clearTimeout(timer);
 		claim.asking = false;
 		if (claim.taking === taking) claim.taking = undefined;
+		if (hidden() && claim.release === undefined) withdraw(claim);
 		if (draftAccess(project, network) !== "writer")
 			post({ kind: "abandoned", key, from, ids: claim.asked.splice(0) });
 	}
@@ -880,6 +921,8 @@ export function forgetDraftLocks(): void {
 		claim.release?.();
 	}
 	claims.clear();
+	document.removeEventListener("visibilitychange", seen);
+	watching = false;
 	answers.clear();
 	held.clear();
 	channel?.close();
