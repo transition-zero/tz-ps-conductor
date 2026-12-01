@@ -103,7 +103,7 @@ export interface OutputColumns {
 // always shows. A choice never made with the outputs in view leaves them to their
 // defaults beside the inputs it shows. Choosing undefined goes back to the defaults. A
 // revealed column shows beside the defaults without storing them as a choice the person
-// never made.
+// never made. The last element is the choice as stored, undefined while there is none.
 export function useColumnChoice(
 	framework: string,
 	type: string,
@@ -155,5 +155,5 @@ export function useColumnChoice(
 		const shown = new Set([...visible, ...revealed, ...pinned]);
 		return aware ? shown : new Set([...shown, ...defaultsFor(shown)]);
 	}, [visible, aware, defaults, revealed, pinned, defaultsFor]);
-	return [withPinned, choose, reveal] as const;
+	return [withPinned, choose, reveal, visible] as const;
 }

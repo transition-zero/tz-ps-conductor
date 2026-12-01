@@ -33,6 +33,11 @@ import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
 import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
+import {
+	activeView,
+	COLUMN_VIEWS,
+	viewColumns,
+} from "@/features/components/column-views";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
 import { ExportMenu } from "@/features/components/export-menu";
@@ -89,6 +94,7 @@ import {
 	withSeries,
 	withStatistics,
 } from "@/features/components/utils";
+import { type PickedView, ViewPicker } from "@/features/components/view-picker";
 import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
@@ -705,7 +711,7 @@ export function ComponentsPageCard({
 			),
 		[fields],
 	);
-	const [visible, choose, reveal] = useColumnChoice(
+	const [visible, choose, reveal, chosen] = useColumnChoice(
 		framework,
 		type,
 		defaults,
@@ -717,6 +723,29 @@ export function ComponentsPageCard({
 			defaultsFor,
 		},
 	);
+	const views = useMemo(() => {
+		const source = { fields, rows: bodies, series };
+		return COLUMN_VIEWS.flatMap((each) => {
+			const columns = viewColumns(each, source);
+			return columns === undefined ? [] : [[each, columns] as const];
+		});
+	}, [fields, bodies, series]);
+	const listedNames = useMemo(
+		() => new Set(listed.map((each) => each.name)),
+		[listed],
+	);
+	const shownView = activeView(chosen, visible, listedNames, views, [
+		"default",
+		defaults,
+	]);
+	const listedCount = (columns: ReadonlySet<string>) =>
+		[...columns].filter((each) => listedNames.has(each)).length;
+	const pickView = (picked: PickedView) =>
+		choose(
+			picked === "default"
+				? undefined
+				: views.find(([each]) => each === picked)?.[1],
+		);
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
 	// A chosen statistic counts before it is listed, as only that read lists it.
 	const showsStatistic =
@@ -1466,6 +1495,16 @@ export function ComponentsPageCard({
 										onChange={showResults}
 									/>
 								)}
+								<ViewPicker
+									active={shownView}
+									views={views.map(([view, columns]) => ({
+										view,
+										count: listedCount(columns),
+									}))}
+									defaultCount={listedCount(defaults)}
+									disabled={!showsGrid}
+									onPick={pickView}
+								/>
 								<ColumnChooser
 									container={full ? fullView : undefined}
 									fields={listed}
