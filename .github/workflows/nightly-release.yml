@@ -122,7 +122,7 @@ jobs:
             echo "::error::RUNNER_STATUS_TOKEN is not set, so the self-hosted Mac cannot be checked."
             exit 1
           fi
-          online=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runners" --jq '
+          online=$(gh api --paginate "orgs/$GITHUB_REPOSITORY_OWNER/actions/runners" --jq '
             .runners[] | select(.status == "online")
             | select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == []) | .name')
           if [[ -n $online ]]; then

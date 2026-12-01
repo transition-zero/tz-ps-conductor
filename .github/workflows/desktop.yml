@@ -4,7 +4,9 @@ name: Desktop
 # its own OS. The installers, their blockmaps and electron-updater's metadata are kept as
 # workflow artifacts; nothing here publishes. release.yml and nightly-release.yml call
 # this workflow and attach those artifacts to the release they create.
-# The macOS leg runs on a self-hosted Mac, and a fork PR gets none. Path-filtered, so
+# A push or release builds the macOS app on the self-hosted Mac, whose runner group admits
+# only workflows running from main; a PR from this repository builds it on GitHub's macOS
+# runner instead, and a fork PR gets none. Path-filtered, so
 # this job must not be marked required.
 on:
   push:
@@ -35,7 +37,7 @@ on:
         default: true
     secrets:
       RUNNER_STATUS_TOKEN:
-        description: A token with Administration read on this repository, to see whether the self-hosted Mac is online
+        description: A token with Self-hosted runners read on the organization, to see whether the self-hosted Mac is online
         required: false
       TZ_HIGHS_TOKEN:
         description: A token with Contents read on the TZ-HiGHS release's repository, while it is private
@@ -88,7 +90,7 @@ jobs:
             exit 1
           fi
           for attempt in {1..7}; do
-            online=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runners" --jq '
+            online=$(gh api --paginate "orgs/$GITHUB_REPOSITORY_OWNER/actions/runners" --jq '
               .runners[] | select(.status == "online")
               | select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == []) | .name')
             if [[ -n $online ]]; then
@@ -118,9 +120,9 @@ jobs:
       # per-OS values are in `env`, not a matrix `include`: an include naming an OS the
       # list leaves out adds that OS back as a job of its own.
       # 22.04 rather than latest, for the oldest glibc an AppImage built here needs;
-      # the dmg is arm64 only, hence the self-hosted runner's ARM64 label.
+      # the dmg is arm64 only, hence the self-hosted runner's ARM64 label; macos-15 is ARM64 too.
       matrix:
-        os: ${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || '["windows-latest", "ubuntu-22.04"]') }}
+        os: ${{ fromJSON((github.event_name == 'push' || inputs.macos) && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && '["windows-latest", "ubuntu-22.04", "macos-15"]' || '["windows-latest", "ubuntu-22.04"]') }}
     env:
       APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/Conductor.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/Conductor.app/Contents/MacOS/Conductor' }}
       # Electron needs a display, and the Linux runner has none.
