@@ -39,6 +39,8 @@ export type GurobiView =
 			readonly pinnedVersion: string;
 			readonly installedVersion: string | undefined;
 			readonly licenceFound: boolean;
+			/** A saved change waits for its restart, so nothing may be installed yet. */
+			readonly applyFirst?: true;
 	  }
 	/** Set by hand to a folder Conductor did not install. */
 	| { readonly kind: "hand-set"; readonly licenceFound: boolean };

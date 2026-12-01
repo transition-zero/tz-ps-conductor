@@ -145,6 +145,8 @@ export class SettingsController {
 	#pending: PendingRestart | undefined;
 	#poll: NodeJS.Timeout | undefined;
 	#installing = false;
+	/** Saves running or queued, which an install must not overlap. */
+	#saves = 0;
 
 	constructor(options: SettingsControllerOptions) {
 		this.#options = options;
@@ -259,6 +261,9 @@ export class SettingsController {
 				message: "Gurobi cannot be added on this computer",
 			};
 		}
+		if (this.#saves > 0 || this.#pending !== undefined) {
+			return { outcome: "refused", message: APPLY_FIRST };
+		}
 		this.#installing = true;
 		try {
 			onProgress({ receivedBytes: 0, totalBytes: gurobi.pin.sizeBytes });
@@ -301,7 +306,10 @@ export class SettingsController {
 	}
 
 	#queue<T>(task: () => Promise<T>): Promise<T> {
-		const done = this.#saving.then(task);
+		this.#saves++;
+		const done = this.#saving.then(task).finally(() => {
+			this.#saves--;
+		});
 		this.#saving = done.catch(() => {});
 		return done;
 	}
@@ -461,7 +469,8 @@ export class SettingsController {
 		const packagePath = settings["gurobi.package_path"];
 		const licence = settings["gurobi.licence_file"];
 		const licenceFound =
-			typeof licence === "string" && isFile(expandHome(licence, home));
+			typeof licence === "string" &&
+			isFile(expandHome(licence, home, this.#options.platform));
 		if (packagePath === undefined && licence === undefined) {
 			return installable === undefined
 				? { kind: "unavailable" }
@@ -470,6 +479,9 @@ export class SettingsController {
 						pinnedVersion: installable.pin.version,
 						installedVersion: undefined,
 						licenceFound: false,
+						...(this.#pending === undefined
+							? {}
+							: { applyFirst: true as const }),
 					};
 		}
 		const installed =
@@ -477,7 +489,7 @@ export class SettingsController {
 				? undefined
 				: installedVersion(
 						installable.solversFolder,
-						expandHome(packagePath, home),
+						expandHome(packagePath, home, this.#options.platform),
 					);
 		return installable === undefined || installed === undefined
 			? { kind: "hand-set", licenceFound }
@@ -486,6 +498,7 @@ export class SettingsController {
 					pinnedVersion: installable.pin.version,
 					installedVersion: installed,
 					licenceFound,
+					...(this.#pending === undefined ? {} : { applyFirst: true as const }),
 				};
 	}
 
@@ -504,7 +517,9 @@ export class SettingsController {
 		) {
 			return [];
 		}
-		const folder = path.resolve(expandHome(old, this.#options.home));
+		const folder = path.resolve(
+			expandHome(old, this.#options.home, this.#options.platform),
+		);
 		return installedVersion(gurobi.solversFolder, folder) === undefined
 			? []
 			: [folder];
@@ -516,7 +531,11 @@ export class SettingsController {
 		const named = readOwnedSettings(written)["gurobi.package_path"];
 		const keep =
 			typeof named === "string"
-				? canonical(path.resolve(expandHome(named, this.#options.home)))
+				? canonical(
+						path.resolve(
+							expandHome(named, this.#options.home, this.#options.platform),
+						),
+					)
 				: undefined;
 		for (const folder of new Set(folders)) {
 			if (canonical(folder) !== keep) {
@@ -615,6 +634,7 @@ export class SettingsController {
 }
 
 const POLL_MS = 10_000;
+const APPLY_FIRST = "Apply the waiting change first";
 const INSTALLING: SaveResult = { outcome: "installing" };
 const ROLLED_BACK = "so Conductor went back to the previous settings.";
 

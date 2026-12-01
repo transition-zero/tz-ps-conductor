@@ -475,7 +475,9 @@ function checkGurobiPath(
 				? "Set the Gurobi folder too, or remove the licence file"
 				: "Set the licence file too, or remove the Gurobi folder";
 	}
-	return typeof value === "string" && isAbsoluteConfigPath(value, platform)
+	return typeof value === "string" &&
+		!value.includes("\0") &&
+		isAbsoluteConfigPath(value, platform)
 		? undefined
 		: "Use an absolute path";
 }
@@ -631,8 +633,16 @@ export function isMapping(value: unknown): value is ConfigDocument {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function expandHome(value: string, home: string): string {
-	return value === "~" || value.startsWith("~/")
-		? path.join(home, value.slice(1))
+/** `~\` expands too on Windows, as Python's `expanduser` does. */
+export function expandHome(
+	value: string,
+	home: string,
+	platform: NodeJS.Platform = process.platform,
+): string {
+	const windows = platform === "win32";
+	return value === "~" ||
+		value.startsWith("~/") ||
+		(windows && value.startsWith("~\\"))
+		? (windows ? path.win32 : path.posix).join(home, value.slice(1))
 		: value;
 }

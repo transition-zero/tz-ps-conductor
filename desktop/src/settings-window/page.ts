@@ -79,6 +79,8 @@ let shownEndpoint = "";
 /** The Gurobi keys an install or a choice changed, waiting for Save. A key present as
  * `undefined` is removed. */
 let stagedGurobi: Partial<Record<GurobiKey, string | undefined>> = {};
+/** What was staged before Remove, which Undo puts back. */
+let stagedBeforeRemove: typeof stagedGurobi = {};
 let gurobiBusy = false;
 let gurobiProgress: InstallProgress | undefined;
 let checked: SettingsCheck | undefined;
@@ -380,16 +382,18 @@ function renderGurobi(readOnly: boolean): void {
 		"remove-gurobi": installed,
 		"cancel-gurobi": progress !== undefined,
 	};
-	for (const id of ["restart-now", "apply-later"]) {
-		element<HTMLButtonElement>(id).disabled = gurobiBusy;
-	}
 	for (const [id, visible] of Object.entries(shown)) {
 		const button = element<HTMLButtonElement>(id);
 		button.hidden = !visible;
-		button.disabled = id !== "cancel-gurobi" && !idle;
+		button.disabled =
+			id !== "cancel-gurobi" &&
+			(!idle ||
+				(gurobi.kind === "managed" &&
+					gurobi.applyFirst === true &&
+					(id === "add-gurobi" || id === "update-gurobi")));
 	}
 	const licenceFound =
-		Object.hasOwn(stagedGurobi, "gurobi.licence_file") || gurobi.licenceFound;
+		licence !== view.settings["gurobi.licence_file"] || gurobi.licenceFound;
 	element("gurobi-note").hidden =
 		!(installed || gurobi.kind === "hand-set") || licenceFound;
 	const errors = checked?.errors ?? {};
@@ -722,11 +726,12 @@ element("change-licence").addEventListener("click", async () => {
 	}
 });
 element("undo-gurobi").addEventListener("click", () => {
-	stagedGurobi = {};
+	stagedGurobi = stagedBeforeRemove;
 	render();
 	void recheck();
 });
 element("remove-gurobi").addEventListener("click", () => {
+	stagedBeforeRemove = stagedGurobi;
 	stagedGurobi = {
 		"gurobi.package_path": undefined,
 		"gurobi.licence_file": undefined,

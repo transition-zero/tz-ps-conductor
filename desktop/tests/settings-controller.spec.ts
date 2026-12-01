@@ -73,7 +73,10 @@ function control({
 }: {
 	env?: NodeJS.ProcessEnv;
 	/** Undefined while the backend is down. */
-	runs?: number | undefined | (() => number | undefined);
+	runs?:
+		| number
+		| undefined
+		| (() => number | undefined | Promise<number | undefined>);
 	trial?: TrialStart;
 	gitInstalled?: boolean;
 	gurobi?: GurobiOptions;
@@ -97,7 +100,7 @@ function control({
 				calls.push("stop");
 			},
 		},
-		countRuns: async () => (typeof runs === "function" ? runs() : runs),
+		countRuns: async () => (typeof runs === "function" ? await runs() : runs),
 		isGitInstalled: () => gitInstalled,
 		...(gurobi === undefined ? {} : { gurobi }),
 		onApplying: () => calls.push("applying"),
@@ -1000,7 +1003,7 @@ test("recognises a folder in the solvers folder that the document reaches throug
 	// Arrange
 	const folder = gurobiFolder();
 	const link = path.join(scratch, "linked");
-	symlinkSync(path.dirname(folder), link);
+	symlinkSync(path.dirname(folder), link, "junction");
 	writeGurobiConfig(path.join(link, path.basename(folder)), licenceFile());
 	const { controller } = control({ gurobi: gurobiSupport() });
 
@@ -1300,4 +1303,68 @@ test("updates only an installed Gurobi whose version is not the pinned one", asy
 		"installed",
 	]);
 	expect(seen).toEqual(["install"]);
+});
+
+test("refuses an install while a deferred removal waits for its restart, and installs once it is applied", async () => {
+	// Arrange
+	const folder = gurobiFolder();
+	writeGurobiConfig(folder, licenceFile());
+	const support = gurobiSupport();
+	const installs: string[] = [];
+	support.install = async () => {
+		installs.push("install");
+		return { outcome: "installed", folder: gurobiFolder() };
+	};
+	let runs = 1;
+	const { controller } = control({ gurobi: support, runs: () => runs });
+	await controller.saveWhenFinished({
+		"gurobi.package_path": undefined,
+		"gurobi.licence_file": undefined,
+	});
+	const signal = new AbortController().signal;
+
+	// Act
+	const refused = await controller.installGurobi(() => {}, signal);
+	const view = controller.view().gurobi;
+	runs = 0;
+	await polls(6);
+	const afterwards = await controller.installGurobi(() => {}, signal);
+
+	// Assert
+	expect(refused).toEqual({
+		outcome: "refused",
+		message: "Apply the waiting change first",
+	});
+	expect(view).toMatchObject({ kind: "managed", applyFirst: true });
+	expect(installs).toEqual(["install"]);
+	expect(afterwards.outcome).toBe("installed");
+	expect(controller.view().gurobi).not.toHaveProperty("applyFirst");
+});
+
+test("refuses an install while a save is in progress", async () => {
+	// Arrange
+	writeConfig({});
+	let release: () => void = () => {};
+	const counting = new Promise<number>((resolve) => {
+		release = () => resolve(0);
+	});
+	const support = gurobiSupport();
+	const { controller } = control({ gurobi: support, runs: () => counting });
+	const saving = controller.save({ "durable.worker_concurrency": 3 });
+
+	// Act
+	const refused = await controller.installGurobi(
+		() => {},
+		new AbortController().signal,
+	);
+	release();
+	await saving;
+	const after = await controller.installGurobi(
+		() => {},
+		new AbortController().signal,
+	);
+
+	// Assert
+	expect(refused.outcome).toBe("refused");
+	expect(after.outcome).toBe("installed");
 });

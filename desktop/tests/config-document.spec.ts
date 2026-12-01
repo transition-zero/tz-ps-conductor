@@ -15,6 +15,7 @@ import {
 	calculateSolveMemory,
 	checkStorageFolder,
 	DEFAULT_SETTINGS,
+	expandHome,
 	moveRetiredKeys,
 	type OwnedSettings,
 	readConfigSource,
@@ -757,6 +758,39 @@ test("refuses a Gurobi path as the backend does on each platform", () => {
 	// Assert
 	expect(windows).toEqual([true, true, true, true, false, false]);
 	expect(posix).toEqual([true, true, false, false]);
+});
+
+test("refuses a Gurobi path with a NUL character", () => {
+	// Act
+	const errors = validateSettings(
+		{
+			...DEFAULT_SETTINGS,
+			"gurobi.package_path": "/solvers/gurobi\0py",
+			"gurobi.licence_file": "/me/gurobi.lic",
+		},
+		A_32_GIB_MACHINE,
+	);
+
+	// Assert
+	expect(Object.keys(errors)).toEqual(["gurobi.package_path"]);
+});
+
+test("expands ~ to the home folder, and ~\\ too on Windows", () => {
+	// Act
+	const expanded = [
+		expandHome("~\\gurobi.lic", "C:\\Users\\me", "win32"),
+		expandHome("~/gurobi.lic", "C:\\Users\\me", "win32"),
+		expandHome("~\\gurobi.lic", "/home/me", "linux"),
+		expandHome("~/gurobi.lic", "/home/me", "linux"),
+	];
+
+	// Assert
+	expect(expanded).toEqual([
+		"C:\\Users\\me\\gurobi.lic",
+		"C:\\Users\\me\\gurobi.lic",
+		"~\\gurobi.lic",
+		"/home/me/gurobi.lic",
+	]);
 });
 
 test("refuses an explicit null for either Gurobi key", () => {
