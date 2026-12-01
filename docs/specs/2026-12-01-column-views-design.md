@@ -10,17 +10,18 @@ instead of ticking columns one by one. The built-in views are:
 - **Essential**: the fields most people need for that type.
 - **Unit Commitment**: Essential plus the type's unit-commitment fields.
 - **Modified**: the fields that hold a value on any row (and the identity columns).
-- **Results**: the type's output fields, once the version has a succeeded solve. It
-  replaces the Results switch.
-- **Statistics**: the type's statistic (measure) columns, once the version has a succeeded solve.
+- **Results**: the type's output fields beside the identity columns, once the version has a
+  succeeded solve. It replaces the Results switch.
+- **Statistics**: the type's statistic (measure) columns and the network's custom
+  statistics beside the identity columns, once the version has a succeeded solve.
 
 A person can also save the current column set as a named view of their own, stored in
 their browser's localStorage, keyed by framework and component type; saved views are the
 epic's last rung (decision 10).
 
 Both frameworks (PyPSA and Calliope) are covered. Out of scope: views shared between
-people or stored on the server, views in the URL, and changes to which columns
-"Default columns" shows.
+people or stored on the server, views in the URL, and changes to which inputs "Default
+columns" shows. It no longer shows outputs or statistics (decision 6).
 
 ## Decisions
 
@@ -36,6 +37,25 @@ people or stored on the server, views in the URL, and changes to which columns
 10. User-saved views are the last rung of this epic.
 11. The picker is a View select in the toolbar beside Columns.
 12. The active view is derived from the stored column set, not stored. With no stored choice, Default columns is named first; otherwise views that tie go to the first in menu order, so picking Modified can read Essential.
+
+## How the views are derived
+
+- **Identity columns** are Name, the required fields, and each input field that names a
+  component of a type in the `nodes` section (a PyPSA Bus, a Calliope Node), read from
+  the framework's type list.
+- **Results** is the identity columns and every output column the grid lists, port
+  family members among them. A type that declares no output has no Results entry.
+- **Statistics** is the identity columns, every measure the framework offers the type,
+  and the network's custom statistics. It can be picked while a run's measures are still
+  computed; their cells wait. Where the server keeps no run measures, Statistics is
+  disabled with the `run_measures` capability's `detail`, which wins over the solve
+  reason. A type with no measure and no custom statistic has no Statistics entry.
+- **Before a succeeded solve** the output and statistic columns are not listed, and
+  Results and Statistics are disabled with "Solve the network to see results."
+- **Matching** compares the stored set with each pickable view over every column the grid
+  lists (inputs, and after a solve outputs and statistics), so an output ticked beside
+  the inputs reads Custom. Picking a view stores exactly its columns.
+- **Default columns** is `defaultColumns`: inputs only.
 
 ## Why this is not trivial
 
@@ -66,20 +86,25 @@ people or stored on the server, views in the URL, and changes to which columns
     but **Calliope sets no `default_rank` anywhere**, so a rank-based Essential would be
     just `base_tech` (`_build_parameter_type` in `tz_ps_calliope/component_types.py`).
 - **Column choice is already persisted.** `useColumnChoice` stores a set under
-  `conductor.columns.${framework}/${type}`, the old app's key, with an `#outputs` marker
-  and a migration of the old `#solved` key
-  (`useColumnChoice` in `frontend/src/features/components/use-column-choice.ts`). A view has to
-  write through it, and a stored choice from before must still load.
+  `conductor.columns.${framework}/${type}`, the old app's key, and migrates the old
+  `#solved` key (`useColumnChoice` in
+  `frontend/src/features/components/use-column-choice.ts`). A view has to write through
+  it, and a stored choice from before must still load. Before this epic it also kept an
+  `#outputs` mark, which decided whether default outputs joined a choice made with the
+  Results switch off; the mark went with the switch, and a set stored beside it loads as
+  stored.
 - **"Default columns" already overlaps the views.** `defaultColumns` is the union of ranked,
   required, set on any row, series-held, and the UC group when any row is `committable`
-  (in `frontend/src/features/components/utils.ts`), plus `defaultOutputs` and the storage statistics' defaults (`defaultsFor` in `components-page.tsx`).
+  (in `frontend/src/features/components/utils.ts`). Before this epic the grid's defaults
+  also added the ranked outputs and the storage types' energy-capacity statistics; with
+  decision 6 they are inputs only.
 - **"Modified" is cheap but not exact.** PyPSA import stores only non-default values
   (`_import_statics` in `tz_ps_pypsa/statics.py`), so `isSet` roughly means "differs
   from the default", but a typed value equal to the default is stored too
   (`parseValue`). A series is known from the series index without loading values
   (`componentSeriesQueryOptions`).
-- **Results and Statistics depend on a solve.** Output columns appear only when the version
-  holds a succeeded solve (`useResultsShown`, `solved` in `components-page.tsx`).
+- **Results and Statistics depend on a solve.** Output and statistic columns are listed
+  only when the version holds a succeeded solve (`solved` in `components-page.tsx`).
   Statistics already exist per row from `queryRunMeasures`
   (`measureQueryOptions` in `use-statistic-values.ts`), behind the `run_measures` capability
   (`useStatisticFields`), and may still be computing (`computingIn` in `use-statistic-values.ts`).
