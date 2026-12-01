@@ -1705,7 +1705,7 @@ export function ComponentsPageCard({
 								barUp && "pb-20",
 							)}
 						>
-							<SidePanelEdge panel="series" initial={400} />
+							<SidePanelEdge {...seriesWidth.edge} />
 							<SeriesPanel
 								key={panel.opened}
 								project={project}
@@ -1765,7 +1765,7 @@ export function ComponentsPageCard({
 								barUp && "pb-20",
 							)}
 						>
-							<SidePanelEdge panel="component" initial={360} />
+							<SidePanelEdge {...componentWidth.edge} />
 							<ComponentPanel
 								key={panel.opened}
 								mode={

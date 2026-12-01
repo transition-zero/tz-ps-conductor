@@ -64,8 +64,8 @@ export function SidePanelEdge({
 		event.preventDefault();
 		const handle = event.currentTarget;
 		const { pointerId } = event;
-		dragging.current = pointerId;
 		handle.setPointerCapture(pointerId);
+		dragging.current = pointerId;
 		const startX = event.clientX;
 		const startWidth = handle.parentElement?.offsetWidth ?? width;
 		const move = (moved: PointerEvent) => {

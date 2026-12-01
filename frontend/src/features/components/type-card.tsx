@@ -115,7 +115,7 @@ export function TypeCardHeader({
 						listCovered={listCovered}
 					/>
 				</h1>
-				{filter("w-55 min-w-40 shrink @max-4xl/toolbar:hidden")}
+				{filter("w-auto min-w-40 shrink basis-55 @max-4xl/toolbar:hidden")}
 				<Popover>
 					<PopoverTrigger
 						render={

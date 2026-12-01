@@ -1666,7 +1666,7 @@ export function CustomConstraints({
 						close();
 					}}
 				>
-					<SidePanelEdge panel="component" initial={360} />
+					<SidePanelEdge {...panelWidth.edge} />
 					<ConstraintPanel
 						key={`${opened?.mode}/${opened?.key ?? opened?.source?.key ?? ""}`}
 						network={network.data}
