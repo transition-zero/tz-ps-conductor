@@ -90,18 +90,28 @@ function narrows(expression: string, type: string) {
 	return visit(parser.constraint());
 }
 
+const FILTERABLE = new Map<string, boolean>();
+
 /**
  * Whether the card's value reads its one component type, through at least one reference
  * a filter narrows.
  */
 export function isFilterable({ value, componentType }: ChartSettings) {
 	if (value === null) return false;
-	const read = typesRead(value.expression);
-	return (
-		read.length === 1 &&
-		read[0] === componentType &&
-		narrows(value.expression, componentType)
-	);
+	const key = `${componentType}\n${value.expression}`;
+	let answer = FILTERABLE.get(key);
+	if (answer === undefined) {
+		const read = typesRead(value.expression);
+		answer =
+			read.length === 1 &&
+			read[0] === componentType &&
+			narrows(value.expression, componentType);
+		// A render asks several times per card, and each answer costs three parses.
+		if (FILTERABLE.size >= 500)
+			FILTERABLE.delete(FILTERABLE.keys().next().value ?? "");
+		FILTERABLE.set(key, answer);
+	}
+	return answer;
 }
 
 /** The rows the card applies: none on a card a filter cannot narrow. */
