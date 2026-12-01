@@ -40,6 +40,7 @@ import {
 	TypeCardHeader,
 	TypeCardSkeleton,
 } from "@/features/components/type-card";
+import { SetCellsContext } from "@/features/components/use-range-writes";
 import { useResultsShown } from "@/features/components/use-results-shown";
 import {
 	exportShown,
@@ -512,9 +513,16 @@ const RefusedName = refused("name", NameCell);
 const RefusedExpression = refused("expression", ExpressionCell);
 const RefusedDescription = refused("description", DescriptionCell);
 
-function NameEditor({ row, close, cell, typed }: DataGridEditorProps<GridRow>) {
+function NameEditor({
+	row,
+	close,
+	cell,
+	typed,
+	range,
+}: DataGridEditorProps<GridRow>) {
 	const { t } = useLingui();
 	const editing = use(EditingContext);
+	const setCells = use(SetCellsContext);
 	const own = asText(row.body.name);
 	return (
 		<TextCellEditor<string>
@@ -539,6 +547,11 @@ function NameEditor({ row, close, cell, typed }: DataGridEditorProps<GridRow>) {
 					rowId: tickId(row),
 				};
 			}}
+			onCommitRange={
+				range === undefined || setCells === undefined
+					? undefined
+					: (text) => setCells(range, text)
+			}
 			onKeep={() => {}}
 			close={close}
 		/>
@@ -550,9 +563,11 @@ function DescriptionEditor({
 	close,
 	cell,
 	typed,
+	range,
 }: DataGridEditorProps<GridRow>) {
 	const { t } = useLingui();
 	const editing = use(EditingContext);
+	const setCells = use(SetCellsContext);
 	return (
 		<TextCellEditor<string>
 			label={t`Description of ${row.key}`}
@@ -568,6 +583,11 @@ function DescriptionEditor({
 				editing.describe(row, text);
 				return keptAs("description", text);
 			}}
+			onCommitRange={
+				range === undefined || setCells === undefined
+					? undefined
+					: (text) => setCells(range, text)
+			}
 			onKeep={() => {}}
 			close={close}
 		/>
@@ -1278,6 +1298,9 @@ export function CustomConstraints({
 	const clear = (range: CellRange) => {
 		writeCells(allCells(range, ""), warnSkipped);
 	};
+	const setCells = (range: CellRange, text: string) => {
+		writeCells(allCells(range, text), warnSkipped);
+	};
 	const fillDown = (range: CellRange) => {
 		const [first, ...below] = range.rowIds;
 		const top = byKey.get(first ?? "");
@@ -1593,48 +1616,50 @@ export function CustomConstraints({
 					) : (
 						<RefusalsContext value={refusals}>
 							<EditingContext value={editing}>
-								<OpeningContext value={resultsShown ? opening : undefined}>
-									<DataGrid<GridRow>
-										ref={grid}
-										aria-label={t`Custom constraints`}
-										look="sheet"
-										framed={false}
-										columns={columns}
-										rows={gridRows}
-										rowId={tickId}
-										rowClasses={ROW_CLASSES}
-										uncounted={uncounted}
-										quickFilter={quickFilter}
-										onShownChange={onShownChange}
-										focusCell={focusCell}
-										onFocusCellUsed={() => {
-											if (target === undefined) setFocus(undefined);
-											else useSaveVersion.getState().consumeFocus();
-										}}
-										cellRange
-										{...(editable && {
-											onSelectionChange: (chosen: GridRow[]) =>
-												setTicked(chosen.map(tickId)),
-											detailRow: isLine,
-											onShownSelectionChange: (shown: GridRow[]) =>
-												setShownTicked(shown.map(tickId)),
-											selected: tickedKeys,
-											onCellRangeClear: clear,
-											onCellRangeFillDown: fillDown,
-											onPaste,
-											menuItems,
-										})}
-										noRows={editable ? undefined : null}
-										foot={
-											editable ? (
-												<AddRow
-													label={t`Add a constraint`}
-													onAdd={() => openPanel({ mode: "add" })}
-												/>
-											) : undefined
-										}
-									/>
-								</OpeningContext>
+								<SetCellsContext value={editable ? setCells : undefined}>
+									<OpeningContext value={resultsShown ? opening : undefined}>
+										<DataGrid<GridRow>
+											ref={grid}
+											aria-label={t`Custom constraints`}
+											look="sheet"
+											framed={false}
+											columns={columns}
+											rows={gridRows}
+											rowId={tickId}
+											rowClasses={ROW_CLASSES}
+											uncounted={uncounted}
+											quickFilter={quickFilter}
+											onShownChange={onShownChange}
+											focusCell={focusCell}
+											onFocusCellUsed={() => {
+												if (target === undefined) setFocus(undefined);
+												else useSaveVersion.getState().consumeFocus();
+											}}
+											cellRange
+											{...(editable && {
+												onSelectionChange: (chosen: GridRow[]) =>
+													setTicked(chosen.map(tickId)),
+												detailRow: isLine,
+												onShownSelectionChange: (shown: GridRow[]) =>
+													setShownTicked(shown.map(tickId)),
+												selected: tickedKeys,
+												onCellRangeClear: clear,
+												onCellRangeFillDown: fillDown,
+												onPaste,
+												menuItems,
+											})}
+											noRows={editable ? undefined : null}
+											foot={
+												editable ? (
+													<AddRow
+														label={t`Add a constraint`}
+														onAdd={() => openPanel({ mode: "add" })}
+													/>
+												) : undefined
+											}
+										/>
+									</OpeningContext>
+								</SetCellsContext>
 							</EditingContext>
 						</RefusalsContext>
 					)}

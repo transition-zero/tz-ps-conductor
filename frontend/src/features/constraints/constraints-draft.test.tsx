@@ -636,6 +636,36 @@ test("an earlier version has no Add a constraint row", async () => {
 	).not.toBeInTheDocument();
 });
 
+test("Ctrl+Enter in a Description editor sets the text into the range, in one Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "description"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Enter}");
+	const description = await screen.findByRole("textbox", {
+		name: "Description of gas_cap",
+	});
+	await user.clear(description);
+	await user.type(description, "Both{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toEqual([
+			update(
+				"wind_share",
+				{ description: "Both" },
+				{ description: "At least 40% of demand from wind" },
+			),
+			update("gas_cap", { description: "Both" }, { description: "" }),
+		]),
+	);
+	await user.keyboard("{Control>}z{/Control}");
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
 test("a paste into Name renames each row it can, and lists the names it refuses with why, in one Undo", async () => {
 	// Arrange
 	const user = userEvent.setup();

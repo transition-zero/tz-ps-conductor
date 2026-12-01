@@ -16,6 +16,7 @@ import {
 } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { useEditScope } from "@/features/components/use-edit-scope";
+import { SetCellsContext } from "@/features/components/use-range-writes";
 import {
 	keptAs,
 	referenceRowsQueryOptions,
@@ -49,8 +50,10 @@ export function ReferenceEditor({
 	cell,
 	typed,
 	hidden,
+	range,
 }: DataGridEditorProps<DraftRow>) {
 	const { t, i18n } = useLingui();
+	const setCells = useContext(SetCellsContext);
 	const { project, name, framework, tokens, fields, edit } = useEditScope();
 	const container = useContext(PopupContainer);
 	const field = fields.find((each) => each.name === colId);
@@ -155,6 +158,25 @@ export function ReferenceEditor({
 					return;
 				}
 				const first = firstMatch.current;
+				// Ctrl/Cmd+Enter sets the highlighted name, or the first match, into the
+				// range and stays, as a text cell's does; a reset sets it blank.
+				const toRange =
+					event.key === "Enter" && (event.ctrlKey || event.metaKey)
+						? (highlighted.current ?? first)
+						: undefined;
+				if (
+					toRange !== undefined &&
+					range !== undefined &&
+					setCells !== undefined &&
+					highlighting
+				) {
+					event.preventDefault();
+					event.stopPropagation();
+					clearing.current.settled = true;
+					setCells(range, toRange.name ?? "");
+					close();
+					return;
+				}
 				if (
 					event.key === "Enter" &&
 					event.target === input.current &&

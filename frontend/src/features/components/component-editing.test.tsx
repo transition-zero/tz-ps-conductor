@@ -648,6 +648,37 @@ test("Enter picks the name typed into a reference cell", async () => {
 	});
 });
 
+test("Ctrl+Enter in a reference cell sets the matched name into the range, in one Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const picker = await screen.findByRole("combobox", {
+		name: "Bus of Z2 wind",
+	});
+	await screen.findByRole("option", { name: "Z3" });
+	await user.clear(picker);
+	await user.type(picker, "Z3");
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [
+				update("Z1 gas", { bus: "Z3" }, { bus: "Z1" }),
+				update("Z2 wind", { bus: "Z3" }, { bus: "Z2" }),
+			],
+		}),
+	);
+	expect(screen.queryByRole("combobox", { name: "Bus of Z2 wind" })).toBeNull();
+	await user.keyboard("{Control>}z{/Control}");
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
 test("Enter after an edit keeps it and moves down one row", async () => {
 	// Arrange
 	await open();
