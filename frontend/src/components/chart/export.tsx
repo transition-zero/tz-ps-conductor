@@ -128,11 +128,6 @@ export async function chartPng(svg: string): Promise<Blob> {
 
 const xml = (text: string) =>
 	text
-		// A character XML cannot hold, such as a form feed pasted into a name, breaks the file.
-		.replaceAll(
-			/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,
-			"\uFFFD",
-		)
 		.replaceAll("&", "&amp;")
 		.replaceAll("<", "&lt;")
 		.replaceAll(">", "&gt;")
@@ -192,5 +187,9 @@ function composeChartSvg(frame: HTMLElement): string {
 		}
 	}
 	const height = Math.ceil(bottom + PADDING);
-	return `<svg xmlns="${SVG_NS}" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}" font-family="${xml(FONT)}"><rect width="100%" height="100%" fill="${getComputedStyle(frame).backgroundColor}"/>${parts.join("")}</svg>`;
+	// A character XML cannot hold, such as a form feed in a name, breaks the file.
+	return `<svg xmlns="${SVG_NS}" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}" font-family="${xml(FONT)}"><rect width="100%" height="100%" fill="${getComputedStyle(frame).backgroundColor}"/>${parts.join("")}</svg>`.replaceAll(
+		/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,
+		"\uFFFD",
+	);
 }

@@ -3169,7 +3169,7 @@ test("Download SVG leaves out an entry hidden on the card", async () => {
 	).toHaveLength(1);
 });
 
-test("Download SVG of a faceted chart holds every panel, each under its title", async () => {
+test("Download SVG of a faceted chart holds every panel, each under its title, in well-formed XML", async () => {
 	// Arrange
 	withPerBus();
 	respond = (body) => {
@@ -3180,7 +3180,7 @@ test("Download SVG of a faceted chart holds every panel, each under its title", 
 				{ by: "carrier", values: ["carrier a"], total: 1, has_other: false },
 				{
 					by: "bus",
-					values: ["bus 0", "bus 1", "bus 2"],
+					values: ["bus 0", "bus 1", "bus\f2"],
 					total: 3,
 					has_other: false,
 				},
@@ -3207,11 +3207,14 @@ test("Download SVG of a faceted chart holds every panel, each under its title", 
 		(await downloads[0]?.text) ?? "",
 		"image/svg+xml",
 	).documentElement;
+	expect(root.querySelector("parsererror")).toBeNull();
 	expect(root.querySelectorAll(":scope > svg.ts-chart")).toHaveLength(3);
 	const lines = [...root.querySelectorAll(":scope > svg > text")].map(
 		(text) => text.textContent,
 	);
-	expect(lines).toEqual(expect.arrayContaining(["bus 0", "bus 1", "bus 2"]));
+	expect(lines).toEqual(
+		expect.arrayContaining(["bus 0", "bus 1", "bus\uFFFD2"]),
+	);
 });
 
 test("a PNG the browser cannot draw says so, and points to the SVG", async () => {
