@@ -1496,6 +1496,14 @@
         }
       },
       {
+        "text": "optimal_capacity(Store)",
+        "refusal": {
+          "position": 0,
+          "end": 23,
+          "message": "`optimal_capacity` takes only components of `Generator` or `Line` or `Link` or `Load` or `Process` or `ShuntImpedance` or `StorageUnit` or `Transformer`."
+        }
+      },
+      {
         "text": "curtailment()",
         "shape": {
           "components": true,

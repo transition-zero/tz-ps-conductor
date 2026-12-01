@@ -9,11 +9,16 @@ import pytest
 import tz_ps_models.framework as framework_registry
 import tz_ps_pypsa
 from fastapi.testclient import TestClient
-from tz_ps_datawarehouse import StorageConfig, build_solved_network_writer
+from tz_ps_datawarehouse import (
+    RunValuesNotKeptError,
+    StorageConfig,
+    build_solved_network_writer,
+)
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import (
     RUN_VALUES_COLUMNS,
     Measure,
+    NetworkKey,
     NetworkModel,
     RunInput,
     RunTarget,
@@ -52,10 +57,23 @@ _SUNSHINE = Measure(
     is_over_time=False,
     component_types=frozenset({"Generator"}),
 )
-_SUPPLY = Measure(
-    name="supply",
-    description="The energy each component put into the system over the horizon.",
+_WITHDRAWAL = Measure(
+    name="withdrawal",
+    description="The energy each component took out of the system over the horizon.",
     unit="GWh",
+    is_over_time=False,
+)
+
+_SUM = Measure(
+    name="sum",
+    description="A measure that shares its name with a function of the language.",
+    unit="h",
+    is_over_time=False,
+)
+_PEAK_SHARE = Measure(
+    name="peak_share",
+    description="A built-in the core does not know how to work out.",
+    unit="p.u.",
     is_over_time=False,
 )
 
@@ -94,14 +112,14 @@ class _StandInLookup:
 
 class _StandInFramework(StubFramework):
     """A third framework no package ships, which declares a measure of its own and a
-    ``supply`` that does not vary over time, unlike PyPSA's."""
+    ``withdrawal`` that does not vary over time, unlike PyPSA's."""
 
     def __init__(self) -> None:
         super().__init__(_STAND_IN)
 
     @property
     def measures(self) -> tuple[Measure, ...]:
-        return (_SUNSHINE, _SUPPLY)
+        return (_SUNSHINE, _WITHDRAWAL)
 
     @property
     def money_unit(self) -> str:
@@ -160,7 +178,7 @@ def _build_runner() -> Runner:
             _STAND_IN,
             [
                 ("sunshine_hours", "Generator", "g1", None, 7.5),
-                ("supply", "Generator", "g1", None, 4.0),
+                ("withdrawal", "Generator", "g1", None, 4.0),
             ],
         )
     )
@@ -168,9 +186,9 @@ def _build_runner() -> Runner:
         _WritingSolver(
             tz_ps_pypsa.FRAMEWORK_NAME,
             [
-                ("supply", "Generator", "g1", 0, 1.0),
-                ("supply", "Generator", "g1", 1, 2.0),
-                ("supply", "Generator", "g1", None, 3.0),
+                ("withdrawal", "Generator", "g1", 0, 1.0),
+                ("withdrawal", "Generator", "g1", 1, 2.0),
+                ("withdrawal", "Generator", "g1", None, 3.0),
             ],
         )
     )
@@ -251,7 +269,7 @@ def test_a_third_framework_serves_its_own_measure_with_its_unit(client: TestClie
     # Assert
     assert [(held["name"], held["unit"]) for held in body["measures"]] == [
         ("sunshine_hours", "h"),
-        ("supply", "GWh"),
+        ("withdrawal", "GWh"),
     ]
     assert _find(body["built_ins"], "objective")["unit"] == "credits"
 
@@ -353,9 +371,77 @@ def test_a_comparison_gives_only_totals_of_a_measure_whose_dimensions_differ(
     body = _expect_ok(post(client, "/api/runs:compare", query))
 
     # Assert
-    compared = _find(body.json()["measures"], "supply")
+    compared = _find(body.json()["measures"], "withdrawal")
     assert compared["absent_from"] == []
     assert compared["units"] == ["MWh", "GWh"]
     assert [row["cells"] for row in compared["rows"]] == [
         [{"total": 3.0, "values": None}, {"total": 4.0, "values": None}]
     ]
+
+
+def _keep_no_run_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(runner: Runner, *args: object, **kwargs: object) -> None:
+        raise RunValuesNotKeptError(NetworkKey(project="acme", name="stand-in-net"))
+
+    monkeypatch.setattr(Runner, "read_run_values", refuse)
+
+
+def test_a_measure_its_framework_does_not_declare_is_refused_before_any_value_is_read(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _keep_no_run_values(monkeypatch)
+
+    # Act
+    response = post(client, f"/api/runs/{stand_in_run}/measures:query", {"measures": ["revenue"]})
+
+    # Assert
+    assert response.status_code == 422, response.text
+
+
+def test_a_comparison_refuses_a_measure_no_compared_run_declares_before_any_value_is_read(
+    client: TestClient, pypsa_run: str, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _keep_no_run_values(monkeypatch)
+    query = {"runs": [pypsa_run, stand_in_run], "measures": ["sunshin_hours"]}
+
+    # Act
+    response = post(client, "/api/runs:compare", query)
+
+    # Assert
+    assert response.status_code == 422, response.text
+
+
+def test_a_language_function_wins_over_a_measure_of_the_same_name(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(
+        _StandInFramework, "measures", property(lambda _: (_SUNSHINE, _WITHDRAWAL, _SUM))
+    )
+    text = "sum(sunshine_hours(Generator), over=components)"
+    body = {"derived_values": [{"name": "x", "expression": text}]}
+
+    # Act
+    answer = _expect_ok(
+        post(client, f"/api/runs/{stand_in_run}/derived-values:calculate", body)
+    ).json()
+
+    # Assert
+    (result,) = answer["derived_values"]
+    assert result["problem"] is None, result
+    assert [row["total"] for row in result["value"]["rows"]] == [7.5]
+
+
+def test_a_built_in_the_core_cannot_work_out_is_refused(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(_StandInFramework, "built_ins", property(lambda _: (_PEAK_SHARE,)))
+
+    # Act
+    problems = _check(client, "peak_share(Generator)")
+
+    # Assert
+    assert problems == ["`peak_share` can't be used in a derived value yet."]

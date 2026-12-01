@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import pytest
 from tz_ps_expressions import (
     list_constraint_problems,
     list_derived_value_problems,
     list_quantity_match_counts,
 )
-from tz_ps_models import CustomConstraint, DerivedValue, Framework
+from tz_ps_models import CustomConstraint, DerivedValue
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -20,7 +21,6 @@ from tz_ps_models.expressions import (
     Reference,
 )
 from tz_ps_models.framework import ComponentModelFramework
-from tz_ps_pypsa import PyPSAFramework
 
 _KINDS = {
     "p_nom": AttributeKind.VARIABLE,
@@ -133,10 +133,8 @@ def test_a_lookup_with_no_network_asks_it_nothing() -> None:
     assert "network" not in lookup.seen
 
 
+@pytest.mark.usefixtures("registered_frameworks")
 def test_a_derived_value_reads_the_measures_of_its_framework() -> None:
-    # Arrange
-    Framework.register(PyPSAFramework())
-
     # Act
     problems = list_derived_value_problems(
         [DerivedValue(name="built", expression="sum(supply(Generator))")],

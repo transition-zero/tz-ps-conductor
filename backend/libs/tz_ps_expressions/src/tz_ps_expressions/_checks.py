@@ -35,6 +35,8 @@ from tz_ps_expressions.errors import ConstraintCheckError
 _NAME_KEY = "name"
 _WHERE = "where"
 _RESULT_SUFFIX = "_opt"
+WORKED_OUT_BUILT_INS = frozenset({"capacity_factor", "curtailment", "market_value"})
+"""The built-ins the evaluator works out; a framework that declares another cannot use it."""
 _WEIGHTED = frozenset({"sum", "mean", "count"})
 """The functions that count the hours each timestep stands for when they collapse time."""
 
@@ -207,7 +209,7 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     collapsing = list_functions("collapsing")
     inputs_only = list_functions("inputs_only")
     is_result = function in list_functions("results") or (
-        rules.derived_on is not None and _find_declared(rules.derived_on, function) is not None
+        rules.derived_on is not None and find_declared(rules.derived_on, function) is not None
     )
     if is_result and rules.derived_on is None:
         raise _build_error("measure", node.position, node.end, function=function)
@@ -321,18 +323,26 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: Framework) -> _
     return _Checked(Shape(has_components, measure.is_over_time), None, names, hours)
 
 
-def _find_declared(framework: Framework, function: str) -> Measure | None:
+def find_declared(framework: Framework, function: str) -> Measure | None:
+    """None for a function of the language, which a declaration of its name never hides."""
+    if find_function(function) is not None:
+        return None
     return framework.find_measure(function) or framework.find_built_in(function)
 
 
 def _get_measure(node: Call, framework: Framework) -> Measure:
-    measure = _find_declared(framework, node.function)
+    measure = find_declared(framework, node.function)
+    is_worked_out = (
+        framework.find_measure(node.function) is not None or node.function in WORKED_OUT_BUILT_INS
+    )
+    if measure is not None and not is_worked_out:
+        raise _build_error("not_yet", node.position, node.end, function=node.function)
     if measure is not None:
         return measure
     elsewhere = [
         declared
         for other in Framework.list_frameworks()
-        if (declared := _find_declared(other, node.function)) is not None
+        if (declared := find_declared(other, node.function)) is not None
     ]
     if not elsewhere:
         raise _build_error("not_yet", node.position, node.end, function=node.function)
@@ -359,7 +369,7 @@ def validate_derived_measures(expression: Expression, framework: Framework) -> N
             validate_derived_measures(left, framework)
             validate_derived_measures(right, framework)
         case Call(function=function, arguments=arguments):
-            is_result = function in list_functions("results") or _find_declared(framework, function)
+            is_result = function in list_functions("results") or find_declared(framework, function)
             if is_result and function not in list_functions("run_level"):
                 _get_measure(expression, framework)
             for argument in arguments:

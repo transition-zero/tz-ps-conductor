@@ -25,6 +25,7 @@ from tz_ps_models.expressions import (
 from tz_ps_expressions._checks import (
     build_derived_shape,
     calculate_hours,
+    find_declared,
     is_one_name,
 )
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
@@ -66,9 +67,8 @@ _ONCE_COSTS = (("start_up", "start_up_cost"), ("shut_down", "shut_down_cost"))
 its snapshot stands for, so the solve stores that part of ``opex`` unweighted, and a mean
 of ``opex`` divides it by the number of snapshots."""
 _CURTAILMENT_ATTRIBUTES = (_PER_UNIT_LIMIT, _SOLVED_CAPACITY, _DISPATCH)
-"""With no selection ``curtailment`` reads every component of each
-of ``_CURTAILED_TYPES`` that declares all of these attributes, and a selection of a type
-that lacks one is a gap."""
+"""With no selection ``curtailment`` reads every component of each of ``_CURTAILED_TYPES``
+that declares all of these attributes, and a selection of a type that lacks one is a gap."""
 
 
 @dataclass(frozen=True)
@@ -245,8 +245,7 @@ class _Calculation:
                 return _build_scalar(objective or 0.0, is_held=objective is not None)
             case "where":
                 return self._build_where(node.arguments)
-        framework = self._framework
-        if framework.find_measure(node.function) or framework.find_built_in(node.function):
+        if find_declared(self._framework, node.function) is not None:
             return self._build_measure(node)
         taken = self._taken
         if taken is not None and node.function in list_functions("collapsing"):
@@ -403,6 +402,11 @@ class _Calculation:
             case "market_value":
                 revenue = self._read_energy(_REVENUE, selection)
                 return _build_ratio(revenue, self._read_energy(_SUPPLY, selection), 1.0)
+            case "curtailment":
+                return self._build_curtailment_of(selection, call)
+        raise AssertionError(f"the check passes no built-in {function!r}")
+
+    def _build_curtailment_of(self, selection: Selection | None, call: Call) -> Cells:
         if selection is not None:
             return self._build_curtailment(selection)
         types = [

@@ -46,7 +46,6 @@ def build_unavailable_measures(failures: Sequence[MeasureFailure]) -> list[Unava
 
 
 def validate_measure_names(names: Sequence[str]) -> None:
-    """Raises the 422 the body's own validation would, for each name in ``names``."""
     if names:
         raise RequestValidationError(
             [

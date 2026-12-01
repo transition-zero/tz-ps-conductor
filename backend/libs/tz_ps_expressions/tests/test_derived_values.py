@@ -114,10 +114,8 @@ def test_a_reduction_over_time_refuses_what_is_neither_a_power_nor_an_energy(
     )
 
 
+@pytest.mark.usefixtures("registered_frameworks")
 def test_a_built_in_its_framework_does_not_provide_is_refused() -> None:
-    # Arrange
-    Framework.register(_PYPSA)
-
     # Act
     found = _refusal_of("2 * curtailment(Generator)", _CALLIOPE)
 
@@ -125,10 +123,8 @@ def test_a_built_in_its_framework_does_not_provide_is_refused() -> None:
     assert found == "4-26: `curtailment` isn't available on calliope."
 
 
+@pytest.mark.usefixtures("registered_frameworks")
 def test_a_priced_measure_on_a_framework_without_prices_is_refused_for_want_of_prices() -> None:
-    # Arrange
-    Framework.register(_PYPSA)
-
     # Act
     found = _refusal_of("revenue(Generator) + market_value(Generator)", _CALLIOPE)
 

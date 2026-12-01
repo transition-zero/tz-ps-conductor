@@ -89,7 +89,7 @@ def read_grouped_values(
     validate_value_query(query)
     record = stored.record
     framework = record.framework_name
-    expression, shape = _parse_checked(query.expression, values, framework)
+    expression, shape = _parse_checked(query.expression, values)
     is_solved = values.is_solved
     if not is_solved and _has_result_read(expression, values, framework):
         raise NetworkNotSolvedError(
@@ -144,13 +144,13 @@ def _calculate_groups(
 ) -> tuple[Groups, tuple[str, ...], bool]:
     """The groups, the types and whether the formula varies over time. The grid goes when
     this returns, so a caller holding the evaluation lock holds one grid at most."""
-    cells = _calculate_cells(expression, values, framework)
+    cells = _calculate_cells(expression, values)
     keys = {key: _build_key_values(key, cells, values, framework) for key in _list_keys(query)}
     groups = build_grouped_values(cells, keys, query)
     return groups, tuple(sorted(set(cells.component_types))), cells.has_time
 
 
-def _parse_checked(text: str, values: VersionValues, framework: str) -> tuple[Expression, Shape]:
+def _parse_checked(text: str, values: VersionValues) -> tuple[Expression, Shape]:
     """Refuses what saving the formula as a derived value refuses."""
     try:
         expression = parse_derived_value(text)
@@ -194,7 +194,7 @@ def _find_parameter(component_type: str, attribute: str, framework: str) -> Para
     return None if declared is None else declared.find_parameter_type(attribute)
 
 
-def _calculate_cells(expression: Expression, values: VersionValues, framework: str) -> Cells:
+def _calculate_cells(expression: Expression, values: VersionValues) -> Cells:
     try:
         return calculate_derived_value(expression, values, values.framework)
     except DivisionByZeroError as refusal:

@@ -4041,11 +4041,23 @@ dependencies = [
     { name = "tz-ps-models" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-calliope" },
+    { name = "tz-ps-pypsa" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "antlr4-python3-runtime", specifier = "==4.13.2" },
     { name = "numpy", specifier = ">=2" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "tz-ps-calliope", editable = "libs/tz_ps_calliope" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
 ]
 
 [[package]]

@@ -4472,29 +4472,34 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
 def query_run_measures(
     run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
 ) -> schemas.RunMeasures:
-    measures, _ = _read_run_measures(run_id, body, runner, refuses_undeclared=True)
-    return measures
+    framework = get_framework_or_fallback(_read_run_framework_name(run_id, runner))
+    validate_measure_names(list_undeclared_measures(body, framework))
+    return _read_run_measures(run_id, body, runner, framework)
+
+
+def _read_run_framework_name(run_id: str, runner: Runner) -> str:
+    """The framework of the network the run authored, as the network spells it."""
+    key, version = runner.get_authored_version(run_id)
+    try:
+        return runner.networks.get_record(key, version_id=version).framework_name
+    except (NetworkNotFoundError, VersionNotFoundError) as gone:
+        raise UnknownResultError(run_id) from gone
 
 
 def _read_run_measures(
-    run_id: str, body: schemas.MeasureQuery, runner: Runner, *, refuses_undeclared: bool
-) -> tuple[schemas.RunMeasures, str]:
-    """The run's measures, and the name of the framework its network is on. A name its
-    framework does not declare is refused where ``refuses_undeclared``, and left out
-    otherwise."""
+    run_id: str, body: schemas.MeasureQuery, runner: Runner, framework: Framework
+) -> schemas.RunMeasures:
+    """Each measure ``body`` names that ``framework`` declares, or each it declares where
+    the body names none."""
     key, version = runner.get_authored_version(run_id)
     try:
         status = read_measure_status(runner.networks, key, version, runner.solvers)
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     table = runner.read_run_values(run_id, build_run_values_query(body))
-    framework = get_framework_or_fallback(table.framework_name)
-    if refuses_undeclared:
-        validate_measure_names(list_undeclared_measures(body, framework))
-    measures = build_run_measures(
+    return build_run_measures(
         run_id, body, table, framework, status.computing, build_unavailable_measures(status.failed)
     )
-    return measures, table.framework_name
 
 
 @router.get(
@@ -4592,27 +4597,26 @@ def compare_runs(
 ) -> schemas.RunComparison:
     # An unknown run answers 404 before a server that keeps no measures answers 501.
     views = {run_id: runner.get_run_view(run_id) for run_id in body.runs}
-    readings = []
-    for run_id in body.runs:
-        measures, framework = _read_run_measures(run_id, body, runner, refuses_undeclared=False)
-        view = views[run_id]
-        readings.append(
-            RunReading(
-                run=_build_run_resource(view.run, view.latest_attempt),
-                framework=framework,
-                measures=measures,
-                derived_values=_calculate_run_derived_values(run_id, runner, projects, live_limits),
-            )
-        )
+    names = {run_id: _read_run_framework_name(run_id, runner) for run_id in body.runs}
+    frameworks = {run_id: get_framework_or_fallback(name) for run_id, name in names.items()}
     validate_measure_names(
         [
             name
             for name in body.measures
-            if not any(
-                held.name == name for reading in readings for held in reading.measures.measures
-            )
+            if all(framework.find_measure(name) is None for framework in frameworks.values())
         ]
     )
+    readings = []
+    for run_id in body.runs:
+        view = views[run_id]
+        readings.append(
+            RunReading(
+                run=_build_run_resource(view.run, view.latest_attempt),
+                framework=names[run_id],
+                measures=_read_run_measures(run_id, body, runner, frameworks[run_id]),
+                derived_values=_calculate_run_derived_values(run_id, runner, projects, live_limits),
+            )
+        )
     return build_run_comparison(body, readings)
 
 
