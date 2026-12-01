@@ -286,17 +286,19 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 		},
 		tickLabels: {
 			opacity: 1,
-			// An end label centred on its band that would reach past the chart's edge is
-			// pulled inside, as a point scale's, centred on the edge, always would be.
+			// A point scale puts its end labels on the plot's edges. A band scale pulls in
+			// only its last, where centred on its band it would reach past the chart's
+			// edge; the value axis leaves the first room.
 			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) =>
 				!last ||
 				(value !== 0 && value !== last) ||
 				(bandwidth &&
-					(labelEms(shortLabel(input.labels[value] ?? "")) * TICK_FONT_SIZE) /
-						2 <=
-						bandwidth / 2 +
-							(BAND_PADDING * bandwidth) / (1 - BAND_PADDING) +
-							POSITION_LABEL_ROOM)
+					(value === 0 ||
+						(labelEms(shortLabel(input.labels[value] ?? "")) * TICK_FONT_SIZE) /
+							2 <=
+							bandwidth / 2 +
+								(BAND_PADDING * bandwidth) / (1 - BAND_PADDING) +
+								POSITION_LABEL_ROOM))
 					? undefined
 					: value === 0
 						? ("start" as const)

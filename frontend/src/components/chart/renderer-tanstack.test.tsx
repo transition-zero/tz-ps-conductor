@@ -292,7 +292,7 @@ test("a column chart over long names keeps its end labels centred", () => {
 	expect(last?.getAttribute("text-anchor")).toBe("middle");
 });
 
-test("a stacked column chart over a week of hours keeps its end labels inside the plot", () => {
+test("a stacked column chart over a week of hours keeps its last label inside the plot", () => {
 	// Arrange
 	const snapshots = Array.from({ length: 168 }, (_, index) => ({
 		index,
@@ -311,7 +311,7 @@ test("a stacked column chart over a week of hours keeps its end labels inside th
 	const labels = [...plot(container).querySelectorAll("text")];
 	const first = labels.find((text) => text.textContent === "1 Jan 2013, 00:00");
 	const last = labels.find((text) => text.textContent === "7 Jan 2013, 23:00");
-	expect(first?.getAttribute("text-anchor")).toBe("start");
+	expect(first?.getAttribute("text-anchor")).toBe("middle");
 	expect(last?.getAttribute("text-anchor")).toBe("end");
 });
 
