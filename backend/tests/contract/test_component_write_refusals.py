@@ -264,6 +264,43 @@ def test_clearing_a_name_does_not_hide_the_other_attributes_it_cannot_clear(
         }
 
 
+def test_a_stale_if_match_wins_over_an_item_write_s_own_refusal(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """A create whose number cannot be read, sent against a version another writer has
+    replaced, answers the stale version rather than the number. That is the order a batch
+    publishes for an operation's own refusal, and an item write now answers the same."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        stale = _seed_a_generator_on_a_bus(client)
+        moved = post(
+            client,
+            components_url("generators"),
+            {"component_type": "Generator", "name": "wind", "bus": "zone_1", "p_nom": 50.0},
+        )
+        assert moved.status_code == 201, moved.text
+        body = {
+            "component_type": "Generator",
+            "name": "coal",
+            "bus": "zone_1",
+            "p_nom": "abc",
+        }
+
+        # Act
+        answer = client.post(components_url("generators"), json=body, headers={"If-Match": stale})
+        current = client.post(
+            components_url("generators"),
+            json=body,
+            headers={"If-Match": str(moved.headers["etag"])},
+        )
+
+        # Assert
+        assert answer.status_code == 412, answer.text
+        assert current.status_code == 422, current.text
+        assert current.json()["errors"][0]["location"] == "body.p_nom"
+
+
 def test_a_delete_refused_by_a_referrer_another_writer_added_answers_the_stale_version(
     monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
 ) -> None:

@@ -62,6 +62,11 @@ _NAMES_THE_CHOSEN_TYPE = FieldReference(
 )
 # `component_types` is dead beside `type_from_field`, which `FieldReference` documents and
 # does not refuse: the type the other field holds is the one target.
+_NAMES_THE_TYPE_OF_ITS_OWN_IDENTITY = FieldReference(
+    kind=ReferenceKind.COMPONENT,
+    type_from_field="component_type",
+    strength=ReferenceStrength.REQUIRED,
+)
 _NAMES_THE_CHOSEN_TYPE_AND_A_CARRIER = FieldReference(
     kind=ReferenceKind.COMPONENT,
     component_types=("Carrier",),
@@ -290,6 +295,11 @@ CHOSEN_TYPE_DECLARED = (
         _field("idx", _NAMES_THE_CHOSEN_TYPE, framework=CHOSEN_TYPE_FRAMEWORK),
         framework=CHOSEN_TYPE_FRAMEWORK,
     ),
+    _type(
+        "Node",
+        _field("parent", _NAMES_THE_TYPE_OF_ITS_OWN_IDENTITY, framework=CHOSEN_TYPE_FRAMEWORK),
+        framework=CHOSEN_TYPE_FRAMEWORK,
+    ),
     _type("Bus", framework=CHOSEN_TYPE_FRAMEWORK),
     _type("Line", framework=CHOSEN_TYPE_FRAMEWORK),
 )
@@ -479,6 +489,30 @@ def test_a_rule_set_of_chosen_types_alone_is_answered(
 
     # Assert
     assert [each.location for each in stored] == ["Shape.on_line.idx"]
+
+
+def test_a_rule_naming_an_identity_field_as_its_type_source_answers_nothing(
+    networks: NetworkWarehouse, projects: ProjectWarehouse
+) -> None:
+    """``Node.parent`` takes its target type from ``component_type``, which a stored body
+    carries and a component's metadata does not. The model layer therefore chooses no type
+    and checks nothing, and each backend must answer the same."""
+    # Arrange
+    projects.create(ProjectModel(name=KEY.project))
+    network = NetworkModel(
+        project_name=KEY.project, name=KEY.name, framework_name=CHOSEN_TYPE_FRAMEWORK
+    )
+    held = (_component("Node", "child", parent="missing"),)
+    for component in held:
+        network.add_or_replace(component)
+    networks.add(network, "create network")
+
+    # Act
+    stored = networks.list_unresolved_references(KEY)
+
+    # Assert
+    assert stored == list_unresolved_references(held, CHOSEN_TYPE_DECLARED, STANDARD_TYPES)
+    assert stored == []
 
 
 def test_a_held_component_is_named_back_and_an_absent_one_is_not(

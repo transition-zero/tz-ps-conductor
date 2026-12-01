@@ -142,5 +142,9 @@ def _build_pattern(pattern: str) -> re.Pattern[str]:
 def _list_target_types(rule: ComponentReferenceRule, body: Mapping[str, Any]) -> tuple[str, ...]:
     if rule.type_from_field is None:
         return rule.target_types
+    if rule.type_from_field in NOT_ATTRIBUTES:
+        # A stored body holds the identity, where the metadata the model layer reads holds
+        # none, so a rule naming an identity field chooses no type there either.
+        return ()
     chosen = body.get(rule.type_from_field)
     return (chosen,) if isinstance(chosen, str) and chosen else ()
