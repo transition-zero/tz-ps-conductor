@@ -195,6 +195,23 @@ function withWholeNumbers() {
 	});
 }
 
+function withTicksOnByDefault() {
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_extendable", {
+					group: "capacity",
+					value_type: "bool",
+					default: true,
+					rank: 4,
+				}),
+			],
+		},
+		rows: { generators: GENERATORS },
+	});
+}
+
 function withTwoTicks() {
 	arrange({
 		fields: {
@@ -2461,6 +2478,61 @@ test("Set selected cells gives two columns that name a bus one menu of names", a
 			),
 		],
 	});
+});
+
+test("Set selected cells starts a true/false column's switch at its default", async () => {
+	// Arrange
+	withTicksOnByDefault();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom_extendable"));
+	const menu = await rightClick("Z1 gas", "p_nom_extendable");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	const control = dialog.getByRole("switch", { name: "P nom extendable" });
+
+	// Assert
+	expect(control).toBeChecked();
+	await user.click(control);
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: false }, { p_nom_extendable: null }),
+		],
+	});
+});
+
+test("Set selected cells refuses a name a reference column's menu does not hold", async () => {
+	// Arrange
+	withBuses();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	const menu = await rightClick("Z1 gas", "bus");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const shown = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const dialog = within(shown);
+	// The read must land, or the menu refuses no name.
+	await user.type(dialog.getByRole("combobox", { name: "Bus" }), "Z");
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await user.clear(dialog.getByRole("combobox", { name: "Bus" }));
+	await user.type(dialog.getByRole("combobox", { name: "Bus" }), "Z9");
+	// The open menu hides the rest of the dialog, so Escape closes the menu first.
+	await user.keyboard("{Escape}");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent("No name matches.");
+	expect(shown).toBeVisible();
+	expect(await stored()).toBeUndefined();
 });
 
 test("Set selected cells gives a text column its box, named for the column", async () => {

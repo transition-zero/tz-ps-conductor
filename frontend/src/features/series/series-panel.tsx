@@ -781,6 +781,8 @@ export function SeriesPanelValues({
 	const [setting, setSetting] = useState<{
 		ids: string[];
 		fill: (ids: readonly string[], text: string) => void;
+		// The attribute it opened on, as the steps it writes are.
+		attribute: string;
 	}>();
 	const setCells = useMemo(
 		() =>
@@ -790,11 +792,11 @@ export function SeriesPanelValues({
 						cells: setting.ids.length,
 						column: {
 							kind: "number" as const,
-							label: field.name,
+							label: setting.attribute,
 							check: cellRefusal,
 						},
 					},
-		[setting, field.name],
+		[setting],
 	);
 	const editable = writes !== undefined;
 	// Each write compares with the rows of the version and axis it is bound to, which an
@@ -909,7 +911,11 @@ export function SeriesPanelValues({
 				disabled: steps === 0,
 				onSelect: () =>
 					range &&
-					setSetting({ ids: editing.steps(range), fill: editing.fill }),
+					setSetting({
+						ids: editing.steps(range),
+						fill: editing.fill,
+						attribute: field.name,
+					}),
 			};
 			return [
 				[

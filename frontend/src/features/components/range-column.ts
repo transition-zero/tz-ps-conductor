@@ -26,14 +26,18 @@ function kindOf(
 		: "text";
 }
 
+// Two fields share a menu only when they name the same types and both take, or both
+// leave out, the framework's standard names.
 const targetKey = (
 	field: FieldDescription,
 	tokens: ReadonlyMap<string, string>,
 ) =>
-	referenceTargets(field.references, tokens)
-		.map((target) => target.token)
-		.sort()
-		.join("\n");
+	[
+		field.references?.also_catalogue === true,
+		...referenceTargets(field.references, tokens)
+			.map((target) => target.token)
+			.sort(),
+	].join("\n");
 
 const refusalOf = (field: FieldDescription) => (text: string) => {
 	const checked = parseTyped(field, text);
@@ -41,8 +45,7 @@ const refusalOf = (field: FieldDescription) => (text: string) => {
 };
 
 // Text any selected column refuses, because a write says nothing of a cell it skips
-// while it changes another. A whole number column refuses 1.5, so a range over one
-// refuses it for every column.
+// while it changes another.
 const refusalOfAny =
 	(fields: readonly FieldDescription[]) => (text: string) => {
 		for (const field of fields) {
@@ -58,18 +61,29 @@ const defaultPlaceholder = (i18n: I18n, field: FieldDescription) => {
 	return defaultText === undefined ? undefined : t`default ${defaultText}`;
 };
 
+// A name outside the menu, while every target was read. A read that failed knows only
+// some of the names, so it refuses none.
+const refusalOfUnnamed =
+	(known: ReadonlySet<string>) =>
+	(text: string): string | undefined =>
+		text.trim() === "" || known.has(text.trim())
+			? undefined
+			: t`No name matches.`;
+
 function choicesColumn(
 	label: string,
 	placeholder: string | undefined,
 	names: ReferenceNames,
 ): SetCellsColumn {
+	const { kinds, sorted } = names;
+	const known = names.names;
 	return {
 		kind: "choices",
 		label,
 		// The names read so far, which hold what one failed target leaves behind.
-		choices:
-			names.names === undefined && !names.failed ? undefined : names.sorted,
-		placeholder: placeholder ?? t`Choose a ${names.kinds}`,
+		choices: known === undefined && !names.failed ? undefined : sorted,
+		placeholder: placeholder ?? t`Choose a ${kinds}`,
+		...(known !== undefined && { check: refusalOfUnnamed(known) }),
 	};
 }
 
@@ -96,8 +110,7 @@ function manyColumns(
 	names: ReferenceNames | undefined,
 ): SetCellsColumn {
 	const label = t`Value`;
-	if (kind === "bool")
-		return { kind: "bool", label, initial: fields[0]?.default === true };
+	if (kind === "bool") return { kind: "bool", label, initial: false };
 	// Columns with the same targets share one menu; columns with different targets
 	// have none.
 	if (kind === "choices")

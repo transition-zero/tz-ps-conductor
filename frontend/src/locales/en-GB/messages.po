@@ -2627,12 +2627,8 @@ msgstr "Checks out"
 msgid "Choose a .csv file."
 msgstr "Choose a .csv file."
 
-#. placeholder {0}: names.kinds
-#: src/features/components/range-column.ts
-msgid "Choose a {0}"
-msgstr "Choose a {0}"
-
 #: src/features/component-panel/panel-control.tsx
+#: src/features/components/range-column.ts
 msgid "Choose a {kinds}"
 msgstr "Choose a {kinds}"
 
@@ -5581,6 +5577,7 @@ msgstr "No matching rows"
 
 #: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
+#: src/features/components/range-column.ts
 #: src/features/components/reference-editor.tsx
 msgid "No name matches."
 msgstr "No name matches."

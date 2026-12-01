@@ -40,6 +40,8 @@ export type SetCellsColumn =
 			placeholder?: string;
 			// Undefined while the choices are read.
 			choices?: readonly string[];
+			// The message that refuses the text, which holds the dialog open.
+			check?: (text: string) => string | undefined;
 	  }
 	| { kind: "text"; label: string; placeholder?: string }
 	// Columns of more than one type, which no single control fits.
@@ -107,8 +109,7 @@ function SetCellsForm({
 			text: column.kind === "bool" ? String(column.initial) : "",
 		},
 		onSubmit: ({ value }) => {
-			const refused =
-				column.kind === "number" ? column.check?.(value.text) : undefined;
+			const refused = checkOf(column)?.(value.text);
 			if (refused === undefined) onSet(value.text);
 			else setRefusal(refused);
 		},
@@ -173,6 +174,11 @@ function SetCellsForm({
 		</form>
 	);
 }
+
+const checkOf = (column: SetCellsColumn) =>
+	column.kind === "number" || column.kind === "choices"
+		? column.check
+		: undefined;
 
 interface ControlProps {
 	id: string;
@@ -276,9 +282,9 @@ function ChoicesControl({
 			onInputValueChange={(typed, { reason }) => {
 				if (TYPED.has(reason)) onText(typed);
 			}}
-			onValueChange={(picked, { reason, allowPropagation }) => {
-				if (reason === "escape-key") allowPropagation();
-				else if (picked !== null) onText(picked);
+			// Escape stops at the menu, so it closes the menu and leaves the dialog open.
+			onValueChange={(picked, { reason }) => {
+				if (reason !== "escape-key" && picked !== null) onText(picked);
 			}}
 		>
 			<ComboboxInput

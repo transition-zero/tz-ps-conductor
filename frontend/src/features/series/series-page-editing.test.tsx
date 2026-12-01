@@ -338,6 +338,41 @@ test("Set selected cells writes one value into every selected cell", async () =>
 	});
 });
 
+test("Set selected cells refuses a cell value that is not a number, and takes NaN", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await select(user, [0, "G2"], [0, "G3"]);
+	const menu = await rangeMenu(user, 0, "G3");
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Set selected cells…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const box = within(dialog).getByRole("textbox", { name: "p_max_pu" });
+
+	// Act
+	await user.type(box, "abc");
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(within(dialog).getByRole("alert")).toHaveTextContent(
+		"Enter a number.",
+	);
+	expect(dialog).toBeVisible();
+
+	// Act
+	await user.clear(box);
+	await user.type(box, "NaN");
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await storedCells()).toEqual({
+		generators: { p_max_pu: { G2: { "0": "NaN" }, G3: { "0": "NaN" } } },
+	});
+});
+
 test("a cell that is not a number turns red, is listed with Go to, and keeps Save off", async () => {
 	// Arrange
 	const user = userEvent.setup();
