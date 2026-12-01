@@ -245,9 +245,17 @@ test("another tab's list does not replace this tab's while this tab could not st
 test("Clear finished releases the files of the imports it removes", () => {
 	// Arrange
 	const tray = useImportTray.getState();
-	rememberUpload("done", { file: new File(["x"], "a.nc"), format: "f" });
+	rememberUpload("done", {
+		file: new File(["x"], "a.nc"),
+		format: "f",
+		framework: "pypsa",
+	});
 	tray.track(anImport({ id: "done", status: "succeeded" }));
-	rememberUpload("failed", { file: new File(["x"], "b.nc"), format: "f" });
+	rememberUpload("failed", {
+		file: new File(["x"], "b.nc"),
+		format: "f",
+		framework: "pypsa",
+	});
 	tray.track(anImport({ id: "failed", status: "failed" }));
 
 	// Act

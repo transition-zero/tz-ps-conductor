@@ -22,6 +22,7 @@ import {
 	type DataGridColumn,
 	type DataGridColumnGroup,
 	type DataGridHandle,
+	type DataGridMenuItem,
 	type DataGridProps,
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
@@ -29,7 +30,6 @@ import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
 import { FieldEditor } from "@/features/components/field-editor";
 import { NameEditor } from "@/features/components/name-editor";
-import { RowMenu, type RowMenuActions } from "@/features/components/row-menu";
 import {
 	type EditScope,
 	EditScopeContext,
@@ -51,6 +51,7 @@ import {
 	requiredEmpty,
 	requiredMessage,
 	seriesLabel,
+	seriesStepsLabel,
 	stepsOf,
 	type TypeSeries,
 	tickId,
@@ -106,12 +107,14 @@ export interface ComponentGridProps
 	onShownTickedChange?: (keys: string[]) => void;
 	// Names a type in the range menu's messages; a grid that edits nothing has none.
 	noun?: TypeNoun;
-	// The range menu's Edit… and Duplicate…, on a range of one row, and the row menu's.
+	// The range menu's Edit… and Duplicate…, and a deleted row's Restore row, on a range
+	// of one row.
 	onEditRow?: (row: DraftRow) => void;
 	onDuplicateRow?: (row: DraftRow) => void;
-	// The range menu's and the row menu's Delete, and a deleted row's Restore.
 	onDeleteRows?: (rows: DraftRow[]) => void;
 	onRestoreRow?: (row: DraftRow) => void;
+	// The range menu's first items on a range of one row, on any version.
+	rowMenuItems?: (row: DraftRow) => DataGridMenuItem[];
 	// The name a live row's required reference holds when the draft deletes it.
 	deletedReference?: DeletedReference;
 	focusCell?: { rowId: string; colId: string };
@@ -273,11 +276,22 @@ const chipLook = (draft: boolean) =>
 			: "border-border-strong bg-card text-foreground-secondary",
 	);
 
-function SeriesChipFace({ text, draft }: { text: string; draft: boolean }) {
+function SeriesChipFace({
+	text,
+	short,
+	draft,
+}: {
+	text: string;
+	short: string;
+	draft: boolean;
+}) {
 	return (
-		<span className={chipLook(draft)}>
+		<span className={chipLook(draft)} title={text}>
 			<ChartLineIcon className="size-3.5 shrink-0" />
-			<span className="truncate">{text}</span>
+			<span className="sr-only">{text}</span>
+			<span aria-hidden className="truncate">
+				{short}
+			</span>
 		</span>
 	);
 }
@@ -286,6 +300,7 @@ function SeriesChip({
 	row,
 	field,
 	text,
+	short,
 	draft,
 	onOpen,
 	savedSteps,
@@ -293,6 +308,7 @@ function SeriesChip({
 	row: DraftRow;
 	field: FieldDescription;
 	text: string;
+	short: string;
 	draft: boolean;
 	onOpen: () => void;
 	savedSteps: number | undefined;
@@ -301,11 +317,12 @@ function SeriesChip({
 	const opens = use(SeriesOpensContext);
 	const opened = use(SeriesOpenedContext);
 	if (opens !== undefined && !opens(row, field))
-		return <SeriesChipFace text={text} draft={draft} />;
+		return <SeriesChipFace text={text} short={short} draft={draft} />;
 	const open = opened?.row === row.key && opened.field === field.name;
 	const chip = (
 		<button
 			type="button"
+			aria-label={text}
 			aria-expanded={open}
 			onClick={(event) => {
 				event.stopPropagation();
@@ -319,7 +336,7 @@ function SeriesChip({
 			)}
 		>
 			<ChartLineIcon className="size-3.5 shrink-0" />
-			<span className="truncate">{text}</span>
+			<span className="truncate">{short}</span>
 		</button>
 	);
 	return card === undefined ? (
@@ -338,8 +355,8 @@ function SeriesChip({
 
 const NO_OUTPUTS: OutputValues = {};
 
-// Room for a name of about 12 characters beside a note such as "Not applied" and the row
-// menu; at the usual 160 the note leaves the name a letter or two.
+// Room for a name beside a note such as "Not applied"; at the usual 160 the note leaves
+// the name a letter or two.
 const NOTED_NAME_WIDTH = 270;
 
 const isNumeric = (field: FieldDescription) =>
@@ -361,11 +378,13 @@ const seriesShownOn = (
 
 type Words = {
 	series: (steps: number) => string;
+	steps: (steps: number) => string;
 };
 
 // What a cell shows: its series, its own value, the field's default, or nothing.
 type Shown =
-	| { kind: "series"; text: string }
+	// `short` is the chip's face; `text` names it and is what a copy takes.
+	| { kind: "series"; text: string; short: string }
 	| { kind: "value" | "default"; text: string; value: unknown }
 	| { kind: "none" };
 
@@ -378,7 +397,12 @@ function shownOf(
 	words: Words,
 ): Shown {
 	const steps = stepsOf(series, field.name, key);
-	if (steps !== undefined) return { kind: "series", text: words.series(steps) };
+	if (steps !== undefined)
+		return {
+			kind: "series",
+			text: words.series(steps),
+			short: words.steps(steps),
+		};
 	const own = isSet(row, field.name);
 	const value = own ? row[field.name] : field.default;
 	if (hasNoValue(field, value)) return { kind: "none" };
@@ -419,26 +443,19 @@ function exportValue(
 const headerOf = (field: FieldDescription) =>
 	isStatisticName(field.name) ? field.display_name : field.name;
 
-// About 7px a character of the header's 12.5px type, plus padding, the filter button
-// and the ⓘ; a series label needs 190.
-function columnWidth(
-	field: FieldDescription,
-	series: TypeSeries,
-	counted: boolean,
-): number {
-	return Math.max(
-		headerWidth(field, counted),
-		Object.hasOwn(series, field.name) ? 190 : 136,
-	);
+// About 6.5px a character of the header's 12.5px type, plus its padding, menu button and
+// sort arrow, the ⓘ and the series badge; 136 also holds a pill of "105,120 steps".
+function columnWidth(field: FieldDescription, counted: boolean): number {
+	return Math.max(headerWidth(field, counted), 136);
 }
 
 // Fitting a column to its content measures the cells, as the header renders after it.
 function headerWidth(field: FieldDescription, counted = false): number {
 	return (
-		headerOf(field).length * 7.5 +
-		72 +
-		(hasFieldHelp(field) ? 30 : 0) +
-		(counted ? 80 : 0)
+		headerOf(field).length * 6.5 +
+		90 +
+		(hasFieldHelp(field) ? 20 : 0) +
+		(counted ? 36 : 0)
 	);
 }
 
@@ -583,6 +600,7 @@ export function ComponentGrid({
 	onDuplicateRow,
 	onDeleteRows,
 	onRestoreRow,
+	rowMenuItems,
 	deletedReference,
 	focusCell,
 	onFocusCellUsed,
@@ -641,6 +659,7 @@ export function ComponentGrid({
 		onEditRow,
 		onDuplicateRow,
 		onDeleteRows,
+		onRestoreRow,
 	});
 	const onSelectionChange = useMemo(
 		() =>
@@ -703,26 +722,6 @@ export function ComponentGrid({
 	// Stays true once the grid has edited, so an editor open when it stops keeps its
 	// definition; a cell is editable only while `scope` holds a scope.
 	const editable = editorScope !== undefined;
-	const actions = useRef<RowMenuActions | undefined>(undefined);
-	// Only while the grid edits: the inert scope runs nothing a menu would offer.
-	const rowMenu =
-		editing !== undefined &&
-		onEditRow !== undefined &&
-		onDuplicateRow !== undefined &&
-		onRestoreRow !== undefined;
-	useLayoutEffect(() => {
-		actions.current =
-			onEditRow && onDuplicateRow && onRestoreRow
-				? {
-						onEdit: onEditRow,
-						onDuplicate: onDuplicateRow,
-						...(onDeleteRows && {
-							onDelete: (row: DraftRow) => onDeleteRows([row]),
-						}),
-						onRestore: onRestoreRow,
-					}
-				: undefined;
-	}, [onEditRow, onDuplicateRow, onDeleteRows, onRestoreRow]);
 	const openSeries = useRef(onOpenSeries);
 	useLayoutEffect(() => {
 		openSeries.current = onOpenSeries;
@@ -733,12 +732,21 @@ export function ComponentGrid({
 	}, [onAddSeries]);
 	const menuItems = useMemo(() => {
 		const range = writes?.menuItems;
-		if (range === undefined) return undefined;
+		if (range === undefined && rowMenuItems === undefined) return undefined;
 		return (cells: CellRange) => {
-			const groups = range(cells);
 			const [rowId] = cells.rowIds;
 			const [colId] = cells.colIds;
 			const row = rows.find((each) => each.key === rowId);
+			const own =
+				rowMenuItems === undefined ||
+				row === undefined ||
+				cells.rowIds.length !== 1
+					? []
+					: rowMenuItems(row);
+			const groups = [
+				...(own.length === 0 ? [] : [own]),
+				...(range?.(cells) ?? []),
+			];
 			const field = fields.find((each) => each.name === colId);
 			if (
 				onAddSeries === undefined ||
@@ -760,7 +768,7 @@ export function ComponentGrid({
 				],
 			];
 		};
-	}, [writes, rows, fields, series, onAddSeries, t]);
+	}, [writes, rows, fields, series, onAddSeries, rowMenuItems, t]);
 	const opensSeries = onOpenSeries !== undefined;
 	const addsSeries = onAddSeries !== undefined;
 	const noted = useMemo(
@@ -796,6 +804,7 @@ export function ComponentGrid({
 	const columns = useMemo(() => {
 		const words: Words = {
 			series: seriesLabel,
+			steps: seriesStepsLabel,
 		};
 		const seriesOf = (field: FieldDescription, row: DraftRow) =>
 			seriesShownOn(series, field, row);
@@ -849,6 +858,8 @@ export function ComponentGrid({
 							{counted > 0 && (
 								<Badge
 									variant="outline"
+									title={t`${i18n.number(counted)} series`}
+									className="px-1"
 									{...(seriesLink && {
 										render: (
 											<Link
@@ -860,7 +871,7 @@ export function ComponentGrid({
 									})}
 								>
 									<ChartLineIcon />
-									{t`${i18n.number(counted)} series`}
+									<span className="sr-only">{t`${i18n.number(counted)} series`}</span>
 								</Badge>
 							)}
 							{hasFieldHelp(field) && (
@@ -924,12 +935,16 @@ export function ComponentGrid({
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
 						) : cell.kind === "series" ? (
-							<span data-slot="series-cell" className="flex w-full min-w-0">
+							<span
+								data-slot="series-cell"
+								className="flex h-full w-full min-w-0 items-center"
+							>
 								{opensSeries ? (
 									<SeriesChip
 										row={data}
 										field={field}
 										text={cell.text}
+										short={cell.short}
 										draft={held}
 										onOpen={() => openSeries.current?.(data, field)}
 										savedSteps={
@@ -939,7 +954,11 @@ export function ComponentGrid({
 										}
 									/>
 								) : (
-									<SeriesChipFace text={cell.text} draft={held} />
+									<SeriesChipFace
+										text={cell.text}
+										short={cell.short}
+										draft={held}
+									/>
 								)}
 							</span>
 						) : (
@@ -1019,8 +1038,9 @@ export function ComponentGrid({
 				equals: () => false,
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
+				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(field, series, counted > 0),
+				initialWidth: columnWidth(field, counted > 0),
 				minWidth: headerWidth(field, counted > 0),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
@@ -1081,14 +1101,12 @@ export function ComponentGrid({
 						valueGetter: ({ data }) => data?.body.name,
 						cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 							if (data === undefined) return null;
-							const menu = rowMenu && <RowMenu row={data} actions={actions} />;
 							return (
 								<span className="flex w-full min-w-0 items-center gap-1">
 									<span className="min-w-0 flex-1">
 										<NameCell data={data} refusals={refusals} />
 									</span>
 									{nameNote?.(data)}
-									{menu}
 								</span>
 							);
 						},
@@ -1120,7 +1138,6 @@ export function ComponentGrid({
 		t,
 		i18n,
 		editable,
-		rowMenu,
 		refusals,
 		beside,
 		nameNote,

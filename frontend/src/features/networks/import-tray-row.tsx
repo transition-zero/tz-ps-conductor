@@ -13,6 +13,7 @@ import { useImportFailureAction } from "@/features/networks/use-import-failure-a
 import { useImportFailureWords } from "@/features/networks/use-import-failure-words";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
+	reportImportEnd,
 	type TrayEntry,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
@@ -92,7 +93,8 @@ function RunningRow({ entry }: { entry: TrayEntry }) {
 
 	const cancelImport = async () => {
 		try {
-			await cancel.mutateAsync({ id: entry.id });
+			const ended = await cancel.mutateAsync({ id: entry.id });
+			reportImportEnd(ended);
 			forget(entry.id);
 		} catch (error) {
 			if (problemOf(error)?.type === "/problems/import-finished")

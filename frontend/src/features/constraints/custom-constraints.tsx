@@ -28,10 +28,11 @@ import {
 	type PastedCell,
 } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { AddRow } from "@/features/components/add-row";
 import { DraftMark } from "@/features/components/draft-mark";
+import { GridBesidePanel } from "@/features/components/grid-beside-panel";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
-import { RowMenu, type RowMenuActions } from "@/features/components/row-menu";
 import { SkippedList } from "@/features/components/skipped-list";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 import {
@@ -39,8 +40,8 @@ import {
 	TypeCardHeader,
 	TypeCardSkeleton,
 } from "@/features/components/type-card";
+import { SetCellsContext } from "@/features/components/use-range-writes";
 import { useResultsShown } from "@/features/components/use-results-shown";
-
 import {
 	exportShown,
 	keptAs,
@@ -90,6 +91,7 @@ import type { BatchRefusal } from "@/features/drafts/utils";
 import { ExpressionText } from "@/features/expressions/expression-text";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
 import { saveFile } from "@/lib/save-file";
@@ -99,7 +101,6 @@ import { Card } from "@/ui/card";
 import {
 	ChevronDownIcon,
 	ChevronRightIcon,
-	CopyIcon,
 	Download,
 	PlusIcon,
 	Trash2Icon,
@@ -328,14 +329,6 @@ interface Written {
 	step: number | undefined;
 }
 
-function Key({ name }: { name: string }) {
-	return (
-		<span className="font-mono text-xs font-normal text-foreground-faint">
-			{name}
-		</span>
-	);
-}
-
 const asText = (value: unknown) => (typeof value === "string" ? value : "");
 
 // The corner mark and, while the grid edits, the Revert of a cell the draft changes.
@@ -452,10 +445,7 @@ function OpenCells({ row }: { row: GridRow }) {
 	);
 }
 
-function NameCell({
-	data,
-	menu,
-}: DataGridCellProps<GridRow> & { menu: ReactNode }) {
+function NameCell({ data }: DataGridCellProps<GridRow>) {
 	const { t } = useLingui();
 	if (data === undefined) return null;
 	if (data.line !== undefined) return <LineName line={data.line} />;
@@ -482,7 +472,6 @@ function NameCell({
 					</Changed>
 				)}
 			</span>
-			{menu}
 		</span>
 	);
 }
@@ -524,9 +513,16 @@ const RefusedName = refused("name", NameCell);
 const RefusedExpression = refused("expression", ExpressionCell);
 const RefusedDescription = refused("description", DescriptionCell);
 
-function NameEditor({ row, close, cell, typed }: DataGridEditorProps<GridRow>) {
+function NameEditor({
+	row,
+	close,
+	cell,
+	typed,
+	range,
+}: DataGridEditorProps<GridRow>) {
 	const { t } = useLingui();
 	const editing = use(EditingContext);
+	const setCells = use(SetCellsContext);
 	const own = asText(row.body.name);
 	return (
 		<TextCellEditor<string>
@@ -551,6 +547,22 @@ function NameEditor({ row, close, cell, typed }: DataGridEditorProps<GridRow>) {
 					rowId: tickId(row),
 				};
 			}}
+			onCommitRange={
+				range === undefined || setCells === undefined
+					? undefined
+					: (text) =>
+							// The edited row claims the name before the others it is written to.
+							setCells(
+								{
+									...range,
+									rowIds: [
+										tickId(row),
+										...range.rowIds.filter((id) => id !== tickId(row)),
+									],
+								},
+								text,
+							)
+			}
 			onKeep={() => {}}
 			close={close}
 		/>
@@ -562,9 +574,11 @@ function DescriptionEditor({
 	close,
 	cell,
 	typed,
+	range,
 }: DataGridEditorProps<GridRow>) {
 	const { t } = useLingui();
 	const editing = use(EditingContext);
+	const setCells = use(SetCellsContext);
 	return (
 		<TextCellEditor<string>
 			label={t`Description of ${row.key}`}
@@ -580,6 +594,11 @@ function DescriptionEditor({
 				editing.describe(row, text);
 				return keptAs("description", text);
 			}}
+			onCommitRange={
+				range === undefined || setCells === undefined
+					? undefined
+					: (text) => setCells(range, text)
+			}
 			onKeep={() => {}}
 			close={close}
 		/>
@@ -687,6 +706,7 @@ export function CustomConstraints({
 					`${name}-${key}.csv`,
 					new Blob([cellsCsv(result)], { type: "text/csv" }),
 				);
+				track("results_exported", { what: "constraint_results" });
 			},
 		}),
 		[name],
@@ -915,18 +935,6 @@ export function CustomConstraints({
 	useLayoutEffect(() => {
 		clash.current = (row) => clashOf(part, row);
 	});
-	const actions = useRef<RowMenuActions | undefined>(undefined);
-	useLayoutEffect(() => {
-		actions.current = editable
-			? {
-					onEdit: (row) => openRow("edit", row),
-					onDuplicate: (row) => openRow("add", row),
-					onDelete: (row) => remove([row]),
-					onRestore: (row) =>
-						void write((part) => restoreConstraint(part, row)),
-				}
-			: undefined;
-	});
 	const lower = t({
 		message: "custom constraints",
 		context: "inside a sentence",
@@ -936,20 +944,10 @@ export function CustomConstraints({
 			{
 				colId: "name",
 				headerName: t`Name`,
-				headerEnd: <Key name="name" />,
 				exportHeader: "name",
 				valueGetter: ({ data }) => data?.body.name,
 				cellRenderer: (props: DataGridCellProps<GridRow>) => (
-					<RefusedName
-						{...props}
-						menu={
-							editable &&
-							props.data !== undefined &&
-							isConstraint(props.data) && (
-								<RowMenu row={props.data} actions={actions} />
-							)
-						}
-					/>
+					<RefusedName {...props} />
 				),
 				exportValue: (row) => {
 					if (row.line === undefined) return asText(row.body.name);
@@ -986,7 +984,6 @@ export function CustomConstraints({
 			{
 				colId: "expression",
 				headerName: t`Expression`,
-				headerEnd: <Key name="expression" />,
 				exportHeader: "expression",
 				valueGetter: ({ data }) => data?.body.expression,
 				cellRenderer: (props: DataGridCellProps<GridRow>) =>
@@ -1014,7 +1011,6 @@ export function CustomConstraints({
 			{
 				colId: "description",
 				headerName: t`Description`,
-				headerEnd: <Key name="description" />,
 				exportHeader: "description",
 				valueGetter: ({ data }) => asText(data?.body.description),
 				cellRenderer: (props: DataGridCellProps<GridRow>) =>
@@ -1044,7 +1040,6 @@ export function CustomConstraints({
 								dual: t`Dual`,
 								binding: t`Binding`,
 							}[field],
-							headerEnd: <Key name={field} />,
 							exportHeader: field,
 							valueGetter: ({ data }) => {
 								const result = data?.result;
@@ -1311,9 +1306,10 @@ export function CustomConstraints({
 		);
 		return { cells: written, wrote: written.length > 0 };
 	};
-	const clear = (range: CellRange) => {
-		writeCells(allCells(range, ""), warnSkipped);
+	const setCells = (range: CellRange, text: string) => {
+		writeCells(allCells(range, text), warnSkipped);
 	};
+	const clear = (range: CellRange) => setCells(range, "");
 	const fillDown = (range: CellRange) => {
 		const [first, ...below] = range.rowIds;
 		const top = byKey.get(first ?? "");
@@ -1364,14 +1360,24 @@ export function CustomConstraints({
 						return row === undefined || isDeleted(row) ? [] : [row];
 					});
 		return [
-			...(only === undefined || isDeleted(only)
+			...(only === undefined
 				? []
-				: [
-						[
-							{ label: t`Edit…`, onSelect: () => openRow("edit", only) },
-							{ label: t`Duplicate…`, onSelect: () => openRow("add", only) },
-						],
-					]),
+				: isDeleted(only)
+					? [
+							[
+								{
+									label: t`Restore row`,
+									onSelect: () =>
+										void write((part) => restoreConstraint(part, only)),
+								},
+							],
+						]
+					: [
+							[
+								{ label: t`Edit…`, onSelect: () => openRow("edit", only) },
+								{ label: t`Duplicate…`, onSelect: () => openRow("add", only) },
+							],
+						]),
 			[
 				...(reverted.length === 0
 					? []
@@ -1413,6 +1419,7 @@ export function CustomConstraints({
 			narrowed: view?.filtered ?? false,
 			lower,
 			i18n,
+			sent: { what: "constraints" },
 		});
 	const close = () => {
 		const back = opened?.key ?? (opened?.source && tickId(opened.source));
@@ -1540,191 +1547,176 @@ export function CustomConstraints({
 			variant="outline"
 			disabled={network.data === undefined}
 			onClick={() => openPanel({ mode: "add" })}
+			title={t`Add constraint`}
 			className="border-primary/30 text-primary hover:bg-primary/5 hover:text-primary dark:bg-background dark:hover:bg-primary/10"
 		>
 			<PlusIcon />
-			{t`Add constraint`}
+			<span className="@max-3xl/toolbar:sr-only">{t`Add constraint`}</span>
 		</Button>
 	);
 
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
-			<TypeCard
-				aria-labelledby={title}
-				aria-busy={network.data === undefined && !network.isError}
-				className={cn(editable && tickedRows.length > 0 && "pb-20")}
-			>
-				<TypeCardHeader
-					titleId={title}
-					project={project}
-					name={name}
-					version={version}
-					type={CUSTOM_CONSTRAINTS}
-					declared={types.data?.items ?? []}
-					counts={network.data?.component_counts ?? {}}
-					quickFilter={quickFilter}
-					onQuickFilterChange={changeFilter}
+		<GridBesidePanel
+			panelKey="component"
+			initial={360}
+			grid={
+				<TypeCard
+					aria-labelledby={title}
+					aria-busy={network.data === undefined && !network.isError}
+					className={cn(editable && tickedRows.length > 0 && "pb-20")}
 				>
-					<ResultsSwitch
-						shown={resultsShown}
-						disabled={network.data === undefined}
-						onChange={showResults}
-					/>
-					<Button
-						variant="ghost"
-						disabled={
-							network.data === undefined || (resultsShown && resultsLoading)
-						}
-						onClick={exportCsv}
-					>
-						<Download />
-						{t`Export`}
-					</Button>
-					{version === undefined && addButton}
-				</TypeCardHeader>
-				{network.data !== undefined && (
-					<ResultsBanner
+					<TypeCardHeader
+						titleId={title}
 						project={project}
 						name={name}
+						version={version}
 						type={CUSTOM_CONSTRAINTS}
-						current={network.data.version_id}
-						status={network.data.status}
-					/>
-				)}
-				{resultsShown && failure !== undefined && (
-					<p
-						role="alert"
-						className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+						declared={types.data?.items ?? []}
+						counts={network.data?.component_counts ?? {}}
+						quickFilter={quickFilter}
+						onQuickFilterChange={changeFilter}
 					>
-						{failure.detail === undefined
-							? t`Results could not be read.`
-							: t`Results could not be read. ${failure.detail}`}
-					</p>
-				)}
-				{network.data === undefined && network.isError ? (
-					<ReadFailed
-						title={t`Custom constraints could not be read`}
-						error={network.error}
-						onRetry={() => void network.refetch()}
-						className="items-center p-10 text-center"
-					/>
-				) : network.data === undefined ? (
-					<TypeCardSkeleton />
-				) : (
-					<RefusalsContext value={refusals}>
-						<EditingContext value={editing}>
-							<OpeningContext value={resultsShown ? opening : undefined}>
-								<DataGrid<GridRow>
-									ref={grid}
-									aria-label={t`Custom constraints`}
-									look="sheet"
-									framed={false}
-									columns={columns}
-									rows={gridRows}
-									rowId={tickId}
-									rowClasses={ROW_CLASSES}
-									uncounted={uncounted}
-									quickFilter={quickFilter}
-									onShownChange={onShownChange}
-									focusCell={focusCell}
-									onFocusCellUsed={() => {
-										if (target === undefined) setFocus(undefined);
-										else useSaveVersion.getState().consumeFocus();
-									}}
-									cellRange
-									{...(editable && {
-										onSelectionChange: (chosen: GridRow[]) =>
-											setTicked(chosen.map(tickId)),
-										detailRow: isLine,
-										onShownSelectionChange: (shown: GridRow[]) =>
-											setShownTicked(shown.map(tickId)),
-										selected: tickedKeys,
-										onCellRangeClear: clear,
-										onCellRangeFillDown: fillDown,
-										onPaste,
-										menuItems,
-									})}
-									noRows={
-										<div className="flex flex-col items-center gap-3 px-6 py-14">
-											<p className="text-center font-medium text-foreground">
-												{t`No custom constraints`}
-											</p>
-											{editable && (
-												<span style={{ pointerEvents: "auto" }}>
-													{addButton}
-												</span>
-											)}
-										</div>
-									}
-								/>
-							</OpeningContext>
-						</EditingContext>
-					</RefusalsContext>
-				)}
-				{editable && network.data !== undefined && (
-					<div className="shrink-0 border-t px-2 py-1">
+						<ResultsSwitch
+							shown={resultsShown}
+							disabled={network.data === undefined}
+							onChange={showResults}
+						/>
 						<Button
 							variant="ghost"
-							size="sm"
-							onClick={() => openPanel({ mode: "add" })}
-							className="text-foreground-secondary"
+							disabled={
+								network.data === undefined || (resultsShown && resultsLoading)
+							}
+							onClick={exportCsv}
+							title={t`Export`}
 						>
-							<PlusIcon />
-							{t`New constraint`}
+							<Download />
+							<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
 						</Button>
-					</div>
-				)}
-				{editable && (
-					<SelectionBar
-						count={tickedRows.length}
-						onClear={() => {
-							setTicked(NO_KEYS);
-							grid.current?.focus();
-						}}
-					>
-						<SelectionBarAction
-							disabled={tickedRows.length !== 1}
-							onClick={() => {
-								const [only] = tickedRows;
-								if (only !== undefined) openRow("add", only);
+						{version === undefined && addButton}
+					</TypeCardHeader>
+					{network.data !== undefined && (
+						<ResultsBanner
+							project={project}
+							name={name}
+							type={CUSTOM_CONSTRAINTS}
+							current={network.data.version_id}
+							status={network.data.status}
+						/>
+					)}
+					{resultsShown && failure !== undefined && (
+						<p
+							role="alert"
+							className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+						>
+							{failure.detail === undefined
+								? t`Results could not be read.`
+								: t`Results could not be read. ${failure.detail}`}
+						</p>
+					)}
+					{network.data === undefined && network.isError ? (
+						<ReadFailed
+							title={t`Custom constraints could not be read`}
+							error={network.error}
+							onRetry={() => void network.refetch()}
+							className="items-center p-10 text-center"
+						/>
+					) : network.data === undefined ? (
+						<TypeCardSkeleton />
+					) : (
+						<RefusalsContext value={refusals}>
+							<EditingContext value={editing}>
+								<SetCellsContext value={editable ? setCells : undefined}>
+									<OpeningContext value={resultsShown ? opening : undefined}>
+										<DataGrid<GridRow>
+											ref={grid}
+											aria-label={t`Custom constraints`}
+											look="sheet"
+											framed={false}
+											columns={columns}
+											rows={gridRows}
+											rowId={tickId}
+											rowClasses={ROW_CLASSES}
+											uncounted={uncounted}
+											quickFilter={quickFilter}
+											onShownChange={onShownChange}
+											focusCell={focusCell}
+											onFocusCellUsed={() => {
+												if (target === undefined) setFocus(undefined);
+												else useSaveVersion.getState().consumeFocus();
+											}}
+											cellRange
+											{...(editable && {
+												onSelectionChange: (chosen: GridRow[]) =>
+													setTicked(chosen.map(tickId)),
+												detailRow: isLine,
+												onShownSelectionChange: (shown: GridRow[]) =>
+													setShownTicked(shown.map(tickId)),
+												selected: tickedKeys,
+												onCellRangeClear: clear,
+												onCellRangeFillDown: fillDown,
+												onPaste,
+												menuItems,
+											})}
+											noRows={editable ? undefined : null}
+											foot={
+												editable ? (
+													<AddRow
+														label={t`Add a constraint`}
+														onAdd={() => openPanel({ mode: "add" })}
+													/>
+												) : undefined
+											}
+										/>
+									</OpeningContext>
+								</SetCellsContext>
+							</EditingContext>
+						</RefusalsContext>
+					)}
+					{editable && (
+						<SelectionBar
+							count={tickedRows.length}
+							onClear={() => {
+								setTicked(NO_KEYS);
+								grid.current?.focus();
 							}}
 						>
-							<CopyIcon />
-							{t`Duplicate`}
-						</SelectionBarAction>
-						<SelectionBarAction
-							variant="destructive"
-							onClick={() => remove(tickedRows)}
-						>
-							<Trash2Icon />
-							{t`Delete`}
-						</SelectionBarAction>
-					</SelectionBar>
-				)}
-			</TypeCard>
-			{panel !== undefined && network.data !== undefined && (
-				<Card
-					aria-labelledby={panelHeading}
-					className="max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-90"
-					onKeyDown={(event) => {
-						if (event.key !== "Escape" || event.defaultPrevented) return;
-						event.preventDefault();
-						close();
-					}}
-				>
-					<ConstraintPanel
-						key={`${opened?.mode}/${opened?.key ?? opened?.source?.key ?? ""}`}
-						network={network.data}
-						constraint={panel.constraint}
-						headingId={panelHeading}
-						onClose={close}
-						{...(panel.editing && { editing: panel.editing })}
-						{...(panel.because !== undefined && {
-							readOnlyBecause: panel.because,
-						})}
-					/>
-				</Card>
-			)}
-		</div>
+							<SelectionBarAction
+								variant="destructive"
+								onClick={() => remove(tickedRows)}
+							>
+								<Trash2Icon />
+								{t`Delete`}
+							</SelectionBarAction>
+						</SelectionBar>
+					)}
+				</TypeCard>
+			}
+			panel={
+				panel !== undefined &&
+				network.data !== undefined && (
+					<Card
+						aria-labelledby={panelHeading}
+						className="max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none"
+						onKeyDown={(event) => {
+							if (event.key !== "Escape" || event.defaultPrevented) return;
+							event.preventDefault();
+							close();
+						}}
+					>
+						<ConstraintPanel
+							key={`${opened?.mode}/${opened?.key ?? opened?.source?.key ?? ""}`}
+							network={network.data}
+							constraint={panel.constraint}
+							headingId={panelHeading}
+							onClose={close}
+							{...(panel.editing && { editing: panel.editing })}
+							{...(panel.because !== undefined && {
+								readOnlyBecause: panel.because,
+							})}
+						/>
+					</Card>
+				)
+			}
+		/>
 	);
 }

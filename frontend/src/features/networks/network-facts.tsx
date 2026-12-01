@@ -83,6 +83,7 @@ function Row({
 	link,
 	onClick,
 	muted = false,
+	plainValue = false,
 	className,
 }: {
 	icon: ReactNode;
@@ -91,8 +92,11 @@ function Row({
 	link?: LinkOptions;
 	onClick?: () => void;
 	muted?: boolean;
+	// Keeps a linked row's value out of the link colour.
+	plainValue?: boolean;
 	className?: string;
 }) {
+	const linked = link !== undefined || onClick !== undefined;
 	const body = (
 		<>
 			<span
@@ -104,7 +108,12 @@ function Row({
 				{icon}
 			</span>
 			<span className="shrink-0 text-foreground">{label}</span>{" "}
-			<span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end text-foreground-secondary tabular-nums">
+			<span
+				className={cn(
+					"ms-auto flex min-w-0 items-center justify-end gap-1.5 text-end tabular-nums",
+					linked && !plainValue ? "text-brand" : "text-foreground-secondary",
+				)}
+			>
 				{value}
 			</span>
 			<Chevron shown={link !== undefined || onClick !== undefined} />
@@ -201,6 +210,7 @@ function ComponentRows({
 							label={typeLabel(token)}
 							value={i18n.number(count)}
 							link={componentTypeLink(project, name, version ?? null, token)}
+							plainValue
 						/>
 					</li>
 				))}

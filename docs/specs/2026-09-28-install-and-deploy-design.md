@@ -214,8 +214,8 @@ and the API app's own tests keep running against it unchanged apart from the pre
 default. A run that is not a dry run refuses to start from any other branch.
 
 1. **Compute the version.** `backend/ci_scripts/next_version.py` reads the remote's
-   `v*` tags and bumps the newest `vX.Y.Z`: `0.1.0` when there is none, whatever the
-   bump. A nightly tag (`vX.Y.Z-nightly.YYYYMMDD`) is not a release and is ignored.
+   `v*` tags and bumps the newest `vX.Y.Z`, or `0.0.0` when there is none, so the first
+   release is `1.0.0`, `0.1.0` or `0.0.1`, by the bump. A nightly tag (`vX.Y.Z-nightly.YYYYMMDD`) is not a release and is ignored.
 2. **Build and smoke-test**, in the reusable `.github/workflows/build-wheel.yml`, which
    takes the version as its one input:
    1. `make -C frontend install`, then `make bundle` builds the frontend and copies

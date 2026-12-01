@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { DraftRecord } from "@/features/drafts/record";
 
 export type InspectorTarget = {
 	framework: string;
@@ -8,6 +9,9 @@ export type InspectorTarget = {
 	name: string;
 	version: string;
 	pinned?: string;
+	// The draft the map still draws while a save lands; shown read-only in place of the
+	// live one, which the save has cleared.
+	held?: DraftRecord;
 	container: HTMLElement;
 	returnFocus: HTMLElement;
 	onClose: () => void;

@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetComponentColumnsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import type { ResourceType } from "maplibre-gl";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
@@ -20,7 +20,9 @@ import {
 } from "@/features/map/constants";
 import { clusterIndex } from "@/features/map/draw-zoom";
 import { MapPage } from "@/features/map/map-page";
+import type { MapData } from "@/features/map/map-reads";
 import { drawNetwork } from "@/features/map/network";
+import { PYPSA } from "@/test/components";
 import {
 	type DrawnFeature,
 	features,
@@ -29,8 +31,11 @@ import {
 	named,
 } from "@/test/maplibre";
 import {
+	buildColumnsBody,
+	mapHandlers,
 	NETWORK,
 	networkMap,
+	openMap,
 	serveMap,
 	serveNetwork,
 } from "@/test/network-map";
@@ -106,6 +111,60 @@ test("the map draws every plausible bus with its lines, links, transformers and 
 	]);
 });
 
+test("the map reads every type it draws in one request, at the network's version", async () => {
+	// Arrange
+	const requested = serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	const [url] = requested;
+	expect(requested).toHaveLength(1);
+	expect(url?.searchParams.getAll("type")).toEqual([
+		"buses",
+		"lines",
+		"transformers",
+		"links",
+		"generators",
+		"loads",
+		"storage_units",
+		"stores",
+		"carriers",
+	]);
+	expect(url?.searchParams.getAll("attribute")).toContain("buses.v_nom");
+	expect(url?.searchParams.getAll("port_family")).toEqual(["links.bus"]);
+	expect(url?.searchParams.getAll("aggregate")).toEqual(["mean"]);
+	expect(url?.searchParams.get("version")).toBe("v2");
+});
+
+test("a load the network holds as a series takes its average demand from the aggregates the read answers", async () => {
+	// Arrange
+	server.use(
+		getGetComponentColumnsMockHandler(({ request }) => ({
+			...buildColumnsBody(
+				networkMap({
+					buses: [{ name: "North", x: 10, y: 54, carrier: "AC", v_nom: 380 }],
+					loads: [{ name: "demand", bus: "North", p_set: null }],
+				}),
+				new URL(request.url),
+			),
+			aggregates: { mean: { loads: { p_set: { demand: 42.2 } } } },
+		})),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	await hover("buses", named("buses", "North"));
+
+	// Assert
+	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
+		"42 MW",
+	);
+});
+
 test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the markers fan out to 2.2 times as far, the selection ring growing with the bus", async () => {
 	// Arrange
 	serveMap(AURELIA);
@@ -169,6 +228,30 @@ test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the marke
 			.filter((_, i) => i % 2 === 0)
 			.map(full),
 	).toEqual([13, 13, 14.2, 19]);
+});
+
+test("an earlier version's framework is read at that version", async () => {
+	// Arrange: the network read answers the version it is asked for, so the Map tab must
+	// ask for the one it draws. The current version's framework draws no map.
+	const requested: (string | null)[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			requested.push(version);
+			return HttpResponse.json({
+				...getGetNetworkResponseMock(),
+				name: "aurelia",
+				framework: version === null ? "calliope" : "pypsa",
+				version_id: version ?? "v9",
+			});
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1/map` });
+
+	// Assert
+	await waitFor(() => expect(requested).toContain("v1"));
 });
 
 test("an earlier version's map is read at that version", async () => {
@@ -324,16 +407,104 @@ test("a network whose buses all lack coordinates says so instead of drawing a ma
 	expect(screen.queryByTestId("map")).toBeNull();
 });
 
-test("a framework without a map says maps are for PyPSA networks, with the server's detail", async () => {
+test.each([
+	["both axes out of range", { x: 508272.65, y: 361092.57 }],
+	["x set and y missing", { x: 508272.65, y: null }],
+	["y set and x missing", { x: null, y: 361092.57 }],
+])(
+	"a network whose coordinates are not longitude and latitude (%s) says so instead of drawing a map",
+	async (_, coordinates) => {
+		// Arrange
+		serveMap(
+			networkMap({
+				buses: [{ name: "a" }, { name: "Z10", ...coordinates }],
+			}),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+		// Assert
+		expect(
+			await screen.findByText(
+				"This network's coordinates are not longitude and latitude",
+			),
+		).toBeVisible();
+		expect(screen.queryByTestId("map")).toBeNull();
+	},
+);
+
+test("a framework that declares no buses says maps are for PyPSA networks", async () => {
 	// Arrange
 	server.use(
-		http.get("*/projects/:project/networks/:name/map", () =>
+		getListFrameworkComponentTypesMockHandler({
+			items: PYPSA.filter((type) => type.url_token !== "buses"),
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(
+		await screen.findByText("Maps are available for PyPSA networks"),
+	).toBeVisible();
+	expect(
+		screen.getByText("This network's framework describes no buses to draw."),
+	).toBeVisible();
+});
+
+test("a framework with no buses shows no failure before its component types answer", async () => {
+	// Arrange
+	let answerTypes = () => {};
+	const typesAnswered = new Promise<void>((resolve) => {
+		answerTypes = resolve;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await typesAnswered;
+			return { items: PYPSA.filter((type) => type.url_token !== "buses") };
+		}),
+		http.get("*/projects/:project/networks/:name/components\\:columns", () =>
 			HttpResponse.json(
 				{
-					type: "/problems/map-not-supported",
-					title: "Map not supported",
+					type: "unknown-component-type",
+					title: "Unknown component type",
 					status: 422,
-					detail: "Calliope networks have no map.",
+					detail: "no component type 'buses'",
+				},
+				{ status: 422 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+	answerTypes();
+	expect(
+		await screen.findByText("Maps are available for PyPSA networks"),
+	).toBeVisible();
+});
+
+test("a failed component types read shows the failure instead of staying blank", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/component-types", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			),
+		),
+		http.get("*/projects/:project/networks/:name/components\\:columns", () =>
+			HttpResponse.json(
+				{
+					type: "unknown-component-type",
+					title: "Unknown component type",
+					status: 422,
+					detail: "no component type 'buses'",
 				},
 				{ status: 422 },
 			),
@@ -345,9 +516,28 @@ test("a framework without a map says maps are for PyPSA networks, with the serve
 
 	// Assert
 	expect(
-		await screen.findByText("Maps are available for PyPSA networks"),
+		await screen.findByRole("button", { name: "Try again" }),
 	).toBeVisible();
-	expect(screen.getByText("Calliope networks have no map.")).toBeVisible();
+});
+
+test("a failed component types read shows the failure although the map answers", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/component-types", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Try again" }),
+	).toBeVisible();
 });
 
 test("a failed read offers Try again, which reads the map again", async () => {
@@ -355,15 +545,18 @@ test("a failed read offers Try again, which reads the map again", async () => {
 	let failing = true;
 	let reads = 0;
 	server.use(
-		http.get("*/projects/:project/networks/:name/map", () => {
-			reads += 1;
-			return failing
-				? HttpResponse.json(
-						{ type: "about:blank", title: "Boom", status: 500 },
-						{ status: 500 },
-					)
-				: HttpResponse.json(AURELIA);
-		}),
+		http.get(
+			"*/projects/:project/networks/:name/components\\:columns",
+			({ request }) => {
+				reads += 1;
+				return failing
+					? HttpResponse.json(
+							{ type: "about:blank", title: "Boom", status: 500 },
+							{ status: 500 },
+						)
+					: HttpResponse.json(buildColumnsBody(AURELIA, new URL(request.url)));
+			},
+		),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const retry = await screen.findByRole("button", { name: "Try again" });
@@ -433,7 +626,7 @@ test("Retry mounts the basemap again", async () => {
 test("a map read slower than the pending delay builds the map once", async () => {
 	// Arrange
 	server.use(
-		getGetNetworkMapMockHandler(async () => {
+		...mapHandlers(async () => {
 			await delay(450);
 			return AURELIA;
 		}),
@@ -702,16 +895,27 @@ test("a change of theme draws the map in the stylesheet's dark type colours", as
 	});
 
 	// Assert
+	const MARKED = ["==", ["get", "marked"], true];
 	expect(light).toEqual({
-		bus: "node|#475569|fill",
+		bus: ["case", MARKED, "node|rgb(161 118 13)|fill", "node|#475569|fill"],
 		transformer: "transformer|#b06a3e|fill",
-		link: "#1f8a80",
+		link: ["case", MARKED, "rgb(161 118 13)", "#1f8a80"],
 	});
-	expect(layout("buses")["icon-image"]).toBe("node|#94a3b8|fill");
+	expect(layout("buses")["icon-image"]).toEqual([
+		"case",
+		MARKED,
+		"node|rgb(253 148 98)|fill",
+		"node|#94a3b8|fill",
+	]);
 	expect(layout("transformer-symbols")["icon-image"]).toBe(
 		"transformer|#d3895a|fill",
 	);
-	expect(paint("link-lines")["line-color"]).toBe("#3fb5a9");
+	expect(paint("link-lines")["line-color"]).toEqual([
+		"case",
+		MARKED,
+		"rgb(253 148 98)",
+		"#3fb5a9",
+	]);
 });
 
 test("the map draws a layer's image when it first asks for it, and nothing for an unknown id", async () => {
@@ -739,8 +943,10 @@ test("the map draws a layer's image when it first asks for it, and nothing for a
 	const resolve = mapDouble.instance.setMissingStyleImageResolver.mock
 		.calls[0]?.[0] as (id: string) => void;
 	const busImage = String(
-		(mapDouble.layers.get("buses") as { layout: Record<string, unknown> })
-			.layout["icon-image"],
+		(
+			(mapDouble.layers.get("buses") as { layout: Record<string, unknown> })
+				.layout["icon-image"] as unknown[]
+		).at(-1),
 	);
 
 	// Act
@@ -911,7 +1117,7 @@ test("a new version mid-visit swaps in its map without closing Full view or refi
 		getGetNetworkMockHandler(() =>
 			getGetNetworkResponseMock({ name: "zonal", version_id: version }),
 		),
-		getGetNetworkMapMockHandler(({ request }) => {
+		...mapHandlers(({ request }) => {
 			const at = new URL(request.url).searchParams.get("version");
 			return at === "v3"
 				? networkMap({
@@ -1048,7 +1254,7 @@ test("the current map of a network without a version id is read again once stale
 test("another network opens fitted to its own buses, not the last one's", async () => {
 	// Arrange
 	server.use(
-		getGetNetworkMapMockHandler(({ params }) =>
+		...mapHandlers(({ params }) =>
 			params.name === "other"
 				? networkMap({
 						buses: [
@@ -1108,7 +1314,7 @@ test("the map cannot be rotated by keyboard or a two-finger twist", async () => 
 test("each earlier version opens fitted to its own buses, cached or not", async () => {
 	// Arrange
 	server.use(
-		getGetNetworkMapMockHandler(({ request }) =>
+		...mapHandlers(({ request }) =>
 			new URL(request.url).searchParams.get("version") === "v0"
 				? networkMap({
 						buses: [
@@ -1145,34 +1351,6 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 		[10, 48],
 		[11.5, 54],
 	]);
-});
-
-test("a marker's count badge reads the count in the app's number format", async () => {
-	// Arrange
-	serveMap(
-		networkMap({
-			buses: [{ name: "North", x: 10, y: 54 }],
-			generators: Array.from({ length: 1200 }, (_, i) => ({
-				name: `g${i}`,
-				bus: "North",
-				carrier: "wind",
-			})),
-		}),
-	);
-
-	// Act
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByTestId("map");
-
-	// Assert
-	const { data } = mapDouble.sources.get("markers") as unknown as {
-		data: { features: { properties: { label: string } }[] };
-	};
-	expect(data.features[0]?.properties.label).toBe("1,200");
-	const counts = mapDouble.layers.get("marker-counts") as {
-		layout: Record<string, unknown>;
-	};
-	expect(counts.layout["text-field"]).toEqual(["get", "label"]);
 });
 
 const UK = networkMap({
@@ -1310,7 +1488,7 @@ function bubblesOnly(found: (object | undefined)[]) {
 	);
 }
 
-async function clickBubble(map: NetworkMap) {
+async function clickBubble(map: MapData) {
 	mapDouble.camera.zoom = 1.5;
 	serveMap(map);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -1590,48 +1768,6 @@ test("buses at identical coordinates show as one bus named for their count", asy
 		layout: Record<string, unknown>;
 	};
 	expect(buses.layout["text-field"]).toEqual(["get", "label"]);
-});
-
-test("a marker's count sits on a foreground disc that widens with its digits", async () => {
-	// Arrange
-	const image = { width: 26, height: 22, data: new Uint8ClampedArray(4) };
-	const context = {
-		fillStyle: "",
-		scale: vi.fn(),
-		beginPath: vi.fn(),
-		roundRect: vi.fn(),
-		fill: vi.fn(),
-		getImageData: () => image,
-	};
-	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
-		context as unknown as CanvasRenderingContext2D,
-	);
-	serveMap(AURELIA);
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByTestId("map");
-	const counts = mapDouble.layers.get("marker-counts") as {
-		layout: Record<string, unknown>;
-		paint: Record<string, unknown>;
-	};
-	const resolve = mapDouble.instance.setMissingStyleImageResolver.mock
-		.calls[0]?.[0] as (id: string) => void;
-	const foreground = getComputedStyle(document.documentElement)
-		.getPropertyValue("--foreground")
-		.trim();
-
-	// Act
-	resolve(String(counts.layout["icon-image"]));
-
-	// Assert
-	expect(counts.layout["icon-image"]).toBe(`badge|${foreground}`);
-	expect(counts.layout["icon-text-fit"]).toBe("both");
-	expect(counts.paint).not.toHaveProperty("text-halo-width");
-	expect(context.fillStyle).toBe(foreground);
-	expect(mapDouble.instance.addImage).toHaveBeenCalledWith(
-		`badge|${foreground}`,
-		image,
-		{ pixelRatio: 2, stretchX: [[11, 15]], content: [0, 0, 26, 22] },
-	);
 });
 
 async function hover(
@@ -2088,7 +2224,7 @@ test("a new version drawn under a still pointer takes the tooltip away", async (
 		getGetNetworkMockHandler(() =>
 			getGetNetworkResponseMock({ name: "zonal", version_id: version }),
 		),
-		getGetNetworkMapMockHandler(({ request }) =>
+		...mapHandlers(({ request }) =>
 			new URL(request.url).searchParams.get("version") === "v3"
 				? networkMap({ buses: [{ name: "North", x: 10, y: 54 }] })
 				: TIPS,
@@ -2140,7 +2276,7 @@ test("a bubble or merged line still drawn from the last version shows no tooltip
 		getGetNetworkMockHandler(() =>
 			getGetNetworkResponseMock({ name: "zonal", version_id: version }),
 		),
-		getGetNetworkMapMockHandler(({ request }) =>
+		...mapHandlers(({ request }) =>
 			at(
 				new URL(request.url).searchParams.get("version") === "v3" ? "v3" : "v2",
 			),
@@ -2657,7 +2793,7 @@ test("a tall tooltip opens on the side with more room in the window, kept to it"
 	expect(room()).toBe("531px");
 });
 
-test("a marker's count badge and a link's arrow are hovered as their marker and their link", async () => {
+test("a link's arrow is hovered as its link", async () => {
 	// Arrange
 	await openTips();
 	const arrow = features("branch-symbols").find(
@@ -2665,16 +2801,13 @@ test("a marker's count badge and a link's arrow are hovered as their marker and 
 	);
 
 	// Act
-	await hover("marker-counts", marker("Capital", "generator"));
-	const badge = screen.getByRole("tooltip").firstChild?.textContent;
 	await hover("link-arrows", arrow);
 
 	// Assert
-	expect(badge).toBe("Onshore wind · 8");
 	expect(tooltip().getByText("hvdc")).toBeVisible();
 	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("DC");
 	expect(mapDouble.props?.interactiveLayerIds).toEqual(
-		expect.arrayContaining(["marker-counts", "link-arrows"]),
+		expect.arrayContaining(["link-arrows"]),
 	);
 });
 
@@ -2915,7 +3048,7 @@ test.each([
 	},
 );
 
-async function openLegend(map: NetworkMap) {
+async function openLegend(map: MapData) {
 	serveMap(map);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await userEvent.click(await screen.findByRole("button", { name: "Legend" }));
@@ -3272,4 +3405,17 @@ test("a branch's and a link's hover band sit on their offset strokes", async () 
 	expect(offset("branch-hits")).toEqual(offset("branch-lines"));
 	expect(offset("link-hits")).toEqual(offset("link-lines"));
 	expect(offset("branch-lines")).toEqual(["get", "offsetInPixels"]);
+});
+
+test("the map's pane never scrolls, so a tooltip that sticks out cannot add a scrollbar that resizes the map", async () => {
+	// Arrange
+	serveMap(networkMap({ buses: [{ name: "North", x: 10, y: 54 }] }));
+
+	// Act
+	await openMap();
+
+	// Assert
+	const scroller = document.getElementById("map-pane")?.firstElementChild;
+	expect(scroller).toBeInstanceOf(HTMLElement);
+	expect((scroller as HTMLElement).style.overflow).toBe("hidden");
 });

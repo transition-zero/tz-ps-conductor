@@ -89,6 +89,7 @@ globalThis.ResizeObserver ??= class {
 };
 Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.getAnimations ??= () => [];
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 // jsdom defines scrollTo but only to report it is not implemented; the router
 // calls it on every navigation.
 window.scrollTo = () => {};
@@ -107,6 +108,7 @@ afterEach(async () => {
 	// MSW looks for a handler a turn after a request starts, and reports it unhandled
 	// against whichever test is running then.
 	await new Promise((resolve) => nextTurn(resolve));
+	delete window.userpilot;
 	cleanup();
 	resetMapDouble();
 	server.resetHandlers();

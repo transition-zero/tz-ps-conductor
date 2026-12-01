@@ -50,6 +50,7 @@ import {
 	isRetired,
 	refusalOf,
 } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -415,13 +416,15 @@ function ReplaceForm({
 			onRefused(undefined);
 			onSubmittingChange(true);
 			try {
+				const timesteps = timeAxisTimesteps(value.axis) ?? [];
 				await write.mutateAsync({
 					project,
 					name,
-					data: {
-						timesteps: timeAxisTimesteps(value.axis) ?? [],
-						title: t`Edit time axis`,
-					},
+					data: { timesteps, title: t`Edit time axis` },
+				});
+				track("network_edited", {
+					what: "time_axis",
+					timesteps: timesteps.length,
 				});
 				await refreshAxis(queryClient, project, name);
 				toast.add({ title: t`Time axis saved`, type: "success" });
@@ -533,6 +536,10 @@ function SliceForm({
 					project,
 					name,
 					data: { keep },
+				});
+				track("network_edited", {
+					what: "time_axis_slice",
+					timesteps: keep.length,
 				});
 				await refreshAxis(queryClient, project, name);
 				toast.add({

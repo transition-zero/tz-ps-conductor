@@ -182,7 +182,6 @@ function Editor({
 				network={NETWORK}
 				mode={mode}
 				label="Expression"
-				attribute="expression"
 				required
 				value={value}
 				onChange={setValue}
@@ -413,10 +412,10 @@ test("typing a closing bracket before its own closer steps over it", async () =>
 	expect(box).toHaveValue("sum()");
 });
 
-test("the field shows its key, and its ⓘ says what an expression can hold", async () => {
+test("the field shows no key, and its ⓘ says what an expression can hold", async () => {
 	// Arrange
 	renderEditor();
-	expect(screen.getByText("expression")).toBeVisible();
+	expect(screen.queryByText("expression")).toBeNull();
 
 	// Act
 	await userEvent.click(
@@ -430,7 +429,6 @@ test("the field shows its key, and its ⓘ says what an expression can hold", as
 	);
 	expect(help).toHaveTextContent("sum(Generator.p_nom) <= 200");
 	expect(help).toHaveTextContent("Ctrl+Space or Alt+Space");
-	expect(within(help).getByText("expression")).toBeVisible();
 });
 
 test("in a derived expression a type's dot offers every number it holds, results included", async () => {
