@@ -71,6 +71,7 @@ const LABEL_GAP = 6;
 /** A band scale's padding over time, as a fraction of a step, before, between and after the bands. */
 export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
+const TICK_FONT_SIZE = 11;
 // ~160px at 11px
 const MAX_LABEL_EMS = 14.5;
 const AREA_OPACITY = 0.35;
@@ -285,15 +286,21 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 		},
 		tickLabels: {
 			opacity: 1,
-			// A point scale puts its end labels on the plot's edges.
+			// An end label centred on its band that would reach past the chart's edge is
+			// pulled inside, as a point scale's, centred on the edge, always would be.
 			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) =>
-				bandwidth || !last
+				!last ||
+				(value !== 0 && value !== last) ||
+				(bandwidth &&
+					(labelEms(shortLabel(input.labels[value] ?? "")) * TICK_FONT_SIZE) /
+						2 <=
+						bandwidth / 2 +
+							(BAND_PADDING * bandwidth) / (1 - BAND_PADDING) +
+							POSITION_LABEL_ROOM)
 					? undefined
 					: value === 0
 						? ("start" as const)
-						: value === last
-							? ("end" as const)
-							: undefined,
+						: ("end" as const),
 		},
 	} as const;
 }
@@ -311,13 +318,12 @@ function emWidth(character: string): number {
 	return 0.54;
 }
 
+const labelEms = (label: string) =>
+	[...label].reduce((sum, character) => sum + emWidth(character), 0);
+
 function shortLabel(label: string) {
 	const characters = [...label];
-	const width = characters.reduce(
-		(sum, character) => sum + emWidth(character),
-		0,
-	);
-	if (width <= MAX_LABEL_EMS) return label;
+	if (labelEms(label) <= MAX_LABEL_EMS) return label;
 	const half = (MAX_LABEL_EMS - emWidth("…")) / 2;
 	const fits = (from: string[]) => {
 		let used = 0;
