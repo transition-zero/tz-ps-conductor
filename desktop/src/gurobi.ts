@@ -33,6 +33,11 @@ export interface WheelPin {
 /** Under `userData`. */
 export const SOLVERS_FOLDER = "solvers";
 
+/** Names a module whose `install` replaces the download, and which stands in for the
+ * payload's Python. For the app's tests. */
+export const GUROBI_STAND_IN_VARIABLE =
+	"TZ_PS_CONDUCTOR_DESKTOP_GUROBI_STAND_IN";
+
 const PYPI_FILES = "https://files.pythonhosted.org/packages";
 // Every name an install makes starts with this, so the start-up sweep finds it.
 const PREFIX = "gurobipy-";
