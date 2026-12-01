@@ -17,6 +17,7 @@ from .settings import Package, Settings
 _FAILED = {"failed", "error"}
 # mutmut's first run, in which each wrapper also records the function it wraps.
 _STATS_RUN = "stats"
+_TESTS_FAILED = 1
 
 
 class CheckError(Exception):
@@ -25,25 +26,42 @@ class CheckError(Exception):
 
 def list_failures_under_mutmut(package: Package, settings: Settings) -> list[RunRecord]:
     """The tests that fail when the suite runs as mutmut's stats run runs it, from its copy
-    of the package, so a fault in the set-up shows before a long run."""
+    of the package, so a fault in the set-up shows before a long run. pytest writes to this
+    process's own output, because mutmut's own stats step loses it in a forked child."""
     generate_mutants(package, settings)
     with TemporaryDirectory() as folder:
         records = Path(folder) / "runs.jsonl"
-        completed = subprocess.run(
-            _build_command(package, settings),
-            cwd=package.mutants,
-            stdout=subprocess.DEVNULL,
-            env=build_environment(
-                [package.mutated_source.resolve(), *settings.import_paths],
-                {MUTANT_VARIABLE: _STATS_RUN, RECORD_PATH_VARIABLE: str(records)},
-            ),
+        exit_code = _run_suite(package, settings, records)
+        failures = [record for record in read_run_records(records) if record.result in _FAILED]
+        _validate_pytest_judged_the_tests(exit_code, package, failures)
+        return failures
+
+
+def _run_suite(package: Package, settings: Settings, records: Path) -> int:
+    completed = subprocess.run(
+        _build_command(package, settings),
+        cwd=package.mutants,
+        env=build_environment(
+            [package.mutated_source.resolve(), *settings.import_paths],
+            {MUTANT_VARIABLE: _STATS_RUN, RECORD_PATH_VARIABLE: str(records)},
+        ),
+    )
+    return completed.returncode
+
+
+def _validate_pytest_judged_the_tests(
+    exit_code: int, package: Package, failures: Sequence[RunRecord]
+) -> None:
+    if exit_code not in SESSION_RAN:
+        raise CheckError(
+            f"pytest ended with exit code {exit_code} in {package.mutants}, "
+            "so it ran no test whose failure could be listed"
         )
-        if completed.returncode not in SESSION_RAN:
-            raise CheckError(
-                f"pytest ended with exit code {completed.returncode} in {package.mutants}, "
-                "so it ran no test whose failure could be listed"
-            )
-        return [record for record in read_run_records(records) if record.result in _FAILED]
+    if exit_code == _TESTS_FAILED and not failures:
+        raise CheckError(
+            f"pytest ended with exit code {_TESTS_FAILED} in {package.mutants} and recorded "
+            "no failing test, so the fault is in the run itself, not in a test"
+        )
 
 
 def describe_failures(package: Package, failures: Sequence[RunRecord]) -> str:

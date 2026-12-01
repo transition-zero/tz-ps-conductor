@@ -11,7 +11,8 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from tz_ps_testing.paths import BACKEND
+import yaml
+from tz_ps_testing.paths import BACKEND, REPOSITORY
 
 from tests.support.waits import TIMEOUT_SECONDS
 
@@ -357,6 +358,7 @@ def test_the_module_holds_only_its_own_names():
     # Assert
     assert completed.returncode == 1
     assert "tests/test_unit.py::test_the_module_holds_only_its_own_names" in completed.stdout
+    assert "1 failed" in completed.stdout
     assert not (tmp_path / "setup.cfg").exists()
 
 
@@ -377,6 +379,61 @@ def test_runs_outside_the_stats_run():
     # Assert
     assert completed.returncode == 1
     assert "tests/test_unit.py::test_runs_outside_the_stats_run" in completed.stdout
+
+
+@_RUNS_MUTMUT
+def test_check_refuses_a_run_that_fails_with_no_failing_test(tmp_path: Path) -> None:
+    # Arrange
+    forced_failure = """
+def pytest_sessionfinish(session, exitstatus):
+    session.exitstatus = 1
+"""
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "conftest.py").write_text(forced_failure.lstrip())
+
+    # Act
+    completed = _run_kit(settings, "check")
+
+    # Assert
+    assert completed.returncode != 0
+    assert "recorded no failing test" in completed.stderr
+    assert "no test fails under mutmut" not in completed.stdout
+
+
+_TABLE_READER = """
+from pathlib import Path
+
+
+def read_table():
+    return (Path(__file__).parent / "table.json").read_text()
+"""
+
+
+def _write_data_file(root: Path, value: str) -> None:
+    """A data file under ``src/``, the module that reads it, and a test of the value."""
+    (root / "src" / "calc" / "table.py").write_text(_TABLE_READER.lstrip())
+    (root / "src" / "calc" / "table.json").write_text(value)
+    (root / "tests" / "test_table.py").write_text(
+        f"from calc.table import read_table\n\n\ndef test_the_table_holds_its_value():\n"
+        f"    assert read_table() == {value!r}\n"
+    )
+
+
+@_RUNS_MUTMUT
+def test_a_data_file_changed_since_the_last_run_is_copied_again(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _write_data_file(tmp_path, '"first"')
+    first = _run_kit(settings, "check")
+    assert first.returncode == 0, first.stdout + first.stderr
+    _write_data_file(tmp_path, '"second"')
+
+    # Act
+    completed = _run_kit(settings, "check")
+
+    # Assert
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert (tmp_path / "mutants" / "src" / "calc" / "table.json").read_text() == '"second"'
 
 
 @_RUNS_MUTMUT
@@ -503,6 +560,22 @@ def passes_outside_the_matrix():
     # Assert
     assert completed.returncode != 0
     assert "cannot tell which test kills a mutant" in completed.stderr
+
+
+# What the mutate job spends outside the two budgets: the install, the artifacts, mutmut's
+# grace period on a stop, and the read of every mutant's result before the kill matrix.
+_MUTATE_RESERVE_MINUTES = 40
+
+
+def test_the_budgets_of_the_mutate_job_fit_its_time_limit() -> None:
+    limits = _load_kit("settings").load_settings(_SETTINGS).limits
+    workflow = yaml.safe_load(
+        (REPOSITORY / ".github" / "workflows" / "mutation-tests.yml").read_text(encoding="utf-8")
+    )
+
+    budgeted = limits.mutmut_minutes + limits.matrix_minutes + _MUTATE_RESERVE_MINUTES
+
+    assert budgeted <= workflow["jobs"]["mutate"]["timeout-minutes"]
 
 
 def test_the_backend_settings_name_every_package_but_the_test_fixtures() -> None:

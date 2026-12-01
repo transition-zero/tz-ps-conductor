@@ -255,6 +255,16 @@ jobs:
           name: mutation-package-${{ matrix.package.name }}
           path: mutation-results/packages
 
+      # mutmut runs its stats step in a forked child and prints none of that child's pytest
+      # output, so a failure there names no test. The kit's check runs the same suite the
+      # same way in this process, on the same mutants folder, and names each failing test.
+      # It runs after the artifacts, because it copies the package into that folder again.
+      - name: Name each test that fails under mutmut
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 60
+        run: uv run --no-sync $KIT check --package ${{ matrix.package.name }}
+
   # Runs whenever the coverage did, so the packages that finished are reported even when
   # another failed; run.json marks a package with no results as not reported.
   report:

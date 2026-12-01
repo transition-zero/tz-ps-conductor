@@ -8,8 +8,10 @@ install = "uv sync --locked --all-packages --all-groups --no-group registry --no
 # The coverage run takes over three hours whole, so the workflow runs it in parts.
 coverage_shards = 4
 workers = 2
-# Together under the job's 350 minutes, with room for the install and the artifacts.
-mutmut_minutes = 240
+# Together under the job's 350 minutes, with room for the install, the artifacts, and the
+# reading of every mutant's result, which no budget bounds; test_mutation_kit.py holds the
+# sum. The biggest package spent 19 minutes of that reading on 30,244 mutants.
+mutmut_minutes = 200
 matrix_minutes = 90
 
 [tests]

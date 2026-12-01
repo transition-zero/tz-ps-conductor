@@ -17,6 +17,9 @@ from .settings import Package, Settings, SettingsError
 _SECTION = "mutmut"
 _STATS_FILE = "mutmut-stats.json"
 _TESTS_BY_FUNCTION = "tests_by_mangled_function_name"
+# What mutmut itself writes under the copied source: the mutated module, the results of
+# its mutants, and their line spans. Every other file there is a copy of a source file.
+_RESULT_SUFFIXES = (".py", ".py.meta", ".py.spans")
 
 # mutmut's own statuses, from mutmut.stats.status_by_exit_code, in the kit's words.
 _STATUS = {
@@ -81,12 +84,13 @@ def configure_mutmut(package: Package, settings: Settings) -> Iterator[None]:
 def run_mutmut(package: Package, settings: Settings, deadline: float) -> Finished:
     mutmut = settings.python.parent / "mutmut"
     command = [str(mutmut), "run", "--max-children", str(settings.limits.workers)]
-    _discard_copied_tests(package)
+    _discard_stale_copies(package)
     with configure_mutmut(package, settings):
         return run_until(command, cwd=package.path, env=inherit_environment(), deadline=deadline)
 
 
 def generate_mutants(package: Package, settings: Settings) -> None:
+    _discard_stale_copies(package)
     with configure_mutmut(package, settings):
         completed = subprocess.run(
             [str(settings.python), "-c", _GENERATE],
@@ -153,11 +157,24 @@ def _iterate_current_metas(package: Package) -> Iterator[Path]:
             yield meta
 
 
+def _discard_stale_copies(package: Package) -> None:
+    _discard_copied_tests(package)
+    _discard_copied_data_files(package)
+
+
 def _discard_copied_tests(package: Package) -> None:
     """mutmut copies the tests over its old copy and deletes nothing, so it would go on
     running a test file that no longer exists."""
     for tests in package.tests:
         shutil.rmtree(package.mutants / tests, ignore_errors=True)
+
+
+def _discard_copied_data_files(package: Package) -> None:
+    """mutmut copies a source file only when the copy is absent, and rewrites only the
+    Python files it mutates, so a restored folder would keep a months-old data file."""
+    for path in package.mutated_source.rglob("*"):
+        if path.is_file() and not path.name.endswith(_RESULT_SUFFIXES):
+            path.unlink()
 
 
 def _read_meta(package: Package, meta: Path, status_by_exit_code: Any) -> Iterator[MutantResult]:
