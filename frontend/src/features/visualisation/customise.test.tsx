@@ -4343,6 +4343,17 @@ test("Add a filter keeps an open drawer's formula draft", async () => {
 	expect(
 		within(panel).getByRole("button", { name: "Add filter" }),
 	).toBeVisible();
+
+	// Act
+	await userEvent.click(within(panel).getByRole("tab", { name: "Chart" }));
+
+	// Assert
+	const back = screen.getByRole("dialog", { name: "Write a formula" });
+	await waitFor(() =>
+		expect(document.activeElement).toBe(
+			within(back).getByRole("textbox", { name: "Expression" }),
+		),
+	);
 });
 
 test("Customise opened on the Filters tab puts the focus on Add filter", async () => {
@@ -4388,6 +4399,14 @@ test("Add a filter in full view opens Customise on the Filters tab", async () =>
 	expect(within(drawer).getByRole("tab", { name: /^Filters/ })).toHaveAttribute(
 		"aria-selected",
 		"true",
+	);
+	expect(
+		within(full).getAllByRole("button", { name: /^Customise/ })[0],
+	).toHaveAttribute("aria-expanded", "true");
+	await waitFor(() =>
+		expect(document.activeElement).toBe(
+			within(drawer).getByRole("button", { name: "Add filter" }),
+		),
 	);
 });
 

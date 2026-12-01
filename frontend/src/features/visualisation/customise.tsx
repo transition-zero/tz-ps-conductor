@@ -424,7 +424,7 @@ function CustomiseOptions({
 		if (writing !== undefined) closing.current = true;
 		setWriting(undefined);
 	}
-	// Add a filter on an open drawer switches it to Filters, where the focus goes too.
+	// Add a filter on an open drawer moves the focus to Add filter.
 	const tabsRef = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		if (filtersAsked)
@@ -518,6 +518,7 @@ function CustomiseOptions({
 		<div className={tab === "filters" ? "hidden" : "contents"}>
 			<CustomiseFormula
 				key={session}
+				visible={tab === "chart"}
 				network={network}
 				initial={writing}
 				initialName={naming}
@@ -866,6 +867,7 @@ function CustomiseOptions({
 }
 
 function CustomiseFormula({
+	visible,
 	network,
 	initial,
 	initialName,
@@ -873,6 +875,8 @@ function CustomiseFormula({
 	onApply,
 	onClose,
 }: {
+	// False while Add a filter shows the Filters tab over a draft kept mounted.
+	visible: boolean;
 	network: Network;
 	initial: string;
 	initialName: string;
@@ -882,7 +886,9 @@ function CustomiseFormula({
 }) {
 	const { t } = useLingui();
 	const box = useRef<HTMLTextAreaElement>(null);
-	useEffect(() => box.current?.focus(), []);
+	useEffect(() => {
+		if (visible) box.current?.focus();
+	}, [visible]);
 	const header = (
 		<DrawerHeader className="ps-2.5">
 			<Button
@@ -893,13 +899,16 @@ function CustomiseFormula({
 			>
 				<ChevronLeftIcon />
 			</Button>
-			<DrawerTitle className="ms-1">
-				{!onApply
-					? t`View formula`
-					: initial === ""
-						? t`Write a formula`
-						: t`Edit formula`}
-			</DrawerTitle>
+			{/* The drawer's name follows the last title to mount, so only a shown one does. */}
+			{visible && (
+				<DrawerTitle className="ms-1">
+					{!onApply
+						? t`View formula`
+						: initial === ""
+							? t`Write a formula`
+							: t`Edit formula`}
+				</DrawerTitle>
+			)}
 			<DrawerClose
 				render={<Button variant="ghost" size="icon" aria-label={t`Close`} />}
 			>
