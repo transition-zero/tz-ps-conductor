@@ -1556,6 +1556,7 @@ test.each([
 		// Assert
 		await waitFor(() => expect(inRange(inRow, inCol)).toBe(true));
 		expect(inRange(outRow, outCol)).toBe(false);
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus();
 	},
 );
 
@@ -1564,8 +1565,6 @@ test.each([
 	["90", "{Shift>}{Home}{/Shift}", "p3", "name"],
 	["90", "{Control>}{Shift>}{Home}{/Shift}{/Control}", "p1", "name"],
 	["Alqueva", "{Meta>}{Shift>}{End}{/Shift}{/Meta}", "p3", "capacity"],
-	["Alqueva", "{Shift>}{PageDown}{/Shift}", "p2", "name"],
-	["Tarifa", "{Shift>}{PageUp}{/Shift}", "p2", "name"],
 ])(
 	"from %s, %s extends the range to %s %s",
 	async (from, keys, rowId, colId) => {
@@ -1612,18 +1611,82 @@ test("Tab and Shift+Tab move the focus within a range, row by row, keeping it", 
 	const next = screen.getByTestId(gridTestId.cell("p1", "capacity"));
 	await waitFor(() => expect(next).toHaveFocus());
 	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+	await waitFor(() => expect(wrapped).toHaveFocus());
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
 
 	// Assert
-	await waitFor(() => expect(wrapped).toHaveFocus());
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
+	);
 	expect(inRange("p2", "capacity")).toBe(true);
 	expect(inRange("p1", "name")).toBe(true);
 });
 
+const MANY_PLANTS: Plant[] = Array.from({ length: 6 }, (_, index) => ({
+	id: `m${index}`,
+	name: `Plant ${index}`,
+	technology: "solar",
+	capacity: index,
+}));
+
+// The grid measures a page from its viewport's offsetHeight, which jsdom leaves at 0; a
+// compact grid's rows are 34px.
+function viewportRows(rows: number) {
+	const own = Object.getOwnPropertyDescriptor(
+		HTMLElement.prototype,
+		"offsetHeight",
+	);
+	Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+		configurable: true,
+		get(this: HTMLElement) {
+			if (!this.classList.contains("ag-grid-viewport"))
+				return own?.get?.call(this) ?? 0;
+			return 34 * rows;
+		},
+	});
+	onTestFinished(() => {
+		if (own !== undefined)
+			Object.defineProperty(HTMLElement.prototype, "offsetHeight", own);
+	});
+}
+
+test.each([
+	["Plant 0", "PageDown", "m2", "m5"],
+	["Plant 5", "PageUp", "m3", "m0"],
+])(
+	"from %s, Shift+%s extends the range by more than a row, short of the end",
+	async (from, key, reached, beyond) => {
+		// Arrange
+		viewportRows(4);
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={MANY_PLANTS}
+				cellRange
+				compact
+			/>,
+		);
+		await userEvent.click(await screen.findByText(from));
+
+		// Act
+		await userEvent.keyboard(`{Shift>}{${key}}{/Shift}`);
+
+		// Assert
+		await waitFor(() => expect(inRange(reached, "name")).toBe(true));
+		expect(inRange(beyond, "name")).toBe(false);
+	},
+);
+
 function MovingEditor({ row, colId, close }: DataGridEditorProps<Plant>) {
+	const input = useRef<HTMLInputElement>(null);
+	useLayoutEffect(() => {
+		input.current?.focus();
+	}, []);
 	return (
 		<input
-			// biome-ignore lint/a11y/noAutofocus: an editor takes focus as it opens.
-			autoFocus
+			ref={input}
 			aria-label={`${colId} of ${row.name}`}
 			onKeyDown={(event) => {
 				if (event.key === "Enter") close(event.shiftKey ? "up" : "down");
@@ -1661,6 +1724,103 @@ test("Enter that ends an edit moves down within the range, on to the next column
 		expect(screen.getByTestId(gridTestId.cell("p2", "name"))).toHaveFocus(),
 	);
 	expect(inRange("p3", "capacity")).toBe(true);
+});
+
+test("Shift+Enter that ends an edit at the top of a range's column moves to the bottom of the one before", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS.map((column) => ({
+				...column,
+				editable: true,
+				editor: MovingEditor,
+			}))}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("Tarifa"));
+	await userEvent.keyboard("{Shift>}{ArrowUp}{ArrowRight}{/Shift}");
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(true));
+	await userEvent.keyboard("{Enter}");
+	await screen.findByRole("textbox", { name: "capacity of Cestas" });
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p3", "name"))).toHaveFocus(),
+	);
+	expect(inRange("p2", "capacity")).toBe(true);
+});
+
+const READ_ONLY_MIDDLE: DataGridColumn<Plant>[] = [
+	{ field: "name", headerName: "Name", editable: true, editor: MovingEditor },
+	{ field: "capacity", headerName: "Capacity" },
+	{
+		field: "technology",
+		headerName: "Technology",
+		editable: true,
+		editor: MovingEditor,
+	},
+];
+
+test("Tab while editing a range moves to its next editable cell, passing a read-only one, and wraps", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={READ_ONLY_MIDDLE}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("Alqueva"));
+	await userEvent.keyboard("{Shift>}{End}{/Shift}");
+	await waitFor(() => expect(inRange("p1", "technology")).toBe(true));
+	await userEvent.keyboard("{Enter}");
+	await screen.findByRole("textbox", { name: "technology of Alqueva" });
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+	await screen.findByRole("textbox", { name: "name of Alqueva" });
+	await userEvent.keyboard("{Tab}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "technology of Alqueva" }),
+	).toHaveFocus();
+	expect(inRange("p1", "name")).toBe(true);
+});
+
+test("Tab while editing a range's only editable cell goes on past the range", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={READ_ONLY_MIDDLE}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("520"));
+	await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+	await waitFor(() => expect(inRange("p1", "name")).toBe(true));
+	await userEvent.keyboard("{Enter}");
+	await screen.findByRole("textbox", { name: "name of Alqueva" });
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "technology of Alqueva" }),
+	).toHaveFocus();
 });
 
 test("a drag across cells of one row selects them without opening the row", async () => {

@@ -273,6 +273,7 @@ const focusCell = <TRow,>(
 ) => {
 	if (row.rowIndex === null) return;
 	api.ensureIndexVisible(row.rowIndex);
+	api.ensureColumnVisible(column);
 	api.setFocusedCell(row.rowIndex, column, row.rowPinned);
 };
 

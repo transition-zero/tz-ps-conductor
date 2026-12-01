@@ -370,10 +370,10 @@ export function useCellRange<TRow>({
 			if (moved) repaint();
 		}
 
-		function extendBy(grid: GridApi<TRow>, step: Step) {
+		function extendBy(grid: GridApi<TRow>, step: Step): boolean {
 			const start = store.current()?.focus ?? focusedCoord(grid);
 			const ids = rangeColumnIds(grid);
-			if (start === undefined || !ids.includes(start.colId)) return;
+			if (start === undefined || !ids.includes(start.colId)) return false;
 			const started = store.current() === undefined && store.startAt(start);
 			const colIndex = ids.indexOf(start.colId) + step.cols;
 			const colId =
@@ -386,6 +386,7 @@ export function useCellRange<TRow>({
 			grid.ensureColumnVisible(colId);
 			changed(store.extendTo({ rowIndex, colId }) || started);
 			grid.setFocusedCell(rowIndex, colId);
+			return true;
 		}
 
 		function selectAll(grid: GridApi<TRow>): boolean {
@@ -435,9 +436,6 @@ export function useCellRange<TRow>({
 			store.clear();
 			store.startAt(from);
 			store.extendTo(to);
-			grid.ensureIndexVisible(to.rowIndex);
-			grid.ensureColumnVisible(to.colId);
-			grid.setFocusedCell(to.rowIndex, to.colId);
 			changed(true);
 			return true;
 		}
@@ -830,8 +828,7 @@ export function useCellRange<TRow>({
 				spaced.rowIds.length * spaced.colIds.length > 1
 			) {
 				handled = space?.(spaced) === true;
-			} else if (extent !== undefined) {
-				extendBy(grid, extent);
+			} else if (extent !== undefined && extendBy(grid, extent)) {
 				handled = true;
 			} else {
 				if (
@@ -1004,9 +1001,8 @@ export function useCellRange<TRow>({
 				selectCells(grid, cells);
 				pending = cells;
 			},
-			// Tab within a range of more than one cell moves along its rows, wrapping, and
-			// keeps it; while editing it passes cells it cannot edit, since the grid would
-			// otherwise step past them again and again.
+			// The grid asks again from each cell it passes over; one it would not stop on
+			// hands the Tab back, or the walk could wrap round to where it began.
 			tabToNextCell({
 				backwards,
 				editing,
@@ -1015,25 +1011,30 @@ export function useCellRange<TRow>({
 			}: TabToNextCellParams<TRow>): CellPosition | boolean {
 				const fallback = nextCellPosition ?? false;
 				const grid = api();
-				const range = grid === undefined ? undefined : rangeOf(grid, shown());
+				const range = grid === undefined ? undefined : rangeOf(grid, live());
 				const rowId =
 					previous.rowPinned == null
 						? grid?.getDisplayedRowAtIndex(previous.rowIndex)?.id
 						: undefined;
 				if (grid === undefined || range === undefined || rowId === undefined)
 					return fallback;
+				const stops = ({ rowId, colId }: { rowId: string; colId: string }) => {
+					const node = grid.getRowNode(rowId);
+					const column = grid.getColumn(colId);
+					return (
+						node !== undefined &&
+						column !== null &&
+						!column.isSuppressNavigable(node) &&
+						(!editing || column.isCellEditable(node))
+					);
+				};
+				const at = { rowId, colId: previous.column.getColId() };
+				if (!stops(at)) return fallback;
 				const next = nextInRange(
 					range,
-					{ rowId, colId: previous.column.getColId() },
+					at,
 					backwards ? "left" : "right",
-					({ rowId, colId }) => {
-						const node = grid.getRowNode(rowId);
-						const column = grid.getColumn(colId);
-						return (
-							!editing ||
-							(node !== undefined && column?.isCellEditable(node) === true)
-						);
-					},
+					stops,
 				);
 				const rowIndex =
 					next === undefined

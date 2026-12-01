@@ -158,22 +158,30 @@ export function ReferenceEditor({
 					return;
 				}
 				const first = firstMatch.current;
-				// Ctrl/Cmd+Enter sets the highlighted name, or the first match, into the
-				// range and stays, as a text cell's does; a reset sets it blank.
-				const toRange =
-					event.key === "Enter" && (event.ctrlKey || event.metaKey)
-						? (highlighted.current ?? first)
-						: undefined;
+				// Ctrl/Cmd+Enter sets into the range what Enter would pick, the cell's own
+				// name when nothing is searched, or a blank for an emptied search, as a text
+				// cell sets what it holds. Until searched, the list holds every name.
 				if (
-					toRange !== undefined &&
+					event.key === "Enter" &&
+					(event.ctrlKey || event.metaKey) &&
 					range !== undefined &&
 					setCells !== undefined &&
 					highlighting
 				) {
+					const searched = query !== undefined && query !== "";
+					const toRange =
+						highlighted.current !== undefined
+							? highlighted.current.name
+							: searched
+								? first?.name
+								: query === ""
+									? null
+									: (picked?.name ?? null);
+					if (toRange === undefined) return;
 					event.preventDefault();
 					event.stopPropagation();
 					clearing.current.settled = true;
-					setCells(range, toRange.name ?? "");
+					setCells(range, toRange ?? "");
 					close();
 					return;
 				}

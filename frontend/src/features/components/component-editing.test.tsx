@@ -675,8 +675,32 @@ test("Ctrl+Enter in a reference cell sets the matched name into the range, in on
 		}),
 	);
 	expect(screen.queryByRole("combobox", { name: "Bus of Z2 wind" })).toBeNull();
+	expect(cell("Z1 gas", "bus")).toHaveTextContent("Z3");
 	await user.keyboard("{Control>}z{/Control}");
 	await waitFor(async () => expect(await stored()).toBeUndefined());
+	await waitFor(() => expect(cell("Z1 gas", "bus")).toHaveTextContent("Z1"));
+	expect(cell("Z2 wind", "bus")).toHaveTextContent("Z2");
+});
+
+test("Ctrl+Enter in a reference cell before any search sets the cell's own name into the range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	await screen.findByRole("combobox", { name: "Bus of Z2 wind" });
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [update("Z1 gas", { bus: "Z2" }, { bus: "Z1" })],
+		}),
+	);
+	expect(cell("Z2 wind", "bus")).toHaveTextContent("Z2");
 });
 
 test("Enter after an edit keeps it and moves down one row", async () => {
