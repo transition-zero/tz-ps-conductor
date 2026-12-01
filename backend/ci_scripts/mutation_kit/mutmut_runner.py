@@ -174,7 +174,7 @@ def _discard_copied_data_files(package: Package) -> None:
     Python files it mutates, so a restored folder would keep a months-old data file."""
     for path in package.mutated_source.rglob("*"):
         if path.is_file() and not path.name.endswith(_RESULT_SUFFIXES):
-            path.unlink()
+            path.unlink(missing_ok=True)
 
 
 def _read_meta(package: Package, meta: Path, status_by_exit_code: Any) -> Iterator[MutantResult]:

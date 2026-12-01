@@ -225,6 +225,7 @@ jobs:
         run: tar --extract --gzip --file ../mutation-mutants/mutants.tar.gz --directory "$PACKAGE_PATH"
 
       - name: Mutate ${{ matrix.package.name }} and fill its kill matrix
+        id: mutate
         run: >-
           uv run --no-sync $KIT mutate --package ${{ matrix.package.name }}
           --coverage ../mutation-results/coverage
@@ -255,14 +256,12 @@ jobs:
           name: mutation-package-${{ matrix.package.name }}
           path: mutation-results/packages
 
-      # mutmut runs its stats step in a forked child and prints none of that child's pytest
-      # output, so a failure there names no test. The kit's check runs the same suite the
-      # same way in this process, on the same mutants folder, and names each failing test.
-      # It runs after the artifacts, because it copies the package into that folder again.
-      # It must outlast the package's whole suite, which it runs on one process, or it
-      # names no test; a step that fails this early leaves nearly the job's whole clock.
+      # The check runs the package's whole suite, where mutmut's stats step may run only
+      # the tests it has not seen, so a check that passes does not clear that step. It
+      # runs after the artifacts, because it copies the package into the mutants folder
+      # again. The 180 minutes outlast that suite, which runs on one process.
       - name: Name each test that fails under mutmut
-        if: failure()
+        if: failure() && steps.mutate.outcome == 'failure'
         continue-on-error: true
         timeout-minutes: 180
         run: uv run --no-sync $KIT check --package ${{ matrix.package.name }}
