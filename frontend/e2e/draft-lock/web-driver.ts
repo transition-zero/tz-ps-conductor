@@ -329,6 +329,37 @@ export class WebDriver implements DraftLockDriver {
 		this.pages.delete(tab);
 	}
 
+	async reloads(tab: string) {
+		const page = await this.pageOf(tab);
+		await page.reload();
+		const [first] = this.spec?.generators ?? [];
+		await expect(cell(page, first?.name ?? "", "name")).toBeVisible();
+	}
+
+	// Chromium reports every page of a context as visible, so the page's own
+	// visibility state is overridden and its listeners told.
+	async hides(tab: string) {
+		await (await this.pageOf(tab)).evaluate(() => {
+			Object.defineProperty(document, "visibilityState", {
+				configurable: true,
+				get: () => "hidden",
+			});
+			Object.defineProperty(document, "hidden", {
+				configurable: true,
+				get: () => true,
+			});
+			document.dispatchEvent(new Event("visibilitychange"));
+		});
+	}
+
+	async shows(tab: string) {
+		await (await this.pageOf(tab)).evaluate(() => {
+			Reflect.deleteProperty(document, "visibilityState");
+			Reflect.deleteProperty(document, "hidden");
+			document.dispatchEvent(new Event("visibilitychange"));
+		});
+	}
+
 	async editsCapacity(
 		tab: string,
 		{ generator, capacity }: { generator: string; capacity: number },
@@ -446,6 +477,7 @@ export class WebDriver implements DraftLockDriver {
 		await expect(page.getByText("Network renamed")).toBeVisible();
 		this.formerNames.push(this.network);
 		this.network = to;
+		this.versionAtStart += 1;
 	}
 
 	async startsRenamingNetwork(tab: string, to: string) {
@@ -607,7 +639,9 @@ export class WebDriver implements DraftLockDriver {
 		await expect(
 			versionChip(
 				page,
-				new RegExp(`^V${this.versionAtStart + afterSaves}, open versions$`),
+				new RegExp(
+					`^V${this.versionAtStart + afterSaves}(?: · .+)?, open versions$`,
+				),
 			),
 		).toBeVisible();
 	}

@@ -12,6 +12,7 @@ import {
 	draftsIdle,
 	draftsSettled,
 	dropUnstored,
+	markRetired,
 	onSuperseded,
 	projectDrafts,
 	retireDraft,
@@ -59,6 +60,9 @@ interface Claim {
 	// Ends the lock while this tab holds it.
 	release?: () => void;
 	queued?: AbortController;
+	// Asks for the lock once the tab is shown: a hidden reader leaves it to a visible
+	// tab, such as the writer's tab reloaded.
+	unseen: boolean;
 	// Leaving the network, until what it has in flight settles.
 	leaving: boolean;
 	// The Take over request it is handing over to, `from` its taker; `cancelled` once
@@ -66,7 +70,7 @@ interface Claim {
 	handing?: { id: string; from?: string; cancelled: boolean };
 	// Take over requests heard while the tab still fences, answered once it writes.
 	awaiting: Set<string>;
-	// When the lock it holds was granted.
+	// When the lock it holds, or last held, was granted.
 	grantedTime?: number;
 	// The network was renamed: the claim takes no grant of the old name's lock.
 	renamed: boolean;
@@ -121,6 +125,7 @@ const saves = new Map<string, Set<() => void>>();
 const renames = new Map<string, Set<(to: string) => void>>();
 let channel: BroadcastChannel | undefined;
 let self: Promise<string | undefined> | undefined;
+let watching = false;
 
 // Absent outside a secure context.
 const locks = (): LockManager | undefined =>
@@ -327,6 +332,7 @@ function hold(
 	const grantedTime = Date.now();
 	return new Promise<void>((release) => {
 		claim.release = release;
+		claim.grantedTime = grantedTime;
 		claim.parked = false;
 		const current = () =>
 			claim.release === release && claims.get(key) === claim && !claim.renamed;
@@ -342,7 +348,6 @@ function hold(
 				: fencing
 		).then((fenced) => {
 			if (current() && fenced) {
-				claim.grantedTime = grantedTime;
 				setDraftAccess(claim.project, claim.network, "writer");
 				if (claim.asking) post({ kind: "taken", key });
 			} else if (current()) {
@@ -415,12 +420,44 @@ function failed(key: string, claim: Claim, error: unknown) {
 	});
 }
 
-// Waits for the lock, so a reader becomes the writer once the writer's tab closes. A
-// grant that comes while another tab takes over goes to that tab, if it waits too.
+const hidden = () => document.visibilityState === "hidden";
+
+// A Take over waits on the queued request whether the tab is shown or not.
+function withdraw(claim: Claim) {
+	if (claim.queued === undefined || claim.taking !== undefined) return;
+	claim.queued.abort();
+	claim.queued = undefined;
+	claim.unseen = true;
+}
+
+function seen() {
+	for (const [key, claim] of claims) {
+		if (hidden()) {
+			withdraw(claim);
+		} else if (claim.unseen) {
+			claim.unseen = false;
+			queue(key, claim);
+		}
+	}
+}
+
+function watch() {
+	if (watching) return;
+	watching = true;
+	document.addEventListener("visibilitychange", seen);
+}
+
+// Waits for the lock, so a reader becomes the writer once the writer's tab closes, but
+// only while the tab is shown. A grant that comes while another tab takes over goes to
+// that tab, if it waits too.
 function queue(key: string, claim: Claim) {
 	const manager = locks();
 	if (manager === undefined || claim.queued !== undefined || claim.renamed)
 		return;
+	if (hidden() && claim.taking === undefined) {
+		claim.unseen = true;
+		return;
+	}
 	const controller = new AbortController();
 	claim.queued = controller;
 	// A request a steal ends lets its callback run on.
@@ -453,6 +490,7 @@ function queue(key: string, claim: Claim) {
 
 function open(key: string, claim: Claim) {
 	listen();
+	watch();
 	const manager = locks();
 	if (manager === undefined) {
 		void reviveDraft(claim.project, claim.network);
@@ -484,6 +522,7 @@ function close(key: string, claim: Claim) {
 	claims.delete(key);
 	claim.queued?.abort();
 	claim.queued = undefined;
+	claim.unseen = false;
 	claim.taking?.abort();
 	stopYielding(claim);
 	closeDialogs(claim);
@@ -730,6 +769,7 @@ export function claimDraft(project: string, network: string): () => void {
 			leaving: false,
 			renamed: false,
 			parked: false,
+			unseen: false,
 			promised: [],
 			asked: [],
 			awaiting: new Set(),
@@ -760,6 +800,7 @@ export function claimDraft(project: string, network: string): () => void {
 		ours.taking?.abort();
 		ours.queued?.abort();
 		ours.queued = undefined;
+		ours.unseen = false;
 		ours.closed = settled(key).then(async () => {
 			if (ours.users === 0 && claims.get(key) === ours) {
 				close(key, ours);
@@ -839,6 +880,7 @@ export async function takeOverDraft(
 		clearTimeout(timer);
 		claim.asking = false;
 		if (claim.taking === taking) claim.taking = undefined;
+		if (hidden() && claim.release === undefined) withdraw(claim);
 		if (draftAccess(project, network) !== "writer")
 			post({ kind: "abandoned", key, from, ids: claim.asked.splice(0) });
 	}
@@ -1059,11 +1101,18 @@ export async function holdProject<T>(
 	work: (held: ReadonlySet<string>) => Promise<T>,
 ): Promise<Held<T>> {
 	const manager = locks();
-	if (manager === undefined)
+	let networks: string[];
+	try {
+		networks = await projectDrafts(project);
+	} catch {
 		return {
-			ran: true,
-			value: await work(new Set(await projectDrafts(project))),
+			ran: false,
+			why: t`This browser could not read the drafts of ${project}. Try again.`,
+			reason: "other",
 		};
+	}
+	if (manager === undefined)
+		return { ran: true, value: await work(new Set(networks)) };
 	const prefixes = [lockName(`${project}/`), presenceName(`${project}/`)];
 	try {
 		const [{ held = [], pending = [] }, here] = await Promise.all([
@@ -1089,7 +1138,6 @@ export async function holdProject<T>(
 			reason: "other",
 		};
 	}
-	const networks = await projectDrafts(project);
 	const holdAll = async ([first, ...rest]: string[]): Promise<Held<T>> => {
 		if (first === undefined)
 			return { ran: true, value: await work(new Set(networks)) };
@@ -1101,7 +1149,8 @@ export async function holdProject<T>(
 
 // A rename's hold of the new name's lock, kept through the rename and the move: `token`
 // is the fence the move checks. `handOff` leaves the claim that follows the rename
-// ADOPT_MS to adopt it; `cancel` lets it go at once.
+// ADOPT_MS to adopt it; `cancel` lets it go at once. A `cancel` before `handOff` is a
+// rename that was not made: a retirement mark the hold's fence cleared is put back.
 export interface Reserving {
 	token?: string;
 	cancel: () => void;
@@ -1149,17 +1198,25 @@ export async function reserveDraft(
 					};
 					kept = ours;
 					reserved.set(key, ours);
+					let unmarked = false;
+					let handedOff = false;
 					const letGo = () => {
 						if (reserved.get(key) !== ours) return;
 						ours.onLost();
 						clearTimeout(ours.timer);
-						release();
+						if (unmarked && !handedOff)
+							void markRetired(project, to).finally(release);
+						else release();
 					};
 					void takeDraftWrites(
 						project,
 						to,
 						() => reserved.get(key) === ours,
 						ours.grantedTime,
+						undefined,
+						() => {
+							unmarked = true;
+						},
 					).then((fenced) => {
 						if (
 							!fenced ||
@@ -1177,6 +1234,7 @@ export async function reserveDraft(
 							token: writerToken(project, to),
 							cancel: letGo,
 							handOff: () => {
+								handedOff = true;
 								if (reserved.get(key) !== ours || ours.timer !== undefined)
 									return;
 								// A write made under the hold meanwhile keeps it.
@@ -1314,6 +1372,8 @@ export function forgetDraftLocks(): void {
 	claims.clear();
 	reserved.clear();
 	holding.clear();
+	document.removeEventListener("visibilitychange", seen);
+	watching = false;
 	answers.clear();
 	held.clear();
 	channel?.close();

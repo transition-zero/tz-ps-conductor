@@ -21,6 +21,9 @@ export interface DraftLockDriver {
 	opensGenerators(tab: string): Promise<void>;
 	opensSeries(tab: string): Promise<void>;
 	closes(tab: string): Promise<void>;
+	reloads(tab: string): Promise<void>;
+	hides(tab: string): Promise<void>;
+	shows(tab: string): Promise<void>;
 
 	editsCapacity(
 		tab: string,

@@ -225,7 +225,7 @@ test("a reader takes the lock back from the new writer and edits the other gener
 });
 
 // The design allows offering the lock to the waiting reader; this pins the take.
-test("closing the writer's tab frees the lock, and the waiting reader takes it with the settled edit", async ({
+test("closing the writer's tab frees the lock, and the waiting visible reader takes it with the settled edit", async ({
 	page,
 	request,
 }) => {
@@ -256,6 +256,36 @@ test("closing the writer's tab frees the lock, and the waiting reader takes it w
 		await each.confirmShowsCapacity({ capacity: 1700 });
 		await each.confirmShowsCapacity({ generator: "Z2 gas", capacity: 950 });
 	}
+});
+
+test("the writer reloading with another tab hidden gets the lock back, and the hidden tab takes it once the writer closes and the tab is shown", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const dsl = createDsl(page, request);
+	const [first, second] = [dsl.tab("first"), dsl.tab("second")];
+	await dsl.network.exists();
+	await first.opensGenerators();
+	await second.opensGenerators();
+	await first.editsCapacity({ to: 1700 });
+	await second.confirmIsReader();
+	await second.hides();
+
+	// Act
+	await first.reloads();
+
+	// Assert
+	await first.confirmIsWriter();
+	await second.confirmIsReader();
+
+	// Act
+	await first.closes();
+	await second.shows();
+
+	// Assert
+	await second.confirmIsWriter();
+	await second.confirmShowsCapacity({ capacity: 1700 });
 });
 
 test("a save in the writer is followed by every reader, which show the new version and its capacity, not the cleared draft as stale", async ({
@@ -295,8 +325,7 @@ test("a save in the writer is followed by every reader, which show the new versi
 	await dsl.network.confirmSavedVersions(1);
 });
 
-// A rename makes a version of its own, so the draft it carries to the new name is stale.
-test("a rename in the writer is followed by its reader, and the draft moves to the new name", async ({
+test("a rename in the writer is followed by its reader, and the draft moves to the new name without going stale", async ({
 	page,
 	request,
 }) => {
@@ -324,8 +353,11 @@ test("a rename in the writer is followed by its reader, and the draft moves to t
 	await second.confirmIsReader();
 	await first.confirmIsWriter();
 	await third.opensGenerators();
-	for (const each of [first, second, third])
-		await each.confirmShowsStaleDraft({ changes: 1 });
+	await third.confirmShowsCapacity({ capacity: 1700 });
+	for (const each of [first, second, third]) {
+		await each.confirmShowsDraft({ changes: 1 });
+		await each.confirmNeverShowedStaleDraft();
+	}
 	await first.confirmDraftMovedNotCopied();
 });
 

@@ -9,6 +9,7 @@ import type { NetworkUpdate } from "@tz-ps-conductor/sdk/generated/model/network
 import {
 	getDeleteNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
 	getListAllNetworksMockHandler,
 	getUpdateNetworkMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -229,6 +230,56 @@ test("a second rename from the list, sent just before the first's hold of the ne
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "b")),
 	).toBeUndefined();
+});
+
+test("renaming a network from its menu moves a draft made on the version it renamed onto the rename's version", async () => {
+	// Arrange
+	const drafted = {
+		baseVersion: "v1",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "g1",
+				patch: { p_nom: 20 },
+				before: { p_nom: 10 },
+			},
+		],
+		series: {},
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), drafted);
+	server.use(
+		getUpdateNetworkMockHandler(() => {
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "base 2030",
+				version_id: "v2",
+			});
+		}),
+		getGetNetworkVersionMockHandler(({ params }) => ({
+			version_id: String(params.versionId),
+			version_number: 2,
+			title: "Rename network",
+			created_at: "2026-11-01T00:00:00Z",
+			parent_version_id: params.versionId === "v2" ? "v1" : null,
+		})),
+	);
+	const section = await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+
+	// Act
+	await userEvent.clear(dialog.getByLabelText("Name"));
+	await userEvent.type(dialog.getByLabelText("Name"), "base 2030{Enter}");
+
+	// Assert
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base 2030")),
+	).toMatchObject({ ...drafted, baseVersion: "v2" });
 });
 
 test("a rename holds its dialog open until the server accepts it, then renames the row", async () => {

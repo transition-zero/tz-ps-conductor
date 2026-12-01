@@ -37,6 +37,7 @@ const writes: {
 	abort: boolean | string;
 	failOpens: boolean;
 	failReads: boolean;
+	failKeyReads: boolean;
 	refused: number;
 	reads: number;
 } = {
@@ -44,6 +45,7 @@ const writes: {
 	abort: false,
 	failOpens: false,
 	failReads: false,
+	failKeyReads: false,
 	refused: 0,
 	reads: 0,
 };
@@ -243,11 +245,16 @@ function connect(name: string, named: Named) {
 						getAll: () =>
 							request(transaction, () => structuredClone([...store.values()])),
 						getAllKeys: (range?: FakeKeyRange) =>
-							request(transaction, () =>
-								[...store.keys()].filter(
-									(key) => range === undefined || range.includes(key),
-								),
-							),
+							writes.failKeyReads
+								? refusal(
+										transaction,
+										new DOMException("Read failed", "UnknownError"),
+									)
+								: request(transaction, () =>
+										[...store.keys()].filter(
+											(key) => range === undefined || range.includes(key),
+										),
+									),
 						clear: () =>
 							writes.refuse
 								? refusal(transaction)
@@ -566,6 +573,14 @@ export function failIndexedDbReads(): () => void {
 	};
 }
 
+// Fails the read of every key, which `failIndexedDbReads` leaves answering. Returns the stop.
+export function failIndexedDbKeyReads(): () => void {
+	writes.failKeyReads = true;
+	return () => {
+		writes.failKeyReads = false;
+	};
+}
+
 export function refusedIndexedDbWrites(): number {
 	return writes.refused;
 }
@@ -584,6 +599,7 @@ export function clearIndexedDb(): void {
 	writes.abort = false;
 	writes.failOpens = false;
 	writes.failReads = false;
+	writes.failKeyReads = false;
 	writes.refused = 0;
 	writes.reads = 0;
 	for (const { stores } of databases.values()) {
