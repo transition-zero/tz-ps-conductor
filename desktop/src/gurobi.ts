@@ -1,10 +1,20 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	realpathSync,
+	renameSync,
+	rmSync,
+	statSync,
+} from "node:fs";
 import { open } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
+import { setTimeout as delay } from "node:timers/promises";
 import {
 	type ConfigDocument,
 	expandHome,
@@ -23,9 +33,14 @@ export interface WheelPin {
 export const SOLVERS_FOLDER = "solvers";
 
 const PYPI_FILES = "https://files.pythonhosted.org/packages";
-const PARTIAL = ".partial";
+// Every name an install makes starts with this, so the start-up sweep finds it.
+const PREFIX = "gurobipy-";
+const STAGING = ".partial-";
+const BACKUP = ".backup-";
+// Windows refuses a rename for a moment while an antivirus scans a new library.
+const RENAME_RETRY_MS = [50, 100, 200, 400, 800];
+const TRANSIENT_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
 
-// The Python tag must stay the payload's Python version (scripts/payload.ts).
 export const GUROBI_PINS: Readonly<Record<string, WheelPin>> = {
 	"darwin-arm64": {
 		version: "14.0.0",
@@ -70,6 +85,8 @@ export type InstallResult =
 	| { readonly outcome: "cancelled" }
 	| { readonly outcome: "refused"; readonly message: string };
 
+let installing = false;
+
 export function findGurobiPin(
 	platform: NodeJS.Platform,
 	arch: string,
@@ -79,7 +96,7 @@ export function findGurobiPin(
 }
 
 export function gurobiFolderName(pin: WheelPin): string {
-	return `gurobipy-${pin.version}-${pin.pythonTag}`;
+	return `${PREFIX}${pin.version}-${pin.pythonTag}`;
 }
 
 /** `gurobi.package_path`, `~` expanded, when the document sets one. */
@@ -92,45 +109,36 @@ export function gurobiPackagePath(
 	return typeof named === "string" ? expandHome(named, home) : undefined;
 }
 
-/** Always downloads: a folder already on disk is replaced, never trusted. Every outcome
- * but `installed` leaves no file behind. */
+/** Always downloads: a folder already on disk is replaced, never trusted. One install
+ * runs at a time; a call while one runs is refused. */
 export async function installGurobi(
 	options: InstallOptions,
 ): Promise<InstallResult> {
+	if (installing) {
+		return { outcome: "refused", message: "Gurobi is already being installed" };
+	}
+	installing = true;
+	try {
+		return await install(options);
+	} finally {
+		installing = false;
+	}
+}
+
+async function install(options: InstallOptions): Promise<InstallResult> {
 	const { pin, solversFolder, signal } = options;
 	const name = gurobiFolderName(pin);
 	const folder = path.join(solversFolder, name);
-	const wheel = path.join(solversFolder, `${name}.whl${PARTIAL}`);
-	const unzipped = path.join(solversFolder, `${name}${PARTIAL}`);
-	const replaced = path.join(solversFolder, `${name}.replaced${PARTIAL}`);
+	let staging: string | undefined;
 	try {
 		mkdirSync(solversFolder, { recursive: true });
+		staging = mkdtempSync(path.join(solversFolder, `${name}${STAGING}`));
+		const wheel = path.join(staging, `${name}.whl`);
+		const unzipped = path.join(staging, name);
 		await download(options, wheel);
 		await unzip(options.python, wheel, unzipped, signal);
 		signal?.throwIfAborted();
-		// Moved aside rather than deleted, so a folder Windows holds open fails before
-		// anything changes.
-		rmSync(replaced, { recursive: true, force: true });
-		let hadFolder = true;
-		try {
-			renameSync(folder, replaced);
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-				throw error;
-			}
-			hadFolder = false;
-		}
-		try {
-			renameSync(unzipped, folder);
-		} catch (error) {
-			if (hadFolder) {
-				renameSync(replaced, folder);
-			}
-			throw error;
-		}
-		if (hadFolder) {
-			removeQuietly(replaced);
-		}
+		await publish(unzipped, folder);
 		return { outcome: "installed", folder };
 	} catch (error) {
 		if (signal?.aborted) {
@@ -138,8 +146,9 @@ export async function installGurobi(
 		}
 		return { outcome: "refused", message: (error as Error).message };
 	} finally {
-		removeQuietly(wheel);
-		removeQuietly(unzipped);
+		if (staging !== undefined) {
+			removeQuietly(staging);
+		}
 	}
 }
 
@@ -151,7 +160,7 @@ async function download(options: InstallOptions, wheel: string): Promise<void> {
 	}
 	const hash = createHash("sha256");
 	let receivedBytes = 0;
-	const file = await open(wheel, "w");
+	const file = await open(wheel, "wx");
 	try {
 		for await (const chunk of Readable.fromWeb(
 			response.body as ReadableStream,
@@ -164,7 +173,10 @@ async function download(options: InstallOptions, wheel: string): Promise<void> {
 				);
 			}
 			hash.update(bytes);
-			await file.write(bytes);
+			let written = 0;
+			while (written < bytes.length) {
+				written += (await file.write(bytes, written)).bytesWritten;
+			}
 			onProgress?.({ receivedBytes, totalBytes: pin.sizeBytes });
 		}
 	} finally {
@@ -183,6 +195,8 @@ async function download(options: InstallOptions, wheel: string): Promise<void> {
 	}
 }
 
+/** A cancel stops the Python and settles only once it has exited, so nothing writes into
+ * the folder after the caller deletes it. */
 function unzip(
 	python: string,
 	wheel: string,
@@ -190,18 +204,32 @@ function unzip(
 	signal: AbortSignal | undefined,
 ): Promise<void> {
 	return new Promise((resolve, reject) => {
+		if (signal?.aborted) {
+			reject(signal.reason);
+			return;
+		}
 		const child = spawn(python, ["-I", "-m", "zipfile", "-e", wheel, folder], {
 			stdio: ["ignore", "ignore", "pipe"],
-			signal,
 		});
+		const stop = () => child.kill();
+		signal?.addEventListener("abort", stop, { once: true });
 		let stderr = "";
 		child.stderr.setEncoding("utf8");
 		child.stderr.on("data", (text: string) => {
 			stderr += text;
 		});
-		child.once("error", reject);
+		child.once("error", (error) => {
+			// Only a child that never started has no `close` to wait for.
+			if (child.pid === undefined) {
+				signal?.removeEventListener("abort", stop);
+				reject(error);
+			}
+		});
 		child.once("close", (code) => {
-			if (code === 0) {
+			signal?.removeEventListener("abort", stop);
+			if (signal?.aborted) {
+				reject(signal.reason);
+			} else if (code === 0) {
 				resolve();
 			} else {
 				reject(
@@ -214,12 +242,64 @@ function unzip(
 	});
 }
 
-/** Deletes every `gurobipy-*` entry but `keep`, a folder's path, which takes every
- * `.partial` an install left. Logs what it cannot delete, and never throws. */
+/** The old folder is moved aside, not deleted, so a folder Windows holds open fails
+ * before anything changes, and the start-up sweep restores a backup a crash left. */
+async function publish(unzipped: string, folder: string): Promise<void> {
+	const backup = `${folder}${BACKUP}${randomBytes(4).toString("hex")}`;
+	let backedUp = true;
+	try {
+		await renameWithRetry(folder, backup);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+			throw error;
+		}
+		backedUp = false;
+	}
+	try {
+		await renameWithRetry(unzipped, folder);
+	} catch (error) {
+		if (backedUp) {
+			try {
+				await renameWithRetry(backup, folder);
+			} catch {
+				throw new Error(
+					`${(error as Error).message}. The previous install is kept at ${backup}`,
+				);
+			}
+		}
+		throw error;
+	}
+	if (backedUp) {
+		removeQuietly(backup);
+	}
+}
+
+async function renameWithRetry(from: string, to: string): Promise<void> {
+	for (const wait of [...RENAME_RETRY_MS, undefined]) {
+		try {
+			renameSync(from, to);
+			return;
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code ?? "";
+			if (wait === undefined || !TRANSIENT_CODES.has(code)) {
+				throw error;
+			}
+			await delay(wait);
+		}
+	}
+}
+
+/** Deletes every `gurobipy-*` entry except the configured folder, `keep`, and an entry
+ * that holds it, including any `.partial` an install left. A missing configured folder is
+ * first restored from the backup an interrupted replacement left; while it is still
+ * missing, only unfinished installs are deleted. Logs, and never throws. */
 export function sweepSolversFolder(
 	solversFolder: string,
 	keep: string | undefined,
 ): void {
+	if (keep !== undefined) {
+		restoreBackup(solversFolder, keep);
+	}
 	let names: string[];
 	try {
 		names = readdirSync(solversFolder);
@@ -231,12 +311,78 @@ export function sweepSolversFolder(
 		}
 		return;
 	}
-	const kept = keep === undefined ? undefined : path.resolve(keep);
-	for (const name of names) {
+	const kept = keep === undefined ? new Set<string>() : identitiesUpTo(keep);
+	if (kept === undefined) {
+		console.error(
+			`${keep} cannot be found, so only unfinished installs are swept`,
+		);
+	}
+	for (const name of names.filter((name) => name.startsWith(PREFIX))) {
 		const entry = path.join(solversFolder, name);
-		if (name.startsWith("gurobipy-") && path.resolve(entry) !== kept) {
+		if (kept === undefined) {
+			if (name.includes(STAGING)) {
+				removeQuietly(entry);
+			}
+			continue;
+		}
+		const id = identity(entry);
+		if (id !== undefined && !kept.has(id)) {
 			removeQuietly(entry);
 		}
+	}
+}
+
+function restoreBackup(solversFolder: string, keep: string): void {
+	const parent = identity(solversFolder);
+	if (
+		existsSync(keep) ||
+		parent === undefined ||
+		identity(path.dirname(keep)) !== parent
+	) {
+		return;
+	}
+	try {
+		const backup = readdirSync(solversFolder).find((name) =>
+			name.startsWith(`${path.basename(keep)}${BACKUP}`),
+		);
+		if (backup !== undefined) {
+			renameSync(path.join(solversFolder, backup), keep);
+			console.log(`Restored ${keep} from ${backup}`);
+		}
+	} catch (error) {
+		console.error(`${keep} was not restored: ${(error as Error).message}`);
+	}
+}
+
+/** The identity of `folder` and of every folder above it, so a path that differs in
+ * letter case, runs through a link or uses a short name still matches. */
+function identitiesUpTo(folder: string): Set<string> | undefined {
+	let current: string;
+	try {
+		current = realpathSync.native(folder);
+	} catch {
+		return undefined;
+	}
+	const ids = new Set<string>();
+	for (;;) {
+		const id = identity(current);
+		if (id !== undefined) {
+			ids.add(id);
+		}
+		const parent = path.dirname(current);
+		if (parent === current) {
+			return ids;
+		}
+		current = parent;
+	}
+}
+
+function identity(entry: string): string | undefined {
+	try {
+		const stats = statSync(entry, { bigint: true });
+		return `${stats.dev}:${stats.ino}`;
+	} catch {
+		return undefined;
 	}
 }
 
@@ -247,7 +393,12 @@ export function removeGurobiFolder(folder: string): void {
 /** Logs what it cannot delete, such as a library Windows still holds, and never throws. */
 function removeQuietly(entry: string): void {
 	try {
-		rmSync(entry, { recursive: true, force: true });
+		rmSync(entry, {
+			recursive: true,
+			force: true,
+			maxRetries: 5,
+			retryDelay: 100,
+		});
 	} catch (error) {
 		console.error(`${entry} was not deleted: ${(error as Error).message}`);
 	}

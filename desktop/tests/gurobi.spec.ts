@@ -7,6 +7,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
@@ -20,6 +21,7 @@ import {
 	GUROBI_PINS,
 	gurobiFolderName,
 	gurobiPackagePath,
+	type InstallOptions,
 	type InstallProgress,
 	installGurobi,
 	sweepSolversFolder,
@@ -29,262 +31,437 @@ import {
 const PYTHON =
 	process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3");
 const MEMBER = "VERSION = 'fake'\n";
+const FOLDER = "gurobipy-14.0.0-cp313";
+// Spawned without a shell, so Windows cannot run a stand-in script.
+const STAND_IN_SKIP = "a stand-in Python is a shell script";
+const windows = process.platform === "win32";
 
-let scratch: string;
-let solvers: string;
-let wheel: Buffer;
-let server: Server;
-let origin: string;
-const stalled: ServerResponse[] = [];
+let scratch: string | undefined;
 
-test.beforeEach(async () => {
-	scratch = mkdtempSync(path.join(tmpdir(), "desktop-gurobi-"));
-	solvers = path.join(scratch, "solvers");
-	const source = path.join(scratch, "source.whl");
-	const made = spawnSync(PYTHON, [
-		"-I",
-		"-c",
-		"import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1], 'w') as z:\n    z.writestr('gurobipy/__init__.py', sys.argv[2])",
-		source,
-		MEMBER,
-	]);
-	expect(made.status, made.stderr.toString()).toBe(0);
-	wheel = readFileSync(source);
-	server = createServer((request, response) => {
-		if (request.url === "/gurobipy.whl") {
-			response.end(wheel);
-		} else if (request.url === "/truncated.whl") {
-			response.end(wheel.subarray(0, wheel.length - 10));
-		} else if (request.url === "/stalls.whl") {
-			response.write(wheel.subarray(0, 10));
-			stalled.push(response);
-		} else {
-			response.writeHead(404).end();
-		}
-	});
-	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-	origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-});
-
-test.afterEach(async () => {
-	for (const response of stalled.splice(0)) {
-		response.destroy();
+test.afterEach(() => {
+	if (scratch !== undefined) {
+		rmSync(scratch, { recursive: true, force: true });
+		scratch = undefined;
 	}
-	await new Promise((resolve) => server.close(resolve));
-	rmSync(scratch, { recursive: true, force: true });
 });
 
-function pinFor(file: string, overrides: Partial<WheelPin> = {}): WheelPin {
-	return {
-		version: "14.0.0",
-		pythonTag: "cp313",
-		url: `${origin}/${file}`,
-		sizeBytes: wheel.length,
-		sha256: createHash("sha256").update(wheel).digest("hex"),
-		...overrides,
-	};
+function makeScratch(): string {
+	scratch = mkdtempSync(path.join(tmpdir(), "desktop-gurobi-"));
+	return scratch;
 }
 
 function entries(folder: string): string[] {
 	return existsSync(folder) ? readdirSync(folder).sort() : [];
 }
 
-test("installs a wheel that matches its pin into the pinned folder", async () => {
-	// Arrange
-	const pin = pinFor("gurobipy.whl");
-	const progress: InstallProgress[] = [];
+test.describe("install", () => {
+	let solvers: string;
+	let wheel: Buffer;
+	let server: Server | undefined;
+	let origin: string;
+	const stalled: ServerResponse[] = [];
+	const NOT_A_ZIP = Buffer.from("not a zip file");
+	let standIns = 0;
 
-	// Act
-	const result = await installGurobi({
-		pin,
-		solversFolder: solvers,
-		python: PYTHON,
-		fetch,
-		onProgress: (step) => progress.push(step),
+	test.beforeEach(async () => {
+		const folder = makeScratch();
+		solvers = path.join(folder, "solvers");
+		const source = path.join(folder, "source.whl");
+		const made = spawnSync(PYTHON, [
+			"-I",
+			"-c",
+			"import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1], 'w') as z:\n    z.writestr('gurobipy/__init__.py', sys.argv[2])",
+			source,
+			MEMBER,
+		]);
+		expect(made.status, made.stderr?.toString()).toBe(0);
+		wheel = readFileSync(source);
+		const listening = createServer((request, response) => {
+			if (request.url === "/gurobipy.whl") {
+				response.end(wheel);
+			} else if (request.url === "/truncated.whl") {
+				response.end(wheel.subarray(0, wheel.length - 10));
+			} else if (request.url === "/not-a-zip.whl") {
+				response.end(NOT_A_ZIP);
+			} else if (request.url === "/stalls.whl") {
+				response.write(wheel.subarray(0, 10));
+				stalled.push(response);
+			} else {
+				response.writeHead(404).end();
+			}
+		});
+		await new Promise<void>((resolve) =>
+			listening.listen(0, "127.0.0.1", resolve),
+		);
+		server = listening;
+		origin = `http://127.0.0.1:${(listening.address() as AddressInfo).port}`;
 	});
 
-	// Assert
-	const folder = path.join(solvers, "gurobipy-14.0.0-cp313");
-	expect(result).toEqual({ outcome: "installed", folder });
-	expect(
-		readFileSync(path.join(folder, "gurobipy", "__init__.py"), "utf8"),
-	).toBe(MEMBER);
-	expect(entries(solvers)).toEqual(["gurobipy-14.0.0-cp313"]);
-	expect(progress.at(-1)).toEqual({
-		receivedBytes: wheel.length,
-		totalBytes: wheel.length,
-	});
-});
-
-test("refuses a wheel whose SHA-256 is not its pin, and leaves nothing", async () => {
-	// Arrange
-	const pin = pinFor("gurobipy.whl", { sha256: "0".repeat(64) });
-
-	// Act
-	const result = await installGurobi({
-		pin,
-		solversFolder: solvers,
-		python: PYTHON,
-		fetch,
+	test.afterEach(async () => {
+		for (const response of stalled.splice(0)) {
+			response.destroy();
+		}
+		const listening = server;
+		server = undefined;
+		if (listening !== undefined) {
+			await new Promise((resolve) => listening.close(resolve));
+		}
 	});
 
-	// Assert
-	expect(result.outcome).toBe("refused");
-	expect(entries(solvers)).toEqual([]);
-});
-
-test("refuses a truncated download as short, and leaves nothing", async () => {
-	// Arrange
-	const pin = pinFor("truncated.whl");
-
-	// Act
-	const result = await installGurobi({
-		pin,
-		solversFolder: solvers,
-		python: PYTHON,
-		fetch,
-	});
-
-	// Assert
-	expect(result).toEqual({
-		outcome: "refused",
-		message: expect.stringContaining(`${wheel.length - 10} of ${wheel.length}`),
-	});
-	expect(entries(solvers)).toEqual([]);
-});
-
-test("refuses a download larger than its pin without waiting for the rest", async () => {
-	// Arrange
-	const pin = pinFor("stalls.whl", { sizeBytes: 5 });
-
-	// Act
-	const result = await installGurobi({
-		pin,
-		solversFolder: solvers,
-		python: PYTHON,
-		fetch,
-	});
-
-	// Assert
-	expect(result.outcome).toBe("refused");
-	expect(entries(solvers)).toEqual([]);
-});
-
-test("refuses a download that answers 404, and leaves nothing", async () => {
-	// Arrange
-	const pin = pinFor("missing.whl");
-
-	// Act
-	const result = await installGurobi({
-		pin,
-		solversFolder: solvers,
-		python: PYTHON,
-		fetch,
-	});
-
-	// Assert
-	expect(result).toEqual({
-		outcome: "refused",
-		message: expect.stringContaining("404"),
-	});
-	expect(entries(solvers)).toEqual([]);
-});
-
-test("refuses when the Python cannot unzip the wheel, and leaves nothing", async () => {
-	// Arrange
-	const pin = pinFor("gurobipy.whl");
-
-	// Act
-	const result = await installGurobi({
-		pin,
-		solversFolder: solvers,
-		python: path.join(scratch, "no-python"),
-		fetch,
-	});
-
-	// Assert
-	expect(result.outcome).toBe("refused");
-	expect(entries(solvers)).toEqual([]);
-});
-
-test("a cancel leaves nothing, and the next install succeeds", async () => {
-	// Arrange
-	const cancel = new AbortController();
-
-	// Act
-	const cancelled = await installGurobi({
-		pin: pinFor("stalls.whl"),
-		solversFolder: solvers,
-		python: PYTHON,
-		fetch,
-		signal: cancel.signal,
-		onProgress: () => cancel.abort(),
-	});
-	const left = entries(solvers);
-	const next = await installGurobi({
-		pin: pinFor("gurobipy.whl"),
-		solversFolder: solvers,
-		python: PYTHON,
-		fetch,
-	});
-
-	// Assert
-	expect(cancelled).toEqual({ outcome: "cancelled" });
-	expect(left).toEqual([]);
-	expect(next.outcome).toBe("installed");
-});
-
-test("replaces a folder already there", async () => {
-	// Arrange
-	const folder = path.join(solvers, "gurobipy-14.0.0-cp313");
-	mkdirSync(path.join(folder, "gurobipy"), { recursive: true });
-	writeFileSync(path.join(folder, "gurobipy", "stale.py"), "");
-
-	// Act
-	const result = await installGurobi({
-		pin: pinFor("gurobipy.whl"),
-		solversFolder: solvers,
-		python: PYTHON,
-		fetch,
-	});
-
-	// Assert
-	expect(result.outcome).toBe("installed");
-	expect(entries(path.join(folder, "gurobipy"))).toEqual(["__init__.py"]);
-	expect(entries(solvers)).toEqual(["gurobipy-14.0.0-cp313"]);
-});
-
-test("the start-up sweep removes partials and every Gurobi folder but the configured one", () => {
-	// Arrange
-	for (const folder of [
-		"gurobipy-13.0.0-cp313",
-		"gurobipy-14.0.0-cp313",
-		"gurobipy-14.0.0-cp313.partial",
-		"other",
-	]) {
-		mkdirSync(path.join(solvers, folder), { recursive: true });
+	function pinFor(file: string, overrides: Partial<WheelPin> = {}): WheelPin {
+		const body = file === "not-a-zip.whl" ? NOT_A_ZIP : wheel;
+		return {
+			version: "14.0.0",
+			pythonTag: "cp313",
+			url: `${origin}/${file}`,
+			sizeBytes: body.length,
+			sha256: createHash("sha256").update(body).digest("hex"),
+			...overrides,
+		};
 	}
-	writeFileSync(path.join(solvers, "gurobipy-14.0.0-cp313.whl.partial"), "");
-	const document = {
-		gurobi: {
-			package_path: "~/solvers/gurobipy-13.0.0-cp313",
-			licence_file: "~/gurobi.lic",
-		},
-	};
 
-	// Act
-	sweepSolversFolder(solvers, gurobiPackagePath(document, scratch));
+	function install(
+		pin: WheelPin,
+		options: Partial<InstallOptions> = {},
+	): ReturnType<typeof installGurobi> {
+		return installGurobi({
+			pin,
+			solversFolder: solvers,
+			python: PYTHON,
+			fetch,
+			...options,
+		});
+	}
 
-	// Assert
-	expect(entries(solvers)).toEqual(["gurobipy-13.0.0-cp313", "other"]);
+	function standIn(script: string): string {
+		standIns += 1;
+		const file = path.join(scratch as string, `python-${standIns}`);
+		writeFileSync(file, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+		return file;
+	}
+
+	function recordingPython(marker: string): string {
+		return standIn(`touch '${marker}'\nexit 1`);
+	}
+
+	test("installs a wheel that matches its pin into the pinned folder", async () => {
+		// Arrange
+		const progress: InstallProgress[] = [];
+
+		// Act
+		const result = await install(pinFor("gurobipy.whl"), {
+			onProgress: (step) => progress.push(step),
+		});
+
+		// Assert
+		const folder = path.join(solvers, FOLDER);
+		expect(result).toEqual({ outcome: "installed", folder });
+		expect(
+			readFileSync(path.join(folder, "gurobipy", "__init__.py"), "utf8"),
+		).toBe(MEMBER);
+		expect(entries(solvers)).toEqual([FOLDER]);
+		expect(progress.at(-1)).toEqual({
+			receivedBytes: wheel.length,
+			totalBytes: wheel.length,
+		});
+	});
+
+	test("refuses a wheel whose SHA-256 is not its pin before unzipping it, and leaves nothing", async () => {
+		test.skip(windows, STAND_IN_SKIP);
+		// Arrange
+		const marker = path.join(scratch as string, "unzipped");
+
+		// Act
+		const result = await install(
+			pinFor("gurobipy.whl", { sha256: "0".repeat(64) }),
+			{ python: recordingPython(marker) },
+		);
+
+		// Assert
+		expect(result).toEqual({
+			outcome: "refused",
+			message: expect.stringContaining("SHA-256"),
+		});
+		expect(existsSync(marker)).toBe(false);
+		expect(entries(solvers)).toEqual([]);
+	});
+
+	test("refuses a truncated download as short before unzipping it, and leaves nothing", async () => {
+		test.skip(windows, STAND_IN_SKIP);
+		// Arrange
+		const marker = path.join(scratch as string, "unzipped");
+
+		// Act
+		const result = await install(pinFor("truncated.whl"), {
+			python: recordingPython(marker),
+		});
+
+		// Assert
+		expect(result).toEqual({
+			outcome: "refused",
+			message: expect.stringContaining(
+				`${wheel.length - 10} of ${wheel.length}`,
+			),
+		});
+		expect(existsSync(marker)).toBe(false);
+		expect(entries(solvers)).toEqual([]);
+	});
+
+	test("refuses a download larger than its pin without waiting for the rest", async () => {
+		// Act
+		const result = await install(pinFor("stalls.whl", { sizeBytes: 5 }));
+
+		// Assert
+		expect(result.outcome).toBe("refused");
+		expect(entries(solvers)).toEqual([]);
+	});
+
+	test("refuses a download that answers 404, and leaves nothing", async () => {
+		// Act
+		const result = await install(pinFor("missing.whl"));
+
+		// Assert
+		expect(result).toEqual({
+			outcome: "refused",
+			message: expect.stringContaining("404"),
+		});
+		expect(entries(solvers)).toEqual([]);
+	});
+
+	test("refuses a wheel the Python cannot unzip, and leaves nothing", async () => {
+		// Act
+		const result = await install(pinFor("not-a-zip.whl"));
+
+		// Assert
+		expect(result).toEqual({
+			outcome: "refused",
+			message: expect.stringMatching(/unzip/i),
+		});
+		expect(entries(solvers)).toEqual([]);
+	});
+
+	test("refuses when the Python cannot be started, and leaves nothing", async () => {
+		// Act
+		const result = await install(pinFor("gurobipy.whl"), {
+			python: path.join(scratch as string, "no-python"),
+		});
+
+		// Assert
+		expect(result.outcome).toBe("refused");
+		expect(entries(solvers)).toEqual([]);
+	});
+
+	test("a cancel during the download leaves nothing, and the next install succeeds", async () => {
+		// Arrange
+		const cancel = new AbortController();
+
+		// Act
+		const cancelled = await install(pinFor("stalls.whl"), {
+			signal: cancel.signal,
+			onProgress: () => cancel.abort(),
+		});
+		const left = entries(solvers);
+		const next = await install(pinFor("gurobipy.whl"));
+
+		// Assert
+		expect(cancelled).toEqual({ outcome: "cancelled" });
+		expect(left).toEqual([]);
+		expect(next.outcome).toBe("installed");
+	});
+
+	test("a cancel during the unzip waits for the Python to stop, and leaves nothing", async () => {
+		test.skip(windows, STAND_IN_SKIP);
+		// Arrange
+		const started = path.join(scratch as string, "started");
+		const stopped = path.join(scratch as string, "stopped");
+		const python = standIn(
+			[
+				`trap 'sleep 0.2; mkdir -p "$6"; touch "$6/late" "${stopped}"; exit 1' TERM`,
+				`touch '${started}'`,
+				"while :; do sleep 0.05; done",
+			].join("\n"),
+		);
+		const cancel = new AbortController();
+
+		// Act
+		const installing = install(pinFor("gurobipy.whl"), {
+			python,
+			signal: cancel.signal,
+		});
+		await expect.poll(() => existsSync(started)).toBe(true);
+		cancel.abort();
+		const result = await installing;
+		await expect.poll(() => existsSync(stopped)).toBe(true);
+
+		// Assert
+		expect(result).toEqual({ outcome: "cancelled" });
+		expect(entries(solvers)).toEqual([]);
+	});
+
+	test("a second install while one runs is refused, and the first is intact", async () => {
+		// Act
+		const [first, second] = await Promise.all([
+			install(pinFor("gurobipy.whl")),
+			install(pinFor("gurobipy.whl")),
+		]);
+
+		// Assert
+		expect(first.outcome).toBe("installed");
+		expect(second.outcome).toBe("refused");
+		expect(
+			readFileSync(
+				path.join(solvers, FOLDER, "gurobipy", "__init__.py"),
+				"utf8",
+			),
+		).toBe(MEMBER);
+		expect(entries(solvers)).toEqual([FOLDER]);
+	});
+
+	test("replaces a folder already there", async () => {
+		// Arrange
+		const folder = path.join(solvers, FOLDER);
+		mkdirSync(path.join(folder, "gurobipy"), { recursive: true });
+		writeFileSync(path.join(folder, "gurobipy", "stale.py"), "");
+
+		// Act
+		const result = await install(pinFor("gurobipy.whl"));
+
+		// Assert
+		expect(result.outcome).toBe("installed");
+		expect(entries(path.join(folder, "gurobipy"))).toEqual(["__init__.py"]);
+		expect(entries(solvers)).toEqual([FOLDER]);
+	});
+
+	test("replaces a folder through a rename that is refused for a moment", async () => {
+		test.skip(windows, STAND_IN_SKIP);
+		test.skip(process.getuid?.() === 0, "root ignores folder permissions");
+		// Arrange
+		mkdirSync(path.join(solvers, FOLDER, "gurobipy"), { recursive: true });
+		const python = standIn(
+			[
+				'mkdir -p "$6/gurobipy"',
+				`printf '%s' "${MEMBER.trim()}" > "$6/gurobipy/__init__.py"`,
+				`chmod a-w '${solvers}'`,
+				`(sleep 0.3; chmod u+w '${solvers}') > /dev/null 2>&1 &`,
+			].join("\n"),
+		);
+
+		// Act
+		const result = await install(pinFor("gurobipy.whl"), { python });
+
+		// Assert
+		expect(result.outcome).toBe("installed");
+		expect(entries(path.join(solvers, FOLDER, "gurobipy"))).toEqual([
+			"__init__.py",
+		]);
+	});
 });
 
-test("the sweep of a folder that does not exist does not throw", () => {
-	// Act
-	const sweep = () => sweepSolversFolder(path.join(scratch, "none"), undefined);
+test.describe("sweep", () => {
+	let solvers: string;
 
-	// Assert
-	expect(sweep).not.toThrow();
+	test.beforeEach(() => {
+		solvers = path.join(makeScratch(), "solvers");
+	});
+
+	function makeFolders(...names: string[]): void {
+		for (const name of names) {
+			mkdirSync(path.join(solvers, name), { recursive: true });
+		}
+	}
+
+	test("removes partials, backups and every Gurobi folder but the configured one", () => {
+		// Arrange
+		makeFolders(
+			"gurobipy-13.0.0-cp313",
+			FOLDER,
+			`${FOLDER}.partial-a1b2c3`,
+			`${FOLDER}.backup-d4e5f6`,
+			"other",
+		);
+		const document = {
+			gurobi: {
+				package_path: "~/solvers/gurobipy-13.0.0-cp313",
+				licence_file: "~/gurobi.lic",
+			},
+		};
+
+		// Act
+		sweepSolversFolder(
+			solvers,
+			gurobiPackagePath(document, path.dirname(solvers)),
+		);
+
+		// Assert
+		expect(entries(solvers)).toEqual(["gurobipy-13.0.0-cp313", "other"]);
+	});
+
+	test("keeps the configured folder named with other letter case", () => {
+		test.skip(process.platform !== "darwin", "a case-insensitive file system");
+		// Arrange
+		makeFolders(FOLDER, "gurobipy-13.0.0-cp313");
+
+		// Act
+		sweepSolversFolder(solvers, path.join(solvers, FOLDER.toUpperCase()));
+
+		// Assert
+		expect(entries(solvers)).toEqual([FOLDER]);
+	});
+
+	test("keeps the configured folder named through a link", () => {
+		// Arrange
+		makeFolders(FOLDER, "gurobipy-13.0.0-cp313");
+		const alias = path.join(path.dirname(solvers), "alias");
+		symlinkSync(solvers, alias, "junction");
+
+		// Act
+		sweepSolversFolder(solvers, path.join(alias, FOLDER));
+
+		// Assert
+		expect(entries(solvers)).toEqual([FOLDER]);
+	});
+
+	test("keeps a Gurobi folder that holds the configured one", () => {
+		// Arrange
+		makeFolders(path.join(FOLDER, "site"), "gurobipy-13.0.0-cp313");
+
+		// Act
+		sweepSolversFolder(solvers, path.join(solvers, FOLDER, "site"));
+
+		// Assert
+		expect(entries(solvers)).toEqual([FOLDER]);
+	});
+
+	test("restores the configured folder from its backup before sweeping", () => {
+		// Arrange
+		makeFolders(path.join(`${FOLDER}.backup-a1b2c3`, "gurobipy"));
+
+		// Act
+		sweepSolversFolder(solvers, path.join(solvers, FOLDER));
+
+		// Assert
+		expect(entries(solvers)).toEqual([FOLDER]);
+		expect(entries(path.join(solvers, FOLDER))).toEqual(["gurobipy"]);
+	});
+
+	test("deletes no install while the configured folder cannot be found", () => {
+		// Arrange
+		makeFolders("gurobipy-13.0.0-cp313", `${FOLDER}.partial-a1b2c3`);
+
+		// Act
+		sweepSolversFolder(solvers, path.join(solvers, FOLDER));
+
+		// Assert
+		expect(entries(solvers)).toEqual(["gurobipy-13.0.0-cp313"]);
+	});
+
+	test("does not throw for a folder that does not exist", () => {
+		// Act
+		const sweep = () => sweepSolversFolder(solvers, undefined);
+
+		// Assert
+		expect(sweep).not.toThrow();
+	});
 });
 
 test("every pin's Python tag is the payload's Python", () => {
@@ -316,6 +493,6 @@ test("pins a wheel for each platform the payload packages, and none for Linux ar
 	expect(Object.keys(GUROBI_PINS).sort()).toEqual(Object.keys(PYTHONS).sort());
 	expect(findGurobiPin("linux", "arm64")).toBeUndefined();
 	expect(gurobiFolderName(GUROBI_PINS["darwin-arm64"] as WheelPin)).toBe(
-		"gurobipy-14.0.0-cp313",
+		FOLDER,
 	);
 });
