@@ -44,6 +44,8 @@ from tz_ps_models import (
     RunValueTable,
     RunView,
     SavedStepOutput,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIndex,
     SeriesSelection,
     StepRecord,
@@ -236,6 +238,20 @@ class SyncNetworkWarehouse:
     ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.get_series_index(key, version_id=version_id)
+        )
+
+    def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_series_aggregates(
+                key, aggregates, version_id=version_id, selection=selection
+            )
         )
 
     def write_output_series(

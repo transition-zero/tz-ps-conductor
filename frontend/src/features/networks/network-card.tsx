@@ -15,10 +15,11 @@ import {
 	useState,
 } from "react";
 import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
+import { networkMapQueryOptions } from "@/features/map/map-reads";
 import {
 	type Network as DrawnNetwork,
 	drawNetwork,
-	networkMapQueryOptions,
+	hasCoordinates,
 } from "@/features/map/network";
 import { useMapDrawing } from "@/features/map/use-map-drawing";
 import { fitPadding } from "@/features/map/utils";
@@ -120,7 +121,9 @@ export function NetworkCard({
 		body = text(
 			<>
 				<p className="text-sm text-foreground">
-					{t`This network's buses have no coordinates`}
+					{map.data !== undefined && hasCoordinates(map.data)
+						? t`This network's coordinates are not longitude and latitude`
+						: t`This network's buses have no coordinates`}
 				</p>
 				{countsLine}
 			</>,
