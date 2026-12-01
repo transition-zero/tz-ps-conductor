@@ -3352,7 +3352,6 @@ msgid "Current version"
 msgstr "Current version"
 
 #: src/features/components/use-statistic-fields.ts
-#: src/features/visualisation/run-summary.tsx
 msgid "Curtailment"
 msgstr "Curtailment"
 
@@ -4492,6 +4491,10 @@ msgstr "Hide data"
 #: src/features/runs/run-controls.tsx
 msgid "Hide the solver log"
 msgstr "Hide the solver log"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Highest power flow on a line in any snapshot, as a percentage of its optimised capacity."
+msgstr "Highest power flow on a line in any snapshot, as a percentage of its optimised capacity."
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -7867,10 +7870,6 @@ msgstr "The file's 29 Feb {year} is left out, since {shifted} has no 29 February
 msgid "The file's first time, {start}, is matched to the network's first, keeping the time between them."
 msgstr "The file's first time, {start}, is matched to the network's first, keeping the time between them."
 
-#: src/features/visualisation/run-summary.tsx
-msgid "The highest flow on any line in any snapshot, as a share of that line's optimised capacity. 100% means a line ran full."
-msgstr "The highest flow on any line in any snapshot, as a share of that line's optimised capacity. 100% means a line ran full."
-
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
@@ -8330,16 +8329,16 @@ msgid "Total"
 msgstr "Total"
 
 #: src/features/visualisation/run-summary.tsx
-msgid "Total CO₂ emissions: the fuel each generator burns, its output divided by its efficiency, times its carrier's emissions per MWh of fuel, summed over every generator and snapshot."
-msgstr "Total CO₂ emissions: the fuel each generator burns, its output divided by its efficiency, times its carrier's emissions per MWh of fuel, summed over every generator and snapshot."
+msgid "Total CO₂ emissions"
+msgstr "Total CO₂ emissions"
 
 #: src/features/visualisation/run-summary.tsx
-msgid "Total curtailment: the energy generators could have produced from what was available to them but did not, summed over every generator and snapshot."
-msgstr "Total curtailment: the energy generators could have produced from what was available to them but did not, summed over every generator and snapshot."
+msgid "Total curtailment"
+msgstr "Total curtailment"
 
 #: src/features/visualisation/run-summary.tsx
-msgid "Total system cost: the value the solver minimised, every investment and operating cost of the network over the modelled period."
-msgstr "Total system cost: the value the solver minimised, every investment and operating cost of the network over the modelled period."
+msgid "Total system cost"
+msgstr "Total system cost"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
