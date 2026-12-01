@@ -325,6 +325,37 @@ test("an output's series is read from the results, takes no edit and says why", 
 	expect(inputs).toHaveLength(0);
 });
 
+test("a statistic is shown short, with float noise as 0, and in full on hover", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	countReads(
+		getGetNetworkOutputSeriesMockHandler,
+		[-1.56e-13, 3672190.85489, 2.3163725],
+	);
+	await open();
+
+	// Act
+	await user.click(chip("Z2 wind", "p"));
+
+	// Assert
+	const shown = await panel();
+	await within(shown).findByRole("grid", { name: "Values of p" });
+	expect(statistic(shown, "Min")).toBe("0");
+	expect(statistic(shown, "Max")).toBe("3,672,191");
+	expect(statistic(shown, "Mean")).toBe("1,224,064");
+	expect(
+		within(shown).getByText("3,672,191", { selector: "dd" }),
+	).toHaveAttribute("title", "3,672,190.85489");
+});
+
 test("a failed read shows the server's detail, and Retry reads it again", async () => {
 	// Arrange
 	const user = userEvent.setup();
