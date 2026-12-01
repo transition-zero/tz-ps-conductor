@@ -18,7 +18,7 @@ import {
 	getGetFrameworkMeasuresQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -78,20 +78,17 @@ export function VisualisationTab({
 	}
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
-			<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
-			{network.results_run_id != null && (
-				<RunSummary network={network} runId={network.results_run_id} />
-			)}
-			{unsaved && (
-				<p className="flex items-center gap-2.5 rounded-lg border bg-brand-soft px-4 py-2 text-sm">
-					<InfoIcon className="size-4 shrink-0 text-brand" />
-					{t`Charts show the saved version, not your unsaved changes.`}
-				</p>
-			)}
-			<VisualisationTabCharts
-				network={network}
-				current={version === undefined}
-			/>
+			<VisualisationTabCharts network={network} current={version === undefined}>
+				{network.results_run_id != null && (
+					<RunSummary network={network} runId={network.results_run_id} />
+				)}
+				{unsaved && (
+					<p className="flex items-center gap-2.5 rounded-lg border bg-brand-soft px-4 py-2 text-sm">
+						<InfoIcon className="size-4 shrink-0 text-brand" />
+						{t`Charts show the saved version, not your unsaved changes.`}
+					</p>
+				)}
+			</VisualisationTabCharts>
 		</div>
 	);
 }
@@ -105,9 +102,11 @@ interface Announcements {
 function VisualisationTabCharts({
 	network,
 	current,
+	children,
 }: {
 	network: Network;
 	current: boolean;
+	children: ReactNode;
 }) {
 	const { t, i18n } = useLingui();
 	const { project, name, framework } = network;
@@ -141,7 +140,7 @@ function VisualisationTabCharts({
 			focus
 				.map((id) =>
 					document.querySelector<HTMLElement>(
-						`[data-chart-id="${id}"] [aria-haspopup="menu"]`,
+						`[data-chart-id="${id}"] [data-chart-menu]`,
 					),
 				)
 				.find((menu) => menu !== null) ?? addRef.current;
@@ -219,24 +218,34 @@ function VisualisationTabCharts({
 			)}
 		</div>
 	);
-	if (charts.length === 0) return listActions;
+	const page = (body?: ReactNode) => (
+		<>
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
+				{listActions}
+			</div>
+			{children}
+			{body}
+		</>
+	);
+	if (charts.length === 0) return page();
 	if (failed.length > 0)
-		return (
+		return page(
 			<ReadFailed
 				error={failed[0]?.error}
 				onRetry={() => {
 					for (const read of failed) void read.refetch();
 				}}
-			/>
+			/>,
 		);
 	if (
 		reads.some((read) => read.data === undefined) ||
 		descriptions.some((read) => read.data === undefined && !read.isError)
 	)
-		return (
+		return page(
 			<div role="status" aria-label={t`Loading charts`}>
 				<Skeleton className="h-96 w-full rounded-xl bg-foreground/8" />
-			</div>
+			</div>,
 		);
 
 	const kept =
@@ -284,12 +293,11 @@ function VisualisationTabCharts({
 		/>
 	);
 	if (shown.length === 0)
-		return (
+		return page(
 			<>
 				{describeFailed}
-				{listActions}
 				{hiddenNotice}
-			</>
+			</>,
 		);
 	const order = shown.map(({ id }) => id);
 	const total = i18n.number(shown.length);
@@ -333,7 +341,7 @@ function VisualisationTabCharts({
 						(title, at) => t`${title} dropped at position ${at} of ${total}.`,
 					),
 	};
-	return (
+	return page(
 		<>
 			{describeFailed}
 			<DragDropProvider
@@ -392,8 +400,7 @@ function VisualisationTabCharts({
 				</div>
 			</DragDropProvider>
 			{hiddenNotice}
-			{listActions}
-		</>
+		</>,
 	);
 }
 
@@ -416,7 +423,7 @@ function VisualisationTabChart({
 	const { ref, handleRef } = useSortable({ id, index });
 	useEffect(() => {
 		if (!added) return;
-		element.current?.scrollIntoView({ block: "nearest" });
+		element.current?.scrollIntoView({ behavior: "smooth", block: "center" });
 		onOpened();
 	}, [added, onOpened]);
 	return (

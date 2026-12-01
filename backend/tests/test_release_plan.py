@@ -100,4 +100,4 @@ def test_the_next_pre_release_counts_on_from_its_own_label_and_version() -> None
 def test_a_pre_release_before_the_first_release_starts_from_it() -> None:
     plan = _plan("major", "beta", ["v0.0.1-nightly.20261001"])
 
-    assert (plan["tag"], plan["previous"]) == ("v0.1.0-beta.1", "")
+    assert (plan["tag"], plan["previous"]) == ("v1.0.0-beta.1", "")

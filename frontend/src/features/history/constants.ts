@@ -14,3 +14,6 @@ export const CHANGES_REVEAL =
 	"pointer-events-none opacity-0 group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100 group-has-data-highlighted/row:pointer-events-auto group-has-data-highlighted/row:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100";
 
 export const CHANGES_SLOT = "w-18 shrink-0";
+
+// Compare's pick of the network's draft, in `?to=`; it never names a saved version.
+export const DRAFT_PICK = "~draft";

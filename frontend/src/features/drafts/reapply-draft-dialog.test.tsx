@@ -1849,7 +1849,7 @@ test("a save that lands never shows the draft stale on its way", async () => {
 	await userEvent.click(save.getByRole("button", { name: "Save v4" }));
 
 	// Assert
-	await screen.findByRole("button", { name: /^V5, open versions/ });
+	await screen.findByRole("button", { name: /^V5 · A version, open versions/ });
 	expect(await stored()).toBeUndefined();
 	watch.disconnect();
 	expect(seen).toBe(false);

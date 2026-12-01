@@ -78,7 +78,7 @@ test("with nothing to list, the button is plain and the popover says nothing is 
 	expect(tray.getByText("Nothing running")).toBeVisible();
 	expect(
 		tray.getByText(
-			"Imports and solves show here while they run, whichever network you are in.",
+			"Imports, exports and solves show here while they run, whichever network you are in.",
 		),
 	).toBeVisible();
 	expect(tray.queryByRole("button", { name: "Clear finished" })).toBeNull();

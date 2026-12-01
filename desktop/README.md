@@ -54,16 +54,24 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
 ### Product tips and surveys
 
 A release build loads [Userpilot](https://userpilot.com) through its anonymous flow, to
-show tips, checklists and short surveys. On first launch a notice says what is sent, and
-Userpilot loads only once it is dismissed. **Settings → Diagnostics → Product tips and
-surveys** turns it off, and the app then blocks every request to a Userpilot host. A
-local or pull request build carries no Userpilot token, so it never loads Userpilot.
+show tips, checklists and short surveys. Userpilot receives an anonymous id for the
+install, which kind of page you are on, which actions you take, such as saving a version
+or starting a run, with counts, the framework and the kind of component, and what you do
+in its tips and surveys; never a project, network or file name, nor any model data. On
+first launch a notice says what is sent, and Userpilot loads only once it is dismissed.
+**Settings → Diagnostics → Product tips and surveys** turns it off, and the app then
+blocks every request to a Userpilot host. A local or pull request build carries no
+Userpilot token, so it never loads Userpilot.
 
 Userpilot is told each page's route pattern, such as `/projects/$project`, never its
-address, which holds project and network names; guides target those patterns. It starts
-only on a page with no name in its address, and a move to a page with one waits until it
-has started. If it has not started within five seconds, the move goes ahead and the app
-blocks Userpilot until it restarts.
+address, which holds project and network names; guides target those patterns. The one
+address it sees is the one the SDK records as it starts, so it starts only on a page
+whose address has no path parameters and no search text, either of which can hold a name,
+and a move to a page with either waits until it has started. If it has not started within
+five seconds, the app first blocks Userpilot until it restarts, and the move goes ahead
+once that has succeeded. Back or Forward to such a page while it is starting turns
+Userpilot off until the app restarts, since the window already shows the address; the
+move then goes ahead.
 
 ### Git
 

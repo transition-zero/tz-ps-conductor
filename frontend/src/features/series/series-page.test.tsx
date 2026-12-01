@@ -19,7 +19,7 @@ import {
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
-import { handles, setDate, stubPlotRect } from "@/components/chart/testing";
+import { handles, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { seriesQueryOptions } from "@/features/series/series-read";
@@ -36,6 +36,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const FIELDS: FieldDescription[] = [
 	{
@@ -449,8 +450,7 @@ test("the time window sets the grid's rows to the window", async () => {
 	await user.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("To", "2019-01-08T23:00");
-	setDate("From", "2019-01-08T00:00");
+	setWindow("2019-01-08T00:00", "2019-01-08T23:00");
 
 	// Assert
 	await waitFor(() =>
@@ -643,6 +643,104 @@ test("Download writes the CSV of every matched component at the shown version", 
 	]);
 	expect(headers()).not.toContain("G09");
 	expect(downloads[0]?.fileName).toBe("generators-p_max_pu.csv");
+});
+
+test("Download sends results_exported once the file is saved, and nothing when the CSV cannot be written", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const user = userEvent.setup();
+	countReads();
+	server.use(
+		getGetNetworkSeriesCsvMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	await open(`${PAGE}?attribute=p_max_pu`);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Download" }));
+	await user.click(
+		await screen.findByRole("menuitem", { name: /^CSV of the \d+ matched$/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Could not download the series."),
+	).toBeVisible();
+	expect(track).not.toHaveBeenCalled();
+	server.use(
+		getGetNetworkSeriesCsvMockHandler(
+			() =>
+				new HttpResponse("timestep,G01\n", {
+					headers: { "content-type": "text/csv" },
+				}) as never,
+		),
+	);
+	await user.click(screen.getByRole("button", { name: "Download" }));
+	await user.click(
+		await screen.findByRole("menuitem", { name: /^CSV of the \d+ matched$/ }),
+	);
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(track.mock.calls).toEqual([
+		["results_exported", { what: "series", table: "generator.p_max_pu" }],
+	]);
+});
+
+test("an output named with dimensions is tabled under its base name", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const user = userEvent.setup();
+	const attribute = "flow_out[carriers=power]";
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field(attribute, {
+					group: "operation",
+					rank: 9,
+					series: "optional",
+					pairedInput: null,
+				}),
+			],
+		},
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: HELD } },
+		outputs: {
+			generators: {
+				...SOLVED,
+				series: Object.fromEntries(
+					GENERATORS.map(({ name }) => [name, { [attribute]: 4 }]),
+				),
+			},
+		},
+		resultsRunId: "run-1234567890",
+		timesteps: LABELS,
+	});
+	countReads(getGetNetworkOutputSeriesMockHandler);
+	server.use(
+		getGetNetworkOutputSeriesCsvMockHandler(
+			() =>
+				new HttpResponse("timestep,G01\n", {
+					headers: { "content-type": "text/csv" },
+				}) as never,
+		),
+	);
+	await open(`${PAGE}?attribute=${encodeURIComponent(attribute)}&${Z1}`);
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Download" }));
+	await user.click(
+		await screen.findByRole("menuitem", { name: /^CSV of the \d+ matched$/ }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(track.mock.calls).toEqual([
+		["results_exported", { what: "series", table: "generator.flow_out" }],
+	]);
 });
 
 test("an output's Download writes the solve's CSV", async () => {
@@ -1001,8 +1099,7 @@ test("over a year, moving the strip sets the grid's rows and the readout highlig
 	stubPlotRect(600, 280);
 	await open(`${PAGE}?attribute=p_max_pu&name=G02`);
 	await user.click(screen.getByRole("button", { name: /^Time window/ }));
-	setDate("To", "2019-01-20T23:00");
-	setDate("From", "2019-01-14T00:00");
+	setWindow("2019-01-14T00:00", "2019-01-20T23:00");
 	await user.keyboard("{Escape}");
 
 	// Act
@@ -1931,8 +2028,7 @@ test("the time window holds as Next page steps to the next components", async ()
 	stubPlotRect(600, 280);
 	await open(`${PAGE}?attribute=p_max_pu`);
 	await user.click(screen.getByRole("button", { name: /^Time window/ }));
-	setDate("To", "2019-01-08T23:00");
-	setDate("From", "2019-01-08T00:00");
+	setWindow("2019-01-08T00:00", "2019-01-08T23:00");
 	await user.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(cell("24", "timestep")).toHaveTextContent("2019-01-08 00:00"),

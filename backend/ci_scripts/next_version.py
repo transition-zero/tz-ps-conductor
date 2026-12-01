@@ -4,7 +4,9 @@
         | python ci_scripts/next_version.py --bump patch
 
 Only a plain ``vX.Y.Z`` tag is a release; a nightly ``vX.Y.Z-nightly.YYYYMMDD`` is not.
-``--bump none`` prints the newest release itself, or ``0.0.0`` before the first one.
+``--bump none`` prints the newest release itself, or ``0.0.0`` before the first one. Each
+bump moves on from that ``0.0.0``, so the first release is ``1.0.0``, ``0.1.0`` or
+``0.0.1``, by the bump.
 """
 
 from __future__ import annotations
@@ -14,7 +16,6 @@ import re
 import sys
 from collections.abc import Iterable, Sequence
 
-FIRST_RELEASE = (0, 1, 0)
 NO_RELEASE = (0, 0, 0)
 
 _RELEASE_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
@@ -35,9 +36,7 @@ def next_version(tags: Iterable[str], bump: str) -> Version:
     newest = max((release for release in releases if release is not None), default=None)
     if bump == "none":
         return newest or NO_RELEASE
-    if newest is None:
-        return FIRST_RELEASE
-    major, minor, patch = newest
+    major, minor, patch = newest or NO_RELEASE
     if bump == "major":
         return major + 1, 0, 0
     if bump == "minor":

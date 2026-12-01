@@ -320,7 +320,7 @@ test("Set selected cells writes one value into every selected step", async () =>
 		name: "Set selected cells",
 	});
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.7",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -364,6 +364,39 @@ test("Set selected cells closed by another tab's Take over does not reopen once 
 	expect(
 		screen.queryByRole("dialog", { name: "Set selected cells" }),
 	).toBeNull();
+});
+
+test("Set selected cells refuses a step value that is not a number, and takes NaN", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { values } = await openPanel();
+	await selectSteps(user, values, 0, 1);
+	const menu = await rangeMenu(user, values, 1);
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Set selected cells…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const box = within(dialog).getByRole("textbox", { name: "p_max_pu" });
+
+	// Act
+	await user.type(box, "abc");
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(within(dialog).getByRole("alert")).toHaveTextContent(
+		"Enter a number.",
+	);
+	expect(dialog).toBeVisible();
+
+	// Act
+	await user.clear(box);
+	await user.type(box, "NaN");
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await storedCells()).toEqual(cellsOf({ "0": "NaN", "1": "NaN" }));
 });
 
 test("Clear sets the selected steps to the static value", async () => {
@@ -827,7 +860,7 @@ test("Set selected cells writes the steps it opened on, on the version it opened
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.7",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -1258,7 +1291,7 @@ test("Set selected cells writes a value the opening showed, once another tab cha
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.4",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -1302,7 +1335,7 @@ test("Set selected cells over another tab's change this tab has not yet heard of
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.4",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -1334,7 +1367,7 @@ test("Set selected cells writes a value the opening showed, once another tab cha
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.4",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));

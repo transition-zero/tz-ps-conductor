@@ -149,6 +149,18 @@ export function resolutionsFor(
 }
 
 /**
+ * The first week, for a period of snapshots less than a day apart that runs longer than
+ * one: a year of hours opens on 168 of them. Null, for the whole period, otherwise.
+ */
+export function openingWindow(labels: readonly string[]): ChartWindow | null {
+	const times = parseLabels(labels);
+	const first = times?.[0];
+	if (first === undefined || (times?.[1] ?? first) - first >= DAY) return null;
+	const length = times?.findIndex((time) => time >= first + 7 * DAY) ?? -1;
+	return length >= MIN_ZOOM ? { offset: 0, length } : null;
+}
+
+/**
  * The resolution asked for, or the next coarser one whose bucket count fits `points`
  * where it does not, else the coarsest.
  */
@@ -343,4 +355,38 @@ export function timeLabel(
 	return label === undefined
 		? undefined
 		: formatLabel(i18n, label, { hour: showsHour(snapshots) });
+}
+
+/** The window's dates as the date pill prints them, `1 Jan – 31 Dec 2013`; undefined when the labels are not dates. */
+export function formatWindow(
+	i18n: I18n,
+	labels: readonly string[],
+	timeWindow: ChartWindow | null,
+): string | undefined {
+	const [start, end] = windowBounds(timeWindow, labels.length);
+	const last = end - 1;
+	const lastTime = parseLabel(labels[last] ?? "");
+	if (parseLabel(labels[start] ?? "") === undefined || lastTime === undefined)
+		return undefined;
+	const hour = (snapshotStep(labels) ?? DAY) < DAY;
+	const labelOf = (position: number) => labels[position] ?? "";
+	const sameDay = labelOf(start).slice(0, 10) === labelOf(last).slice(0, 10);
+	const sameYear = labelOf(start).slice(0, 4) === labelOf(last).slice(0, 4);
+	return sameDay
+		? hour
+			? i18n._(
+					msg`${formatLabel(i18n, labelOf(start), { hour })} – ${i18n.date(
+						new Date(lastTime),
+						{
+							hour: "2-digit",
+							minute: "2-digit",
+							hourCycle: "h23",
+							timeZone: "UTC",
+						},
+					)}`,
+				)
+			: formatLabel(i18n, labelOf(start))
+		: i18n._(
+				msg`${formatLabel(i18n, labelOf(start), { year: !sameYear })} – ${formatLabel(i18n, labelOf(last))}`,
+			);
 }

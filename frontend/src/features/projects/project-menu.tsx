@@ -8,6 +8,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import { track } from "@/features/product-tips/track";
 import { useProjectAction } from "@/features/projects/use-project-action";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
@@ -115,6 +116,7 @@ export function ProjectMenuDialogs() {
 				problemOf(error)?.detail ?? t`Could not delete the project. Try again.`
 			);
 		}
+		track("projects_deleted", { count: 1 });
 		await queryClient.cancelQueries({ queryKey: [path] });
 		removeListItems<Project>(queryClient, path, (item) => item.name === name);
 		toast.add({ title: t`Deleted ${name}`, type: "success" });

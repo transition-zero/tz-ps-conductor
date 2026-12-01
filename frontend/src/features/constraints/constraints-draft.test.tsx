@@ -432,18 +432,19 @@ test("a paste, a clear and a fill down write Description over a range", async ()
 	);
 });
 
-test("Delete in the row menu strikes the constraint, and Restore row brings it back", async () => {
+test("Delete in the right-click menu strikes the constraint, and Restore row brings it back", async () => {
 	// Arrange
 	await open();
 
 	// Act
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("gas_cap", "name"),
+	});
 	await userEvent.click(
-		within(cell("gas_cap", "name")).getByRole("button", {
-			name: "gas_cap row actions",
+		await screen.findByRole("menuitem", {
+			name: "Delete 1 custom constraint",
 		}),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Delete" }),
 	);
 
 	// Assert
@@ -461,11 +462,10 @@ test("Delete in the row menu strikes the constraint, and Restore row brings it b
 			referrers: [],
 		},
 	]);
-	await userEvent.click(
-		within(cell("gas_cap", "name")).getByRole("button", {
-			name: "gas_cap row actions",
-		}),
-	);
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("gas_cap", "name"),
+	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Restore row" }),
 	);
@@ -502,11 +502,10 @@ test("Duplicate in the row menu opens the panel with a copy under a free name", 
 	await open();
 
 	// Act
-	await userEvent.click(
-		within(cell("gas_cap", "name")).getByRole("button", {
-			name: "gas_cap row actions",
-		}),
-	);
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("gas_cap", "name"),
+	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Duplicate…" }),
 	);
@@ -526,13 +525,14 @@ test("Duplicate in the row menu opens the panel with a copy under a free name", 
 test("Undo takes back a constraint change, and Discard lists it", async () => {
 	// Arrange
 	await open();
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("gas_cap", "name"),
+	});
 	await userEvent.click(
-		within(cell("gas_cap", "name")).getByRole("button", {
-			name: "gas_cap row actions",
+		await screen.findByRole("menuitem", {
+			name: "Delete 1 custom constraint",
 		}),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Delete" }),
 	);
 	await waitFor(async () =>
 		expect((await stored())?.constraints).toHaveLength(1),
@@ -554,7 +554,7 @@ test("Undo takes back a constraint change, and Discard lists it", async () => {
 	expect(typeListCount()).toBeUndefined();
 });
 
-test("an earlier version offers no Add, no row menu and no cell edits", async () => {
+test("an earlier version offers no Add, no Edit… and no cell edits", async () => {
 	// Act
 	await open(`${NETWORK}/versions/v3/components/custom_constraints`);
 
@@ -562,11 +562,16 @@ test("an earlier version offers no Add, no row menu and no cell edits", async ()
 	expect(
 		screen.queryByRole("button", { name: "Add constraint" }),
 	).not.toBeInTheDocument();
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("gas_cap", "name"),
+	});
 	expect(
-		within(cell("gas_cap", "name")).queryByRole("button", {
-			name: "gas_cap row actions",
+		within(await screen.findByRole("menu")).queryByRole("menuitem", {
+			name: "Edit…",
 		}),
-	).not.toBeInTheDocument();
+	).toBeNull();
+	await userEvent.keyboard("{Escape}");
 	fireEvent.doubleClick(cell("gas_cap", "description"));
 	expect(
 		screen.queryByRole("textbox", { name: "Description of gas_cap" }),
@@ -723,12 +728,14 @@ async function openPanelOn(row: string) {
 	return screen.findByRole("region", { name: `Edit ${row}` });
 }
 
-test("New constraint under the grid opens the Add panel", async () => {
+test("Add a constraint under the grid opens the Add panel", async () => {
 	// Arrange
 	await open();
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "New constraint" }));
+	await userEvent.click(
+		screen.getByRole("button", { name: "Add a constraint" }),
+	);
 
 	// Assert
 	expect(
@@ -736,14 +743,80 @@ test("New constraint under the grid opens the Add panel", async () => {
 	).toBeVisible();
 });
 
-test("an earlier version has no New constraint row", async () => {
+test("an earlier version has no Add a constraint row", async () => {
 	// Act
 	await open(`${NETWORK}/versions/v3/components/custom_constraints`);
 
 	// Assert
 	expect(
-		screen.queryByRole("button", { name: "New constraint" }),
+		screen.queryByRole("button", { name: "Add a constraint" }),
 	).not.toBeInTheDocument();
+});
+
+test("Ctrl+Enter in a Description editor sets the text into the range, in one Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "description"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Enter}");
+	const description = await screen.findByRole("textbox", {
+		name: "Description of gas_cap",
+	});
+	await user.clear(description);
+	await user.type(description, "Both{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toEqual([
+			update(
+				"wind_share",
+				{ description: "Both" },
+				{ description: "At least 40% of demand from wind" },
+			),
+			update("gas_cap", { description: "Both" }, { description: "" }),
+		]),
+	);
+	expect(cell("gas_cap", "description")).toHaveTextContent("Both");
+	await user.keyboard("{Control>}z{/Control}");
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	await waitFor(() =>
+		expect(cell("gas_cap", "description")).not.toHaveTextContent("Both"),
+	);
+	expect(cell("wind_share", "description")).toHaveTextContent(
+		"At least 40% of demand from wind",
+	);
+});
+
+test("Ctrl+Enter in a Name editor renames the edited row and refuses the repeat on the others", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "name"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const name = await screen.findByRole("textbox", { name: "Name of gas_cap" });
+	await user.clear(name);
+	await user.type(name, "shared");
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(
+		within(screen.getByRole("list", { name: "Not written" })).getByText(
+			"shared is already in use.",
+		),
+	).toBeVisible();
+	expect((await stored())?.constraints).toEqual([
+		update("gas_cap", { name: "shared" }, { name: "gas_cap" }),
+	]);
+	await waitFor(() =>
+		expect(cell("gas_cap", "name")).toHaveTextContent("shared"),
+	);
+	expect(cell("wind_share", "name")).toHaveTextContent("wind_share");
 });
 
 test("a paste into Name renames each row it can, and lists the names it refuses with why, in one Undo", async () => {
@@ -956,13 +1029,14 @@ test("Undo brings back a draft emptied by deleting the one constraint it added",
 	storeDraft([], [COAL]);
 	await open();
 	await screen.findByTestId(gridTestId.cell("c1", "name"));
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("c1", "name"),
+	});
 	await userEvent.click(
-		within(cell("c1", "name")).getByRole("button", {
-			name: "coal_out row actions",
+		await screen.findByRole("menuitem", {
+			name: "Delete 1 custom constraint",
 		}),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Delete" }),
 	);
 	await waitFor(async () => expect(await stored()).toBeUndefined());
 
@@ -983,13 +1057,14 @@ test("Undo of a delete does not reopen the panel the deleted added row had open"
 		await screen.findByTestId(gridTestId.cell("c1", "expression")),
 	);
 	await screen.findByRole("region", { name: "Edit coal_out" });
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("c1", "name"),
+	});
 	await userEvent.click(
-		within(cell("c1", "name")).getByRole("button", {
-			name: "coal_out row actions",
+		await screen.findByRole("menuitem", {
+			name: "Delete 1 custom constraint",
 		}),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Delete" }),
 	);
 	await waitFor(async () => expect(await stored()).toBeUndefined());
 
@@ -1129,11 +1204,10 @@ test("Duplicate suggests a name free of every other, ignoring case", async () =>
 	await open();
 
 	// Act
-	await userEvent.click(
-		within(cell("gas_cap", "name")).getByRole("button", {
-			name: "gas_cap row actions",
-		}),
-	);
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("gas_cap", "name"),
+	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Duplicate…" }),
 	);
@@ -1308,11 +1382,10 @@ test("Add opens the panel with the name focused", async () => {
 test("Duplicate opens with the expression focused, and Apply focuses the new row, not the one it copied", async () => {
 	// Arrange
 	await open();
-	await userEvent.click(
-		within(cell("gas_cap", "name")).getByRole("button", {
-			name: "gas_cap row actions",
-		}),
-	);
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("gas_cap", "name"),
+	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Duplicate…" }),
 	);
@@ -1580,13 +1653,14 @@ test("a saved row whose name a stale draft also adds is not deleted in its place
 	await open();
 
 	// Act
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("gas_cap", "name"),
+	});
 	await userEvent.click(
-		within(cell("gas_cap", "name")).getByRole("button", {
-			name: "gas_cap row actions",
+		await screen.findByRole("menuitem", {
+			name: "Delete 1 custom constraint",
 		}),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Delete" }),
 	);
 
 	// Assert
@@ -1786,11 +1860,10 @@ test("Cancel on a Duplicate of an added row puts focus back on that row", async 
 	storeDraft([], [COAL]);
 	await open();
 	await screen.findByTestId(gridTestId.cell("c1", "name"));
-	await userEvent.click(
-		within(cell("c1", "name")).getByRole("button", {
-			name: "coal_out row actions",
-		}),
-	);
+	await userEvent.pointer({
+		keys: "[MouseRight]",
+		target: cell("c1", "name"),
+	});
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Duplicate…" }),
 	);
@@ -1839,6 +1912,8 @@ test("Shift+F10 on a name opens its menu, and Edit… from the keyboard focuses 
 	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
 	const menu = await screen.findByRole("menu");
 	await waitFor(() => expect(menu.contains(document.activeElement)).toBe(true));
+	const edit = await screen.findByRole("menuitem", { name: "Edit…" });
+	act(() => edit.focus());
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
@@ -1900,7 +1975,7 @@ test("Cancel on Add from an empty grid puts focus back on the button that opened
 	// Arrange
 	arrange({ supportsConstraints: true, constraints: [] });
 	await renderWithRouter({ initialLocation: PAGE });
-	const add = await screen.findByRole("button", { name: "New constraint" });
+	const add = await screen.findByRole("button", { name: "Add a constraint" });
 	await userEvent.click(add);
 
 	// Act

@@ -11,6 +11,7 @@ import type { DataGridHandle } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { holdNetwork } from "@/features/drafts/draft-lock";
 import { DeleteNetworksDialog } from "@/features/networks/delete-networks-dialog";
+import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
 import { removeListItems, removePath } from "@/lib/query-client";
@@ -150,11 +151,13 @@ export function DeleteNetworksBar({
 				gone.some(sameNetwork(item)),
 			);
 			const deleted = gone.length;
-			if (deleted > 0)
+			if (deleted > 0) {
+				track("networks_deleted", { count: deleted });
 				toast.add({
 					title: t`Deleted ${plural(deleted, { one: "# network", other: "# networks" })}`,
 					type: "success",
 				});
+			}
 			await refresh();
 		} finally {
 			markRemoving(undefined);

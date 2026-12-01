@@ -97,6 +97,7 @@ export function ImportQueue({
 			}
 			void useImportQueue.getState().send({
 				project,
+				framework: framework.toLowerCase(),
 				format: format.format,
 				names: new Map(rows.map((row, i) => [row.file, names[i] ?? ""])),
 				queryClient,
@@ -161,7 +162,7 @@ export function ImportQueue({
 						</>
 					)}
 				</div>
-				<ScrollArea className="max-h-72">
+				<ScrollArea className="flex max-h-72 min-h-0 flex-col">
 					<ul className="contain-inline-size">
 						{rows.map((row, i) => (
 							<ImportQueueRow

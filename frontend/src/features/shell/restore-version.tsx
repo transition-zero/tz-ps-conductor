@@ -14,6 +14,7 @@ import { useState } from "react";
 import { announceSaved, holdNetwork } from "@/features/drafts/draft-lock";
 import { TakeOverButton } from "@/features/drafts/take-over-button";
 import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
+import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -99,6 +100,7 @@ export function RestoreVersion({
 				data: {},
 			});
 			announceSaved(project, name);
+			track("version_restored");
 			const latest = i18n.number(current.data?.version_number ?? 0);
 			toast.add({
 				title: t`Saved v${i18n.number(restored.version_number)}`,

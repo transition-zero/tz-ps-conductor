@@ -441,9 +441,6 @@ def _write_the_parquet(connection: DuckDBPyConnection, parquet: StoredObject) ->
     )
 
     connection.register_filesystem(StoredObjectFileSystem(series=parquet))
-    # In insertion order the COPY held every value: 1.5 GB for ten million. Each row
-    # carries its timestep index, so no reader depends on the order.
-    connection.execute("SET preserve_insertion_order = false")
     columns = ", ".join(SERIES_COLUMNS)
     connection.execute(
         f"COPY (SELECT {columns} FROM ("

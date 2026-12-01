@@ -26,6 +26,7 @@ from tz_ps_models import (
     ProjectModel,
     ValueKind,
 )
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -36,7 +37,7 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _build(config: StorageConfig) -> Iterator[Warehouse]:
-    built = build_warehouse(config)
+    built = build_warehouse(build_warehouse_dependencies(config))
     try:
         built.projects.create(ProjectModel(name=KEY.project))
         built.networks.add(_network(), "create network")
