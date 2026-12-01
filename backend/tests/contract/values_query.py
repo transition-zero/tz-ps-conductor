@@ -449,6 +449,40 @@ def test_a_scalar_formula_whose_where_leaves_the_zero_divisor_out_answers_both_w
     assert compiled_values == pytest.approx(engine_values)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "sum(supply(Generator))",
+        "max(supply(Generator))",
+        "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency))",
+    ],
+    ids=["sum", "max", "the co2 shape"],
+)
+def test_a_scalar_formula_over_a_measure_answers_what_the_engine_answers(
+    client: TestClient, solved: str, text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A solved version keeps its measures where the warehouse keeps run values, so this is
+    the one check that the statement reads them from the file the solve wrote."""
+    # Arrange
+    body = {"expression": text}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query(client, body)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(client, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    assert engine.status_code == 200, engine.text
+    ((_, compiled_values),) = _series(compiled.json())
+    ((_, engine_values),) = _series(engine.json())
+    assert compiled_values == pytest.approx(engine_values)
+    assert compiled_values != [0.0]
+
+
 def test_a_scalar_formula_reads_no_series_into_memory(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

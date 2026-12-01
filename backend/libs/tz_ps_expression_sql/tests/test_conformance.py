@@ -49,12 +49,25 @@ FORMULAS = [
     "sum(Generator.marginal_cost / where(Generator.marginal_cost > 0, Generator.marginal_cost))",
     "sum(where(where(Generator.efficiency > 0, Generator.p_nom) > 0, "
     "Generator.p_nom / Generator.efficiency))",
+    "sum(where(Generator.p / Generator.efficiency > 0, Generator.p_nom))",
+    "sum(where(abs(Generator.p / Generator.efficiency) > 0, Generator.p_nom))",
+    "sum(where(Generator.p_nom - Generator.p_nom > 0, Generator.p))",
+    "sum(where(Generator.p_nom - Generator.p_nom == 0, Generator.p))",
+    "sum(where(Generator.p_nom - Generator.p_nom != 0, Generator.p))",
+    "min(Generator.p_nom - Generator.p_nom)",
+    "max(Generator.p_nom - Generator.p_nom)",
+    "sum(Generator[carrier = 'nuclear'].p_nom + 1)",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
 ]
 """The last one is the run summary's CO₂ figure, which is why this epic exists.
 
-Four of these hold a rule that is easy to get wrong. ``sum(Generator.p_max_pu)`` reads one
+The five that read `Generator.p_nom - Generator.p_nom` make a NaN, because g3's capacity
+is an infinity. numpy answers false for every comparison that reads a NaN, and true for
+`not equal`, where DuckDB holds a NaN above every number and two NaNs equal; and numpy's
+`min` answers the NaN where DuckDB's own skips it.
+
+Four more hold a rule that is easy to get wrong. ``sum(Generator.p_max_pu)`` reads one
 component that stores no series and one that stores a series of nothing but gaps. The two
 with a filter read components that another part of the same formula does not. The two with
 a ``where`` inside a division read a divisor that the condition leaves out, so neither path
@@ -68,13 +81,17 @@ REFUSED_BY_BOTH = [
     "sum(Generator[name in ('g0', 'g2')].p + Generator.marginal_cost / Generator.efficiency)",
     "sum(Generator[name in ('g2', 'g3')].p_nom_opt + Generator.marginal_cost "
     "/ Generator.efficiency)",
+    "sum(where(Generator.p_nom / Generator.efficiency > 0, Generator.p_nom))",
+    "sum(Generator[carrier = 'nuclear'].p_nom + 1 / 0)",
 ]
 """A zero divisor in a cell both sides hold. ``Generator.p / Generator.efficiency`` is not
 one of these: the generator whose efficiency is zero holds no dispatch, so neither path
 takes that cell and both answer a number.
 
-The last two hold a filter that keeps g1 out of the formula's own cells. A division reads
-only its own two sides, so g1's zero efficiency still refuses the whole formula.
+The last three hold a filter that keeps g1 out of the formula's own cells. A division
+reads only its own two sides, so g1's zero efficiency still refuses the whole formula. The
+last one of all divides two numbers, which reads no component at all, so a filter that
+matches nothing does not keep it from being read.
 """
 
 

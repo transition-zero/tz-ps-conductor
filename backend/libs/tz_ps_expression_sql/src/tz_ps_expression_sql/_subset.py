@@ -14,7 +14,6 @@ from tz_ps_expressions import (
     Negation,
     Number,
     Operation,
-    Operator,
     find_built_in,
     find_measure,
     is_one_name,
@@ -154,7 +153,7 @@ def _find_unsupported_where(node: Call) -> UnsupportedPart | None:
 
 def _find_unsupported_condition(node: Condition) -> UnsupportedPart | None:
     if isinstance(node, Comparison):
-        return _find_unsupported_compared(node.left) or _find_unsupported_compared(node.right)
+        return _find_unsupported_operand(node.left) or _find_unsupported_operand(node.right)
     if isinstance(node, LogicalNot):
         return _find_unsupported_joined(node.operand)
     return _find_unsupported_joined(node.left) or _find_unsupported_joined(node.right)
@@ -166,14 +165,6 @@ def _find_unsupported_joined(node: Expression) -> UnsupportedPart | None:
     if not isinstance(node, Comparison | LogicalOperation | LogicalNot):
         return _build_part(f"and, or and not join conditions alone, {_NOT_YET}", node)
     return _find_unsupported_condition(node)
-
-
-def _find_unsupported_compared(node: Expression) -> UnsupportedPart | None:
-    if isinstance(node, Operation) and node.operator is Operator.DIVIDE:
-        return _build_part(f"a division inside a condition, {_NOT_YET}", node)
-    if isinstance(node, Operation):
-        return _find_unsupported_compared(node.left) or _find_unsupported_compared(node.right)
-    return _find_unsupported_operand(node)
 
 
 def _build_reason(function: str) -> str:

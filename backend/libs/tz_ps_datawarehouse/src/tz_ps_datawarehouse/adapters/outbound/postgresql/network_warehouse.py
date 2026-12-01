@@ -542,10 +542,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> ExpressionAggregate:
         """The arrays are unnested in the attached database, so none of a stored number
         becomes a Python object. This warehouse keeps no measure, so a plan that names one
-        is refused rather than answered as a formula holding no cell."""
+        is refused rather than answered as a formula holding no cell, after the read that
+        says whether the network and the version are there at all."""
+        rows = await self._read_version_without_series(key, version_id)
         if any(leaf.is_measure for leaf in plan.stored):
             raise_logged(logger, RunValuesNotKeptError(key))
-        rows = await self._read_version_without_series(key, version_id)
         selected = [
             row.row_id
             for row in (*rows.list_series(are_outputs=False), *rows.list_series(are_outputs=True))

@@ -4,12 +4,16 @@ The plan names two tables and this module binds them: the series a version keeps
 inline in its document or apart in parquet, and the measures a run wrote. DuckDB reads one
 row group at a time, so none of a stored number becomes a Python object and the cost does
 not grow with the network.
+
+Only what the plan reads is bound. A version holds every series of every component, and a
+formula names a few of them, so binding the rest would cost a read that answers one number
+more than the engine's whole grid.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +37,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_parameter_identity,
     is_a_series,
     is_held_apart,
+    parse_partition_pairs,
     read_series_length,
 )
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
@@ -46,6 +51,8 @@ _PARAMETERS = "parameters"
 _COMPONENT_TYPE = "component_type"
 
 _NAME = "name"
+
+_BUS = "bus"
 
 _INLINE = "inline_series"
 
@@ -63,50 +70,95 @@ def read_expression_aggregate(
 ) -> AggregateAnswer:
     statement = build_aggregate_statement(plan)
     with _open_connection(limits) as connection:
-        connection.execute("SET preserve_insertion_order=false")
-        _create_series_view(connection, document, stored)
+        _create_series_view(connection, plan, document, stored)
         _create_measures_view(connection, plan, run_values)
         found = connection.execute(statement.sql, list(statement.parameters)).fetchall()
     return build_aggregate_answer(statement, found)
 
 
+def holds_a_measure(plan: AggregatePlan) -> bool:
+    return any(leaf.is_measure for leaf in plan.stored)
+
+
+def list_wanted_partitions(
+    plan: AggregatePlan, document: Mapping[str, Any]
+) -> set[tuple[str, str]]:
+    """The partitions the plan's series leaves read, in the document's own spellings, which
+    is what names a stored partition. A formula that reads no series wants none."""
+    named = _list_series_pairs(plan)
+    return {pair for pair in parse_partition_pairs(dict(document)) if _build_pair(*pair) in named}
+
+
+def _list_series_pairs(plan: AggregatePlan) -> set[tuple[str, str]]:
+    return {
+        _build_pair(leaf.component_type, leaf.name) for leaf in plan.stored if not leaf.is_measure
+    }
+
+
+def _build_pair(component_type: str, attribute: str) -> tuple[str, str]:
+    """A formula can spell a component type in another case than the document does."""
+    return component_type.strip().lower(), attribute
+
+
 def _create_series_view(
-    connection: duckdb.DuckDBPyConnection, document: Mapping[str, Any], stored: StoredSeries
+    connection: duckdb.DuckDBPyConnection,
+    plan: AggregatePlan,
+    document: Mapping[str, Any],
+    stored: StoredSeries,
 ) -> None:
     """A series this version keeps in its document is at most the inline limit long, so it
     travels into a table of its own and joins the parquet rows there."""
-    _create_inline_table(connection, document)
-    parquet = _build_parquet_select(stored)
+    _create_inline_table(connection, plan, document)
+    parquet = _build_parquet_select(plan, document, stored)
     connection.execute(
         f"CREATE VIEW {SERIES_TABLE} AS SELECT * FROM {_INLINE} UNION ALL BY NAME {parquet}"
     )
 
 
-def _build_parquet_select(stored: StoredSeries) -> str:
+def _build_parquet_select(
+    plan: AggregatePlan, document: Mapping[str, Any], stored: StoredSeries
+) -> str:
     """A gap is a row whose value is NaN, and it stays in: the statement tells a series of
-    nothing but gaps from a component that stores no series."""
-    if not stored.list_files():
+    nothing but gaps from a component that stores no series. Naming the partitions lets
+    DuckDB read only their files."""
+    wanted = list_wanted_partitions(plan, document)
+    if not wanted or not stored.list_files():
         return f"SELECT * FROM {_INLINE} WHERE false"
     pattern = f"{stored.location.as_posix()}/**/*.parquet"
     return (
         "SELECT component_type, component_name, attribute, timestep_index, value "
         f"FROM read_parquet({encode_sql_literal(pattern)}, hive_partitioning=true) "
-        "WHERE timestep_index IS NOT NULL"
+        f"WHERE timestep_index IS NOT NULL AND ({_build_partition_filter(wanted)})"
+    )
+
+
+def _build_partition_filter(wanted: Collection[tuple[str, str]]) -> str:
+    return " OR ".join(
+        f"(component_type = {encode_sql_literal(kind)} "
+        f"AND attribute = {encode_sql_literal(attribute)})"
+        for kind, attribute in sorted(wanted)
     )
 
 
 def _create_inline_table(
-    connection: duckdb.DuckDBPyConnection, document: Mapping[str, Any]
+    connection: duckdb.DuckDBPyConnection, plan: AggregatePlan, document: Mapping[str, Any]
 ) -> None:
     connection.execute(
         f"CREATE TABLE {_INLINE} ({_SERIES_COLUMNS}, timestep_index INTEGER, value DOUBLE)"
     )
-    rows = list(_iterate_inline_rows(document))
-    if rows:
-        connection.executemany(f"INSERT INTO {_INLINE} VALUES (?, ?, ?, ?, ?)", rows)
+    rows = _list_inline_rows(plan, document)
+    if not rows:
+        return
+    # One statement: executemany inserts row by row, which a short horizon keeps every
+    # series inline for.
+    connection.execute(
+        f"INSERT INTO {_INLINE} SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+        "unnest(?::VARCHAR[]), unnest(?::INTEGER[]), unnest(?::DOUBLE[])",
+        [list(column) for column in zip(*rows, strict=True)],
+    )
 
 
-def _iterate_inline_rows(document: Mapping[str, Any]) -> list[tuple[Any, ...]]:
+def _list_inline_rows(plan: AggregatePlan, document: Mapping[str, Any]) -> list[tuple[Any, ...]]:
     return [
         (
             identity.component_type,
@@ -115,21 +167,27 @@ def _iterate_inline_rows(document: Mapping[str, Any]) -> list[tuple[Any, ...]]:
             step,
             _as_number(held),
         )
-        for identity, values in _iterate_inline_series(document)
+        for identity, values in _list_inline_series(plan, document)
         for step, held in enumerate(build_float_array(values))
     ]
 
 
-def _iterate_inline_series(
-    document: Mapping[str, Any],
+def _list_inline_series(
+    plan: AggregatePlan, document: Mapping[str, Any]
 ) -> list[tuple[SeriesIdentity, Sequence[Any]]]:
     """A stored document keeps every series in one list beside its components, and each
     entry names the component it belongs to. One held apart carries a length and no
     values, and its numbers come from the parquet instead."""
-    return [
+    named = _list_series_pairs(plan)
+    held = [
         (build_parameter_identity(parameter), parameter.get(_VALUES) or ())
         for parameter in document.get(_PARAMETERS) or ()
         if is_a_series(parameter) and not is_held_apart(parameter) and read_series_length(parameter)
+    ]
+    return [
+        (identity, values)
+        for identity, values in held
+        if _build_pair(identity.component_type, identity.attribute) in named
     ]
 
 
@@ -160,10 +218,11 @@ def _build_measures_select(
     literal = encode_sql_literal(run_values.as_posix())
     rows = (
         f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, value "
-        f"FROM read_parquet({literal}) "
-        "WHERE kind = 'measure' AND value IS NOT NULL AND NOT isnan(value)"
+        f"FROM read_parquet({literal}) WHERE kind = 'measure' "
+        f"AND {_NAME} IN ({_build_named_filter(names)}) "
+        "AND value IS NOT NULL AND NOT isnan(value)"
     )
-    if not _holds_a_ported_measure(connection, literal, names):
+    if not _holds_a_ported_measure(connection, run_values, names):
         return rows
     return (
         f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, "
@@ -172,21 +231,36 @@ def _build_measures_select(
 
 
 def _holds_a_ported_measure(
-    connection: duckdb.DuckDBPyConnection, literal: str, names: Sequence[str]
+    connection: duckdb.DuckDBPyConnection, run_values: Path, names: Sequence[str]
 ) -> bool:
-    """Whether any measure the plan names holds more than one row of one component and
+    """Whether a measure the plan names holds more than one row of one component and
     timestep, which a framework writes once for each bus a branch connects.
 
-    Only the total row and the first timestep are read, because a framework writes a
-    measure over time on the index of its own totals, so every timestep holds the same
-    rows. Adding every row up instead would cost one group for each component and timestep
-    of the network, which is the cost this path exists to avoid.
+    ``bus`` is the one column that can repeat a component's measure, so counting each
+    component's own buses answers this without reading a value. Adding every row up instead
+    would hold one group for each component and timestep of the network, which measured at
+    twice the memory.
     """
-    named = ", ".join(encode_sql_literal(name) for name in names)
+    if not _holds_a_bus_column(connection, run_values):
+        return False
+    literal = encode_sql_literal(run_values.as_posix())
     (found,) = connection.execute(
-        f"SELECT count(*) FROM (SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, "
-        f"timestep_index FROM read_parquet({literal}) WHERE kind = 'measure' "
-        f"AND {_NAME} IN ({named}) AND (timestep_index IS NULL OR timestep_index = 0) "
-        "GROUP BY ALL HAVING count(*) > 1)"
+        f"SELECT count(*) FROM (SELECT {_COMPONENT_TYPE}, component_name, {_NAME} FROM "
+        f"(SELECT DISTINCT {_COMPONENT_TYPE}, component_name, {_NAME}, {_BUS} "
+        f"FROM read_parquet({literal}) WHERE kind = 'measure' "
+        f"AND {_NAME} IN ({_build_named_filter(names)})) GROUP BY ALL HAVING count(*) > 1)"
     ).fetchone() or (0,)
     return bool(found)
+
+
+def _holds_a_bus_column(connection: duckdb.DuckDBPyConnection, run_values: Path) -> bool:
+    """A file written before the column existed holds no bus, so no measure of it is
+    carried once for each port."""
+    (found,) = connection.execute(
+        "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [run_values.as_posix(), _BUS]
+    ).fetchone() or (0,)
+    return bool(found)
+
+
+def _build_named_filter(names: Sequence[str]) -> str:
+    return ", ".join(encode_sql_literal(name) for name in names)

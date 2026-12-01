@@ -20,6 +20,8 @@ COMPILED = [
     "sum(where(not Generator.p > 0, Generator.p))",
     "sum(where(Generator.p > 0 and Generator.p_nom > 0, Generator.p))",
     "sum(where(Generator.p > 0 or Generator.p_nom > 0, Generator.p))",
+    "sum(where(Generator.p / Generator.p_nom > 0, Generator.p))",
+    "sum(where(abs(Generator.p / Generator.p_nom) > 0, Generator.p))",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
 ]
@@ -42,7 +44,6 @@ REFUSED = [
     ("sum(Generator.p / objective())", "objective is not compiled yet"),
     ("sum(Generator.p / total_timestep_weight())", "total_timestep_weight is not compiled yet"),
     ("sum(Generator['g0'].p)", "a reference naming one component"),
-    ("sum(where(Generator.p / 2 > 0, Generator.p))", "a division inside a condition"),
     (
         "sum(where(Generator.p and Generator.p_nom, Generator.p))",
         "and, or and not join conditions alone",

@@ -132,9 +132,16 @@ document or apart in parquet. A series carries a row for each value it holds, wi
 as NULL where it holds no number there: that row is what tells a series of nothing but gaps
 from a component that stores no series at all, which takes its one number instead.
 
-The measures table leaves out a row holding no number, and an implementer adds up the
-several rows one component can hold of one measure and timestep, which a framework writes
-once for each bus a branch connects. The adding belongs to the implementer, which knows how
+The measures table leaves out a row holding no number, and carries a row at every
+timestep a component holds the measure at: the engine reads a measure a component holds at
+all as held at every timestep, so a group with a gap in it would answer a NaN there. Both
+measure writers write a dense grid, `tz_ps_solver_pypsa` by reindexing over every snapshot
+and `tz_ps_solver_calliope` by writing one whole grid.
+
+An implementer also adds up the several rows one component can hold of one measure and
+timestep, which a framework writes once for each bus a branch connects. `bus` is the only
+column of `RUN_VALUES_COLUMNS` that can repeat a component's measure, so this adapter
+decides whether to add anything up by counting each component's own buses. The adding belongs to the implementer, which knows how
 many of its rows carry a port: a statement that added them itself would hold one group for
 every component and timestep of the network, which measured at twice the memory. On a
 version with no run values the measures table is there and empty.
@@ -163,7 +170,6 @@ Each refusal names itself. The ones worth knowing:
 | A three-argument `where` | Its otherwise value needs an outer join |
 | A reference naming one component | It answers without the component dimension |
 | A measure with no selection, such as `sum(supply())` | It reads every component that holds the measure, across types |
-| A division inside a condition | Its refusal would be decided over the wrong cells |
 | A formula over two component types | Alignment across types is not compiled yet |
 | A step through a reference to a value that varies over time | See below |
 
@@ -211,6 +217,12 @@ Each refusal names itself. The ones worth knowing:
   string, and the one reader of a stored series reads both; the statement then drops the
   NaN and keeps the infinity, as the engine's `~isnan` does. So the same series answers
   alike whether the version keeps it inline or in parquet.
+- **A NaN that arithmetic makes is read as numpy reads it.** An infinity is a held number,
+  so `inf - inf` is a held NaN, and numpy and DuckDB do not agree about one. numpy answers
+  false for every comparison that reads a NaN, and true for `not equal`; DuckDB orders a
+  NaN above every number, so it answers true for `>` and `>=` and holds two NaNs equal.
+  numpy's `min` answers the NaN, and DuckDB's own skips it. So each comparison carries an
+  `isnan` guard, and a `min` answers a NaN where any cell holds one.
 
 ### What a request does now
 
@@ -226,9 +238,11 @@ lock, one port call, and the one number through the same grouping code.
 
 The two paths must agree exactly, and several of the engine's rules are not what SQL does by
 default. A sum over nothing, a zero divisor, which cells a refusal is decided over, which
-components a division lines up, what a `where` inside a division leaves out, a stored series
-of nothing but gaps, an infinity held inline, and the weight a mean divides by: each is a
-place where the obvious statement answers a wrong number with no error. The generated suite
+components a division lines up, a division that reads no component at all, what a `where`
+inside a division leaves out, a stored series of nothing but gaps, an infinity held inline,
+a NaN in a comparison or a `min`, a component's several port rows, and the weight a mean
+divides by: each is a place where the obvious statement answers a wrong number with no
+error. The generated suite
 and the council found most of them, not the readable table.
 
 Two more cost rules bind the statement. `backend/CLAUDE.md` records that an ordered
@@ -262,7 +276,11 @@ frontend: the route, its body and its answer are as they were.
 | Acceptance criterion | Test |
 | --- | --- |
 | The statement and the engine answer the same number | `test_conformance.py`: a table of formulas, each run both ways on one version, gaps, weightings and refusals included |
-| A case nobody thought of is caught | `test_generated_conformance.py`: 300 generated formulas, both ways |
+| A case nobody thought of is caught | `test_generated_conformance.py`: 300 generated formulas through the shape gate, of which the planner answers about 240, each both ways. A test holds that share, so it cannot fall away unnoticed |
+| A NaN answers alike | `test_conformance.py`: five formulas over a component whose solved capacity is an infinity, so arithmetic on it makes a NaN |
+| A division between two numbers is refused | `test_conformance.py`: a filter that matches nothing beside `1 / 0` |
+| A measure's port rows are added however they are written | `test_expression_measure_ports.py`: a second port at one timestep alone, and absent from the totals |
+| A measure reads the file a solve wrote | `values_query.py`: three formulas over `supply` on the solved version, each both ways, and none of them zero |
 | Only what the statement gets right is admitted | `test_subset.py`: each admitted shape, and each refusal by its reason |
 | What only the network says is refused too | `test_plan_refusals.py`: two component types, a step to a value over time, a formula reading no component; and the weighting and divisor facts a plan carries |
 | Every backend answers the same numbers | `test_warehouse_expression_aggregates.py`: one network held inline and held apart, read through git, JSON, both async wrappers and PostgreSQL |
@@ -297,35 +315,44 @@ frontend: the route, its body and its answer are as they were.
 read of a stored version makes, over synthetic parquet of the 2019 zonal network's size:
 2,643 generators by 8,760 snapshots, which is 23,152,680 values in a 191 MB run-values file
 and as many again in a 191 MB series file, both of random numbers so neither compresses
-away. Each run is a fresh process that reads the files already on disk, and binds the series
-and measures views as a stored version's read binds them. The warehouse's write path and git's
-extraction of a commit's blobs are not in it. On an Apple Silicon Mac, 1 December 2026, with
-a baseline process at 55 MiB.
+away. Each run is a fresh process that reads the files already on disk, and binds the views
+as a stored version's read binds them. Git's own copy of a commit's blobs to disk is not in
+it, and that copy is the whole cost of the partitions a plan names. On an Apple Silicon Mac,
+1 December 2026, with a baseline process at 55 MiB. `MiB on disk` is the largest the DuckDB
+temporary directory grew while the read ran.
 
-The run summary's CO₂ figure, which reads one measure of 23,152,680 values:
+| Formula | What it reads | Cap | Time | Peak RSS | MiB on disk |
+| --- | --- | --- | --- | --- | --- |
+| the run summary's CO₂ figure | one measure, 23,152,680 values | 1 GB | 0.58 s | 859 MiB | 0 |
+| | | 256 MB | 0.79 s | 452 MiB | 394 |
+| | | 128 MB | 0.92 s | 325 MiB | 482 |
+| `sum(supply(Generator) * Generator.p_max_pu)` | a measure and a series joined, 46,305,360 values | 1 GB | 1.41 s | 1,498 MiB | 977 |
+| | | 256 MB | 1.90 s | 593 MiB | 1,750 |
+| `sum(Generator.p_max_pu)` | one series held apart, 23,152,680 values | 1 GB | 0.48 s | 203 MiB | 0 |
+| | | 64 MB | 0.46 s | 213 MiB | 6 |
+| `sum(Generator.p_max_pu)` | 2,643 series of 168 values held inline | 1 GB | 1.57 s | 536 MiB | 0 |
 
-| DuckDB memory limit | Time | Peak RSS |
-| --- | --- | --- |
-| 1 GB | 0.60 s | 862 MiB |
-| 256 MB | 0.86 s | 460 MiB |
-| 128 MB | 0.87 s | 330 MiB |
+Four things these show.
 
-A measure and a series joined, `sum(supply(Generator) * Generator.p_max_pu)`, which reads
-46,305,360 values as two relations joined on component and timestep:
+**The peak follows the cap, not the network.** The engine's peak on a formula of this shape
+is measured at 3.8 GiB on the issue and grows with the network; this one is roughly two to
+three times whatever the connection is allowed, so an operator sizing
+`storage.duckdb_memory_limit_bytes` must leave that headroom, and must leave room on the
+disk the temp directory sits on as well.
 
-| DuckDB memory limit | Time | Peak RSS |
-| --- | --- | --- |
-| 1 GB | 1.68 s | 1,513 MiB |
-| 256 MB | 2.00 s | 597 MiB |
-| 128 MB | does not answer: out of DuckDB memory | |
+**The CO₂ figure answers at all,** which it does not through the engine, where the measure
+read runs out of DuckDB memory.
 
-Three things these show. **The peak follows the cap, not the network.** The engine's peak on
-a formula of this shape is measured at 3.8 GiB on the issue and grows with the network; this
-one is roughly two to three times whatever the connection is allowed, so an operator sizing
-`storage.duckdb_memory_limit_bytes` must leave that headroom. **The CO₂ figure answers at
-all,** which it does not through the engine, where the measure read runs out of DuckDB
-memory. **Two 23 million row relations joined need more than a 128 MB cap,** so the cap is
-what bounds which formulas answer, not the network's size.
+**A short horizon is the costly case, not a long one.** A series of at most
+`DEFAULT_MAX_INLINE_SERIES_LENGTH` values stays in the document, so a network of 168
+snapshots keeps every series inline, and those values travel into DuckDB through one
+statement. Inserting them one row at a time instead measured 42.40 s and 1,180 MiB for the
+same read, against 1.57 s and 536 MiB.
+
+**A fallback must not read its leaf twice.** The leaf that falls back names the components
+the version stores it for in a part of its own. Reading its own rows again instead made
+DuckDB hold all of them: the same read then needed more than a 64 MB cap and answered
+nothing at all, where it now answers in 0.46 s.
 
 The answer is the same number at each cap, to about 13 significant figures, and the same
 number the engine gives on the same values. The last digits move because DuckDB adds in a

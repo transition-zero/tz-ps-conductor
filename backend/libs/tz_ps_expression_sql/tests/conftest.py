@@ -73,7 +73,12 @@ but gaps, and holds a number below as well: a stored series is read as it is, so
 no cell and never reaches that number.
 """
 
+# g3's solved capacity is an infinity, as a framework default such as p_nom_max is:
+# arithmetic on it makes a NaN, which numpy and DuckDB do not compare or reduce alike. It
+# sits on p_nom_opt, because that is the attribute a formula naming p_nom reads after a
+# solve.
 CONSTANTS: dict[tuple[str, str, str], float] = {
+    ("Generator", "g3", "p_nom_opt"): math.inf,
     ("Generator", "g1", "p_max_pu"): 0.6,
     ("Generator", "g3", "p_max_pu"): 0.8,
     ("Generator", "g0", "efficiency"): 0.4,
@@ -274,19 +279,24 @@ class BothPaths:
 
     def read_statement(self, text: str) -> tuple[float | None, bool]:
         """Raises DivisionByZeroError where a cell the statement aggregated divided by
-        zero, as the engine does, so the two refusals compare."""
+        zero, as the engine does, so the two refusals compare.
+
+        The row is read as the warehouse reads it, and not through numpy, which answers a
+        NaN for a NULL: a formula can answer a NaN of its own, and the two must not look
+        alike here.
+        """
         plan = build_aggregate_plan(parse_derived_value(text), self.source)
         assert not isinstance(plan, UnsupportedPart), plan
         statement = build_aggregate_statement(plan)
-        row = self.connection.execute(statement.sql, list(statement.parameters)).fetchnumpy()
-        for divisor, column in zip(plan.divisors, statement.divisor_columns, strict=True):
-            if bool(row[column][0]):
+        (row,) = self.connection.execute(statement.sql, list(statement.parameters)).fetchall()
+        columns = [ANSWER_COLUMN, HELD_COLUMN, *statement.divisor_columns]
+        answered = dict(zip(columns, row, strict=True))
+        for divisor in plan.divisors:
+            if bool(answered[divisor.alias]):
                 raise DivisionByZeroError(divisor.position, divisor.end)
-        is_held = bool(row[HELD_COLUMN][0])
-        answer = np.asarray(row[ANSWER_COLUMN], dtype=np.float64)[0]
-        if not is_held or bool(np.isnan(answer)):
-            return None, is_held
-        return float(answer), is_held
+        is_held = bool(answered[HELD_COLUMN])
+        value = answered[ANSWER_COLUMN]
+        return (float(value) if is_held and value is not None else None), is_held
 
     def validate_same_answer(self, text: str) -> None:
         """Raises AssertionError where the two paths disagree about ``text``."""
@@ -297,7 +307,7 @@ class BothPaths:
             assert found is None, text
             return
         assert found is not None, text
-        assert found == pytest.approx(expected, rel=TOLERANCE, abs=TOLERANCE), text
+        assert found == pytest.approx(expected, rel=TOLERANCE, abs=TOLERANCE, nan_ok=True), text
 
 
 @pytest.fixture(name="source")

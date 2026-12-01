@@ -21,6 +21,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggreg
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import Measure, parse_derived_value
+from tz_ps_models import RUN_VALUES_COLUMNS
 from tz_ps_models.expressions import AttributeFacts, Cells, Quantity, Selection
 
 LINES = ("one", "two")
@@ -30,6 +31,22 @@ TIMESTEPS = 2
 PORTED = {"one": (2.0, 3.0), "two": (1.0, 1.0)}
 """Each line's two rows of ``revenue`` at every timestep. They add up to 5 and 2, and the
 first of each is 2 and 1, so a ``max`` tells the sum from the first row alone."""
+
+_Row = tuple[str, str, str, str, str, int | None, float]
+"""One row of ``RUN_VALUES_COLUMNS``, whose timestep is NULL on a total."""
+
+_COLUMN_TYPES = {
+    "kind": "VARCHAR",
+    "name": "VARCHAR",
+    "component_type": "VARCHAR",
+    "component_name": "VARCHAR",
+    "bus": "VARCHAR",
+    "timestep_index": "INTEGER",
+    "value": "DOUBLE",
+}
+
+BUSES = ("north", "south")
+"""The bus each port is at, as a framework attributes a branch's value."""
 
 CAPACITIES = {"one": (10.0, 20.0), "two": (5.0, 5.0)}
 """Each line's two rows of ``optimal_capacity``, which is one number over the horizon. They
@@ -84,32 +101,57 @@ class _Facts:
 
 
 def _write_run_values(path: Path, *, ports: int) -> Path:
-    """One row per line, port and timestep, beside the total row each one carries."""
+    """One row per line, port and timestep, beside the total row each one carries, in
+    ``RUN_VALUES_COLUMNS``. Each port names the bus it is at, which is what tells one
+    component's two rows apart."""
     import duckdb
 
-    rows: list[tuple[str, str, str, int | None, str, float]] = [
-        ("Line", name, "revenue", step, "measure", values[port])
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", name, BUSES[port], step, values[port])
         for name, values in PORTED.items()
         for step in range(TIMESTEPS)
         for port in range(ports)
     ]
     rows.extend(
-        ("Line", name, "revenue", None, "measure", values[port] * TIMESTEPS)
+        ("measure", "revenue", "Line", name, BUSES[port], None, values[port] * TIMESTEPS)
         for name, values in PORTED.items()
         for port in range(ports)
     )
     rows.extend(
-        ("Line", name, "optimal_capacity", None, "measure", values[port])
+        ("measure", "optimal_capacity", "Line", name, BUSES[port], None, values[port])
         for name, values in CAPACITIES.items()
         for port in range(ports)
     )
     held = path / "run_values.parquet"
     with duckdb.connect() as connection:
-        connection.execute(
-            "CREATE TABLE held (component_type VARCHAR, component_name VARCHAR, "
-            "name VARCHAR, timestep_index INTEGER, kind VARCHAR, value DOUBLE)"
-        )
-        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?)", rows)
+        declared = ", ".join(f"{column} {_COLUMN_TYPES[column]}" for column in RUN_VALUES_COLUMNS)
+        connection.execute(f"CREATE TABLE held ({declared})")
+        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+        connection.execute(f"COPY held TO '{held.as_posix()}' (FORMAT parquet)")
+    return held
+
+
+def _write_irregular_run_values(path: Path) -> Path:
+    """A writer that carries one line's second port at one timestep alone, and leaves it
+    out of the totals. Neither shipped writer does this, and a reader that looked only at
+    the totals and the first timestep would read the two rows apart."""
+    import duckdb
+
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", name, BUSES[0], step, PORTED[name][0])
+        for name in PORTED
+        for step in range(TIMESTEPS)
+    ]
+    rows.append(("measure", "revenue", "Line", "one", BUSES[1], 1, 7.0))
+    rows.extend(
+        ("measure", "revenue", "Line", name, BUSES[0], None, PORTED[name][0] * TIMESTEPS)
+        for name in PORTED
+    )
+    held = path / "run_values.parquet"
+    with duckdb.connect() as connection:
+        declared = ", ".join(f"{column} {_COLUMN_TYPES[column]}" for column in RUN_VALUES_COLUMNS)
+        connection.execute(f"CREATE TABLE held ({declared})")
+        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
         connection.execute(f"COPY held TO '{held.as_posix()}' (FORMAT parquet)")
     return held
 
@@ -156,6 +198,23 @@ def test_a_sum_answers_the_same_number_either_way(tmp_path: Path) -> None:
 
     assert is_held
     assert value == pytest.approx(14.0)
+
+
+def test_a_second_row_at_one_timestep_alone_still_reads_their_sum(tmp_path: Path) -> None:
+    """Line one holds 2 at every timestep and 7 more at the second, so the largest cell is
+    9. Read apart, the largest row would be 7."""
+    limits = DuckdbLimits(256 * 1024 * 1024, tmp_path / "tmp")
+
+    answer = read_expression_aggregate(
+        _build_plan("max(revenue(Line))"),
+        {},
+        StoredSeries(tmp_path / "series", limits),
+        _write_irregular_run_values(tmp_path),
+        limits,
+    )
+
+    assert answer.is_held
+    assert answer.value == pytest.approx(9.0)
 
 
 def test_a_total_of_a_ported_measure_reads_the_sum_of_its_rows(tmp_path: Path) -> None:

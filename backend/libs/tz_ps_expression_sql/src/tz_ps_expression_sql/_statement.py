@@ -111,15 +111,23 @@ def _build_given(leaf: GivenLeaf, parameters: list[object]) -> str:
 
 
 def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
-    """A series' gaps stay in: a leaf that falls back reads them to tell a series of
-    nothing but gaps from a component that stores no series."""
+    """A series' gaps stay in, so a leaf that falls back can tell a series of nothing but
+    gaps from a component that stores no series. That leaf takes a second part naming the
+    components the version stores it for: reading its own rows again instead would make
+    DuckDB hold every one of them."""
     table, column = (MEASURES_TABLE, "name") if leaf.is_measure else (SERIES_TABLE, "attribute")
-    parameters.extend([leaf.component_type, leaf.name])
     step = f"{_TIMESTEP} IS NOT NULL" if leaf.is_over_time else f"{_TIMESTEP} IS NULL"
-    return (
-        f"{leaf.alias} AS (SELECT {_COMPONENT}, {_TIMESTEP}, value FROM {table} "
-        f"WHERE lower(component_type) = lower(?) AND {column} = ? AND {step})"
-    )
+    held = f"WHERE lower(component_type) = lower(?) AND {column} = ? AND {step}"
+    parameters.extend([leaf.component_type, leaf.name])
+    rows = f"{leaf.alias} AS (SELECT {_COMPONENT}, {_TIMESTEP}, value FROM {table} {held})"
+    if leaf.fallback is None:
+        return rows
+    parameters.extend([leaf.component_type, leaf.name])
+    return f"{rows}, {_build_names(leaf)} AS (SELECT DISTINCT {_COMPONENT} FROM {table} {held})"
+
+
+def _build_names(leaf: StoredLeaf) -> str:
+    return f"{leaf.alias}_names"
 
 
 def _build_weights(plan: AggregatePlan, parameters: list[object]) -> str:
@@ -149,6 +157,8 @@ def _build_divisor_cells(
     lines the division's two sides up with each other alone, and refuses from those cells
     and the conditions that leave one out."""
     leaves = [leaf for leaf in _list_leaves(plan) if leaf.alias in divisor.aliases]
+    if not leaves:
+        return _build_scalar_divisor_cells(divisor)
     components = f"{divisor.alias}_components"
     held = _build_components(components, divisor.components, parameters)
     sources = _build_sources(leaves, components, has_time=_has_time(leaves))
@@ -156,6 +166,13 @@ def _build_divisor_cells(
         f"{held}, {divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE} "
         f"FROM {sources}{_build_where(divisor.conditions)})"
     )
+
+
+def _build_scalar_divisor_cells(divisor: DivisorCheck) -> str:
+    """A division between two numbers reads no component, so it is one cell of its own
+    whatever the formula's own components are, and the engine refuses it the same way. A
+    division under a condition reads that condition's leaves, so it never comes here."""
+    return f"{divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE})"
 
 
 def _build_where(conditions: Sequence[str]) -> str:
@@ -228,7 +245,7 @@ def _build_leaf_with_fallback(leaf: StoredLeaf, fallback: str) -> str:
         f"UNION ALL SELECT {fallback}.{_COMPONENT}, axis.{_TIMESTEP}, {fallback}.value "
         f"FROM {fallback} CROSS JOIN {_WEIGHTS} AS axis "
         f"WHERE {fallback}.value IS NOT NULL AND {fallback}.{_COMPONENT} NOT IN "
-        f"(SELECT DISTINCT {_COMPONENT} FROM {leaf.alias}))"
+        f"(SELECT {_COMPONENT} FROM {_build_names(leaf)}))"
     )
 
 
@@ -260,6 +277,10 @@ def _build_reduction(plan: AggregatePlan) -> str:
             return f"coalesce(sum({scaled}), 0.0)"
         case "mean":
             return f"sum({scaled}) / nullif(sum({_WEIGHT}), 0)"
+        case "min":
+            # numpy answers a NaN wherever it reads one; DuckDB orders a NaN above every
+            # number, so its own min skips it and its max already answers it.
+            return f"CASE WHEN bool_or(isnan({_VALUE})) THEN 'nan'::DOUBLE ELSE min({_VALUE}) END"
         case _:
             return f"{plan.reduction}({_VALUE})"
 

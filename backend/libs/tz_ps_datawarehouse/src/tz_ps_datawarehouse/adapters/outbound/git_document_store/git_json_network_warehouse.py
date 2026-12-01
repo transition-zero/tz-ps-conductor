@@ -129,6 +129,8 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    holds_a_measure,
+    list_wanted_partitions,
     read_expression_aggregate,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
@@ -1397,20 +1399,26 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
     ) -> ExpressionAggregate:
         """A commit holds the partitions and the run values as blobs, so the query reads
-        them from one extraction."""
+        them from one extraction of the partitions the plan names, and of the run values
+        only where the plan reads a measure."""
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
         document = self._read_document_at_commit(name, commit_sha)
         record = self._build_record_at_commit(name, commit_sha, document)
         with TemporaryDirectory() as scratch:
-            stored = _git.extract_series(self._root, commit_sha, Path(scratch), self._limits)
-            answer = read_expression_aggregate(
-                plan,
-                document,
-                stored,
-                _git.find_run_values(self._root, commit_sha, Path(scratch)),
+            stored = _git.extract_series(
+                self._root,
+                commit_sha,
+                Path(scratch),
                 self._limits,
+                wanted=list_wanted_partitions(plan, document),
             )
+            run_values = (
+                _git.find_run_values(self._root, commit_sha, Path(scratch))
+                if holds_a_measure(plan)
+                else None
+            )
+            answer = read_expression_aggregate(plan, document, stored, run_values, self._limits)
         validate_no_zero_divisor(plan, answer)
         logger.debug("aggregated a formula over network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})

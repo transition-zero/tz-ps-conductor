@@ -340,14 +340,14 @@ class _Walk:
             built = self.build(node.operand)
             return _build_with_sql(built, f"(NOT {built.sql})")
         left, right = self.build(node.left), self.build(node.right)
-        joiner = (
-            _COMPARATORS[node.comparator]
+        sql = (
+            _build_compared(node.comparator, left.sql, right.sql)
             if isinstance(node, Comparison)
-            else _build_logical_joiner(node.operator)
+            else f"({left.sql} {_build_logical_joiner(node.operator)} {right.sql})"
         )
         has_time = left.has_time or right.has_time
         return _Built(
-            f"({left.sql} {joiner} {right.sql})",
+            sql,
             _POWER_HOURS if has_time else None,
             _build_combined_weighting(left.weighting, right.weighting),
             has_time=has_time,
@@ -496,6 +496,16 @@ def _build_combined_weighting(left: str | None, right: str | None) -> str | None
     if left is None or right == OBJECTIVE_WEIGHTING:
         return right
     return left
+
+
+def _build_compared(comparator: Comparator, left: str, right: str) -> str:
+    """The engine compares with numpy, which answers false for every comparison that reads
+    a NaN, and true only for `not equal`. DuckDB orders a NaN above every number, so it
+    answers true for `>` and `>=`, and holds two NaNs equal."""
+    if comparator is Comparator.NOT_EQUAL:
+        return f"(isnan({left}) OR isnan({right}) OR {left} <> {right})"
+    held = f"NOT isnan({left}) AND NOT isnan({right})"
+    return f"({held} AND {left} {_COMPARATORS[comparator]} {right})"
 
 
 def _build_logical_joiner(operator: LogicalOperator) -> str:

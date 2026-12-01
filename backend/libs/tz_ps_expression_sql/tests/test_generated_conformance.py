@@ -41,7 +41,11 @@ CONDITIONS = (
     "Generator.marginal_cost > 0",
     "Generator.p_max_pu > 0.4",
     "supply(Generator) > 1",
+    "Generator.p_nom / Generator.efficiency > 1",
+    "Generator.p_nom - Generator.p_nom > 0",
 )
+"""The last two hold a rule of their own: a division inside a condition is refused over
+that division's own cells, and arithmetic on g3's infinite capacity makes a NaN."""
 
 REDUCTIONS = ("sum", "mean", "max", "min")
 
@@ -139,3 +143,14 @@ def test_the_generator_builds_formulas_that_hold_a_where_inside_a_value() -> Non
 
 def test_the_generator_builds_formulas_that_read_a_filtered_reference() -> None:
     assert sum("[" in text for text in GENERATED) > FORMULA_COUNT // 4
+
+
+def test_a_plan_answers_most_of_the_generated_formulas(
+    build_plan: Callable[[str], AggregatePlan | UnsupportedPart],
+) -> None:
+    """The shape gate admits every one of these, and the planner then refuses some on what
+    only the network says, such as a sum of two measures multiplied. This holds the share
+    that reaches a statement, so it cannot fall away unnoticed."""
+    answered = sum(not isinstance(build_plan(text), UnsupportedPart) for text in GENERATED)
+
+    assert answered > FORMULA_COUNT * 3 // 4
