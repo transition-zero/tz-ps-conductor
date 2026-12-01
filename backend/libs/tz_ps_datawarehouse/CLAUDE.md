@@ -67,8 +67,9 @@ storage rules other packages can break.
   43,788 components paid six parses of 21 MB for one attribute each time. The read runs
   outside the cache's lock, so two readers that miss the same entry at once each parse, and
   the first to finish is the one that is held.
-- **Every mapping of a held document refuses a change** (`_git._SharedMapping`), `|=`
-  included. `_read_document_at_commit` answers a mutable top level, because a caller that
+- **Every mapping of a held document refuses the changes a caller writes by hand**
+  (`_git._SharedMapping`): `[]=`, `del`, `|=`, `update`, `setdefault`, `pop`, `popitem` and
+  `clear`. `dict.__init__` still reaches the contents, and nothing calls it by hand. `_read_document_at_commit` answers a mutable top level, because a caller that
   changes a document replaces one of its keys. **A list inside one is the cache's own and
   takes a change**, because a tuple would reach a caller where every other backend answers a
   list, so a caller that rewrites a document's components builds a new list.

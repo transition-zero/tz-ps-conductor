@@ -58,7 +58,11 @@ from tz_ps_conductor.dependencies import (
 )
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
-from tz_ps_http.component_checks import validate_component_name, validate_no_series
+from tz_ps_http.component_checks import (
+    validate_component_name,
+    validate_no_series,
+    validate_numbers_sent_as_json,
+)
 from tz_ps_http.correlation import build_request_note
 from tz_ps_http.errors import HttpError
 from tz_ps_http.mcp.errors import (
@@ -403,6 +407,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         attributes = component.get("attributes", {})
         validate_component_name(name)
         validate_no_series(attributes, f"{declared.name} {name!r}")
+        validate_numbers_sent_as_json(declared.name, name, attributes)
         return ComponentEdit(
             kind=ComponentEditKind.CREATE,
             component_type=declared.name,

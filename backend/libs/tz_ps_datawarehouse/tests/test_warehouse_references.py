@@ -19,6 +19,7 @@ from tz_ps_models import (
     NetworkKey,
     NetworkModel,
     ProjectModel,
+    VersionId,
 )
 from tz_ps_models.component import ComponentType, PortFamily, StandardType
 from tz_ps_models.expressions import AttributeKind
@@ -534,3 +535,19 @@ def test_a_question_about_a_network_nothing_holds_is_refused_before_its_componen
     # Act / Assert
     with pytest.raises(NetworkNotFoundError):
         warehouse.list_held_component_keys(absent, [])
+
+
+def test_the_latest_sentinel_reads_the_current_version(warehouse: NetworkWarehouse) -> None:
+    """``VersionId.LATEST`` names the current version, so a caller holding the sentinel asks
+    every backend the same question."""
+    # Act
+    held = warehouse.list_held_component_keys(
+        KEY,
+        [ComponentKey(component_type="Bus", name="north")],
+        version_id=VersionId.LATEST,
+    )
+    at_the_current_version = warehouse.list_unresolved_references(KEY, version_id=VersionId.LATEST)
+
+    # Assert
+    assert [key.name for key in held] == ["north"]
+    assert at_the_current_version == warehouse.list_unresolved_references(KEY)

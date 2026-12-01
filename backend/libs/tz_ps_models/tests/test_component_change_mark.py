@@ -151,6 +151,16 @@ def test_a_changed_curve_changes_the_mark() -> None:
     assert component.build_change_mark() != before
 
 
+def test_a_curve_whose_breakpoint_moves_changes_the_mark() -> None:
+    """The y values are untouched, so only the x values say that the curve moved."""
+    component = _build_generator(marginal_cost={1.0: 2.0, 2.0: 4.0})
+    before = component.build_change_mark()
+
+    component.marginal_cost = {1.0: 2.0, 3.0: 4.0}
+
+    assert component.build_change_mark() != before
+
+
 def test_another_component_class_builds_another_mark() -> None:
     # Splatted: ComponentModel carries an attribute it does not declare as an extra.
     held: dict[str, Any] = {"name": "g", "component_type": "Generator", "p_nom": 10.0}

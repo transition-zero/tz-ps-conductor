@@ -104,24 +104,20 @@ def validate_component_numbers(
     model refuses keeps the model's entry alone."""
     # The build refuses a boolean too, but a refused build of the values never reaches a
     # curve's breakpoints, so every attribute is checked here.
-    booleans = {
-        failure.attribute: failure
-        for failure in list_boolean_failures(model, component_type, attributes)
-    }
-    refused = [
-        failure
-        for attribute, value in attributes.items()
-        if (failure := booleans.get(attribute) or _find_non_finite_failure(attribute, value))
-    ]
+    refused = list(list_boolean_failures(model, component_type, attributes))
     return validate_numeric_attributes(component_type, name, refused)
 
 
-def _find_non_finite_failure(attribute: str, value: object) -> AttributeFailure | None:
+def list_non_finite_failures(attributes: Mapping[str, object]) -> list[AttributeFailure]:
     """A JSON body can carry a raw ``NaN`` or ``Infinity`` token, which the models read as
-    unset or unbounded; a caller sends those as the strings ``"NaN"``, ``"Infinity"`` and
-    ``"-Infinity"``. A non-finite value in a curve is left to the model, which refuses it."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return AttributeFailure(
+    unset or unbounded, so a client sends those as the strings ``"NaN"``, ``"Infinity"`` and
+    ``"-Infinity"``. Only a transport that reads JSON asks this: a Python caller sets
+    ``math.inf`` where a framework's own default is unbounded, as PyPSA's ``p_nom_max`` is.
+    A non-finite value in a curve is left to the model, which refuses it."""
+    return [
+        AttributeFailure(
             attribute, "a number is finite; NaN and the infinities are sent as strings"
         )
-    return None
+        for attribute, value in attributes.items()
+        if isinstance(value, float) and not math.isfinite(value)
+    ]

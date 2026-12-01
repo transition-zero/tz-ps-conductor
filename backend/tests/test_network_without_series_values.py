@@ -8,6 +8,7 @@ JSON the series sit in parquet.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -44,7 +45,11 @@ from tz_ps_models.errors import InvalidNetworkValuesError
 from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor import Network, Project
-from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
+from tz_ps_conductor.component_edits import (
+    ComponentEdit,
+    ComponentEditKind,
+    get_component,
+)
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
 from tz_ps_conductor.errors import (
     ComponentEditRefusedError,
@@ -893,3 +898,66 @@ def test_an_update_and_its_undo_write_nothing_when_the_component_holds_a_curve(
     # Assert
     assert outcome.version_id == before
     assert project.get_network_record("baseline").version.version_id == before
+
+
+def test_a_swap_of_two_names_writes_the_references_it_moved(project: Project) -> None:
+    """Every name the batch touches ends holding the mark it was read with, and the generator
+    that named one of them moved. A check of the touched names alone answers no change and
+    the move reaches no version."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.add_component("Bus", "zone_2")
+    _save(network)
+    before = project.get_network_record("baseline").version.version_id
+
+    # Act
+    project.update_components_from_edits(
+        "baseline",
+        [
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="Bus",
+                name="zone_1",
+                new_name="zone_held",
+            ),
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="Bus",
+                name="zone_2",
+                new_name="zone_1",
+            ),
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="Bus",
+                name="zone_held",
+                new_name="zone_2",
+            ),
+        ],
+    )
+
+    # Assert
+    assert project.get_network_record("baseline").version.version_id != before
+    stored = project.get_network_without_series_values("baseline")
+    assert get_component(stored, "Generator", "gas").model_dump()["bus"] == "zone_2"
+
+
+def test_a_python_caller_sets_a_number_the_framework_leaves_unbounded(project: Project) -> None:
+    """PyPSA's own default for ``p_nom_max`` is infinity. Only a transport that reads JSON
+    asks a caller to send it as a string, because JSON carries no infinity."""
+    # Act
+    outcome = project.update_components_from_edits(
+        "baseline",
+        [
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="Generator",
+                name="gas",
+                attributes={"p_nom_max": math.inf},
+            )
+        ],
+    )
+
+    # Assert
+    assert outcome.version_id == project.get_network_record("baseline").version.version_id
+    stored = project.get_network_without_series_values("baseline")
+    assert get_component(stored, "Generator", "gas").model_dump()["p_nom_max"] == math.inf

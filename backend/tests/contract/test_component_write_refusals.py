@@ -90,3 +90,28 @@ def test_a_delete_answers_a_stale_if_match_before_a_component_it_cannot_find(
 
         # Assert
         assert answer.status_code == 412, answer.text
+
+
+def test_a_batch_sending_an_infinite_number_is_refused(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """JSON carries no infinity, so a client sends it as a string. The refusal is the
+    transport's, and a Python caller sets the float itself."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        _seed_a_generator_on_a_bus(client)
+
+        # Act: the raw token, because a JSON writer refuses to put infinity on the wire.
+        answer = client.post(
+            _BATCH,
+            content=(
+                '{"operations": [{"op": "update", "type": "generators", "name": "gas", '
+                '"body": {"p_nom_max": Infinity}}]}'
+            ),
+            headers={"Content-Type": "application/json"},
+        )
+
+        # Assert
+        assert answer.status_code == 422, answer.text
+        assert answer.json()["errors"][0]["location"] == "operations[0].p_nom_max"

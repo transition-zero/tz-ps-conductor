@@ -29,6 +29,7 @@ from tz_ps_models import (
     VersionId,
     list_negative_capacities,
 )
+from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.values import CurvePoints, is_curve_value
 
 from tz_ps_conductor.component_handle import build_value_shape_error
@@ -257,6 +258,7 @@ class _ComponentEditRun:
         self.removed: list[ComponentKey] = []
         self.written_by: dict[tuple[str, str], int] = {}
         self._marks_as_read: dict[tuple[str, str], ComponentChangeMark | None] = {}
+        self._has_renamed = False
 
     @property
     def has_changed(self) -> bool:
@@ -265,7 +267,13 @@ class _ComponentEditRun:
         Read from the components the edits touched, so a batch of one edit does not walk the
         network. Each such component either moved, arrived or went, and the mark it was read
         with says which. Edits that undo each other move nothing, so they answer False.
+
+        A rename answers True whatever its marks say: it moves every reference to the
+        component, on components no edit named, and a swap of two names through a third
+        leaves every name the batch touched holding the mark it was read with.
         """
+        if self._has_renamed:
+            return True
         return any(self._has_moved(key) for key in self._marks_as_read)
 
     def _has_moved(self, key: tuple[str, str]) -> bool:
@@ -395,8 +403,11 @@ class _ComponentEditRun:
                 )
 
     def _create(self, index: int, edit: ComponentEdit) -> ComponentModel:
-        if "name" in edit.attributes or edit.is_rename:
-            _raise_a_name_among_the_attributes(edit, "a create takes its name from the edit")
+        _validate_no_identity_among_the_attributes(edit, edit.name)
+        if edit.is_rename:
+            _raise_an_identity_refusal(
+                edit, "name", "a create takes its name from the component it creates"
+            )
         self._set_the_mark_as_read(
             edit.component_type,
             edit.name,
@@ -415,9 +426,10 @@ class _ComponentEditRun:
         return created
 
     def _update(self, index: int, edit: ComponentEdit) -> ComponentModel:
-        if "name" in edit.attributes:
-            _raise_a_name_among_the_attributes(edit, "a rename names new_name")
         held = get_component(self._network, edit.component_type, edit.name)
+        _validate_no_identity_among_the_attributes(edit, held.name)
+        if edit.new_name is not None and edit.new_name != held.name:
+            self._has_renamed = True
         component_type, held_name = held.component_type, held.name
         self._set_the_mark_as_read(component_type, held_name, held)
         if edit.new_name is not None:
@@ -601,20 +613,36 @@ def get_component(network: Network, component_type: str, component_name: str) ->
     )
 
 
-def _raise_a_name_among_the_attributes(edit: ComponentEdit, remedy: str) -> NoReturn:
-    """``new_name`` is the one way an edit renames. A name among the attributes would reach
-    ``Network.update_component`` as a change of identity, which leaves the run holding a
-    component it never read, or ``Network.add_component``, which refuses it with a bare
-    ``TypeError``."""
-    failure = AttributeFailure("name", remedy)
+def _validate_no_identity_among_the_attributes(edit: ComponentEdit, held_name: str) -> None:
+    """A component's identity is the edit's own, never one of its attributes.
+
+    A name among them would reach ``Network.update_component`` as a change of identity,
+    which leaves the run holding a component it never read, and every other reserved name
+    reaches ``Network.add_component``, which refuses it with a bare ``TypeError``. A name
+    equal to the one the component holds says nothing, so it passes and is dropped.
+    """
+    for attribute in NOT_ATTRIBUTES:
+        if attribute not in edit.attributes:
+            continue
+        if attribute == "name" and edit.attributes[attribute] == held_name:
+            continue
+        _raise_an_identity_refusal(
+            edit, attribute, f"a component's {attribute} is not one of its attributes"
+        )
+
+
+def _raise_an_identity_refusal(edit: ComponentEdit, attribute: str, remedy: str) -> NoReturn:
+    failure = AttributeFailure(attribute, remedy)
     raise InvalidComponentAttributesError(
-        f"invalid attributes for {edit.component_type} {edit.name!r}: name", (failure,)
+        f"invalid attributes for {edit.component_type} {edit.name!r}: {attribute}", (failure,)
     )
 
 
 def _build_patch(edit: ComponentEdit, held: ComponentModel) -> tuple[dict[str, Any], list[str]]:
     """A ``new_name`` other than the held one is passed on as a change, which renames."""
-    named = dict(edit.attributes)
+    named = {
+        attribute: value for attribute, value in edit.attributes.items() if attribute != "name"
+    }
     if edit.new_name is not None and edit.new_name != held.name:
         named["name"] = edit.new_name
     changed = {attribute: value for attribute, value in named.items() if value is not None}

@@ -12,6 +12,7 @@ from typing import Any
 from tz_ps_models import AttributeFailure
 
 from tz_ps_conductor.errors import InvalidComponentAttributesError
+from tz_ps_conductor.numeric_attributes import build_attributes_error, list_non_finite_failures
 from tz_ps_http.errors import ComponentNameReservedError
 
 _RESERVED_COMPONENT_NAMES = frozenset({".", ".."})
@@ -37,3 +38,13 @@ def validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
             + " hold a series",
             failures,
         )
+
+
+def validate_numbers_sent_as_json(
+    component_type: str, component_name: str, attributes: Mapping[str, Any]
+) -> None:
+    """JSON carries no NaN and no infinity, so a client sends each as a string. A Python
+    caller sets the float itself, and nothing below this asks."""
+    refused = list_non_finite_failures(attributes)
+    if refused:
+        raise build_attributes_error(component_type, component_name, refused)

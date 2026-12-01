@@ -1265,27 +1265,30 @@ class CachedReads:
         return self._identity()
 
 
-def _raise_a_change_to_a_shared_document(*arguments: object, **named: object) -> NoReturn:
-    raise TypeError("a stored document is shared by every reader of its commit")
-
-
 class _SharedMapping(dict[str, Any]):
-    """A dict that refuses every change, so a reader cannot change what the next reader
-    gets. A ``dict`` subclass rather than a ``MappingProxyType``, because a write
-    serialises parts of a document it read and ``json.dumps`` takes a dict alone. A copy of
-    one is a plain dict, which a write that cuts or rebuilds a document then changes."""
+    """A dict that refuses the changes a caller makes by hand, so a reader cannot change
+    what the next reader of the same commit gets.
+
+    A ``dict`` subclass rather than a ``MappingProxyType``, because a write serialises parts
+    of a document it read and ``json.dumps`` takes a dict alone. A copy of one is a plain
+    dict, which a write that cuts or rebuilds a document then changes. ``dict.__init__``
+    still reaches the contents, which no caller invokes by hand.
+    """
 
     __slots__ = ()
 
-    __setitem__ = _raise_a_change_to_a_shared_document
-    __delitem__ = _raise_a_change_to_a_shared_document
+    def _validate_no_change(self, *arguments: object, **named: object) -> NoReturn:
+        raise TypeError("a stored document is shared by every reader of its commit")
+
+    __setitem__ = _validate_no_change
+    __delitem__ = _validate_no_change
     # `dict.__ior__` is its own slot, so the `update` below does not cover `|=`.
-    __ior__ = _raise_a_change_to_a_shared_document
-    setdefault = _raise_a_change_to_a_shared_document
-    update = _raise_a_change_to_a_shared_document
-    pop = _raise_a_change_to_a_shared_document
-    popitem = _raise_a_change_to_a_shared_document
-    clear = _raise_a_change_to_a_shared_document
+    __ior__ = _validate_no_change
+    setdefault = _validate_no_change
+    update = _validate_no_change
+    pop = _validate_no_change
+    popitem = _validate_no_change
+    clear = _validate_no_change
 
     def __copy__(self) -> dict[str, Any]:
         return dict(self)

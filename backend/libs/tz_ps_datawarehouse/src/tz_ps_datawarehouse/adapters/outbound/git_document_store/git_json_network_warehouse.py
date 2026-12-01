@@ -1477,7 +1477,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, key: NetworkKey, version_id: VersionId | None
     ) -> dict[str, Any]:
         _, name = _build_segments(key)
-        return self._read_document_at_commit(name, self._get_commit_sha(key, version_id))
+        named = None if version_id is None else _find_named_version(version_id)
+        return self._read_document_at_commit(name, self._get_commit_sha(key, named))
 
     def get_document(
         self,

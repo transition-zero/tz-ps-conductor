@@ -1014,22 +1014,24 @@ def _build_value_mark(value: Any) -> Any:
     if isinstance(value, np.ndarray):
         return _HeldArray(value)
     if isinstance(value, Parameter):
-        if value.value_kind is ValueKind.CURVE:
-            # A curve by its numbers, not by the identity of its arrays: a component built
-            # again from its stored body holds the same curve in new arrays, and a mark of
-            # their identity would read an unchanged curve as changed. A series cannot be
-            # read this way, because a stand-in would expand to the series' full length.
+        if value.value_kind is ValueKind.SERIES:
+            # A series by the identity of its array alone: a network read without its series'
+            # values holds a stand-in, which reading the numbers would expand to the series'
+            # full length.
             return (
                 value.attribute,
                 value.value_kind,
-                _build_numbers_mark(value.x_values),
-                _build_numbers_mark(value.values),
+                _build_value_mark(value.x_values),
+                _build_value_mark(value.values),
             )
+        # Every other parameter by its numbers, because a component built again from its
+        # stored body holds the same curve or constant in new arrays, and a mark of their
+        # identity would read it as changed.
         return (
             value.attribute,
             value.value_kind,
-            _build_value_mark(value.x_values),
-            _build_value_mark(value.values),
+            _build_numbers_mark(value.x_values),
+            _build_numbers_mark(value.values),
         )
     if isinstance(value, Mapping):
         return _build_mapping_mark(value)

@@ -487,7 +487,7 @@ class Project:
         applied.network.validate()
         current = VersionId(self.get_network_record(name).version.version_id)
         raise VersionConflictError(
-            NetworkKey(project=self.name, name=name), applied.read_version_id, current
+            NetworkKey(project=self.name, name=name), expected_version_id, current
         )
 
     def build_draft_network(
@@ -600,6 +600,8 @@ class Project:
             # The whole-network path refuses the edit that named a type no framework declares.
             return self.get_network_without_series_values(name)
         network = self.get_components_to_edit(name, found.name, wanted.names)
+        if network.framework_name != record.framework_name:
+            return self.get_network_without_series_values(name)
         if network.holds_rules_over_every_component:
             # A version written between the record read and this one. The record check above
             # saves this read for a version that already held such a rule.
