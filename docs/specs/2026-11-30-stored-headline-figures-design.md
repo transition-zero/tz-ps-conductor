@@ -377,6 +377,7 @@ metadata, and it is the one headline number that works at every size today.
 ## The hook
 
 Three methods of `NetworkWarehouse` write a version: `add`, `update` and `write_series`.
+On git, `rename` commits one too, which the git part of the section below records.
 `update` takes its content as one union of ten forms, and that union is the switch. A
 fourth, `update_run_values`, writes no version: it adds the measures of a version that
 already exists, and the section on each backend says what that costs the hook.
@@ -474,11 +475,18 @@ share, so this part names each and the next part proves each.
 - **The git warehouse:** `_write_version` in `git_json_network_warehouse.py`. A save of a
   new version passes through it.
 
-  **The hook must work each figure out over the series the version will hold, which
-  `_Save.reader` and `_Save.carried_from` do not always name.** There are two paths through
-  `_write_tree`, and they differ in both the document and the series. `_write_tree` takes
-  `_Save` and answers the document it committed, so each figure must be in
-  `_Save.document` before the save is built.
+  **The call site is `_write_version` itself, which replaces the document of the `_Save` it
+  was given** (`replace(save, document=...)`) before `_commit_network`. Three methods build
+  a `_Save`: `_create_the_first_version`, `_write_series_appended_by_a_person` and
+  `_write_version_and_publish`. One call site below all three is one implementation rather
+  than three, and `_write_version` holds everything the figure needs.
+
+  **No one field of `_Save` names the series the version will hold.** The hook must combine
+  `series_values` and `reader`, which carry what this save brings, `carried_from`, which
+  carries the parent's parquet, `removed_series` and `kept_timesteps`, which take series
+  away, and the parent commit's own tree, which holds the series of a save that keeps the
+  parent's partitions. There are two paths through `_write_tree`, and they differ in both
+  the document and the series.
 
   A save that keeps the parent's partitions commits `_Save.document` as it stands.
   `_write_version_and_publish` then sets `carried_from` to None, on the answer
@@ -504,11 +512,14 @@ share, so this part names each and the next part proves each.
 
   **Two git methods change a version without `_write_version`.** `update_run_values` and
   `record_measure_failures` write a run values ref beside a commit that exists, through
-  `_write_run_values_ref`. That commit's document does not change, so the hook cannot store
-  a figure there. The measures backfill takes this path, and the CO₂ figure reads the
-  `supply` measure, so its value arrives after the version is written. The filling job of
-  part 3 fills it. The curtailment figure does not wait: `curtailment` is a built-in, which
-  the engine works out from `p_max_pu`, `p_nom_opt` and `p` on the version itself.
+  `_write_run_values_ref`. That commit's document does not change, so the hook cannot
+  store a figure there. The measures backfill takes this path. The CO₂ figure reads the
+  `supply` measure, and a solve's own publish usually carries it: PyPSA writes each
+  measure into the run values of its handover, which reach the version as
+  `_Save.run_values`. So the hook fills CO₂ at the publish, and the filling job of part 3
+  answers for a version whose measures arrive later. The curtailment figure never waits:
+  `curtailment` is a built-in, which the engine works out from `p_max_pu`, `p_nom_opt` and
+  `p` on the version itself.
 
   **Three more git methods commit a version of their own.** `_git._migrate_network_file`
   commits a record that was written where `NON_VERSIONED` reads it,
@@ -526,10 +537,12 @@ share, so this part names each and the next part proves each.
   **The call site must sit in those three methods, above the document writers.** It splits
   the same two ways: `_write_the_replacement_version` sends a change that keeps the held
   partitions to `_write_document_onto_held_partitions`, and every other change to
-  `_write_document`. Both writers are also the git warehouse's mirror: `NetworkMirror
-  .save_network`, `.save_network_over_partitions` and `.save_network_onto_held_partitions`
-  each call one of them (`_json_mirror.py`). A hook in a writer would therefore work every
-  git save's figures out a second time, for the mirror.
+  `_write_document`. Those two writers and a third, `_write_document_over_partitions`, are
+  also the git warehouse's mirror. `NetworkMirror.save_network_over_partitions` calls the
+  third, and `_publish_committed` takes that path on a usual git save;
+  `.save_network_onto_held_partitions` and `.save_network` call the other two
+  (`_json_mirror.py`). A hook in any of the three would therefore work the figures out a
+  second time for the mirror, on each git save that publishes one.
 
   `_write_run_values_successor` writes the record again with `write_atomically`, outside
   those three. It is the JSON warehouse's measures path, and the filling job answers for it
@@ -540,11 +553,12 @@ share, so this part names each and the next part proves each.
 
   **What it holds of the version differs by path.** `add` holds `incoming.document`, and an
   `update` whose content is a whole `NetworkModel` or a `StepSave` holds the model. A solve
-  and an inputs change build a document from the parent's keys and the handover's topology
-  (`_changes.build_solved_change`), which holds the components but not every stored series.
-  Every other `update` form and every series change work from rows alone, so the figure's
-  value source needs a document built from those rows. That is the most expensive of the
-  three.
+  (`_changes.build_solved_change`) and an inputs change (`_changes.build_inputs_change`)
+  build their document on `_build_parent_skeleton`, which holds the components, the
+  framework and the timesteps, and no value at all. A figure read over that document alone
+  would take a framework default for every input, so the hook must read the version's own
+  values there, as every other `update` form and every series change must. That is the most
+  expensive of the three.
 
 A grouped figure also needs the key values its rows are grouped by, which
 `value_queries._build_key_values` works out in the conductor today. That moves down with

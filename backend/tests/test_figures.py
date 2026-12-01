@@ -41,23 +41,30 @@ _TIMESTEPS = ("t0", "t1")
 _GENERATOR_NAME = "ccgt"
 _GENERATOR_CAPACITY = 100.0
 _SOLVED_GENERATOR_CAPACITY = 120.0
-"""Apart from the entered capacity above, so a read of the wrong one answers 20 MW out."""
+"""Apart from the entered capacity above, so the curtailment figure reads 60 MWh more than
+it would from the entered one, over the two weighted timesteps."""
 _GENERATOR_DISPATCH = (96.0, 97.0)
 """What the generator put out in each timestep, which is also the supply the stub answers.
 `p_max_pu` is 1, so the curtailment built-in reads 24 and 23 from the solved capacity."""
 _LOSS_MAKER_NAME = "dud"
 """A generator of efficiency 0, which the CO2 figure's `where` guard must leave out: its
 emissions would divide by that 0."""
+_LOSS_MAKER_CAPACITY = 10.0
 _LOSS_MAKER_SUPPLY = (10.0, 10.0)
+"""It runs flat out, so it curtails nothing, whatever the guard above does."""
+_ENERGY_WEIGHTING = (2.0, 1.0)
+"""Apart from 1, so a figure that leaves the weighting out of a curtailment, or applies it
+to a supply measure that carries it already, answers another number."""
 _LINE_NAME = "b0-b1"
 _LINE_FLOW = (-60.0, 50.0)
 """The larger flow is the negative one, so a figure that dropped `abs` reads 1 p.u., not
 the 1.2 the line is over its capacity by."""
 _LINE_CAPACITY = 50.0
-_EXPECTED_BY_FIGURE = {"co2_emissions": 77.2, "curtailment": 47.0, "peak_line_loading": 1.2}
+_EXPECTED_BY_FIGURE = {"co2_emissions": 77.2, "curtailment": 71.0, "peak_line_loading": 1.2}
 _SOLVED_SERIES = {
     SeriesIdentity("line", _LINE_NAME, "p0"): _LINE_FLOW,
     SeriesIdentity("generator", _GENERATOR_NAME, "p"): _GENERATOR_DISPATCH,
+    SeriesIdentity("generator", _LOSS_MAKER_NAME, "p"): _LOSS_MAKER_SUPPLY,
 }
 _SUPPLY_BY_GENERATOR = {
     _GENERATOR_NAME: _GENERATOR_DISPATCH,
@@ -104,13 +111,24 @@ def _build_solved_pypsa_network() -> Network:
     _set_result(line, "s_nom_opt", (_LINE_CAPACITY,), ValueKind.CONSTANT)
     _set_result(line, "p0", _LINE_FLOW, ValueKind.SERIES)
     network.add_component(
-        "Generator", _LOSS_MAKER_NAME, bus="b0", carrier="gas", p_nom=10.0, efficiency=0.0
+        "Generator",
+        _LOSS_MAKER_NAME,
+        bus="b0",
+        carrier="gas",
+        p_nom=_LOSS_MAKER_CAPACITY,
+        efficiency=0.0,
     )
     (generator,) = [
         held for held in network.model.list_components("Generator") if held.name == _GENERATOR_NAME
     ]
     _set_result(generator, "p_nom_opt", (_SOLVED_GENERATOR_CAPACITY,), ValueKind.CONSTANT)
     _set_result(generator, "p", _GENERATOR_DISPATCH, ValueKind.SERIES)
+    (loss_maker,) = [
+        held for held in network.model.list_components("Generator") if held.name == _LOSS_MAKER_NAME
+    ]
+    _set_result(loss_maker, "p_nom_opt", (_LOSS_MAKER_CAPACITY,), ValueKind.CONSTANT)
+    _set_result(loss_maker, "p", _LOSS_MAKER_SUPPLY, ValueKind.SERIES)
+    network.snapshot_weightings = {"generators": list(_ENERGY_WEIGHTING)}
     network.model.status = NetworkStatus.SUCCEEDED
     network.model.metadata = {"objective": 1.0}
     return network
@@ -139,8 +157,7 @@ def _read_series(selection: SeriesSelection) -> dict[SeriesIdentity, Any]:
 
 def _read_measure(query: RunValuesQuery) -> RunValueTable:
     """Answers the supply measure alone, so a figure that reads another measure fails here
-    rather than reading zero. The asserts are the shape of the query the warehouse answers:
-    a group for each component, and a value for each timestep."""
+    rather than reading zero."""
     assert query.names == frozenset({"supply"}), query.names
     assert query.group_by == (COMPONENT_TYPE_KEY, COMPONENT_KEY), query.group_by
     assert query.is_over_time is True
@@ -160,7 +177,12 @@ def _build_pypsa_network() -> Network:
     network.add_component("Bus", "b0", v_nom=380)
     network.add_component("Bus", "b1", v_nom=380)
     network.add_component(
-        "Generator", _GENERATOR_NAME, bus="b0", carrier="gas", p_nom=100.0, efficiency=0.5
+        "Generator",
+        _GENERATOR_NAME,
+        bus="b0",
+        carrier="gas",
+        p_nom=_GENERATOR_CAPACITY,
+        efficiency=0.5,
     )
     network.add_component("Line", _LINE_NAME, bus0="b0", bus1="b1", s_nom=50.0)
     return network
@@ -268,7 +290,7 @@ def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read()
     # Assert
     assert showing.values[0][0] == 0.0
     assert bool(showing.is_held[0][0]) is True
-    assert hiding.values[0][0] == 100.0
+    assert hiding.values[0][0] == _GENERATOR_CAPACITY
     assert bool(hiding.is_held[0][0]) is True
 
 

@@ -563,8 +563,9 @@ How it is worked out:
   that is a number alone is that number. Binding and slack still come from the compiled row.
 - **Not taken: the derived-value evaluator** (`tz_ps_expressions.calculate_derived_value`)
   on the solved results. It reads the version through `VersionValues`
-  (`tz_ps_expressions.version_values`, moved there by #2801), so it would run on every
-  results read and read the series of every quantity a per-cell constraint names;
+  (`tz_ps_expressions.version_values`), which `tz_ps_runner` declares no dependency on. It
+  would also run on every results read and read the series of every quantity a per-cell
+  constraint names;
   `GET …/results?series=false` reads no series by contract. It would also be a second
   implementation of the constraint's arithmetic, which could then disagree with the row
   the solver held: the PyPSA row weights a sum over time by the snapshot weightings, and
