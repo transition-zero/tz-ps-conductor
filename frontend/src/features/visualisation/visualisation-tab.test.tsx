@@ -1086,8 +1086,7 @@ test("a zoom stays on a chart changed from outside after an empty first week", a
 		within(chart).getByRole("button", { name: /^Time window/ });
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
 	await userEvent.click(dates());
-	setDate("To", "2011-01-12T00:00");
-	setDate("From", "2011-01-10T00:00");
+	setWindow("2011-01-10T00:00", "2011-01-12T00:00");
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(dates()).toHaveTextContent("10 Jan – 12 Jan 2011"),
