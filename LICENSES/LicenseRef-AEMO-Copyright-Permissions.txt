@@ -1,10 +1,18 @@
 Australian Energy Market Operator (AEMO) copyright permissions
 https://www.aemo.com.au/privacy-and-legal-notices/copyright-permissions
 
-All AEMO Material is protected by copyright under Australian law.
+AEMO Material comprises documents, reports, sound and video recordings and any other
+material created by or on behalf of AEMO and made publicly available by AEMO.
+
+All AEMO Material is protected by copyright under Australian law. A publication will be
+protected even if it does not display the © symbol.
 
 In addition to the uses permitted under copyright laws, AEMO confirms its general
 permission for anyone to use AEMO Material for any purpose, but only with accurate and
 appropriate attribution of the relevant AEMO Material and AEMO as its author.
 
 You do not need to obtain specific permission to use AEMO Material in this way.
+
+To be clear, confidential documents and any reports commissioned by another person or
+body who may own the copyright in them are not AEMO Material, and these permissions do
+not apply to those documents.
