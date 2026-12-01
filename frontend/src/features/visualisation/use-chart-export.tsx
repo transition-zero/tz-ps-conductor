@@ -55,7 +55,6 @@ export function useChartExport(source: ChartExportSource): {
 
 	const run = async (format: ExportFormat) => {
 		setBusy(true);
-		let drawingImage = false;
 		try {
 			let file: Blob;
 			if (format === "csv")
@@ -66,10 +65,7 @@ export function useChartExport(source: ChartExportSource): {
 				const svg = await draw();
 				if (format === "svg")
 					file = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-				else {
-					drawingImage = true;
-					file = await chartPng(svg);
-				}
+				else file = await chartPng(svg);
 			}
 			saveFile(
 				`${exportName(source.network, source.title, new Date())}.${format}`,
@@ -79,9 +75,12 @@ export function useChartExport(source: ChartExportSource): {
 		} catch (error) {
 			toast.add({
 				title: t`Could not export the chart.`,
-				description: drawingImage
-					? t`The browser could not draw the image. Try again, or download the SVG.`
-					: problemOf(error)?.detail,
+				description:
+					format === "png"
+						? t`The browser could not draw the image. Try again, or download the SVG.`
+						: format === "svg"
+							? t`The browser could not draw the chart. Try again.`
+							: problemOf(error)?.detail,
 				type: "error",
 			});
 		} finally {

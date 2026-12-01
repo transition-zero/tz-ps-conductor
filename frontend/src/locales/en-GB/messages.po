@@ -7638,6 +7638,10 @@ msgid "The axis would pass the year 9999."
 msgstr "The axis would pass the year 9999."
 
 #: src/features/visualisation/use-chart-export.tsx
+msgid "The browser could not draw the chart. Try again."
+msgstr "The browser could not draw the chart. Try again."
+
+#: src/features/visualisation/use-chart-export.tsx
 msgid "The browser could not draw the image. Try again, or download the SVG."
 msgstr "The browser could not draw the image. Try again, or download the SVG."
 
