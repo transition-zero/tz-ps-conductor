@@ -52,6 +52,7 @@
     "maplibre-gl": "^6.19.0",
     "papaparse": "^5.7.1",
     "react": "^19.3.1",
+    "react-day-picker": "^10.0.2",
     "react-dom": "^19.3.1",
     "react-resizable-panels": "^4.24.2",
     "shadcn": "^4.23.0",

@@ -13,7 +13,7 @@ import {
 import axe from "axe-core";
 import { delay } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { setDate, stubPlotRect } from "@/components/chart/testing";
+import { setWindow, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId } from "@/components/data-grid/testing";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
@@ -666,8 +666,7 @@ test("Go to a bad cell outside the time window widens the window to show it", as
 	await renderWithRouter({ initialLocation: PAGE });
 	await waitFor(() => expect(cell(0, "G2")).toHaveTextContent("x"));
 	await user.click(screen.getByRole("button", { name: /^Time window/ }));
-	setDate("To", "2019-01-08T23:00");
-	setDate("From", "2019-01-08T00:00");
+	setWindow("2019-01-08T00:00", "2019-01-08T23:00");
 	await user.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(

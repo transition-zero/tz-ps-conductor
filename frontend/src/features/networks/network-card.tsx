@@ -23,7 +23,8 @@ import {
 } from "@/features/map/network";
 import { useMapDrawing } from "@/features/map/use-map-drawing";
 import { fitPadding } from "@/features/map/utils";
-import { tabLinks } from "@/features/shell/tab-links";
+import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
+import { buttonVariants } from "@/ui/button";
 import {
 	Card,
 	CardAction,
@@ -31,7 +32,7 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/ui/card";
-import { ArrowRight } from "@/ui/icons";
+import { ArrowRight, Plus } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 const MapCanvas = lazy(() =>
@@ -110,9 +111,20 @@ export function NetworkCard({
 		body = text(
 			<>
 				<p className="text-sm text-foreground">{t`No buses yet.`}</p>
-				<p className="text-sm text-muted-foreground">
-					{t`Add one in Components.`}
-				</p>
+				{version === undefined && (
+					<Link
+						{...componentTypeLink(network.project, network.name, null, "buses")}
+						search={{ add: true }}
+						className={buttonVariants({
+							variant: "outline",
+							size: "sm",
+							className: "mt-2",
+						})}
+					>
+						<Plus />
+						{t`Add bus`}
+					</Link>
+				)}
 			</>,
 		);
 	else if (map.error !== null || noWebGL) body = text(countsLine);
