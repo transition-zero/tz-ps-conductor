@@ -1,6 +1,8 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { ThemeProvider } from "@/components/theme-provider";
+import { ProductTips } from "@/features/product-tips/product-tips";
+import { RunEndTracking } from "@/features/product-tips/run-end-tracking";
 import { TooltipProvider } from "@/ui/tooltip";
 import "@/styles.css";
 
@@ -19,6 +21,8 @@ function RootComponent() {
 			<ThemeProvider>
 				<TooltipProvider>
 					<Outlet />
+					<ProductTips />
+					<RunEndTracking />
 				</TooltipProvider>
 			</ThemeProvider>
 		</QueryClientProvider>

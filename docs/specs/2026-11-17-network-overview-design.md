@@ -6,7 +6,7 @@ Epic: #2236. Its `## Decisions` section holds the settled decisions this design 
 
 In `frontend-next/`, a network's **Overview** tab (`/projects/$project/networks/$name`, and `versions/$version` for an earlier version) stops being a "Coming soon" placeholder. A modeller who opens a network sees, on one page:
 
-- its **name and description**, edited in place. The header has no actions: one ⋯ in the tab bar holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…;
+- its **name and description**, edited in place. The header has no actions: one ⋯ in the tab bar holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…; (Export now works: see `2026-11-28-network-export-in-frontend-design.md`.)
 - a **Network** card with a still preview of the network's map, the bus and branch counts, and Open map (epic #2489);
 - its **constraints**, custom and global, read-only;
 - its **version history**: the last 3 versions and a count, with Open history; on an earlier version, that version with up to two older and two newer around it;
@@ -72,11 +72,12 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
    - **It is 380px tall, cannot be panned or zoomed, and is one link.** `MapCanvas` takes `interactive={false}`, and one full-size link, "Open the map", lies over it: focusable, opened with Enter, with a focus ring. It opens the Map tab through `tabLinks(...).map`, so on `versions/$version` it opens that version's Map tab. The header's "Open map →" stays.
    - **The attribution sits bottom-right, above the link,** so its links stay clickable; `MapCanvas` takes the attribution's position. The "{n} buses · {m} branches" chip sits bottom-left, where branches are lines + links + transformers.
    - **It draws the route's version, saved.** It reads `networkMapQueryOptions` for the version shown, the Map tab's query key, so the click lands on a cached response. Draft edits are not drawn, as on the Map tab. A new current version keeps the last map drawn until its own arrives.
-   - **The card fetches; the canvas is lazy.** The Overview's loader does not prefetch `/map`, and `MapCanvas` comes in through `React.lazy`, so the Overview's route chunk holds no MapLibre code. A 380px skeleton, "Loading the map", holds the space until both are ready.
+   - **The card fetches; the canvas is lazy.** The Overview's loader does not prefetch the columns read, and `MapCanvas` comes in through `React.lazy`, so the Overview's route chunk holds no MapLibre code. A 380px skeleton, "Loading the map", holds the space until both are ready.
    - **When there is no map, text replaces it:**
      - no buses: "No buses yet." and "Add one in Components.", not a link, and no `/map` request;
-     - buses but none with plausible coordinates: "This network's buses have no coordinates" and the counts line;
-     - a 422 `map-not-supported`, a failed `/map` request, a map chunk that fails to load, or no WebGL: the counts line alone, with no error.
+     - buses but none with plausible coordinates and no bus has x or y set, or only (0, 0): "This network's buses have no coordinates" and the counts line;
+     - some bus has x or y set but none can be placed as longitude and latitude: "This network's coordinates are not longitude and latitude" and the counts line;
+     - a framework that declares no buses, a failed columns read, a map chunk that fails to load, or no WebGL: the counts line alone, with no error.
    - **A basemap that fails before the map loads leaves blank ground** (`BASEMAP_FALLBACK`), and the network is still drawn (owner, #2489).
    - **A compact network can open as one bubble.** The fit stops at `FIT_MAX_ZOOM` (8) and bubbles form up to `CLUSTER_MAX_ZOOM` (9), so buses a few km apart gather rather than pile up (owner, #2489).
    - A framework that declares no `buses`, such as Calliope, has no Network card (decision 17).
@@ -114,7 +115,7 @@ From the design prototype, 1440 wide, then Composer's mockups with this epic's d
    - The card is hidden on a server without history, as #1571's Design change 4.
    - Pictures 1, 3.
 9. **No Draft badge, Draft row or draft history row** until drafts exist, as #1571's Design change 6 and #1684's Design change 3.
-10. **One ⋯, in the tab bar, holds the network's actions; the Overview header has none** (decision 9, revised by the owner on 18 Nov 2026). On the current version it holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…; on an earlier version, Make a copy… and Export netCDF. Rename… on another tab opens the Overview with its title open for editing. **Move to project… is disabled, with "Coming soon",** until #1145. Picture 8.
+10. **One ⋯, in the tab bar, holds the network's actions; the Overview header has none** (decision 9, revised by the owner on 18 Nov 2026). On the current version it holds Rename…, Make a copy…, Move to project…, Export netCDF and Delete…; on an earlier version, Make a copy… and Export netCDF. Rename… on another tab opens the Overview with its title open for editing. **Move to project… is disabled, with "Coming soon",** until #1145. Picture 8. (Export now works: see `2026-11-28-network-export-in-frontend-design.md`.)
 11. **Loading and error states,** which the design does not draw:
    - what the route already loaded (name, description, counts, time axis) draws at once;
    - each card with its own read draws a skeleton of its own shape;
@@ -201,7 +202,7 @@ A write whose values match what the network holds saves nothing (`core-api.yaml:
   - `frontend-next/src/ui/` has no badge, card or editable.
   - #1741 specifies `Editable` (its sub-issue 2) and `EditableTextarea` (its sub-issue 4) on Base UI. Neither is on `main`; whichever epic reaches each first adds it, per `frontend-next/CLAUDE.md`.
   - `formatObjective` is not ported.
-- **The shell's ⋯ menu is all disabled.** Make a copy…, Move to project… and Export netCDF are disabled (`frontend-next/src/features/shell/network-menu.tsx:28-42`). Make a copy already works from Home (`use-make-copy.ts`, mounted in `_shell.tsx`), and the menu also shows on earlier versions (`network-tabs.tsx:54`).
+- **The shell's ⋯ menu is all disabled.** Make a copy…, Move to project… and Export netCDF are disabled (`frontend-next/src/features/shell/network-menu.tsx:28-42`). Make a copy already works from Home (`use-make-copy.ts`, mounted in `_shell.tsx`), and the menu also shows on earlier versions (`network-tabs.tsx:54`). (Export now works: see `2026-11-28-network-export-in-frontend-design.md`.)
 
 ## Changes by package
 
@@ -245,5 +246,5 @@ Every test renders through the Overview route with the SDK's MSW handlers. Every
 | An import opens the network with the Imported tile, from the dialog and from the background toast's Open; the tile shows every warning and the dropped-warnings notice; × dismisses it and a reload does not bring it back; a tile for another network is ignored | import dialog tests through to the Overview |
 | A card whose read fails shows the problem's detail and Try again, and the rest still renders | Overview test with one failing handler |
 | Decisions 13–17 | a test for each answer |
-| The Network card previews the map with the counts chip; it is one link to the version's Map tab; no buses, no coordinates, a failed or 422 `/map` and no WebGL each draw their text; a skeleton holds the space (Design change 1, epic #2489) | `network-facts.test.tsx` on the MapLibre double |
+| The Network card previews the map with the counts chip; it is one link to the version's Map tab; no buses, no coordinates, a failed or 422 columns read and no WebGL each draw their text; a skeleton holds the space (Design change 1, epic #2489) | `network-facts.test.tsx` on the MapLibre double |
 | Clicking the preview opens the Map tab in a real browser | `e2e/network-tabs.spec.ts` |

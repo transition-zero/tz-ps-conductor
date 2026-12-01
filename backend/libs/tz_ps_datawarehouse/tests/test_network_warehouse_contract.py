@@ -1577,7 +1577,13 @@ _COLUMNS = ColumnSelection(
     (
         TypeColumns("Bus", frozenset({"x", "y"})),
         TypeColumns(" load ", frozenset({"p_set"})),
-        TypeColumns("Link", frozenset({"carrier"}), port_families=frozenset({"bus"})),
+        TypeColumns(
+            "Link",
+            frozenset({"carrier"}),
+            # The pattern PyPSA declares for Link's ``bus`` family, which grows the family
+            # from the declared ``bus1``.
+            port_patterns=frozenset({r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])"}),
+        ),
     )
 )
 
@@ -1589,11 +1595,7 @@ def _cut_columns_in_python(whole: NetworkDocument) -> tuple[list[dict[str, Any]]
         "bus": lambda attribute: attribute in ("x", "y"),
         "load": lambda attribute: attribute == "p_set",
         "link": lambda attribute: (
-            attribute == "carrier"
-            or (
-                attribute.startswith("bus")
-                and re.fullmatch("0|[1-9][0-9]*", attribute[3:]) is not None
-            )
+            attribute == "carrier" or re.fullmatch("bus([2-9]|[1-9][0-9]+)", attribute) is not None
         ),
     }
     components = sorted(

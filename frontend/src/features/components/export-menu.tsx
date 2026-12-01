@@ -1,5 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useContext } from "react";
+import { PopupContainer } from "@/components/popup-container";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -32,18 +34,26 @@ export function ExportMenu({
 	onExport,
 }: ExportMenuProps) {
 	const { t, i18n } = useLingui();
+	const container = useContext(PopupContainer);
 	const rows = i18n.number(shown);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				disabled={disabled}
-				render={<Button variant="ghost" size="default" />}
+				render={
+					<Button
+						variant="ghost"
+						size="default"
+						title={t`Export`}
+						className="@max-sm/toolbar:px-1.5"
+					/>
+				}
 			>
 				<Download />
-				{t`Export`}
+				<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
 				<ChevronDown className="size-3.5 text-muted-foreground" />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="w-60">
+			<DropdownMenuContent container={container} align="end" className="w-60">
 				<DropdownMenuGroup>
 					<DropdownMenuLabel>
 						{filtered

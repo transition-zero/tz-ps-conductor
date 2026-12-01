@@ -321,6 +321,10 @@ async function expectStored(page: Page, banner: RegExp) {
 
 const DRAFT_OF_ONE = /^V\d+ · Draft · 1 change, open versions$/;
 
+// A saved version's chip reads its number and its save message.
+const savedAs = (number: number) =>
+	new RegExp(`^V${number} · (?!Draft|Stale).+, open versions$`);
+
 async function saveVersion(
 	page: Page,
 	request: APIRequestContext,
@@ -334,7 +338,7 @@ async function saveVersion(
 	await save.getByRole("button", { name: `Save v${next}` }).click();
 	await expect(save).toBeHidden();
 	await expect(page.getByText(`Saved v${next}`)).toBeVisible();
-	await expectStored(page, new RegExp(`^V${next}, open versions$`));
+	await expectStored(page, savedAs(next));
 }
 
 async function chooseFile(
@@ -384,7 +388,7 @@ async function addInPanel(page: Page, name: string, bus: string) {
 	await page.getByRole("menuitem", { name: "Add in a panel…" }).click();
 	const form = page.getByRole("form", { name: "Add generators" });
 	await form.getByRole("textbox", { name: "Name" }).fill(name);
-	await form.getByRole("combobox", { name: /^Bus/ }).fill(bus);
+	await form.getByRole("combobox", { name: /^bus\b/ }).fill(bus);
 	await page.getByRole("option", { name: bus, exact: true }).click();
 	return form;
 }
@@ -904,28 +908,25 @@ const highlightedHours = (page: Page) =>
 	pageValues(page).locator('[role="gridcell"][aria-current="time"]');
 
 // From the keyboard, from a stop after the Time window button, to the hours of 1 Jan 2030
-// from `from` to `to`. Typing into a date-time input fills its fields in the order of
-// the language this file pins: month, day, year, hour, minute, AM or PM.
+// from `from` to `to`, through the From and To times. Typing into a time input fills its
+// fields in the order of the language this file pins: hour, minute, AM or PM.
 async function setTimeWindow(page: Page, from: number, to: number) {
 	const typed = (hour: number) =>
-		`01012030${String(hour % 12 || 12).padStart(2, "0")}00${hour < 12 ? "A" : "P"}`;
+		`${String(hour % 12 || 12).padStart(2, "0")}00${hour < 12 ? "A" : "P"}`;
 	await pressUntilFocused(
 		page,
 		"Shift+Tab",
 		page.getByRole("button", { name: /^Time window/ }),
 	);
 	await page.keyboard.press("Enter");
-	const fromInput = page.getByLabel("From", { exact: true });
-	await expect(fromInput).toBeFocused();
+	const fromTime = page.getByLabel("From time");
+	await pressUntilFocused(page, "Tab", fromTime);
 	await page.keyboard.type(typed(from));
 	await page.keyboard.press("Enter");
-	await pressUntilFocused(page, "Tab", page.getByLabel("To", { exact: true }));
+	await pressUntilFocused(page, "Tab", page.getByLabel("To time"));
 	await page.keyboard.type(typed(to));
 	await page.keyboard.press("Enter");
-	await pressUntilFocused(page, "Shift+Tab", fromInput);
-	await expect(fromInput).toHaveValue(
-		`2030-01-01T${String(from).padStart(2, "0")}:00`,
-	);
+	await expect(fromTime).toHaveValue(`${String(from).padStart(2, "0")}:00`);
 	await page.keyboard.press("Escape");
 }
 
@@ -1168,7 +1169,7 @@ test("Import a sheet asks first over a draft edit it replaces, Save draft… sav
 		page.getByText("Imported p_max_pu: 1 new, 1 replaced."),
 	).toBeVisible();
 	await expect(dialog).toBeHidden();
-	await expectStored(page, new RegExp(`^V${before + 2}, open versions$`));
+	await expectStored(page, savedAs(before + 2));
 	await page.reload();
 
 	// Assert

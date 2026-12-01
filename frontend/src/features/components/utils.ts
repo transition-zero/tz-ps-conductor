@@ -52,6 +52,8 @@ import {
 } from "@/features/drafts/series-draft";
 import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
+import type { UsageEvents } from "@/features/product-tips/events";
+import { track } from "@/features/product-tips/track";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { toast } from "@/ui/toast";
@@ -295,8 +297,10 @@ export function exportShown(
 		narrowed,
 		lower,
 		i18n,
+		sent,
 	}: {
 		type: string;
+		sent: UsageEvents["results_exported"];
 		allColumns: boolean;
 		shown: number;
 		total: number;
@@ -311,6 +315,7 @@ export function exportShown(
 		fileName: narrowed ? `${type}-filtered` : type,
 		allColumns,
 	});
+	track("results_exported", sent);
 	const of = i18n.number(total);
 	const count = i18n.number(shown);
 	toast.add({
@@ -728,6 +733,12 @@ export const seriesLabel = (steps: number) =>
 	Number.isNaN(steps)
 		? t`Series`
 		: plural(steps, { one: "Series · # step", other: "Series · # steps" });
+
+/** "N steps", or "Series" where the count is not known (`NaN`). */
+export const seriesStepsLabel = (steps: number) =>
+	Number.isNaN(steps)
+		? t`Series`
+		: plural(steps, { one: "# step", other: "# steps" });
 
 // Own properties only, so a component named `constructor` holds no series.
 export function stepsOf(
@@ -1673,3 +1684,6 @@ export function canStartSeries(field: FieldDescription, row: DraftRow) {
 		fallbackOf(field, row.body[field.name]) !== undefined
 	);
 }
+
+export const tableOf = (componentType: string) =>
+	componentType === "" ? undefined : componentType.toLowerCase();

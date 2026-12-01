@@ -48,7 +48,11 @@ test("a network's tabs move between placeholders, and versions keep them", async
 	await page.goto(`${base}/versions/${first}/map`);
 	await expect(page.getByText("This network has no buses")).toBeVisible();
 	await tabs(page).getByRole("link", { name: "Components" }).click();
-	await expect(page).toHaveURL(`${base}/versions/${first}/components`);
+	// A prefix, because Components redirects to the network's first type, so an exact URL
+	// passes only while it catches the address before the redirect replaces it.
+	await expect(page).toHaveURL((url) =>
+		url.pathname.startsWith(`${base}/versions/${first}/components`),
+	);
 
 	await page.goto(`${base}/versions/${current}/map`);
 	await expect(page).toHaveURL(`${base}/map`);

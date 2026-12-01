@@ -13,7 +13,11 @@ import {
 	renameRefusal,
 } from "@/features/drafts/draft-lock";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
+import { ExportMenuItems } from "@/features/networks/export-menu-items";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
@@ -32,6 +36,22 @@ import {
 	Trash2Icon,
 } from "@/ui/icons";
 import { toast } from "@/ui/toast";
+
+function RowExportItems({
+	project,
+	name,
+	framework,
+}: Pick<NetworkSummary, "project" | "name" | "framework">) {
+	const drafted = changeCount(useDraftRecord(project, name)) > 0;
+	return (
+		<ExportMenuItems
+			project={project}
+			name={name}
+			framework={framework}
+			drafted={drafted}
+		/>
+	);
+}
 
 export function NetworkMenu({
 	network,
@@ -88,6 +108,7 @@ export function NetworkMenu({
 				problemOf(error)?.detail ?? t`Could not delete the network. Try again.`
 			);
 		}
+		track("networks_deleted", { count: 1 });
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
 		void refresh();
 	};
@@ -106,7 +127,7 @@ export function NetworkMenu({
 				>
 					<EllipsisIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-48">
+				<DropdownMenuContent align="end" className="w-84">
 					{onQuickLook && (
 						<DropdownMenuItem onClick={onQuickLook}>
 							<InfoIcon />
@@ -123,6 +144,11 @@ export function NetworkMenu({
 						<CopyIcon />
 						{t`Make a copy…`}
 					</DropdownMenuItem>
+					<RowExportItems
+						project={project}
+						name={name}
+						framework={network.framework}
+					/>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem
 						variant="destructive"

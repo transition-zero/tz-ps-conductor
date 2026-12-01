@@ -22,6 +22,7 @@ from tz_ps_models import (
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
+    hash_workflow_code,
 )
 from tz_ps_ports import InProcessStepRecorder, StepNotRecordedError
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
@@ -40,7 +41,7 @@ from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._run_ends import build_run_end
 from tz_ps_workflow._step_outputs import StepOutputs
-from tz_ps_workflow._stored_code import hash_module_text, write_module_text
+from tz_ps_workflow._stored_code import write_module_text
 
 from tz_ps_conductor.dependencies import (
     get_object_store,
@@ -168,7 +169,7 @@ def _build_counted(counted: types.ModuleType) -> Workflow:
 def _create_run(text: str, values: dict[str, object], code_hash: str | None = None) -> str:
     run_id = uuid4().hex
     request = WorkflowRunRequest(
-        code_hash=code_hash or hash_module_text(text),
+        code_hash=code_hash or hash_workflow_code(text),
         values=values,  # type: ignore[arg-type]
     )
     get_workflow_run_store().create(run_id, request, executor_id="this-test")
@@ -311,7 +312,7 @@ def test_recovery_fails_a_run_whose_stored_module_is_not_the_text_of_its_hash(
     calls = tmp_path / "calls.txt"
     text = build_module_text(_build_counted(counted)._graph, "counted.py")
     changed = text + "\n# changed after the run started\n"
-    key = ObjectKey(f"workflow-code/{hash_module_text(text)}.py")
+    key = ObjectKey(f"workflow-code/{hash_workflow_code(text)}.py")
     with get_object_store().open_for_write(key) as stream:
         stream.write(changed.encode("utf-8"))
     run_id = _create_run(text, {"start": 1.0, "path": str(calls)})

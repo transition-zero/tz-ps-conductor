@@ -35,6 +35,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { anotherTab, holdLockRequests } from "@/test/web-locks";
 
 const onMac = vi.hoisted(() => ({ value: true }));
@@ -113,6 +114,24 @@ test("a draft stored before the page loaded shows in the version chip", async ()
 		}),
 	).toHaveTextContent("V3 · Draft · 2 changes");
 	expect(screen.getByRole("button", { name: "Discard" })).toBeVisible();
+});
+
+test("with no draft the chip reads the version's save message, and with one it reads the draft's changes", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	await expectChip("V3 · Edit 3");
+	expect(await chip()).toHaveAttribute("title", "Edit 3");
+
+	// Act
+	edit("g1", "p_nom", 30);
+
+	// Assert
+	await expectChip("V3 · Draft · 1 change");
+	expect(await chip()).not.toHaveAttribute("title", "Edit 3");
 });
 
 test("an edit survives a reload", async () => {
@@ -197,7 +216,7 @@ test("Discard empties the draft once confirmed", async () => {
 			screen.queryByRole("dialog", { name: "Discard the draft?" }),
 		).toBeNull(),
 	);
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 	expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
@@ -269,7 +288,7 @@ test("a draft of series alone shows in the chip and can be discarded", async () 
 	);
 
 	// Assert
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
 
@@ -395,7 +414,7 @@ test("a Discard the browser refuses keeps the draft and offers it again", async 
 	await userEvent.click(
 		within(dialog).getByRole("button", { name: "Try again" }),
 	);
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
 
@@ -441,7 +460,7 @@ test("Undo takes back the last edit, then the one before", async () => {
 		entries: [update("g1", "p_nom", null, 30)],
 	});
 	await userEvent.click(undo);
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 	await act(() => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
@@ -722,7 +741,7 @@ test("Undo pressed from the keyboard with nothing left to take back hands focus 
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 	expect(await chip()).toHaveFocus();
 });
@@ -770,7 +789,7 @@ test("an edit that empties the draft leaves nothing to undo", async () => {
 	edit("g1", "p_nom", null);
 
 	// Assert
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 });
 
@@ -939,7 +958,7 @@ test("Discard asks again when another tab adds a change it has not shown", async
 	await userEvent.click(
 		within(dialog).getByRole("button", { name: "Discard changes" }),
 	);
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
 
@@ -1003,7 +1022,7 @@ test("after a refused Discard the last edit can still be undone", async () => {
 	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
 
 	// Assert
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 });
 
 test("the draft's Discard is reached from the version filter by keyboard", async () => {
@@ -1082,7 +1101,7 @@ test.each([
 		fireEvent.keyDown(document.body, { key: "я", code: "KeyZ", ...modifiers });
 
 		// Assert
-		await expectChip(/^V3$/);
+		await expectChip(/^V3 · Edit 3$/);
 	},
 );
 
@@ -1183,7 +1202,7 @@ test("the Discard dialog closes when another tab empties the draft", async () =>
 			screen.queryByRole("dialog", { name: "Discard the draft?" }),
 		).toBeNull(),
 	);
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 });
 
 test("Discard over another tab's write asks again, and drops the edits held only here", async () => {
@@ -1258,7 +1277,7 @@ test("a second Discard over another tab's write deletes the draft as now shown",
 	);
 	await act(() => draftsSettled());
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 });
 
 test("the Discard confirmation closes when the page moves to another project's network of the same name", async () => {
@@ -1564,7 +1583,7 @@ test("an edit made before reads recover keeps its Undo once the empty store is r
 		await screen.findByRole("button", { name: "Undo last edit" }),
 	);
 	await act(() => draftsSettled());
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
 
@@ -1592,7 +1611,7 @@ test("a Discard of an edit made before reads recover deletes it", async () => {
 	// Assert
 	expect(await screen.findByText("Draft discarded")).toBeVisible();
 	expect(screen.queryByRole("alert")).toBeNull();
-	await expectChip(/^V3$/);
+	await expectChip(/^V3 · Edit 3$/);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, KEY)).toBeUndefined();
 });
 
@@ -1910,6 +1929,56 @@ test("moving to a network another tab edits never draws its writer's draft bar, 
 	// Assert
 	expect(await screen.findByText("Editing in another tab")).toBeVisible();
 	expect(drawn).toBe(false);
+});
+
+test("a confirmed Discard sends draft_discarded once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([update("g1", "p_nom", 10, 20)]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await expectChip("V3 · Edit 3");
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(track.mock.calls).toEqual([["draft_discarded"]]);
+});
+
+test("a Discard the browser refuses sends nothing", async () => {
+	// Arrange
+	const track = startUserpilot();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+	await act(() => draftsSettled());
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Discard the draft?",
+	});
+	const stop = abortIndexedDbCommits();
+	onTestFinished(stop);
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Discard changes" }),
+	);
+
+	// Assert
+	await within(dialog).findByRole("alert");
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(track).not.toHaveBeenCalled();
 });
 
 test("a tab whose fence the browser refuses says it could not start editing, not that another tab edits", async () => {

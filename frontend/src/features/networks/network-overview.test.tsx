@@ -1,6 +1,12 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import {
+	getExportNetworkMockHandler,
+	getGetExportMockHandler,
+} from "@tz-ps-conductor/sdk/generated/exports/exports.msw";
 import type {
 	Network,
+	NetworkExport,
+	NetworkFileFormat,
 	NetworkSummary,
 	NetworkUpdate,
 	NetworkVersion,
@@ -31,13 +37,15 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
 	DRAFT_STORE,
 	draftKey,
 	draftLife,
 	draftsSettled,
 } from "@/features/drafts/store";
+import { takeStarted } from "@/features/networks/use-export-tray";
+import { captureDownloads } from "@/test/download";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
@@ -51,7 +59,8 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { capabilities, server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { anotherTab, withoutWebLocks } from "@/test/web-locks";
 import { toast } from "@/ui/toast";
 
@@ -101,6 +110,8 @@ function problem(status: number, type: string, detail: string) {
 }
 
 beforeEach(() => {
+	// The set of exports this tab started lives in the module, past the store's reset.
+	takeStarted("exp-1");
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -1553,20 +1564,315 @@ test("the tab bar's Make a copy… on an earlier version copies that version", a
 	);
 });
 
-test("the tab bar's menu on an earlier version offers Make a copy… and Export netCDF only", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+const FILE_FORMATS: NetworkFileFormat[] = [
+	{
+		format: "pypsa-netcdf",
+		framework: "PyPSA",
+		title: "PyPSA NetCDF",
+		file_extension: ".nc",
+		can_import: true,
+		can_export: true,
+	},
+	{
+		format: "pypsa-csv",
+		framework: "PyPSA",
+		title: "PyPSA CSV",
+		file_extension: ".zip",
+		can_import: true,
+		can_export: false,
+	},
+	{
+		format: "calliope-netcdf",
+		framework: "Calliope",
+		title: "Calliope NetCDF",
+		file_extension: ".nc",
+		can_import: true,
+		can_export: true,
+	},
+];
 
-	// Act
+function exportsFiles(formats = FILE_FORMATS) {
+	server.use(
+		getGetCapabilitiesMockHandler({
+			...capabilities(),
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats,
+			},
+		}),
+	);
+}
+
+function exportSucceeds() {
+	const sent: URLSearchParams[] = [];
+	const accepted = {
+		id: "exp-1",
+		status: "queued",
+		project: "gb",
+		name: "zonal",
+		version_id: "v2",
+		framework: "PyPSA",
+		format: "pypsa-netcdf",
+		file_name: "zonal.nc",
+		has_file: false,
+		submitted_at: new Date().toISOString(),
+		started_at: null,
+		finished_at: null,
+		error: null,
+		failure_reason: null,
+		problems: [],
+	} satisfies NetworkExport;
+	server.use(
+		getExportNetworkMockHandler(({ request }) => {
+			sent.push(new URL(request.url).searchParams);
+			return accepted;
+		}),
+		getGetExportMockHandler(accepted),
+	);
+	return sent;
+}
+
+async function openNetworkMenu() {
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Network menu" }),
 	);
+	return within(await screen.findByRole("menu"));
+}
+
+test("the tab bar's menu on an earlier version offers Make a copy… and the export only", async () => {
+	// Arrange
+	exportsFiles();
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+
+	// Act
+	const menu = await openNetworkMenu();
 
 	// Assert
-	const menu = within(await screen.findByRole("menu"));
-	expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
-		["Make a copy…", "Export netCDF"],
+	await waitFor(() =>
+		expect(
+			menu.getAllByRole("menuitem").map((item) => item.textContent),
+		).toEqual(["Make a copy…", "Export as PyPSA NetCDF.nc"]),
 	);
+});
+
+test("the ⋯ menu offers an export for each format the network's framework can export, with its extension", async () => {
+	// Arrange
+	exportsFiles();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const menu = await openNetworkMenu();
+
+	// Assert
+	const item = await menu.findByRole("menuitem", {
+		name: /^Export as PyPSA NetCDF/,
+	});
+	expect(within(item).getByText(".nc")).toBeVisible();
+	expect(menu.queryByRole("menuitem", { name: /PyPSA CSV/ })).toBeNull();
+	expect(menu.queryByRole("menuitem", { name: /Calliope/ })).toBeNull();
+});
+
+test("the ⋯ menu offers no export when the framework has no format to export to", async () => {
+	// Arrange
+	exportsFiles(FILE_FORMATS.filter((format) => format.framework !== "PyPSA"));
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const menu = await openNetworkMenu();
+
+	// Assert
+	await menu.findByRole("menuitem", { name: "Make a copy…" });
+	expect(menu.queryByRole("menuitem", { name: /Export/ })).toBeNull();
+});
+
+function menuLayout(menu: HTMLElement) {
+	return [
+		...menu.querySelectorAll('[role="menuitem"], [role="separator"]'),
+	].map((node) =>
+		node.getAttribute("role") === "separator" ? "—" : node.textContent,
+	);
+}
+
+test("with nothing to export, the ⋯ menu draws no empty group", async () => {
+	// Arrange
+	exportsFiles([]);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+
+	// Act
+	await openNetworkMenu();
+
+	// Assert
+	const menu = await screen.findByRole("menu");
+	await waitFor(() => expect(menuLayout(menu)).toEqual(["Make a copy…"]));
+});
+
+test("with formats to export, the export starts its own group after Move to project…", async () => {
+	// Arrange
+	exportsFiles();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const items = await openNetworkMenu();
+	await items.findByRole("menuitem", { name: /^Export as/ });
+
+	// Assert
+	expect(menuLayout(screen.getByRole("menu")).slice(0, 5)).toEqual([
+		"Rename…",
+		"Make a copy…",
+		"Move to project…Coming soon",
+		"—",
+		"Export as PyPSA NetCDF.nc",
+	]);
+});
+
+test("the ⋯ menu's export is disabled with a spinner while the formats are read", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(async () => {
+			await delay("infinite");
+			return capabilities();
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const menu = await openNetworkMenu();
+
+	// Assert
+	const item = await menu.findByRole("menuitem", { name: "Export" });
+	expect(item).toHaveAttribute("aria-disabled", "true");
+	expect(item.querySelector(".animate-spin")).not.toBeNull();
+});
+
+test("the ⋯ menu's export is disabled and Unavailable when the formats could not be read", async () => {
+	// Arrange
+	server.use(
+		http.get("*/capabilities", () =>
+			problem(500, "/problems/internal", "Broken."),
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	const menu = await openNetworkMenu();
+
+	// Assert
+	const item = await menu.findByRole("menuitem", { name: /^Export/ });
+	await waitFor(() => expect(item).toHaveTextContent("ExportUnavailable"));
+	expect(item).toHaveAttribute("aria-disabled", "true");
+});
+
+test("Export as… exports the current version in that format and follows it in the Activity tray", async () => {
+	// Arrange
+	exportsFiles();
+	const sent = exportSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openNetworkMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /^Export as PyPSA NetCDF/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Activity: 1 running" }),
+	).toBeVisible();
+	expect(sent.map((params) => Object.fromEntries(params))).toEqual([
+		{ format: "pypsa-netcdf" },
+	]);
+});
+
+describe("with downloads captured", () => {
+	const downloads = captureDownloads();
+
+	test("an export started from the ⋯ menu saves its file once it succeeds, and toasts", async () => {
+		// Arrange
+		exportsFiles();
+		exportSucceeds();
+		server.use(
+			getGetExportMockHandler({
+				id: "exp-1",
+				status: "succeeded",
+				project: "gb",
+				name: "zonal",
+				version_id: "v2",
+				framework: "PyPSA",
+				format: "pypsa-netcdf",
+				file_name: "zonal.nc",
+				has_file: true,
+				submitted_at: new Date().toISOString(),
+				started_at: new Date().toISOString(),
+				finished_at: new Date().toISOString(),
+				error: null,
+				failure_reason: null,
+				problems: [],
+			}),
+		);
+		await renderWithRouter({ initialLocation: NETWORK });
+		const menu = await openNetworkMenu();
+
+		// Act
+		await userEvent.click(
+			await menu.findByRole("menuitem", { name: /^Export as PyPSA NetCDF/ }),
+		);
+
+		// Assert
+		expect(await screen.findByText("Exported zonal.nc")).toBeVisible();
+		expect(downloads.map(({ url, fileName }) => ({ url, fileName }))).toEqual([
+			{ url: "/api/exports/exp-1/file", fileName: "zonal.nc" },
+		]);
+	});
+});
+
+test("Export as… on an earlier version exports that version", async () => {
+	// Arrange
+	exportsFiles();
+	const sent = exportSucceeds();
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+	const menu = await openNetworkMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /^Export as PyPSA NetCDF/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent.map((params) => Object.fromEntries(params))).toEqual([
+			{ format: "pypsa-netcdf", version: "v1" },
+		]),
+	);
+});
+
+test("a refused export toasts the server's detail", async () => {
+	// Arrange
+	exportsFiles();
+	server.use(
+		http.post("*/projects/:project/networks/:name\\:export", () =>
+			problem(
+				503,
+				"/problems/storage-unavailable",
+				"The server cannot write files right now.",
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const menu = await openNetworkMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: /^Export as PyPSA NetCDF/ }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Could not export zonal")).toBeVisible();
+	expect(
+		screen.getByText("The server cannot write files right now."),
+	).toBeVisible();
+	expect(screen.getByRole("button", { name: "Activity" })).toBeVisible();
 });
 
 const DRAFT = {
@@ -1582,6 +1888,33 @@ const DRAFT = {
 	],
 	series: {},
 };
+
+test("with draft changes, the export says Saved version and exports the saved version", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
+	exportsFiles();
+	const sent = exportSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await act(() => draftsSettled());
+	const menu = await openNetworkMenu();
+	const item = await menu.findByRole("menuitem", {
+		name: /^Export as PyPSA NetCDF/,
+	});
+
+	// Act
+	await waitFor(() =>
+		expect(within(item).getByText("Saved version")).toBeVisible(),
+	);
+	expect(within(item).queryByText(".nc")).toBeNull();
+	await userEvent.click(item);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent.map((params) => Object.fromEntries(params))).toEqual([
+			{ format: "pypsa-netcdf" },
+		]),
+	);
+});
 
 test("renaming moves the network's draft to the new name, on the version it was drafted on", async () => {
 	// Arrange
@@ -1776,4 +2109,55 @@ test("a moved draft keeps its life under the new name, so a rename begun on it i
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
 	).toMatchObject({ life: "their-life" });
+});
+
+test("Delete sends networks_deleted with a count of one", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(getDeleteNetworkMockHandler(() => {}));
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await confirmDelete();
+
+	// Assert
+	await screen.findByText("Deleted zonal");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("networks_deleted", { count: 1 });
+});
+
+test("a delete that finds the network already gone says so and sends no networks_deleted", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.delete(`*${NETWORK}`, () =>
+			problem(404, "/problems/network-not-found", "No such network."),
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await confirmDelete();
+
+	// Assert
+	await screen.findByText("Deleted zonal");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("a refused Delete sends no networks_deleted", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.delete(`*${NETWORK}`, () =>
+			problem(503, "/problems/storage-unavailable", "No storage."),
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await confirmDelete();
+
+	// Assert
+	await screen.findByText("Could not delete zonal");
+	expect(track).not.toHaveBeenCalled();
 });

@@ -4,14 +4,17 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { getCompareNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import type { DraftRecord } from "@/features/drafts/record";
 import { CompareTable } from "@/features/history/compare-table";
 import {
 	COMPARE_BASE,
 	COMPARE_GRID,
 	COMPARE_VALUE,
+	DRAFT_PICK,
 } from "@/features/history/constants";
 import { useCompareFramework } from "@/features/history/use-compare-framework";
+import { useDraftComparison } from "@/features/history/use-draft-comparison";
 import {
 	countChanges,
 	type Pair,
@@ -24,6 +27,7 @@ import {
 	type VersionHistoryPick,
 	VersionHistoryToken,
 } from "@/features/networks/version-history";
+import { track } from "@/features/product-tips/track";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card, CardHeader, CardTitle } from "@/ui/card";
@@ -44,6 +48,28 @@ import {
 import { Skeleton } from "@/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
+function DraftReadout({ project, name }: { project: string; name: string }) {
+	const { t } = useLingui();
+	const word = t`Draft`;
+	return (
+		<>
+			<VersionHistoryToken pick="B" />
+			<Link
+				to="/projects/$project/networks/$name"
+				params={{ project, name }}
+				aria-label={t`Open ${name} Draft`}
+				className="flex min-w-0 items-center gap-1.5 font-medium text-brand underline-offset-4 hover:underline focus-visible:underline"
+			>
+				<span className="truncate font-normal">{name}</span>
+				<span className="flex shrink-0 items-center gap-1.5 font-semibold">
+					<span aria-hidden className="size-1.5 rounded-full bg-draft-mark" />
+					{word}
+				</span>
+			</Link>
+		</>
+	);
+}
+
 function Readout({
 	project,
 	name,
@@ -51,6 +77,7 @@ function Readout({
 	version,
 	current,
 	loading,
+	draft = false,
 }: {
 	project: string;
 	name: string;
@@ -58,6 +85,7 @@ function Readout({
 	version: NetworkVersion | undefined;
 	current: boolean;
 	loading: boolean;
+	draft?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const side = pick === "A" ? t`Base` : t`Compare`;
@@ -75,6 +103,8 @@ function Readout({
 			<dd className="flex h-6.5 min-w-0 items-center gap-2 text-sm">
 				{loading ? (
 					<Skeleton className="h-4 w-28 bg-foreground/8" />
+				) : draft ? (
+					<DraftReadout project={project} name={name} />
 				) : version === undefined ? (
 					<span className="text-muted-foreground">{t`Not picked`}</span>
 				) : (
@@ -186,6 +216,8 @@ export function CompareVersions({
 	newer,
 	older,
 	onClose,
+	draft,
+	draftPickable,
 }: {
 	project: string;
 	name: string;
@@ -200,13 +232,19 @@ export function CompareVersions({
 	newer: (() => void) | null;
 	older: (() => void) | null;
 	onClose?: () => void;
+	draft?: DraftRecord;
+	draftPickable?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
 	const find = (id: string | null) =>
-		items?.find((item) => item.version_id === id);
+		id === DRAFT_PICK
+			? undefined
+			: items?.find((item) => item.version_id === id);
 	const picked = pair.from !== null && pair.to !== null;
+	const drafted = pair.to === DRAFT_PICK;
 	const compared = find(pair.to);
+	const onlyVersion = items?.length === 1 && draftPickable !== true;
 	const loading = items === undefined && !listFailed;
 	const comparison = useQuery({
 		...compareVersionsQueryOptions(
@@ -215,9 +253,34 @@ export function CompareVersions({
 			pair.from ?? "",
 			pair.to ?? "",
 		),
-		enabled: picked,
+		enabled: picked && pair.from !== DRAFT_PICK && !drafted,
 	});
-	const shown = picked ? comparison.data : undefined;
+	// Only beside the Current it rests on: a Save in flight keeps the pick while Current
+	// moves on, but the draft is no longer compared.
+	const drafting = useDraftComparison(
+		project,
+		name,
+		drafted ? draft : undefined,
+		pair.from === current ? find(pair.from) : undefined,
+	);
+	const read = drafted
+		? {
+				data: drafting.data,
+				isError: drafting.error !== null,
+				error: drafting.error,
+				refetch: drafting.retry,
+			}
+		: comparison;
+	const shown = picked ? read.data : undefined;
+	// A pair counts each time it is shown, so a pair picked again after another counts
+	// again; a refetch of the one shown does not.
+	const shownPair =
+		picked && comparison.isSuccess && !comparison.isPlaceholderData
+			? `${pair.from}/${pair.to}`
+			: undefined;
+	useEffect(() => {
+		if (shownPair !== undefined) track("versions_compared");
+	}, [shownPair]);
 	const registry = useCompareFramework(project, name, shown);
 	const sections = useMemo(
 		() => (shown === undefined ? [] : sectionGroups(shown)),
@@ -231,10 +294,16 @@ export function CompareVersions({
 			if (!next.delete(key)) next.add(key);
 			return next;
 		});
-	const changes =
-		picked && comparison.data !== undefined
-			? countChanges(comparison.data, sections)
-			: 0;
+	const changes = shown === undefined ? 0 : countChanges(shown, sections);
+	// The registry holds back only a pick's first table: a draft's edit that brings a
+	// new type keeps the table in place while that type is described.
+	const [drawn, setDrawn] = useState<string>();
+	const pairKey = JSON.stringify([pair.from, pair.to]);
+	const tabled =
+		shown !== undefined && (!registry.pending || drawn === pairKey);
+	const failed = !!error || read.isError || !!registry.error;
+	const nextDrawn = tabled && !failed ? pairKey : picked ? drawn : undefined;
+	if (nextDrawn !== drawn) setDrawn(nextDrawn);
 	return (
 		<Card
 			aria-labelledby={title}
@@ -242,7 +311,8 @@ export function CompareVersions({
 				!error &&
 				(loading ||
 					(picked &&
-						(comparison.isPending || (registry.pending && !registry.error))))
+						((shown === undefined && !read.isError) ||
+							(registry.pending && !registry.error))))
 			}
 			className="min-h-105 min-w-0 flex-1"
 		>
@@ -265,10 +335,12 @@ export function CompareVersions({
 						{t`${plural(changes, { one: "# change", other: "# changes" })}`}
 					</span>
 				)}
-				{compared !== undefined && (
+				{(compared !== undefined || drafted) && (
 					<div className="ms-auto flex items-center">
 						<span className="me-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums">
-							{t`Compare · v${i18n.number(compared.version_number)}`}
+							{compared === undefined
+								? t`Compare · Draft`
+								: t`Compare · v${i18n.number(compared.version_number)}`}
 						</span>
 						<HeaderButton label={t`Newer version`} onClick={newer}>
 							<ChevronUp />
@@ -282,10 +354,10 @@ export function CompareVersions({
 					<div
 						className={cn(
 							"flex items-center",
-							compared === undefined && "ms-auto",
+							compared === undefined && !drafted && "ms-auto",
 						)}
 					>
-						{compared !== undefined && (
+						{(compared !== undefined || drafted) && (
 							<span aria-hidden className="mx-2 h-5 w-px bg-border" />
 						)}
 						<HeaderButton label={t`Close`} onClick={onClose}>
@@ -308,6 +380,7 @@ export function CompareVersions({
 									version={find(id)}
 									current={id === current}
 									loading={loading}
+									draft={pick === "B" && drafted}
 								/>
 							);
 						})}
@@ -315,7 +388,7 @@ export function CompareVersions({
 					<div className="absolute start-1/2 bottom-0 -ms-2 -translate-x-1/2 lg:start-3/5">
 						<HeaderButton
 							label={t`Swap Base and Compare`}
-							disabled={pair.from === null && pair.to === null}
+							disabled={(pair.from === null && pair.to === null) || drafted}
 							onClick={onSwap}
 						>
 							<ArrowLeftRight />
@@ -330,19 +403,19 @@ export function CompareVersions({
 					<Empty className="flex-none gap-1 py-16">
 						<EmptyHeader className="gap-1">
 							<EmptyTitle className="font-semibold">
-								{items.length === 1
+								{onlyVersion
 									? t`This network has one version`
 									: t`Pick two versions to compare`}
 							</EmptyTitle>
 							<EmptyDescription>
-								{items.length === 1
+								{onlyVersion
 									? t`Save a change or solve it to compare.`
 									: t`Click two versions in Version history on the left.`}
 							</EmptyDescription>
 						</EmptyHeader>
 					</Empty>
 				)
-			) : isRetired(comparison.error) ? (
+			) : isRetired(read.error) ? (
 				<Empty className="flex-none gap-3 py-16">
 					<EmptyHeader className="gap-1">
 						<EmptyTitle className="font-semibold">
@@ -355,11 +428,11 @@ export function CompareVersions({
 						</Button>
 					</EmptyContent>
 				</Empty>
-			) : comparison.isError ? (
+			) : read.isError ? (
 				<CompareVersionsFailed
 					title={t`The comparison could not be read.`}
-					error={comparison.error}
-					onRetry={() => void comparison.refetch()}
+					error={read.error}
+					onRetry={() => void read.refetch()}
 				/>
 			) : registry.error ? (
 				<CompareVersionsFailed
@@ -368,8 +441,7 @@ export function CompareVersions({
 					onRetry={registry.retry}
 				/>
 			) : (
-				shown !== undefined &&
-				!registry.pending && (
+				tabled && (
 					<CompareTable
 						project={project}
 						name={name}
@@ -380,6 +452,7 @@ export function CompareVersions({
 						fieldsOf={registry.fieldsOf}
 						open={open}
 						onToggle={toggle}
+						draft={drafted}
 					/>
 				)
 			)}

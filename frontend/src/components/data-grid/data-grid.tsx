@@ -7,6 +7,7 @@ import type {
 	GetRowIdParams,
 	GridApi,
 	IRowNode,
+	OverlayType,
 	ProcessCellForExportParams,
 	RowClassParams,
 	RowClickedEvent,
@@ -169,10 +170,11 @@ export interface DataGridProps<TRow> {
 	sort?: DataGridSort | null;
 	sortOnClient?: boolean;
 	onSortChange?: (sort: DataGridSort | null) => void;
+	// Null says nothing when there are no rows, in place of the grid's own message.
 	noRows?: ReactNode;
 	// Drawn under the last row: the grid shrinks to its rows, up to the space it has,
-	// so the foot follows them rather than the bottom of the space. A `fitRows` grid
-	// already ends at its last row.
+	// so the foot follows them rather than the bottom of the space, and with no rows and
+	// no `noRows`, the header. A `fitRows` grid already ends at its last row.
 	foot?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
 	// A row that details the one above it, such as one of its cells: it has no tick box,
@@ -232,6 +234,10 @@ export interface DataGridProps<TRow> {
 }
 
 const COMPACT = { row: 34, header: 36 };
+
+// Stable, so the grid does not see a new list each render.
+const NO_ROWS_OVERLAY: OverlayType[] = ["noRows"];
+const NO_OVERLAYS: OverlayType[] = [];
 
 // The body a grid with a foot keeps for its no-rows overlay, as `noRowsGridTheme` does.
 const EMPTY_BODY = 240;
@@ -599,7 +605,9 @@ export function DataGrid<TRow>({
 		const count = api.getDisplayedRowCount();
 		const body =
 			count === 0
-				? EMPTY_BODY
+				? rows.length === 0 && noRows === undefined
+					? 0
+					: EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
 		setRowsHeight(header.offsetHeight + body + scrollbar);
 	};
@@ -806,7 +814,12 @@ export function DataGrid<TRow>({
 				rowClassRules={rowClassRules}
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				localeText={localeText}
-				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
+				noRowsOverlayComponent={noRows == null ? undefined : NoRows}
+				suppressOverlays={
+					noRows === null || (noRows === undefined && sizesToRows)
+						? NO_ROWS_OVERLAY
+						: NO_OVERLAYS
+				}
 				noRowsOverlayComponentParams={{ children: noRows }}
 				popupParent={popupParent()}
 				onGridReady={({ api }) => {
@@ -918,6 +931,8 @@ export function DataGrid<TRow>({
 						event instanceof KeyboardEvent &&
 						event.key === "Escape"
 					) {
+						// An Escape that clears the ticks is theirs, not a page's around them.
+						if (api.getSelectedRows().length > 0) event.preventDefault();
 						api.deselectAll();
 						return;
 					}
@@ -932,6 +947,19 @@ export function DataGrid<TRow>({
 						if (menu instanceof HTMLElement) {
 							event.preventDefault();
 							menu.click();
+						} else if (event.key === "F10") {
+							// Chrome on macOS raises no contextmenu for Shift+F10, and a Mac
+							// keyboard has no menu key, so the range menu is opened here.
+							event.preventDefault();
+							const { left, bottom } = target.getBoundingClientRect();
+							target.dispatchEvent(
+								new MouseEvent("contextmenu", {
+									bubbles: true,
+									cancelable: true,
+									clientX: left,
+									clientY: bottom,
+								}),
+							);
 						}
 						return;
 					}
