@@ -42,7 +42,7 @@ const ARROWS: Record<string, Step> = {
 // Each this many pixels the pointer is past the rows adds a row a frame to a held drag.
 const SCROLL_STEP = 16;
 
-// Tab is absent: it moves within a range, and a Tab out of one ends it as the focus leaves.
+// Tab is absent: it moves within a range of more than one cell.
 const NAVIGATION_KEYS = new Set(["Home", "End", "PageUp", "PageDown"]);
 
 // Past any edge; `extendBy` clamps it to the last row or column.
@@ -401,9 +401,13 @@ export function useCellRange<TRow>({
 				next === undefined ? undefined : grid.getRowNode(next.rowId)?.rowIndex;
 			const column =
 				next === undefined ? undefined : grid.getColumn(next.colId);
-			return rowIndex == null || column == null
-				? fallback
-				: { rowIndex, column, rowPinned: null };
+			if (rowIndex == null || column == null) {
+				// The focus leaves the range now; the grid reports it only later, and a
+				// Delete pressed in between would clear the cells left behind.
+				changed(store.clear());
+				return fallback;
+			}
+			return { rowIndex, column, rowPinned: null };
 		}
 
 		// Only while a range of more than one cell is held, since the hook has no answer
@@ -889,7 +893,8 @@ export function useCellRange<TRow>({
 				if (
 					event.key === "Escape" ||
 					step !== undefined ||
-					NAVIGATION_KEYS.has(event.key)
+					NAVIGATION_KEYS.has(event.key) ||
+					(event.key === "Tab" && !tabbing)
 				) {
 					const wide = reported(grid, live());
 					// An Escape that clears a range is the range's, not a page's around it.

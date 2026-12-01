@@ -2023,6 +2023,32 @@ test("Shift+click selects down a column whose id holds an apostrophe", async () 
 	expect(tinted("Tarifa")).toBe(true);
 });
 
+test("Delete straight after a Tab clears the cell moved to, not the one left", async () => {
+	// Arrange
+	const onCellRangeClear = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onCellRangeClear={onCellRangeClear}
+		/>,
+	);
+	await userEvent.click(await screen.findByText("Alqueva"));
+
+	// Act
+	fireEvent.keyDown(document.activeElement as Element, { key: "Tab" });
+	fireEvent.keyDown(document.activeElement as Element, { key: "Delete" });
+
+	// Assert
+	expect(onCellRangeClear).toHaveBeenCalledWith({
+		rowIds: ["p1"],
+		colIds: ["capacity"],
+	});
+});
+
 test("Delete in a column with no value is left alone by the range", async () => {
 	// Arrange
 	const onCellRangeClear = vi.fn();
