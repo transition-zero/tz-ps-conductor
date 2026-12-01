@@ -499,7 +499,7 @@ test("the Network card counts buses and branches, and opens the map", async () =
 	);
 });
 
-test("the Network card of a network without buses says how to add one", async () => {
+test("the Network card of a network without buses offers to add one", async () => {
 	// Arrange
 	current = { ...current, component_counts: {} };
 
@@ -509,7 +509,10 @@ test("the Network card of a network without buses says how to add one", async ()
 	// Assert
 	const card = await networkCard();
 	expect(await card.findByText("No buses yet.")).toBeVisible();
-	expect(card.getByText("Add one in Components.")).toBeVisible();
+	expect(card.getByRole("link", { name: "Add bus" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/components/buses?add=true`,
+	);
 	expect(card.queryByTestId("map")).toBeNull();
 	expect(card.queryByRole("link", { name: "Open the map" })).toBeNull();
 	expect(mapAsked).toEqual([]);
