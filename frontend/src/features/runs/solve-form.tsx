@@ -1,7 +1,11 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type QueryClient,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type {
 	Network,
 	Run,
@@ -31,6 +35,11 @@ import {
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
+import {
+	claimRunEnd,
+	runEndProperties,
+} from "@/features/product-tips/run-outcome";
+import { track } from "@/features/product-tips/track";
 import { RECENT_RUNS } from "@/features/runs/constants";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
@@ -70,6 +79,9 @@ import { Skeleton } from "@/ui/skeleton";
 
 const METHOD_KEY = "method";
 
+// A run is reported once across every form: a page can claim a run the header started.
+const reportedRuns = new WeakMap<QueryClient, Set<string>>();
+
 export interface Post {
 	key: string;
 	versionId?: string;
@@ -84,6 +96,8 @@ export interface Post {
 		method: string;
 		params: RunCreateSolveParams | undefined;
 	};
+	// Whether the save before the POST that first sent `key` made a version.
+	savedFirst?: boolean;
 }
 
 // What the Solve page would post, with the definition of the method it read; the dialog
@@ -254,6 +268,7 @@ export function SolveForm({
 							: undefined
 					}
 					post={post}
+					framework={framework}
 					onMoved={setPinned}
 					onDone={onDone}
 					onStarted={onStarted ?? onDone}
@@ -276,6 +291,7 @@ function OptionsForm({
 	last,
 	resultsRunId,
 	post,
+	framework,
 	onMoved,
 	onDone,
 	onStarted,
@@ -292,6 +308,7 @@ function OptionsForm({
 	last: Run | undefined;
 	resultsRunId: string | null | undefined;
 	post: Post;
+	framework: string | undefined;
 	onMoved: (versionId: string | undefined) => void;
 	onDone: () => void;
 	onStarted: () => void;
@@ -359,6 +376,18 @@ function OptionsForm({
 		void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
 		if (!isInFlight(run))
 			void invalidatePath(queryClient, getListProjectsQueryKey()[0]);
+		const reported = reportedRuns.get(queryClient) ?? new Set<string>();
+		reportedRuns.set(queryClient, reported);
+		if (framework !== undefined && !reported.has(run.id)) {
+			reported.add(run.id);
+			track("run_started", {
+				framework: framework.toLowerCase(),
+				saved_first: post.savedFirst === true ? "yes" : "no",
+			});
+			// The run subscriber sends nothing for a run first seen finished.
+			if (!isInFlight(run) && claimRunEnd(queryClient, run.id))
+				track("run_ended", runEndProperties(run));
+		}
 		(saveFirst?.onSolved ?? onStarted)();
 	};
 
@@ -594,6 +623,7 @@ function OptionsForm({
 							.map((run) => run.id)
 					: await runIdsOn(solving);
 			post.sent = { method: value.method, params: solve_params };
+			post.savedFirst = !nothingSaved;
 		}
 		try {
 			// The reads above can outlast this tab's lock, or its stay on the network.

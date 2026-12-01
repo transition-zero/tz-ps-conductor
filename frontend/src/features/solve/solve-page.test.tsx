@@ -39,6 +39,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const SOLVE = "/projects/gb/networks/zonal/solve";
@@ -1601,4 +1602,36 @@ test("Advanced stays open while a refused option is put right", async () => {
 		"true",
 	);
 	expect(panel.getByRole("textbox", { name: "Threads" })).toBeVisible();
+});
+
+test("a run the header started, then claimed by a page whose own solve was lost, is sent as run_started once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	runsAnswer(() => HttpResponse.error(), queued);
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+
+	// Act
+	const header = screen
+		.getAllByRole("button", { name: "Solve" })
+		.find(
+			(button) =>
+				!panel.queryAllByRole("button", { name: "Solve" }).includes(button),
+		);
+	await userEvent.click(header as HTMLElement);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Solve zonal?" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	expect(
+		track.mock.calls.filter(([event]) => event === "run_started"),
+	).toHaveLength(1);
 });

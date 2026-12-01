@@ -63,6 +63,7 @@ import {
 	typeNoun,
 } from "@/features/networks/utils";
 import { shortId } from "@/features/runs/utils";
+import { cellRefusal } from "@/features/series/cell-edits";
 import { readAxis } from "@/features/series/fit";
 import { ImportSheetDialog } from "@/features/series/import-sheet-dialog";
 import { isOneColumn, pastedFile } from "@/features/series/pasted-file";
@@ -334,11 +335,28 @@ export function SeriesPage({
 	// Bound to the version it opened on, as its cells' indices are.
 	const chartStore = useState(createChartStore)[0];
 	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
+	// The attribute it opened on, as the cells it writes are: another tab, or Back,
+	// can put a second attribute on the page while it is open.
 	const [setting, setSetting] = useState<{
 		cells: number;
 		set: (text: string) => void;
 		version: string;
+		attribute: string;
 	}>();
+	const setCells = useMemo(
+		() =>
+			setting === undefined
+				? undefined
+				: {
+						cells: setting.cells,
+						column: {
+							kind: "number" as const,
+							label: setting.attribute,
+							check: cellRefusal,
+						},
+					},
+		[setting],
+	);
 	// An output is of the saved components, so it shows none of the draft.
 	const draftRows = useMemo(
 		() =>
@@ -630,6 +648,7 @@ export function SeriesPage({
 						project={project}
 						network={name}
 						type={type}
+						componentType={componentType}
 						attribute={field.name}
 						output={output}
 						components={(output ? matched.filter(holds) : matched).map(
@@ -707,7 +726,12 @@ export function SeriesPage({
 					onTimeWindow={setTimeWindow}
 					shown={shown}
 					onSetCells={(cells, set) =>
-						setSetting({ cells, set, version: rows.data.version_id })
+						setSetting({
+							cells,
+							set,
+							version: rows.data.version_id,
+							attribute: field.name,
+						})
 					}
 					names={everyName}
 					pastes={boardPaste}
@@ -718,7 +742,7 @@ export function SeriesPage({
 			    so a refusal of what it sets is still told. */}
 			{!earlier && !output && !reads && (
 				<SetCellsDialog
-					cells={setting?.cells}
+					target={setCells}
 					onClose={() => setSetting(undefined)}
 					onSet={(text) => {
 						if (setting === undefined) return;

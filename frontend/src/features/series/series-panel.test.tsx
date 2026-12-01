@@ -20,7 +20,7 @@ import {
 import axe from "axe-core";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { setDate, stubPlotRect } from "@/components/chart/testing";
+import { setWindow, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { axisFingerprint, removeSeries } from "@/features/drafts/series-draft";
 import {
@@ -45,6 +45,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { holdElsewhere } from "@/test/web-locks";
 
 const FIELDS: FieldDescription[] = [
@@ -153,8 +154,8 @@ test("a chip opens its series in a side panel with the statistics and every valu
 	expect(statistic(shown, "Min")).toBe("0.2");
 	expect(statistic(shown, "Max")).toBe("0.8");
 	expect(statistic(shown, "Mean")).toBe("0.5");
-	expect(statistic(shown, "NaN")).toBe("1");
-	expect(statistic(shown, "±Infinity")).toBe("0");
+	expect(statistic(shown, "NaN count")).toBe("1");
+	expect(statistic(shown, "±Infinity count")).toBe("0");
 	expect(
 		within(values).getByTestId(gridTestId.cell("2", "value")),
 	).toHaveTextContent("0.8");
@@ -324,6 +325,66 @@ test("an output's series is read from the results, takes no edit and says why", 
 	expect(statistic(shown, "Max")).toBe("300");
 	expect(outputs).toHaveLength(1);
 	expect(inputs).toHaveLength(0);
+});
+
+test("a statistic is shown short, with float noise as 0, and in full on hover", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	countReads(
+		getGetNetworkOutputSeriesMockHandler,
+		[-1.56e-13, 3672190.85489, 2.3163725],
+	);
+	await open();
+
+	// Act
+	await user.click(chip("Z2 wind", "p"));
+
+	// Assert
+	const shown = await panel();
+	await within(shown).findByRole("grid", { name: "Values of p" });
+	expect(statistic(shown, "Min")).toBe("0");
+	expect(statistic(shown, "Max")).toBe("3,672,191");
+	expect(statistic(shown, "Mean")).toBe("1,224,064");
+	expect(
+		within(shown).getByText("3,672,191", { selector: "dd" }),
+	).toHaveAttribute("title", "3,672,190.85489");
+});
+
+test("a statistic's hover shows every digit, even when the tile shows them all", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	countReads(getGetNetworkOutputSeriesMockHandler, [0.00012345, 0.5, 1]);
+	await open();
+
+	// Act
+	await user.click(chip("Z2 wind", "p"));
+
+	// Assert
+	const shown = await panel();
+	await within(shown).findByRole("grid", { name: "Values of p" });
+	expect(
+		within(shown).getByText("0.0001235", { selector: "dd" }),
+	).toHaveAttribute("title", "0.00012345");
+	expect(within(shown).getByText("1", { selector: "dd" })).toHaveAttribute(
+		"title",
+		"1",
+	);
 });
 
 test("a failed read shows the server's detail, and Retry reads it again", async () => {
@@ -650,6 +711,26 @@ test("a series only the draft holds as typed cells charts the static value at ev
 	expect(points).toBe(3);
 });
 
+test("Download sends results_exported for the series, tabled by its type and attribute", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+
+	// Act
+	await user.click(within(shown).getByRole("button", { name: "Download" }));
+	await user.click(await screen.findByRole("menuitem", { name: "CSV" }));
+
+	// Assert
+	expect(track.mock.calls).toEqual([
+		["results_exported", { what: "series", table: "generator.p_max_pu" }],
+	]);
+});
+
 test("Download writes signed and unbounded values as numbers", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -785,8 +866,7 @@ test("a time window on the chart scrolls the values to its first step, and the w
 	await user.click(within(shown).getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("To", "2019-01-08T23:00");
-	setDate("From", "2019-01-08T00:00");
+	setWindow("2019-01-08T00:00", "2019-01-08T23:00");
 	await waitFor(() => expect(scrolled.at(-1) ?? 0).toBeGreaterThan(0));
 	const windowed = scrolled.length;
 	await user.click(screen.getByRole("button", { name: "Whole period" }));

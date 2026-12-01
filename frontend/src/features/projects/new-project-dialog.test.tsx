@@ -21,6 +21,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
 
@@ -395,4 +396,49 @@ test("another refusal shows the server's detail and keeps the dialog open", asyn
 
 	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent("No slashes.");
+});
+
+test("creating a project sends project_created from the dialog", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCreateProjectMockHandler(() =>
+			getGetProjectResponseMock({ name: "Vietnam" }),
+		),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.type(dialog.getByLabelText("Name"), "Vietnam");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create project" }));
+
+	// Assert
+	await screen.findByText("Vietnam created");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("project_created", { source: "dialog" });
+});
+
+test("a refused project sends no project_created", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.post("*/projects", () =>
+			HttpResponse.json(
+				{ status: 500, detail: "No." },
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.type(dialog.getByLabelText("Name"), "Vietnam");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create project" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).not.toHaveBeenCalled();
 });

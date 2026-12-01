@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import { useRef } from "react";
+import { useContext, useRef } from "react";
+import { PopupContainer } from "@/components/popup-container";
 import { BOXED } from "@/features/component-panel/constants";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
@@ -20,12 +21,7 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@/ui/combobox";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupInput,
-	InputGroupText,
-} from "@/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 import { Switch } from "@/ui/switch";
 
 export interface PanelControlProps {
@@ -69,7 +65,7 @@ export function PanelControl({
 	readOnly,
 	disabled,
 	invalid,
-	describedBy,
+	describedBy: rowDescribed,
 	label,
 	onText,
 	listed,
@@ -78,6 +74,12 @@ export function PanelControl({
 	curve,
 	compact = false,
 }: PanelControlProps) {
+	// A control the row's label names takes the field's display name, which the label
+	// holds only in its tooltip, as its description.
+	const describedBy =
+		[label === undefined ? `${id}-display` : undefined, rowDescribed]
+			.filter(Boolean)
+			.join(" ") || undefined;
 	const { t, i18n } = useLingui();
 	const shown = useShownValue();
 	const measure = { numeric: numericOf(field), unit: field.unit };
@@ -182,13 +184,11 @@ export function PanelControl({
 				aria-required={field.required === true || undefined}
 				aria-describedby={describedBy}
 				onChange={(event) => onText?.(event.target.value)}
-				className={compact ? undefined : "px-3"}
+				className={cn(
+					"placeholder:text-foreground-faint/70 placeholder:italic",
+					!compact && "px-3",
+				)}
 			/>
-			{field.unit && (
-				<InputGroupAddon align="inline-end" className="pe-3">
-					<InputGroupText className="text-xs">{field.unit}</InputGroupText>
-				</InputGroupAddon>
-			)}
 		</InputGroup>
 	);
 }
@@ -225,6 +225,7 @@ function ReferenceControl({
 	compact = false,
 }: EditableProps & { listed: ReferenceNames; colour?: string | null }) {
 	const { t, i18n } = useLingui();
+	const container = useContext(PopupContainer);
 	const { kinds, sorted } = listed;
 	const defaultText = shownDefault(i18n, field);
 	return (
@@ -254,12 +255,14 @@ function ReferenceControl({
 				}
 				className={cn(
 					"w-full",
+					defaultText !== undefined &&
+						"*:data-[slot=input-group-control]:placeholder:text-foreground-faint/70 *:data-[slot=input-group-control]:placeholder:italic",
 					!compact && cn(BOXED, "*:data-[slot=input-group-control]:px-3"),
 				)}
 			>
 				{colour !== undefined && <ColourDot colour={colour} />}
 			</ComboboxInput>
-			<ComboboxContent>
+			<ComboboxContent container={container}>
 				<ComboboxEmpty>{t`No name matches.`}</ComboboxEmpty>
 				<ComboboxList>
 					{(each: string) => (

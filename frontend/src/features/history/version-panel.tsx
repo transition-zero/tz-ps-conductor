@@ -1,7 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
+import { linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useId } from "react";
-import { accentSpan, buildHistory, type Pair } from "@/features/history/utils";
+import { useId } from "react";
+import type { DraftRecord } from "@/features/drafts/record";
+import { DRAFT_PICK } from "@/features/history/constants";
+import { type DraftRests, DraftRow } from "@/features/history/draft-row";
+import {
+	accentSpan,
+	buildHistory,
+	type Pair,
+	railToDraft,
+} from "@/features/history/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { VersionHistoryRow } from "@/features/networks/version-history";
 import { shortId } from "@/features/runs/utils";
@@ -22,7 +31,18 @@ function PickState({ count }: { count: number }) {
 	);
 }
 
+export interface PanelDraft {
+	project: string;
+	name: string;
+	record: DraftRecord;
+	rests: DraftRests;
+	picked: boolean;
+	onPick: (() => void) | undefined;
+}
+
 export function VersionPanel({
+	project,
+	name,
 	items,
 	error,
 	onRetry,
@@ -31,18 +51,29 @@ export function VersionPanel({
 	onPick,
 	draft,
 }: {
+	project: string;
+	name: string;
 	items: readonly NetworkVersion[] | undefined;
 	error: unknown;
 	onRetry: () => void;
 	current: string | undefined;
 	pair: Pair;
 	onPick: (id: string) => void;
-	draft?: ReactNode;
+	draft?: PanelDraft;
 }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
-	const { rows, laneCount } = buildHistory(items ?? [], current);
-	const span = accentSpan(rows, pair);
+	const history = buildHistory(items ?? [], current);
+	const joined = railToDraft(
+		history,
+		draft?.rests === "current" ? current : undefined,
+	);
+	const { rows, laneCount } = joined;
+	const span = accentSpan(history.rows, pair);
+	const drafted =
+		draft?.picked === true && joined.base !== -1
+			? { lane: joined.lane, accent: true }
+			: { lane: joined.lane };
 	const picks = [pair.from, pair.to].filter((id) => id !== null).length;
 
 	return (
@@ -83,7 +114,26 @@ export function VersionPanel({
 								minWidth: `max(100%, ${310 + (laneCount - 1) * 20}px)`,
 							}}
 						>
-							{draft}
+							{draft !== undefined && (
+								<DraftRow
+									{...draft}
+									listed={
+										items.find(
+											(item) => item.version_id === draft.record.baseVersion,
+										)?.version_number
+									}
+									lanes={{
+										lane: joined.lane,
+										count: laneCount,
+										above: [],
+										below: joined.base === -1 ? [] : [joined.lane],
+										joining: [],
+										...(joined.base === -1
+											? {}
+											: { draft: { ...drafted, below: true } }),
+									}}
+								/>
+							)}
 							{rows.map((row, index) => {
 								const { version } = row;
 								const source = row.restoredFrom;
@@ -97,25 +147,54 @@ export function VersionPanel({
 									...(row.overtaken ? [t`overtaken`] : []),
 									...(source === undefined ? [] : [t`restored from ${from}`]),
 								];
-								const first = index === 0 && draft !== undefined;
+								const shared = {
+									version,
+									ring:
+										version.version_id === current
+											? ("current" as const)
+											: undefined,
+									lanes: {
+										lane: row.lane,
+										count: laneCount,
+										above: row.above,
+										below: row.below,
+										joining: row.joining,
+										...(index > joined.base
+											? {}
+											: {
+													draft: {
+														...drafted,
+														below: index < joined.base,
+													},
+												}),
+									},
+									note: notes.length === 0 ? undefined : notes.join(" · "),
+								};
+								// The token always means the draft, so a version saved under its
+								// spelling cannot be picked; its row opens it instead.
+								if (version.version_id === DRAFT_PICK) {
+									return (
+										<VersionHistoryRow
+											key={version.version_id}
+											{...shared}
+											link={
+												version.version_id === current
+													? linkOptions({
+															to: "/projects/$project/networks/$name",
+															params: { project, name },
+														})
+													: linkOptions({
+															to: "/projects/$project/networks/$name/versions/$version",
+															params: { project, name, version: DRAFT_PICK },
+														})
+											}
+										/>
+									);
+								}
 								return (
 									<VersionHistoryRow
 										key={version.version_id}
-										version={version}
-										ring={
-											version.version_id === current ? "current" : undefined
-										}
-										lanes={{
-											lane: row.lane,
-											count: laneCount,
-											above:
-												first && !row.above.includes(row.lane)
-													? [row.lane, ...row.above]
-													: row.above,
-											below: row.below,
-											joining: row.joining,
-										}}
-										note={notes.length === 0 ? undefined : notes.join(" · ")}
+										{...shared}
 										pick={
 											version.version_id === pair.from
 												? "A"

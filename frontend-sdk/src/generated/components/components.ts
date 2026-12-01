@@ -79,12 +79,14 @@ import type {
   ComponentBatch,
   ComponentBatchWithSeries,
   ComponentBatchWrite,
+  ComponentColumns,
   ComponentCreate,
   ComponentPage,
   ComponentReferrers,
   ComponentWrite,
   DeleteComponentParams,
   Error,
+  GetComponentColumnsParams,
   GetComponentReferrersParams,
   ListComponentsParams
 } from '../model';
@@ -463,7 +465,8 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * `default` on the framework's component-type description). A curve is
  * replaced whole, never merged breakpoint by breakpoint. An update may
  * not name an attribute that holds a series, whether to set or to clear
- * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`,
+ * or in a form as below.
  * `component_type` may be sent, and must be the component's own. A
  * `name` other than the component's own renames it: every reference of
  * another component that named the old name (a `bus`, an expanded port
@@ -484,7 +487,15 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set or clear a value for an
+ * attribute that already holds a series when the series part removes
+ * that series, under the name the batch leaves the component; it is
+ * refused with 422 `invalid-component-attributes` when the form keeps or
+ * writes that series. A value the batch sets, by a create or an update,
+ * takes the place of a series the series part removes under the
+ * component's name. A value for an attribute that holds no series yet is
+ * accepted beside the first series the series part writes for it, and
+ * the series wins. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
@@ -591,7 +602,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * `default` on the framework's component-type description). A curve is
  * replaced whole, never merged breakpoint by breakpoint. An update may
  * not name an attribute that holds a series, whether to set or to clear
- * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`,
+ * or in a form as below.
  * `component_type` may be sent, and must be the component's own. A
  * `name` other than the component's own renames it: every reference of
  * another component that named the old name (a `bus`, an expanded port
@@ -612,7 +624,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set or clear a value for an
+ * attribute that already holds a series when the series part removes
+ * that series, under the name the batch leaves the component; it is
+ * refused with 422 `invalid-component-attributes` when the form keeps or
+ * writes that series. A value the batch sets, by a create or an update,
+ * takes the place of a series the series part removes under the
+ * component's name. A value for an attribute that holds no series yet is
+ * accepted beside the first series the series part writes for it, and
+ * the series wins. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
@@ -687,7 +707,8 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * `default` on the framework's component-type description). A curve is
  * replaced whole, never merged breakpoint by breakpoint. An update may
  * not name an attribute that holds a series, whether to set or to clear
- * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`,
+ * or in a form as below.
  * `component_type` may be sent, and must be the component's own. A
  * `name` other than the component's own renames it: every reference of
  * another component that named the old name (a `bus`, an expanded port
@@ -708,7 +729,15 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set or clear a value for an
+ * attribute that already holds a series when the series part removes
+ * that series, under the name the batch leaves the component; it is
+ * refused with 422 `invalid-component-attributes` when the form keeps or
+ * writes that series. A value the batch sets, by a create or an update,
+ * takes the place of a series the series part removes under the
+ * component's name. A value for an attribute that holds no series yet is
+ * accepted beside the first series the series part writes for it, and
+ * the series wins. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
@@ -815,7 +844,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * `default` on the framework's component-type description). A curve is
  * replaced whole, never merged breakpoint by breakpoint. An update may
  * not name an attribute that holds a series, whether to set or to clear
- * it: change it with `PATCH /projects/{project}/networks/{name}/series`.
+ * it: change it with `PATCH /projects/{project}/networks/{name}/series`,
+ * or in a form as below.
  * `component_type` may be sent, and must be the component's own. A
  * `name` other than the component's own renames it: every reference of
  * another component that named the old name (a `bus`, an expanded port
@@ -836,7 +866,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * the batch leaves it: by its new name after a rename, and a series of
  * a component the batch creates is written with it; a series of a
  * component the batch deletes, or under a name the batch renames away
- * from, is refused. A refused operation is located as above, a refused
+ * from, is refused. An update in a form may set or clear a value for an
+ * attribute that already holds a series when the series part removes
+ * that series, under the name the batch leaves the component; it is
+ * refused with 422 `invalid-component-attributes` when the form keeps or
+ * writes that series. A value the batch sets, by a create or an update,
+ * takes the place of a series the series part removes under the
+ * component's name. A value for an attribute that holds no series yet is
+ * accepted beside the first series the series part writes for it, and
+ * the series wins. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
  * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
  * whose operations, constraints and series change nothing writes
@@ -857,7 +895,471 @@ export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
       > => {
       return useMutation(getEditComponentsWithFormDataMutationOptions(options), queryClient);
     }
-    export const getListComponentsUrl = (project: string,
+    export const getGetComponentColumnsUrl = (project: string,
+    name: string,
+    params: GetComponentColumnsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["type","attribute","port_family","aggregate"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components:columns?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/components:columns`
+}
+
+/**
+ * The attributes `attribute` names, of each component type `type` names, each as a
+ * column holding one entry per component, in the order of that type's `name`, which
+ * is code-point order. One read answers every type a caller draws, so the stored
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
+ *
+ * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+ * do, and the type must be one `type` names. An attribute is named as the attributes
+ * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
+ *
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
+ * `GET /projects/{project}/networks/{name}/series:index` says which series the
+ * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
+ * A type the network holds none of answers empty columns and a `total` of 0.
+ * @summary Read chosen attributes of chosen component types as columns.
+ */
+export const getComponentColumns = async (project: string,
+    name: string,
+    params: GetComponentColumnsParams, options?: Parameters<typeof customFetch>[1]): Promise<ComponentColumns> => {
+
+  return customFetch<ComponentColumns>(getGetComponentColumnsUrl(project,name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetComponentColumnsQueryKey = (project: string,
+    name: string,
+    params?: GetComponentColumnsParams,) => {
+    return [
+    `/projects/${project}/networks/${name}/components:columns`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetComponentColumnsQueryOptions = <TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(project: string,
+    name: string,
+    params: GetComponentColumnsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetComponentColumnsQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getComponentColumns>>> = ({ signal }) => getComponentColumns(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: project !== null && project !== undefined && name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetComponentColumnsQueryResult = NonNullable<Awaited<ReturnType<typeof getComponentColumns>>>
+export type GetComponentColumnsQueryError = ErrorType<void | Error>
+
+
+/**
+ * The attributes `attribute` names, of each component type `type` names, each as a
+ * column holding one entry per component, in the order of that type's `name`, which
+ * is code-point order. One read answers every type a caller draws, so the stored
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
+ *
+ * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+ * do, and the type must be one `type` names. An attribute is named as the attributes
+ * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
+ *
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
+ * `GET /projects/{project}/networks/{name}/series:index` says which series the
+ * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
+ * A type the network holds none of answers empty columns and a `total` of 0.
+ * @summary Read chosen attributes of chosen component types as columns.
+ */
+export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: GetComponentColumnsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getComponentColumns>>,
+          TError,
+          Awaited<ReturnType<typeof getComponentColumns>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The attributes `attribute` names, of each component type `type` names, each as a
+ * column holding one entry per component, in the order of that type's `name`, which
+ * is code-point order. One read answers every type a caller draws, so the stored
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
+ *
+ * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+ * do, and the type must be one `type` names. An attribute is named as the attributes
+ * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
+ *
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
+ * `GET /projects/{project}/networks/{name}/series:index` says which series the
+ * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
+ * A type the network holds none of answers empty columns and a `total` of 0.
+ * @summary Read chosen attributes of chosen component types as columns.
+ */
+export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: GetComponentColumnsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getComponentColumns>>,
+          TError,
+          Awaited<ReturnType<typeof getComponentColumns>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The attributes `attribute` names, of each component type `type` names, each as a
+ * column holding one entry per component, in the order of that type's `name`, which
+ * is code-point order. One read answers every type a caller draws, so the stored
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
+ *
+ * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+ * do, and the type must be one `type` names. An attribute is named as the attributes
+ * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
+ *
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
+ * `GET /projects/{project}/networks/{name}/series:index` says which series the
+ * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
+ * A type the network holds none of answers empty columns and a `total` of 0.
+ * @summary Read chosen attributes of chosen component types as columns.
+ */
+export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: GetComponentColumnsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The attributes `attribute` names, of each component type `type` names, each as a
+ * column holding one entry per component, in the order of that type's `name`, which
+ * is code-point order. One read answers every type a caller draws, so the stored
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
+ *
+ * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+ * do, and the type must be one `type` names. An attribute is named as the attributes
+ * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
+ *
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
+ * `GET /projects/{project}/networks/{name}/series:index` says which series the
+ * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
+ * A type the network holds none of answers empty columns and a `total` of 0.
+ * @summary Read chosen attributes of chosen component types as columns.
+ */
+export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: GetComponentColumnsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetComponentColumnsQueryOptions(project,name,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetComponentColumnsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(project: string,
+    name: string,
+    params: GetComponentColumnsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetComponentColumnsQueryKey(project,name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getComponentColumns>>> = ({ signal }) => getComponentColumns(project,name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetComponentColumnsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getComponentColumns>>>
+export type GetComponentColumnsSuspenseQueryError = ErrorType<void | Error>
+
+
+/**
+ * The attributes `attribute` names, of each component type `type` names, each as a
+ * column holding one entry per component, in the order of that type's `name`, which
+ * is code-point order. One read answers every type a caller draws, so the stored
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
+ *
+ * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+ * do, and the type must be one `type` names. An attribute is named as the attributes
+ * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
+ *
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
+ * `GET /projects/{project}/networks/{name}/series:index` says which series the
+ * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
+ * A type the network holds none of answers empty columns and a `total` of 0.
+ * @summary Read chosen attributes of chosen component types as columns.
+ */
+export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: GetComponentColumnsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The attributes `attribute` names, of each component type `type` names, each as a
+ * column holding one entry per component, in the order of that type's `name`, which
+ * is code-point order. One read answers every type a caller draws, so the stored
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
+ *
+ * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+ * do, and the type must be one `type` names. An attribute is named as the attributes
+ * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
+ *
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
+ * `GET /projects/{project}/networks/{name}/series:index` says which series the
+ * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
+ * A type the network holds none of answers empty columns and a `total` of 0.
+ * @summary Read chosen attributes of chosen component types as columns.
+ */
+export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: GetComponentColumnsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The attributes `attribute` names, of each component type `type` names, each as a
+ * column holding one entry per component, in the order of that type's `name`, which
+ * is code-point order. One read answers every type a caller draws, so the stored
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
+ *
+ * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+ * do, and the type must be one `type` names. An attribute is named as the attributes
+ * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
+ *
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
+ * `GET /projects/{project}/networks/{name}/series:index` says which series the
+ * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
+ * A type the network holds none of answers empty columns and a `total` of 0.
+ * @summary Read chosen attributes of chosen component types as columns.
+ */
+export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: GetComponentColumnsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The attributes `attribute` names, of each component type `type` names, each as a
+ * column holding one entry per component, in the order of that type's `name`, which
+ * is code-point order. One read answers every type a caller draws, so the stored
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
+ *
+ * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+ * do, and the type must be one `type` names. An attribute is named as the attributes
+ * of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+ * values are read as that attribute's own value type, as `ColumnValue` describes. A
+ * `port_family` adds each member a component of the page holds as a column of its
+ * own, named as the member is.
+ *
+ * An attribute held as a series answers `Series`, because a column reads no series
+ * value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+ * out from every value of each series among the attributes read, beside the columns,
+ * over the series' whole length; without it the body carries no `aggregates`. An
+ * attribute held as a constant answers that one number.
+ * `GET /projects/{project}/networks/{name}/series:index` says which series the
+ * version holds.
+ *
+ * An attribute a solve writes reads as any other: its column answers `Series` once a
+ * solve has written one, and `aggregate` answers that series' number.
+ * `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+ * version holds. Before a solve writes one, the column answers null, as it does for
+ * any attribute the component holds no value of.
+ *
+ * A type the network holds none of answers empty columns and a `total` of 0.
+ * @summary Read chosen attributes of chosen component types as columns.
+ */
+export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof getComponentColumns>>, TError = ErrorType<void | Error>>(
+ project: string,
+    name: string,
+    params: GetComponentColumnsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getComponentColumns>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetComponentColumnsSuspenseQueryOptions(project,name,params,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListComponentsUrl = (project: string,
     name: string,
     type: string,
     params?: ListComponentsParams,) => {

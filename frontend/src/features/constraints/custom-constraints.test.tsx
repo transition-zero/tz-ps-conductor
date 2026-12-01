@@ -5,6 +5,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import {
+	act,
 	fireEvent,
 	renderWithRouter,
 	screen,
@@ -12,6 +13,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { startUserpilot } from "@/test/usage-events";
 
 const LONG =
 	'sum(Link[carrier="battery charger"].p_nom) == 0.95 * sum(Link[carrier="battery discharger"].p_nom)';
@@ -237,6 +239,22 @@ describe("Export", () => {
 			'"wind_share","sum(Generator[carrier=""wind""].p) >= 0.4 * sum(Load.p_set)","At least 40% of demand from wind"',
 		]);
 	});
+
+	test("sends results_exported for the constraints, with no table", async () => {
+		// Arrange
+		const track = startUserpilot();
+		await open();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		expect(track.mock.calls).toEqual([
+			["results_exported", { what: "constraints" }],
+		]);
+	});
 });
 
 describe("the panel", () => {
@@ -398,7 +416,7 @@ describe("the panel", () => {
 	});
 });
 
-test("a network with no custom constraints says so", async () => {
+test("a network with no custom constraints shows its grid with only Add a constraint", async () => {
 	// Arrange
 	arrange({ supportsConstraints: true, constraints: [] });
 
@@ -406,7 +424,10 @@ test("a network with no custom constraints says so", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	expect(await screen.findByText("No custom constraints")).toBeVisible();
+	expect(
+		await screen.findByRole("button", { name: "Add a constraint" }),
+	).toBeVisible();
+	expect(screen.queryByText("No custom constraints")).toBeNull();
 	expect(
 		screen.getByRole("heading", { level: 1, name: "Custom constraints" }),
 	).toHaveTextContent("Custom constraints0");

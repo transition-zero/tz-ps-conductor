@@ -32,6 +32,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { holdElsewhere } from "@/test/web-locks";
 
 const FIELDS: FieldDescription[] = [
@@ -140,7 +141,82 @@ test("ticking rows brings up the selection bar with its count and actions", asyn
 		bar()
 			.getAllByRole("button")
 			.map((each) => each.textContent || each.getAttribute("aria-label")),
-	).toEqual(["Duplicate", "Export selected", "Delete", "Clear selection"]);
+	).toEqual([
+		"Edit",
+		"Duplicate",
+		"Export selected",
+		"Delete",
+		"Clear selection",
+	]);
+	expect(bar().getByRole("button", { name: "Edit" })).toBeDisabled();
+});
+
+test("Edit in the selection bar opens the edit panel for the one ticked row", async () => {
+	// Arrange
+	await open();
+	await tick("Z2 wind");
+
+	// Act
+	await userEvent.click(bar().getByRole("button", { name: "Edit" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("form", { name: "Edit Z2 wind" }),
+	).toBeVisible();
+});
+
+test("in Full view, the first Escape clears the ticks and the second leaves Full view", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	await tick("Z1 gas");
+	await tick("Z2 wind");
+	const full = () =>
+		screen.queryByRole("dialog", { name: "Generators, full view" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(noBar()).toBeNull());
+	expect(full()).toBeVisible();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(full()).toBeNull();
+});
+
+test("in Full view, the right-click menu, the Columns list and the type list open inside it", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const full = screen.getByRole("dialog", { name: "Generators, full view" });
+
+	// Act
+	const menu = await rightClick("Z2 wind", "p_nom");
+
+	// Assert
+	expect(full).toContainElement(menu.getByRole("menuitem", { name: "Edit…" }));
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+
+	// Assert
+	expect(full).toContainElement(
+		await screen.findByRole("searchbox", { name: "Search columns" }),
+	);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(
+		within(full).getByRole("button", { name: /^Generators/ }),
+	);
+
+	// Assert
+	expect(full).toContainElement(await screen.findByRole("menu"));
 });
 
 test("the tick box is a pinned column of its own, apart from the name cell", async () => {
@@ -472,6 +548,26 @@ describe("Export selected", () => {
 				.getAllByRole("button")
 				.map((each) => each.textContent || each.getAttribute("aria-label")),
 		).toEqual(["Export selected", "Clear selection"]);
+	});
+
+	test("sends results_exported for the ticked rows, once", async () => {
+		// Arrange
+		const track = startUserpilot();
+		await open();
+		await tick("Z1 gas");
+		await tick("Z3 solar");
+
+		// Act
+		await userEvent.click(
+			bar().getByRole("button", { name: "Export selected" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		expect(track.mock.calls).toEqual([
+			["results_exported", { what: "grid_selection", table: "generator" }],
+		]);
 	});
 
 	test("puts its toast above the selection bar", async () => {

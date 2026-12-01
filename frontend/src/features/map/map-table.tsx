@@ -11,13 +11,16 @@ import {
 	useContext,
 	useEffect,
 	useMemo,
+	useState,
 } from "react";
 import type {
 	DataGridCellProps,
 	DataGridColumn,
 	DataGridHandle,
+	DataGridMenuItem,
 } from "@/components/data-grid";
 import { TooltipButton } from "@/components/tooltip-button";
+import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DraftMark } from "@/features/components/draft-mark";
@@ -36,6 +39,7 @@ import {
 	type TypeSeries,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import type { DraftRecord } from "@/features/drafts/record";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useInspector } from "@/features/inspector/use-inspector";
@@ -47,6 +51,7 @@ import {
 import type { Selection } from "@/features/map/selection";
 import { tableAt } from "@/features/map/selection";
 import { useMapTable } from "@/features/map/use-map-table";
+import { holdsRow } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel, typeNoun, typeNounOne } from "@/features/networks/utils";
@@ -55,18 +60,9 @@ import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu";
-import {
-	EllipsisIcon,
 	ExternalLinkIcon,
 	PanelBottomCloseIcon,
 	PanelBottomOpenIcon,
-	PanelRightCloseIcon,
-	PanelRightIcon,
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
@@ -74,10 +70,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 type MapTableRow = {
 	type: MapType;
-	inspected: string | null;
-	container: RefObject<HTMLElement | null>;
-	onFly: (selection: Selection) => void;
-	onInspect: (selection: Selection) => void;
+	flies: ReadonlySet<string>;
+	onFly: (selection: Selection, id: string | undefined) => void;
 };
 
 const RowActions = createContext<MapTableRow | null>(null);
@@ -96,14 +90,12 @@ const ROW_CLASSES = { "group/row": () => true };
 
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
-// A saved row is selected and flown to by its saved name; a row added in the draft,
-// struck or not, is not on the canvas, so it does not fly.
 function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
 	if (data === undefined || actions === null) return null;
 	const added = data.saved === undefined;
-	const name = added ? data.body.name : data.key;
+	const name = data.key;
 	const label = (
 		<span
 			className={cn("truncate", data.status === "deleted" && "line-through")}
@@ -113,7 +105,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	);
 	return (
 		<div className="relative flex h-full items-center">
-			{added ? (
+			{data.status === "deleted" || !holdsRow(actions.flies, data) ? (
 				<span className="flex h-full min-w-0 flex-1 items-center px-2.5">
 					{label}
 				</span>
@@ -122,7 +114,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 					variant="link"
 					size="xs"
 					className="h-full min-w-0 flex-1 justify-start rounded-none px-2.5 text-foreground"
-					onClick={() => actions.onFly({ type: actions.type, name })}
+					onClick={() => actions.onFly({ type: actions.type, name }, data.id)}
 				>
 					{label}
 				</Button>
@@ -131,54 +123,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 			{data.status !== "deleted" && data.changed.includes("name") && (
 				<DraftMark label={t`Edited in your draft`} />
 			)}
-			<MapTableActions name={data.body.name} saved={name} />
 		</div>
-	);
-}
-
-// `name` is the name shown; the actions take the row by its `saved` one.
-function MapTableActions({ name, saved }: { name: string; saved: string }) {
-	const { t } = useLingui();
-	const actions = useContext(RowActions);
-	if (actions === null) return null;
-	const selection = { type: actions.type, name: saved };
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				render={
-					<TooltipButton
-						variant="ghost"
-						size="icon-xs"
-						label={t`Row actions`}
-						aria-label={t`${name} row actions`}
-						side="left"
-						container={actions.container}
-						className="me-1 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
-					/>
-				}
-			>
-				<EllipsisIcon />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent
-				align="end"
-				className="w-50"
-				container={actions.container}
-			>
-				{actions.inspected === saved ? (
-					<DropdownMenuItem
-						onClick={() => useInspector.getState().target?.onClose()}
-					>
-						<PanelRightCloseIcon />
-						{t`Close inspector`}
-					</DropdownMenuItem>
-				) : (
-					<DropdownMenuItem onClick={() => actions.onInspect(selection)}>
-						<PanelRightIcon />
-						{t`Open in inspector`}
-					</DropdownMenuItem>
-				)}
-			</DropdownMenuContent>
-		</DropdownMenu>
 	);
 }
 
@@ -205,13 +150,16 @@ export function MapTable({
 	open,
 	type,
 	picked,
-	rowsAt,
+	members,
+	flies,
+	held: heldDraft,
 	filter,
 	chip,
 	container,
 	onType,
 	onOpen,
 	onClose,
+	onClearFilter,
 	onFly,
 	onInspect,
 }: {
@@ -223,14 +171,18 @@ export function MapTable({
 	open: boolean;
 	type: MapType;
 	picked: string | null;
-	rowsAt: ReadonlySet<string> | null;
+	members: ReadonlySet<string>;
+	flies: ReadonlySet<string>;
+	held?: DraftRecord;
 	filter: string | null;
 	chip: ReactNode;
 	container: RefObject<HTMLElement | null>;
 	onType: (type: MapType) => void;
 	onOpen: () => void;
 	onClose: () => void;
-	onFly: (selection: Selection) => void;
+	onClearFilter: () => void;
+	// A draft create's id, so a fly the prompt holds can check the row still names it.
+	onFly: (selection: Selection, id: string | undefined) => void;
 	onInspect: (selection: Selection) => void;
 }) {
 	const { t, i18n } = useLingui();
@@ -259,7 +211,12 @@ export function MapTable({
 		open ? "pypsa" : "",
 		type,
 	);
-	const draft = useDraft(project, name, pinned === undefined);
+	const live = useDraft(
+		project,
+		name,
+		pinned === undefined && heldDraft === undefined,
+	);
+	const draft = heldDraft ?? live;
 	const seriesIndex = useQuery({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: open && rows.data !== undefined,
@@ -268,25 +225,6 @@ export function MapTable({
 		(state) => state.target?.project === project && state.target.name === name,
 	);
 	const inspected = inspecting ? picked : null;
-	const none: Record<MapType, string> = {
-		buses: t`No buses yet.`,
-		lines: t`No lines yet.`,
-		links: t`No links yet.`,
-		transformers: t`No transformers yet.`,
-		generators: t`No generators yet.`,
-		loads: t`No loads yet.`,
-		storage_units: t`No storage units yet.`,
-		stores: t`No stores yet.`,
-	};
-	const noneAt: Partial<Record<MapType, string>> = {
-		lines: t`No lines at ${filter} bus.`,
-		links: t`No links at ${filter} bus.`,
-		transformers: t`No transformers at ${filter} bus.`,
-		generators: t`No generators at ${filter} bus.`,
-		loads: t`No loads at ${filter} bus.`,
-		storage_units: t`No storage units at ${filter} bus.`,
-		stores: t`No stores at ${filter} bus.`,
-	};
 	const items = rows.data?.items;
 	const held = seriesIndex.data?.series;
 	const series =
@@ -367,7 +305,8 @@ export function MapTable({
 	// A stale draft writes by name onto its own base, where the bus filter can hide the
 	// row it would change; the stale band asks for it to be re-applied first.
 	const stale = useStaleDraft(project, name, pinned === undefined);
-	const editing = stale === undefined ? scope : undefined;
+	const editing =
+		stale === undefined && heldDraft === undefined ? scope : undefined;
 	useEffect(() => {
 		if (editing === undefined) useMapTable.getState().grid?.cancelEdit();
 	}, [editing]);
@@ -376,17 +315,49 @@ export function MapTable({
 		() => ({ one: typeNounOne(type) ?? typeNoun(type), other: typeNoun(type) }),
 		[type, t],
 	);
-	const actions = { type, inspected, container, onFly, onInspect };
-	// The bus filter is on the saved network, so it keeps the saved rows at its bus
-	// and leaves out the rows the draft adds, struck or not.
+	const [addedFocus, setAddedFocus] = useState<{
+		rowId: string;
+		colId: string;
+	}>();
+	const addRow = () => {
+		if (editing === undefined) return;
+		onClearFilter();
+		const base = noun.one;
+		const added = editing.addRow(t`New ${base}`);
+		if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
+	};
+	const clearAddedFocus = useCallback(() => setAddedFocus(undefined), []);
+	const addsRows = pinned === undefined && editing !== undefined;
+	const actions = { type, flies, onFly };
+	const rowMenuItems = useCallback(
+		(row: DraftRow): DataGridMenuItem[] => {
+			const name = row.key;
+			if (inspected === name)
+				return [
+					{
+						label: t`Close inspector`,
+						onSelect: () => useInspector.getState().target?.onClose(),
+					},
+				];
+			const editable =
+				editing !== undefined &&
+				row.status !== "created" &&
+				row.status !== "deleted";
+			return [
+				{
+					label: editable ? t`Edit…` : t`Open in inspector`,
+					onSelect: () => onInspect({ type, name }),
+				},
+			];
+		},
+		[inspected, editing, type, onInspect, t],
+	);
 	const listed = useMemo(
 		() =>
-			rowsAt === null
+			filter === null
 				? overlaid
-				: overlaid.filter(
-						(each) => each.saved !== undefined && rowsAt.has(each.key),
-					),
-		[overlaid, rowsAt],
+				: overlaid.filter((each) => holdsRow(members, each)),
+		[overlaid, filter, members],
 	);
 	if (
 		isApiNotFound(rows.error) &&
@@ -536,17 +507,17 @@ export function MapTable({
 									series={series}
 									identity={IDENTITY}
 									editing={editing}
+									rowMenuItems={rowMenuItems}
 									noun={noun}
 									selectOnArrival={picked}
+									focusCell={addedFocus}
+									onFocusCellUsed={clearAddedFocus}
+									foot={addsRows ? <AddRow onAdd={addRow} /> : undefined}
 									scrollTo={reveal}
 									onScrolledTo={clearReveal}
 									compact
 									rowClasses={ROW_CLASSES}
-									noRows={
-										<p className="text-sm text-muted-foreground">
-											{(rowsAt !== null && noneAt[type]) || none[type]}
-										</p>
-									}
+									noRows={addsRows ? undefined : null}
 								/>
 							)}
 						</RowActions>

@@ -65,7 +65,7 @@ export function MapControls({
 					onHiddenChange={onHiddenChange}
 					container={container}
 				/>
-				<MapLegend network={network} container={container} />
+				<MapLegend network={network} hidden={hidden} container={container} />
 				<TooltipButton
 					ref={trigger}
 					variant="ghost"

@@ -1,6 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model";
-import type { ComponentProps, ReactNode } from "react";
+import {
+	type ComponentProps,
+	type ReactNode,
+	useContext,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { PopupContainer } from "@/components/popup-container";
 import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useTypeList } from "@/features/components/use-type-list";
 import { cn } from "@/lib/utils";
@@ -8,6 +16,7 @@ import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { PanelLeftCloseIcon, PanelLeftIcon, SearchIcon } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Skeleton } from "@/ui/skeleton";
 
 export function TypeCard({ className, ...props }: ComponentProps<typeof Card>) {
@@ -26,6 +35,8 @@ export interface TypeCardHeaderProps {
 	counts: Readonly<Record<string, number>>;
 	quickFilter: string;
 	onQuickFilterChange: (filter: string) => void;
+	// Full view covers the components list, so the type needs its own menu.
+	listCovered?: boolean;
 	// After the filter, on its side of the bar.
 	filterEnd?: ReactNode;
 	// The bar's other side.
@@ -42,16 +53,63 @@ export function TypeCardHeader({
 	counts,
 	quickFilter,
 	onQuickFilterChange,
+	listCovered = false,
 	filterEnd,
 	children,
 }: TypeCardHeaderProps) {
 	const { t } = useLingui();
+	const container = useContext(PopupContainer);
+	const toolbar = useRef<HTMLDivElement>(null);
+	const searchButton = useRef<HTMLButtonElement>(null);
+	const [searchOpen, setSearchOpen] = useState(false);
+	// A toolbar that widens past the fold shows the inline filter and hides the
+	// pop-out's button, which would leave the pop-out hanging from nothing.
+	useEffect(() => {
+		const bar = toolbar.current;
+		if (!searchOpen || !bar) return;
+		const watch = new ResizeObserver(() => {
+			if (searchButton.current?.checkVisibility?.() === false)
+				setSearchOpen(false);
+		});
+		watch.observe(bar);
+		return () => watch.disconnect();
+	}, [searchOpen]);
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
+	const filter = (className: string, autoFocus = false) => (
+		<InputGroup variant="filled" className={cn("h-8 rounded-md", className)}>
+			<InputGroupAddon className="ps-3 text-foreground-secondary">
+				<SearchIcon />
+			</InputGroupAddon>
+			<InputGroupInput
+				type="search"
+				autoFocus={autoFocus}
+				value={quickFilter}
+				onChange={(event) => onQuickFilterChange(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key !== "Escape" || quickFilter === "") return;
+					// The first Escape clears; only the next closes the pop-out.
+					event.preventDefault();
+					event.stopPropagation();
+					onQuickFilterChange("");
+				}}
+				placeholder={t`Filter rows`}
+				aria-label={t`Filter rows`}
+			/>
+		</InputGroup>
+	);
 	return (
-		<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
-			<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-				<div className="flex items-center gap-3 self-stretch">
+		<div
+			ref={toolbar}
+			className="@container/toolbar flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2"
+		>
+			<div className="flex flex-1 items-center gap-3">
+				<div
+					className={cn(
+						"flex items-center gap-3 self-stretch max-lg:hidden",
+						listCovered && "hidden",
+					)}
+				>
 					<Button
 						variant="ghost"
 						size="icon"
@@ -68,7 +126,10 @@ export function TypeCardHeader({
 					</Button>
 					<span aria-hidden className="mx-0.5 w-px self-stretch bg-border" />
 				</div>
-				<h1 id={titleId} className="flex min-w-0 items-center">
+				<h1
+					id={titleId}
+					className="flex min-w-0 items-center @max-3xl/toolbar:shrink-0"
+				>
 					<TypeSwitcher
 						project={project}
 						name={name}
@@ -76,29 +137,53 @@ export function TypeCardHeader({
 						type={type}
 						declared={declared}
 						counts={counts}
+						listCovered={listCovered}
 					/>
 				</h1>
-				<InputGroup
-					variant="filled"
-					className="h-8 w-55 min-w-40 shrink rounded-md"
-				>
-					<InputGroupAddon className="ps-3 text-foreground-secondary">
+				{filter("w-auto min-w-40 shrink basis-55 @max-4xl/toolbar:hidden")}
+				<Popover open={searchOpen} onOpenChange={setSearchOpen}>
+					<PopoverTrigger
+						render={
+							<Button
+								ref={searchButton}
+								variant="ghost"
+								size="icon-sm"
+								aria-label={
+									quickFilter === ""
+										? t`Show the filter`
+										: t`Show the filter, rows filtered`
+								}
+								title={
+									quickFilter === ""
+										? t`Show the filter`
+										: t`Show the filter, rows filtered`
+								}
+								className="relative hidden @max-4xl/toolbar:inline-flex"
+							/>
+						}
+					>
 						<SearchIcon />
-					</InputGroupAddon>
-					<InputGroupInput
-						type="search"
-						value={quickFilter}
-						onChange={(event) => onQuickFilterChange(event.target.value)}
-						onKeyDown={(event) => {
-							if (event.key === "Escape") onQuickFilterChange("");
-						}}
-						placeholder={t`Filter rows`}
+						{quickFilter !== "" && (
+							<span
+								aria-hidden
+								className="absolute end-1 top-1 size-1.5 rounded-full bg-brand"
+							/>
+						)}
+					</PopoverTrigger>
+					<PopoverContent
+						container={container}
+						align="start"
 						aria-label={t`Filter rows`}
-					/>
-				</InputGroup>
+						className="w-64"
+					>
+						{filter("w-full", true)}
+					</PopoverContent>
+				</Popover>
 				{filterEnd}
 			</div>
-			<div className="flex shrink-0 items-center gap-3">{children}</div>
+			<div className="ms-auto flex shrink-0 items-center gap-3 @max-sm/toolbar:gap-1">
+				{children}
+			</div>
 		</div>
 	);
 }

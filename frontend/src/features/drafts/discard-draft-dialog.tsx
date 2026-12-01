@@ -14,6 +14,7 @@ import {
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
+import { track } from "@/features/product-tips/track";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -97,6 +98,7 @@ function DiscardDraftDialogBody({
 		onDiscardingChange(false);
 		setOutcome(settled);
 		if (settled !== "stored") return;
+		track("draft_discarded");
 		onDone();
 		toast.add({ title: t`Draft discarded`, type: "success" });
 	};

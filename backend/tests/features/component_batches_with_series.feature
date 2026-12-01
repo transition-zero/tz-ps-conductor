@@ -1,6 +1,6 @@
 # Bound to steps in component_batches_with_series.py, component_batches.py,
-# component_items.py, series_patch.py, network_versions.py and write_preconditions.py, and
-# run by tests/test_features.py.
+# component_items.py, series_patch.py, series_items.py, network_versions.py and
+# write_preconditions.py, and run by tests/test_features.py.
 #
 # `POST …/components:batch` also takes a multipart form: a `batch` part, the JSON a batch
 # takes alone, then an optional `series` part, the body `PATCH …/series` takes. Both are
@@ -65,6 +65,215 @@ Feature: Components and their series in one request
     And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"city": [10.0, 5.0]}}}
     Then the API answers 200
     And the loads series p_set of "city" reads 10.0 then 5.0
+
+  Scenario Outline: A value that replaces a series the request removes is written in its place, as one write, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the network's versions are counted
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 200
+    And the network holds <versions>
+    And the load body for "demand" carries a p_set of 5
+    When the series item "loads/p_set/demand" is read
+    Then the API answers 404
+    And the problem is a "series-not-found"
+
+    Examples:
+      | backend     | versions                           |
+      | versioned   | one version more than were counted |
+      | unversioned | as many versions as were counted   |
+
+  Scenario Outline: A value for a series the request <fate> is refused, and nothing is written
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the network's current version is remembered
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series <series>
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates "operations[0].p_set"
+    And the refusal says "remove the series in the same request or leave out the value"
+    And the network is still at the version that was remembered
+
+    Examples:
+      | fate   | series                                            |
+      | keeps  | {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}} |
+      | writes | {"loads": {"p_set": {"demand": [1.0, 2.0]}}}      |
+
+  Scenario: Every value for a series the request keeps is located
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And a q_set of 3.0 then 2.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0, "q_set": 1.0}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}}
+    Then the API answers 422
+    And the refusal locates "operations[0].p_set", "operations[0].q_set" in that order
+
+  Scenario: A value for a series the request keeps is answered 412 under a stale If-Match
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the current version of network "baseline" of "acme" is remembered as "before"
+    And a q_set of 3.0 then 2.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}}, if it is still at version "before"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+
+  Scenario: A value for a series the request keeps is answered 412 when another writer lands while the series part is read
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the current version of network "baseline" of "acme" is remembered as "read"
+    And another writer deletes generator "gas" of "acme"/"baseline" once, as the series change starts
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"q_set": {"demand": [1.0, 2.0]}}}, if it is still at version "read"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+
+  Scenario: A value the batch sets and then clears leaves only the removal
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "update", "type": "loads", "name": "demand", "body": {"p_set": null}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 200
+    And the load body for "demand" carries no p_set
+    When the series item "loads/p_set/demand" is read
+    Then the API answers 404
+
+  Scenario: A value set before a rename replaces the series removed under the new name
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"city": null}}}
+    Then the API answers 200
+    And the load body for "city" carries a p_set of 5
+    When the series item "loads/p_set/city" is read
+    Then the API answers 404
+    And the problem is a "series-not-found"
+
+  Scenario: A removal under a name the batch gives another component does not answer for the renamed one
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And the network's current version is remembered
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}, {"op": "create", "type": "loads", "name": "demand", "body": {"bus": "zone_1"}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 422
+    And the problem is a "invalid-component-attributes"
+    And the refusal locates "operations[0].p_set"
+    And the network is still at the version that was remembered
+
+  Scenario: A value set for a component the batch then deletes goes with it
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "delete", "type": "loads", "name": "demand"}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.5, 0.5]}}}
+    Then the API answers 200
+    When "loads/demand" of "acme"/"baseline" is looked up in its type's list
+    Then the type's list holds no such component
+
+  Scenario: A value a component the batch makes again sets replaces the series removed under its name
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}, {"op": "delete", "type": "loads", "name": "demand"}, {"op": "create", "type": "loads", "name": "demand", "body": {"bus": "zone_1", "p_set": 7.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 200
+    And the load body for "demand" carries a p_set of 7
+    When the series item "loads/p_set/demand" is read
+    Then the API answers 404
+
+  Scenario: A value an update sets on a component the batch made again replaces the series removed under its name
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "delete", "type": "loads", "name": "demand"}, {"op": "create", "type": "loads", "name": "demand", "body": {"bus": "zone_1"}}, {"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 7.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 200
+    And the load body for "demand" carries a p_set of 7
+    When the series item "loads/p_set/demand" is read
+    Then the API answers 404
+
+  Scenario: A text value a component the batch made again sets replaces the series removed under its name
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Tech" at "techs" with a text or series field "mode"
+    And project "acme" holds network "baseline" on "stub-fw" over 2 timesteps with tech "ccgt"
+    When the series item "techs/mode/ccgt" is put as [0.5, 1.0]
+    And {"operations": [{"op": "delete", "type": "techs", "name": "ccgt"}, {"op": "create", "type": "techs", "name": "ccgt", "body": {"mode": "baseload"}}]} is sent as a batch to "acme"/"baseline" with the series {"techs": {"mode": {"ccgt": null}}}
+    Then the API answers 200
+    When "techs/ccgt" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "mode" as "baseload"
+    When the series item "techs/mode/ccgt" is read
+    Then the API answers 404
+
+  Scenario Outline: A request that replaced a series, sent again, changes nothing on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    And the network's versions are counted
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 200
+    And the network holds as many versions as were counted
+    And the load body for "demand" carries a p_set of 5
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario: A request sent again after another writer landed is a conflict, not a change that writes nothing
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_set of 30.0 then 20.0 is uploaded for load "demand"
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    And another writer deletes generator "gas" of "acme"/"baseline" once, as the series change starts
+    And {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"p_set": 5.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 409
+    And the problem is a "version-conflict"
+
+  Scenario: A value for a series of an attribute the framework does not declare replaces it when the batch makes its component again
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Tech" at "techs" with a text or series field "mode"
+    And project "acme" holds network "baseline" on "stub-fw" over 2 timesteps with tech "ccgt"
+    When the series item "techs/custom/ccgt" is put as [0.5, 1.0]
+    Then the API answers 200
+    When {"operations": [{"op": "delete", "type": "techs", "name": "ccgt"}, {"op": "create", "type": "techs", "name": "ccgt", "body": {"custom": "baseload"}}]} is sent as a batch to "acme"/"baseline" with the series {"techs": {"custom": {"ccgt": null}}}
+    Then the API answers 200
+    When "techs/ccgt" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "custom" as "baseload"
+    When the series item "techs/custom/ccgt" is read
+    Then the API answers 404
+
+  Scenario: A value a created component sets stays when the request removes a series under its name
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "create", "type": "loads", "name": "city", "body": {"bus": "zone_1", "p_set": 7.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"city": null}}}
+    Then the API answers 200
+    And the load body for "city" carries a p_set of 7
+
+  Scenario: A text value replaces the series the request removes
+    Given a running API against an empty warehouse
+    And a stub framework "stub-fw" declaring a "Tech" at "techs" with a text or series field "mode"
+    And project "acme" holds network "baseline" on "stub-fw" over 2 timesteps with tech "ccgt"
+    When the series item "techs/mode/ccgt" is put as [0.5, 1.0]
+    And {"operations": [{"op": "update", "type": "techs", "name": "ccgt", "body": {"mode": "baseload"}}]} is sent as a batch to "acme"/"baseline" with the series {"techs": {"mode": {"ccgt": null}}}
+    Then the API answers 200
+    When "techs/ccgt" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "mode" as "baseload"
+    When the series item "techs/mode/ccgt" is read
+    Then the API answers 404
+
+  Scenario: A removal in a request that sets no value for its attribute drops the value too
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"q_set": 1.0}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"demand": null}}}
+    Then the API answers 200
+    And the load body for "demand" carries no p_set
+
+  Scenario: A removal under a renamed component's new name drops the value it carries
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "update", "type": "loads", "name": "demand", "body": {"name": "city"}}]} is sent as a batch to "acme"/"baseline" with the series {"loads": {"p_set": {"city": null}}}
+    Then the API answers 200
+    And the load body for "city" carries no p_set
 
   Scenario: A stale If-Match refuses the whole request
     Given a running API against an empty versioned warehouse

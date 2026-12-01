@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWorkflowRunStore,
+    AsyncWorkflowWarehouse,
     DurableRunStore,
     ExecutorHeartbeatStore,
     ExportStore,
@@ -33,6 +34,7 @@ from tz_ps_datawarehouse import (
     StorageTimeoutError,
     WarehouseKind,
     WorkflowRunStore,
+    WorkflowWarehouse,
     build_async_run_store,
     build_async_warehouse,
 )
@@ -63,6 +65,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
     SyncWorkflowRunStore,
+    SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedDurableRunStore,
@@ -70,6 +73,7 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
+    ThreadedWorkflowWarehouse,
 )
 from tz_ps_models import (
     NetworkKey,
@@ -81,6 +85,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -105,7 +110,9 @@ class TestEachBackendAnswersThroughItsAsyncForm:
     ) -> None:
         # Arrange
         warehouse = build_async_warehouse(
-            StorageConfig(root_path=str(tmp_path), warehouse_kind=kind)
+            build_warehouse_dependencies(
+                StorageConfig(root_path=str(tmp_path), warehouse_kind=kind)
+            )
         )
         network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
 
@@ -126,9 +133,11 @@ class TestEachBackendAnswersThroughItsAsyncForm:
     ) -> None:
         # Arrange
         warehouse = build_async_warehouse(
-            StorageConfig(
-                warehouse_kind=WarehouseKind.POSTGRESQL,
-                warehouse_settings=PostgresqlSettings(url=postgresql_url),
+            build_warehouse_dependencies(
+                StorageConfig(
+                    warehouse_kind=WarehouseKind.POSTGRESQL,
+                    warehouse_settings=PostgresqlSettings(url=postgresql_url),
+                )
             )
         )
         network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
@@ -624,6 +633,7 @@ def _list_shapes(port: type) -> dict[str, tuple[inspect.Signature, bool]]:
 _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (NetworkWarehouse, AsyncNetworkWarehouse),
     (ProjectWarehouse, AsyncProjectWarehouse),
+    (WorkflowWarehouse, AsyncWorkflowWarehouse),
     (DurableRunStore, AsyncDurableRunStore),
     (WorkflowRunStore, AsyncWorkflowRunStore),
     (ExecutorHeartbeatStore, AsyncExecutorHeartbeatStore),
@@ -634,9 +644,11 @@ _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
 _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (SyncNetworkWarehouse, NetworkWarehouse),
     (SyncProjectWarehouse, ProjectWarehouse),
+    (SyncWorkflowWarehouse, WorkflowWarehouse),
     (SyncDurableRunStore, DurableRunStore),
     (ThreadedNetworkWarehouse, AsyncNetworkWarehouse),
     (ThreadedProjectWarehouse, AsyncProjectWarehouse),
+    (ThreadedWorkflowWarehouse, AsyncWorkflowWarehouse),
     (ThreadedDurableRunStore, AsyncDurableRunStore),
     (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
     (PostgresqlProjectWarehouse, AsyncProjectWarehouse),

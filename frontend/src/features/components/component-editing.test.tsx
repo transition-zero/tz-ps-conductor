@@ -694,6 +694,86 @@ test("Enter picks the name typed into a reference cell", async () => {
 	});
 });
 
+test("Ctrl+Enter in a reference cell sets the matched name into the range, in one Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const picker = await screen.findByRole("combobox", {
+		name: "Bus of Z2 wind",
+	});
+	await screen.findByRole("option", { name: "Z3" });
+	await user.clear(picker);
+	await user.type(picker, "Z3");
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [
+				update("Z1 gas", { bus: "Z3" }, { bus: "Z1" }),
+				update("Z2 wind", { bus: "Z3" }, { bus: "Z2" }),
+			],
+		}),
+	);
+	expect(screen.queryByRole("combobox", { name: "Bus of Z2 wind" })).toBeNull();
+	expect(cell("Z1 gas", "bus")).toHaveTextContent("Z3");
+	await user.keyboard("{Control>}z{/Control}");
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	await waitFor(() => expect(cell("Z1 gas", "bus")).toHaveTextContent("Z1"));
+	expect(cell("Z2 wind", "bus")).toHaveTextContent("Z2");
+});
+
+test("Ctrl+Enter in a reference cell sets the name moved to with the arrow keys, not the first match", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const picker = await screen.findByRole("combobox", {
+		name: "Bus of Z2 wind",
+	});
+	await screen.findByRole("option", { name: "Z3" });
+	await user.clear(picker);
+	await user.type(picker, "Z");
+	await screen.findByRole("option", { name: "Z1" });
+
+	// Act
+	await user.keyboard("{ArrowDown}{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [update("Z1 gas", { bus: "Z2" }, { bus: "Z1" })],
+		}),
+	);
+});
+
+test("Ctrl+Enter in a reference cell before any search sets the cell's own name into the range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	await screen.findByRole("combobox", { name: "Bus of Z2 wind" });
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [update("Z1 gas", { bus: "Z2" }, { bus: "Z1" })],
+		}),
+	);
+	expect(cell("Z2 wind", "bus")).toHaveTextContent("Z2");
+});
+
 test("Enter after an edit keeps it and moves down one row", async () => {
 	// Arrange
 	await open();
@@ -931,7 +1011,7 @@ test("a series cell reads its steps and opens no editor", async () => {
 	await userEvent.dblClick(cell("Z2 wind", "p_max_pu"));
 
 	// Assert
-	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
+	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps");
 	expect(screen.queryByRole("textbox")).toBeNull();
 });
 
@@ -1418,6 +1498,67 @@ test("a click elsewhere keeps a number that does not parse in the editor with th
 		"lots",
 	);
 	expect(await stored()).toBeUndefined();
+});
+
+test("Ctrl+Enter on an emptied reference search resets the range, not to the name it held", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open(LINE_PATH, "L1");
+	await user.click(cell("L1", "type"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await screen.findByRole("option", { name: STANDARD });
+	await user.clear(picker);
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [
+				{
+					op: "update",
+					type: "lines",
+					name: "L2",
+					patch: { type: null },
+					before: { type: STANDARD },
+				},
+			],
+		}),
+	);
+	expect(shown("L2", "type")).not.toContain(STANDARD);
+});
+
+test("Ctrl+Enter after a name moved to with the arrow keys is searched away resets the range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open(LINE_PATH, "L1");
+	await user.click(cell("L1", "type"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await screen.findByRole("option", { name: STANDARD });
+	await user.keyboard("{ArrowDown}");
+	await user.clear(picker);
+	await user.type(picker, "   ");
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [
+				{
+					op: "update",
+					type: "lines",
+					name: "L2",
+					patch: { type: null },
+					before: { type: STANDARD },
+				},
+			],
+		}),
+	);
 });
 
 test("a reference emptied, then a click elsewhere, resets the field to its default", async () => {

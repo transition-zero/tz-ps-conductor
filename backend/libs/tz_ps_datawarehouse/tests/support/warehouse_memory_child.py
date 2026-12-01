@@ -2,12 +2,12 @@
 
 Usage: ``warehouse_memory_child.py <root> <warehouse kind> <series count> <timestep count>
 <measured call> [<warehouse url>]``, where the measured call is ``add``, ``get_version``,
-``update``, ``change``, ``write_inputs_handover``, ``inputs_change``, ``write_series_parquet``,
-``series_write`` or ``combined_write``. Each call but ``add`` reads what an ``add`` wrote to the
-same root, and only ``write_inputs_handover`` and ``write_series_parquet`` read the two counts
-again. ``inputs_change`` reads the handover ``write_inputs_handover`` wrote, and ``series_write``
-and ``combined_write`` the parquet ``write_series_parquet`` wrote. A ``POSTGRESQL`` kind needs the
-url.
+``series_aggregates``, ``update``, ``change``, ``write_inputs_handover``, ``inputs_change``,
+``write_series_parquet``, ``series_write`` or ``combined_write``. Each call but ``add`` reads
+what an ``add`` wrote to the same root, and only ``write_inputs_handover`` and
+``write_series_parquet`` read the two counts again. ``inputs_change`` reads the handover
+``write_inputs_handover`` wrote, and ``series_write`` and ``combined_write`` the parquet
+``write_series_parquet`` wrote. A ``POSTGRESQL`` kind needs the url.
 Prints one JSON object: ``rss_before``, ``rss_peak`` and ``values_held``.
 """
 
@@ -50,10 +50,13 @@ from tz_ps_models import (
     Parameter,
     ProjectModel,
     RunAttempt,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
 )
 from tz_ps_ports import NetworkHandover, ObjectNotFoundError, StoredObject
 from tz_ps_testing.rss_growth import PeakRssSampler
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 _WARM_UP = NetworkKey(project="acme", name="warm_up")
 
@@ -97,9 +100,13 @@ _RECORD_RUN = (
 """A PostgreSQL warehouse refuses a run's version naming a run its run store does not hold."""
 
 
+_EVERY_AGGREGATE = (SeriesAggregate.MEAN, SeriesAggregate.MIN, SeriesAggregate.MAX)
+
+
 class MeasuredCall(StrEnum):
     ADD = "add"
     GET_VERSION = "get_version"
+    SERIES_AGGREGATES = "series_aggregates"
     UPDATE = "update"
     CHANGE = "change"
     WRITE_INPUTS_HANDOVER = "write_inputs_handover"
@@ -205,6 +212,22 @@ class _MeasuredRead:
     def count_values_held(self) -> int:
         (network,) = self._read
         return sum(values.size for _, values in network.iterate_series_values())
+
+
+class _MeasuredSeriesAggregates:
+    """Reads the aggregates of what a ``_MeasuredAdd`` wrote, in a process of its own, so
+    the read does not reuse memory that the write released."""
+
+    def __init__(self, warehouse: Warehouse) -> None:
+        self._networks = warehouse.networks
+        self._networks.read_series_aggregates(_WARM_UP, _EVERY_AGGREGATE)
+        self._read: list[SeriesAggregates] = []
+
+    def run(self) -> None:
+        self._read.append(self._networks.read_series_aggregates(_MEASURED, _EVERY_AGGREGATE))
+
+    def count_values_held(self) -> int:
+        return sum(series.length for series in self._networks.get_series_index(_MEASURED).series)
 
 
 class _MeasuredUpdate:
@@ -420,6 +443,7 @@ def _build_measured_call(
 ) -> (
     _MeasuredAdd
     | _MeasuredRead
+    | _MeasuredSeriesAggregates
     | _MeasuredUpdate
     | _MeasuredChange
     | _WrittenInputsHandover
@@ -429,6 +453,8 @@ def _build_measured_call(
 ):
     if call is MeasuredCall.ADD:
         return _MeasuredAdd(warehouse, series_count, timestep_count)
+    if call is MeasuredCall.SERIES_AGGREGATES:
+        return _MeasuredSeriesAggregates(warehouse)
     if call is MeasuredCall.UPDATE:
         return _MeasuredUpdate(warehouse)
     if call is MeasuredCall.CHANGE:
@@ -449,7 +475,7 @@ def _build_measured_call(
 def main(
     storage: StorageConfig, series_count: int, timestep_count: int, call: MeasuredCall
 ) -> None:
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
     measured = _build_measured_call(warehouse, storage, series_count, timestep_count, call)
     gc.collect()
     sampler = PeakRssSampler()

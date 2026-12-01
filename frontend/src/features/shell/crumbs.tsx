@@ -602,9 +602,15 @@ export function VersionBadge({
 	// A stale draft's chip is drawn without the number, so Re-apply and Discard stay
 	// within reach while the version cannot be read.
 	if (number === undefined && !stale) return null;
-	const title = locked ? readOnly.title || undefined : undefined;
 	const shown = number === undefined ? undefined : i18n.number(number);
 	const count = changeCount(draft);
+	// A draft's chip names the draft instead.
+	const title =
+		(locked
+			? readOnly.title
+			: readOnly === null && !stale && count === 0
+				? current.data?.title
+				: undefined) || undefined;
 	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
 	const compact = i18n.number(count, { notation: "compact" });
 	// From 1,000 the badge reads "5.2k changes"; its tooltip holds the count.

@@ -111,9 +111,11 @@ export const GLYPH_PX = 20;
 export const MARKER_PX = { min: 9, max: 20 };
 export const BRANCH_PX = { min: 1, max: 2.5 };
 export const PARALLEL_GAP_PX = 5;
-export const BADGE_TEXT_PX = 9;
-export const BADGE_PX = 11;
 export const LINK_DASH_PX = { on: 5, off: 4 };
+export const GHOST_DASH_PX = { on: 1, off: 4 };
+export const GHOST_OPACITY = 0.5;
+export const MARKED_LINE_OPACITY = 0.9;
+export const MARKED_CASING_OPACITY = 0.6;
 export const TRANSFORMER_PX = 16;
 export const ARROW_PX = 13;
 

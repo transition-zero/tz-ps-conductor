@@ -20,7 +20,7 @@ import {
 	HOURS,
 	plot,
 	SLOT,
-	setDate,
+	setWindow,
 	stubPlotRect,
 	WIDTH,
 	WIND,
@@ -240,8 +240,7 @@ test("a window inside one bucket keeps that bucket drawn", async () => {
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T06:00");
+	setWindow("2011-01-01T06:00", "2011-01-01T11:00");
 
 	// Assert
 	expect(columns()).toBe(1);
@@ -252,8 +251,7 @@ test("a drag over buckets stays inside the current window", async () => {
 	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
 	renderChart(bucketProps(onWindowChange));
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
-	setDate("From", "2011-01-01T06:00");
-	setDate("To", "2011-01-03T11:00");
+	setWindow("2011-01-01T06:00", "2011-01-03T11:00");
 	await userEvent.keyboard("{Escape}");
 
 	// Act
