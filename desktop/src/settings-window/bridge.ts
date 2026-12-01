@@ -117,7 +117,6 @@ export interface SettingsBridge {
 	chooseFolder(current: string): Promise<string | undefined>;
 	/** The system's file picker; `undefined` when cancelled. */
 	chooseProgram(current: string): Promise<string | undefined>;
-	/** The system's file picker for the Gurobi licence; `undefined` when cancelled. */
 	chooseLicence(current: string): Promise<string | undefined>;
 	/** Confirms, asks for the licence file, then downloads, with progress to
 	 * `onGurobiProgress`. Changes no setting: the page stages the result. */

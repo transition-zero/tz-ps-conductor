@@ -70,6 +70,7 @@ function control({
 	trial = LISTENING,
 	gitInstalled = true,
 	gurobi,
+	platform = process.platform,
 }: {
 	env?: NodeJS.ProcessEnv;
 	/** Undefined while the backend is down. */
@@ -80,6 +81,7 @@ function control({
 	trial?: TrialStart;
 	gitInstalled?: boolean;
 	gurobi?: GurobiOptions;
+	platform?: NodeJS.Platform;
 } = {}) {
 	const calls: string[] = [];
 	const started: unknown[] = [];
@@ -87,7 +89,7 @@ function control({
 	const controller = new SettingsController({
 		env,
 		home,
-		platform: "darwin",
+		platform,
 		machine: MACHINE,
 		backend: {
 			start: () => calls.push("start"),
@@ -118,7 +120,7 @@ function polls(count: number): Promise<void> {
 test("shows the document's settings over the defaults, and the machine, from a file it may write", () => {
 	// Arrange
 	writeConfig({ durable: { worker_concurrency: 3 }, other: { kept: true } });
-	const { controller } = control();
+	const { controller } = control({ platform: "darwin" });
 
 	// Act
 	const view = controller.view();
@@ -1393,7 +1395,7 @@ test("refuses a licence file inside the solvers folder, which an install or a re
 	expect(readConfig()).toEqual({});
 });
 
-test("refuses a picked licence file inside the solvers folder before anything is downloaded", () => {
+test("names a licence file inside the solvers folder as refused, and one outside as allowed", () => {
 	// Arrange
 	const inside = path.join(gurobiFolder(), "gurobi.lic");
 	const { controller } = control({ gurobi: gurobiSupport() });
