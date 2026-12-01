@@ -259,7 +259,8 @@ jobs:
       # The check runs the package's whole suite, where mutmut's stats step may run only
       # the tests it has not seen, so a check that passes does not clear that step. It
       # runs after the artifacts, because it copies the package into the mutants folder
-      # again. The 180 minutes outlast that suite, which runs on one process.
+      # again. The 180 minutes outlast that suite, which runs on one process; a mutate step
+      # that fails late leaves fewer, and the job's own limit then stops the check.
       - name: Name each test that fails under mutmut
         if: failure() && steps.mutate.outcome == 'failure'
         continue-on-error: true

@@ -25,9 +25,11 @@ class CheckError(Exception):
 
 
 def list_failures_under_mutmut(package: Package, settings: Settings) -> list[RunRecord]:
-    """The tests that fail when the suite runs as mutmut's stats run runs it, from its copy
-    of the package, so a fault in the set-up shows before a long run. pytest writes to this
-    process's own output, because mutmut's own stats step loses it in a forked child."""
+    """The tests that fail when the package's whole suite runs from mutmut's copy, in its
+    stats run's environment, so a fault in the set-up shows before a long run. mutmut's own
+    stats step may run only the tests it has not seen, and it stops at the first failure, so
+    no failure here does not clear that step. pytest writes to this process's own output,
+    because mutmut loses a forked child's."""
     generate_mutants(package, settings)
     with TemporaryDirectory() as folder:
         records = Path(folder) / "runs.jsonl"
