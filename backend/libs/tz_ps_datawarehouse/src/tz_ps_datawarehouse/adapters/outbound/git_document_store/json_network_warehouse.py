@@ -33,6 +33,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 
@@ -82,6 +83,11 @@ from tz_ps_datawarehouse.adapters.outbound._components_change import (
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._figures import (
+    WrittenSeries,
+    build_document_with_figures,
+    build_figure_metadata,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
@@ -204,6 +210,9 @@ from tz_ps_datawarehouse.warehouse import (
 
 logger = logging.getLogger(__name__)
 
+_SCRATCH_RUN_VALUES = "run-values.parquet"
+"""Where the run values are copied to be read, outside the record's own directory."""
+
 
 @dataclass(frozen=True)
 class _NewVersion:
@@ -256,6 +265,11 @@ class _NewVersion:
         if isinstance(self.content, SolveResult) and self.content.handover is not None:
             return self.content.handover.run_values
         return None
+
+
+def _fills_results(document: Mapping[str, Any]) -> bool:
+    """Whether this write brings the results a result figure reads."""
+    return str(document.get("status")) == NetworkStatus.SUCCEEDED.value
 
 
 def _copy_run_values(path: Path, run_values: StoredObject | Path | None) -> str | None:
@@ -511,6 +525,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             if path.exists():
                 raise_logged(logger, NetworkAlreadyExistsError(network.network_key))
             created_at = created_at or datetime.now(UTC)
+            network = self._build_network_with_figures(network)
             self._write(path, network, created_at, authors or _FirstVersionAuthors())
             info = self._build_version_info(path, created_at, network.status)
         logger.info(
@@ -591,13 +606,28 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             current = self._build_version_info(path, created_at, status)
             return SeriesWriteResult(current, False, comparison.changed, comparison.unchanged)
         self._validate_current_version(path, new.key, expected_version_id)
+        narrowed = reader.build_narrowed(comparison.changed)
+        removed = (change.removed_series & comparison.changed) - build_replaced_series(
+            new.components
+        )
+        document = self._build_document_with_figures(
+            WrittenSeries(
+                document,
+                incoming=narrowed,
+                carried_from=carried,
+                removed=removed,
+                sources=new.series_sources,
+            ),
+            run_values=None,
+            fills_results=_fills_results(document),
+        )
         self._write_document(
             path,
             document,
             created_at,
-            reader.build_narrowed(comparison.changed),
+            narrowed,
             carried,
-            (change.removed_series & comparison.changed) - build_replaced_series(new.components),
+            removed,
             series_sources=new.series_sources,
         )
         version = self._build_version_info(path, created_at, NetworkStatus(document["status"]))
@@ -609,6 +639,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         payload = StoredNetwork.payload_in(path)
         document = self._build_document_for_write(payload, path, new)
         if self._can_keep_held_partitions(payload, path, new, document):
+            # It keeps the parent's partitions, its run values and its result figures, so
+            # the hook works out its input figures alone.
+            document = self._build_document_with_figures(
+                WrittenSeries(document, carried_from=self._build_stored_series(payload, path)),
+                run_values=None,
+                fills_results=False,
+            )
             self._write_document_onto_held_partitions(
                 path,
                 document,
@@ -616,12 +653,27 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 keeps_run_values=isinstance(new.content, DerivedValuesChange),
             )
         else:
+            reader = self._build_incoming_series_reader(new, document)
+            carried = self._build_carried_series(payload, path, new)
+            document = self._build_document_with_figures(
+                WrittenSeries(
+                    document,
+                    series_values=new.series_values,
+                    incoming=reader,
+                    carried_from=carried,
+                    removed=new.removed_series,
+                    kept_timesteps=new.kept_timesteps,
+                    sources=new.series_sources,
+                ),
+                run_values=new.run_values,
+                fills_results=_fills_results(document),
+            )
             self._write_document(
                 path,
                 document,
                 created_at,
-                self._build_incoming_series_reader(new, document),
-                self._build_carried_series(payload, path, new),
+                reader,
+                carried,
                 new.removed_series,
                 new.kept_timesteps,
                 series_values=new.series_values,
@@ -879,6 +931,45 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         except (KeyError, TypeError) as unreadable:
             raise CorruptRecordError(path) from unreadable
         return document
+
+    def _build_network_with_figures(self, network: NetworkModel) -> NetworkModel:
+        """The model with each figure this write can fill in its metadata (#2801). A whole
+        model holds its own series, and no run values, so a measure reads none."""
+        document = network.serialize_with_series_lengths()
+        series = WrittenSeries(document, series_values=dict(network.iterate_series_values()))
+        figures = build_figure_metadata(
+            document,
+            read_series=series.read,
+            read_run_values=lambda query: read_run_value_table(None, document, query, self._limits),
+            fills_results=network.status is NetworkStatus.SUCCEEDED,
+        )
+        if not figures:
+            return network
+        with_figures: NetworkModel = network.model_copy(
+            update={"metadata": {**network.metadata, **figures}}
+        )
+        return with_figures
+
+    def _build_document_with_figures(
+        self,
+        series: WrittenSeries,
+        *,
+        run_values: StoredObject | Path | None,
+        fills_results: bool,
+    ) -> dict[str, Any]:
+        """``series.document`` with each figure this write can fill in its metadata. The
+        run values are copied out first, because a measure is read from a file."""
+        with TemporaryDirectory() as scratch:
+            held = Path(scratch) / _SCRATCH_RUN_VALUES
+            copied = held if copy_run_values(run_values, held) else None
+            return build_document_with_figures(
+                series.document,
+                read_series=series.read,
+                read_run_values=lambda query: read_run_value_table(
+                    copied, series.document, query, self._limits
+                ),
+                fills_results=fills_results,
+            )
 
     def _build_stored_series(self, payload: dict[str, Any], path: Path) -> StoredSeries:
         name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))

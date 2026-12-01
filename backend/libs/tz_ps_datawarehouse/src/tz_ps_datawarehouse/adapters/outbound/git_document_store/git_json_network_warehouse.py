@@ -30,7 +30,7 @@ import json
 import logging
 import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -86,6 +86,10 @@ from tz_ps_datawarehouse.adapters.outbound._components_change import (
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._figures import (
+    WrittenSeries,
+    build_document_with_figures,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
@@ -437,6 +441,13 @@ def _find_step_the_mirror_keeps(
     return step if parent_sha is None else None
 
 
+def _fills_results(save: _Save) -> bool:
+    """Whether this write brings the results a result figure reads. A save that keeps the
+    parent's partitions brings none: its results and its result figures are the parent's,
+    which its document already carries."""
+    return save.status == NetworkStatus.SUCCEEDED.value and not save.keeps_parent_partitions
+
+
 def _find_run_values(write_request: _WriteRequest, scratch: Path) -> Path | None:
     content = write_request.content
     if not isinstance(content, SolveResult) or content.handover is None:
@@ -660,6 +671,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _write_version(self, key: NetworkKey, save: _Save) -> _Written:
         project, name = _build_segments(key)
         with TemporaryDirectory() as scratch:
+            save = self._build_save_with_figures(save)
             committed = self._commit_network(
                 name, save, StoredSeries(Path(scratch) / _git.SERIES_DIRECTORY, self._limits)
             )
@@ -687,6 +699,28 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         )
         self._set_committed_record(name, committed, info)
         return _Written(info, advanced)
+
+    def _build_save_with_figures(self, save: _Save) -> _Save:
+        """The save with each headline figure this write can fill in its document's
+        metadata (#2801). The mirror writes this document too, so both hold the figures."""
+        series = WrittenSeries(
+            save.document,
+            series_values=save.series_values,
+            incoming=save.reader,
+            carried_from=save.carried_from,
+            removed=save.removed_series,
+            kept_timesteps=save.kept_timesteps,
+            sources=save.series_sources,
+        )
+        document = build_document_with_figures(
+            save.document,
+            read_series=series.read,
+            read_run_values=lambda query: read_run_value_table(
+                save.run_values, save.document, query, self._limits
+            ),
+            fills_results=_fills_results(save),
+        )
+        return replace(save, document=document)
 
     def _set_committed_record(
         self, name_segment: str, committed: _Committed, info: VersionInfo

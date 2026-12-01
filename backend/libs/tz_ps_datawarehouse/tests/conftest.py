@@ -520,6 +520,10 @@ class _Warehouses(NamedTuple):
     keeps_run_values: bool = True
     """False for a backend that keeps no run values, which the run values tests assert."""
 
+    reads_a_series_at_a_write: bool = True
+    """False for a backend whose write cannot read the series the version will hold, so a
+    figure over one is stored as not worked out for the filling job to answer."""
+
     corrupt_a_network: Callable[[NetworkKey], None] | None = None
     """Leaves the stored document of a network unreadable. None for a backend that stores
     rows, not documents."""
@@ -621,6 +625,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
         keeps_run_values=False,
+        reads_a_series_at_a_write=False,
     )
 
 
@@ -766,6 +771,11 @@ def update_index(_both_warehouses: _Warehouses) -> Callable[[], None]:
 def needs_series(_both_warehouses: _Warehouses) -> None:
     if not _both_warehouses.stores_series:
         pytest.skip("this backend stores no series yet")
+
+
+@pytest.fixture()
+def reads_a_series_at_a_write(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.reads_a_series_at_a_write
 
 
 @dataclass(frozen=True)

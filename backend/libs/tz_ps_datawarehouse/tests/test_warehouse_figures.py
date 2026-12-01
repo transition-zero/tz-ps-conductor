@@ -1,0 +1,351 @@
+"""Each write stores the figures its framework provides, against each adapter (#2801).
+
+The figures this repository ships are declared in `tz_ps_expressions`, and rung 1 of the
+epic holds their own tests. These tests declare three of their own over PyPSA's component
+types, so they hold the hook's behaviour rather than today's registry.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+# Registers the framework the components and the expressions below need.
+import tz_ps_pypsa  # noqa: F401
+from tz_ps_datawarehouse import (
+    ComponentsChange,
+    DerivedValuesChange,
+    NetworkWarehouse,
+    ProjectWarehouse,
+    PutComponent,
+    SeriesChange,
+    SnapshotWeightingsChange,
+)
+from tz_ps_datawarehouse.adapters.outbound import _figures
+from tz_ps_datawarehouse.adapters.outbound._figures import build_figure_key
+from tz_ps_expressions import Figure
+from tz_ps_models import (
+    Aggregate,
+    ComponentModel,
+    NetworkKey,
+    NetworkModel,
+    NetworkStatus,
+    ObjectKey,
+    Parameter,
+    ProjectModel,
+    SeriesIdentity,
+    ValueKind,
+)
+from tz_ps_ports import StoredObject
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.series_parquet import write_series_parquet
+
+FRAMEWORK = "pypsa"
+KEY = NetworkKey(project="acme", name="baseline")
+
+CAPACITY = Figure(
+    name="capacity",
+    expression="sum(Generator.p_nom)",
+    unit="MW",
+    frameworks=frozenset({FRAMEWORK}),
+    is_result_figure=False,
+)
+DISPATCH = Figure(
+    name="dispatch",
+    expression="sum(Generator.p)",
+    unit="MWh",
+    frameworks=frozenset({FRAMEWORK}),
+    is_result_figure=True,
+)
+AVAILABILITY = Figure(
+    name="availability",
+    expression="sum(Generator.p_max_pu)",
+    unit="p.u.",
+    frameworks=frozenset({FRAMEWORK}),
+    is_result_figure=False,
+)
+BY_CARRIER = Figure(
+    name="capacity_by_carrier",
+    expression="Generator.p_nom",
+    unit="MW",
+    frameworks=frozenset({FRAMEWORK}),
+    is_result_figure=False,
+    group_by="carrier",
+    aggregate=Aggregate.SUM,
+)
+
+DECLARED = (CAPACITY, DISPATCH, AVAILABILITY)
+
+
+@pytest.fixture(autouse=True)
+def declared(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Figure]]:
+    """The figures the stub framework provides. A test appends to it before it writes."""
+    held = list(DECLARED)
+    monkeypatch.setattr(
+        _figures, "list_framework_figures", lambda framework: list(held) if framework else []
+    )
+    yield held
+
+
+def _build_network(*, count: int, is_solved: bool, capacity: float = 50.0) -> NetworkModel:
+    """One generator, with an input series, a constant and a solve's output series."""
+    network = NetworkModel(
+        project_name=KEY.project,
+        name=KEY.name,
+        framework_name=FRAMEWORK,
+        timesteps=tuple(f"t{index}" for index in range(count)),
+    )
+    network.add_or_replace(ComponentModel(name="b0", component_type="Bus"))
+    generator = _build_generator()
+    network.add_or_replace(generator)
+    generator.set_parameter(
+        Parameter(attribute="p_max_pu", values=tuple(1.0 for _ in range(count))),
+        check_capability=False,
+    )
+    generator.set_parameter(
+        Parameter(attribute="p_nom", values=(capacity,), value_kind=ValueKind.CONSTANT),
+        check_capability=False,
+    )
+    if is_solved:
+        generator.set_parameter(
+            Parameter(attribute="p", values=tuple(2.0 for _ in range(count))),
+            check_capability=False,
+        )
+        network.status = NetworkStatus.SUCCEEDED
+    return network
+
+
+@pytest.fixture(params=[3, 600], ids=["inline", "parquet"])
+def count(request: pytest.FixtureRequest) -> int:
+    held: int = request.param
+    return held
+
+
+@pytest.fixture()
+def warehouse(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, count: int
+) -> NetworkWarehouse:
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(_build_network(count=count, is_solved=True), "create network")
+    return networks
+
+
+def _read_figures(warehouse: NetworkWarehouse) -> dict[str, Any]:
+    """Each stored figure of the current version, by its name, as a reader sees it."""
+    metadata = warehouse.get_record(KEY).metadata
+    return {
+        key.removeprefix("figure:"): json.loads(str(value))
+        for key, value in metadata.items()
+        if key.startswith("figure:")
+    }
+
+
+def _read_metadata_keys(warehouse: NetworkWarehouse) -> list[str]:
+    return sorted(warehouse.get_record(KEY).metadata)
+
+
+@pytest.mark.usefixtures("needs_series")
+class TestTheWriteThatStoresAFigure:
+    def test_a_whole_network_stores_each_figure_the_framework_provides(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        # Act
+        stored = _read_figures(warehouse)
+
+        # Assert
+        assert sorted(stored) == ["availability", "capacity", "dispatch"]
+        assert stored["capacity"]["value"] == 50.0
+        assert stored["dispatch"]["value"] == 2.0 * count
+        assert stored["availability"]["value"] == float(count)
+
+    def test_a_figure_carries_the_hash_of_the_expression_it_was_worked_out_from(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        # Act
+        stored = _read_figures(warehouse)
+
+        # Assert
+        assert stored["capacity"]["hash"] == CAPACITY.hash_expression()
+        assert stored["dispatch"]["hash"] == DISPATCH.hash_expression()
+
+    def test_the_held_cell_count_is_the_grid_the_reduction_read(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        """One generator by every timestep for the series, and one cell for the constant,
+        so an empty sum can be told from a true zero."""
+        # Act
+        stored = _read_figures(warehouse)
+
+        # Assert
+        assert stored["dispatch"]["held_cells"] == count
+        assert stored["capacity"]["held_cells"] == 1
+
+    def test_an_empty_sum_stores_no_held_cell_and_a_true_zero_stores_one(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        # Arrange
+        projects.create(ProjectModel(name="other"))
+        empty = NetworkModel(
+            project_name="other", name="empty", framework_name=FRAMEWORK, timesteps=("t0",)
+        )
+        empty.add_or_replace(ComponentModel(name="b0", component_type="Bus"))
+        networks.add(empty, "a network with no generator")
+        zero = _build_network(count=1, is_solved=False, capacity=0.0)
+        networks.add(zero.model_copy(update={"project_name": "other", "name": "zero"}), "zero")
+
+        # Act
+        held_of_empty = json.loads(
+            str(networks.get_record(NetworkKey("other", "empty")).metadata["figure:capacity"])
+        )
+        held_of_zero = json.loads(
+            str(networks.get_record(NetworkKey("other", "zero")).metadata["figure:capacity"])
+        )
+
+        # Assert
+        assert (held_of_empty["value"], held_of_empty["held_cells"]) == (0.0, 0)
+        assert (held_of_zero["value"], held_of_zero["held_cells"]) == (0.0, 1)
+
+    def test_an_edit_moves_the_figure_it_changes(self, warehouse: NetworkWarehouse) -> None:
+        # Act
+        warehouse.update(KEY, _build_capacity_change(80.0), "raise the capacity")
+
+        # Assert
+        assert _read_figures(warehouse)["capacity"]["value"] == 80.0
+
+    def test_an_edit_that_drops_the_results_drops_every_result_figure(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        """A version never reports the solve before it as its own."""
+        # Act
+        warehouse.update(KEY, _build_capacity_change(80.0), "raise the capacity")
+
+        # Assert
+        assert warehouse.get_record(KEY).version.status is NetworkStatus.NOT_RUN
+        assert sorted(_read_figures(warehouse)) == ["availability", "capacity"]
+
+    def test_a_derived_values_change_keeps_the_result_figure_its_parent_held(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        """It keeps the parent's results and its partitions, so it keeps its figures."""
+        # Act
+        warehouse.update(KEY, DerivedValuesChange(()), "no derived values")
+
+        # Assert
+        assert _read_figures(warehouse)["dispatch"]["value"] == 2.0 * count
+
+    def test_a_snapshot_weightings_change_keeps_the_input_figure_answering(
+        self, warehouse: NetworkWarehouse
+    ) -> None:
+        # Act
+        warehouse.update(KEY, SnapshotWeightingsChange({"generators": (2.0,)}), "weightings")
+
+        # Assert
+        assert _read_figures(warehouse)["capacity"]["value"] == 50.0
+
+    def test_a_figure_above_the_cell_limit_stores_no_value_and_the_write_succeeds(
+        self, warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch, count: int
+    ) -> None:
+        # Arrange
+        monkeypatch.setattr(_figures, "MAX_EXPRESSION_CELLS", 0)
+
+        # Act
+        info = warehouse.update(KEY, _build_capacity_change(80.0), "an edit over the limit")
+
+        # Assert
+        assert info.status is NetworkStatus.NOT_RUN
+        stored = _read_figures(warehouse)
+        assert stored["capacity"] == {
+            "value": None,
+            "held_cells": 0,
+            "hash": CAPACITY.hash_expression(),
+        }
+
+    def test_a_figure_the_engine_refuses_stores_no_value_and_the_write_succeeds(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, declared: list[Figure]
+    ) -> None:
+        # Arrange
+        declared.append(
+            Figure(
+                name="refused",
+                expression="sum(Generator.p_nom / Generator.p_max_pu)",
+                unit="MW",
+                frameworks=frozenset({FRAMEWORK}),
+                is_result_figure=False,
+            )
+        )
+        projects.create(ProjectModel(name="other"))
+        network = _build_network(count=1, is_solved=False)
+        generator = network.list_components("Generator")[0]
+        generator.set_parameter(
+            Parameter(attribute="p_max_pu", values=(0.0,)), check_capability=False
+        )
+
+        # Act
+        networks.add(network.model_copy(update={"project_name": "other"}), "divides by zero")
+
+        # Assert
+        stored = json.loads(
+            str(networks.get_record(NetworkKey("other", KEY.name)).metadata["figure:refused"])
+        )
+        assert stored["value"] is None
+
+    def test_a_grouped_figure_is_not_stored_yet(
+        self, warehouse: NetworkWarehouse, declared: list[Figure]
+    ) -> None:
+        """Part 4 of the epic stores a grouped figure; this write leaves it out rather
+        than storing a scalar for it."""
+        # Arrange
+        declared.append(BY_CARRIER)
+
+        # Act
+        warehouse.update(KEY, _build_capacity_change(80.0), "an edit")
+
+        # Assert
+        assert build_figure_key(BY_CARRIER.name) not in _read_metadata_keys(warehouse)
+
+    def test_a_series_write_moves_a_figure_that_reads_that_series(
+        self, warehouse: NetworkWarehouse, count: int, reads_a_series_at_a_write: bool
+    ) -> None:
+        """A backend whose write cannot read the series it stores leaves the figure for
+        the filling job, rather than storing a number read from the parent."""
+        # Arrange
+        raised = _build_series_change(
+            {SeriesIdentity("Generator", "gas", "p_max_pu"): tuple(2.0 for _ in range(count))}
+        )
+
+        # Act
+        warehouse.write_series(KEY, raised, "raise the availability")
+
+        # Assert
+        stored = _read_figures(warehouse)["availability"]
+        assert stored["value"] == (2.0 * count if reads_a_series_at_a_write else None)
+
+
+def _build_capacity_change(capacity: float) -> ComponentsChange:
+    """The generator with a new capacity, keeping the series the parent holds for it: a
+    put component may hold no series of its own."""
+    generator = _build_generator()
+    generator.set_parameter(
+        Parameter(attribute="p_nom", values=(capacity,), value_kind=ValueKind.CONSTANT),
+        check_capability=False,
+    )
+    return ComponentsChange(
+        put_components=(
+            PutComponent(generator, frozenset({SeriesIdentity("Generator", "gas", "p_max_pu")})),
+        )
+    )
+
+
+def _build_generator() -> ComponentModel:
+    """A PyPSA generator needs its bus, which `ComponentModel` takes as an extra field."""
+    body: dict[str, Any] = {"name": "gas", "component_type": "Generator", "bus": "b0"}
+    return ComponentModel(**body)
+
+
+def _build_series_change(series: dict[SeriesIdentity, tuple[float, ...]]) -> SeriesChange:
+    parquet = StoredObject(InMemoryObjectStore(), ObjectKey("upload/a-request/series.parquet"))
+    write_series_parquet(parquet, series)
+    return SeriesChange(parquet)

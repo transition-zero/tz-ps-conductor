@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -51,6 +51,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._figures import WrittenSeries, build_figure_metadata
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -297,6 +298,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             copied_from=copied_from,
             authoring_import_id=authoring_import_id,
             authoring_step=authoring_step,
+            metadata=_build_metadata_with_figures(network, incoming.document),
         )
         content = incoming.content
         change = Change(
@@ -406,7 +408,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
                 build_version_info(parent.row), False, against.changed, against.unchanged
             )
         _validate_expected_version(request.key, request.expected_version_id, network)
-        written = await create_version(connection, parent, against.fields, against.change)
+        written = await create_version(
+            connection, request.key, parent, against.fields, against.change
+        )
         if not await update_current_version(
             connection, network, written, network.current_version_number
         ):
@@ -917,6 +921,23 @@ async def _read_values(
     return list(scalars), list(parameters)
 
 
+def _build_metadata_with_figures(
+    network: NetworkModel, document: Mapping[str, Any]
+) -> dict[str, Any]:
+    """A first version's metadata with each figure the model answers (#2801). The model
+    holds its own series here, and no run values, so a measure reads none."""
+    series = WrittenSeries(document, series_values=dict(network.iterate_series_values()))
+    return {
+        **document.get("metadata", {}),
+        **build_figure_metadata(
+            document,
+            read_series=series.read,
+            read_run_values=None,
+            fills_results=network.status is NetworkStatus.SUCCEEDED,
+        ),
+    }
+
+
 async def _read_rows_without_series(
     connection: AsyncConnection, found: VersionAt
 ) -> _RowsWithoutSeries:
@@ -948,7 +969,7 @@ async def _write_version(
         return await _write_step_version(connection, network, parent, request)
     change, fields = await _build_person_change(connection, parent, request, staged, prepared)
     fields = replace(fields, restored_from=request.restored_from)
-    written = await create_version(connection, parent, fields, change)
+    written = await create_version(connection, request.key, parent, fields, change)
     expected = _build_expected_number(request.expected_version_id, network)
     if not await update_current_version(connection, network, written, expected):
         _raise_version_conflict(request.key, request.expected_version_id, network)
@@ -1059,7 +1080,7 @@ async def _write_run_version(
         authoring_attempt_id=attempt.attempt_id,
         restored_from=request.restored_from,
     )
-    written = await create_version(connection, parent, authored, change)
+    written = await create_version(connection, request.key, parent, authored, change)
     await update_current_version(connection, network, written, parent.row.version_number)
     return _Written(written, is_new=True)
 
@@ -1075,7 +1096,7 @@ async def _write_step_version(
         return _Written(replayed, is_new=False)
     change, fields = await build_model_change(connection, parent, request, request.content.network)
     authored = replace(fields, authoring_step=step, restored_from=request.restored_from)
-    written = await create_version(connection, parent, authored, change)
+    written = await create_version(connection, request.key, parent, authored, change)
     await update_current_version(connection, network, written, parent.row.version_number)
     return _Written(written, is_new=True)
 

@@ -8,7 +8,6 @@ from contextlib import AbstractContextManager, nullcontext
 
 import numpy as np
 from tz_ps_expressions import (
-    COMPONENTS,
     Call,
     ConstraintCheckError,
     ConstraintSyntaxError,
@@ -18,8 +17,8 @@ from tz_ps_expressions import (
     Shape,
     VersionValues,
     build_derived_shape,
+    calculate_cell_count,
     calculate_derived_value,
-    find_built_in,
     find_measure,
     iterate_calls,
     iterate_references,
@@ -62,7 +61,6 @@ from tz_ps_conductor.errors import (
     NetworkNotSolvedError,
 )
 from tz_ps_conductor.expression_checks import (
-    find_attribute_facts,
     has_result_reference,
     is_result_function,
 )
@@ -105,7 +103,7 @@ def read_grouped_values(
     selection = _find_selection(expression)
     measure = _find_plain_measure(expression, query, selection, record, shape)
     if measure is None:
-        validate_cell_count(_calculate_cell_count(expression, values, record))
+        validate_cell_count(_count_cells(expression, values, record))
     # A read by time step builds a component × time grid wherever it is grouped.
     is_gridded = measure is None or _is_read_by_step(measure, query)
     with evaluation_lock if is_gridded else nullcontext():
@@ -254,27 +252,6 @@ def _is_yes_no(key: str, component_types: Sequence[str], framework: str) -> bool
     )
 
 
-def _list_component_types(measure: Measure, record: NetworkRecord) -> list[str]:
-    """The types the network holds that a measure covers, as the record spells them."""
-    covered = (
-        None
-        if measure.component_types is None
-        else {component_type.lower() for component_type in measure.component_types}
-    )
-    return [
-        component_type
-        for component_type in record.component_counts
-        if covered is None or component_type.lower() in covered
-    ]
-
-
-def _calculate_component_count(measure: Measure, record: NetworkRecord) -> int:
-    return sum(
-        record.component_counts[component_type]
-        for component_type in _list_component_types(measure, record)
-    )
-
-
 def _find_measure_call(expression: Expression) -> Measure | None:
     if not isinstance(expression, Call) or expression.over is not None:
         return None
@@ -305,7 +282,7 @@ def _read_measure_groups(
     timestep_count = len(record.timesteps)
     filters: dict[str, frozenset[str]] = {}
     if selection is None:
-        matched = _calculate_component_count(measure, record)
+        matched = _count_components(measure, record)
     else:
         names = values.list_matches(selection)
         matched = len(names)
@@ -394,42 +371,31 @@ def _read_key_or_default(
     return None if parameter is None or parameter.default is None else str(parameter.default)
 
 
-def _calculate_cell_count(
-    expression: Expression, values: VersionValues, record: NetworkRecord
-) -> int:
-    """Matched components × time steps, summed over the grids the formula reads. A measure
-    with no selection counts every component it covers."""
-    steps = len(record.timesteps)
-    total = 0
-    by_selection: dict[int, int] = {}
-    in_mean = {
-        id(inner)
-        for call in iterate_calls(expression)
-        if call.function == "mean" and call.over != COMPONENTS
-        for inner in iterate_calls(call.arguments[0])
-    }
-    for call in iterate_calls(expression):
-        measure = find_measure(call.function) or find_built_in(call.function)
-        if measure is None or not measure.is_per_component:
-            continue
-        grids = (measure.grids_read_in_mean if id(call) in in_mean else None) or measure.grids_read
-        width = steps * grids if grids is not None else steps if measure.is_over_time else 1
-        if call.arguments:
-            by_selection[id(call.arguments[0])] = width
-        else:
-            total += _calculate_component_count(measure, record) * width
-    for reference in iterate_references(expression):
-        if isinstance(reference, Quantity):
-            width = steps if _is_over_time(reference, values) else 1
-        else:
-            width = by_selection.get(id(reference), steps)
-        total += len(values.list_matches(reference)) * width
-    return total
+def _count_cells(expression: Expression, values: VersionValues, record: NetworkRecord) -> int:
+    return calculate_cell_count(
+        expression,
+        values,
+        timestep_count=len(record.timesteps),
+        component_counts=record.component_counts,
+    )
 
 
-def _is_over_time(quantity: Quantity, values: VersionValues) -> bool:
-    facts = find_attribute_facts(quantity, values)
-    return facts is not None and facts.is_over_time
+def _count_components(measure: Measure, record: NetworkRecord) -> int:
+    return sum(record.component_counts[held] for held in _list_component_types(measure, record))
+
+
+def _list_component_types(measure: Measure, record: NetworkRecord) -> list[str]:
+    """The types the network holds that a measure covers, as the record spells them."""
+    covered = (
+        None
+        if measure.component_types is None
+        else {component_type.lower() for component_type in measure.component_types}
+    )
+    return [
+        component_type
+        for component_type in record.component_counts
+        if covered is None or component_type.lower() in covered
+    ]
 
 
 def _build_key_values(

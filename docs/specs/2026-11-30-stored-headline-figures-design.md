@@ -322,6 +322,63 @@ conductor type: `build_network_values` over a `NetworkModel` and a handover's ru
 `read_staged_series` over a staged parquet, `build_derived_value_results` and
 `build_reference_preview`.
 
+### 23. The cell count and the read set move below the warehouse
+
+The hook applies the cell limit of decision 10, and the limit's count lived in the
+conductor: `_calculate_cell_count` in `value_queries.py`, over a `NetworkRecord`. The
+warehouse cannot reach it.
+
+This is decision 20 again, for a second piece of the request path, and it takes the same
+answer. `calculate_cell_count` moves to `tz_ps_expressions.cell_counts`, with the limit
+beside it as `MAX_EXPRESSION_CELLS`, and takes the timestep count and the component counts
+rather than a record. The conductor's route reads the same function, so a query and a write
+refuse the same formula. `find_attribute_facts` moves with it, to `evaluation.py` beside
+the `ValueSource` it reads.
+
+`MAX_QUERY_CELLS` goes: two names for one number is what this move removes.
+
+A second module moves down with it, `tz_ps_expressions.reads`: whether an expression reads
+a series or a measure, which decision 25 needs.
+
+### 24. A figure the write cannot read keeps the entry the version already holds
+
+A write reads what it holds. A figure that names a series or a measure the write cannot
+read must not be stored as a number, and must not replace a good one either.
+
+So the hook leaves a figure alone when the document it is about to store already answers it
+under the same hash. Two cases need that:
+
+- a version that takes its parent's figures whole, which is a `DerivedValuesChange`: it
+  keeps the parent's results, and the hook works nothing out again;
+- a write on a backend that cannot read what the figure names, which decision 25 describes.
+
+A document that holds no figure, or one under another hash, stores "not worked out"
+instead, which is the marker of decision 10 and what the filling job looks for.
+
+### 25. PostgreSQL works a figure out from the rows it has just written
+
+The git and the JSON warehouses hold the version's document and its series at the write, so
+the hook reads both. PostgreSQL holds rows: the document of a solve or an inputs change
+carries no value at all, and its own skeleton holds no number (decision 20's section names
+the methods).
+
+So the PostgreSQL hook runs after `create_version`, inside the save's transaction, over the
+document the version's own rows make (`build_document_without_series`). That is one read of
+the version's static values for each write, and no series number among them.
+
+Two kinds of figure it therefore cannot fill:
+
+- one that reads a series. Reading them back here would read every number the save has just
+  written, which the memory rules of this package refuse.
+- one that reads a measure. This warehouse keeps no run values at all, which #2794 covers.
+
+Each is stored as "not worked out", and the filling job answers it in a process of its own.
+A figure over the document alone, which both installed capacity figures are, is filled on
+every PostgreSQL write path.
+
+The `add` path is the exception: it holds the whole model, its series included, so it fills
+every figure the model answers.
+
 ### 21. Three findings that shape the hook
 
 **The engine reduces a scalar figure on its own.** `calculate_derived_value` over
@@ -474,10 +531,26 @@ components, which is a small read it needs for the colours whatever the numbers 
 
 `version_values.py`: the `ValueSource` over a stored version, moved down by decision 20.
 
+`cell_counts.py`: `calculate_cell_count` and `MAX_EXPRESSION_CELLS`, moved down by
+decision 23. `reads.py`: `has_a_series_read` and `has_a_measure_read`, which decision 25
+asks before it reads.
+
+`evaluation.py`: `calculate_figure`, which answers the figure's cells and the held cells of
+the grid its reduction consumed, in one pass. Decision 21's third finding is why the count
+cannot come from the answer. One pass is why the engine answers both: the CO₂ figure's
+measure read is the expensive part, and a second pass would read it twice.
+
 ### `tz_ps_datawarehouse`
 
-`_figures.py`: `build_figure_key`, the stored object's codec, and `build_figure_metadata`,
-which works out each figure the write can fill over the document it is about to store.
+`_figures.py`: `build_figure_key`, `StoredFigure` with the codec of decision 12,
+`build_figure_metadata` and `build_document_with_figures`, which work out each figure the
+write can fill over the document it is about to store, and `WrittenSeries`, which answers
+the series that document names from the places a save carries them.
+
+`_series_codec.py`: `StoredSeries.read_values`, the narrowed read of a version's own
+parquet, beside the whole-directory read it already had.
+
+`pyproject.toml`: the dependency on `tz_ps_expressions` the owner settled on 2026-12-01.
 
 **Each backend reaches it at a place of its own.** There is no one write path the three
 share, so this part names each and the next part proves each.
@@ -615,7 +688,10 @@ and a preset is a separate feature.
   it cannot work out.
 - A memory bound on the write, in the shape of
   `libs/tz_ps_datawarehouse/tests/test_warehouse_memory.py`, so a figure cannot make the
-  write hold a grid for each value.
+  write hold a grid for each value. The engine holds a grid of the cells it reads, so a
+  write that fills a result figure holds one while it works it out, and the cell limit of
+  decision 10 bounds it. Those bounds run nightly rather than on a pull request, and a
+  figure over a network of that size may need a limit of its own, below the query's.
 
 ## What this leaves to later
 

@@ -347,7 +347,7 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"group_by": ["carrier"]}
 
     # Act
@@ -363,7 +363,7 @@ def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 4 + 4 * 4 - 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 4 + 4 * 4 - 1)
 
     def read_nothing(*_: object) -> None:
         raise AssertionError("a series was read")
@@ -459,7 +459,7 @@ def test_a_measure_with_no_selection_is_counted_as_every_component_it_covers(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
 
     # Act
     response = _query(client, {"expression": "supply() * 1"})
@@ -473,7 +473,7 @@ def test_a_built_in_is_counted_by_the_grids_it_reads(
 ) -> None:
     # Arrange
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 2 * generators * snapshots - 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 2 * generators * snapshots - 1)
 
     # Act
     response = _query(client, {"expression": "curtailment(Generator)"})
@@ -510,7 +510,7 @@ def test_a_measure_read_from_storage_over_time_is_counted_before_it_is_read(
 ) -> None:
     # Arrange
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", generators * snapshots - 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", generators * snapshots - 1)
 
     def read_nothing(*_: object) -> None:
         raise AssertionError("the run values were read")
@@ -543,7 +543,7 @@ def test_a_mean_of_opex_is_counted_with_its_start_up_and_shut_down_grids(
 ) -> None:
     # Arrange
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 5 * generators * snapshots - 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 5 * generators * snapshots - 1)
 
     # Act
     response = _query(client, {"expression": "mean(opex(Generator))"})
@@ -569,7 +569,7 @@ def test_split_by_sign_on_a_measure_is_worked_out_component_by_component(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
 
     # Act
     response = _query(client, {"expression": "supply(Generator)", "split_by_sign": True})
@@ -697,7 +697,7 @@ def test_opex_outside_a_mean_is_counted_as_one_grid(
 ) -> None:
     # Arrange
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", generators * snapshots)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", generators * snapshots)
 
     # Act
     response = _query(client, {"expression": "opex(Generator) * 1"})
