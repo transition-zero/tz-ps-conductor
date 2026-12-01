@@ -198,10 +198,10 @@ declares no aggregate. Two tests hold the two halves of that rule.
 
 ### 22. Which capacity "installed capacity" means on a solved version
 
-**Open, for the owner.** `Generator.p_nom` does not read the same number on every
-version. `_build_quantity` in `evaluation.py` sends every plain reference through
-`_find_solved_attribute`, which answers `p_nom_opt` where the type declares it and the
-version holds a result. So:
+**Settled: A, by the owner, on 2026-12-01.** `Generator.p_nom` does not read the same
+number on every version. `_build_quantity` in `evaluation.py` sends every plain reference
+through `_find_solved_attribute`, which answers `p_nom_opt` where the type declares it and
+the version holds a result. So:
 
 - on a version with no successful solve, the figure reads the capacity a user entered;
 - on a solved version, it reads the capacity the solve chose.
@@ -227,13 +227,20 @@ solved one.
 - **Option C: declare two figures for each type,** the entered capacity and the optimised
   one, and let the page choose. The most surface for the least settled need.
 
-**Recommendation: A.** This part of the epic moves where a number is worked out, not what
-it means, and the Network overview's number must not move under a user without a decision.
-Option B is a reasonable thing to want next, and it is a change of meaning, so it belongs
-to whoever owns the screen.
+**A is settled.** This epic moves where a number is worked out, not what it means, and the
+Network overview's number must not move under a user as a side effect. So the write hides
+the version's results for an input figure, which the hook's rules above now carry, and both
+figures keep `is_result_figure=False`.
 
-**This decision blocks nothing in part 1**, which stores no figure and changes no screen.
-It must be settled before part 2 fills these two figures.
+Two things follow for the parts that are not built yet. The stored figure and
+`values:query` answer different numbers for this one expression on a solved version, and
+the Visualisation tab's "Installed capacity by carrier" chart keeps reading the solved
+capacity through that query, so the chart and the Network overview still disagree there.
+Part 4 therefore switches the Network overview to the stored figure and leaves that chart
+as it is.
+
+Option B stays a reasonable thing to want. It is a change to what the overview shows, so it
+is its own ticket for whoever owns that screen, not part of this epic.
 
 Rejected: extending the language so a formula can read two component types, which is a
 change to the language's meaning and is out of scope; and storing the total alone, which
@@ -388,7 +395,10 @@ Each write asks which figures it can fill:
 - every other write fills the input figures alone, because a result figure's value would
   then read an input where a result is meant;
 - a write that drops the parent's results drops every result figure, so a version never
-  reports the previous solve's figure as its own.
+  reports the previous solve's figure as its own;
+- an input figure is worked out with the version's results hidden, on a solved version as
+  on an unsolved one, by decision 22. Without that step the engine would answer a solved
+  capacity where the figure means the entered one.
 
 The contract already gives that last rule: every form but a `SolveResult` with a handover,
 and a `DerivedValuesChange`, drops the parent's outputs. A `DerivedValuesChange` keeps
