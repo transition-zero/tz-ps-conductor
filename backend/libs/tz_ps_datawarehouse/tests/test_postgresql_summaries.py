@@ -15,6 +15,7 @@ from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_w
 from tz_ps_datawarehouse.adapters.outbound.postgresql._summaries import build_summary_page_query
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import NetworkModel, NetworkOrder, ProjectModel
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 PAGE_SIZE = 6
 BULK_NETWORKS = 3000
@@ -34,10 +35,12 @@ WHERE project.name = 'acme'
 @pytest.fixture()
 def postgresql_networks(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
     built = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(url=postgresql_url),
-            root_path=str(tmp_path),
+        build_warehouse_dependencies(
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(url=postgresql_url),
+                root_path=str(tmp_path),
+            )
         )
     )
     try:

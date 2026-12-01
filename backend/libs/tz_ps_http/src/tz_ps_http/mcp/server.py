@@ -48,6 +48,7 @@ from tz_ps_conductor import (
     ProjectNotFoundError,
     VersionNotFoundError,
 )
+from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     get_import_executor,
@@ -58,8 +59,8 @@ from tz_ps_conductor.dependencies import (
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
 from tz_ps_http.component_checks import (
+    list_numbers_json_cannot_carry,
     validate_component_name,
-    validate_component_numbers,
     validate_no_series,
 )
 from tz_ps_http.correlation import build_request_note
@@ -385,22 +386,34 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         """
         with _raise_refusals_as_tool_errors():
             owner = Project.get(project)
-            held = owner.get_network_without_series_values(network)
-            spellings = ComponentTypeSpellings.build_for_framework(held.framework_name)
-            for component in components:
-                declared = _get_declared_type(spellings, component["type"])
-                name = component["name"]
-                attributes = component.get("attributes", {})
-                validate_component_name(name)
-                validate_no_series(attributes, f"{declared.name} {name!r}")
-                with validate_component_numbers(held, declared, name, attributes):
-                    held.add_component(declared.name, name, **attributes)
-            before = owner.get_network_record(network).version.version_id
-            saved = held.save(
+            record = owner.get_network_record(network)
+            spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+            edits = [_build_create(spellings, component) for component in components]
+            saved = owner.update_components_from_edits(
+                network,
+                edits,
                 title=f"add {len(components)} component(s)",
                 description=_build_version_note(ctx),
             )
-        return _build_saved_version(owner.name, network, saved.version_id, before)
+        return _build_saved_version(
+            owner.name, network, saved.version_id, record.version.version_id
+        )
+
+    def _build_create(
+        spellings: ComponentTypeSpellings, component: ComponentToAdd
+    ) -> ComponentEdit:
+        declared = _get_declared_type(spellings, component["type"])
+        name = component["name"]
+        attributes = component.get("attributes", {})
+        validate_component_name(name)
+        validate_no_series(attributes, f"{declared.name} {name!r}")
+        return ComponentEdit(
+            kind=ComponentEditKind.CREATE,
+            component_type=declared.name,
+            name=name,
+            attributes=attributes,
+            refused_attributes=tuple(list_numbers_json_cannot_carry(attributes)),
+        )
 
     @server.tool(annotations=_REPLACES)
     def write_series(
@@ -513,7 +526,11 @@ def _build_framework_choice(frameworks: type[StrEnum]) -> Callable[[_Tool], _Too
 
 
 def _build_version_note(ctx: Context) -> str:
-    request = ctx.request_context.request
+    try:
+        request = ctx.request_context.request
+    except ValueError:
+        # A tool called outside a request, which FastMCP allows, carries no note either.
+        return ""
     # An in-memory client sends no HTTP request, so its versions carry no note.
     return build_request_note(request) if isinstance(request, Request) else ""
 

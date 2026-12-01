@@ -27,6 +27,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.scheduled_jobs imp
 from tz_ps_datawarehouse.config import STATE_DIRECTORY
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
 from tz_ps_ports import ScheduledJob, UnknownScheduledJobError
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 KEY = NetworkKey("acme", "baseline")
 
@@ -100,7 +101,7 @@ def test_an_unknown_job_name_is_refused(tmp_path: Path) -> None:
 def test_the_git_persistence_carries_its_jobs(tmp_path: Path) -> None:
     storage = StorageConfig(warehouse_kind=WarehouseKind.GIT, root_path=str(tmp_path))
 
-    persistence = build_persistence(storage)
+    persistence = build_persistence(build_warehouse_dependencies(storage))
 
     assert isinstance(persistence.scheduled_jobs, GitScheduledJobs)
     persistence.stop()
@@ -109,7 +110,7 @@ def test_the_git_persistence_carries_its_jobs(tmp_path: Path) -> None:
 def test_a_non_versioned_persistence_carries_no_jobs(tmp_path: Path) -> None:
     storage = StorageConfig(warehouse_kind=WarehouseKind.NON_VERSIONED, root_path=str(tmp_path))
 
-    persistence = build_persistence(storage)
+    persistence = build_persistence(build_warehouse_dependencies(storage))
 
     assert persistence.scheduled_jobs is None
     persistence.stop()

@@ -20,6 +20,7 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
+    SeriesChange,
     SeriesChangeRefusedError,
     SnapshotWeightingsChange,
     StepSave,
@@ -30,6 +31,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     ConstraintCheck,
     ConstraintProblem,
@@ -40,7 +42,6 @@ from tz_ps_models import (
     ExpressionMode,
     FloatArray,
     GroupedValues,
-    MapDescription,
     NetworkDocument,
     NetworkExport,
     NetworkKey,
@@ -58,14 +59,19 @@ from tz_ps_models import (
     ReferencePreview,
     RunValuesQuery,
     RunValueTable,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    UnresolvedReference,
     ValueQuery,
     VersionId,
     VersionInfo,
     parse_network_no_series,
 )
+from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.snapshot_weightings import (
     OBJECTIVE_WEIGHTING,
     build_kept_snapshot_weightings,
@@ -73,6 +79,24 @@ from tz_ps_models.snapshot_weightings import (
 )
 from tz_ps_models.values import find_unmatched_timestep
 
+from tz_ps_conductor.component_columns import (
+    ColumnsRequest,
+    ComponentColumns,
+    build_aggregate_attributes,
+    build_component_columns,
+    has_an_output_attribute,
+    validate_request,
+)
+from tz_ps_conductor.component_edits import (
+    ComponentEdit,
+    ComponentEditOutcome,
+    ComponentEditsToWrite,
+    EditedNetwork,
+    build_default_title,
+    find_components_to_edit,
+    locate_the_edits,
+    run_component_edits,
+)
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_network_exports,
@@ -104,7 +128,6 @@ from tz_ps_conductor.expression_checks import (
     validate_derived_values,
 )
 from tz_ps_conductor.network import Network
-from tz_ps_conductor.network_map import NetworkMap, build_network_map
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
@@ -395,32 +418,368 @@ class Project:
             self._warehouse.networks.get_document(key, version_id=version_id, components=components)
         )
 
-    def read_network_map(self, record: NetworkRecord, description: MapDescription) -> NetworkMap:
-        key = record.key
-        framework_name = record.framework_name
+    def update_components_from_edits(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        *,
+        title: str | None = None,
+        description: str = "",
+        constraints: Sequence[CustomConstraint] | None = None,
+        expected_version_id: VersionId | None = None,
+    ) -> ComponentEditOutcome:
+        """Apply every edit to one of this project's networks, and save them as one version.
+
+        Nothing is written unless every edit applies. ``constraints`` replaces the network's
+        custom constraints, and an empty sequence removes every one; ``None`` leaves them as
+        they are. Edits that change nothing write nothing and answer the version they read,
+        whatever ``expected_version_id`` names.
+
+        ``title`` names the version, and the edits name it themselves when it is None.
+
+        Raises ComponentEditRefusedError for a refusal, which carries the refusal itself and
+        the edit it belongs to, and what ``get_network`` raises for the read.
+        """
+        applied = self._run_component_edits(name, edits, constraints)
+        if not applied.is_changed:
+            return self._build_edit_outcome(applied, applied.read_version_id)
+        with locate_the_edits(applied.read_version_id, applied.written_by):
+            self._validate_the_read_version_is_current(
+                name, applied, constraints, expected_version_id
+            )
+            info = applied.network.save(
+                title=title
+                or build_default_title(edits, changes_constraints=applied.is_constraints_changed),
+                description=description,
+                expected_version_id=self._build_edits_guard(
+                    applied, constraints, expected_version_id
+                ),
+            )
+        return self._build_edit_outcome(applied, VersionId(info.version_id))
+
+    def _build_edits_guard(
+        self,
+        applied: EditedNetwork,
+        constraints: Sequence[CustomConstraint] | None,
+        expected_version_id: VersionId | None,
+    ) -> VersionId | None:
+        """A write that replaces the constraints lands on the version they were checked
+        against, as ``update_constraints`` does, so a save landing meanwhile is a conflict
+        rather than a lost change."""
+        if constraints is None:
+            return expected_version_id
+        return applied.read_version_id
+
+    def _validate_the_read_version_is_current(
+        self,
+        name: str,
+        applied: EditedNetwork,
+        constraints: Sequence[CustomConstraint] | None,
+        expected_version_id: VersionId | None,
+    ) -> None:
+        """A write that replaces the constraints writes only onto the version it read, so a
+        caller expecting another version is refused. The network is checked first, so a
+        refusal of its content is answered ahead of the conflict."""
+        if constraints is None or expected_version_id is None:
+            return
+        if expected_version_id == applied.read_version_id:
+            return
+        applied.network.validate()
+        current = VersionId(self.get_network_record(name).version.version_id)
+        raise VersionConflictError(
+            NetworkKey(project=self.name, name=name), expected_version_id, current
+        )
+
+    def build_draft_network(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        *,
+        version_id: VersionId | None = None,
+    ) -> NetworkWithoutSeriesValues:
+        """One of this project's networks with ``edits`` applied, saved nowhere, for a caller
+        that reads what an editor holds rather than what storage holds.
+
+        Checked as a save checks it, but for the custom constraints: a draft carries none,
+        and the batch that saves it sends the ones the editor holds.
+        """
+        network = self.get_network_without_series_values(name, version_id=version_id)
+        applied = run_component_edits(network, edits)
+        if applied.is_changed:
+            with locate_the_edits(applied.read_version_id, applied.written_by):
+                network.validate(constraints=False)
+        return network
+
+    def build_components_change_from_edits(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        *,
+        constraints: Sequence[CustomConstraint] | None = None,
+        defers_held_series: bool = False,
+    ) -> ComponentEditsToWrite:
+        """Apply every edit and check them as a save does, for a caller that writes them with
+        a series change through ``write_series``. Writes nothing itself.
+
+        With ``defers_held_series``, a value set over an attribute that holds a series is
+        checked against that series change rather than refused, and
+        ``prepare_series_change`` is what ``write_series`` must be given to finish the check.
+        """
+        # The series change names components the edits do not, and the version's own series
+        # decide what it writes, so this read holds every component.
+        applied = self._run_component_edits(
+            name,
+            edits,
+            constraints,
+            defers_held_series=defers_held_series,
+            reads_every_component=True,
+        )
+        with locate_the_edits(applied.read_version_id, applied.written_by):
+            change = applied.build_components_change()
+        return ComponentEditsToWrite(
+            change=change,
+            prepare_series_change=applied.build_series_change_to_write,
+            read_version_id=applied.read_version_id,
+            is_constraints_changed=applied.is_constraints_changed,
+            components=applied.components,
+            removed=applied.removed,
+            warnings=applied.warnings,
+        )
+
+    def _run_component_edits(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        constraints: Sequence[CustomConstraint] | None,
+        *,
+        defers_held_series: bool = False,
+        reads_every_component: bool = False,
+    ) -> EditedNetwork:
+        network = (
+            self.get_network_without_series_values(name)
+            if reads_every_component
+            else self._get_network_to_edit(name, edits, constraints)
+        )
+        return run_component_edits(
+            network, edits, constraints, defers_held_series=defers_held_series
+        )
+
+    def _get_network_to_edit(
+        self,
+        name: str,
+        edits: Sequence[ComponentEdit],
+        constraints: Sequence[CustomConstraint] | None,
+    ) -> NetworkWithoutSeriesValues:
+        """The components the edits name, where reading those refuses everything the whole
+        network refuses, and every component otherwise.
+
+        A batch of updates to one type changes no other component, so the read holds only
+        those, and the warehouse answers whether any component of the version holds a
+        required reference that names nothing. Every other batch takes the whole network: a
+        create is refused against every component's values, a delete reads what required the
+        component, and a rename moves every reference to it. So do a batch that sends
+        constraints, a framework whose own rules read the whole model, and a version holding
+        a constraint or a derived value, whose expression reads whatever components it steps
+        to.
+        """
+        wanted = find_components_to_edit(edits, constraints)
+        if wanted is None:
+            return self.get_network_without_series_values(name)
+        record = self.get_network_record(name)
+        if get_framework_or_fallback(record.framework_name).has_whole_network_rules:
+            return self.get_network_without_series_values(name)
+        if record.constraints or record.derived_values:
+            return self.get_network_without_series_values(name)
+        spellings = ComponentTypeSpellings.find_for_framework(record.framework_name)
+        found = (
+            None
+            if spellings is None
+            else spellings.find_component_type_by_any_spelling(wanted.component_type)
+        )
+        if found is None:
+            # The whole-network path refuses the edit that named a type no framework declares.
+            return self.get_network_without_series_values(name)
+        network = self.get_components_to_edit(name, found.name, wanted.names)
+        if network.framework_name != record.framework_name:
+            return self.get_network_without_series_values(name)
+        if network.holds_rules_over_every_component:
+            # A version written between the record read and this one. The record check above
+            # saves this read for a version that already held such a rule.
+            return self.get_network_without_series_values(name)
+        return network
+
+    def get_components_to_edit(
+        self,
+        name: str,
+        component_type: str,
+        names: Collection[str],
+        *,
+        version_id: VersionId | None = None,
+    ) -> NetworkWithoutSeriesValues:
+        """One of this project's networks holding only the named components of one type, for
+        a caller that edits those and no other.
+
+        A save writes what it changed, and its check asks storage about the components it
+        does not hold, so a write is still refused while any component of the version holds
+        a required reference that names nothing. Which read a batch of edits needs is
+        ``update_components_from_edits``'s own business, and a caller that reads this itself
+        takes that on: a version holding a custom constraint or a derived value needs every
+        component, because such an expression steps to whatever components it names, and a
+        save of this network would be refused for one it does not hold. Raises what
+        ``get_network`` raises.
+        """
+        key = NetworkKey(project=self.name, name=name)
         document = self._warehouse.networks.get_document(
             key,
-            version_id=record.version.version_id,
-            components=ColumnSelection(description.layers),
+            version_id=version_id,
+            components=ComponentSelection(component_type, names=frozenset(names)),
         )
-        spellings = ComponentTypeSpellings.build_for_framework(framework_name)
-        means: dict[SeriesIdentity, float | None] = {}
-        if document.series:
-            means = self._read_series_through_staging(
-                key,
-                framework_name,
-                record.version.version_id,
-                url_tokens={
-                    spellings.get_declared_type(series.identity.component_type).url_token
-                    for series in document.series
-                },
-                attributes={series.identity.attribute for series in document.series},
-                component_names={series.identity.component_name for series in document.series},
-                offset=0,
-                limit=None,
-                staging_id=None,
-            ).read_means()
-        return build_network_map(description, spellings, document, means)
+        network = NetworkWithoutSeriesValues.build_from_selected_document(document)
+        network._set_projects(self._projects)
+        return network
+
+    def _build_edit_outcome(
+        self, applied: EditedNetwork, version_id: VersionId
+    ) -> ComponentEditOutcome:
+        return ComponentEditOutcome(
+            version_id=version_id,
+            components=applied.components,
+            removed=applied.removed,
+            warnings=applied.warnings,
+        )
+
+    def list_unresolved_references(
+        self,
+        name: str,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        """Every reference of one stored version that names no component it holds, read from
+        storage rather than from a parsed network. Raises what ``get_network`` raises."""
+        return self._warehouse.networks.list_unresolved_references(
+            NetworkKey(project=self.name, name=name),
+            version_id=version_id,
+            strength=strength,
+        )
+
+    def list_held_component_keys(
+        self,
+        name: str,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        """Which of ``keys`` one stored version holds, read without parsing its components,
+        for a caller resolving the references of a component it is about to write. One read,
+        whatever the keys name."""
+        return self._warehouse.networks.list_held_component_keys(
+            NetworkKey(project=self.name, name=name), keys, version_id=version_id
+        )
+
+    def read_component_columns(
+        self, name: str, request: ColumnsRequest, *, version_id: VersionId | None = None
+    ) -> ComponentColumns:
+        """The attributes ``request`` names, of each component type it names, as one column
+        each, at ``version_id`` or the current version, with the aggregates it asks for over
+        the series among those attributes.
+
+        The stored document is parsed once for every type, so a caller that draws a whole
+        network pays for one parse of it. Asking for an aggregate opens the version a second
+        time, where the warehouse keeps the values. An attribute held as a series answers
+        ``"Series"`` for each component, and one held as a curve ``"Curve"``, because a
+        column carries neither; a series' aggregate is answered beside the columns. Raises
+        what ``get_network`` raises,
+        UnknownComponentTypeError for a type the framework does not declare, and
+        UnknownAttributeError for an attribute a type neither declares nor grows as a port.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
+        spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+        validate_request(request, spellings)
+        at = record.version.version_id
+        document = self._warehouse.networks.get_document(
+            key, version_id=at, components=ColumnSelection(request.types)
+        )
+        # Only a request naming an output reads the second index, so a read of inputs alone
+        # still makes one document read and at most one aggregate read.
+        outputs = (
+            tuple(
+                series.identity
+                for series in self._warehouse.networks.get_output_series_index(
+                    key, version_id=at
+                ).series
+            )
+            if has_an_output_attribute(request, spellings)
+            else ()
+        )
+        aggregates = self._read_column_aggregates(key, request, spellings, at, document, outputs)
+        return build_component_columns(
+            request, spellings, document, aggregates, output_series=outputs
+        )
+
+    def _read_column_aggregates(
+        self,
+        key: NetworkKey,
+        request: ColumnsRequest,
+        spellings: ComponentTypeSpellings,
+        version_id: VersionId,
+        document: NetworkDocument,
+        outputs: Sequence[SeriesIdentity],
+    ) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
+        """Narrowed to the types and the attributes the columns read, which ``document``
+        answers, so a port family's members narrow it as the named attributes do. The two
+        narrow as separate sets, so the scan still covers each named attribute on each named
+        type, and ``build_component_columns`` drops what no column answers."""
+        if not request.aggregates:
+            return {}
+        read = self._warehouse.networks.read_series_aggregates(
+            key,
+            request.aggregates,
+            version_id=version_id,
+            selection=build_selection(
+                spellings,
+                [
+                    spellings.get_declared_type(columns.component_type).url_token
+                    for columns in request.types
+                ],
+                sorted(
+                    {
+                        *build_aggregate_attributes(request, document),
+                        *(identity.attribute for identity in outputs),
+                    }
+                ),
+                (),
+                includes_results=bool(outputs),
+            ),
+        )
+        return dict(read.aggregates)
+
+    def read_series_aggregates(
+        self,
+        name: str,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        url_tokens: Collection[str] = (),
+        attributes: Collection[str] = (),
+        component_names: Collection[str] = (),
+    ) -> SeriesAggregates:
+        """Each of ``aggregates`` over every input series of one of this project's networks,
+        at ``version_id`` or the current version, keyed as ``read_series`` keys them.
+
+        ``url_tokens``, ``attributes`` and ``component_names`` narrow the read as they narrow
+        ``read_series``. The aggregates are worked out where the warehouse keeps the values,
+        so no series is copied and no value becomes a Python object. Raises what
+        ``read_series`` raises.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
+        spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+        selection = build_selection(spellings, url_tokens, attributes, component_names)
+        return self._warehouse.networks.read_series_aggregates(
+            key, aggregates, version_id=record.version.version_id, selection=selection
+        )
 
     def get_results_no_series(
         self, name: str, *, version_id: VersionId | None = None
@@ -750,6 +1109,7 @@ class Project:
         expected_version_id: VersionId | None = None,
         base_version_id: VersionId | None = None,
         components_change: ComponentsChange | None = None,
+        prepare_change: Callable[[SeriesChange], SeriesChange] | None = None,
     ) -> SeriesWriteSummary:
         """Change the per-timestep series of one of this project's networks.
 
@@ -771,6 +1131,10 @@ class Project:
         ``components_change``, as ``NetworkWithoutSeriesValues.build_components_change``
         builds it, is written with the series as one version, and ``content`` then names each
         component by its name after it.
+
+        ``prepare_change`` is given the series change once ``content`` is staged, and answers
+        the change to write; it may refuse it by raising before the warehouse writes
+        anything.
 
         ``staging_id`` is the key segment of the staged objects, so an object a killed
         process leaves behind names the caller that wrote it. It defaults to a fresh id.
@@ -796,6 +1160,8 @@ class Project:
             if item is not None:
                 staging.spellings.get_component_type_by_url_token(item.url_token)
             change = build_series_change(key, staging, content, item)
+            if prepare_change is not None:
+                change = prepare_change(change)
             written = self._warehouse.networks.write_series(
                 key,
                 change,
@@ -1711,6 +2077,12 @@ class ProjectFactory:
     def get(self, name: str) -> Project:
         if not self.warehouse.projects.exists(name):
             raise ProjectNotFoundError(name)
+        return Project(name, self)
+
+    def build_known_project(self, name: str) -> Project:
+        """A project this factory does not check for, for a caller whose read proved it.
+        Holds no record, and holds the name it is built with: a rename through another
+        caller's project moves that caller's project and not this one."""
         return Project(name, self)
 
     def get_project_record(self, name: str) -> ProjectRecord:

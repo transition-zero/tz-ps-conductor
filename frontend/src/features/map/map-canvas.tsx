@@ -12,7 +12,7 @@ import {
 import type { FitBoundsOptions } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type RefObject, useCallback, useMemo } from "react";
-import { drawBadge, drawGlyph, quietBasemap } from "@/features/map/basemap";
+import { drawGlyph, quietBasemap } from "@/features/map/basemap";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_INK,
@@ -31,6 +31,24 @@ const mapLib = import("maplibre-gl").then((lib) => {
 	return lib;
 });
 
+// MapLibre parses neither a color-mix() nor the color(srgb …) a browser computes it to.
+function plainColour(name: string) {
+	const probe = document.createElement("span");
+	probe.style.color = `var(--${name})`;
+	document.body.append(probe);
+	const computed = getComputedStyle(probe).color;
+	probe.remove();
+	const srgb =
+		/^color\(srgb ([\d.e+-]+) ([\d.e+-]+) ([\d.e+-]+)(?: \/ ([\d.]+%?))?\)$/.exec(
+			computed,
+		);
+	if (srgb === null) return computed;
+	const [r, g, b] = srgb
+		.slice(1, 4)
+		.map((part) => Math.round(Math.min(1, Math.max(0, Number(part))) * 255));
+	return `rgb(${r} ${g} ${b}${srgb[4] === undefined ? "" : ` / ${srgb[4]}`})`;
+}
+
 function readInk(): MapInk {
 	const css = getComputedStyle(document.documentElement);
 	const value = (name: string) => css.getPropertyValue(`--${name}`).trim();
@@ -47,6 +65,7 @@ function readInk(): MapInk {
 		storageUnit: value("type-storage-unit"),
 		store: value("type-store"),
 		selected: value("ring"),
+		draft: plainColour("draft-mark"),
 	};
 }
 
@@ -108,9 +127,7 @@ export function MapCanvas({
 			const keepBrowserMenu = (event: Event) => event.stopPropagation();
 			controls?.addEventListener("contextmenu", keepBrowserMenu);
 			instance.setMissingStyleImageResolver((id) => {
-				const drawn = id.startsWith("badge|")
-					? drawBadge(id.slice("badge|".length))
-					: drawGlyph(id);
+				const drawn = drawGlyph(id);
 				if (drawn === null) return;
 				const { image, ...options } = drawn;
 				instance.addImage(id, image, options);

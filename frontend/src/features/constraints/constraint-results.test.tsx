@@ -24,6 +24,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { holdElsewhere } from "@/test/web-locks";
 
 const PAGE = `${NETWORK}/components/custom_constraints`;
@@ -1154,6 +1155,52 @@ test("Export cells writes every cell of a per-cell constraint as CSV", async () 
 		"Generator,Z1 gas,t1,5,0,,1",
 		"Generator,Z1 gas,t2,,,,",
 		"Generator,Z1 gas,t3,7,2,,0",
+	]);
+});
+
+test("Export cells sends results_exported for the constraint results, with no table", async () => {
+	// Arrange
+	const track = startUserpilot();
+	solved(
+		[PER_ZONE],
+		[
+			{
+				name: "gas_per_zone",
+				value: {
+					dimensions: ["components", "time"],
+					rows: [byHour([5, null, 7], "Z1 gas")],
+				},
+				slack: {
+					dimensions: ["components", "time"],
+					rows: [byHour([0, null, 2], "Z1 gas")],
+				},
+				dual: null,
+				binding: {
+					dimensions: ["components", "time"],
+					rows: [byHour([1, null, 0], "Z1 gas")],
+				},
+			},
+		],
+	);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["2 cells", "min 0", "—", "1 of 2"]);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Show the cells of gas_per_zone" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(
+			await screen.findByTestId(
+				gridTestId.cell(line("gas_per_zone", "end"), "expression"),
+			),
+		).getByRole("button", { name: "Export cells" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(track.mock.calls).toEqual([
+		["results_exported", { what: "constraint_results" }],
 	]);
 });
 

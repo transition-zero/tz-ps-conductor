@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import importlib.metadata
 import importlib.util
 import json
 import logging
@@ -863,6 +864,51 @@ def test_another_solver_gets_no_highs_version_line() -> None:
 
     # Assert
     assert line is None
+
+
+def _installed_distributions(**versions: str) -> Callable[[str], str]:
+    def version(name: str) -> str:
+        if name not in versions:
+            raise importlib.metadata.PackageNotFoundError(name)
+        return versions[name]
+
+    return version
+
+
+@requires_pypsa
+def test_a_highs_banner_names_tz_highs_when_it_is_installed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    import highspy
+
+    monkeypatch.setattr(
+        importlib.metadata,
+        "version",
+        _installed_distributions(**{"tz-highspy": "1.0.0+highs1.16.0"}),
+    )
+
+    # Act
+    line = build_solver_banner(build_optimize_arguments({}, default_algorithm=HIPO))
+
+    # Assert
+    assert line == f"Solving with HiGHS {highspy.Highs().version()} (TZ-HiGHS 1.0.0)"  # type: ignore[no-untyped-call]
+
+
+@requires_pypsa
+def test_a_highs_banner_names_no_tz_highs_without_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    import highspy
+
+    monkeypatch.setattr(importlib.metadata, "version", _installed_distributions())
+
+    # Act
+    line = build_solver_banner(build_optimize_arguments({}, default_algorithm=HIPO))
+
+    # Assert
+    assert line == f"Solving with HiGHS {highspy.Highs().version()}"  # type: ignore[no-untyped-call]
 
 
 def test_another_solver_is_never_given_set_names() -> None:

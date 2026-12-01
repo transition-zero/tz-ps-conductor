@@ -4,11 +4,13 @@ import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type ReactElement,
 	useCallback,
+	useContext,
 	useEffect,
 	useId,
 	useRef,
 	useState,
 } from "react";
+import { PopupContainer } from "@/components/popup-container";
 import type { DraftRow } from "@/features/drafts/draft";
 import { SeriesChart } from "@/features/series/series-chart";
 import { useSeriesValues } from "@/features/series/use-series-values";
@@ -69,6 +71,7 @@ export function SeriesHoverCard({
 	children,
 }: SeriesHoverCardProps) {
 	const id = useId();
+	const container = useContext(PopupContainer);
 	const [open, setOpen] = useState(false);
 	// The keyboard focus's pending open, which any close cancels.
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -149,7 +152,12 @@ export function SeriesHoverCard({
 					dismissed.current = false;
 				}}
 			/>
-			<HoverCardContent side="bottom" align="start" className="w-70 p-4">
+			<HoverCardContent
+				container={container}
+				side="bottom"
+				align="start"
+				className="w-70 p-4"
+			>
 				<SeriesCard
 					context={context}
 					field={field}

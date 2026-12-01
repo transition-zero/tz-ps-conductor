@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from tz_ps_duckdb_filesystem import build_connection_settings
+
 DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES = 1_073_741_824
 """1 GiB. Measured: 110 million rows peak at 1.69 GB of process memory under this cap."""
 
@@ -27,7 +29,4 @@ class DuckdbLimits:
 
     @property
     def settings(self) -> tuple[tuple[str, str], ...]:
-        return (
-            ("memory_limit", f"{self.memory_limit_bytes}B"),
-            ("temp_directory", self.temp_directory.as_posix()),
-        )
+        return build_connection_settings(self.memory_limit_bytes, self.temp_directory)

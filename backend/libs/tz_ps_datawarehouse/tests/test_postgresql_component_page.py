@@ -20,6 +20,7 @@ from tz_ps_models import (
     TypeColumns,
     ValueKind,
 )
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -32,10 +33,12 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture()
 def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
     built = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(url=postgresql_url),
-            root_path=str(tmp_path),
+        build_warehouse_dependencies(
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(url=postgresql_url),
+                root_path=str(tmp_path),
+            )
         )
     )
     try:

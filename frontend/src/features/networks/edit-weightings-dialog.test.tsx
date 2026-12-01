@@ -41,6 +41,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
@@ -1240,4 +1241,20 @@ test("an earlier version's Weightings row opens nothing", async () => {
 		expect(list.getByText(/^Weightings/)).toBeInTheDocument(),
 	);
 	expect(list.queryByRole("button", { name: /^Weightings/ })).toBeNull();
+});
+
+test("setting weightings sends network_edited for the weightings", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { user, dialog } = await openDialog();
+	const objective = dialog.getByLabelText("Objective");
+	await user.clear(objective);
+	await user.type(objective, "2.5");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set weightings" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_edited", { what: "weightings" });
 });

@@ -14,7 +14,11 @@ import {
 	getPreviewNetworkExpressionMockHandler,
 	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import {
+	getGetFrameworkConstraintVocabularyMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -32,6 +36,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 installMultipartFormData();
 
@@ -701,12 +706,10 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 	expect(
 		within(expression()).getByTitle("Expected an expression."),
 	).toBeVisible();
-	await user.click(
-		within(screen.getByTestId(gridTestId.cell("c1", "name"))).getByRole(
-			"button",
-			{ name: "coal_out row actions" },
-		),
-	);
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: screen.getByTestId(gridTestId.cell("c1", "name")),
+	});
 	await user.click(await screen.findByRole("menuitem", { name: "Edit…" }));
 	fireEvent.change(
 		within(
@@ -1062,4 +1065,172 @@ test("a save's cleanup takes nothing back from a draft another tab began while i
 	expect(
 		((await stored()) as { constraints?: unknown } | undefined)?.constraints,
 	).toBeUndefined();
+});
+
+const settle = () =>
+	act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+test("a save of component and constraint changes sends version_saved counting the constraint changes, not the list", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([RAISE_Z1], [EDIT_GAS, DROP_WIND, ADD_COAL]);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	await waitFor(() => expect(batches).toHaveLength(1));
+	await settle();
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("version_saved", {
+		components_added: 0,
+		components_edited: 1,
+		components_deleted: 0,
+		component_types: 1,
+		series_changed: 0,
+		constraints: 3,
+	});
+});
+
+test("a save refused at a component and a constraint sends one version_save_refused listing both", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([RAISE_Z1], [ADD_COAL]);
+	server.use(
+		getEditComponentsWithJsonMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-component-attributes",
+					title: "Invalid",
+					status: 422,
+					detail: "Invalid.",
+					errors: [
+						{ location: "operations[0].p_nom", message: "Too large." },
+						{
+							location: "constraints.2.expression",
+							message: "Expected an expression.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await settle();
+	expect(track.mock.calls).toEqual([
+		[
+			"version_save_refused",
+			{
+				what: "components,constraints",
+				reason: "invalid-component-attributes",
+			},
+		],
+	]);
+});
+
+test("a multipart save refused at a constraint sends version_save_refused for constraints alone", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([], [ADD_COAL], {
+		generators: { p_max_pu: { "Z1 gas": { "0": "0.5" } } },
+	});
+	server.use(
+		getEditComponentsWithFormDataMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-constraints",
+					title: "Invalid constraints",
+					status: 422,
+					detail: "A constraint does not parse.",
+					errors: [
+						{
+							location: "body.constraints.2.expression",
+							message: "Expected an expression.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await settle();
+	expect(track.mock.calls).toEqual([
+		[
+			"version_save_refused",
+			{ what: "constraints", reason: "invalid-constraints" },
+		],
+	]);
+});
+
+test("a constraint refusal whose type list cannot be read sends version_save_refused for constraints alone", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeDraft([RAISE_Z1], [ADD_COAL]);
+	let typesDown = false;
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			if (typesDown) {
+				throw HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				);
+			}
+			return { items: [] };
+		}),
+		getEditComponentsWithJsonMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-constraints",
+					title: "Invalid constraints",
+					status: 422,
+					detail: "A constraint does not parse.",
+					errors: [
+						{
+							location: "constraints.2.expression",
+							message: "Expected an expression.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByTestId(gridTestId.cell("gas_cap", "name"));
+	const dialog = await openSave();
+	typesDown = true;
+	queryClient.removeQueries({
+		queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
+	});
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	await dialog.findByText("Expected an expression.");
+	await settle();
+	expect(track.mock.calls).toEqual([
+		[
+			"version_save_refused",
+			{ what: "constraints", reason: "invalid-constraints" },
+		],
+	]);
 });

@@ -34,6 +34,7 @@ import {
 	weightingProblem,
 	weightingsFromSpacing,
 } from "@/features/networks/utils";
+import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -229,6 +230,7 @@ function WeightingsForm({
 					name,
 					data: { weightings: sent, title },
 				});
+				track("network_edited", { what: "weightings" });
 				announceSaved(project, name);
 				return true;
 			});

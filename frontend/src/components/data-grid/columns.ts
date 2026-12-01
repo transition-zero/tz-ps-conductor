@@ -52,6 +52,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	filter?: DataGridFilter | false;
 	groupBy?: boolean;
 	numeric?: boolean;
+	// Keeps a numeric column's name at the start, where its type puts it at the end.
+	nameAtStart?: boolean;
 	cellClass?: string | ((row: TRow | undefined) => string | undefined);
 	// The header's tooltip.
 	headerHint?: string;
@@ -170,6 +172,7 @@ export function toColDef<TRow>(
 		filter,
 		groupBy,
 		numeric,
+		nameAtStart = false,
 		cellClass,
 		headerHint,
 		headerStart,
@@ -288,6 +291,8 @@ export function toColDef<TRow>(
 		...(numeric
 			? {
 					type: "rightAligned",
+					// Replaces the type's ag-right-aligned-header.
+					...(nameAtStart && { headerClass: "ag-left-aligned-header" }),
 					// A column's cellClass replaces its type's rather than merging with it.
 					cellClass: (params: CellClassParams<TRow>) =>
 						cn("ag-right-aligned-cell tabular-nums", rowClass(params)),

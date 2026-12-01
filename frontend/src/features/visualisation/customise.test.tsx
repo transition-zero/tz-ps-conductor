@@ -30,7 +30,7 @@ import {
 	test,
 	vi,
 } from "vitest";
-import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { reserveDraft } from "@/features/drafts/draft-lock";
 import {
 	moveDraftOnRename,
@@ -477,6 +477,7 @@ test("before a solve the Value list holds inputs only, and Time and the grouping
 		"Carrier",
 		"Bus",
 		"Each component",
+		"None",
 	]);
 	expect(await selectOptions(popover, "Colour by")).toEqual([
 		"None",
@@ -606,6 +607,7 @@ test("a formula spanning types says Several types and offers Component type", as
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Component type",
 		"Each component",
+		"None",
 	]);
 });
 
@@ -656,7 +658,7 @@ test("a list follows its network's rename", async () => {
 	expect(useChartLists.getState().lists.gb?.zonal).toBeUndefined();
 });
 
-test("Show all N and Others as one bar change the request and are saved with the card", async () => {
+test("Show all N changes the request and is saved with the card", async () => {
 	// Arrange
 	respond = (body) =>
 		body.expression === "Line.s_nom"
@@ -683,11 +685,11 @@ test("Show all N and Others as one bar change the request and are saved with the
 	current = { ...current, component_counts: { lines: 852 } };
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Line capacity");
-	await within(chart).findByText("Top 20 of 852 lines, by s_nom");
+	await within(chart).findByText("Top 100 of 852 lines, by s_nom");
 
 	// Act
 	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show all 852", pressed: false }),
+		within(chart).getByRole("button", { name: "Show all 852" }),
 	);
 
 	// Assert
@@ -697,40 +699,12 @@ test("Show all N and Others as one bar change the request and are saved with the
 		),
 	);
 	await within(chart).findByText("All 852 lines, by s_nom");
-
-	// Act
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show the top 20" }),
-	);
-	await userEvent.click(
-		await within(chart).findByRole("button", {
-			name: "Others as one bar",
-			pressed: false,
-		}),
-	);
-
-	// Assert
-	expect(
-		await within(chart).findByRole("button", {
-			name: "Others as one bar",
-			pressed: true,
-		}),
-	).toBeTruthy();
-
-	// Assert
-	await waitFor(() =>
-		expect(sent("Line.s_nom")).toContainEqual(
-			expect.objectContaining({
-				limits: { component: { count: 20, other: true } },
-			}),
-		),
-	);
 	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
-		expect.objectContaining({ id: "line-capacity", xLimit: "other" }),
+		expect.objectContaining({ id: "line-capacity", xLimit: "all" }),
 	);
 });
 
-test("Show all on a default chart offers Reset to preset in its menu, which brings back the largest 20", async () => {
+test("Show all on a default chart offers Reset to preset in its menu, which brings back the largest 100", async () => {
 	// Arrange
 	respond = (body) =>
 		body.expression === "Line.s_nom"
@@ -823,8 +797,7 @@ test("a zoom is not carried to the card on an earlier version", async () => {
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(sent("Generator.p_max_pu")).toContainEqual(
 			expect.objectContaining({ time: expect.objectContaining({ offset: 2 }) }),
@@ -927,7 +900,28 @@ test("a pie offers and sends its X axis alone", async () => {
 	);
 });
 
-test("a pie sends its smaller slices as one Other slice until Others is turned off", async () => {
+test("an X axis of None sends the colour alone, for one stacked column", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await choose(popover, "X axis", "None");
+	await choose(popover, "Chart type", "Stacked column");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({
+				group_by: ["carrier"],
+				limits: {},
+			}),
+		),
+	);
+	expect(await card("p_nom, coloured by carrier")).toBeTruthy();
+});
+
+test("a pie asks for its largest slices, with no Other slice", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	const popover = await customise("Capacity by bus, coloured by carrier");
@@ -940,7 +934,7 @@ test("a pie sends its smaller slices as one Other slice until Others is turned o
 		expect(sent("Generator.p_nom")).toContainEqual(
 			expect.objectContaining({
 				group_by: ["bus"],
-				limits: { bus: { count: 20, other: true } },
+				limits: { bus: { count: 100 } },
 			}),
 		),
 	);
@@ -1003,7 +997,6 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 		"banner",
 	);
 	expect(header).toHaveTextContent("Lines");
-	expect(header).toHaveTextContent("852");
 	await waitFor(() =>
 		expect(sent("Line.s_nom * 2")).toContainEqual(
 			expect.objectContaining({ group_by: ["component"] }),
@@ -1012,6 +1005,7 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Bus 0",
 		"Each component",
+		"None",
 	]);
 });
 
@@ -1043,7 +1037,35 @@ test("a custom statistic that sums over components is sent ungrouped", async () 
 	expect(await selectOptions(popover, "Colour by")).toEqual(["None"]);
 });
 
-test("a failed Show all keeps the way back to the largest 20", async () => {
+test("leaving a summed value for one with groupings puts Each component back on the X axis", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{
+				name: "Total capacity",
+				expression: "sum(Generator.p_nom, over=components)",
+			},
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Total capacity/);
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/p_nom\)/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({ group_by: ["component"] }),
+		),
+	);
+});
+
+test("a failed Show all keeps the way back to the largest 100", async () => {
 	// Arrange
 	respond = (body) => {
 		if (body.expression !== "Line.s_nom") return answer(body);
@@ -1090,7 +1112,7 @@ test("a failed Show all keeps the way back to the largest 20", async () => {
 
 	// Act
 	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show the top 20" }),
+		within(chart).getByRole("button", { name: "Show the top 100" }),
 	);
 
 	// Assert
@@ -1476,6 +1498,33 @@ test("a time resolution the window rules out stays shown, disabled", async () =>
 	);
 });
 
+test("a chart opened on its first week still offers every time resolution", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: Array.from({ length: 60 * 24 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	await choose(
+		await customise("Availability over time by carrier"),
+		"Time resolution",
+		"As modelled",
+	);
+
+	// Act
+	const popover = await customise("p_max_pu over time, coloured by carrier");
+
+	// Assert
+	expect(await selectOptions(popover, "Time resolution")).toEqual([
+		"As modelled",
+		"Daily",
+		"Weekly",
+		"Monthly",
+	]);
+});
+
 test("the groupings follow the types the answer names", async () => {
 	// Arrange
 	current = {
@@ -1510,6 +1559,7 @@ test("the groupings follow the types the answer names", async () => {
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Bus 0",
 		"Each component",
+		"None",
 	]);
 });
 
@@ -1560,11 +1610,11 @@ test("the header names a statistic's own type before its answer arrives", async 
 	await act(async () => release());
 });
 
-test("a chart with no x axis colours by its first key rather than laying it along the axis", async () => {
+test("a chart with no x axis colours by its first key rather than laying it along the axis, and its table holds one row", async () => {
 	// Arrange
-	const expression = "sum(Generator.p_nom, over=components)";
+	const expression = "Generator.p_nom";
 	respond = (body) =>
-		body.expression === expression
+		body.expression === expression && body.group_by?.join() === "carrier"
 			? {
 					...answer(body),
 					keys: [
@@ -1575,10 +1625,7 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 							has_other: false,
 						},
 					],
-					series: [
-						{ groups: [0], values: [5], negative: null },
-						{ groups: [1], values: [7], negative: null },
-					],
+					series: [{ groups: [], values: [5, 7], negative: null }],
 				}
 			: answer(body);
 	act(() =>
@@ -1621,6 +1668,22 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 	expect(
 		within(chart).getByRole("button", { name: "gas", pressed: true }),
 	).toBeTruthy();
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	const table = await within(chart).findByRole("table");
+	expect(
+		within(table)
+			.getAllByRole("columnheader")
+			.map((header) => header.textContent),
+	).toEqual(["gas", "wind"]);
+	const rows = within(table).getAllByRole("row");
+	expect(rows).toHaveLength(2);
+	expect(
+		within(rows[1] as HTMLElement)
+			.getAllByRole("cell")
+			.map((cell) => cell.textContent),
+	).toEqual(["5", "7"]);
 });
 
 test("before a solve no grouping a solve writes is offered, and a saved card grouped by one is left out", async () => {
@@ -1713,11 +1776,12 @@ test("a statistic with a measure of no stated type groups by Each component alon
 	expect(await selectOptions(popover, "X axis")).toEqual([
 		"Time",
 		"Each component",
+		"None",
 	]);
 	await act(async () => release());
 });
 
-test("a short x axis shows no limit line, though Others as one bar is saved", async () => {
+test("a chart saved with the retired Others as one bar asks for its largest groups", async () => {
 	// Arrange
 	act(() =>
 		useChartLists.setState({
@@ -1725,7 +1789,7 @@ test("a short x axis shows no limit line, though Others as one bar is saved", as
 				gb: {
 					zonal: DEFAULT_CHARTS.map((chart) =>
 						chart.id === "line-capacity"
-							? { ...chart, xLimit: "other" }
+							? { ...chart, xLimit: "other" as ChartSettings["xLimit"] }
 							: chart,
 					),
 				},
@@ -1739,9 +1803,9 @@ test("a short x axis shows no limit line, though Others as one bar is saved", as
 	// Assert
 	const chart = await card("Line capacity");
 	await within(chart).findByRole("img", { name: "Line capacity" });
-	expect(
-		within(chart).queryByRole("button", { name: "Others as one bar" }),
-	).toBeNull();
+	expect(sent("Line.s_nom")).toContainEqual(
+		expect.objectContaining({ limits: { component: { count: 100 } } }),
+	);
 });
 
 test("a chart change the browser cannot save says so", async () => {
@@ -2167,7 +2231,7 @@ test("Cancel closes the formula and leaves the card's value as it was", async ()
 	expect(sent("curtailment(Generator) * 2")).toEqual([]);
 });
 
-test("a formula applied over another type heads its card with that type and its count", async () => {
+test("a formula applied over another type heads its card with that type", async () => {
 	// Arrange
 	respond = (body) => ({
 		...answer(body),
@@ -2190,7 +2254,7 @@ test("a formula applied over another type heads its card with that type and its 
 	const [heading] = screen.getAllByRole("heading", { level: 2 });
 	const chart = await card(heading?.textContent ?? "");
 	expect(await within(chart).findByText("Lines")).toBeTruthy();
-	expect(within(chart).getByText("852")).toBeTruthy();
+	expect(within(chart).queryByText("852")).toBeNull();
 });
 
 test("on an unsolved version a port of an output family keeps Apply off", async () => {
@@ -2650,6 +2714,6 @@ test("a written formula's limit line keeps the formula's case", async () => {
 
 	// Assert
 	expect(
-		await screen.findByText("Top 20 of 852 lines, by Line.s_nom * 2"),
+		await screen.findByText("Top 100 of 852 lines, by Line.s_nom * 2"),
 	).toBeInTheDocument();
 });

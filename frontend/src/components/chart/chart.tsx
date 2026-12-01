@@ -47,8 +47,12 @@ import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
 /** Shares the store of a `ChartStoreContext` above it, so controls placed outside it drive it. */
-export function Chart({ onWindowChange, ...props }: ChartProps) {
-	const [own] = useState(createChartStore);
+export function Chart({
+	onWindowChange,
+	initialWindow = null,
+	...props
+}: ChartProps) {
+	const [own] = useState(() => createChartStore(initialWindow));
 	const store = useContext(ChartStoreContext) ?? own;
 	useEffect(
 		() =>
@@ -430,7 +434,12 @@ function ChartLayout({
 								<OverflowTooltip
 									text={facet.title}
 									focusable
-									render={<span className="truncate font-medium text-sm" />}
+									render={
+										<span
+											data-export-text
+											className="truncate font-medium text-sm"
+										/>
+									}
 								/>
 								{draw(facet, index)}
 							</div>
@@ -459,7 +468,7 @@ function ChartLayout({
 				drawn[0] && draw(drawn[0], 0)
 			)}
 			{facets && facets.total > facets.panels.length && (
-				<span className="text-muted-foreground text-xs">
+				<span data-export-text className="text-muted-foreground text-xs">
 					{t`Showing ${shown} of ${of} · open full view for all`}
 				</span>
 			)}

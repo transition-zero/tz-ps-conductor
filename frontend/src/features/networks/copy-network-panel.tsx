@@ -23,6 +23,7 @@ import {
 	NewNetworkFieldsProblem,
 } from "@/features/networks/new-network-fields";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
+import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -101,6 +102,10 @@ export function CopyNetworkPanel({
 						...(version && { version_id: version }),
 						...(description !== "" && { description }),
 					},
+				});
+				track("network_created", {
+					framework: copy.framework.toLowerCase(),
+					source: "copy",
 				});
 				toast.add({
 					title: t`Copy saved`,
