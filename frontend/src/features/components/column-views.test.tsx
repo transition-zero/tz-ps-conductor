@@ -1,14 +1,17 @@
+import { getEditComponentsWithJsonMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { removeSeries } from "@/features/drafts/series-draft";
-import { updateSeries } from "@/features/drafts/store";
-import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { DRAFT_STORE, draftKey, updateSeries } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	cleanup,
@@ -18,6 +21,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const FIELDS: FieldDescription[] = [
 	field("bus", { value_type: "string", required: true, rank: 1 }),
@@ -315,24 +319,166 @@ test("ticking a column after a view reads Custom, and no view is checked", async
 	}
 });
 
-test("a column revealed beside the defaults reads Custom", async () => {
+test("Go to cell on a refusal in a hidden column shows it, and reads Custom", async () => {
 	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "G1",
+				patch: { p_nom: 200 },
+				before: { p_nom: 100 },
+			},
+		],
+		series: {},
+	});
+	server.use(
+		getEditComponentsWithJsonMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-component-attributes",
+					title: "Invalid component attributes",
+					status: 422,
+					detail: "One component is invalid.",
+					errors: [
+						{
+							location: "operations[0].p_nom_max",
+							message: "p_nom_max must be at least p_nom.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	await open();
+	expect(leafColumns()).not.toContain("p_nom_max");
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save version" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save a new version" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+
+	// Act
+	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
+
+	// Assert
+	await waitFor(() => {
+		expect(leafColumns()).toContain("p_nom_max");
+		expect(viewButton()).toHaveAccessibleName("View: Custom");
+	});
+});
+
+test("Modified leaves out a value the draft clears, though the saved row holds it", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "G1",
+				patch: { efficiency: null },
+				before: { efficiency: 0.5 },
+			},
+		],
+		series: {},
+	});
 	await open();
 
 	// Act
-	act(() =>
-		useSaveVersion.getState().goTo({
-			project: "gb",
-			name: "zonal",
-			type: "generators",
-			key: "G1",
-			field: "p_nom_max",
+	await pick(/^Modified/);
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p_max_pu"));
+	expect(leafColumns()).not.toContain("efficiency");
+	expect(viewButton()).toHaveAccessibleName("View: Modified");
+});
+
+test("while the type's fields load, the trigger names no view", async () => {
+	// Arrange
+	localStorage.setItem(CHOICE, JSON.stringify(["p_nom_max"]));
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(async () => {
+			await delay("infinite");
+			throw HttpResponse.error();
 		}),
 	);
 
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
 	// Assert
-	await waitFor(() => expect(leafColumns()).toContain("p_nom_max"));
-	expect(viewButton()).toHaveAccessibleName("View: Custom");
+	const trigger = await screen.findByRole("button", { name: /^View\b/ });
+	expect(trigger).toHaveAccessibleName("View");
+	expect(trigger).toBeDisabled();
+});
+
+const LINK_FIELDS = [
+	field("bus0", { value_type: "string", required: true, rank: 1 }),
+	field("bus1", { value_type: "string", required: true, rank: 2 }),
+	field("efficiency", { default: 1, rank: 3 }),
+	field("p_min_pu", { default: 0 }),
+];
+
+const LINK_FAMILIES = {
+	links: [
+		{
+			name: "bus",
+			base: "bus1",
+			input: true,
+			pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
+			members: "",
+			references: null,
+		},
+	],
+};
+
+const link = (body: Record<string, unknown> = {}) =>
+	({
+		component_type: "Link",
+		name: "L1",
+		bus0: "Z1",
+		bus1: "Z2",
+		...body,
+	}) as ComponentBody;
+
+async function openLinks(rows: ComponentBody[]) {
+	arrange({
+		fields: { links: LINK_FIELDS },
+		families: LINK_FAMILIES,
+		rows: { links: rows },
+	});
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
+	await screen.findByTestId(gridTestId.cell("L1", "name"));
+}
+
+test("a view leaves out a port a stored choice named that no row sets now", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/links",
+		JSON.stringify(["bus0", "bus1", "bus2", "p_min_pu"]),
+	);
+	await openLinks([link()]);
+	await pick(/^Essential/);
+	await waitFor(() => expect(leafColumns()).not.toContain("p_min_pu"));
+	cleanup();
+
+	// Act
+	await openLinks([link({ bus2: "Z3" })]);
+
+	// Assert
+	expect(leafColumns()).not.toContain("bus2");
+	expect(viewButton()).toHaveAccessibleName("View: Essential");
 });
 
 test("Default columns in the menu forgets the choice and shows the defaults", async () => {

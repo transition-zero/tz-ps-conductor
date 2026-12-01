@@ -174,6 +174,27 @@ test("with Results on, the Global constraints table shows each one's value, slac
 	expect(await exportCounts()).toEqual(["7", "7"]);
 });
 
+test("the View menu counts value, slack and binding beside mu, as Export does", async () => {
+	// Arrange
+	solved();
+	await open();
+	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
+	const [shown] = await exportCounts();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: /^View: / }));
+
+	// Assert
+	const menu = within(await screen.findByRole("menu"));
+	expect(shown).toBe("7");
+	expect(
+		menu.getByRole("menuitemcheckbox", { name: /^Default columns/ }),
+	).toHaveAccessibleName("Default columns, 7 columns");
+	expect(
+		menu.getByRole("menuitemcheckbox", { name: /^Essential/ }),
+	).toHaveAccessibleName("Essential, 7 columns");
+});
+
 test("turning Results off hides value, slack and binding with mu, and the Not applied badge", async () => {
 	// Arrange
 	solved();

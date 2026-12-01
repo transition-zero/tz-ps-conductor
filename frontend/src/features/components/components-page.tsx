@@ -724,30 +724,46 @@ export function ComponentsPageCard({
 		},
 	);
 	const views = useMemo(() => {
-		const source = { fields, rows: bodies, series };
+		const source = {
+			fields,
+			rows: draftRows.map((row) => row.body),
+			series,
+		};
 		return COLUMN_VIEWS.flatMap((each) => {
 			const columns = viewColumns(each, source);
 			return columns === undefined ? [] : [[each, columns] as const];
 		});
-	}, [fields, bodies, series]);
+	}, [fields, draftRows, series]);
 	const inputNames = useMemo(
 		() => new Set(fields.map((each) => each.name)),
 		[fields],
 	);
-	const matchedViews = matchingViews(chosen, visible, inputNames, views, [
-		"default",
-		defaults,
-	]);
+	const matchedViews = showsGrid
+		? matchingViews(chosen, visible, inputNames, views, ["default", defaults])
+		: undefined;
 	// A view sets the inputs; the outputs and statistics shown stay as they are.
-	const shownBeside = [...visible].filter((each) => !inputNames.has(each));
-	const gridCount = (columns: ReadonlySet<string>) =>
-		1 + listed.filter((each) => columns.has(each.name)).length;
+	const shownBeside = [...visible].filter(
+		(each) => outputNames.has(each) || isStatisticName(each),
+	);
+	// The export writes `name` too, which `fields` never holds.
+	const besideCount = (shows: (field: string) => boolean) =>
+		Object.entries(globals?.beside ?? {}).reduce(
+			(count, [field, columns]) => count + (shows(field) ? columns.length : 0),
+			0,
+		);
+	const countShown = (columns: ReadonlySet<string>) =>
+		1 +
+		shownFields.filter((each) => columns.has(each.name)).length +
+		besideCount(
+			(field) =>
+				columns.has(field) && shownFields.some((each) => each.name === field),
+		);
 	const viewEntries = [
 		...views.map(([view, columns]) => ({
 			view,
-			count: gridCount(new Set([...columns, ...shownBeside])),
+			count: countShown(new Set([...columns, ...shownBeside])),
 		})),
-		{ view: "default" as const, count: gridCount(defaults) },
+		{ view: "default" as const, count: countShown(defaults) },
 	];
 	const pickView = (picked: PickedView) => {
 		const columns = views.find(([each]) => each === picked)?.[1];
@@ -1401,19 +1417,7 @@ export function ComponentsPageCard({
 	}, [editing]);
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
-	// The export writes `name` too, which `fields` never holds.
-	const besideCount = (shows: (field: string) => boolean) =>
-		Object.entries(globals?.beside ?? {}).reduce(
-			(count, [field, columns]) => count + (shows(field) ? columns.length : 0),
-			0,
-		);
-	const shownColumnCount =
-		1 +
-		shownFields.filter((each) => visible.has(each.name)).length +
-		besideCount(
-			(field) =>
-				visible.has(field) && columnFields.some((each) => each.name === field),
-		);
+	const shownColumnCount = countShown(visible);
 	const allColumnCount =
 		1 +
 		columnFields.length +

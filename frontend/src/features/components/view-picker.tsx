@@ -26,9 +26,8 @@ export interface ViewPickerEntry {
 
 export interface ViewPickerProps {
 	// Every view whose columns are those shown, the trigger naming the first; none
-	// reads Custom.
-	matched: readonly PickedView[];
-	// In menu order, Default columns last.
+	// reads Custom. Undefined until the grid's columns are known, naming no view.
+	matched: readonly PickedView[] | undefined;
 	entries: readonly ViewPickerEntry[];
 	disabled: boolean;
 	onPick: (view: PickedView) => void;
@@ -48,13 +47,13 @@ export function ViewPicker({
 		default: t`Default columns`,
 		custom: t`Custom`,
 	};
-	const name = labels[matched[0] ?? "custom"];
+	const name = matched && labels[matched[0] ?? "custom"];
 	const item = ({ view, count }: ViewPickerEntry) => {
 		const label = labels[view];
 		return (
 			<DropdownMenuCheckboxItem
 				key={view}
-				checked={matched.includes(view)}
+				checked={matched?.includes(view) ?? false}
 				onCheckedChange={() => onPick(view)}
 				closeOnClick
 				aria-label={plural(count, {
@@ -82,16 +81,22 @@ export function ViewPicker({
 					<Button
 						variant="ghost"
 						size="default"
-						aria-label={t`View: ${name}`}
+						aria-label={name === undefined ? t`View` : t`View: ${name}`}
 						className="@max-sm/toolbar:px-1.5"
 					/>
 				}
 			>
 				<LayersIcon />
-				<span className="text-muted-foreground @max-3xl/toolbar:sr-only">
-					{t`View:`}
-				</span>
-				<span className="max-w-32 truncate">{name}</span>
+				{name === undefined ? (
+					<span className="@max-3xl/toolbar:sr-only">{t`View`}</span>
+				) : (
+					<>
+						<span className="text-muted-foreground @max-3xl/toolbar:sr-only">
+							{t`View:`}
+						</span>
+						<span className="max-w-32 truncate">{name}</span>
+					</>
+				)}
 				<ChevronDown className="size-3.5 text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent container={container} align="end" className="w-60">

@@ -68,25 +68,25 @@ people or stored on the server, views in the URL, and changes to which columns
 - **Column choice is already persisted.** `useColumnChoice` stores a set under
   `conductor.columns.${framework}/${type}`, the old app's key, with an `#outputs` marker
   and a migration of the old `#solved` key
-  (`frontend/src/features/components/use-column-choice.ts:3-58, 107-158`). A view has to
+  (`useColumnChoice` in `frontend/src/features/components/use-column-choice.ts`). A view has to
   write through it, and a stored choice from before must still load.
 - **"Default columns" already overlaps the views.** `defaultColumns` is the union of ranked,
   required, set on any row, series-held, and the UC group when any row is `committable`
   (`frontend/src/features/components/utils.ts:688-708`), plus `defaultOutputs`
-  (`utils.ts:1551-1570`) and the storage statistics (`components-page.tsx:676-691`).
+  (`utils.ts:1551-1570`) and the storage statistics' defaults (`defaultsFor` in `components-page.tsx`).
 - **"Modified" is cheap but not exact.** PyPSA import stores only non-default values
   (`tz_ps_pypsa/statics.py:343-348`), so `isSet` (`utils.ts:524`) roughly means "differs
   from the default", but a typed value equal to the default is stored too
   (`utils.ts:1057-1065`). A series is known from the series index without loading values
   (`utils.ts:98-105`).
 - **Results and Statistics depend on a solve.** Output columns appear only when the version
-  holds a succeeded solve (`use-results-shown.ts:3-11`, `components-page.tsx:573`).
+  holds a succeeded solve (`use-results-shown.ts:3-11`, `solved` in `components-page.tsx`).
   Statistics already exist per row from `queryRunMeasures`
   (`use-statistic-values.ts:49-70`), behind the `run_measures` capability
   (`use-statistic-fields.ts:75-80`), and may still be computing (`use-statistic-values.ts:34-46`).
   No new endpoint is needed.
 - **Always-shown columns.** Name is pinned left (`component-grid.tsx:1116`) and required
-  fields are always shown (`components-page.tsx:697-705`), whatever the view.
+  fields are always shown (`pinned` in `components-page.tsx`), whatever the view.
 
 ## Changes by package
 
