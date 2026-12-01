@@ -697,6 +697,28 @@ export function withoutSaved(
 	);
 }
 
+// Each part of the draft that rests on `from` moved onto `to`.
+export function movedOnto(
+	record: DraftRecord,
+	from: string,
+	to: string,
+): DraftRecord {
+	const { seriesBaseVersion, ...rest } = record;
+	const move = (version: string) => (version === from ? to : version);
+	const baseVersion = move(record.baseVersion);
+	const seriesBase = move(seriesBaseVersion ?? record.baseVersion);
+	if (
+		baseVersion === record.baseVersion &&
+		seriesBase === (seriesBaseVersion ?? record.baseVersion)
+	)
+		return record;
+	return {
+		...rest,
+		baseVersion,
+		...(seriesBase === baseVersion ? {} : { seriesBaseVersion: seriesBase }),
+	};
+}
+
 // Whether both parts of the draft rest on `version`.
 export function restsOn(record: DraftRecord, version: string): boolean {
 	return (

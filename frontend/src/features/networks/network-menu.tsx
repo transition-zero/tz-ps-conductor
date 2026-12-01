@@ -88,14 +88,15 @@ export function NetworkMenu({
 		return holdUnload(
 			(async () => {
 				let renamed: string;
+				let version: string | undefined;
 				try {
-					renamed = (
-						await updateNetwork.mutateAsync({
-							project,
-							name,
-							data: { name: to },
-						})
-					).name;
+					const saved = await updateNetwork.mutateAsync({
+						project,
+						name,
+						data: { name: to },
+					});
+					renamed = saved.name;
+					version = saved.version_id ?? undefined;
 				} catch (error) {
 					reservation.cancel();
 					void refresh();
@@ -110,6 +111,7 @@ export function NetworkMenu({
 					name,
 					renamed,
 					renamed === to ? reservation : unreserved,
+					version,
 				);
 				toast.add({ title: t`Renamed to ${to}`, type: "success" });
 				void refresh();

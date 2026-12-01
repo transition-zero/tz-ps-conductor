@@ -146,6 +146,11 @@ const heldNow = async (name: string) =>
 		(each) => each.name === name,
 	);
 
+function showTab(state: DocumentVisibilityState) {
+	vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+	document.dispatchEvent(new Event("visibilitychange"));
+}
+
 const lockHolders = async () =>
 	((await navigator.locks.query()).held ?? []).filter(
 		(each) => each.name === LOCK,
@@ -465,6 +470,45 @@ test("a reader becomes the writer once the writer's tab closes", async () => {
 	writer.tab.close();
 
 	// Assert
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+});
+
+test("a reader hidden once the writer's tab reloads leaves the lock to the reloaded tab", async () => {
+	// Arrange
+	const writer = writerElsewhere();
+	await claimed("reader");
+	showTab("hidden");
+	writer.tab.close();
+
+	// Act
+	const reloaded = anotherTab();
+	void reloaded.locks.request(LOCK, () => new Promise<void>(() => {}));
+
+	// Assert
+	await waitFor(async () =>
+		expect((await lockHolders()).map(({ clientId }) => clientId)).toEqual([
+			reloaded.id,
+		]),
+	);
+	expect(draftAccess("p", "n")).toBe("reader");
+});
+
+test("a reader hidden when the writer's tab closes takes the lock once it is shown", async () => {
+	// Arrange
+	const writer = writerElsewhere();
+	showTab("hidden");
+	await claimed("reader");
+	writer.tab.close();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const hidden = draftAccess("p", "n");
+	const holders = await lockHolders();
+
+	// Act
+	showTab("visible");
+
+	// Assert
+	expect(hidden).toBe("reader");
+	expect(holders).toHaveLength(0);
 	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
 });
 
@@ -1257,6 +1301,20 @@ test("a fence of the same time as this tab's does not leave the writer refused",
 	expect(outcome).toBe("stored");
 });
 
+test("a grant in the same millisecond as a released grant whose token sorts later becomes the writer", async () => {
+	// Arrange
+	const now = Date.now();
+	vi.spyOn(Date, "now").mockReturnValue(now);
+	fenceAs(`${now}:zzzzzzzzzzzz`);
+
+	// Act
+	await claimed("writer");
+
+	// Assert
+	expect(await edit("g1", 20)).toBe("stored");
+	expect(latestFence()).not.toBe(`${now}:zzzzzzzzzzzz`);
+});
+
 test("a write after this tab leaves the network is refused, and its dialogs close", async () => {
 	// Arrange
 	const unclaim = await claimed("writer");
@@ -1716,6 +1774,70 @@ test("without Web Locks, an edit after a failed first read is refused over a dra
 		entries: edited.entries,
 	});
 	expect(readDraft("p", "n")).toEqual(edited);
+});
+
+test("without Web Locks, an edit after a failed first read and a failed write is not replayed over a draft another tab announced", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const stopReads = failIndexedDbReads();
+	await loadDraft("p", "n");
+	stopReads();
+	const stopCommits = abortIndexedDbCommits();
+	const first = await edit("g1", 30);
+	stopCommits();
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...edited,
+		series: {},
+		stamp: "another tab",
+	});
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	other.post("p/n");
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
+
+	// Act
+	const outcome = await edit("g2", 5);
+
+	// Assert
+	expect(first).toBe("refused");
+	expect(outcome).toBe("stored");
+	expect(readDraft("p", "n")).toEqual(
+		editField(edited, G2, "p_nom", 5, undefined),
+	);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: editField(edited, G2, "p_nom", 5, undefined).entries,
+	});
+});
+
+test("without Web Locks, an edit made while this tab's first write after a failed read is in flight is stored after it", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const stopReads = failIndexedDbReads();
+	await loadDraft("p", "n");
+	stopReads();
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const first = edit("g1", 30);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	const second = edit("g2", 5);
+
+	// Act
+	releaseWrites();
+
+	// Assert
+	expect(await first).toBe("stored");
+	expect(await second).toBe("stored");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: editField(
+			editField(emptyDraft("v7"), G1, "p_nom", 30, undefined),
+			G2,
+			"p_nom",
+			5,
+			undefined,
+		).entries,
+	});
 });
 
 test("a Take over abandoned before the writer lets go leaves the writer as it was", async () => {
@@ -2453,6 +2575,38 @@ test("a rename's hold of the new name outlasts a server slower than a claim has 
 	expect(await heldNow(NEW_LOCK)).toBe(true);
 });
 
+test("a rename's hold let go before the draft moves puts back the new name's retirement mark", async () => {
+	// Arrange
+	await claimed("writer");
+	storeInIndexedDb("conductor", "meta", "retired/p/m", true);
+	const reservation = await reserved();
+
+	// Act
+	reservation.cancel();
+
+	// Assert
+	await waitFor(async () => expect(await heldNow(NEW_LOCK)).toBe(false));
+	await draftsSettled();
+	expect(storedInIndexedDb("conductor", "meta", "retired/p/m")).toBe(true);
+});
+
+test("a rename's hold let go after the draft moves leaves the new name unretired", async () => {
+	// Arrange
+	await claimed("writer");
+	await edit("g1", 20);
+	storeInIndexedDb("conductor", "meta", "retired/p/m", true);
+	const reservation = await reserved();
+	await moveDraftOnRename("p", "n", "m", reservation);
+
+	// Act
+	reservation.cancel();
+
+	// Assert
+	await waitFor(async () => expect(await heldNow(NEW_LOCK)).toBe(false));
+	await draftsSettled();
+	expect(storedInIndexedDb("conductor", "meta", "retired/p/m")).toBeUndefined();
+});
+
 test("a rename's hold no claim adopts is let go ten seconds after the draft moves", async () => {
 	// Arrange
 	await claimed("writer");
@@ -2973,6 +3127,37 @@ test("without Web Locks, an edit whose write found the old name retired stays re
 	// Assert
 	expect(await writing).toBe("refused");
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+});
+
+test("without Web Locks, an edit made once a claim of a network under a renamed one's old name came back lands, while the write that found the old name retired is in flight", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const unclaim = await claimed("writer");
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	storeInIndexedDb("conductor", "meta", "retired/p/n", true);
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	const releaseReads = holdIndexedDbReads();
+	onTestFinished(releaseReads);
+	const writing = edit("g1", 20);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBeGreaterThan(0));
+	other.post({ kind: "renamed", key: "p/n", to: "m" });
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	unclaim();
+	claimDraft("p", "n");
+
+	// Act
+	const fresh = edit("g2", 30);
+	releaseReads();
+
+	// Assert
+	expect(await writing).toBe("refused");
+	expect(await fresh).toBe("stored");
+	await draftsSettled();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: [expect.objectContaining({ name: "g2" })],
+	});
 });
 
 test("without Web Locks, a write queued before a claim of a network made under a renamed one's old name came back does not refuse the edits after it", async () => {

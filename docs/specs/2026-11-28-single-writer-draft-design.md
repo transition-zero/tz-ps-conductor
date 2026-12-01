@@ -9,6 +9,7 @@ One tab edits a network's draft; any number of other tabs read it. A modeller ca
 - **Writer:** the tab that holds the network's draft lock. It edits, saves, discards and re-applies as today.
 - **Readers:** every other tab on that network. They show the draft live, and can select, copy cells, open panels and charts, download and move between pages, but make no draft write.
 - **Take over:** a reader can take the lock; the old writer becomes a reader.
+- **The writer leaves:** when the writer's tab closes or reloads, a visible reader takes the lock at once. A hidden reader holds no request for the lock, and withdraws one it holds when it is hidden; it asks for the lock when it is shown. So a reloaded writer, which is visible, normally gets editing back, and a hidden tab with no visible peer stays a reader until it is shown. A Take over keeps its request while its tab is hidden.
 - Electron windows opened from the app count as tabs: they share the session, so they share IndexedDB and the locks (`desktop/src/main.ts:669-675`).
 - Out of scope: server-side concurrency (another person, another desktop app or an API client writing a version). The version and `If-Match` checks and Re-apply stay as they are. The server-direct edits that are not drafts (time axis, weightings, name and description) are writer only in this epic (decision 11), but keep their `If-Match` checks.
 
@@ -48,6 +49,9 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 - If the browser will not store the new name's writer token, or this tab still has the new name claimed or held for another rename, the rename is not sent either. A failure during the move itself still renames the network, and the draft stays under the old name with a notice.
 - The writer keeps the new name's lock through the rename and the move. The claim that follows the rename adopts it. If no claim does within 10 s of the move, or the person has left the page, the lock is released.
 - After the move, an edit still made under the old name is refused with a notice, also where the draft stayed under the old name. A move that lands stores a mark in the `meta` store, so a tab that has not yet heard of the rename has its edit refused there too. A claim of a network made later under the old name clears the mark.
+- The server saves a new version for a rename, which differs from the version before it only in the name. The writer reads the version the rename's answer reports, and where its parent is the version a part of the draft rests on, the move puts that part on the rename's version. So the draft is not stale after the rename, in the writer or in a reader that follows it, since the reader reads the moved draft. A draft that was already behind before the rename rests on an earlier version, so it stays stale. Where the read fails, or the answer reports a later save, the draft moves on its own version.
+- The hold of the new name clears that name's mark, from an earlier rename away from it. A rename the server refuses, or saves under another name, puts the mark back as it lets the hold go. A tab without Web Locks that missed the notice then still has its edit there refused.
+- Without Web Locks, a write that found the mark refuses only the edits made before a claim of a network made later under the old name. An edit made after the claim lands in the write that follows.
 
 ## Reader state
 
@@ -91,11 +95,11 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 | A reader shows the writer's edits live | Vitest, store + IndexedDB double: a write in tab A is read in tab B; e2e: grid edit in one page appears in another |
 | Take over makes the reader the writer and the old writer a reader, with its dialogs closed and its settled edits kept | Vitest, lock + store; e2e journey |
 | The old writer's late writes after a steal are refused | Vitest, store: a queued write after steal stores nothing |
-| Closing the writer frees the lock | e2e: close the page; the other takes the lock or offers it |
+| Closing the writer frees the lock; only a visible reader takes it at once | Vitest, lock double: a hidden reader leaves the lock to the reloaded writer, and takes it once shown; e2e: close the page; the other takes the lock |
 | Every editing control, and every server-direct write on the network, is read-only in a reader | Vitest per surface: grid, panels, map inspector and table, series panel and page, constraints, draft bar, menus |
 | Readers follow a save to the new version | e2e: save in the writer; the reader shows the new version, with no Stale band |
 | Without Web Locks, conflicting writes are refused, not merged | Vitest, store with `navigator.locks` absent |
-| A rename in place holds the new name first, moves the draft there, and its readers follow | Vitest, lock + store: the hold, its refusals and release, an edit under each name after the move; Overview header: a refused hold sends no rename; a reader follows a rename and back |
+| A rename in place holds the new name first, moves the draft there, and its readers follow | Vitest, lock + store: the hold, its refusals and release, an edit under each name after the move; Overview header: a refused hold sends no rename; a reader follows a rename and back, and reads no further name once it has left; a draft on the renamed version moves onto the rename's version, one behind it stays stale |
 | Sub-issue 4 changes no single-writer behaviour | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
 
 ## What sub-issue 1 leaves to later parts
