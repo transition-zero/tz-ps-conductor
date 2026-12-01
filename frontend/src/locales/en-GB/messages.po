@@ -3236,6 +3236,10 @@ msgstr "Could not read the source's field."
 msgid "Could not read the unit of {sourceAttribute}."
 msgstr "Could not read the unit of {sourceAttribute}."
 
+#: src/features/drafts/use-draft-lock.ts
+msgid "Could not read your draft."
+msgstr "Could not read your draft."
+
 #: src/features/solve/solver-log.tsx
 msgid "Could not refresh the solver's output."
 msgstr "Could not refresh the solver's output."
@@ -6437,6 +6441,7 @@ msgstr "Refused: {0}"
 msgid "Refused: {message}"
 msgstr "Refused: {message}"
 
+#: src/features/drafts/use-draft-lock.ts
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
 msgid "Reload"

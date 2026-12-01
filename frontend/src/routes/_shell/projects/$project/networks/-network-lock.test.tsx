@@ -1,9 +1,11 @@
+import { useGetNetwork } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { beforeEach, expect, test, vi } from "vitest";
-import { renderWithRouter, screen } from "@/test/render";
+import { failIndexedDbReads } from "@/test/indexed-db";
+import { renderWithRouter, screen, userEvent } from "@/test/render";
 import { server } from "@/test/server";
 
 const seen = vi.hoisted(() => ({ access: [] as (string | undefined)[] }));
@@ -16,7 +18,8 @@ vi.mock("@/features/networks/network-overview", async () => {
 			useEffect(() => {
 				seen.access.push(draftAccess(project, name));
 			}, [project, name]);
-			return <p>The overview</p>;
+			const { data } = useGetNetwork(project, name);
+			return <p>{`The overview v${data?.version_number}`}</p>;
 		},
 	};
 });
@@ -39,6 +42,38 @@ test("a network's page mounts once its draft's lock is asked for", async () => {
 	await renderWithRouter({ initialLocation: "/projects/gb/networks/zonal" });
 
 	// Assert
-	expect(await screen.findByText("The overview")).toBeVisible();
+	expect(await screen.findByText(/^The overview/)).toBeVisible();
 	expect(seen.access[0]).toMatch(/^(pending|writer)$/);
+});
+
+test("a save whose draft cannot be read offers Reload, which shows the new version", async () => {
+	// Arrange
+	const network = (version: number) =>
+		getGetNetworkMockHandler(
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				version_id: `v${version}`,
+				version_number: version,
+			}),
+		);
+	server.use(network(2));
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal",
+	});
+	await screen.findByText("The overview v2");
+	const stop = failIndexedDbReads();
+
+	// Act
+	server.use(network(3));
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	otherTab.postMessage({ kind: "saved", key: "gb/zonal" });
+	otherTab.close();
+
+	// Assert
+	const reload = await screen.findByRole("button", { name: "Reload" });
+	expect(screen.getByText("The overview v2")).toBeVisible();
+	stop();
+	await userEvent.click(reload);
+	expect(await screen.findByText("The overview v3")).toBeVisible();
 });
