@@ -18,7 +18,9 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    list_partition_pairs_still_to_read,
     read_selected_aggregates,
+    write_stored_aggregates,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import SeriesAggregate, SeriesIdentity
@@ -91,6 +93,63 @@ def test_a_partition_shorter_than_the_document_says_is_refused(tmp_path: Path) -
 def test_a_partition_whose_values_are_all_null_is_refused(tmp_path: Path) -> None:
     with pytest.raises(IncompleteSeriesError, match="north"):
         _read(tmp_path, [(0, "NULL"), (1, "NULL")], 2)
+
+
+class TestAVersionThatStoredItsAggregates:
+    """A write stores each aggregate beside the partitions (#2801, decision 32). The read
+    answers from that file, so it reads no partition and refuses nothing."""
+
+    def test_the_stored_aggregate_answers_a_damaged_partition(self, tmp_path: Path) -> None:
+        """The file was written from the bytes the save wrote, so it holds the right
+        number, and the damage is reported by the read that needs the values."""
+        # Arrange
+        stored = _write_sound_partition(tmp_path)
+        held = tmp_path / "aggregates.parquet"
+        assert write_stored_aggregates(stored, held, stored.limits)
+        _write_partition(tmp_path / "series", [(0, "1.0")])
+
+        # Act
+        found = read_selected_aggregates(
+            _build_selected(2), stored, [SeriesAggregate.MEAN], stored.limits, held
+        )
+
+        # Assert
+        assert [number[SeriesAggregate.MEAN] for number in found.values()] == [2.0]
+
+    def test_a_stored_aggregate_of_another_length_is_left_for_the_query(
+        self, tmp_path: Path
+    ) -> None:
+        """A file written for other partitions than these answers nothing, so the query
+        runs and refuses the version as it does today."""
+        # Arrange
+        stored = _write_sound_partition(tmp_path)
+        held = tmp_path / "aggregates.parquet"
+        write_stored_aggregates(stored, held, stored.limits)
+
+        # Act and assert
+        with pytest.raises(IncompleteSeriesError, match="north"):
+            read_selected_aggregates(
+                _build_selected(3), stored, [SeriesAggregate.MEAN], stored.limits, held
+            )
+
+    def test_it_reads_no_partition(self, tmp_path: Path) -> None:
+        # Arrange
+        stored = _write_sound_partition(tmp_path)
+        held = tmp_path / "aggregates.parquet"
+        write_stored_aggregates(stored, held, stored.limits)
+
+        # Act
+        still_to_read = list_partition_pairs_still_to_read(
+            _build_selected(2), held, [SeriesAggregate.MEAN], stored.limits
+        )
+
+        # Assert
+        assert still_to_read == set()
+
+
+def _write_sound_partition(tmp_path: Path) -> StoredSeries:
+    _write_partition(tmp_path / "series", [(0, "1.0"), (1, "3.0")])
+    return StoredSeries(tmp_path / "series", DuckdbLimits.build_default(tmp_path))
 
 
 def test_a_series_whose_partitions_are_gone_is_refused(tmp_path: Path) -> None:

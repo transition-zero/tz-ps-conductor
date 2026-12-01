@@ -589,6 +589,52 @@ reader asks that of the route now that the tiles read the stored figure, so this
 not add the field. Size: one field on `GroupedSeries` and its schema, the count in place of
 the boolean in `_build_combined`, and the contract tests: about 80 lines.
 
+### 32. A per-component figure is a parquet file beside the version's series
+
+**Settled by the owner on 2026-12-01: option A of the epic's decision 11, for the two
+document warehouses.** The Map keeps reading one number for each load, so part 6 is wanted.
+
+The number lives in one small parquet file beside the version's partitions, holding each
+series' length and its mean, minimum and maximum. The aggregates read answers from it, and
+runs its own query for a series the file does not hold. That fallback is what makes this
+safe to ship: a version stored before this part answers exactly as it does today.
+
+Why not the other two options:
+
+- **The run values row.** PostgreSQL keeps no run values, so the Map would lose its numbers
+  there until #2794. Decision 4 rejected run values for the headline figures for the same
+  reason.
+- **The stored document.** It is 22 MB on the measured network and every network read
+  parses it. Three numbers for each of about 12,600 series would grow it by roughly 2%,
+  which is less than the epic's wording implies, but it also puts the answer somewhere the
+  series are not: a save that rewrites the partitions must then rewrite the document's
+  numbers in step, and the figures of part 3 show how easily that is missed.
+
+**PostgreSQL stores nothing yet.** It keeps no parquet to sit beside, and it answers the
+aggregate with one statement over indexed rows, which the epic did not measure. The
+fallback keeps the Map correct there, and a measurement decides whether it needs a store of
+its own.
+
+**The file is in step with the partitions by construction.** It is written where the
+partitions are written, so a save that writes new partitions writes new aggregates, and a
+save that keeps the parent's partitions carries the parent's file by its blob sha. A row
+for a series the new document no longer names is never read, because the read asks by the
+series the document holds.
+
+**A version whose partitions are damaged now answers its stored aggregate.** The live
+query refuses such a version, because it would otherwise answer a number worked out from
+damaged data. The stored file was written from the bytes the save wrote, so it answers the
+right number, and the damage is reported by the read that needs the values.
+
+### What this leaves of part 6
+
+The filling job does not write this file. A version stored before this part therefore keeps
+running the aggregate, which is what it does today, and the Map's win arrives with the next
+write of each network. Filling one needs the version's parquet, which on git means
+extracting a commit's partitions in a process of its own, and a ref to hold the answer,
+because a commit is immutable. Size: about 200 lines, and it needs decision 26's shape
+again.
+
 ## The readers
 
 **The four tiles on the Visualisation tab** read `network.metadata`, which every route that

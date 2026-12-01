@@ -33,6 +33,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from shutil import copyfile
 from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
@@ -133,11 +134,13 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_document 
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
+    build_aggregates_path,
     build_fresh_run_values_name,
     build_fresh_series_name,
     build_network_record_path,
     build_run_values_path,
     build_series_directory,
+    discard_aggregates_except,
     discard_run_values_except,
     discard_series_except,
     list_network_record_paths,
@@ -157,6 +160,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
     read_selected_aggregates,
+    write_stored_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
@@ -443,11 +447,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         authoring_import_id: str | None = None,
         run_values: StoredObject | Path | None = None,
         authoring_step: AuthoringStep | None = None,
+        aggregates: Path | None = None,
     ) -> None:
         """``document`` is already split, and ``partitions`` holds every partition it
-        names. The record takes a copy of those files, so it holds the same bytes."""
+        names. The record takes a copy of those files, so it holds the same bytes, and a
+        copy of ``aggregates`` rather than working them out again (#2801, decision 32)."""
         fresh = build_fresh_series_name()
         partitions.write_copy(build_series_directory(path, fresh))
+        self._copy_or_write_aggregates(path, fresh, aggregates)
         authors = _FirstVersionAuthors(authoring_import_id, authoring_step)
         record = authors.build_record_with_authors(build_unsplit_record(document, created_at))
         self._publish_series(path, record, fresh, _copy_run_values(path, run_values))
@@ -456,12 +463,24 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         self, path: Path, record: SplitRecord, run_values: StoredObject | Path | None = None
     ) -> None:
         fresh = build_fresh_series_name()
-        StoredSeries(build_series_directory(path, fresh), self._limits).write(
+        written = StoredSeries(build_series_directory(path, fresh), self._limits)
+        written.write(
             record.series_values,
             record.series_to_copy_from_update,
             record.series_to_copy_from_previous_version,
         )
+        write_stored_aggregates(written, build_aggregates_path(path, fresh), self._limits)
         self._publish_series(path, record, fresh, _copy_run_values(path, run_values))
+
+    def _copy_or_write_aggregates(self, path: Path, fresh: str, aggregates: Path | None) -> None:
+        """The aggregates of the partitions just written: the caller's file where it has
+        one, and one pass over the copy where it has not."""
+        destination = build_aggregates_path(path, fresh)
+        if aggregates is not None and aggregates.is_file():
+            copyfile(aggregates, destination)
+            return
+        held = StoredSeries(build_series_directory(path, fresh), self._limits)
+        write_stored_aggregates(held, destination, self._limits)
 
     @staticmethod
     def _publish_series(
@@ -473,6 +492,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         write_atomically(path, record.serialize(fresh, uuid4().hex, run_values_name))
         discard_series_except(path, keep=fresh)
         discard_run_values_except(path, keep=run_values_name)
+        discard_aggregates_except(path, keep=fresh)
 
     def add(
         self,
@@ -845,11 +865,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             if version_id is not None and version_id != record.version.version_id:
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             payload = StoredNetwork.payload_in(path)
+            held = build_aggregates_path(path, str(payload.get(SERIES_KEY, SERIES_DIRECTORY)))
             found = read_selected_aggregates(
                 build_selected_inputs(self._build_document(payload, path), selection),
                 self._build_stored_series(payload, path),
                 aggregates,
                 self._limits,
+                held if held.is_file() else None,
             )
         logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})

@@ -165,6 +165,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
     write_selected_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    list_partition_pairs_still_to_read,
     read_selected_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
@@ -310,6 +311,9 @@ class _Committed(NamedTuple):
     """The document as the commit holds it, every series tagged with its form."""
     partitions: StoredSeries
     """The commit's partition files, which the mirror copies."""
+    aggregates: Path | None = None
+    """The aggregates of those partitions, which the mirror copies rather than working
+    out a second time (#2801, decision 32)."""
 
 
 class _Written(NamedTuple):
@@ -744,6 +748,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             key,
             committed.document,
             committed.partitions,
+            aggregates=committed.aggregates,
             created_at=self._reads.read_root_commit_date(committed.commit_sha),
             authoring_import_id=save.authoring_import_id,
             run_values=save.run_values,
@@ -898,7 +903,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, name_segment: str, save: _Save, partitions: StoredSeries
     ) -> _Committed:
         """``partitions`` is where the commit's partition files are written, and stay."""
-        tree_sha, document = self._write_tree(name_segment, save, partitions)
+        aggregates = partitions.location.parent / _git.AGGREGATES_FILE
+        tree_sha, document = self._write_tree(name_segment, save, partitions, aggregates)
         commit_sha = _git.commit_tree(
             self._root,
             tree_sha,
@@ -915,10 +921,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             authoring_import_id=save.authoring_import_id,
             authoring_step=save.authoring_step,
         )
-        return _Committed(commit_sha, document, partitions)
+        return _Committed(
+            commit_sha, document, partitions, aggregates if aggregates.is_file() else None
+        )
 
     def _write_tree(
-        self, name_segment: str, save: _Save, partitions: StoredSeries
+        self, name_segment: str, save: _Save, partitions: StoredSeries, aggregates: Path
     ) -> tuple[str, dict[str, Any]]:
         """The tree, and the document it holds."""
         if save.keeps_parent_partitions and save.parent_sha is not None:
@@ -946,6 +954,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             save.kept_timesteps,
             save.series_sources,
             save.run_values,
+            aggregates,
         )
         return tree_sha, version_to_write.document
 
@@ -1411,14 +1420,17 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         record = self._build_record_at_commit(name, commit_sha, document)
         selected = build_selected_inputs(document, selection)
         with TemporaryDirectory() as scratch:
+            held = _git.find_aggregates(self._root, commit_sha, Path(scratch))
+            # Only the partitions the stored aggregates do not answer for, which is none
+            # for a version the write stored them for.
             stored = _git.extract_series(
                 self._root,
                 commit_sha,
                 Path(scratch),
                 self._limits,
-                wanted=parse_partition_pairs(selected),
+                wanted=list_partition_pairs_still_to_read(selected, held, aggregates, self._limits),
             )
-            found = read_selected_aggregates(selected, stored, aggregates, self._limits)
+            found = read_selected_aggregates(selected, stored, aggregates, self._limits, held)
         logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
         return SeriesAggregates(at_key, found)

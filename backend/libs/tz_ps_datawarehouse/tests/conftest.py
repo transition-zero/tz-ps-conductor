@@ -520,6 +520,10 @@ class _Warehouses(NamedTuple):
     keeps_run_values: bool = True
     """False for a backend that keeps no run values, which the run values tests assert."""
 
+    stores_series_aggregates: bool = True
+    """False for a backend that works each series aggregate out where it keeps the values,
+    rather than keeping it beside them."""
+
     reads_a_series_at_a_write: bool = True
     """False for a backend whose write cannot read the series the version will hold, so a
     figure over one is stored as not worked out for the filling job to answer."""
@@ -625,6 +629,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
         keeps_run_values=False,
+        stores_series_aggregates=False,
         reads_a_series_at_a_write=False,
     )
 
@@ -776,6 +781,11 @@ def needs_series(_both_warehouses: _Warehouses) -> None:
 @pytest.fixture()
 def reads_a_series_at_a_write(_both_warehouses: _Warehouses) -> bool:
     return _both_warehouses.reads_a_series_at_a_write
+
+
+@pytest.fixture()
+def stores_series_aggregates(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.stores_series_aggregates
 
 
 @dataclass(frozen=True)

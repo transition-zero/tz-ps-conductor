@@ -71,6 +71,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     parse_project_segment,
     record_lock,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    write_stored_aggregates,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     StoredNetwork,
@@ -567,6 +570,10 @@ def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
 
 
 SERIES_DIRECTORY = "series"
+AGGREGATES_FILE = "series-aggregates.parquet"
+"""Each aggregate of each series the version's partitions hold, worked out by the write
+that wrote them (#2801, decision 32). A tree entry, so a rename and a migration carry it as
+they carry the document."""
 """Where a version's parquet partitions sit inside its commit tree."""
 
 
@@ -579,10 +586,11 @@ def write_network_tree(
     kept_timesteps: tuple[int, ...] | None = None,
     sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
     run_values: Path | None = None,
+    aggregates: Path | None = None,
 ) -> str:
     """A version's document and every partition it names, as one tree, with its run
     values file when it has one. The partitions are written to ``dataset`` and left there
-    for the caller.
+    for the caller, and the aggregates of those partitions to ``aggregates``.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -611,6 +619,9 @@ def write_network_tree(
     if run_values is not None:
         names.append(RUN_VALUES_FILE)
         files.append(run_values)
+    if aggregates is not None and write_stored_aggregates(dataset, aggregates, dataset.limits):
+        names.append(AGGREGATES_FILE)
+        files.append(aggregates)
     entries.update(zip(names, write_objects_from_files(root, files), strict=True))
     return write_tree(root, entries)
 
@@ -636,6 +647,12 @@ def write_network_tree_over_partitions(
         held = find_run_values_sha(root, partitions_from)
         if held is not None:
             entries[RUN_VALUES_FILE] = held
+    # The partitions are this commit's, so their aggregates are too. A row for a series
+    # this document no longer names is never read, because a read asks by the series the
+    # document holds.
+    aggregates = find_aggregates_sha(root, partitions_from)
+    if aggregates is not None:
+        entries[AGGREGATES_FILE] = aggregates
     return write_tree(root, entries)
 
 
@@ -1037,6 +1054,29 @@ def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
     if blob_sha is None:
         return None
     destination = scratch / RUN_VALUES_FILE
+    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
+    return destination
+
+
+def find_aggregates_sha(root: Path, commit_sha: str) -> str | None:
+    """The blob of the version's stored aggregates, or None where it holds none."""
+    return next(
+        (
+            entry.sha
+            for entry in list_tree_entries(root, commit_sha)
+            if entry.kind == "blob" and entry.name == AGGREGATES_FILE
+        ),
+        None,
+    )
+
+
+def find_aggregates(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+    """The version's stored aggregates, extracted into ``scratch``, or None where the
+    version holds none."""
+    blob_sha = find_aggregates_sha(root, commit_sha)
+    if blob_sha is None:
+        return None
+    destination = scratch / AGGREGATES_FILE
     write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
     return destination
 
