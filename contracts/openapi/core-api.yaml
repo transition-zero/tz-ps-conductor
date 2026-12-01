@@ -2887,7 +2887,9 @@ components:
 
     FigureDescription:
       type: object
-      required: [name, expression, unit, is_result_figure, group_by, aggregate]
+      required:
+        [name, expression, unit, is_result_figure, group_by, aggregate, hash,
+         component_tokens]
       properties:
         name:
           type: string
@@ -2931,6 +2933,23 @@ components:
             How the figure reduces each group, to send as the `aggregate` of the query.
             Null where `group_by` is null, because the formula then reduces its own
             cells.
+        hash:
+          type: string
+          description: |
+            The digest of `expression`, as the stored figure carries it. A version's
+            metadata answers each figure it holds under the key `figure:<name>`, as the
+            JSON text of an object holding `value`, `held_cells` and `hash`. Read the
+            stored figure rather than sending the expression, and treat one whose `hash`
+            is not this as absent: it was worked out from a definition this release has
+            moved, and a background job fills it again.
+        component_tokens:
+          type: array
+          items: {type: string}
+          description: |
+            The url token of each component type the formula names, as a network's
+            `component_counts` keys them. A network that holds none of them has no value
+            for this figure, whatever its results, so draw nothing for it rather than
+            reporting that the figure could not be read.
 
     MeasureDescription:
       type: object

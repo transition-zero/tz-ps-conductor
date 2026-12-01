@@ -13,9 +13,11 @@ import { useDuration } from "@/components/elapsed";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { FIGURE_LABELS } from "@/features/visualisation/constants";
-import { answeredNumber } from "@/features/visualisation/utils";
-import { valuesQueryOptions } from "@/features/visualisation/values-query";
-import { isApiNotFound, problemOf } from "@/lib/errors";
+import {
+	findStoredFigure,
+	readFigureNumber,
+} from "@/features/visualisation/stored-figure";
+import { isApiNotFound } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Badge } from "@/ui/badge";
 import { Skeleton } from "@/ui/skeleton";
@@ -46,12 +48,16 @@ export function RunSummary({
 	);
 	const run = read.data;
 	// A grouped figure belongs to a page that draws its rows, and an input figure to one
-	// that draws a network with no run.
+	// that draws a network with no run. A figure over components this network holds none
+	// of has no value whatever the run did, so it draws nothing.
 	const figures = (declared.data?.figures ?? []).flatMap((figure) => {
 		const words = FIGURE_LABELS.get(figure.name);
-		return figure.group_by === null && figure.is_result_figure && words
-			? [{ figure, words }]
-			: [];
+		const shown =
+			figure.group_by === null &&
+			figure.is_result_figure &&
+			words !== undefined &&
+			holdsAnyComponent(network, figure);
+		return shown && words ? [{ figure, words }] : [];
 	});
 	const solver = run?.solve_params.solver;
 	const seconds = run?.solve_seconds;
@@ -150,6 +156,10 @@ export function RunSummary({
 	);
 }
 
+/**
+ * One stored figure, read from the version the body reports. The write that produced the
+ * data worked it out, so this starts no calculation and waits for nothing.
+ */
 function RunSummaryFormula({
 	network,
 	figure,
@@ -162,36 +172,61 @@ function RunSummaryFormula({
 	const { t, i18n } = useLingui();
 	const label = i18n._(words);
 	const { unit, scale } = buildShownUnit(figure.unit);
-	const answer = useQuery(
-		valuesQueryOptions(network.project, network.name, network, {
-			expression: figure.expression,
-			group_by: [],
-		}),
-	);
-	const value = answeredNumber(answer.data?.series[0]?.values[0] ?? null);
-	const reason =
-		problemOf(answer.error)?.detail ?? t`The figure could not be read.`;
-	if (answer.isError)
+	const stored = findStoredFigure(network, figure);
+	if (stored === null)
 		return (
-			<RunSummaryFigure label={label}>
-				<Tooltip>
-					<TooltipTrigger
-						render={
-							<button type="button" aria-label={t`${label}: ${reason}`} />
-						}
-					>
-						—
-					</TooltipTrigger>
-					<TooltipContent className="max-w-xs">{reason}</TooltipContent>
-				</Tooltip>
-			</RunSummaryFigure>
+			<RunSummaryFigureWithReason
+				label={label}
+				reason={t`This figure is not worked out yet. A background job is filling it.`}
+			/>
+		);
+	const value = stored.value === null ? null : readFigureNumber(stored);
+	if (value === null)
+		return (
+			<RunSummaryFigureWithReason
+				label={label}
+				reason={
+					stored.value === null
+						? t`This figure could not be worked out for this version.`
+						: t`The network holds no values for this figure.`
+				}
+			/>
 		);
 	return (
-		<RunSummaryFigure label={label} unit={unit} pending={answer.isPending}>
-			{value == null
-				? undefined
-				: i18n.number(value * scale, { maximumFractionDigits: 1 })}
+		<RunSummaryFigure label={label} unit={unit}>
+			{i18n.number(value * scale, { maximumFractionDigits: 1 })}
 		</RunSummaryFigure>
+	);
+}
+
+function RunSummaryFigureWithReason({
+	label,
+	reason,
+}: {
+	label: string;
+	reason: string;
+}) {
+	const { t } = useLingui();
+	return (
+		<RunSummaryFigure label={label}>
+			<Tooltip>
+				<TooltipTrigger
+					render={<button type="button" aria-label={t`${label}: ${reason}`} />}
+				>
+					—
+				</TooltipTrigger>
+				<TooltipContent className="max-w-xs">{reason}</TooltipContent>
+			</Tooltip>
+		</RunSummaryFigure>
+	);
+}
+
+/** False for a network holding none of the component types the figure's formula names. */
+function holdsAnyComponent(network: Network, figure: FigureDescription) {
+	const counts = network.component_counts ?? {};
+	return (
+		figure.component_tokens.length === 0 ||
+		figure.component_tokens.some((token) => (counts[token] ?? 0) > 0)
 	);
 }
 

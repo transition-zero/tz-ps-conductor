@@ -10,20 +10,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 from tz_ps_models import (
+    Aggregate,
     FloatArray,
     RunValuesQuery,
     RunValueTable,
     SeriesIdentity,
     SeriesSelection,
 )
+from tz_ps_models.expressions import Cells
 from tz_ps_models.network import list_component_keys
 
 from tz_ps_expressions._parser import parse_derived_value
 from tz_ps_expressions._tree import Expression
 from tz_ps_expressions.cell_counts import MAX_EXPRESSION_CELLS, calculate_cell_count
-from tz_ps_expressions.evaluation import calculate_figure
-from tz_ps_expressions.figures import Figure, list_framework_figures
+from tz_ps_expressions.evaluation import FigureAnswer, calculate_figure
+from tz_ps_expressions.figures import MAX_FIGURE_ROWS, Figure, list_framework_figures
 from tz_ps_expressions.reads import (
     has_a_measure_read,
     has_a_series_read,
@@ -83,7 +86,26 @@ def find_stored_figure(text: str) -> StoredFigure | None:
         None if value is None else float(value),
         int(count) if isinstance(count, int) else 0,
         str(held["hash"]),
+        _find_rows(held.get("rows")),
+        _find_other_rows(held.get("other_rows")),
     )
+
+
+@dataclass(frozen=True)
+class FigureRow:
+    """One row of a grouped figure. ``key`` is None for the components the key reads
+    nothing from, which a reader draws as it draws an unnamed group."""
+
+    key: str | None
+    value: float
+
+
+@dataclass(frozen=True)
+class OtherRows:
+    """What the row cap of decision 18 dropped: how many rows, and their total."""
+
+    count: int
+    value: float
 
 
 @dataclass(frozen=True)
@@ -94,17 +116,48 @@ class StoredFigure:
     value: float | None
     held_cells: int
     expression_hash: str
+    rows: tuple[FigureRow, ...] | None = None
+    """None for a scalar figure. A list, not an object: a row's key may be absent, and a
+    JSON object's key cannot be null."""
+    other_rows: OtherRows | None = None
 
     def serialize(self) -> str:
-        return json.dumps(
-            {
-                "value": self.value,
-                "held_cells": self.held_cells,
-                "hash": self.expression_hash,
-                "rows": None,
-            },
-            allow_nan=False,
-        )
+        held: dict[str, Any] = {
+            "value": self.value,
+            "held_cells": self.held_cells,
+            "hash": self.expression_hash,
+            # Null rather than absent on a scalar figure, as decision 12 of #2801 settles.
+            "rows": None
+            if self.rows is None
+            else [{"key": row.key, "value": row.value} for row in self.rows],
+        }
+        if self.other_rows is not None:
+            held["other_rows"] = {
+                "count": self.other_rows.count,
+                "value": self.other_rows.value,
+            }
+        return json.dumps(held, allow_nan=False)
+
+
+def _find_rows(held: object) -> tuple[FigureRow, ...] | None:
+    if not isinstance(held, list):
+        return None
+    rows = []
+    for row in held:
+        if not isinstance(row, Mapping) or not isinstance(row.get("value"), (int, float)):
+            return None
+        key = row.get("key")
+        rows.append(FigureRow(None if key is None else str(key), float(row["value"])))
+    return tuple(rows)
+
+
+def _find_other_rows(held: object) -> OtherRows | None:
+    if not isinstance(held, Mapping):
+        return None
+    count, value = held.get("count"), held.get("value")
+    if not isinstance(count, int) or not isinstance(value, (int, float)):
+        return None
+    return OtherRows(count, float(value))
 
 
 def build_document_with_figures(
@@ -181,7 +234,7 @@ def build_figure_metadata(
     none stores "not worked out" for the filling job to answer.
     """
     framework = str(document.get(_FRAMEWORK_NAME) or "")
-    wanted = [figure for figure in list_framework_figures(framework) if not figure.is_grouped]
+    wanted = list_framework_figures(framework)
     if not wanted:
         return {}
     values = _find_version_values(document, read_series, read_run_values, fills_results)
@@ -304,6 +357,8 @@ def _calculate_figure_value(
     digest: str,
 ) -> StoredFigure:
     answer = calculate_figure(expression, source, framework)
+    if figure.is_grouped:
+        return _build_grouped_figure(figure, answer, source, digest)
     cells = answer.cells
     if cells.values.shape != (1, 1):
         # A scalar figure's own expression reduces every axis (decision 17 of #2801), so
@@ -323,6 +378,93 @@ def _calculate_figure_value(
     return StoredFigure(value, answer.held_cells, digest)
 
 
+def _build_grouped_figure(
+    figure: Figure, answer: FigureAnswer, source: VersionValues, digest: str
+) -> StoredFigure:
+    """One row for each value of the figure's key, and the same reduction over every row
+    as the figure's total (decision 17 of #2801). The rows are the largest by absolute
+    value, and the cap of decision 18 sums the rest into ``other_rows``."""
+    cells = answer.cells
+    aggregate = figure.aggregate
+    if cells.components is None or figure.group_by is None or aggregate is None:
+        # The registry declares a grouped figure with a key, an aggregate and an
+        # expression that reduces nothing; rung 1's tests hold all three.
+        logger.warning("figure %r is declared grouped but answers no component", figure.name)
+        return StoredFigure(None, 0, digest)
+    keys = _read_key_values(figure.group_by, cells, source)
+    held = int(cells.is_held.sum())
+    rows = _build_rows_by_group(keys, cells, aggregate)
+    if not rows:
+        return StoredFigure(None, held, digest, ())
+    total = _calculate_reduction(cells.values[cells.is_held], aggregate)
+    kept, dropped = _build_capped_rows(rows)
+    return StoredFigure(total, held, digest, kept, dropped)
+
+
+def _read_key_values(key: str, cells: Cells, source: VersionValues) -> tuple[str | None, ...]:
+    """What the key reads for each row's component. A figure's key is declared in the
+    registry, so it needs none of the checks a client's query takes."""
+    assert cells.components is not None
+    read: list[str | None] = [None] * len(cells.components)
+    for component_type in dict.fromkeys(cells.component_types):
+        rows = [row for row, kind in enumerate(cells.component_types) if kind == component_type]
+        names = [cells.components[row] for row in rows]
+        for row, value in zip(
+            rows, source.read_references(component_type, key, names), strict=True
+        ):
+            read[row] = value
+    return tuple(read)
+
+
+def _build_rows_by_group(
+    keys: tuple[str | None, ...], cells: Cells, aggregate: Aggregate
+) -> list[FigureRow]:
+    """One row for each key value that holds a cell, in the order the key values first
+    appear, so a reader sees the same order twice."""
+    rows = []
+    for key in dict.fromkeys(keys):
+        held = np.array(
+            [
+                value
+                for row, value in enumerate(cells.values)
+                if keys[row] == key
+                for value, is_held in zip(value, cells.is_held[row], strict=True)
+                if is_held
+            ]
+        )
+        if held.size:
+            rows.append(FigureRow(key, _calculate_reduction(held, aggregate)))
+    return rows
+
+
+def _calculate_reduction(values: FloatArray, aggregate: Aggregate) -> float:
+    match aggregate:
+        case Aggregate.SUM:
+            return float(values.sum())
+        case Aggregate.MEAN:
+            return float(values.mean())
+        case Aggregate.MAX:
+            return float(values.max())
+        case Aggregate.MIN:
+            return float(values.min())
+
+
+def _build_capped_rows(
+    rows: list[FigureRow],
+) -> tuple[tuple[FigureRow, ...], OtherRows | None]:
+    """The largest rows by absolute value, and what the cap dropped. The figure's own
+    total is exact whatever this drops."""
+    if len(rows) <= MAX_FIGURE_ROWS:
+        return tuple(rows), None
+    largest = sorted(rows, key=lambda row: abs(row.value), reverse=True)
+    kept, dropped = largest[:MAX_FIGURE_ROWS], largest[MAX_FIGURE_ROWS:]
+    order = {row.key: index for index, row in enumerate(rows)}
+    return (
+        tuple(sorted(kept, key=lambda row: order[row.key])),
+        OtherRows(len(dropped), float(sum(row.value for row in dropped))),
+    )
+
+
 def _calculate_component_counts(document: Mapping[str, Any]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for component_type, _ in list_component_keys(document):
@@ -331,6 +473,8 @@ def _calculate_component_counts(document: Mapping[str, Any]) -> dict[str, int]:
 
 
 __all__ = [
+    "FigureRow",
+    "OtherRows",
     "StoredFigure",
     "build_document_with_figures",
     "build_figure_key",

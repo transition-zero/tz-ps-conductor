@@ -854,6 +854,10 @@ class FigureDescription(BaseModel):
     is_result_figure: bool
     group_by: str | None
     aggregate: Aggregate | None
+    hash: str
+    """The digest the stored figure of this expression carries, so a client can tell a
+    figure worked out from this definition from one a release left behind."""
+    component_tokens: list[str]
 
 
 class FrameworkFigures(BaseModel):

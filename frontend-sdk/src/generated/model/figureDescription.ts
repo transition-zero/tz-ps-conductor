@@ -98,4 +98,20 @@ export interface FigureDescription {
      * @nullable
      */
   aggregate: FigureDescriptionAggregate;
+  /**
+     * The digest of `expression`, as the stored figure carries it. A version's
+     * metadata answers each figure it holds under the key `figure:<name>`, as the
+     * JSON text of an object holding `value`, `held_cells` and `hash`. Read the
+     * stored figure rather than sending the expression, and treat one whose `hash`
+     * is not this as absent: it was worked out from a definition this release has
+     * moved, and a background job fills it again.
+     */
+  hash: string;
+  /**
+     * The url token of each component type the formula names, as a network's
+     * `component_counts` keys them. A network that holds none of them has no value
+     * for this figure, whatever its results, so draw nothing for it rather than
+     * reporting that the figure could not be read.
+     */
+  component_tokens: string[];
 }

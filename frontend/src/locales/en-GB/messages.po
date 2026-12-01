@@ -442,7 +442,7 @@ msgid "{0} MB"
 msgstr "{0} MB"
 
 #. placeholder {0}: i18n.number(constraints.length - SHOWN)
-#. placeholder {0}: i18n.number(rest.length)
+#. placeholder {0}: i18n.number(restCount)
 #. placeholder {0}: number(count)
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/constraints-card.tsx
@@ -4663,6 +4663,10 @@ msgstr "Installed capacity"
 msgid "Installed capacity by carrier"
 msgstr "Installed capacity by carrier"
 
+#: src/features/networks/installed-capacity.tsx
+msgid "Installed capacity is not worked out yet. A background job is filling it."
+msgstr "Installed capacity is not worked out yet. A background job is filling it."
+
 #: src/features/components/use-statistic-fields.ts
 msgid "Installed energy capacity"
 msgstr "Installed energy capacity"
@@ -7787,10 +7791,6 @@ msgstr "The export ran out of memory."
 msgid "The fields of the components the draft adds could not be read."
 msgstr "The fields of the components the draft adds could not be read."
 
-#: src/features/visualisation/run-summary.tsx
-msgid "The figure could not be read."
-msgstr "The figure could not be read."
-
 #: src/features/networks/time-axis/time-axis-fields.tsx
 #: src/features/series/import-sheet-dialog.tsx
 #: src/features/series/load-series-dialog.tsx
@@ -7894,6 +7894,10 @@ msgstr "The map didn't refresh"
 #: src/features/runs/use-failure-words.ts
 msgid "The network cannot be solved as it stands."
 msgstr "The network cannot be solved as it stands."
+
+#: src/features/visualisation/run-summary.tsx
+msgid "The network holds no values for this figure."
+msgstr "The network holds no values for this figure."
 
 #: src/features/components/use-delete-components.ts
 msgid "The network moved to another version while the delete was read. Delete again."
@@ -8157,6 +8161,14 @@ msgstr "This device can't draw the map"
 #: src/features/drafts/store.ts
 msgid "This draft holds over {cap} values."
 msgstr "This draft holds over {cap} values."
+
+#: src/features/visualisation/run-summary.tsx
+msgid "This figure could not be worked out for this version."
+msgstr "This figure could not be worked out for this version."
+
+#: src/features/visualisation/run-summary.tsx
+msgid "This figure is not worked out yet. A background job is filling it."
+msgstr "This figure is not worked out yet. A background job is filling it."
 
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/chart-data.tsx

@@ -9,17 +9,24 @@ import pytest
 # only if another test imported it first.
 import tz_ps_pypsa  # noqa: F401
 from tz_ps_expressions import (
+    MAX_FIGURE_ROWS,
     Figure,
+    OtherRows,
     VersionValues,
+    build_figure_key,
+    build_figure_metadata,
     build_version_values,
     calculate_derived_value,
+    find_stored_figure,
     iterate_references,
     list_framework_figures,
     parse_derived_value,
 )
+from tz_ps_expressions import figures as figures_registry
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    Aggregate,
     ComponentModel,
     DerivedValue,
     NetworkStatus,
@@ -66,6 +73,16 @@ _LINE_FLOW = (-60.0, 50.0)
 """The larger flow is the negative one, so a figure that dropped `abs` reads 1 p.u., not
 the 1.2 the line is over its capacity by."""
 _LINE_CAPACITY = 50.0
+BY_CARRIER = Figure(
+    name="capacity_by_carrier",
+    expression="Generator.p_nom",
+    unit="MW",
+    frameworks=frozenset({"pypsa"}),
+    is_result_figure=False,
+    group_by="carrier",
+    aggregate=Aggregate.SUM,
+)
+
 _EXPECTED_BY_FIGURE = {"co2_emissions": 115.6, "curtailment": 71.0, "peak_line_loading": 1.2}
 _SOLVED_SERIES = {
     SeriesIdentity("line", _LINE_NAME, "p0"): _LINE_FLOW,
@@ -296,6 +313,56 @@ def test_a_solved_version_hides_its_results_too_when_a_reader_asks_for_the_input
     assert solved.is_solved is True
     assert showing.values[0][0] == optimised
     assert hiding.values[0][0] == entered
+
+
+def test_a_grouped_figure_keeps_the_largest_rows_and_sums_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Decision 18 of #2801 caps the rows, because they go in every network read. The
+    total stays exact whatever the cap drops."""
+    # Arrange
+    carriers = MAX_FIGURE_ROWS + 6
+    network = _build_network_with_a_carrier_for_each_generator(carriers)
+    monkeypatch.setattr(figures_registry, "FIGURES", (BY_CARRIER,))
+
+    # Act
+    stored = find_stored_figure(
+        build_figure_metadata(
+            network.model.serialize_with_series_lengths(),
+            read_series=None,
+            read_run_values=None,
+            fills_results=False,
+        )[build_figure_key(BY_CARRIER.name)]
+    )
+
+    # Assert
+    assert stored is not None
+    assert stored.rows is not None
+    assert len(stored.rows) == MAX_FIGURE_ROWS
+    assert [row.value for row in stored.rows] == [
+        float(carriers - index) for index in range(MAX_FIGURE_ROWS)
+    ]
+    assert stored.other_rows == OtherRows(6, float(sum(range(1, 7))))
+    assert stored.value == float(sum(range(1, carriers + 1)))
+
+
+def _build_network_with_a_carrier_for_each_generator(count: int) -> Network:
+    """Each generator's capacity is its place from the top, so the cap's choice is plain."""
+    network = Network(name="figures", framework="pypsa")
+    network.timesteps = list(_TIMESTEPS)
+    network.add_component("Bus", "b0", v_nom=380)
+    for index in range(count):
+        # Padded, so the stored order, which follows the component sort, reads as the
+        # capacities do.
+        network.add_component("Carrier", f"c{index:02d}")
+        network.add_component(
+            "Generator",
+            f"g{index:02d}",
+            bus="b0",
+            carrier=f"c{index:02d}",
+            p_nom=float(count - index),
+        )
+    return network
 
 
 def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read() -> None:

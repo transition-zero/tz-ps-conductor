@@ -75,6 +75,8 @@ from tz_ps_expressions.reads import (
     list_measure_reads,
 )
 from tz_ps_expressions.stored_figures import (
+    FigureRow,
+    OtherRows,
     StoredFigure,
     build_document_with_figures,
     build_figure_key,
@@ -105,6 +107,7 @@ __all__ = [
     "FIGURES",
     "Figure",
     "FigureAnswer",
+    "FigureRow",
     "LogicalNot",
     "LogicalOperation",
     "LogicalOperator",
@@ -116,6 +119,7 @@ __all__ = [
     "Number",
     "Operation",
     "Operator",
+    "OtherRows",
     "ParsedConstraint",
     "RunValuesReader",
     "Sense",

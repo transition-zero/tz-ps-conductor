@@ -3893,13 +3893,16 @@ def get_framework_figures(
 ) -> schemas.FrameworkFigures | Response:
     found = _get_installed_framework(framework)
     body = schemas.FrameworkFigures(
-        figures=[_build_figure_description(figure) for figure in list_framework_figures(found.name)]
+        figures=[
+            _build_figure_description(figure, found)
+            for figure in list_framework_figures(found.name)
+        ]
     )
     etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
-def _build_figure_description(figure: Figure) -> schemas.FigureDescription:
+def _build_figure_description(figure: Figure, framework: Framework) -> schemas.FigureDescription:
     return schemas.FigureDescription(
         name=figure.name,
         expression=figure.expression,
@@ -3907,7 +3910,19 @@ def _build_figure_description(figure: Figure) -> schemas.FigureDescription:
         is_result_figure=figure.is_result_figure,
         group_by=figure.group_by,
         aggregate=figure.aggregate,
+        hash=figure.hash_expression(),
+        component_tokens=_list_component_tokens(figure, framework),
     )
+
+
+def _list_component_tokens(figure: Figure, framework: Framework) -> list[str]:
+    """The url token of each component type the figure names, as a network's
+    ``component_counts`` keys them, so a client knows whether the network holds any."""
+    found = (
+        framework.find_component_type(component_type)
+        for component_type in figure.list_component_types()
+    )
+    return sorted(declared.url_token for declared in found if declared is not None)
 
 
 def _build_measure_description(measure: Measure, framework: str) -> schemas.MeasureDescription:

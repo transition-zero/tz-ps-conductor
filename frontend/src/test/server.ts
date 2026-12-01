@@ -53,6 +53,11 @@ export function capabilities({ mcp = false } = {}): Capabilities {
 
 // The figures a PyPSA deployment declares. Keep these in step with FIGURES in
 // backend/libs/tz_ps_expressions/src/tz_ps_expressions/figures.py; no check compares them.
+/** The stored figure of a name carries this, so a reader can tell it is this release's. */
+export function figureHash(name: string): string {
+	return `hash-of-${name}`;
+}
+
 export function figures(): FrameworkFigures {
 	return {
 		figures: [
@@ -64,6 +69,8 @@ export function figures(): FrameworkFigures {
 				is_result_figure: true,
 				group_by: null,
 				aggregate: null,
+				hash: figureHash("co2_emissions"),
+				component_tokens: ["generators"],
 			},
 			{
 				name: "curtailment",
@@ -72,6 +79,8 @@ export function figures(): FrameworkFigures {
 				is_result_figure: true,
 				group_by: null,
 				aggregate: null,
+				hash: figureHash("curtailment"),
+				component_tokens: ["generators"],
 			},
 			{
 				name: "peak_line_loading",
@@ -81,6 +90,8 @@ export function figures(): FrameworkFigures {
 				is_result_figure: true,
 				group_by: null,
 				aggregate: null,
+				hash: figureHash("peak_line_loading"),
+				component_tokens: ["lines"],
 			},
 			{
 				name: "installed_generator_capacity_by_carrier",
@@ -89,6 +100,8 @@ export function figures(): FrameworkFigures {
 				is_result_figure: false,
 				group_by: "carrier",
 				aggregate: "sum",
+				hash: figureHash("installed_generator_capacity_by_carrier"),
+				component_tokens: ["generators"],
 			},
 			{
 				name: "installed_storage_capacity_by_carrier",
@@ -97,6 +110,8 @@ export function figures(): FrameworkFigures {
 				is_result_figure: false,
 				group_by: "carrier",
 				aggregate: "sum",
+				hash: figureHash("installed_storage_capacity_by_carrier"),
+				component_tokens: ["storage_units"],
 			},
 		],
 	};

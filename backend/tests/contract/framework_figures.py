@@ -3,7 +3,7 @@ from dataclasses import replace
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tz_ps_expressions import FIGURES, Figure
+from tz_ps_expressions import FIGURES, Figure, find_figure
 from tz_ps_http import routes
 
 _EMISSIONS = (
@@ -12,6 +12,14 @@ _EMISSIONS = (
 )
 
 _FIGURES_URL = "/api/frameworks/pypsa/figures"
+
+
+def _hash_of(name: str) -> str:
+    """The registry's own digest: the contract says what it is for, and rung 1's tests
+    hold how it is built."""
+    figure = find_figure(name)
+    assert figure is not None
+    return figure.hash_expression()
 
 
 def _read_figures(client: httpx.Client, framework: str) -> httpx.Response:
@@ -36,6 +44,8 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
                 "is_result_figure": True,
                 "group_by": None,
                 "aggregate": None,
+                "hash": _hash_of("co2_emissions"),
+                "component_tokens": ["generators"],
             },
             {
                 "name": "curtailment",
@@ -44,6 +54,8 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
                 "is_result_figure": True,
                 "group_by": None,
                 "aggregate": None,
+                "hash": _hash_of("curtailment"),
+                "component_tokens": ["generators"],
             },
             {
                 "name": "peak_line_loading",
@@ -52,6 +64,8 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
                 "is_result_figure": True,
                 "group_by": None,
                 "aggregate": None,
+                "hash": _hash_of("peak_line_loading"),
+                "component_tokens": ["lines"],
             },
             {
                 "name": "installed_generator_capacity_by_carrier",
@@ -60,6 +74,8 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
                 "is_result_figure": False,
                 "group_by": "carrier",
                 "aggregate": "sum",
+                "hash": _hash_of("installed_generator_capacity_by_carrier"),
+                "component_tokens": ["generators"],
             },
             {
                 "name": "installed_storage_capacity_by_carrier",
@@ -68,6 +84,8 @@ def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
                 "is_result_figure": False,
                 "group_by": "carrier",
                 "aggregate": "sum",
+                "hash": _hash_of("installed_storage_capacity_by_carrier"),
+                "component_tokens": ["storage_units"],
             },
         ]
     }

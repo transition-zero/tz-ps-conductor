@@ -7,7 +7,7 @@ hook's behaviour rather than the registry this repository happens to ship.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -36,6 +36,7 @@ from tz_ps_expressions import (
     stored_figures,
     version_values,
 )
+from tz_ps_expressions import figures as figures_registry
 from tz_ps_models import (
     Aggregate,
     ComponentKey,
@@ -102,13 +103,16 @@ DECLARED = (CAPACITY, DISPATCH, AVAILABILITY)
 
 
 @pytest.fixture(autouse=True)
-def declared(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Figure]]:
-    """The figures the stub framework provides. A test appends to it before it writes."""
-    held = list(DECLARED)
-    monkeypatch.setattr(
-        stored_figures, "list_framework_figures", lambda framework: list(held) if framework else []
-    )
-    yield held
+def declare(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """What the framework provides while a test runs, the three above by default.
+    `list_framework_figures` reads `FIGURES` at each call, so one patch reaches every
+    caller."""
+
+    def declare(*held: Figure) -> None:
+        monkeypatch.setattr(figures_registry, "FIGURES", tuple(held))
+
+    declare(*DECLARED)
+    return declare
 
 
 def _build_network(*, count: int, is_solved: bool, capacity: float = 50.0) -> NetworkModel:
@@ -120,6 +124,7 @@ def _build_network(*, count: int, is_solved: bool, capacity: float = 50.0) -> Ne
         timesteps=tuple(f"t{index}" for index in range(count)),
     )
     network.add_or_replace(ComponentModel(name="b0", component_type="Bus"))
+    network.add_or_replace(ComponentModel(name="gas", component_type="Carrier"))
     generator = _build_generator()
     network.add_or_replace(generator)
     generator.set_parameter(
@@ -293,17 +298,18 @@ class TestTheWriteThatStoresAFigure:
         }
 
     def test_a_figure_the_engine_refuses_stores_no_value_and_the_write_succeeds(
-        self, networks: NetworkWarehouse, projects: ProjectWarehouse, declared: list[Figure]
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse, declare: Callable[..., None]
     ) -> None:
         # Arrange
-        declared.append(
+        declare(
+            *DECLARED,
             Figure(
                 name="refused",
                 expression="sum(Generator.p_nom / Generator.p_max_pu)",
                 unit="MW",
                 frameworks=frozenset({FRAMEWORK}),
                 is_result_figure=False,
-            )
+            ),
         )
         projects.create(ProjectModel(name="other"))
         network = _build_network(count=1, is_solved=False)
@@ -321,30 +327,34 @@ class TestTheWriteThatStoresAFigure:
         )
         assert stored["value"] is None
 
-    def test_a_grouped_figure_is_not_stored_yet(
-        self, warehouse: NetworkWarehouse, declared: list[Figure]
+    def test_a_grouped_figure_stores_one_row_for_each_key_value(
+        self, warehouse: NetworkWarehouse, declare: Callable[..., None]
     ) -> None:
+        """Its own expression reduces nothing, and its `aggregate` reduces each group."""
         # Arrange
-        declared.append(BY_CARRIER)
+        declare(*DECLARED, BY_CARRIER)
 
         # Act
         warehouse.update(KEY, _build_capacity_change(80.0), "an edit")
 
         # Assert
-        assert build_figure_key(BY_CARRIER.name) not in _read_metadata_keys(warehouse)
+        stored = _read_figures(warehouse)[BY_CARRIER.name]
+        assert stored["value"] == 80.0
+        assert stored["rows"] == [{"key": "gas", "value": 80.0}]
+        assert "other_rows" not in stored
 
     def test_a_solved_write_with_no_run_values_leaves_a_figure_over_a_measure(
         self,
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
-        declared: list[Figure],
+        declare: Callable[..., None],
         count: int,
     ) -> None:
         """A write that holds no run values reads no measure, so the figure is left for the
         filling job (decision 24). An empty measure table would otherwise sum to a held
         zero and store it under the current hash, which the filling job never revisits."""
         # Arrange
-        declared.append(SUPPLIED)
+        declare(*DECLARED, SUPPLIED)
         projects.create(ProjectModel(name=KEY.project))
 
         # Act
@@ -395,7 +405,7 @@ class TestTheWriteThatStoresAFigure:
     def test_a_run_publish_reads_the_series_and_the_measure_its_handover_carries(
         self,
         warehouse: NetworkWarehouse,
-        declared: list[Figure],
+        declare: Callable[..., None],
         build_solved_handover: Callable[..., Any],
         keeps_run_values: bool,
         reads_a_series_at_a_write: bool,
@@ -406,7 +416,7 @@ class TestTheWriteThatStoresAFigure:
         has to ask the incoming parquet for its own identities. The measure comes from the
         handover's run values, which is the one path that fills a figure from a run."""
         # Arrange
-        declared.append(SUPPLIED)
+        declare(*DECLARED, SUPPLIED)
         record_run("run-1")
         parent = warehouse.get_record(KEY).version.version_id
         supplied: list[tuple[Any, ...]] = [
@@ -440,7 +450,7 @@ class TestTheWriteThatStoresAFigure:
     def test_a_run_whose_values_computed_no_measure_leaves_the_figure_over_it(
         self,
         warehouse: NetworkWarehouse,
-        declared: list[Figure],
+        declare: Callable[..., None],
         build_solved_handover: Callable[..., Any],
         record_run: Callable[[str], None],
         count: int,
@@ -449,7 +459,7 @@ class TestTheWriteThatStoresAFigure:
         one this figure names read nothing. Summing no cells would store a held zero under
         the current hash, which no later pass revisits (decision 24)."""
         # Arrange
-        declared.append(SUPPLIED)
+        declare(*DECLARED, SUPPLIED)
         record_run("run-1")
         parent = warehouse.get_record(KEY).version.version_id
         solved = build_solved_handover(
@@ -644,7 +654,12 @@ class TestTheFiguresAFillingJobWrites:
 
 def _build_generator() -> ComponentModel:
     """A PyPSA generator needs its bus, which `ComponentModel` takes as an extra field."""
-    body: dict[str, Any] = {"name": "gas", "component_type": "Generator", "bus": "b0"}
+    body: dict[str, Any] = {
+        "name": "gas",
+        "component_type": "Generator",
+        "bus": "b0",
+        "carrier": "gas",
+    }
     return ComponentModel(**body)
 
 

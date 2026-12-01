@@ -3,8 +3,11 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
+from tz_ps_models.expressions import Quantity, Selection
 from tz_ps_models.grouped_values import Aggregate
 
+from tz_ps_expressions._parser import parse_derived_value
+from tz_ps_expressions._tree import iterate_references
 from tz_ps_expressions.measures import (
     MEGAWATT,
     MEGAWATT_HOUR,
@@ -58,6 +61,18 @@ class Figure:
 
     def hash_expression(self) -> str:
         return hashlib.sha256(self.expression.encode()).hexdigest()
+
+    def list_component_types(self) -> list[str]:
+        """Each component type the expression names, as its framework spells it. A network
+        that holds none of them has no value for the figure, and a client that knows the
+        counts draws no tile for it rather than showing a refusal."""
+        return sorted(
+            {
+                reference.component_type
+                for reference in iterate_references(parse_derived_value(self.expression))
+                if isinstance(reference, Quantity | Selection)
+            }
+        )
 
 
 FIGURES = (

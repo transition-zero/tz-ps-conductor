@@ -535,6 +535,43 @@ A failure is recorded against the version and the figure, so a figure that canno
 out is not tried again while its expression stays as it is. `MeasureFailure` and
 `record_measure_failures` are the pattern, and a figure failure takes the same shape.
 
+### 28. A grouped figure's rows are a list of pairs, not an object
+
+Decision 12 drew `rows` as a JSON object of key value to number. A key value can be
+absent: a generator that names no carrier groups under nothing, and a JSON object's key
+cannot be null. The empty string is no answer either, because a carrier may be named "".
+
+So `rows` is a list of `{"key": …, "value": …}`. A `key` of null is the group the key reads
+nothing for. The list also keeps the order the reader draws, which an object does
+not promise.
+
+### 29. The figures read sends each figure's hash and the components it names
+
+Decision 13 says a stored figure whose hash does not match the registry's reads as absent.
+A client cannot apply that rule without the registry's hash, so the framework read sends
+it. It is the digest of the expression it already sends, so nothing holds a second copy.
+
+The read also sends `component_tokens`, the url token of each component type the formula
+names, keyed as a network's `component_counts` are. That answers the defect the readers'
+section records: the peak line loading figure over a network with no `Line` is not a
+number, and a reader that knows the counts draws no tile for it rather than showing a
+refusal it cannot act on.
+
+### 30. A reader tells three states apart, and says which
+
+A tile reads one of four things, and the words differ:
+
+- a number, which it draws;
+- no stored figure, or one under another hash: "not worked out yet", with a background job
+  filling it. That is decision 5's state;
+- a stored figure whose value is null: the write and the job both refused it, so "could
+  not be worked out for this version";
+- a stored figure with no held cell: an empty sum, so "the network holds no values for
+  this figure". Decision 7 exists for this state.
+
+The Network overview takes the same three sentences for the pair of figures it adds. The
+epic's design pages draw none of these states, so they follow the tiles' own pattern.
+
 ## The readers
 
 **The four tiles on the Visualisation tab** read `network.metadata`, which every route that
