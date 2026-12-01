@@ -132,6 +132,12 @@ document or apart in parquet. A series carries a row for each value it holds, wi
 as NULL where it holds no number there: that row is what tells a series of nothing but gaps
 from a component that stores no series at all, which takes its one number instead.
 
+A stored series whose rows do not hold 0 to its row count less one, once each, is refused,
+not read. `read_series_arrays` puts each value at the place its index names, so it refuses
+such a series already, and one aggregate would add a repeated row twice and answer a number
+the engine never answers. The two paths read the rule from the same two functions, and the
+check costs one group for each series the formula reads.
+
 A measure row holding no number is a gap, exactly as a series value holding none is. The
 owner settled this by one line in the measure reader, `is_held[row] = ~np.isnan(...)`,
 which makes it match the series reader beside it. A total then leaves a gap out, a mean
@@ -296,7 +302,8 @@ and that a connection over the bridge filesystem takes its settings from
   directory each connection takes in `_series_codec.py`, the absent total a measure's
   grouped reader now answers as a gap (`_run_values.py`), and the suites
   `test_warehouse_expression_aggregates.py`, `test_expression_measure_ports.py`,
-  `test_expression_inline_series.py` and `test_duckdb_limits.py`.
+  `test_expression_series_shape.py`, `test_expression_inline_series.py` and
+  `test_duckdb_limits.py`.
 - `backend/src/tz_ps_conductor`: the path choice in `value_queries.py`, the wiring in
   `project.py`, `VersionValues.timestep_count`, the measure reader's rule that a row
   holding no number is a gap, one opener for the six DuckDB connections in
@@ -324,6 +331,7 @@ body and its answer are as they were. A read that refuses a corrupt measure file
 | A division between two numbers under a condition that holds for nothing | `test_conformance.py`: three formulas whose `where` reads no component |
 | A measure's gap is a gap, at a port as well | `test_expression_measure_ports.py`: a NaN at one port of a branch makes that whole cell a gap, because the engine adds the ports up first |
 | Only the series the formula reads are bound | `test_expression_inline_series.py`: by component and by attribute |
+| A misindexed stored series is refused, not read | `test_expression_series_shape.py`: one timestep held twice, a timestep skipped, and a component the formula leaves out holding either |
 | Only what the statement gets right is admitted | `test_subset.py`: each admitted shape, and each refusal by its reason |
 | What only the network says is refused too | `test_plan_refusals.py`: two component types, a step to a value over time, a formula reading no component; and the weighting and divisor facts a plan carries |
 | Every backend answers the same numbers | `test_warehouse_expression_aggregates.py`: one network held inline and held apart, read through git, JSON, both async wrappers and PostgreSQL |
@@ -366,18 +374,48 @@ temporary directory grew while the read ran.
 
 | Formula | What it reads | Cap | Time | Peak RSS | MiB on disk |
 | --- | --- | --- | --- | --- | --- |
-| the run summary's CO₂ figure | one measure, 23,152,680 values | 1 GB | 0.68 s | 864 MiB | 0 |
-| | | 256 MB | 1.03 s | 467 MiB | 390 |
-| | | 128 MB | 0.96 s | 344 MiB | 476 |
-| `sum(supply(Generator) * Generator.p_max_pu)` | a measure and a series joined, 46,305,360 values | 1 GB | 1.55 s | 1,482 MiB | 962 |
-| | | 256 MB | 1.66 s | 566 MiB | 1,738 |
-| `sum(Generator.p_max_pu)` | one series held apart, 23,152,680 values | 1 GB | 0.45 s | 202 MiB | 0 |
-| | | 64 MB | 0.46 s | 213 MiB | 6 |
-| `sum(Generator.p_max_pu)` | 2,643 series of 168 values held inline | 1 GB | 1.57 s | 536 MiB | 0 |
+| the run summary's CO₂ figure | one measure, 23,152,680 values | 1 GB | 0.77 s | 931 MiB | 0 |
+| | | 256 MB | 1.00 s | 500 MiB | 380 |
+| | | 128 MB | 1.11 s | 371 MiB | 492 |
+| `sum(supply(Generator) * Generator.p_max_pu)` | a measure and a series joined, 46,305,360 values | 1 GB | 1.94 s | 1,592 MiB | 949 |
+| | | 256 MB | 2.24 s | 671 MiB | 1,769 |
+| `sum(supply(Generator))` | the same measure, where one component of the 2,643 holds a second port | 1 GB | 1.58 s | 1,329 MiB | 1,206 |
+| | | 128 MB | 1.55 s | 442 MiB | 2,183 |
+| `sum(Generator.p_max_pu)` | one series held apart, 23,152,680 values | 1 GB | 0.73 s | 252 MiB | 0 |
+| | | 96 MB | 0.73 s | 256 MiB | 0 |
+| `sum(Generator.p_max_pu)` | 2,643 series of 168 values held inline | 1 GB | 1.19 s | 214 MiB | 0 |
 
-A formula that reads a measure pays one pass for the shape check above, which the first two
-rows carry: the CO₂ figure measured 0.58 s before it and 0.68 s with it, at the same peak.
-A formula over series alone pays nothing, because there is no measure to check.
+A formula that reads a measure pays one pass for the measure shape check, and a formula
+that reads a series pays one pass for the series shape check. Each counts a group's
+timesteps in a bitstring. `count(DISTINCT timestep_index)` answers the same number and
+holds one entry for every cell: on the series read above it measured three times the time,
+six times the peak memory and 420 MiB of spill, where the bitstring adds 0.1 s and no
+spill.
+
+The series read answers at a 96 MB cap and runs out of DuckDB memory at 64 MB, where the
+bitstrings of 2,643 series of a year of hours take 2.9 MB in each thread beside the scan.
+
+**A component that holds a row at more than one bus has its rows added up, and only that
+component's.** A sum over every row of the measure would hold one group for every cell of
+the network: on the file above, where one component of the 2,643 holds a second port, it
+ran out of memory at a 128 MB cap, and the row above shows that file answering.
+
+**Two leaves that both vary over time need the largest cap of any shape here.** A formula
+such as `sum(Generator.p_max_pu * Generator.p_min_pu)` joins the two on component and
+timestep, and DuckDB holds or spills one side of that join. Over 46,305,360 values it
+answers at a 1 GB cap, which is the default, in 3.06 s at 1,547 MiB of process memory and
+1,033 MiB of spill, and it runs out of DuckDB memory at a 256 MB cap. One leaf over time
+answers at 96 MB and a measure joined with a series answers at 256 MB. So above some
+network size such a formula fails with an error no transport maps, where the engine's own
+path answers 422 because the cell count passes its limit. Two ways to close that are a
+refusal in the gate, which would send a formula the statement answers today back to the
+engine, and a fallback to the engine when DuckDB runs out of memory, which would answer
+whatever the engine answers: about 25 lines over four files, and the owner's call.
+
+The shape check holds one bit for each timestep of each group it reads, which is 1,095
+bytes for a year of hours and 2.9 MB over 2,643 series. A horizon of 35,040 quarter hours
+over 15,000 components is 4,380 bytes for each, 66 MB in all, and each thread holds its
+own, so such a read wants a cap of a few hundred MB. That is arithmetic, not a measurement.
 
 Four things these show.
 

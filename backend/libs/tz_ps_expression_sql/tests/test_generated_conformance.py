@@ -124,9 +124,12 @@ def test_a_generated_formula_answers_what_the_engine_answers(
         calculate_engine(text)
     except ConstraintCheckError:
         pytest.skip(f"the language refuses {text}, so no caller reaches a plan for it")
-    except DivisionByZeroError:
-        with pytest.raises(DivisionByZeroError):
+    except DivisionByZeroError as refused:
+        with pytest.raises(DivisionByZeroError) as held:
             read_statement(text)
+        # The place matters as much as the refusal: a plan that flagged another division
+        # would refuse the formula and mark the wrong operator in the client's text.
+        assert (held.value.position, held.value.end) == (refused.position, refused.end), text
         return
 
     validate_same_answer(text)
