@@ -1410,3 +1410,38 @@ test("names a licence file inside the solvers folder as refused, and one outside
 	);
 	expect(allowed).toBeUndefined();
 });
+
+test("refuses a licence file under missing folders reached through a link to the solvers folder", () => {
+	// Arrange
+	gurobiFolder();
+	const alias = path.join(scratch, "alias");
+	symlinkSync(solversFolder(), alias, "junction");
+	const { controller } = control({ gurobi: gurobiSupport() });
+
+	// Act
+	const refused = controller.gurobiLicenceError(
+		path.join(alias, "missing", "deeper", "gurobi.lic"),
+	);
+
+	// Assert
+	expect(refused).toBe(
+		"Keep the licence file outside Conductor's Gurobi folder",
+	);
+});
+
+test("does not delete an obsolete folder that holds the package folder the save names", async () => {
+	// Arrange
+	const old = gurobiFolder("gurobipy-13.0.1-cp313");
+	writeGurobiConfig(old, licenceFile());
+	const vendored = path.join(old, "vendor");
+	mkdirSync(vendored);
+	const support = gurobiSupport();
+	const { controller } = control({ gurobi: support });
+
+	// Act
+	await controller.save({ "gurobi.package_path": vendored });
+
+	// Assert
+	expect(support.removed).toEqual([]);
+	expect(readConfig().gurobi.package_path).toBe(vendored);
+});

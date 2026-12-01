@@ -532,13 +532,11 @@ export class SettingsController {
 		const keep =
 			typeof named === "string"
 				? canonical(
-						path.resolve(
-							expandHome(named, this.#options.home, this.#options.platform),
-						),
+						expandHome(named, this.#options.home, this.#options.platform),
 					)
 				: undefined;
 		for (const folder of new Set(folders)) {
-			if (canonical(folder) !== keep) {
+			if (keep === undefined || !isWithin(keep, canonical(folder))) {
 				this.#options.gurobi?.remove(folder);
 			}
 		}
@@ -628,7 +626,7 @@ export class SettingsController {
 		const { home, platform } = this.#options;
 		const relative = path.relative(
 			canonical(gurobi.solversFolder),
-			canonical(path.resolve(expandHome(licence, home, platform))),
+			canonical(expandHome(licence, home, platform)),
 		);
 		return relative !== "" &&
 			!relative.startsWith("..") &&
@@ -695,6 +693,12 @@ function installedVersion(
 
 /** The real path of `folder`, or of its nearest existing ancestor with the rest joined
  * on, so a path that does not exist yet still compares equal to one that does. */
+/** Whether `child` is `folder` or inside it. */
+function isWithin(child: string, folder: string): boolean {
+	const relative = path.relative(folder, child);
+	return !relative.startsWith("..") && !path.isAbsolute(relative);
+}
+
 function canonical(folder: string): string {
 	const resolved = path.resolve(folder);
 	try {
